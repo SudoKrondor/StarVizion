@@ -36,16 +36,25 @@ StarCalc knows nothing about windows, devices, files or any game.
 Gaps the design doc still leaves. Each is settled in the slice named, and the answer goes into
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
-1. **`smooth()` time constant.** The exact mapping from `speed` 0.0-10.0 to a time constant. The rest of its
-   behaviour is settled in the design doc. Settled in slice 4.
+None open.
 
 Settled 2026-11-24 and recorded in the design doc: lexical rules and the nesting limit, precedence and associativity, case sensitivity, bare color
 literals, strict typing, strict name rules, runtime failures, `%` and `round`, `smooth()` state, the fallback for
 failed expressions, and text values.
 
+Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` take two or more), radians with
+`deg()`/`rad()`, `atan2(y, x)`, `exp()` and `sign()`, `rgba()` and color `lerp`, no `smooth()` in Parametric
+`x`/`y`, short-circuiting, exact number equality, `clamp` with min > max failing, the `smooth()` speed mapping,
+`deltaTime` on the first frame, and `format()` decimals. The logging facade is D19 (`tracing`).
+
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-11-27: the user settled the remaining gaps for slices 2-7 (listed under Open questions) and the logging
+  facade (D19). For slice 2: the function list grew (`exp`, `sign`, `deg`, `rad`, `rgba`), `min`/`max` are
+  variadic with at least two arguments, `lerp` is overloaded for numbers and colors, and `smooth()` in a
+  Parametric `x`/`y` is a compile error, so the context needs to know it is compiling one.
 
 - 2026-11-24, slice 1 done.
   - Decided: the lexical rules and the 64-level nesting limit, in the design doc's Language Rules. CRLF is
@@ -82,7 +91,8 @@ far, window and time variables, and `t` when the expression is a Parametric `x`/
 type and name rules in Language Rules: unknown names, unbound variables, reserved or function names used as
 binding names, duplicate names, wrong function arity and type mismatches.
 
-Done when: tests cover each error kind, the reserved-name list and every built-in's arity.
+Done when: tests cover each error kind, the reserved-name list, every built-in's arity (including `min`/`max`
+with two or more), `lerp` on numbers and on colors, and `smooth()` rejected in a Parametric `x`/`y`.
 
 ### 3. Evaluation: todo
 
@@ -92,7 +102,8 @@ runtime failures in Language Rules (division by zero, `% 0`, infinite or NaN res
 panic.
 
 Done when: tests cover every function and operator against known values, including `%` with negative operands and
-`round` on halves, and each runtime failure case. A test or benchmark shows repeated evaluation does not allocate.
+`round` on halves, `rgba` and color `lerp` clamping, short-circuiting (`b != 0 ? a / b : 0` with `b` = 0), and each
+runtime failure case. A test or benchmark shows repeated evaluation does not allocate.
 
 ### 4. `smooth()`: todo
 
@@ -100,8 +111,8 @@ Produces: `smooth(value, speed)` as the design doc's Helper Functions describe i
 fixed at compile time, driven by `deltaTime`.
 
 Done when: tests feed known values over simulated frames and check speed 0.0 (no smoothing), a middle value and
-10.0, the first-frame value, that 90 Hz and 144 Hz converge alike, and that call sites are independent. Open
-question 1 is settled in the design doc.
+10.0, the first-frame value, that 90 Hz and 144 Hz converge alike, that call sites are independent, and that a
+branch not taken does not advance its state.
 
 ### 5. NeuroNode evaluation: todo
 
@@ -111,8 +122,8 @@ default, dependents of a failed local fail too, the node is flagged, and the err
 on every frame. The caller always receives plain values.
 
 Done when: tests cover ordering, a local referring to a later local (an error), a failing local and its
-dependents, last-good-value and default fallback, and failure isolation. Needs the workspace logging facade: if
-`docs/DECISIONS.md` has none yet, this slice proposes one there for the user to decide.
+dependents, last-good-value and default fallback, and failure isolation. Logs through `tracing` (D19), which this slice adds to `crates/starcalc` as its first
+dependency.
 
 ### 6. Parametric sweep: todo
 

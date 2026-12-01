@@ -288,3 +288,18 @@ VR controllers, and the four render modes (Desktop, VR, Desktop + VR, Desktop+).
 **Reference:** Alan's Python prototype also has much of the Vizlet management UI worked out. When he shares it, it
 is a source of ideas to cherry-pick, not code to port: it is slow and drifts out of sync, which is what Rust is for
 (D2).
+
+## D19. Logging goes through `tracing`
+
+*Krondor, 2026-11-27.*
+
+Every crate logs through the `tracing` facade, the "workspace's chosen logging facade" that
+`docs/CODING_STANDARD.md` refers to. Library crates depend on `tracing` only. The app (`crates/starvizion`) installs
+the subscriber that decides where log lines go.
+
+**Why:** `tracing` carries structured fields and spans, not just text, so a log can say which Vizlet, NeuroNode or
+plugin a message came from. That is what a support bundle needs. Its subscriber layers can also write a file for
+the support bundle and the console at the same time. The simpler `log` crate has none of this.
+
+**Follows from it:** keystrokes still never reach a log (D5). Choosing and setting up the subscriber is part of
+whichever slice first needs it in the app.

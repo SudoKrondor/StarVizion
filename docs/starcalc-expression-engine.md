@@ -10,7 +10,7 @@ StarCalc expressions are evaluated per frame. Supported constructs:
 - **Comparison:** `==`, `!=`, `<`, `<=`, `>`, `>=`
 - **Logic:** `&&`, `||`, `!`
 - **Ternary:** `condition ? valueIfTrue : valueIfFalse`
-- **Built-in functions:** `sin()`, `cos()`, `tan()`, `abs()`, `min()`, `max()`, `clamp()`, `round()`, `floor()`, `ceiling()`, `sqrt()`, `ln()`, `log10()`, `atan2()`
+- **Built-in functions:** `sin()`, `cos()`, `tan()`, `abs()`, `min()`, `max()`, `clamp()`, `round()`, `floor()`, `ceiling()`, `sqrt()`, `ln()`, `log10()`, `exp()`, `sign()`, `atan2()`, `deg()`, `rad()`, `rgba()` (see [Functions](#functions-and-evaluation))
 - **Input references:** user-named variables bound to device inputs (axes as floats −1.0 to 1.0, buttons as booleans)
 - **Colors:** written bare, `#RRGGBB` or `#RRGGBBAA` (see [Color Values](#color-values-in-expressions))
 - **Text:** string literals in double quotes, `"Speed: "` (see [Text Values](#text-values))
@@ -80,6 +80,23 @@ These rules are the strict starting point and may be relaxed before 1.0 (see
 - `%` keeps the sign of the left operand, as in the C family: `-7 % 3` is `-1`. `x % 0` fails, like division
   by zero.
 - `round` sends halves away from zero: `round(2.5)` is `3`, `round(-2.5)` is `-3`.
+- `clamp(x, min, max)` with `min` greater than `max` fails.
+
+### Functions and evaluation
+
+*Settled by Krondor, 2026-11-27.*
+
+- **Arity.** `min` and `max` take two or more numbers: `max(a, b, c)`. Every other function takes exactly the
+  arguments shown in this document. A wrong count is an error found as the expression is typed.
+- **Angles are radians**, as in the C family. `deg(x)` turns radians into degrees and `rad(x)` turns degrees into
+  radians: `sin(rad(30))` is `0.5`.
+- **`atan2(y, x)`** takes `y` first, as in the C family, and returns radians.
+- **`exp(x)`** is e to the power x. **`sign(x)`** is `-1`, `0` or `1`. There is no `pow()`: write `a ^ b`.
+- **Short-circuiting.** `? :` evaluates only the branch it picks, and `&&` and `||` stop as soon as the result is
+  known, as in the C family. So `b != 0 ? a / b : 0` never fails, and a `smooth()` in a branch that is not taken
+  does not advance that frame.
+- **Number equality is exact**, as in the C family: `0.1 + 0.2 == 0.3` is `false`. To compare with a tolerance,
+  write it out: `abs(a - b) < 0.001`.
 
 ## Local (Intermediate) Expressions
 
@@ -98,6 +115,8 @@ A NeuroNode can define **local expressions** — named computed values evaluated
 ## Parametric Evaluation
 
 For Parametric primitives, StarCalc is evaluated in a loop — the sweep parameter is injected at each step alongside all standard variables, while all input, window, and time variables remain constant across the steps within a single frame. This means a Parametric node's shape can be both mathematically defined and reactive to input simultaneously.
+
+`smooth()` cannot be used in a Parametric primitive's `x` and `y` expressions (*settled by Krondor, 2026-11-27*). They run once per step, so its state would advance many times a frame. That is an error found as the expression is typed. To smooth an input a Parametric shape uses, smooth it in a local: locals are evaluated once per frame, before the sweep.
 
 ## Error Handling
 
@@ -148,7 +167,7 @@ Always available to every NeuroNode with no setup required — they reflect the 
 
 ### Time Variables
 
-Time variables enable animation — behaviour that changes over time with no input required: total elapsed seconds since the Vizlet started, and elapsed seconds since the previous frame. Both are read-only and monotonic. Example: a dot that pulses in size using a sine wave of elapsed time.
+Time variables enable animation — behaviour that changes over time with no input required: total elapsed seconds since the Vizlet started (`time`), and elapsed seconds since the previous frame (`deltaTime`). Both are read-only and monotonic. On a Vizlet's first frame `time` and `deltaTime` are both `0` (*settled by Krondor, 2026-11-27*). Example: a dot that pulses in size using a sine wave of elapsed time.
 
 ### Helper Functions
 
@@ -157,16 +176,21 @@ In addition to the standard math functions above, StarCalc provides:
 | Function | Description |
 |---|---|
 | `clamp(x, min, max)` | Restrict a value to a range |
-| `lerp(a, b, factor)` | Linear interpolation from a to b by the given factor |
+| `lerp(a, b, factor)` | Linear interpolation from a to b by the given factor. `a` and `b` are two numbers or two colors (see [Color Values](#color-values-in-expressions)) |
 | `map(v, inMin, inMax, outMin, outMax)` | Remap a value from one range to another — for example, translating a raw axis range into a pixel range in one call |
 | `smooth(value, speed)` | Exponential smoothing that damps sudden changes over time; `speed` is a unitless strength value from 0.0 (no smoothing) to 10.0 (heavy, slow, floaty smoothing) |
 | `format(number, decimals)` | Convert a number to text with a fixed number of decimal places: `format(0.756, 1)` is `"0.8"` (see [Text Values](#text-values)) |
+| `rgba(r, g, b, a)` | Build a color from four numbers, each 0.0 to 1.0 (see [Color Values](#color-values-in-expressions)) |
 
 **`smooth()` behaviour** (*settled by Krondor, 2026-11-24, leaning to performance*):
 - Each `smooth()` call in an expression keeps its own state, in a slot fixed when the expression is compiled. Two calls in one expression never share it, and a frame costs no lookup.
 - On its first frame it returns its input unchanged, so nothing slides in from 0.
 - `speed` 0.0 returns the input unchanged. Higher values damp harder.
-- The damping uses `deltaTime`, so it feels the same at 90 Hz and 144 Hz. The exact mapping from `speed` to a time constant is set when `smooth()` is built and recorded here.
+- The damping uses `deltaTime`, so it feels the same at 90 Hz and 144 Hz.
+- **Mapping** (*settled by Krondor, 2026-11-27*): `speed` sets a time constant τ = `speed` × 0.1 seconds, so `10`
+  covers 63% of a sudden change in about 1 second. Each frame the output moves toward the input by
+  `1 - e^(-deltaTime / τ)` of the remaining gap. `speed` below 0 counts as 0 and above 10 as 10.
+- On the first frame `deltaTime` is `0`, which fits: the first frame returns the input unchanged anyway.
 
 ### Reserved Names
 
@@ -178,7 +202,13 @@ In addition to the standard math functions above, StarCalc provides:
 
 ### Color Values in Expressions
 
-Colors are their own value type, written bare with no quotes (*settled by Krondor, 2026-11-24*): `#FF8800` or `#FF880080`. Expressions can produce a color conditionally, for example `fire ? #FF0000 : #00FF00` for a color that switches with a button state. Colors can be compared with `==` and `!=` and chosen with `? :`. They take part in no arithmetic.
+Colors are their own value type, written bare with no quotes (*settled by Krondor, 2026-11-24*): `#FF8800` or `#FF880080`. `#RRGGBB` is fully opaque. Expressions can produce a color conditionally, for example `fire ? #FF0000 : #00FF00` for a color that switches with a button state. Colors can be compared with `==` and `!=` and chosen with `? :`. They take part in no arithmetic.
+
+Colors can also be computed (*settled by Krondor, 2026-11-27*):
+- **`rgba(r, g, b, a)`** builds a color from four numbers from 0.0 to 1.0. A channel outside that range is clamped
+  to it, so `rgba(throttle, 0, 0, 1)` works with an axis's −1.0 to 1.0 range.
+- **`lerp(colorA, colorB, factor)`** blends two colors channel by channel, alpha included:
+  `lerp(#00FF00, #FF0000, heat)` fades from green to red. For colors the factor is clamped to 0.0 to 1.0.
 
 ### Text Values
 
@@ -188,5 +218,7 @@ Text properties, such as a Text primitive's content, take text values:
 - **Literals** are written in double quotes: `"Speed: "`.
 - **`+` joins** two texts: `"Speed: " + format(speed, 1)`.
 - **Numbers become text only through `format()`.** `"Speed: " + speed` is a type error.
+- **`format(number, decimals)`** takes a whole number of decimals from 0 to 10. Anything else (negative,
+  fractional or larger) fails the expression (*settled by Krondor, 2026-11-27*).
 - **Numbers are formatted US-style** whatever the operating system's locale: `.` for decimals and no thousands separator, so `format(1234.5, 2)` is `"1234.50"`. The first release is not localized (see [Decisions — D10](DECISIONS.md#d10-the-first-release-is-not-localized)).
 - **A failed text expression** shows its last good text, or `""` if it has never had one (see [Error Handling](#error-handling)). StarCalc has no null.
