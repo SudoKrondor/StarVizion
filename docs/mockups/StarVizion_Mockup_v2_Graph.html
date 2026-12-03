@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StarVizion Graph Mockup</title>
+<!-- Draft 2 (2026-12-03): node-graph editor layout. Signals panel | graph | Details panel. Mockup only, no real data. -->
+<style>
+:root{
+  --bg:#090D12; --panel:#0E141B; --panel2:#101721; --line:#24313A; --line2:#2D3A44;
+  --text:#C2C2C2; --muted:#8FA0AD; --dim:#6F7D89; --accent:#FF7100; --accent2:#B85A14; --accent3:#FF822E;
+  --axis:#33D7E8; --button:#B78CD9; --layer:#4FC56B; --ok:#4FC56B; --warn:#D39207;
+  --sensory:#1C5E6B; --motor:#5A3F7A; --neuro:#1F5A33; --signal:#6B3A12; --vizlet:#7A2E1A;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:12px;overflow:hidden}
+.app{display:grid;grid-template-rows:28px 38px 1fr 28px;height:100vh}
+/* menu + toolbar */
+.menubar{display:flex;align-items:center;gap:16px;padding:0 10px;background:#06090D;border-bottom:1px solid var(--line)}
+.menubar .logo{font-weight:800;letter-spacing:.6px;color:var(--accent)}
+.menubar span.m{color:var(--muted);cursor:default}
+.menubar span.m:hover{color:var(--text)}
+.menubar .doc{margin-left:auto;color:var(--dim)}
+.toolbar{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.tb{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid transparent;border-radius:4px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.tb:hover{border-color:var(--line2);color:var(--text)}
+.tb.primary{border-color:var(--accent2);color:var(--accent)}
+.tb.on{background:#123B28;border-color:var(--ok);color:var(--ok)}
+.tsep{width:1px;height:20px;background:var(--line)}
+/* main 3 panels */
+.main{display:grid;grid-template-columns:300px 1fr 300px;min-height:0}
+.panel{background:var(--panel);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.panel.right{border-right:none;border-left:1px solid var(--line)}
+.phead{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-bottom:1px solid var(--line);font-weight:700;letter-spacing:.5px;color:var(--muted);font-size:11px}
+.phead .count{font-weight:400;color:var(--dim)}
+.pbody{flex:1;overflow:auto;padding:8px 10px}
+.search{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:5px 8px;font-family:inherit;font-size:12px;margin-bottom:6px}
+.tabgroup{font-size:9.5px;font-weight:700;letter-spacing:.5px;color:var(--dim);margin:6px 0 4px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}
+.tab{padding:5px 9px;border:1px solid var(--line);border-radius:4px;color:var(--muted);cursor:pointer;background:var(--bg);white-space:nowrap;font-size:11px}
+.tab:hover{border-color:var(--accent2);color:var(--accent3)}
+.tab.active{border-color:var(--accent2);color:var(--accent);background:#1A1206}
+.tab .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ok);margin-right:5px;vertical-align:middle}
+.tab .dot.off{background:var(--warn)}
+.srcinfo{margin:10px 0 6px;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);line-height:1.5;color:var(--muted);font-size:11px}
+.srcinfo b{color:var(--text);font-size:12px}
+.sec{font-size:9.5px;font-weight:700;letter-spacing:.5px;color:var(--dim);margin:10px 0 4px}
+.sig{display:flex;align-items:center;gap:7px;padding:4px 6px;border:1px solid transparent;border-radius:3px;cursor:grab;user-select:none}
+.sig:hover{border-color:var(--accent2);background:#131A22}
+.sig .pin{width:9px;height:9px;border-radius:50%;border:2px solid var(--axis);flex-shrink:0}
+.sig .pin.b{border-color:var(--button)}
+.sig .nm{width:70px;flex-shrink:0}
+.sig .bar{flex:1;height:5px;background:#151B22;border-radius:3px;position:relative;overflow:hidden}
+.sig .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--axis);border-radius:3px}
+.sig .v{width:40px;text-align:right;font-family:Consolas,monospace;font-size:11px;color:var(--accent3)}
+.sig .st{font-family:Consolas,monospace;font-size:10.5px;color:var(--dim);margin-left:auto}
+.sig .st.on{color:var(--ok)}
+.hint{color:var(--dim);font-size:11px;line-height:1.5;margin-top:10px}
+/* graph */
+.center{display:flex;flex-direction:column;min-width:0;min-height:0}
+.gtabs{display:flex;background:var(--panel);border-bottom:1px solid var(--line)}
+.gtab{padding:7px 16px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;font-weight:600}
+.gtab.active{color:var(--accent);border-bottom-color:var(--accent2)}
+.crumb{display:flex;align-items:center;gap:8px;padding:6px 12px;color:var(--muted);font-size:14px;background:#0B1016;border-bottom:1px solid var(--line)}
+.crumb b{color:var(--text);font-weight:500}
+.crumb .zoom{margin-left:auto;color:#3A4855;font-weight:700}
+.graph{position:relative;flex:1;overflow:hidden;background:
+  linear-gradient(#111821 1px,transparent 1px) 0 0/16px 16px,
+  linear-gradient(90deg,#111821 1px,transparent 1px) 0 0/16px 16px,
+  linear-gradient(#18212B 1px,transparent 1px) 0 0/128px 128px,
+  linear-gradient(90deg,#18212B 1px,transparent 1px) 0 0/128px 128px,
+  #0A0F14}
+.graph.dropok{box-shadow:inset 0 0 0 2px var(--accent)}
+.watermark{position:absolute;right:20px;bottom:12px;font-size:44px;font-weight:900;color:#151D26;letter-spacing:2px;pointer-events:none}
+svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.node{position:absolute;min-width:170px;background:rgba(16,23,33,.96);border:1px solid #2D3A44;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.5);user-select:none}
+.node.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 4px 14px rgba(0,0,0,.5)}
+.nh{display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:5px 5px 0 0;font-weight:700;cursor:move;color:#EDEDED}
+.nh small{font-weight:700;font-size:9px;letter-spacing:.5px;opacity:.75;margin-left:auto}
+.node.signal .nh{background:linear-gradient(90deg,var(--signal),#2A1A0C)}
+.node.sensory .nh{background:linear-gradient(90deg,var(--sensory),#0F2A30)}
+.node.motor .nh{background:linear-gradient(90deg,var(--motor),#24192F)}
+.node.neuro .nh{background:linear-gradient(90deg,var(--neuro),#0F2618)}
+.node.vizlet .nh{background:linear-gradient(90deg,var(--vizlet),#2E140D)}
+.nb{display:flex;justify-content:space-between;gap:18px;padding:7px 0 8px}
+.col{display:flex;flex-direction:column;gap:7px}
+.p{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text);white-space:nowrap}
+.col.in .p{padding-left:8px}
+.col.out .p{padding-right:8px;justify-content:flex-end}
+.pd{width:10px;height:10px;border-radius:50%;border:2px solid var(--axis);background:#0A0F14;flex-shrink:0}
+.pd.b{border-color:var(--button)}
+.pd.l{border-color:var(--layer);border-radius:2px}
+.pd.c{background:currentColor}
+.pd.wired{background:var(--axis)}
+.pd.b.wired{background:var(--button)}
+.pd.l.wired{background:var(--layer)}
+.nfoot{padding:4px 9px 7px;color:var(--dim);font-size:10.5px;font-family:Consolas,monospace;border-top:1px solid #18212B}
+.badge{font-size:9px;font-weight:700;letter-spacing:.4px;padding:1px 6px;border-radius:7px;border:1px solid}
+.badge.live{color:var(--ok);border-color:var(--ok)}
+.badge.static{color:var(--muted);border-color:var(--line2)}
+.nval{font-family:Consolas,monospace;color:var(--accent3);font-size:11px}
+/* vizlet preview */
+.preview{flex:1;display:grid;grid-template-columns:1fr 260px;gap:14px;padding:14px;min-height:0;overflow:auto;background:
+  repeating-linear-gradient(45deg,#0C1218 0 12px,#0A0F14 12px 24px)}
+.desk{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.vwin{border:1px dashed #3A4855;border-radius:3px;cursor:pointer}
+.vwin.cur{border:1px solid var(--accent2);box-shadow:0 0 0 1px var(--accent2)}
+.vwin.cur .vtitle{color:var(--accent3);border-bottom-color:var(--accent2)}
+.dtabs{display:flex;gap:2px;padding:4px 6px 0;background:#06090D;border-bottom:1px solid var(--line)}
+.dtab{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-bottom:none;border-radius:5px 5px 0 0;color:var(--muted);cursor:pointer;background:#0B1016}
+.dtab.active{background:var(--panel);color:var(--text);border-color:var(--accent2)}
+.dtab .x{color:var(--dim);font-size:13px}
+.dtab.add{border-style:dashed;color:var(--dim)}
+.vtitle{display:flex;justify-content:space-between;gap:20px;padding:3px 8px;font-size:10.5px;color:var(--dim);border-bottom:1px dashed #3A4855}
+.vsize{font-family:Consolas,monospace}
+#vcanvas{display:block}
+.deskhint{color:var(--dim);font-size:11px;max-width:360px;text-align:center;line-height:1.5}
+.plegend .row span.v{font-family:Consolas,monospace;color:var(--accent3)}
+.lrow{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.lrow .nm{flex:1}
+.lrow .st{font-family:Consolas,monospace;font-size:11px;color:var(--dim)}
+.lrow .st.on{color:var(--ok)}
+.rtabs{display:flex;border-bottom:1px solid var(--line)}
+.rtab{flex:1;text-align:center;padding:8px 6px;font-weight:700;font-size:11px;letter-spacing:.4px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.rtab.active{color:var(--accent);border-bottom-color:var(--accent2);background:#0B1016}
+details.dsec summary{padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.5px;color:var(--muted);cursor:pointer;list-style:none;border-bottom:1px solid var(--line)}
+details.dsec summary::before{content:'\25B8';display:inline-block;width:12px;color:var(--dim)}
+details.dsec[open] summary::before{content:'\25BE'}
+details.dsec:not([open]) summary{border-bottom:none}
+.selcard{display:flex;flex-direction:column;gap:5px;padding:8px 10px;margin-bottom:10px;border-radius:5px;border:1px solid var(--line)}
+.selcard .k{font-size:9.5px;font-weight:700;letter-spacing:.5px;color:#EDEDED;opacity:.8}
+.selcard input{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);border-radius:3px;color:#fff;padding:5px 7px;font-size:13px;font-weight:600;font-family:inherit}
+.selcard.signal{background:linear-gradient(90deg,var(--signal),#1A1209)} .selcard.sensory{background:linear-gradient(90deg,var(--sensory),#0E2328)}
+.selcard.motor{background:linear-gradient(90deg,var(--motor),#1F1628)} .selcard.neuro{background:linear-gradient(90deg,var(--neuro),#0E2015)}
+.selcard.vizlet{background:linear-gradient(90deg,var(--vizlet),#26110B)}
+.row input.ro{color:var(--dim);background:#0B1016}
+.row input[type=range]{accent-color:var(--accent);padding:0;border:none;background:none}
+.row .rv{width:34px;text-align:right;font-family:Consolas,monospace;color:var(--accent3);font-size:11px}
+.row input.sw{flex:0 0 30px;height:24px;padding:1px;cursor:pointer}
+.row input.hex{font-family:Consolas,monospace}
+.chk{display:flex;align-items:center;gap:7px;margin-bottom:7px;color:var(--text);cursor:pointer}
+.chk input{accent-color:var(--accent)}
+.pinrow input{flex:1}.pinrow select{flex:0 0 78px}
+.pinrow .rm{color:var(--dim);cursor:pointer;font-size:14px}.pinrow .rm:hover{color:#D94F4F}
+.addpin{display:inline-block;margin-top:2px;color:var(--accent3);cursor:pointer;font-size:11px}
+.btnlink{width:100%;margin-top:4px;background:transparent;border:1px solid var(--accent2);color:var(--accent);padding:7px;border-radius:4px;cursor:pointer;font-family:inherit;font-weight:700}
+/* details */
+.dsec{border:1px solid var(--line);border-radius:5px;background:var(--panel2);margin-bottom:10px}
+.dsec h4{margin:0;padding:7px 10px;font-size:10.5px;letter-spacing:.5px;color:var(--muted);border-bottom:1px solid var(--line)}
+.dsec .in{padding:8px 10px}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.row label{width:78px;flex-shrink:0;color:var(--muted)}
+.row input,.row select{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:3px;color:var(--text);padding:4px 6px;font-family:inherit;font-size:11.5px}
+textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid var(--line);border-radius:3px;color:#E6C07B;font-family:Consolas,monospace;font-size:11.5px;padding:6px;resize:vertical}
+.empty{color:var(--dim);line-height:1.6}
+/* status bar */
+.status{display:flex;align-items:center;gap:8px;padding:0 8px;background:#06090D;border-top:1px solid var(--line)}
+.sb{padding:3px 10px;border:1px solid var(--line);border-radius:3px;color:var(--muted);cursor:pointer}
+.sb:hover{color:var(--text);border-color:var(--line2)}
+.status .right{margin-left:auto;color:var(--dim)}
+.drawer{position:absolute;left:300px;right:300px;bottom:28px;height:0;overflow:hidden;background:var(--panel);border-top:1px solid var(--accent2);transition:height .15s;z-index:50}
+.drawer.open{height:230px}
+.drawer .dh{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);align-items:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:10px;overflow:auto;max-height:180px}
+.card{border:1px solid var(--line);border-radius:5px;padding:8px;background:var(--panel2);cursor:grab}
+.card:hover{border-color:var(--accent2)}
+.card .k{font-size:9px;font-weight:700;letter-spacing:.5px;color:var(--dim)}
+.card .t{margin-top:3px;color:var(--text);font-weight:600}
+.lock{color:var(--dim);font-size:10px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="menubar">
+    <span class="logo">STARVIZION</span>
+    <span class="m">File</span><span class="m">Edit</span><span class="m">View</span><span class="m">Window</span><span class="m">Help</span>
+    <span class="doc">Vizlet: Right Stick &bull; unsaved</span>
+  </div>
+  <div class="toolbar">
+    <span class="tb">&#128190; Save</span>
+    <span class="tb">&#128269; Find</span>
+    <span class="tsep"></span>
+    <span class="tb primary" onclick="addNode('sensory')">+ Sensory Synapse</span>
+    <span class="tb primary" onclick="addNode('motor')">+ Motor Synapse</span>
+    <span class="tb primary" onclick="addNode('neuro')">+ NeuroNode</span>
+    <span class="tsep"></span>
+    <span class="tb on" id="livebtn" onclick="toggleLive()">&#9654; Live preview</span>
+    <span class="tb">Vizlet settings</span>
+  </div>
+
+  <div class="main">
+    <!-- LEFT: Signals -->
+    <div class="panel">
+      <div class="phead"><span>SIGNALS</span><span class="count" id="sigcount"></span></div>
+      <div class="pbody">
+        <input class="search" placeholder="Search signals">
+        <div class="tabgroup">DEVICES</div>
+        <div class="tabs" id="tabs-dev"></div>
+        <div class="tabgroup">INPUT PLUGINS</div>
+        <div class="tabs" id="tabs-plug"></div>
+        <div id="srcpanel"></div>
+        <div class="hint">One tab per attached device and per loaded input plugin. Device Signals are numbered only (Axis 1..N, Button 1..N). Drag a Signal onto the graph, then wire it into a Synapse.</div>
+      </div>
+    </div>
+
+    <!-- CENTER: graph -->
+    <div class="center">
+      <div class="dtabs" id="dtabs"></div>
+      <div class="gtabs">
+        <div class="gtab active" id="gt-graph" onclick="showView('graph')">Graph</div>
+        <div class="gtab" id="gt-preview" onclick="showView('preview')">Vizlet Preview</div>
+      </div>
+      <div class="crumb">&#9638; <b id="crumbdoc">Right Stick</b> &rsaquo; <span id="crumbview">Graph</span> <span class="zoom">Zoom 1:1</span></div>
+      <div class="preview" id="preview" style="display:none">
+        <div class="desk">
+          <div class="vwin" id="vwin-stick" onclick="openDoc('stick')">
+            <div class="vtitle"><span>Right Stick</span><span class="vsize">300 &times; 300</span></div>
+            <canvas id="vcanvas" width="300" height="300"></canvas>
+          </div>
+          <div class="vwin" id="vwin-btn" onclick="openDoc('btn')">
+            <div class="vtitle"><span>Button Light</span><span class="vsize">300 &times; 70</span></div>
+            <canvas id="vcanvas2" width="300" height="70"></canvas>
+          </div>
+          <div class="deskhint">These are the Vizlet windows as they float on your desktop: transparent, always on top. In the real app a Vizlet gets its window the moment it is created and updates live while you edit. The highlighted one is the Vizlet you are editing; click a window to switch.</div>
+        </div>
+        <div class="plegend">
+          <div class="dsec"><h4>LAYERS (TOP TO BOTTOM)</h4><div class="in" id="players"></div></div>
+          <div class="dsec"><h4>FED BY</h4><div class="in" id="pfeed"></div></div>
+        </div>
+      </div>
+      <div class="graph" id="graph">
+        <svg class="wires" id="wires"></svg>
+        <div class="watermark">STARVIZION</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Details -->
+    <div class="panel right">
+      <div class="rtabs"><div class="rtab active" id="rt-node" onclick="setRTab('node')">Selected Node</div><div class="rtab" id="rt-win" onclick="setRTab('win')">Vizlet Window</div></div>
+      <div class="pbody" id="details"></div>
+    </div>
+  </div>
+
+  <div class="status">
+    <span class="sb" onclick="toggleDrawer()">&#128218; Library</span>
+    <span class="sb">&#128065; Signal Inspector</span>
+    <span class="sb">Output Log</span>
+    <span class="right">3 devices &middot; 2 plugins &middot; 60 fps &middot; draft 2 mockup</span>
+  </div>
+  <div class="drawer" id="drawer">
+    <div class="dh">
+      <span class="tab active">Template Library <span class="lock">&#128274; read-only</span></span>
+      <span class="tab">User Library</span>
+      <span style="margin-left:auto"></span>
+      <span class="tab active">All</span><span class="tab">Synapses</span><span class="tab">NeuroNodes</span><span class="tab">Vizlets</span>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="k">SENSORY SYNAPSE</div><div class="t">XY Position</div></div>
+      <div class="card"><div class="k">SENSORY SYNAPSE</div><div class="t">Axis to 0..1</div></div>
+      <div class="card"><div class="k">MOTOR SYNAPSE</div><div class="t">Breathe</div></div>
+      <div class="card"><div class="k">NEURONODE</div><div class="t">Stick Dot</div></div>
+      <div class="card"><div class="k">NEURONODE</div><div class="t">Radial Grid</div></div>
+      <div class="card"><div class="k">VIZLET</div><div class="t">Elite Intel Status</div></div>
+      <div class="card"><div class="k">VIZLET</div><div class="t">Frameshift Command Panel</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- Signal sources (mock) ---------- */
+var sources = [
+  {id:'d1', g:'dev', label:'Device 1', on:true, info:'USB HID &middot; VID 231D / PID 0200 &middot; S/N 4F2A01', axes:6, buttons:16},
+  {id:'d2', g:'dev', label:'Device 2', on:true, info:'USB HID &middot; VID 231D / PID 0201 &middot; S/N 4F2A02', axes:5, buttons:24},
+  {id:'d3', g:'dev', label:'Device 3', on:false, info:'USB HID &middot; VID 044F / PID B679 &middot; not connected', axes:3, buttons:0},
+  {id:'ei', g:'plug', label:'Elite Intel', on:true, info:'Input plugin &middot; loaded', vals:['Value 1','Value 2','Value 3','Value 4'], flags:6},
+  {id:'fc', g:'plug', label:'Frameshift Command', on:true, info:'Input plugin &middot; loaded', vals:['Value 1','Value 2'], flags:4}
+];
+var activeSrc = 'd1', tick = 0, live = true;
+function srcById(id){ return sources.filter(function(s){return s.id===id;})[0]; }
+function axisVal(src, i){ var s=srcById(src); if(!s||!s.on) return 0; return Math.sin(tick/14 + i*1.7 + (src==='d2'?1:0))*(i%3===0?0.95:0.65); }
+function btnVal(src, i){ var s=srcById(src); if(!s||!s.on) return false; return ((i*7 + Math.floor(tick/8)) % 9 === 0); }
+
+function renderTabs(){
+  ['dev','plug'].forEach(function(g){
+    document.getElementById('tabs-'+g).innerHTML = sources.filter(function(s){return s.g===g;}).map(function(s){
+      return '<span class="tab'+(s.id===activeSrc?' active':'')+'" onclick="activeSrc=\''+s.id+'\';renderTabs();renderSrc()"><span class="dot'+(s.on?'':' off')+'"></span>'+s.label+'</span>';
+    }).join('');
+  });
+  var n=0; sources.forEach(function(s){ n+=(s.axes||0)+(s.buttons||0)+((s.vals||[]).length)+(s.flags||0); });
+  document.getElementById('sigcount').textContent = n+' signals';
+}
+function renderSrc(){
+  var s = srcById(activeSrc), h='';
+  h += '<div class="srcinfo"><b>'+s.label+'</b>'+(s.on?'':' <span style="color:var(--warn)">&#9888; missing</span>')+'<br>'+s.info+'</div>';
+  if(s.g==='dev'){
+    h += '<div class="sec">AXES ('+s.axes+')</div>';
+    for(var i=1;i<=s.axes;i++) h += sigRow(s.id, 'Axis '+i, 'a', i);
+    if(s.buttons){ h += '<div class="sec">BUTTONS ('+s.buttons+')</div>'; for(var b=1;b<=s.buttons;b++) h += sigRow(s.id, 'Button '+b, 'b', b); }
+  } else {
+    h += '<div class="sec">VALUES ('+s.vals.length+')</div>';
+    s.vals.forEach(function(v,i){ h += sigRow(s.id, v, 'a', i+1); });
+    h += '<div class="sec">ON/OFF ('+s.flags+')</div>';
+    for(var f=1;f<=s.flags;f++) h += sigRow(s.id, 'Flag '+f, 'b', f);
+    h += '<div class="hint">Plugin Signal names come from the plugin. Placeholders for now.</div>';
+  }
+  document.getElementById('srcpanel').innerHTML = h;
+  updateSrcValues();
+}
+function sigRow(src, name, kind, i){
+  var lbl = srcById(src).label + ' · ' + name;
+  var drag = 'draggable="true" ondragstart="dragSig(event,\''+src+'\',\''+kind+'\','+i+',\''+lbl+'\')"';
+  if(kind==='a') return '<div class="sig" '+drag+'><span class="pin"></span><span class="nm">'+name+'</span><span class="bar"><i data-a="'+src+':'+i+'"></i></span><span class="v" data-av="'+src+':'+i+'"></span></div>';
+  return '<div class="sig" '+drag+'><span class="pin b"></span><span class="nm">'+name+'</span><span class="st" data-b="'+src+':'+i+'"></span></div>';
+}
+function updateSrcValues(){
+  document.querySelectorAll('[data-a]').forEach(function(el){ var k=el.dataset.a.split(':'); var v=axisVal(k[0],+k[1]); el.style.width=Math.round((v+1)/2*100)+'%'; });
+  document.querySelectorAll('[data-av]').forEach(function(el){ var k=el.dataset.av.split(':'); el.textContent=axisVal(k[0],+k[1]).toFixed(2); });
+  document.querySelectorAll('[data-b]').forEach(function(el){ var k=el.dataset.b.split(':'); var on=btnVal(k[0],+k[1]); el.textContent=on?'ON':'off'; el.className='st'+(on?' on':''); });
+}
+
+/* ---------- Graph ---------- */
+// pin kinds: a = number (axis/value), b = on/off (button/flag), l = layer (NeuroNode -> Vizlet)
+// Each open Vizlet is a document tab with its own graph.
+var docs = {
+  stick:{ title:'Right Stick', nodes:{
+    s1:{kind:'signal', title:'Device 1 · Axis 1', x:30,  y:60,  src:'d1', sk:'a', si:1, outs:[['Value','a']]},
+    s2:{kind:'signal', title:'Device 1 · Axis 2', x:30,  y:170, src:'d1', sk:'a', si:2, outs:[['Value','a']]},
+    y1:{kind:'sensory', title:'XY Position', x:280, y:80, ins:[['X','a'],['Y','a']], outs:[['X','a'],['Y','a']], code:'x = in.X * width/2\ny = in.Y * height/2'},
+    m1:{kind:'motor', title:'Breathe', x:280, y:300, ins:[], outs:[['Glow','a']], code:'glow = 0.6 + 0.4 * sin(time * 2)'},
+    n1:{kind:'neuro', title:'Stick Dot', x:530, y:110, mode:'live', prim:'Dot', ins:[['X','a'],['Y','a'],['Glow','a']], outs:[['Layer','l']]},
+    n2:{kind:'neuro', title:'Radial Grid', x:530, y:310, mode:'static', prim:'Grid', ins:[['Glow','a']], outs:[['Layer','l']]},
+    v1:{kind:'vizlet', title:'Vizlet: Right Stick', x:780, y:200, ins:[['Layer 1 (top)','l'],['Layer 2','l'],['+ add layer','l']], outs:[]}
+  }, wires:[
+    ['s1',0,'y1',0], ['s2',0,'y1',1], ['y1',0,'n1',0], ['y1',1,'n1',1],
+    ['m1',0,'n1',2], ['m1',0,'n2',0], ['n1',0,'v1',0], ['n2',0,'v1',1]
+  ], sel:'y1'},
+  btn:{ title:'Button Light', nodes:{
+    s3:{kind:'signal', title:'Device 1 · Button 3', x:30, y:120, src:'d1', sk:'b', si:3, outs:[['On','b']]},
+    y2:{kind:'sensory', title:'Toggle', x:280, y:120, ins:[['Press','b']], outs:[['On','b']], code:'on = rising(in.Press) ? !on : on'},
+    n3:{kind:'neuro', title:'Lamp', x:530, y:90, mode:'live', prim:'Dot', ins:[['Lit','b']], outs:[['Layer','l']]},
+    n4:{kind:'neuro', title:'Label', x:530, y:240, mode:'static', prim:'Text', ins:[], outs:[['Layer','l']]},
+    v2:{kind:'vizlet', title:'Vizlet: Button Light', x:780, y:150, ins:[['Layer 1 (top)','l'],['Layer 2','l'],['+ add layer','l']], outs:[]}
+  }, wires:[
+    ['s3',0,'y2',0], ['y2',0,'n3',0], ['n3',0,'v2',0], ['n4',0,'v2',1]
+  ], sel:'y2'}
+};
+var curDoc = 'stick';
+var nodes = docs.stick.nodes, wires = docs.stick.wires;
+function renderDocTabs(){
+  document.getElementById('dtabs').innerHTML = Object.keys(docs).map(function(k){
+    return '<div class="dtab'+(k===curDoc?' active':'')+'" onclick="openDoc(\''+k+'\')">&#9638; '+docs[k].title+' <span class="x">&times;</span></div>';
+  }).join('') + '<div class="dtab add" title="New Vizlet (opens its window right away)">+ New Vizlet</div>';
+}
+function openDoc(k){
+  docs[curDoc].sel = selected;
+  curDoc = k; nodes = docs[k].nodes; wires = docs[k].wires; selected = docs[k].sel;
+  document.getElementById('crumbdoc').textContent = docs[k].title;
+  document.querySelector('.menubar .doc').innerHTML = 'Vizlet: '+docs[k].title+' &bull; unsaved';
+  renderDocTabs(); renderNodes(); renderDetails(); drawPreview();
+}
+var kindLabel = {signal:'SIGNAL', sensory:'SENSORY SYNAPSE', motor:'MOTOR SYNAPSE', neuro:'NEURONODE', vizlet:'VIZLET'};
+var selected = 'y1', nextId = 1;
+var graph = document.getElementById('graph');
+
+function isWired(id, side, idx){ return wires.some(function(w){ return side==='out' ? (w[0]===id && w[1]===idx) : (w[2]===id && w[3]===idx); }); }
+function nodeHTML(id){
+  var n = nodes[id], h='';
+  var extra = n.kind==='neuro' ? '<span class="badge '+n.mode+'">'+n.mode.toUpperCase()+'</span>' : '';
+  h += '<div class="nh" onmousedown="startDrag(event,\''+id+'\')">'+n.title+' '+extra+'<small>'+kindLabel[n.kind]+'</small></div>';
+  h += '<div class="nb"><div class="col in">';
+  (n.ins||[]).forEach(function(p,i){ h += '<div class="p"><span class="pd '+p[1]+(isWired(id,'in',i)?' wired':'')+'" data-pin="'+id+':in:'+i+'"></span>'+p[0]+'</div>'; });
+  h += '</div><div class="col out">';
+  if(n.kind==='signal') h += '<div class="p"><span class="nval" data-nv="'+id+'"></span></div>';
+  (n.outs||[]).forEach(function(p,i){ h += '<div class="p">'+p[0]+'<span class="pd '+p[1]+(isWired(id,'out',i)?' wired':'')+'" data-pin="'+id+':out:'+i+'"></span></div>'; });
+  h += '</div></div>';
+  if(n.code) h += '<div class="nfoot">'+n.code.split('\n')[0]+(n.code.indexOf('\n')>-1?' …':'')+'</div>';
+  if(n.kind==='neuro') h += '<div class="nfoot">'+n.prim+(n.mode==='static'?' · static, no data':' · fed by Sensory Synapse')+'</div>';
+  return h;
+}
+function renderNodes(){
+  graph.querySelectorAll('.node').forEach(function(e){ e.remove(); });
+  Object.keys(nodes).forEach(function(id){
+    var n = nodes[id], el = document.createElement('div');
+    el.className = 'node '+n.kind+(id===selected?' sel':'');
+    el.id = 'node-'+id; el.style.left = n.x+'px'; el.style.top = n.y+'px';
+    el.innerHTML = nodeHTML(id);
+    el.addEventListener('mousedown', function(){ if(selected!==id || rtab!=='node'){ selected=id; rtab='node'; markSel(); renderDetails(); } });
+    graph.appendChild(el);
+  });
+  drawWires(); updateNodeValues();
+}
+function markSel(){ graph.querySelectorAll('.node').forEach(function(e){ e.classList.toggle('sel', e.id==='node-'+selected); }); }
+function pinPos(id, side, idx){
+  var el = graph.querySelector('[data-pin="'+id+':'+side+':'+idx+'"]'); if(!el) return null;
+  var r = el.getBoundingClientRect(), g = graph.getBoundingClientRect();
+  return {x:r.left-g.left+r.width/2, y:r.top-g.top+r.height/2};
+}
+var pinColor = {a:'#33D7E8', b:'#B78CD9', l:'#4FC56B'};
+function drawWires(){
+  var svg = document.getElementById('wires'), h='';
+  wires.forEach(function(w){
+    var a = pinPos(w[0],'out',w[1]), b = pinPos(w[2],'in',w[3]); if(!a||!b) return;
+    var kind = nodes[w[0]].outs[w[1]][1], dx = Math.max(50, Math.abs(b.x-a.x)/2);
+    h += '<path d="M'+a.x+','+a.y+' C'+(a.x+dx)+','+a.y+' '+(b.x-dx)+','+b.y+' '+b.x+','+b.y+'" fill="none" stroke="'+pinColor[kind]+'" stroke-width="2" opacity=".85"/>';
+  });
+  svg.innerHTML = h;
+}
+function updateNodeValues(){
+  graph.querySelectorAll('[data-nv]').forEach(function(el){
+    var n = nodes[el.dataset.nv];
+    el.textContent = n.sk==='a' ? axisVal(n.src,n.si).toFixed(2) : (btnVal(n.src,n.si)?'ON':'off');
+  });
+}
+var drag = null;
+function startDrag(e, id){
+  e.preventDefault(); selected = id; rtab = 'node'; markSel(); renderDetails();
+  drag = {id:id, sx:e.clientX, sy:e.clientY, ox:nodes[id].x, oy:nodes[id].y};
+}
+document.addEventListener('mousemove', function(e){
+  if(!drag) return;
+  var n = nodes[drag.id]; n.x = drag.ox + e.clientX - drag.sx; n.y = drag.oy + e.clientY - drag.sy;
+  var el = document.getElementById('node-'+drag.id); el.style.left = n.x+'px'; el.style.top = n.y+'px';
+  drawWires();
+});
+document.addEventListener('mouseup', function(){ drag = null; });
+
+/* drag a Signal from the left panel onto the graph */
+var dragging = null;
+function dragSig(e, src, kind, i, lbl){ dragging = {src:src, kind:kind, i:i, lbl:lbl}; e.dataTransfer.effectAllowed='copy'; }
+graph.addEventListener('dragover', function(e){ if(dragging){ e.preventDefault(); graph.classList.add('dropok'); } });
+graph.addEventListener('dragleave', function(){ graph.classList.remove('dropok'); });
+graph.addEventListener('drop', function(e){
+  e.preventDefault(); graph.classList.remove('dropok'); if(!dragging) return;
+  var g = graph.getBoundingClientRect(), id = 'sx'+(nextId++);
+  nodes[id] = {kind:'signal', title:dragging.lbl, x:e.clientX-g.left-80, y:e.clientY-g.top-15, src:dragging.src, sk:dragging.kind, si:dragging.i, outs:[[dragging.kind==='a'?'Value':'On', dragging.kind]]};
+  selected = id; dragging = null; renderNodes(); renderDetails();
+});
+function addNode(kind){
+  var id = kind[0]+'x'+(nextId++), base = {kind:kind, x:300+nextId*12, y:420-nextId*10};
+  if(kind==='sensory'){ base.title='New Sensory Synapse'; base.ins=[['In 1','a']]; base.outs=[['Out 1','a']]; base.code='out1 = in.In1'; }
+  if(kind==='motor'){ base.title='New Motor Synapse'; base.ins=[]; base.outs=[['Out 1','a']]; base.code='out1 = sin(time)'; }
+  if(kind==='neuro'){ base.title='New NeuroNode'; base.mode='static'; base.prim='(choose type)'; base.ins=[]; base.outs=[['Layer','l']]; }
+  nodes[id] = base; selected = id; renderNodes(); renderDetails();
+}
+
+/* ---------- Right panel: Selected Node | Vizlet Window ---------- */
+var rtab = 'node';
+var winDefaults = function(name, w, h, x, y){ return {name:name, tags:'', id:fakeId(), w:w, h:h, x:x, y:y, onTop:true, transparent:true, clickThrough:false, locked:false, bg:'#000000', bgOpacity:0, render:'Desktop', vis:'Always visible', modes:{}}; };
+function fakeId(){ return 'xxxxxxxx'.replace(/x/g,function(){return (Math.random()*16|0).toString(16);}); }
+docs.stick.win = winDefaults('Right Stick', 300, 300, 1280, 620);
+docs.btn.win = winDefaults('Button Light', 300, 70, 1280, 940);
+docs.stick.win.tags = 'stick, axes'; docs.btn.win.tags = 'button';
+// visual properties on the NeuroNodes (used by the preview)
+Object.assign(docs.stick.nodes.n1, {color:'#FF7100', size:9, opacity:1, px:0, py:0, pw:300, ph:300, rot:0, shown:true, defaults:{X:0, Y:0, Glow:1}});
+Object.assign(docs.stick.nodes.n2, {color:'#33D7E8', size:4, opacity:1, px:0, py:0, pw:300, ph:300, rot:0, shown:true, defaults:{Glow:1}});
+Object.assign(docs.btn.nodes.n3, {color:'#4FC56B', size:16, opacity:1, px:24, py:19, pw:32, ph:32, rot:0, shown:true, defaults:{Lit:false}});
+Object.assign(docs.btn.nodes.n4, {color:'#C2C2C2', size:15, opacity:1, px:72, py:20, pw:200, ph:30, rot:0, shown:true, text:'BUTTON 3', defaults:{}});
+var modeList = ['Ship — Normal Flight','Supercruise','SRV','On Foot','Docked / Station','FSS Scanner'];
+
+function setRTab(t){ rtab = t; renderDetails(); }
+function sec(title, body, open){ return '<details class="dsec"'+(open===false?'':' open')+'><summary>'+title+'</summary><div class="in">'+body+'</div></details>'; }
+function fld(label, obj, key, type, extra){
+  var o = obj==='win' ? docs[curDoc].win : nodes[selected], v = o[key], d = 'data-o="'+obj+'" data-k="'+key+'"';
+  if(type==='check') return '<label class="chk"><input type="checkbox" '+d+(v?' checked':'')+'> '+label+'</label>';
+  if(type==='color') return '<div class="row"><label>'+label+'</label><input type="color" '+d+' value="'+v+'" class="sw"><input '+d+' value="'+v+'" class="hex"></div>';
+  if(type==='range') return '<div class="row"><label>'+label+'</label><input type="range" min="0" max="1" step="0.05" '+d+' value="'+v+'"><span class="rv">'+(+v).toFixed(2)+'</span></div>';
+  if(type==='select') return '<div class="row"><label>'+label+'</label><select '+d+'>'+extra.map(function(x){return '<option'+(x===v?' selected':'')+'>'+x+'</option>';}).join('')+'</select></div>';
+  if(type==='ro') return '<div class="row"><label>'+label+'</label><input value="'+v+'" readonly class="ro"></div>';
+  return '<div class="row"><label>'+label+'</label><input '+(type==='num'?'type="number" ':'')+d+' value="'+v+'"></div>';
+}
+function pair(label, obj, k1, k2){
+  var o = obj==='win' ? docs[curDoc].win : nodes[selected];
+  return '<div class="row"><label>'+label+'</label><input type="number" data-o="'+obj+'" data-k="'+k1+'" value="'+o[k1]+'"><input type="number" data-o="'+obj+'" data-k="'+k2+'" value="'+o[k2]+'"></div>';
+}
+function pinRows(list, side){
+  return list.map(function(p,i){
+    return '<div class="row pinrow"><span class="pd '+p[1]+'"></span><input value="'+p[0]+'" oninput="nodes[selected].'+side+'['+i+'][0]=this.value;renderNodes()"><select onchange="nodes[selected].'+side+'['+i+'][1]=this.value;renderNodes();renderDetails()"><option value="a"'+(p[1]==='a'?' selected':'')+'>number</option><option value="b"'+(p[1]==='b'?' selected':'')+'>on/off</option></select><span class="rm" onclick="nodes[selected].'+side+'.splice('+i+',1);wires=wires.filter(function(w){return true;});renderNodes();renderDetails()">&times;</span></div>';
+  }).join('') + '<span class="addpin" onclick="nodes[selected].'+side+'.push([\'New\',\'a\']);renderNodes();renderDetails()">+ add '+(side==='ins'?'input':'output')+'</span>';
+}
+
+function renderDetails(){
+  var d = document.getElementById('details'), h = '';
+  document.getElementById('rt-node').classList.toggle('active', rtab==='node');
+  document.getElementById('rt-win').classList.toggle('active', rtab==='win');
+  if(rtab==='win'){ d.innerHTML = winPanel(); updateDetailValue(); return; }
+  var n = nodes[selected];
+  if(!n){ d.innerHTML = '<div class="empty">Select something on the graph.</div>'; return; }
+  h += '<div class="selcard '+n.kind+'"><span class="k">'+kindLabel[n.kind]+'</span><input value="'+n.title+'" oninput="nodes[selected].title=this.value;document.querySelector(\'#node-\'+selected+\' .nh\').firstChild.textContent=this.value+\' \'"></div>';
+  if(n.kind==='signal'){
+    var s = srcById(n.src);
+    h += sec('SOURCE', '<div class="row"><label>From</label><input value="'+s.label+'" readonly class="ro"></div>'+
+      '<div class="row"><label>Signal</label><input value="'+(n.sk==='a'?'Axis ':'Button ')+n.si+'" readonly class="ro"></div>'+
+      '<div class="row"><label>Type</label><input value="'+(n.sk==='a'?'Axis (number)':'Button (on/off)')+'" readonly class="ro"></div>'+
+      '<div class="row"><label>Range</label><input value="'+(n.sk==='a'?'-1 .. 1 (normalized)':'off / on')+'" readonly class="ro"></div>'+
+      '<div class="row"><label>Live value</label><input data-dv="1" readonly class="ro"></div>');
+    h += '<div class="empty">A Signal has nothing to edit. It carries no meaning; wire it into a Sensory Synapse to give it one.</div>';
+  }
+  if(n.kind==='sensory' || n.kind==='motor'){
+    h += sec('INPUT PINS', n.kind==='motor' && !n.ins.length ? '<div class="empty">Motor Synapses take no data. They run on time only.</div>' : pinRows(n.ins,'ins'));
+    h += sec('OUTPUT PINS', pinRows(n.outs,'outs'));
+    h += sec('STARCALC', '<div class="row"><label>View as</label><select><option>Script</option><option>Visual (drag and wire)</option></select></div><textarea class="code" oninput="nodes[selected].code=this.value">'+n.code+'</textarea><div class="empty">Same engine, two views.</div>');
+  }
+  if(n.kind==='neuro'){
+    h += sec('LAYER', '<div class="row"><label>Type</label><select><option>'+n.prim+'</option><option>Dot</option><option>Bar</option><option>Line</option><option>Arc</option><option>Text</option><option>Grid</option><option>Bitmap</option><option>Parametric</option></select></div>'+
+      '<div class="row"><label>Mode</label><input class="ro" readonly value="'+n.mode.toUpperCase()+(n.mode==='live'?' (fed by a Sensory Synapse)':' (no data)')+'"></div>'+
+      fld('Shown','node','shown','check'));
+    h += sec('PLACEMENT IN WINDOW', pair('X / Y','node','px','py') + pair('W / H','node','pw','ph') + fld('Rotation','node','rot','num') + '<div class="empty">In window pixels, from the top left.</div>');
+    var app = fld('Color','node','color','color') + fld('Opacity','node','opacity','range');
+    if(n.prim==='Text') app = fld('Text','node','text','text') + app + fld('Font size','node','size','num');
+    else if(n.prim==='Grid') app += fld('Rings','node','size','num');
+    else app += fld('Size','node','size','num');
+    h += sec('APPEARANCE', app);
+    var dk = Object.keys(n.defaults||{});
+    h += sec('PIN DEFAULTS', dk.length ? dk.map(function(k){ var v=n.defaults[k]; return '<div class="row"><label>'+k+'</label><input value="'+v+'" '+(isWiredName(k)?'readonly class="ro" title="Wired: value comes from the graph"':'')+'></div>'; }).join('') + '<div class="empty">Used when a pin is not wired. Wired pins show greyed out.</div>' : '<div class="empty">No input pins.</div>', false);
+  }
+  if(n.kind==='vizlet'){
+    h += sec('LAYERS (TOP TO BOTTOM)', n.ins.filter(function(p){return p[0].indexOf('+')<0;}).map(function(p,i){ var w = wires.filter(function(x){return x[2]===selected && x[3]===i;})[0]; return '<div class="row"><label>'+p[0]+'</label><input class="ro" readonly value="'+(w?nodes[w[0]].title:'(empty)')+'"></div>'; }).join(''));
+    h += '<button class="btnlink" onclick="setRTab(\'win\')">Edit Vizlet window properties &rarr;</button>';
+  }
+  d.innerHTML = h; updateDetailValue();
+}
+function isWiredName(pinName){
+  var n = nodes[selected], i = (n.ins||[]).map(function(p){return p[0];}).indexOf(pinName);
+  return i>=0 && wires.some(function(w){ return w[2]===selected && w[3]===i; });
+}
+function winPanel(){
+  var w = docs[curDoc].win, h = '';
+  h += '<div class="selcard vizlet"><span class="k">VIZLET WINDOW</span><input data-o="win" data-k="name" value="'+w.name+'"></div>';
+  h += sec('IDENTITY', fld('Tags','win','tags','text') + fld('ID','win','id','ro') + '<div class="row"><label>File</label><input class="ro" readonly value="'+w.name.replace(/\s+/g,'')+'-'+w.id+'.vizlet"></div>');
+  h += sec('SIZE AND POSITION', pair('W / H','win','w','h') + pair('X / Y','win','x','y') + '<div class="empty">Also changes when you drag or resize the window itself on the desktop.</div>');
+  h += sec('WINDOW BEHAVIOUR', fld('Always on top','win','onTop','check') + fld('Transparent background','win','transparent','check') + fld('Click-through (mouse passes to the game)','win','clickThrough','check') + fld('Locked (cannot be moved)','win','locked','check'));
+  h += sec('BACKGROUND', fld('Color','win','bg','color') + fld('Opacity','win','bgOpacity','range'), !w.transparent);
+  h += sec('OUTPUT', fld('Show on','win','render','select',['Desktop','Desktop+ (capture window for OBS)']));
+  var ml = modeList.map(function(m){ return '<label class="chk"><input type="checkbox" '+(w.modes[m]?'checked':'')+' onchange="docs[curDoc].win.modes[\''+m+'\']=this.checked"> '+m+'</label>'; }).join('');
+  h += sec('WHEN TO SHOW', fld('Visibility','win','vis','select',['Always visible','Visible in…','Hidden in…']) + (w.vis==='Always visible' ? '' : '<div class="empty">Modes reported by the Elite Intel plugin:</div>'+ml));
+  return h;
+}
+document.getElementById('details').addEventListener('input', onDetailEdit);
+document.getElementById('details').addEventListener('change', onDetailEdit);
+function onDetailEdit(e){
+  var el = e.target, o = el.dataset.o, k = el.dataset.k; if(!o||!k) return;
+  var obj = o==='win' ? docs[curDoc].win : nodes[selected];
+  var v = el.type==='checkbox' ? el.checked : (el.type==='number'||el.type==='range') ? parseFloat(el.value)||0 : el.value;
+  obj[k] = v;
+  if(el.type==='range'){ var rv = el.parentNode.querySelector('.rv'); if(rv) rv.textContent = (+v).toFixed(2); }
+  if(el.type==='color' || el.classList.contains('hex')) el.parentNode.querySelectorAll('[data-k="'+k+'"]').forEach(function(x){ if(x!==el) x.value = v; });
+  if(o==='win' && k==='name'){ docs[curDoc].title = v; renderDocTabs(); document.getElementById('crumbdoc').textContent = v; }
+  if(o==='win' && (k==='vis' || k==='transparent') && e.type==='change') renderDetails();
+  syncWindows(); drawPreview();
+}
+function syncWindows(){
+  [['stick','vcanvas','vwin-stick'],['btn','vcanvas2','vwin-btn']].forEach(function(a){
+    var w = docs[a[0]].win, c = document.getElementById(a[1]), win = document.getElementById(a[2]);
+    var cw = Math.max(40, Math.min(800, w.w|0)), ch = Math.max(30, Math.min(800, w.h|0));
+    if(c.width!==cw) c.width = cw; if(c.height!==ch) c.height = ch;
+    win.querySelector('.vtitle span').textContent = w.name + (w.locked?' 🔒':'') + (w.clickThrough?' ↗':'');
+    win.querySelector('.vsize').textContent = cw+' × '+ch;
+    var bgA = w.transparent ? 0 : w.bgOpacity;
+    c.style.background = 'rgba('+parseInt(w.bg.slice(1,3),16)+','+parseInt(w.bg.slice(3,5),16)+','+parseInt(w.bg.slice(5,7),16)+','+bgA+')';
+  });
+}
+
+function updateDetailValue(){
+  var el = document.querySelector('[data-dv]'), n = nodes[selected]; if(!el||!n||n.kind!=='signal') return;
+  el.value = n.sk==='a' ? axisVal(n.src,n.si).toFixed(3) : (btnVal(n.src,n.si)?'ON':'off');
+}
+
+/* ---------- Vizlet preview: runs the example graph ---------- */
+var view = 'graph', dotVisible = true, lastPress = false, frame = 0;
+function showView(v){
+  view = v;
+  document.getElementById('gt-graph').classList.toggle('active', v==='graph');
+  document.getElementById('gt-preview').classList.toggle('active', v==='preview');
+  document.getElementById('graph').style.display = v==='graph' ? '' : 'none';
+  document.getElementById('preview').style.display = v==='preview' ? '' : 'none';
+  document.getElementById('crumbview').textContent = v==='graph' ? 'Graph' : 'Vizlet Preview';
+  if(v==='graph') drawWires();
+  drawPreview();
+}
+function stepGraph(){
+  // Toggle synapse: flip on each new press of Device 1 Button 3
+  var press = btnVal('d1',3);
+  if(press && !lastPress) dotVisible = !dotVisible;
+  lastPress = press;
+}
+function drawPreview(){
+  if(view!=='preview') return;
+  var c = document.getElementById('vcanvas'), g = c.getContext('2d'), W = c.width, H = c.height, cx = W/2, cy = H/2;
+  var t = frame/12.5;                       // seconds
+  var glow = 0.6 + 0.4*Math.sin(t*2);       // Breathe (Motor Synapse)
+  var ax = axisVal('d1',1), ay = axisVal('d1',2);
+  var x = ax * W/2 * 0.85, y = ay * H/2 * 0.85;   // XY Position (Sensory Synapse)
+  g.clearRect(0,0,W,H);
+  // Layer 2: Radial Grid (Static), glow from Breathe
+  g.save(); g.globalAlpha = 0.25 + 0.35*glow; var N2=docs.stick.nodes.n2, N1=docs.stick.nodes.n1; g.globalAlpha *= N2.opacity; g.strokeStyle = N2.color; g.lineWidth = 1; g.setLineDash([4,4]);
+  if(N2.shown) for(var r=0, step=Math.min(W,H)/2/Math.max(1,N2.size); r<N2.size; r++){ var rr=step*(r+0.85); g.beginPath(); g.arc(cx,cy,rr,0,Math.PI*2); g.stroke(); }
+  g.setLineDash([]); if(N2.shown){ g.beginPath(); g.moveTo(0,cy); g.lineTo(W,cy); g.moveTo(cx,0); g.lineTo(cx,H); g.stroke(); }
+  g.restore();
+  // Layer 1: Stick Dot (Live)
+  if(N1.shown){ g.save(); g.shadowColor = N1.color; g.shadowBlur = 8 + 22*glow; g.fillStyle = N1.color; g.globalAlpha = (0.75 + 0.25*glow)*N1.opacity;
+  g.beginPath(); g.arc(cx+x, cy-y, Math.max(1,N1.size), 0, Math.PI*2); g.fill(); g.restore(); }
+
+  // Button Light Vizlet: Lamp (Live, lit by Toggle) + Label (Static)
+  var c2 = document.getElementById('vcanvas2'), g2 = c2.getContext('2d');
+  g2.clearRect(0,0,c2.width,c2.height);
+  g2.save();
+  var N3=docs.btn.nodes.n3, N4=docs.btn.nodes.n4, lx=N3.px+N3.pw/2, ly=N3.py+N3.ph/2, lr=Math.max(2,N3.size);
+  g2.globalAlpha = N3.opacity;
+  if(N3.shown){ if(dotVisible){ g2.shadowColor = N3.color; g2.shadowBlur = 18; g2.fillStyle = N3.color; } else { g2.fillStyle = '#1B2A22'; }
+  g2.beginPath(); g2.arc(lx, ly, lr, 0, Math.PI*2); g2.fill(); }
+  g2.restore();
+  if(N3.shown){ g2.strokeStyle = '#2D3A44'; g2.lineWidth = 1; g2.beginPath(); g2.arc(lx, ly, lr, 0, Math.PI*2); g2.stroke(); }
+  if(N4.shown){ g2.globalAlpha = N4.opacity; g2.fillStyle = N4.color; g2.font = '600 '+N4.size+'px Segoe UI, sans-serif'; g2.textBaseline = 'middle';
+  g2.fillText(N4.text, N4.px, N4.py+N4.ph/2); var tw = g2.measureText(N4.text).width;
+  g2.fillStyle = dotVisible ? N3.color : '#6F7D89'; g2.font = '700 13px Consolas, monospace';
+  g2.fillText(dotVisible ? 'ON' : 'OFF', N4.px+tw+12, N4.py+N4.ph/2+1); g2.globalAlpha = 1; }
+
+  document.getElementById('vwin-stick').classList.toggle('cur', curDoc==='stick');
+  document.getElementById('vwin-btn').classList.toggle('cur', curDoc==='btn');
+
+  if(curDoc==='stick'){
+    document.getElementById('players').innerHTML =
+      '<div class="lrow"><span class="badge live">LIVE</span><span class="nm">1 &middot; Stick Dot</span><span class="st on">shown</span></div>'+
+      '<div class="lrow"><span class="badge static">STATIC</span><span class="nm">2 &middot; Radial Grid</span><span class="st on">shown</span></div>';
+    document.getElementById('pfeed').innerHTML =
+      '<div class="row"><label>Axis 1 &rarr; X</label><span class="v">'+ax.toFixed(2)+'</span></div>'+
+      '<div class="row"><label>Axis 2 &rarr; Y</label><span class="v">'+ay.toFixed(2)+'</span></div>'+
+      '<div class="row"><label>Breathe glow</label><span class="v">'+glow.toFixed(2)+'</span></div>'+
+      '<div class="hint" style="margin-top:4px">The dot follows Axis 1 and 2 through the XY Position Synapse. The grid breathes from the Motor Synapse but stays Static, because no data reaches it.</div>';
+  } else {
+    document.getElementById('players').innerHTML =
+      '<div class="lrow"><span class="badge live">LIVE</span><span class="nm">1 &middot; Lamp</span><span class="st'+(dotVisible?' on':'')+'">'+(dotVisible?'lit':'dark')+'</span></div>'+
+      '<div class="lrow"><span class="badge static">STATIC</span><span class="nm">2 &middot; Label</span><span class="st on">shown</span></div>';
+    document.getElementById('pfeed').innerHTML =
+      '<div class="row"><label>Button 3</label><span class="v">'+(btnVal('d1',3)?'ON':'off')+'</span></div>'+
+      '<div class="row"><label>Toggle state</label><span class="v">'+(dotVisible?'ON':'OFF')+'</span></div>'+
+      '<div class="hint" style="margin-top:4px">Each press of Button 3 flips the Toggle Synapse, which lights or darkens the Lamp.</div>';
+  }
+}
+
+function toggleLive(){ live=!live; document.getElementById('livebtn').classList.toggle('on', live); }
+function toggleDrawer(){ document.getElementById('drawer').classList.toggle('open'); }
+
+renderTabs(); renderSrc(); renderDocTabs(); renderNodes(); renderDetails(); syncWindows();
+window.addEventListener('resize', drawWires);
+setInterval(function(){ if(!live) return; tick++; frame++; stepGraph(); updateSrcValues(); updateNodeValues(); updateDetailValue(); drawPreview(); }, 80);
+</script>
+</body>
+</html>
