@@ -19,6 +19,26 @@ starvizion-render = { path = "crates/render" }
 starvizion-provider-api = { path = "crates/provider-api" }
 starvizion-plugin-elite-intel = { path = "plugins/elite-intel" }
 
+# WHY: sdl3-sys, not the `sdl3` wrapper: the wrapper only runs on the main thread and does not expose a joystick's
+# vendor, product, serial or path. SDL is built from source and linked statically, so there is no SDL3.dll to ship
+# and nothing to install; only the joystick subsystem and its HIDAPI drivers are built. `sdl-unix-console-build`
+# lets SDL build on Linux without X11 or Wayland headers, since StarVizion opens no SDL window.
+sdl3-sys = { version = "0.7.4", default-features = false, features = [
+    "build-from-source-static",
+    "sdl-joystick",
+    "sdl-hidapi",
+    "sdl-unix-console-build",
+    "no-sdl-audio",
+    "no-sdl-video",
+    "no-sdl-gpu",
+    "no-sdl-render",
+    "no-sdl-camera",
+    "no-sdl-haptic",
+    "no-sdl-dialog",
+    "no-sdl-tray",
+] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

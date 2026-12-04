@@ -39,15 +39,19 @@ Every device is read generically, from what it reports about itself. There is no
 
 - **Numbered only.** A Signal is "Device 2, Axis 6", never "throttle" or "pitch". A label exists only where the user
   writes one, on a Synapse or a NeuroNode.
-- **Every axis is treated the same.** Each is normalized at the door from the device's own min/max to −1.0..1.0.
-  Whether it has a centre is the user's choice inside a Synapse. *(Alan, 2026-12-04: −1.0..1.0, matching StarCalc's
-  Input Variables table, subject to what SDL3 actually reports for real devices; Input slice 1 checks and records it
-  here.)*
+- **Every axis is treated the same.** Each arrives as a number from −1.0 to 1.0. Whether it has a centre is the
+  user's choice inside a Synapse. *(Alan, 2026-12-04: −1.0..1.0, matching StarCalc's Input Variables table.)*
+  *Checked 2026-12-04 in Input slice 1 with a Thrustmaster T.16000M, a VKB Gladiator EVO R and a VKB S-TECS throttle:*
+  SDL3 has already scaled every axis from the device's own min/max to −32768..32767, so StarVizion never sees the
+  device's range. The input layer maps that to −1.0..1.0 one half at a time, so the ends are exactly −1.0 and 1.0
+  and SDL's 0 is exactly 0.0. Real devices read a hair off zero at rest (up to about 0.004) and some sticks stop just
+  short of ±1.0 at full travel (about ±0.995); deadbands and calibration are for Synapses, not the input layer.
 - **Hats are buttons.** What a hat becomes depends on what the device reports (*Alan, 2026-12-04*). A device that
   reports its hat as plain buttons gives plain buttons. A hat reported through SDL's hat API is expanded once, in the
-  input layer, into one button per direction; centred means none is pressed. Whether that is 4 buttons (a diagonal
-  presses two) or 8 (a diagonal is its own button) is settled in Input slice 1 from real devices. Hat buttons are
-  numbered after the device's own buttons.
+  input layer, into **four buttons: up, right, down, left**, numbered after the device's own buttons, four per hat in
+  the device's hat order. A diagonal presses two of them; centred presses none. *(Settled 2026-12-04 in Input slice 1:
+  SDL reports a hat as four direction bits, a diagonal being two bits set, and both test sticks' hats behaved that
+  way. A Synapse can still treat a diagonal as its own state: `up && right`.)*
 - **Keyboard and mouse** fit the same shape: keys and mouse buttons are buttons, mouse X/Y and wheel are axes.
   Keyboard capture stays opt-in ([D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)).
 
@@ -56,6 +60,15 @@ Every device is read generically, from what it reports about itself. There is no
 A device is identified by **vendor ID + product ID + serial number**, with the **device path** as the tie-break when
 the serial is missing or two devices share one. Vizlet files store this identity, so a Vizlet finds its device
 again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-node-system.md#multi-device-identity).
+
+- **Where it lives.** The type is `DeviceIdentity` in `crates/model`, so a Vizlet file can store it, and `crates/input`
+  depends on `model` to fill it in ([D25](DECISIONS.md#d25-the-device-identity-type-lives-in-model)).
+- **Matching.** Vendor, product and serial must all match. Only when that leaves more than one device does the path
+  decide; two identical devices without a serial that both moved to new ports are not guessed at.
+- **Serials are often missing.** None of the three test devices (Thrustmaster T.16000M, VKB Gladiator EVO R, VKB
+  S-TECS) reports a serial through SDL3 on Linux (*2026-12-04*), so for them identity comes down to the device path.
+- **While a device is connected**, Signals carry a short-lived device key instead of the full identity. A replugged
+  device gets a new key and is found again by its identity.
 
 ### Plugin Signals
 

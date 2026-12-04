@@ -21,28 +21,44 @@ StarVizion only reads: it never opens a device exclusively and never sends anyth
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/input/Cargo.toml`, `src/lib.rs` | Crate scaffold, no dependencies | scaffold |
+| `crates/input/Cargo.toml` | Depends on `starvizion-model`, `sdl3-sys` (SDL3 built from source, joystick only), `tracing` | 1 |
+| `crates/input/src/lib.rs` | `InputThread` (start with a wake callback, `events()`, stop on drop), `InputError` | 1 |
+| `crates/input/src/signal.rs` | `DeviceKey`, `SignalKind`, `SignalId`, `SignalValue`, `DeviceInfo`, `InputEvent` | 1 |
+| `crates/input/src/device_state.rs` | Axis normalization, hat expansion, change-only publishing (plain data, tested) | 1 |
+| `crates/input/src/sdl.rs` | The SDL3 backend: the only module with `unsafe`; the input thread's loop | 1 |
+| `crates/input/examples/signals.rs` | Prints every device and change, for checking real hardware | 1 |
+| `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25) | 1 |
 
 ## Open questions
 
-- **Axis range.** −1.0..1.0 is agreed in principle (Alan, 2026-12-04), but it depends on what SDL3 actually reports
-  for real devices. Slice 1 checks real data and records the result in `signals-and-synapses.md`.
-- **Hats.** Depends on what each device reports (Alan, 2026-12-04). A device that reports its hat as plain buttons
-  gives plain buttons. A device that reports a hat through SDL's hat API is expanded into one button per direction;
-  whether that is 4 buttons (a diagonal presses two) or 8 (a diagonal is its own button, as
-  `starcalc-expression-engine.md` says) is settled in slice 1 from real devices. Hat buttons are numbered after the
-  device's own buttons.
-- **Who owns the device identity type** (`input` or `model`). Settled with Krondor in slice 1 or Model slice 1,
-  whichever runs first, keeping dependencies pointing towards `model`.
+None open. Axis range, hats and the owner of the device identity type were settled in slice 1 (see its hand-off
+note).
 
 ## Slices
 
 Hand-off notes, newest first:
 
+- 2026-12-04, slice 1 done (checked by Krondor with a Thrustmaster T.16000M, VKB Gladiator EVO R and VKB S-TECS on
+  Linux).
+  - Decided: axes map SDL's −32768..32767 to −1.0..1.0 one half at a time; a hat is four buttons (up, right, down,
+    left) after the device's own buttons; `DeviceIdentity` lives in `model` (D25). All recorded in
+    `signals-and-synapses.md` (Controller Signals, Device identity) and `starcalc-expression-engine.md` (Input
+    Variables).
+  - Found: the `sdl3` wrapper crate only runs on the main thread and exposes no vendor, product, serial or path, so
+    the backend uses `sdl3-sys` directly; SDL's joystick subsystem runs fine on its own thread on Linux. SDL needs
+    `sdl-unix-console-build` to build without X11/Wayland headers, `SDL_HINT_NO_SIGNAL_HANDLERS` or it swallows
+    Ctrl+C, and one `SDL_UpdateJoysticks` before reading a new device's starting values or every axis reads −1.0.
+    None of the three devices reports a serial. Build needs cmake and a C compiler (README, Building).
+  - Still to check on **Windows** (Alan or Krondor): that the example builds, reads the devices on the input thread,
+    and keeps reading while another window, such as a game, has focus.
+  - For Render 2: `InputThread::start(wake)` with a wake that requests a repaint; drain `events()` at the start of
+    each frame. `DeviceAdded` carries every current value; a replugged device arrives with a new `DeviceKey`, so the
+    Signal table finds its old tab by `DeviceIdentity`.
+
 - 2026-12-04: brief written from the aligned design docs (no code yet). Slice 1 is on the path to the 0.01 prototype
   (see the README's "Path to 0.01").
 
-### 1. Signals from SDL3: **next**
+### 1. Signals from SDL3: **done** 2026-12-04
 
 Produces: public domain types (device identity, device info with axis and button counts, Signal id = device + kind +
 number from 1, Signal value, events: device added with its current values, device removed, Signal changed). An SDL3
@@ -61,7 +77,7 @@ Done when: unit tests on plain data for normalization (min, max, centre, clampin
 The user confirms with a real stick, including unplug and replug, through an `examples/` program or log output.
 New dependencies to approve: `sdl3` (joystick subsystem only, unused features off), `tracing`.
 
-### 2. Keyboard and mouse: todo
+### 2. Keyboard and mouse: **next**
 
 Produces: mouse buttons and axes as Signals, and opt-in global keyboard capture (D5), with key events kept out of
 logs. Not needed for 0.01.

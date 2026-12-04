@@ -392,3 +392,17 @@ menus. Layout and behaviour are in [UI Layout](ui-layout.md); the definitive moc
 
 **What it supersedes:** the two-tab Vizlet Editor, Node Stack Panel, Device Input Monitor and Signal Inspector.
 
+
+## D25. The device identity type lives in `model`
+
+*Krondor, 2026-12-04, in Input slice 1.*
+
+`DeviceIdentity` (vendor ID, product ID, serial, device path, and the rule that matches a stored identity to a
+connected device) is defined in `crates/model`. `crates/input` depends on `model` and fills it in from SDL.
+
+**Why:** Vizlet files store the identity so a Vizlet finds its device again, and dependencies point towards `model`
+(`docs/CODING_STANDARD.md`). Defining it in `input` would make `model` depend on the crate that reads devices.
+
+**Follows from it:** `model` still reads no device; it only stores which device a Signal came from. While a device
+is connected, Signals carry a short-lived device key from `input` instead of the whole identity
+([Device identity](signals-and-synapses.md#device-identity)).

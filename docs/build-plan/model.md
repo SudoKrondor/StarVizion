@@ -20,12 +20,12 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/model/Cargo.toml`, `src/lib.rs` | Crate scaffold, no dependencies | scaffold |
+| `crates/model/Cargo.toml`, `src/lib.rs` | Crate manifest (no dependencies) and crate doc | scaffold |
+| `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25); slice 1 adds serde to it | Input 1 |
 
 ## Open questions
 
-- **Who owns the device identity type** (`input` or `model`); see the Input brief. Settled by whichever slice runs
-  first.
+None open. The device identity type lives here (`DeviceIdentity`, D25), added by Input slice 1.
 
 ## Slices
 

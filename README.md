@@ -56,6 +56,14 @@ cargo run               # run it
 cargo test --workspace  # all tests
 ```
 
+The first build compiles SDL3 from source and links it into StarVizion (the `sdl3-sys` crate), so there is no SDL
+to install and no `SDL3.dll` to ship. It needs **cmake** and a **C compiler** (on Windows, the Visual Studio C++ build
+tools that Rust already uses). On Linux nothing else: SDL is built without its window system, so no X11 or Wayland
+headers are needed.
+
+To check controller input on its own: `cargo run -p starvizion-input --example signals` prints every device and every
+change; Ctrl+C stops it.
+
 ## Built with
 
 Rust; [egui](https://github.com/emilk/egui) through eframe for the UI, [wgpu](https://wgpu.rs) for rendering,

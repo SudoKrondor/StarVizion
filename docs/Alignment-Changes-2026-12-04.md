@@ -80,11 +80,10 @@ open. Krondor's material that does not conflict stays as he wrote it. The defini
    the app (`build-plan/starcalc.md`).
 3. **D20 to D24** in `DECISIONS.md`, and the design-doc changes listed above (conflicts C1–C6, C9, C10 from
    `StarVizion-Data-Flow.md`).
-4. **Who owns the device identity type**, `input` or `model` (open in both briefs).
+4. **Who owns the device identity type**, `input` or `model`. *Settled 2026-12-04 in Input slice 1: `model` (D25).*
 
 ## Still open
 
-- **17:** device identity type owner. To work through with Krondor.
 - From before: app data transport (Krondor's call); whether app Signals carry colour and text; trackpads; BindForge
   friendly names; locals vs Synapses; naming a Synapse output in an expression; first stateful helpers; script ↔
   graph round trip; performance warning thresholds; first Elite Intel / Frameshift Command replicas; user template

@@ -127,6 +127,25 @@ axes and buttons are saved with the user's settings. Depends on slice 2. Not nee
 
 Done when: a Vizlet can be driven from the Simulator with no device attached; tests for the Simulator's Signal table.
 
+### 9. Proof-of-concept Vizlet: todo
+
+*Added 2026-12-04 for the proof of concept (README, "Proof of concept"). Runs before slice 3; numbered last so the
+other slice numbers stay put.*
+
+Produces: one Vizlet held in memory (nothing saved), one window for it as an egui viewport: frameless, transparent,
+always on top, draggable. One layer at a time, primitive chosen from Dot, Bar and Bitmap (a PNG file, rotated about
+its own centre). The right panel shows the layer's inputs (a name, plus a Signal dropped from the Signals panel or
+picked from a list) and its properties (position, size, rotation, opacity, visible, colour, Bar fill) as StarCalc
+fields compiled on every keystroke, with the error shown inline. Each frame the app evaluates the properties from the
+current Signal values and window variables, and repaints the Vizlet window only when a value changed.
+
+Done when: the user binds `wheel` to a stick axis, types `rotation = wheel * 450` on a Bitmap, and the image turns
+with the stick in a transparent window that stays on top while another app has focus; a typo shows inline and the
+layer keeps its last good value; with the stick still, nothing repaints. The user reports how transparency,
+always-on-top and dragging behave on Windows and Linux (findings into `vr-overlay.md`). Tests for mapping property
+values to shapes on plain data. New dependency to approve: an image decoder for PNG (`image`, PNG only). Depends on
+slice 2 and StarCalc slice 3.
+
 ## Out of scope
 
 - HoloFrames, mode-based visibility, export and import in the UI: later slices once Model slices 3 and 4 exist.

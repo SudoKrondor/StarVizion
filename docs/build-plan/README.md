@@ -54,6 +54,40 @@ Start a session with `/next-slice <section>`.
 
 In build order. A section can start once what it depends on has the slices it needs, not necessarily all of them.
 
+### Proof of concept (before 0.01)
+
+*Krondor, 2026-12-04; to go over with Alan.* The quickest way to find out whether the theory holds and how the UI
+feels, before building the graph editor, Synapses, files or the Library view: move a real stick, watch a layer react
+in its own transparent window, change a StarCalc expression and see the change at once. It also tests the riskiest
+technical piece early: an egui viewport as a frameless, transparent, always-on-top Vizlet window (D21's "still to
+prove").
+
+| Order | Slice | Waits for |
+|---|---|---|
+| 1 | Input 1, Signals from SDL3 | none |
+| 1 | Render and editor 1, App shell | none |
+| 1 | StarCalc 2, Validation and compilation | none |
+| 2 | Render and editor 2, Signals panel | Render 1, Input 1 |
+| 2 | StarCalc 3, Evaluation | StarCalc 2 |
+| 3 | Render and editor 9, Proof-of-concept Vizlet | Render 2, StarCalc 3 |
+
+What the proof of concept leaves out on purpose: the graph, Synapses (Signals bind straight to a layer, the
+pass-through shortcut in D22), saving, Undo, the Library view. Those follow the Path to 0.01 below once Krondor and
+Alan have tried it. Every slice above is also on the Path to 0.01, except Render 9, whose window code Render 4 takes
+over.
+
+**Questions it should help answer** (for the next Matrix call):
+
+- **The starter kit.** Proposal: 2D, not meshes. Every output (desktop window, OBS source, VR overlay) is a flat
+  image, and 3D models would need a 3D engine of their own. The kit is Template Library Vizlets that come with
+  artwork (wheel and pedals, HOTAS, gamepad, gauges), wired to placeholder Signals; users drop in their own Signals and
+  may swap the images. Art made in Blender can come in as pre-rendered images or sprite sheets (one frame per angle).
+  Real 3D could be a plugin later.
+- **What Bitmap would need** for that kit, beyond `vizlet-and-node-system.md` today: a pivot point for rotation, SVG
+  next to PNG, clipping or revealing by a value (a pedal that fills), and a frame index for sprite sheets.
+- **StarCalc in use.** Whether one expression per property (`rotation = wheel * 450`) feels right to type, and how
+  much of it templates and the graph should hide.
+
 ### Path to 0.01
 
 0.01 is the first build that runs end to end: a controller's Signals show live, the user wires two axes through a

@@ -150,16 +150,15 @@ Input variables are user-named. In a Synapse, each named input is wired to a Sig
 | Button | boolean | true / false |
 | Hat switch | boolean | true / false — each hat direction is a separate button |
 
-Hat switches are treated as individual buttons regardless of how the hardware reports them — a 4-way hat exposes four boolean bindings, an 8-way hat exposes eight. StarVizion does not treat hat switches as axes or POV values.
+Hat switches are treated as individual buttons regardless of how the hardware reports them: every hat exposes four boolean bindings, up, right, down and left, and a diagonal holds two of them (*settled 2026-12-04, Input slice 1; see [Signals](signals-and-synapses.md#controller-signals)*). StarVizion does not treat hat switches as axes or POV values.
 
 **"Regardless of how the hardware reports them" is doing real work here.** Confirmed 2026-09-06: the hardware
 reports a hat as a single 4-bit value (`0–7`, plus null for centred), never as booleans. The expansion into
 per-direction booleans is StarVizion's translation to perform, done once in the input layer: each hat direction is published as its own button Signal.
 
-**StarVizion and BindForge deliberately use different hat models, and that is not a defect to reconcile.**
-StarVizion shows what the hardware does, so an 8-way hat gets eight booleans and a diagonal is its own
-state. BindForge edits what Elite binds, and `.binds` names only four POV tokens per hat, so a diagonal is
-two tokens held together. Same hardware, two correct answers, because the questions differ.
+StarVizion reads hats through SDL3, which reports a hat as four direction bits, a diagonal being two of them set, so
+StarVizion and BindForge now share one hat model: four directions, a diagonal two held together. A Vizlet that wants
+a diagonal as its own state writes it in a Synapse, for example `up && right`.
 
 If an expression references a variable that has not been bound, it fails validation. An unbound variable is a hard error, not a silent default.
 
