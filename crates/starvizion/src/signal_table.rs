@@ -35,6 +35,38 @@ impl SignalTable {
         &self.devices
     }
 
+    /// The tab of the device a Signal was taken from: the one with exactly this identity, else the
+    /// first whose identity this one finds (same vendor, product and serial; the path may differ).
+    pub fn tab_of(&self, identity: &DeviceIdentity) -> Option<usize> {
+        let exact = self
+            .devices
+            .iter()
+            .position(|device| device.identity == *identity);
+        exact.or_else(|| {
+            self.devices.iter().position(|device| {
+                identity
+                    .find_in(std::slice::from_ref(&device.identity))
+                    .is_some()
+            })
+        })
+    }
+
+    /// A Signal's current value: the last one known while its device is missing, `None` if the
+    /// device was never seen this session or has no such Signal.
+    pub fn value(
+        &self,
+        identity: &DeviceIdentity,
+        kind: SignalKind,
+        number: NonZeroU16,
+    ) -> Option<SignalValue> {
+        let device = &self.devices[self.tab_of(identity)?];
+        let index = usize::from(number.get()) - 1;
+        match kind {
+            SignalKind::Axis => device.axes.get(index).copied().map(SignalValue::Axis),
+            SignalKind::Button => device.buttons.get(index).copied().map(SignalValue::Button),
+        }
+    }
+
     pub fn apply(&mut self, event: InputEvent) {
         match event {
             InputEvent::DeviceAdded(info) => self.add(info),
@@ -214,6 +246,34 @@ mod tests {
         let (a, b, _) = keys();
         let table = table_with([added(a, "/dev/input/event5"), added(b, "/dev/input/event9")]);
         assert_eq!(table.devices().len(), 2);
+    }
+
+    #[test]
+    fn a_signal_value_is_found_by_identity_even_after_a_port_change() {
+        let (a, b, _) = keys();
+        let number = |n| NonZeroU16::new(n).unwrap();
+        let table = table_with([
+            added(a, "/dev/input/event5"),
+            InputEvent::DeviceRemoved(a),
+            added(b, "/dev/input/event9"),
+            changed(b, SignalKind::Axis, 2, SignalValue::Axis(-0.5)),
+            changed(b, SignalKind::Button, 3, SignalValue::Button(true)),
+        ]);
+        let taken_before = identity("/dev/input/event5");
+        assert_eq!(
+            table.value(&taken_before, SignalKind::Axis, number(2)),
+            Some(SignalValue::Axis(-0.5))
+        );
+        assert_eq!(
+            table.value(&taken_before, SignalKind::Button, number(3)),
+            Some(SignalValue::Button(true))
+        );
+        assert_eq!(
+            table.value(&taken_before, SignalKind::Axis, number(9)),
+            None
+        );
+        let unknown = DeviceIdentity::new(0x044f, 0xb10a, None, "/dev/input/event5");
+        assert_eq!(table.value(&unknown, SignalKind::Axis, number(1)), None);
     }
 
     #[test]

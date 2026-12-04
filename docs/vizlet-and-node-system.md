@@ -97,6 +97,24 @@ The Line and Arc primitives support an optional set of tick-mark properties in S
 
 The Bar primitive's fill can originate from the midpoint (extends outward in both directions — suitable for bidirectional axes resting at centre), the low end (suitable for values ranging from zero to maximum, e.g. throttle), or the high end (reverses the direction — full value looks empty, suitable for countdown-style readouts).
 
+### Bar and Bitmap Properties
+
+*Settled by Krondor, 2026-12-04, Render and editor slice 9 (proof of concept):*
+
+- **Bar:** centre position, length, thickness, rotation (0° points right, 90° down, like a Line), fill, colour,
+  opacity, visible. The fill origin (above) is a choice, not an expression. From the low or high end, fill runs from
+  0.0 (empty) to 1.0 (full); from the midpoint it runs from −1.0 to 1.0, so an axis can be fed straight in. Values
+  outside are clamped. The bar's whole length is drawn as a faint track (its colour at 20%), so an empty bar still
+  shows where it is.
+- **Bitmap:** centre position, size, rotation, opacity, visible. Size is the image's longer side, so the image keeps
+  its proportions. It turns about its own centre. It has no colour of its own: whether images are tinted by the theme
+  is open ([D11](DECISIONS.md#d11-starvizion-owns-colour-plugins-name-colour-roles)).
+- **Fixed defaults** (what a property shows when its expression has never succeeded, per
+  [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)): 0 for positions, sizes, rotation and
+  fill; opacity 1; visible true; colour white.
+- **Window variables are in egui points:** a Vizlet's `width` and `height` are its window's size in logical pixels,
+  which are screen pixels at 100% display scaling.
+
 ### Text Properties
 
 Content (which can itself be a StarCalc expression producing a formatted string), font family, font size, bold, italic, color, and horizontal alignment. StarVizion ships one bundled fallback font used when a Vizlet references a system font not installed on the current machine — the import does not fail; the editor flags which nodes had their font substituted so the user can update them.

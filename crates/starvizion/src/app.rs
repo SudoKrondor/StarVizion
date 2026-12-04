@@ -1,15 +1,24 @@
 //! The main window: top bar, the current view, the drawer and the bottom bar
 //! (`docs/ui-layout.md`). It repaints only on input or when something asks for it (D21).
+//!
+//! It also runs the proof-of-concept Vizlet: its layer is evaluated in [`eframe::App::logic`],
+//! which runs even while the main window is minimised, and its window is redrawn only when the
+//! layer changed.
+
+use std::time::Instant;
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 use starvizion_input::InputThread;
 use tracing::Level;
 
+use crate::bitmap::BitmapImage;
 use crate::output_log::OutputLog;
+use crate::poc_vizlet::{PocLayer, PrimitiveKind};
 use crate::shell::{Drawer, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
-use crate::{editor_view, library_view};
+use crate::vizlet_window::VizletWindow;
+use crate::{editor_view, layer_panel, library_view};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -18,6 +27,13 @@ pub struct StarVizionApp {
     signals: SignalTable,
     signals_panel: SignalsPanelState,
     output_log: OutputLog,
+    layer: PocLayer,
+    bitmap: BitmapImage,
+    vizlet_window: VizletWindow,
+    /// When the Vizlet started, for `time`.
+    started: Instant,
+    /// When the layer was last evaluated, for `deltaTime`; `None` before its first frame.
+    last_evaluated: Option<Instant>,
 }
 
 impl StarVizionApp {
@@ -36,6 +52,11 @@ impl StarVizionApp {
             signals: SignalTable::default(),
             signals_panel: SignalsPanelState::default(),
             output_log,
+            layer: PocLayer::default(),
+            bitmap: BitmapImage::default(),
+            vizlet_window: VizletWindow::default(),
+            started: Instant::now(),
+            last_evaluated: None,
         }
     }
 
@@ -48,11 +69,59 @@ impl StarVizionApp {
             self.signals.apply(event);
         }
     }
+
+    /// Evaluates the layer against the current Signal values and hands it to its window, which
+    /// redraws only if it changed. While the layer reads time, this runs again next frame.
+    fn evaluate_vizlet(&mut self, context: &egui::Context) {
+        let now = Instant::now();
+        // WHY: on the Vizlet's first frame `time` and `deltaTime` are both 0 (StarCalc, Time
+        // Variables).
+        let (time, delta_time) = match self.last_evaluated {
+            None => (0.0, 0.0),
+            Some(last) => (
+                now.duration_since(self.started).as_secs_f64(),
+                now.duration_since(last).as_secs_f64(),
+            ),
+        };
+        self.last_evaluated = Some(now);
+        let signals = &self.signals;
+        self.layer
+            .evaluate(self.vizlet_window.size, time, delta_time, |signal| {
+                signals.value(&signal.device, signal.kind, signal.number)
+            });
+        self.vizlet_window
+            .publish(context, self.layer.layer(self.bitmap.texture()));
+        if self.layer.reads_time() && self.vizlet_window.open {
+            context.request_repaint();
+        }
+    }
+
+    /// A file dropped on the main window becomes the Bitmap layer's image.
+    fn take_dropped_file(&mut self, context: &egui::Context) {
+        let dropped = context.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .map(|file| file.path().to_path_buf())
+                .find(|path| !path.as_os_str().is_empty())
+        });
+        let Some(path) = dropped else {
+            return;
+        };
+        self.layer.kind = PrimitiveKind::Bitmap;
+        self.bitmap.load(path, context);
+    }
 }
 
 impl eframe::App for StarVizionApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_input();
+        self.bitmap.poll(context);
+        self.evaluate_vizlet(context);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell));
         egui::Panel::bottom("bottom_bar").show(ui, |ui| bottom_bar(ui, &mut self.shell));
         if let Some(drawer) = self.shell.drawer() {
@@ -65,11 +134,37 @@ impl eframe::App for StarVizionApp {
             View::Library => library_view::show(ui),
             View::Editor => {
                 let input_error = self.input.as_ref().err().map(String::as_str);
-                editor_view::show(ui, &mut self.shell.right_tab, |ui| {
-                    signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error);
-                });
+                let mut edited = false;
+                editor_view::show(
+                    ui,
+                    &mut self.shell.right_tab,
+                    |ui| {
+                        signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error)
+                    },
+                    |ui| {
+                        edited = layer_panel::selected_node(
+                            ui,
+                            &mut self.layer,
+                            &mut self.bitmap,
+                            &self.signals,
+                        );
+                    },
+                    |ui| layer_panel::vizlet_window(ui, &mut self.vizlet_window),
+                );
+                if edited {
+                    // WHY: the edit is evaluated in `logic`, which runs before the next pass.
+                    ui.ctx().request_repaint();
+                }
             }
         }
+        self.take_dropped_file(ui.ctx());
+        self.vizlet_window.show(ui.ctx());
+    }
+
+    /// Fully transparent, so the Vizlet window shows only its layer. The main window's panels
+    /// paint over all of it.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
     }
 }
 

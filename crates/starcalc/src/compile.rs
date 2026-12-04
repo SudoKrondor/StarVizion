@@ -49,6 +49,12 @@ impl CompiledExpr {
     pub fn evaluate<'a>(&'a self, frame: &Frame<'a>) -> Result<Value<'a>, EvalError> {
         evaluate::evaluate(&self.root, frame)
     }
+
+    /// Whether the expression reads `time` or `deltaTime`, so it is evaluated every frame, not
+    /// only when an input changes (D22). A branch that is not taken still counts.
+    pub fn reads_time(&self) -> bool {
+        self.root.reads_time()
+    }
 }
 
 /// Compiles one expression against `context`.
@@ -114,6 +120,23 @@ pub(crate) enum Node {
         function: Function,
         args: Vec<Node>,
     },
+}
+
+impl Node {
+    fn reads_time(&self) -> bool {
+        match self {
+            Node::Variable(variable) => matches!(variable, Variable::Time | Variable::DeltaTime),
+            Node::Number(_) | Node::Boolean(_) | Node::Color(_) | Node::Text(_) => false,
+            Node::Unary { operand, .. } => operand.reads_time(),
+            Node::Binary { left, right, .. } => left.reads_time() || right.reads_time(),
+            Node::Conditional {
+                condition,
+                if_true,
+                if_false,
+            } => condition.reads_time() || if_true.reads_time() || if_false.reads_time(),
+            Node::Call { args, .. } => args.iter().any(Node::reads_time),
+        }
+    }
 }
 
 type Checked = Result<(Node, ValueType), CompileError>;
@@ -718,6 +741,20 @@ mod tests {
             )
         );
         assert!(compile("pitch > 0", &context, Expect::Type(Boolean)).is_ok());
+    }
+
+    #[test]
+    fn reports_whether_it_reads_time() {
+        for (source, expected) in [
+            ("wheel * width", false),
+            ("sin(time)", true),
+            ("wheel + deltaTime", true),
+            ("fire ? 1 : -time", true),
+            ("max(1, 2, abs(time))", true),
+        ] {
+            let compiled = compile(source, &neuronode(), Expect::Any).unwrap();
+            assert_eq!(compiled.reads_time(), expected, "{source}");
+        }
     }
 
     #[test]

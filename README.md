@@ -57,9 +57,25 @@ cargo test --workspace  # all tests
 ```
 
 The first build compiles SDL3 from source and links it into StarVizion (the `sdl3-sys` crate), so there is no SDL
-to install and no `SDL3.dll` to ship. It needs **cmake** and a **C compiler** (on Windows, the Visual Studio C++ build
-tools that Rust already uses). On Linux nothing else: SDL is built without its window system, so no X11 or Wayland
-headers are needed.
+to install and no `SDL3.dll` to ship. It needs **cmake** and a **C compiler** on your PATH.
+
+**Windows**
+
+1. Install the Visual Studio C++ build tools (the "Desktop development with C++" workload), which Rust already uses.
+2. Install CMake on its own: `winget install Kitware.CMake`, or the installer from [cmake.org](https://cmake.org/download/)
+   with "Add CMake to the system PATH" ticked. The copy that ships with Visual Studio is only on PATH inside a
+   Developer Command Prompt, so builds from RustRover or a plain terminal do not find it.
+3. With Visual Studio 2026, CMake must be **4.2 or newer** (the first version with the `Visual Studio 18 2026`
+   generator). Check with `cmake --version`.
+4. Restart RustRover (or your terminal) after installing, so it picks up the new PATH.
+
+If CMake is missing, the build stops in `sdl3-sys` with `failed to execute command: program not found` /
+`is cmake not installed?`.
+
+**Linux**
+
+Install `cmake` and a C compiler (`gcc` or `clang`) from your distribution. Nothing else: SDL is built without its
+window system, so no X11 or Wayland headers are needed.
 
 Rust 1.95 or newer is needed (eframe and egui-snarl require it). RustRover picks up the shared run configurations in
 `.run/`: **Run starvizion**, **Test StarVizion** and **Signals example**.

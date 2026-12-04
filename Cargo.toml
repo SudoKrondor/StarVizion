@@ -42,6 +42,8 @@ sdl3-sys = { version = "0.7.4", default-features = false, features = [
 allocation-counter = "0.8.1"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "std", "registry"] }
+# WHY: PNG only, for the Bitmap primitive; every other format and the default features are off.
+image = { version = "0.25", default-features = false, features = ["png"] }
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
 

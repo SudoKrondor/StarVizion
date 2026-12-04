@@ -16,5 +16,6 @@ starvizion-render.workspace = true
 starvizion-provider-api.workspace = true
 starvizion-plugin-elite-intel.workspace = true
 eframe.workspace = true
+image.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

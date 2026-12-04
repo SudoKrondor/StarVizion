@@ -6,12 +6,16 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod bitmap;
 mod editor_view;
+mod layer_panel;
 mod library_view;
 mod output_log;
+mod poc_vizlet;
 mod shell;
 mod signal_table;
 mod signals_panel;
+mod vizlet_window;
 
 use std::io::IsTerminal;
 
@@ -30,7 +34,10 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("StarVizion")
             .with_inner_size([1400.0, 860.0])
-            .with_min_inner_size([960.0, 600.0]),
+            .with_min_inner_size([960.0, 600.0])
+            // WHY: eframe gives every window a transparent surface only if the main window has
+            // one, and Vizlet windows need it. The main window's panels keep it opaque.
+            .with_transparent(true),
         ..Default::default()
     };
     eframe::run_native(

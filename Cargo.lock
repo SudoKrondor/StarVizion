@@ -2248,6 +2248,7 @@ name = "starvizion"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "image",
  "starvizion-input",
  "starvizion-model",
  "starvizion-plugin-elite-intel",
@@ -2285,6 +2286,9 @@ version = "0.1.0"
 [[package]]
 name = "starvizion-render"
 version = "0.1.0"
+dependencies = [
+ "eframe",
+]
 
 [[package]]
 name = "starvizion-starcalc"
