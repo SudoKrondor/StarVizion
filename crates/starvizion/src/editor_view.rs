@@ -1,20 +1,17 @@
 //! The Editor view, laid out like the Unreal Blueprint editor: Signals on the left, document tabs
-//! and the graph in the centre, the right panel (`docs/ui-layout.md`, Editor View). Empty panels
-//! until the Signals panel and graph editor slices.
+//! and the graph in the centre, the right panel (`docs/ui-layout.md`, Editor View). The graph and
+//! the right panel stay empty until the graph editor slice.
 
 use eframe::egui::{self, Ui};
 
 use crate::shell::RightTab;
 
-pub fn show(ui: &mut Ui, right_tab: &mut RightTab) {
+/// `signals_panel` draws the Signals panel on the left.
+pub fn show(ui: &mut Ui, right_tab: &mut RightTab, signals_panel: impl FnOnce(&mut Ui)) {
     egui::Panel::left("signals")
         .resizable(true)
-        .default_size(260.0)
-        .show(ui, |ui| {
-            ui.heading("Signals");
-            ui.separator();
-            ui.weak("No devices yet.");
-        });
+        .default_size(280.0)
+        .show(ui, signals_panel);
     egui::Panel::right("right_panel")
         .resizable(true)
         .default_size(320.0)

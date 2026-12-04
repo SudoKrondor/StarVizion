@@ -10,7 +10,8 @@ use starvizion_model::DeviceIdentity;
 pub struct DeviceKey(u32);
 
 impl DeviceKey {
-    pub(crate) fn new(raw: u32) -> DeviceKey {
+    /// Keys come from the input layer as devices are added; making one elsewhere is for tests.
+    pub fn new(raw: u32) -> DeviceKey {
         DeviceKey(raw)
     }
 }

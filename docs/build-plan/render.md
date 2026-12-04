@@ -24,10 +24,13 @@ only when something it shows changed.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe on wgpu; no console window in Windows release builds | 1 |
-| `crates/starvizion/src/app.rs` | `StarVizionApp`: top bar, bottom bar, the drawer, the current view | 1 |
+| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch), drains its events each frame; top bar, bottom bar, the drawer, the current view | 1, 2 |
 | `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
 | `crates/starvizion/src/library_view.rs` | The Library view's three empty panes | 1 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's empty Signals panel, graph area and right panel with its two tabs | 1 |
+| `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab | 2 |
+| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs, header, search, axis bars and button states; rows are drag sources carrying `DraggedSignal` | 2 |
+| `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate scaffold | scaffold |
 
@@ -41,6 +44,21 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-04, slice 2 done (checked by Krondor on Linux with three devices: live values, search, unplug and replug
+  into the same tab, Output Log lines, idle CPU near zero).
+  - Decided: tab numbering, replug matching, the drag payload (`DraggedSignal`: identity + kind + number) and the
+    Output Log (a `tracing` layer, INFO and above, UTC time, last 1000 lines) are recorded in `ui-layout.md`
+    (Signals Panel, Bottom Bar). If input cannot start, the app runs on and shows the error in the Signals panel and
+    the Output Log.
+  - Found: egui 0.37 deprecates `Id::new`; use `ui.make_persistent_id`. `DeviceKey::new` in `crates/input` is now
+    public (documented as for tests) so the app's tests can build events.
+  - **What comes next for the proof of concept:** every remaining slice on that path waits for StarCalc. Slice 9
+    (Proof-of-concept Vizlet) needs StarCalc 2 and 3, and slice 3 (Graph editor) needs StarCalc 2 and Model 1 and 2.
+    So the next session should be `/next-slice starcalc`. Slice 8 (Signal Simulator) is the only Render slice not
+    blocked, so it is marked next here, but it is not on the proof-of-concept path.
+  - For slice 9 and slice 3: `DraggedSignal` is the payload to accept on drop (`ui.dnd_drop_zone` or
+    `response.dnd_release_payload::<DraggedSignal>()`); current values are read from `SignalTable::devices()`.
 
 - 2026-12-04, slice 1 done (checked by Krondor on Linux: views, tabs, drawer, idle CPU near zero, clean exit).
   - Decided: eframe **0.37**, not the newest 0.38, because egui-snarl 0.13 is built on egui 0.37; workspace
@@ -71,7 +89,7 @@ Done when: `cargo run` opens the window and switching views works; idle CPU is n
 dependencies to approve: `eframe` (default features off, `wgpu` on; pick the newest release the newest `egui-snarl`
 supports), `tracing`, `tracing-subscriber`.
 
-### 2. Signals panel: **next**
+### 2. Signals panel: **done** 2026-12-04
 
 Produces: the app starts `crates/input` with a wake callback that requests a repaint, drains its events at the start
 of each frame without blocking into a Signal table it owns, and shows one tab per device (name, VID/PID, serial or
@@ -137,7 +155,7 @@ buttons, keystrokes in a StarCalc field grouped into one step, Vizlet create and
 
 Done when: tests on the history (order, a new edit clears redo, grouping, undoing a delete).
 
-### 8. Signal Simulator: todo
+### 8. Signal Simulator: **next**
 
 Produces: a built-in Simulator tab in the Signals panel, shown like an input plugin: the user adds virtual axes
 (sliders, −1.0..1.0) and buttons (toggle or press-and-hold), names them, and wires them like any Signal; they can
@@ -146,7 +164,7 @@ axes and buttons are saved with the user's settings. Depends on slice 2. Not nee
 
 Done when: a Vizlet can be driven from the Simulator with no device attached; tests for the Simulator's Signal table.
 
-### 9. Proof-of-concept Vizlet: todo
+### 9. Proof-of-concept Vizlet: blocked (needs StarCalc slices 2 and 3)
 
 *Added 2026-12-04 for the proof of concept (README, "Proof of concept"). Runs before slice 3; numbered last so the
 other slice numbers stay put.*

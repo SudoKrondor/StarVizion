@@ -44,6 +44,8 @@ Laid out like the Unreal Blueprint editor.
 
 One tab per attached device (Device 1, Device 2, ...) and one tab per loaded input plugin (for example Elite Intel, Frameshift Command). A device tab shows its source (USB vendor ID, product ID and serial, from SDL3), a connected/missing dot, and every [Signal](signals-and-synapses.md#signals) live: Axis 1..N with a value bar, Button 1..N as on/off. A **Simulator** tab, shown like an input plugin, holds the user's virtual axes and buttons ([Simulator Signals](signals-and-synapses.md#simulator-signals)). Device Signals are numbered only; plugin Signal names come from the plugin. A search box filters the list. Dragging a Signal onto the graph adds it as a Signal node. This replaces the Device Input Monitor, the Input Simulation Panel and the Signal Inspector.
 
+*Built 2026-12-04 (Render and editor slice 2):* device tabs are numbered in the order devices first appear in the session and never move. An unplugged device keeps its tab, greyed, with its last values; a device that comes back takes the missing tab whose identity matches it (the exact identity first, else the first missing tab with the same vendor, product and serial), otherwise it gets a new tab. A dragged Signal carries the device's identity, kind and number, never the short-lived key of this run, so a graph built from it finds the device again after a replug or restart. Signals of a missing device can still be dragged. The search box matches the row label ("Axis 3", "Button 12"), case ignored.
+
 ### Document Tabs and the Graph (centre)
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet" creates one, and its window appears on the desktop at once.
@@ -77,7 +79,7 @@ The window itself (the same panel as in the Library):
 **Library**, **Output Log** and **Problems** each open the same drawer under the graph.
 
 - **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, NeuroNodes, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
-- **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19).
+- **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19). *Built 2026-12-04:* every `tracing` event at INFO or above, the same lines the console shows, with the time of day in UTC; the last 1000 lines are kept, errors and warnings coloured.
 - **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged, a plugin failed to load, a [placeholder Signal](signals-and-synapses.md#placeholder-signals) needs one of the user's Signals, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count.
 
 ### Live Vizlet Context Menu

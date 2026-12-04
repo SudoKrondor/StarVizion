@@ -8,14 +8,22 @@
 mod app;
 mod editor_view;
 mod library_view;
+mod output_log;
 mod shell;
+mod signal_table;
+mod signals_panel;
 
 use std::io::IsTerminal;
 
 use app::StarVizionApp;
+use output_log::OutputLog;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 fn main() -> eframe::Result {
-    install_logging();
+    let output_log = OutputLog::default();
+    install_logging(&output_log);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "StarVizion starting");
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
@@ -28,16 +36,18 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "StarVizion",
         options,
-        Box::new(|_creation| Ok(Box::new(StarVizionApp::default()))),
+        Box::new(move |creation| Ok(Box::new(StarVizionApp::new(&creation.egui_ctx, output_log)))),
     )
 }
 
-/// Log lines go to the console (D19). The Output Log drawer shows them in a later slice.
-fn install_logging() {
-    let stderr_is_terminal = std::io::stderr().is_terminal();
-    tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
+/// Log lines go to the console and to the Output Log drawer (D19).
+fn install_logging(output_log: &OutputLog) {
+    let console = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_ansi(stderr_is_terminal)
+        .with_ansi(std::io::stderr().is_terminal());
+    tracing_subscriber::registry()
+        .with(LevelFilter::INFO)
+        .with(console)
+        .with(output_log.layer())
         .init();
 }
