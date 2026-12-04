@@ -184,7 +184,7 @@ build, test and secure instead of two.
 
 ## D13. Raw, per-OS input backends behind one interface
 
-*Krondor, 2026-11-26.*
+*Krondor, 2026-11-26. The backend is superseded by D20 (SDL3's joystick layer); the reasons and the one interface stand.*
 
 StarVizion reads controllers through each OS's raw device interface: HID and DirectInput-class devices on Windows
 (with XInput for Xbox-style pads), evdev on Linux. Each backend sits behind one interface in `crates/input`, so
@@ -250,7 +250,7 @@ in borderless windowed mode, not exclusive fullscreen, on every OS. Pilots alrea
 StarVizion has a Stream Canvas: an ordinary window, at a resolution the pilot picks to match their OBS canvas, with
 an opaque background (black by default) that streamers key out in OBS. Each Vizlet can be shown on it, at a position
 there that is separate from its desktop and VR placement. Details are in
-[VR Overlay — Stream Canvas](vr-overlay.md#stream-canvas).
+[Vizlet Windows — Streaming](vr-overlay.md#streaming), which describes what replaced it (D18).
 
 **Why:** OBS cannot capture a click-through overlay window as a source (Elite Intel's native overlay has the same
 problem), so today streamers can only capture the whole desktop. Streamers arrange their scenes differently from how
@@ -303,3 +303,92 @@ the support bundle and the console at the same time. The simpler `log` crate has
 
 **Follows from it:** keystrokes still never reach a log (D5). Choosing and setting up the subscriber is part of
 whichever slice first needs it in the app.
+
+## D20. Controllers are read through SDL3's joystick layer
+
+*Alan, 2026-12-04.*
+
+`crates/input` reads controllers with [SDL3](https://wiki.libsdl.org/SDL3/CategoryJoystick) through the Rust `sdl3`
+crate, using SDL's **joystick** API only, never its gamepad (game controller) API. SDL3 does the per-OS work on
+Windows and Linux, so StarVizion writes no HID, DirectInput, XInput or evdev reader of its own. Hot-plug is
+event-driven: SDL reports a device added or removed. `hidapi` is kept only as a fallback for a device SDL reads
+badly, and is not planned unless one turns up.
+
+Every device is read generically, with no per-brand or per-model code: axis 1..N, button 1..N, and each hat
+expanded into one button per direction. A device is identified by vendor ID, product ID and serial number, with the
+device path as the tie-break when serials are missing or identical ([Signals](signals-and-synapses.md#signals)).
+
+**Why:** the joystick API enumerates every device as numbered axes, buttons and hats, exactly the generic shape
+StarVizion wants, and reports VID/PID, serial and path. D13 rejected SDL's *game-controller* API (and `gilrs`)
+because it forces an Xbox layout. The joystick API does not. Alan has used SDL3 for the same job in BindForge.
+
+**What it supersedes in D13:** the hand-written per-OS backends. D13's reasons, "one interface in
+`crates/input`" (nothing above the input layer knows SDL is there) and the Linux udev rule (D6) still apply.
+
+## D21. UI and rendering: egui on wgpu, egui-snarl for the graph, redraw only on change
+
+*Alan and Krondor, 2026-12-03; recorded 2026-12-04.*
+
+- **egui**, run through its app framework **eframe**, for all of StarVizion's own UI.
+- **wgpu** as eframe's renderer and for drawing Vizlet layers.
+- **egui-snarl** for the node-graph editor ([UI Layout](ui-layout.md)).
+- **Event-driven redraw.** A Vizlet window is redrawn, whole, only when something it shows changed. When nothing
+  changed nothing is drawn. Anything that reads time redraws every frame while it animates, then stops.
+- **Static layers are cached** (as wgpu textures) and redrawn only when they change or the window is resized.
+
+**Why:** egui is immediate-mode and redraws only on request, which fits change-driven evaluation. egui-snarl gives
+a Blueprint-style graph with typed pins on the same toolkit. Smoothness comes from frame rate and vsync, not from
+redrawing less of a window.
+
+**What it supersedes:** "the UI toolkit is not chosen yet" (roadmap, build plan), and "evaluated per frame" in the
+StarCalc and node docs (see D22).
+
+**Still to prove in the first window slice:** each Vizlet as its own native window (an egui viewport), and
+transparent, always-on-top, frameless and click-through windows on Windows, including Desktop+ capture (D18).
+
+## D22. Signal, Synapse, NeuroNode, Vizlet: one chain, evaluated on change
+
+*Alan, 2026-12-02 to 2026-12-04.*
+
+Data flows through one chain, described in [Signals and Synapses](signals-and-synapses.md):
+
+- **Signals.** The input layer turns every input into a numbered Signal with no meaning attached. Controllers have
+  two Signal types: **button** (on/off) and **axis** (a number). Every axis is normalized at the door from the
+  device's own min/max to one standard range, **−1.0 to 1.0** (StarCalc's existing range; confirm at the sit-down).
+  Labels such as "pitch" exist only where the user writes them.
+- **Synapses** shape Signals. They are written in StarCalc, built either by typed script or by drag-and-wire, one
+  engine underneath. A **Sensory Synapse** reads data (a Signal, directly or through another Synapse). A **Motor
+  Synapse** reads only time and constants. The kind is worked out from what it reads, never set by hand. Synapses can
+  feed Synapses; a loop is an editor error.
+- **NeuroNodes** are a Vizlet's layers. A NeuroNode is **Live** only when data reaches it through a Sensory Synapse
+  (or a Signal bound directly, a pass-through shortcut). Otherwise it is **Static**, even if it animates with a Motor
+  Synapse. StarCalc is the only place NeuroNode behaviour lives.
+- **Vizlets** are windows holding NeuroNodes (D18). A Vizlet gets its own live window the moment it is created.
+- **Evaluated on change.** Only what a changed Signal reaches is re-evaluated and redrawn, in dependency order.
+- **No hard limits.** A performance readout and soft warnings instead.
+
+**What it supersedes:** "any binding makes a node Live", per-frame evaluation, bindings only from device inputs to
+NeuroNodes, and the roadmap's Vizlet-wide shared locals (Synapses are the shared unit).
+
+## D23. Template Library and User Library ship in the first release; CortexUnit is dropped
+
+*Alan, 2026-12-03.*
+
+StarVizion ships a read-only **Template Library** of Synapses, NeuroNodes and Vizlets. Using a template copies it,
+with everything inside it, into the user's **User Library**, where it is edited freely. Templates also teach how the
+pieces fit, and include replicas of Elite Intel and Frameshift Command displays. Plugin-shipped Vizlet templates
+(D8, D11) appear in the Template Library.
+
+**What it supersedes:** CortexUnit on the roadmap. It is not needed: the two libraries cover it.
+
+## D24. The editor: Library and graph Editor, autosave, no menus
+
+*Alan, 2026-12-03 and 2026-12-04.*
+
+StarVizion's main window has two views, **Library** (the landing page) and **Editor** (a Blueprint-style node graph).
+Everything is saved the moment it changes, with Undo/Redo; there is no Save button and no File/Edit/View/Window/Help
+menus. Layout and behaviour are in [UI Layout](ui-layout.md); the definitive mockup is
+[mockups/StarVizion_Mockup_v2_Graph.html](mockups/StarVizion_Mockup_v2_Graph.html).
+
+**What it supersedes:** the two-tab Vizlet Editor, Node Stack Panel, Device Input Monitor and Signal Inspector.
+

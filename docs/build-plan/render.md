@@ -1,0 +1,135 @@
+# Render and editor
+
+## Goal
+
+`crates/starvizion` is the app: an eframe (egui on wgpu) main window with the Library and Editor views, the Signals
+panel, the egui-snarl node graph, the right panel, autosave and Undo/Redo. It runs change-driven evaluation from
+Signals through Synapses to NeuroNodes. `crates/render` draws a Vizlet's layers from plain, already-evaluated values
+into its own window. Every Vizlet has its own frameless, transparent window from the moment it is created, redrawn
+only when something it shows changed.
+
+## Sources
+
+- `docs/ui-layout.md`: all of it (Two Views, Top Bar, Library View, Editor View, Right Panel, Vizlet Window Panel,
+  Bottom Bar, Live Vizlet Context Menu, Expression Editing Design).
+- `docs/vr-overlay.md`: Two Kinds of Vizlet Window, Rendering Pipeline, Open.
+- `docs/signals-and-synapses.md`: When things run, Failures, Performance.
+- `docs/vizlet-and-node-system.md`: The Vizlet, NeuroNode Modes, Primitives, Device Disconnect Behaviour, Redraw and
+  Performance.
+- `docs/DECISIONS.md`: D16, D18, D19, D21 (egui/eframe, wgpu, egui-snarl, redraw on change), D22, D24.
+- Mockup: `docs/mockups/StarVizion_Mockup_v2_Graph.html`.
+
+## Built
+
+| Path | What it is | Slice |
+|---|---|---|
+| `crates/starvizion/src/main.rs` | Scaffold binary | scaffold |
+| `crates/render/Cargo.toml`, `src/lib.rs` | Crate scaffold | scaffold |
+
+## Open questions
+
+- **Where the runtime lives.** Change-driven evaluation (slice 5) starts in `crates/starvizion`; whether it moves to
+  its own crate is settled when a second user of it appears.
+- **egui viewports as Vizlet windows** (transparent, frameless, always on top, click-through, captured by Desktop+
+  and OBS): proved in slice 4, findings recorded in `vr-overlay.md`.
+
+## Slices
+
+Hand-off notes, newest first:
+
+- 2026-12-04: brief written from the aligned design docs (no code yet). Slices 1 to 5 are the path to the 0.01
+  prototype (see the README's "Path to 0.01"). Several are blocked on other sections; slice 1 is not.
+
+### 1. App shell: **next**
+
+Produces: eframe with the wgpu renderer (no glow); the `tracing` subscriber (console in debug builds, D19); the
+LIBRARY | EDITOR switch; the Editor as titled empty panels (Signals left, document tabs and graph centre, right panel
+with Selected Node | Vizlet Window tabs, bottom bar Library / Output Log / Problems opening one drawer); the Library
+as three empty panes; a top bar with "All changes saved" and a settings gear, and no menus and no Save button.
+Repaint only on input or request, never in a loop.
+
+Done when: `cargo run` opens the window and switching views works; idle CPU is near zero (the user checks). New
+dependencies to approve: `eframe` (default features off, `wgpu` on; pick the newest release the newest `egui-snarl`
+supports), `tracing`, `tracing-subscriber`.
+
+### 2. Signals panel: todo
+
+Produces: the app starts `crates/input` with a wake callback that requests a repaint, drains its events at the start
+of each frame without blocking into a Signal table it owns, and shows one tab per device (name, VID/PID, serial or
+"no serial", connected or missing dot, Axis 1..N value bars, Button 1..N lamps, a search box). An unplugged device
+keeps its tab, greyed; replugged, it returns to the same tab. Each Signal row is a drag source carrying its Signal id.
+Device added/removed lines appear in the Output Log.
+
+Done when: the user sees live values, unplug and replug; with the stick still the app does not repaint; tests for the
+Signal table (add, change, remove, re-add keeps its tab). Depends on slice 1 and Input slice 1.
+
+### 3. Graph editor: blocked (needs StarCalc slice 2 and Model slices 1 and 2)
+
+Produces: one document tab per open Vizlet ("+ New Vizlet" makes one); an egui-snarl graph converted to and from the
+model (the model never sees egui-snarl types); Signal, Sensory Synapse, Motor Synapse, NeuroNode and Vizlet nodes with
+typed pins and coloured wires; wrong-type wires, a second wire into one input and loops refused with a message;
+Signals dropped from the Signals panel; LIVE/STATIC on NeuroNodes; Delete key and Ctrl+F. Right panel: Signal
+read-only; Synapse pins and StarCalc compiled on every keystroke with inline errors (Script view only); NeuroNode type
+(chosen once: Dot, Bar, Text), pins, property expressions, pin defaults; the Vizlet Window tab. StarCalc errors and
+refused wires listed in Problems with "Show in graph". Every edit is autosaved.
+
+Done when: the user builds a graph by hand (two axes → a Synapse → a Dot → the Vizlet) and it survives a restart; a
+Synapse typo shows inline and in Problems and clears when fixed; tests for the model ↔ graph conversion. New
+dependency to approve: `egui-snarl`.
+
+### 4. Vizlet windows: blocked (needs slice 3)
+
+Produces: one egui viewport per Vizlet, opened when it is created or switched on: frameless, transparent, always on
+top, its saved size and position, no OS resize handles. Click-through follows its switch; locked stops dragging;
+when not click-through, left-drag moves it (position saved) and right-click gives Edit, Lock/Unlock, Close. `render`
+draws Dot, Bar and Text from plain evaluated values with egui's `Painter` (a deliberate, documented use of an egui
+type in `render`'s API), in Z-order. A window repaints only when marked dirty. Values come from pin defaults and
+constant expressions until slice 5.
+
+Done when: a new Vizlet's window appears at once; editing a Dot updates it at once; position survives a restart; the
+user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
+(findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
+
+### 5. Live evaluation: blocked (needs slice 4 and StarCalc slice 5)
+
+Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
+each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not
+change, and repaints only the Vizlets that changed. Anything that reads time ticks every frame while its window is
+open. Window variables come from the window size. A missing device leaves its last values and closes the affected
+Vizlet windows as `vizlet-and-node-system.md` describes; failures keep the last good value and show in Problems. A
+tiny readout of evaluations and repaints per second in the bottom bar.
+
+Done when: with a real stick, two axes through a Synapse move a Dot in its window, also while a game has focus (the
+user confirms); with the stick still and nothing ticking, both counters read 0; tests on plain data for propagation,
+stop-on-unchanged, ticking and failure fallback. **This slice completes 0.01.**
+
+### 6. Library view: todo
+
+Produces: the Library as the landing page: a card per Vizlet with name, status (ON, OFF, Device missing), on/off,
+edit and double-click to open its tab, a "more" menu (Duplicate, Delete with confirmation); "+ New Vizlet"; the
+selected Vizlet's Vizlet Window panel on the right. Depends on slice 4.
+
+Done when: on/off opens and closes windows; Delete removes the files after confirmation; tests for duplicate.
+
+### 7. Undo and redo: todo
+
+Produces: a session edit history (snapshots of the changed item are fine at first), Ctrl+Z / Ctrl+Y and the top-bar
+buttons, keystrokes in a StarCalc field grouped into one step, Vizlet create and delete undoable. Depends on slice 3.
+
+Done when: tests on the history (order, a new edit clears redo, grouping, undoing a delete).
+
+### 8. Signal Simulator: todo
+
+Produces: a built-in Simulator tab in the Signals panel, shown like an input plugin: the user adds virtual axes
+(sliders, −1.0..1.0) and buttons (toggle or press-and-hold), names them, and wires them like any Signal; they can
+also feed a placeholder Signal ([Simulator Signals](../signals-and-synapses.md#simulator-signals)). The Simulator's
+axes and buttons are saved with the user's settings. Depends on slice 2. Not needed for 0.01.
+
+Done when: a Vizlet can be driven from the Simulator with no device attached; tests for the Simulator's Signal table.
+
+## Out of scope
+
+- HoloFrames, mode-based visibility, export and import in the UI: later slices once Model slices 3 and 4 exist.
+- Capture windows as a separate kind, Static-layer texture caching (D21), Line/Arc/Grid/Bitmap/Parametric, live mini
+  previews on Library cards, the Visual view inside a Synapse, plugin tabs in the Signals panel: later slices.
+- Packaging: its own section (D6).

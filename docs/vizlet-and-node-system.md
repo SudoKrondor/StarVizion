@@ -32,13 +32,17 @@ Vizlets are not dockable and do not snap to other Vizlets, monitors, or desktop 
 - Those Vizlets close their overlay windows
 - When the device reconnects, the user re-activates the Vizlets manually
 
+StarVizion finds the affected Vizlets by following the Synapses that use the device's Signals downstream. Each affected Vizlet shows **Device missing** on its Library card, and the device appears in the Editor's Problems panel with a jump to the Synapse or node that uses it.
+
 This behaviour is intentionally simple. Players who need visual confirmation of their controls rarely run without their HOTAS connected, so over-engineering reconnection logic is not warranted.
 
 ---
 
 ## Node System
 
-A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizlet window size and contributes to the final visual output. Nodes are ordered by Z-order (higher values render on top). Multiple nodes can coexist within a single Vizlet.
+A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizlet window size and contributes to the final visual output. A NeuroNode never has a position or size of its own inside the Vizlet: it is always exactly the size of the window and resizes with it. A NeuroNode used in two Vizlets of different sizes fills each of them (*Alan, 2026-12-04*). What is drawn on the layer (a dot, a bar) is placed by its primitive's own properties, normally written from the window variables so it scales with the window.
+
+**Shapes keep their proportions** (*Alan, 2026-12-04*). A circle drawn in a square Vizlet is still a circle in a rectangular one, never stretched into an oval. Sizes (radius, thickness, length, font size) scale with the window's **shorter side**, `min(width, height)`; positions follow the window, usually measured from its centre (`centerX`, `centerY`). The leftover space along the longer side stays empty (transparent). Templates are written this way, and the editor's default expressions for a new shape use it. Example: a Dot with radius `min(width, height) * 0.1` at `centerX`, `centerY` is the same round dot, centred, in a 300 × 300 and a 300 × 100 window. Nodes are ordered by Z-order (higher values render on top). Multiple nodes can coexist within a single Vizlet.
 
 There is exactly one node type: **NeuroNode**. A NeuroNode can be fully Live (driven by live input), fully Static (fixed expressions that never change), or anything in between. There is no separate static node type — a grid drawn at fixed coordinates with fixed colors is still a NeuroNode, just one whose expressions resolve to constants.
 
@@ -46,17 +50,19 @@ There is exactly one node type: **NeuroNode**. A NeuroNode can be fully Live (dr
 
 NeuroNodes operate in one of two modes, determined by whether the node has input bindings — named **Live** and **Static** (earlier design generations called these "Reactive mode" and "Decoration mode"; same concepts, renamed):
 
-**Live mode** — the node has one or more input bindings. Its properties are driven by StarCalc expressions that reference live controller input, game data, or time. The node updates every frame. This is how moving indicators, live readouts, and animated elements are built.
+**Live mode** — data reaches the node: it is fed by a **Sensory Synapse** (a Synapse that reads a Signal somewhere up its chain), or by a Signal bound directly. Its properties are driven by StarCalc expressions over those values. It re-evaluates and redraws when one of them changes, not every frame ([D22](DECISIONS.md#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change)). This is how moving indicators and live readouts are built.
 
-**Static mode** — the node has no input bindings. It cannot reference live controller input. Properties can still be driven by StarCalc expressions that reference window variables or time variables — so a Static node can animate using time, or size itself relative to the window, but it cannot react to a joystick or button. This is how tick marks, axis lines, centre markers, end stops, background gradients, animated pulses, and other visual scaffolding are built.
+**Static mode** — no data reaches the node. Properties can still be driven by StarCalc expressions that reference window variables or time, or by a **Motor Synapse** (time and constants only), so a Static node can animate (a glow, a breathe, a brightness wash) or size itself relative to the window, but it cannot react to a joystick, a button or game data. A Static node that reads no time is drawn once and cached; one that reads time is redrawn every frame while it animates. This is how tick marks, axis lines, centre markers, end stops, background gradients, pictures and frames are built.
 
-The mode is not an explicit setting — it is inferred from whether the node has any input bindings. The editor adapts its UI to whichever mode applies (see [UI Layout — Vizlet Editor](ui-layout.md#vizlet-editor)).
+The mode is not an explicit setting. A NeuroNode is Live if any value it uses comes from data: a Signal, or a Synapse that reads a Signal anywhere up its chain. Otherwise it is Static, even if it animates with time or uses Motor Synapses. Animation alone never makes a layer Live (*Alan, 2026-12-03; replaces the earlier rule that any binding makes a node Live*). Motor Synapses can be used on Live layers too, so a Live throttle bar can also pulse. StarCalc is the only place a NeuroNode's behaviour lives: there are no animation settings outside it. The editor shows the mode on the node (see [UI Layout — Editor](ui-layout.md#editor-view)).
 
 ### Authoring Workflow: NeuroNode-First, Bind-on-Demand
 
 A Vizlet is authored **layer-first**, not input-first. The user creates a Vizlet, adds a NeuroNode, and designs how it looks — a NeuroNode starts in Static mode by default, with no input source chosen yet. Only when the user decides a specific layer needs to react to something does the editor require them to choose an input source for it; making that choice is what turns the layer Live. There is no upfront step where the user must pick a controller, axis, or button before they can start building a Vizlet's visuals.
 
 This deliberately generalizes "input source" beyond just a physical controller — see [Binding a NeuroNode](#binding-a-neuronode) below for the full set of source types a Live NeuroNode can call out to.
+
+When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers and Vizlets can share one cleaned-up value instead of repeating the same maths. See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
 
 ### Primitives
 
@@ -73,7 +79,7 @@ This deliberately generalizes "input source" beyond just a physical controller �
 
 The Grid primitive covers the common named grid types (square, circle, radial, hexagon, triangle) as a direct configuration option — no math required. For truly custom or mathematical grid patterns not covered by these types, the Parametric primitive is the appropriate tool.
 
-**Common properties (all primitives):** horizontal position, vertical position, rotation (degrees), opacity (0.0–1.0), visible (boolean show/hide). In Live mode, any property can be expression-driven against live input, time, or window variables. In Static mode, properties can reference window and time variables but not device inputs.
+**Common properties (all primitives):** horizontal position, vertical position, rotation (degrees), opacity (0.0–1.0), visible (boolean show/hide). In Live mode, any property can be expression-driven against bound Synapse outputs and Signals, time, or window variables. In Static mode, properties can reference window and time variables and Motor Synapses, but no data.
 
 ### Parametric Primitive
 
@@ -110,14 +116,20 @@ When a user adds a Bitmap node and selects an image file, StarVizion copies that
 
 Input bindings are optional. A NeuroNode with no bindings operates in Static mode. A NeuroNode with one or more bindings operates in Live mode — properties can reference those bound values in StarCalc expressions.
 
-Each binding maps a user-chosen variable name to an input source. This is deliberately a generic "provider" concept, not hardcoded to physical controllers specifically — a Live NeuroNode calls out to whichever provider its binding names:
+Each binding maps a user-chosen variable name (a NeuroNode input pin) to a source. In the Editor a binding is a wire into the NeuroNode's pin:
 
 | Source Type | Description |
 |---|---|
-| Input | An axis or button on a connected controller, keyboard, or mouse |
-| Provider | A field announced by a provider or plugin through `starvizion-provider-api` — game data such as Elite Dangerous fields from the bundled Elite Intel plugin, or anything a third-party developer exposes |
+| Synapse | A named output of a Synapse ([Signals and Synapses](signals-and-synapses.md)). The usual case |
+| Signal | A raw Signal: a controller axis or button (hat directions are buttons), a keyboard key, a mouse axis or button, or a field from a provider or plugin through `starvizion-provider-api`. A shortcut for a value that needs no processing; it behaves like a pass-through Sensory Synapse |
+
+A pin that is not wired uses its default value, set on the node's Pin defaults.
 
 A NeuroNode may also use StarCalc expressions that reference only window or time variables with no device input at all — for example, a Static-mode node that pulses over time.
+
+### Redraw and Performance
+
+A Vizlet is redrawn, whole, only when something it shows changed ([D21](DECISIONS.md#d21-ui-and-rendering-egui-on-wgpu-egui-snarl-for-the-graph-redraw-only-on-change)). Static layers are cached as textures and redrawn only when they change or the window is resized, so a redraw is mostly compositing cached layers plus drawing the Live ones. There is no hard cap on NeuroNodes per Vizlet; the editor shows a performance readout and soft warnings instead.
 
 ### Multiple NeuroNodes
 
@@ -129,9 +141,11 @@ A single Vizlet can contain any number of NeuroNodes, each bound to a different 
 
 StarVizion reads input from connected devices. Input capture has two distinct concerns handled differently:
 
-**Device enumeration** — discovering available devices, establishing identity, detecting hot-plug events. StarVizion owns this itself, in its input layer (`crates/input`), on Windows and Linux. It does not depend on any other application's device service.
+**Device enumeration** — discovering available devices, establishing identity, detecting hot-plug events. StarVizion owns this itself, in its input layer (`crates/input`), on Windows and Linux, through **SDL3's joystick API** via the `sdl3` crate ([D20](DECISIONS.md#d20-controllers-are-read-through-sdl3s-joystick-layer)). Never SDL's gamepad API, which remaps devices to an Xbox layout. Nothing above `crates/input` knows SDL is there. It does not depend on any other application's device service.
 
-**Frame-rate polling** — reading axis values and button states at rendering frame rate (60–144+ times per second) to drive NeuroNode expressions. StarVizion's input layer owns this too, as a high-frequency input stream feeding the render loop.
+**Reading values** — axis values and button states come from SDL's joystick events on StarVizion's own input thread, never the render thread. The input layer publishes each change as a [Signal](signals-and-synapses.md#signals), so only changes travel up the chain and nothing is evaluated or redrawn while inputs are still.
+
+**Generic, never per-brand.** Every device is enumerated from what it reports about itself into one generic shape: axis 1..N and button 1..N. A Virpil stick, a Thrustmaster throttle and a no-name button box look the same to everything above the input layer. Every axis is normalized from the device's own min/max to −1.0..1.0; whether it has a centre is the user's choice in a Synapse.
 
 ### Supported Input Sources
 
@@ -148,17 +162,17 @@ The hardware itself reports one 4-bit value rather than booleans (confirmed 2026
 [StarCalc](starcalc-expression-engine.md#input-variables)), so "the input capture layer" is precisely where the
 expansion has to happen. It is not free, and nothing downstream should assume the device handed it flags.
 
-### Polling Requirement
+### Latency Requirement
 
-Axis and button state must be available at render frame rate with no measurable latency added to the game's own input processing. Polling must be non-blocking. If all bindings to a device are removed, polling for that device should stop.
+A change must reach the Vizlets that use it by the next frame, with no measurable latency added to the game's own input processing. Reading input never blocks the render thread. StarVizion only reads: it never opens a device exclusively.
 
 ### Multi-Device Identity
 
-When the user has two physically identical controllers (e.g., dual identical HOTAS sticks), StarVizion must distinguish them. Device identity is established by StarVizion's input layer using vendor ID, product ID, and connection order/port path — a port path is required to disambiguate, since VID/PID alone cannot tell two identical-model devices apart (some games' own binding files, such as Elite Dangerous's `.binds`, have the same limitation). Vizlet data stores that identity so Vizlets reload correctly across sessions.
+When the user has two physically identical controllers (e.g., dual identical HOTAS sticks), StarVizion must distinguish them. Device identity is established by StarVizion's input layer using vendor ID, product ID and **serial number**, with the device (port) path as the tie-break when serials are missing or identical (*Alan, 2026-12-02*). The serial keeps a stick recognised when it moves to another USB port; the path is still required when two identical-model devices report no serial or the same one, since VID/PID alone cannot tell them apart (some games' own binding files, such as Elite Dangerous's `.binds`, have the same limitation). Vizlet data stores that identity so Vizlets reload correctly across sessions.
 
 ### Hot-Plug
 
-Connect and disconnect events are surfaced by StarVizion's input layer. When a bound device disconnects, the affected Vizlets soft-save and close (see [Device Disconnect Behaviour](#device-disconnect-behaviour) above). When the device reconnects, the user re-activates the affected Vizlets manually. There is no automatic resumption.
+Connect and disconnect events come from SDL3's device-added and device-removed events and are surfaced by StarVizion's input layer, so replug is event-driven, not polled. When a bound device disconnects, the affected Vizlets soft-save and close (see [Device Disconnect Behaviour](#device-disconnect-behaviour) above). When the device reconnects, the user re-activates the affected Vizlets manually. There is no automatic resumption.
 
 ### Keyboard Capture — Global, Opt-In, v1
 

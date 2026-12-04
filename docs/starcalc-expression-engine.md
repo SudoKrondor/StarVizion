@@ -2,9 +2,11 @@
 
 StarCalc is StarVizion's built-in expression evaluation system. It lets users write simple formulas that combine input values and constants to produce derived outputs — average two axes into a composite thrust level, compute a ratio, apply conditional logic, normalise or scale an axis range.
 
+It is used in two places: inside **Synapses**, where it filters, transforms and combines Signals, and in **NeuroNode properties**, where it turns Synapse outputs into position, size, colour and text ([Signals and Synapses](signals-and-synapses.md)). StarCalc is the only place behaviour lives; a Synapse built by drag-and-wire compiles to the same StarCalc.
+
 ## Expression Syntax
 
-StarCalc expressions are evaluated per frame. Supported constructs:
+StarCalc expressions are parsed once and evaluated when something they read has changed, or every frame while they read time or a `smooth()` has not settled ([D22](DECISIONS.md#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change), replacing "evaluated per frame"). Supported constructs:
 
 - **Arithmetic:** `+`, `-`, `*`, `/`, `%`, `^` (power)
 - **Comparison:** `==`, `!=`, `<`, `<=`, `>`, `>=`
@@ -102,13 +104,13 @@ These rules are the strict starting point and may be relaxed before 1.0 (see
 
 A NeuroNode can define **local expressions** — named computed values evaluated before the node's property expressions, and available within them exactly like variables. Locals let a complex calculation be written once and referenced multiple times across different properties, instead of repeating it in every property expression that needs it.
 
-**Evaluation order within a frame:**
-1. Input variables are read from the device
+**Evaluation order** (each time the node re-evaluates; see [When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)):
+1. Bound values are read from the Synapses and Signals the node uses
 2. Window and time variables are updated
 3. Locals are evaluated top to bottom — each local can reference locals defined above it
 4. Property expressions are evaluated using all variables and locals
 
-**Scope:** locals are per-NeuroNode. A local defined in one node is not visible to other nodes in the same Vizlet. Vizlet-wide shared locals are a planned future direction — see [Roadmap](roadmap.md#vizlet-wide-shared-locals).
+**Scope:** locals are per-NeuroNode. A local defined in one node is not visible to other nodes in the same Vizlet. A calculation that more than one NeuroNode needs, or that cleans up an input, belongs in a [Synapse](signals-and-synapses.md#synapses) instead, which every NeuroNode and Vizlet can use (this replaces the roadmap's Vizlet-wide shared locals). Synapses have locals too, with the same rules, and evaluate the same way without window variables.
 
 **In the editor:** locals appear as an editable list above the property expressions in the property panel. Each row is a name and an expression field; rows can be added, removed, and reordered.
 
@@ -128,9 +130,9 @@ An invalid expression is flagged in the editor with a visual indicator on the no
 - A local that fails fails every expression that uses it, and each of those falls back the same way.
 - The NeuroNode is flagged for the editor, and the error is logged when it starts, not on every frame.
 
-## Telemetry Expressions (Future)
+## Program Data
 
-StarCalc expressions can reference fields announced by providers the same way they reference a controller axis — for example ship status, cargo load or current game mode from the Elite Intel plugin, or any field a third-party provider offers for another game. Which fields exist depends entirely on which providers are running; StarCalc itself knows no game.
+Fields announced by providers and plugins arrive as [Signals](signals-and-synapses.md#plugin-signals) and are used the same way as a controller axis — for example ship status, cargo load or current game mode from the Elite Intel plugin, or any field a third-party provider offers for another game. Which fields exist depends entirely on which providers are running; StarCalc itself knows no game.
 
 ---
 
@@ -140,7 +142,7 @@ Every StarCalc expression evaluates inside a context — a set of named variable
 
 ### Input Variables
 
-Input variables are per-NeuroNode and user-named — the user defines the name and maps it to a physical device input in the node's input-bindings panel. The expression can then reference that chosen name; the naming is entirely up to the user, nothing is fixed.
+Input variables are user-named. In a Synapse, each named input is wired to a Signal or another Synapse's output. In a NeuroNode, each input pin is wired to a Synapse output, or to a Signal directly when no processing is needed. Controller Signals are numbered and carry no meaning ([Signals](signals-and-synapses.md#controller-signals)); the variable name is where the user gives one. The expression can then reference that chosen name; the naming is entirely up to the user, nothing is fixed.
 
 | Input Kind | Value Type | Range |
 |---|---|---|
@@ -152,7 +154,7 @@ Hat switches are treated as individual buttons regardless of how the hardware re
 
 **"Regardless of how the hardware reports them" is doing real work here.** Confirmed 2026-09-06: the hardware
 reports a hat as a single 4-bit value (`0–7`, plus null for centred), never as booleans. The expansion into
-per-direction booleans is StarVizion's translation to perform.
+per-direction booleans is StarVizion's translation to perform, done once in the input layer: each hat direction is published as its own button Signal.
 
 **StarVizion and BindForge deliberately use different hat models, and that is not a defect to reconcile.**
 StarVizion shows what the hardware does, so an 8-way hat gets eight booleans and a diagonal is its own

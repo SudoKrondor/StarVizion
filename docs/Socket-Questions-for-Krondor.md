@@ -1,6 +1,6 @@
 # Socket questions for Krondor: how Elite Intel and Frameshift Command send data to StarVizion
 
-StarVizion moves data through one chain. The Input layer takes in controllers, plus a socket where other apps (Elite Intel, Frameshift Command) can send data. Every input becomes a named signal. Signals feed Synapses, written in StarCalc, which filter, transform and combine them. Synapses feed NeuroNodes, the canvas layers that draw things. NeuroNodes sit inside Vizlets, the windows on screen. Data from the socket has to reach the screen at controller speed, and a NeuroNode redraws only when one of its inputs changes. The questions below are about the socket part of the Input layer.
+StarVizion moves data through one chain. The Input layer takes in controllers, plus a socket where other apps (Elite Intel, Frameshift Command) can send data. Every input becomes a Signal (controller Signals are numbered only; an app's Signal names come from the app). Signals feed Synapses, written in StarCalc, which filter, transform and combine them. Synapses feed NeuroNodes, the canvas layers that draw things. NeuroNodes sit inside Vizlets, the windows on screen. Data from the socket has to reach the screen at controller speed, and a NeuroNode redraws only when one of its inputs changes. The questions below are about the socket part of the Input layer.
 
 *Update 2026-12-03:* whether to use a socket at all, a `.svplugin` input plugin, file-watching or a mix is Krondor's call. These questions only apply if a socket is part of the answer.
 

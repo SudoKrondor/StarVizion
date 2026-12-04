@@ -16,7 +16,7 @@ Intel feature, is superseded by [Decisions — D1 and D2](DECISIONS.md).
 | **Capture window** | VR through Desktop+, and OBS | Frameless. Transparent background, or a solid colour for keying. Captured by other software as a window of its own. |
 
 A Vizlet can show as an overlay, as a capture window, or as both at once. Each is a per-Vizlet switch on the
-[Vizlet tab](ui-layout.md#vizlet-tab). A [HoloFrame can set them for all its members at once](holoframes-and-persistence.md#window-kind-override).
+[Vizlet Window panel](ui-layout.md#vizlet-window-panel). A [HoloFrame can set them for all its members at once](holoframes-and-persistence.md#window-kind-override).
 
 Overlays draw over a game in borderless windowed mode, not exclusive fullscreen, on every OS. Pilots already expect
 that.
@@ -58,8 +58,10 @@ the background. Streaming 180° or 360° VR video is not supported: few viewers 
 
 ## Rendering Pipeline
 
-1. StarCalc evaluates every NeuroNode's expressions for the frame, once.
-2. The Vizlet is drawn into each of its open windows: the overlay, the capture window, or both.
+Built on egui (eframe) and wgpu ([D21](DECISIONS.md#d21-ui-and-rendering-egui-on-wgpu-egui-snarl-for-the-graph-redraw-only-on-change)). Each Vizlet window is its own native window (an egui viewport). Nothing is drawn while nothing changes:
+
+1. A Signal changes, or something that reads time ticks. StarCalc re-evaluates only the Synapses and NeuroNodes that change reaches, once ([When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)).
+2. Each affected Vizlet is drawn, whole, into each of its open windows: the overlay, the capture window, or both. Static layers come from cached textures.
 3. Each window presents its frame.
 
 A Vizlet that works as an overlay works the same as a capture window, with no extra authoring. Showing both costs a
@@ -67,13 +69,16 @@ second draw, not a second evaluation.
 
 ## Open
 
+- **egui viewports as Vizlet windows.** Transparent, frameless, always-on-top and click-through windows through eframe/winit on Windows, captured by Desktop+ and OBS, are to be proved in the first window slice (D21).
 - **Covered windows.** A capture window sits behind the game. Some compositors stop redrawing a window that is fully
   covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not. To be
   tested in the window prototype.
 - **Arranging click-through overlays.** A click-through overlay cannot be dragged or right-clicked, so the
-  [live Vizlet context menu](ui-layout.md#live-vizlet-context-menu) and left-click drag need another way in. Proposed:
-  Lock/Unlock becomes click-through on/off. An unlocked overlay can be dragged and right-clicked. Unlocking is done
-  from StarVizion's main window or tray, since a locked overlay cannot be clicked.
+  [live Vizlet context menu](ui-layout.md#live-vizlet-context-menu) and left-click drag need another way in.
+  *Settled (Alan, 2026-12-04):* **Locked** and **Click-through** stay two separate switches. Locked is about position
+  (the window cannot be moved); click-through is a state (the mouse passes through to the game). Turning
+  click-through off, to drag or right-click a window, is done from StarVizion's main window (the Vizlet Window
+  panel). The earlier proposal to make Lock/Unlock the click-through switch is dropped.
 - **Both backgrounds at once.** A pilot who wants the same Vizlet transparent in Desktop+ and on black in OBS would
   need two capture windows. Not in the first release unless it proves cheap.
 - **Whether OBS keeps transparency** when capturing a window. If it does, streamers may not need a key colour at all.

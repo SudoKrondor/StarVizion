@@ -38,10 +38,13 @@ StarVizion is not tied to any one game. Controller visualization is game-agnosti
 ## Document Map
 
 - [Vizlets and the Node System](vizlet-and-node-system.md) — the Vizlet window, its NeuroNode building blocks, and the visual primitives available
+- [Signals and Synapses](signals-and-synapses.md) — how input becomes numbered Signals (SDL3), how Synapses shape them, change-driven evaluation, and the Template and User Libraries
 - [StarCalc Expression Engine](starcalc-expression-engine.md) — the expression language that drives Live and Static behaviour
 - [HoloFrames and Persistence](holoframes-and-persistence.md) — saving, grouping, exporting, and importing Vizlets
 - [UI Layout](ui-layout.md) — the editor UI and mode-based visibility system
 - [Vizlet Windows, VR and Streaming](vr-overlay.md) — overlays, capture windows, Desktop+ and OBS
 - [Roadmap](roadmap.md) — features beyond the first release, and open questions
 - [Plugin Development](plugin-development.md) — what writing a plugin looks like for a third-party developer (first cut, changing with the R&D)
+- [StarVizion Data Flow](StarVizion-Data-Flow.md) — the reasoning behind the Signal → Synapse → NeuroNode → Vizlet chain (Alan's decisions, 2026-12-02 to 12-04)
+- [Build plan](build-plan/README.md) — the section briefs and their slices, including the path to the first runnable prototype (0.01)
 - [Decisions](DECISIONS.md) — why StarVizion is a standalone Rust application, and the other architectural decisions

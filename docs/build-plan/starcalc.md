@@ -2,7 +2,7 @@
 
 ## Goal
 
-`crates/starcalc` parses a NeuroNode's expressions once and evaluates them every frame against input bindings, window
+`crates/starcalc` parses a NeuroNode's or Synapse's expressions once and evaluates them when what they read changes (every frame while they read time; D22) against input bindings, window
 variables, time variables, locals and, for a Parametric primitive, the sweep parameter `t`. It reports invalid
 expressions precisely enough for the editor to flag them inline. A failure in one expression never affects another.
 StarCalc knows nothing about windows, devices, files or any game.
@@ -15,7 +15,7 @@ StarCalc knows nothing about windows, devices, files or any game.
 - `docs/vizlet-and-node-system.md`: NeuroNode modes (Live and Static), Binding a NeuroNode, Parametric Primitive.
 - `docs/ui-layout.md`, Vizlet Editor: every field is live, locals are listed above properties, and the expanded
   editor shows the available variables, functions and a live value.
-- `docs/CODING_STANDARD.md`, Concurrency and the Render Loop: parse once, evaluate every frame, no per-frame heap
+- `docs/CODING_STANDARD.md`, Concurrency and the Render Loop: parse once, evaluate on change, no per-frame heap
   allocation or parsing.
 - `docs/DECISIONS.md` D7 (StarCalc knows no game; provider fields are bound like any other input), D9 (no
   compatibility obligations before 1.0), D10 (no localization; numbers are formatted US-style).
@@ -50,6 +50,13 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-04 (docs, not a slice): Alan's decisions D21 and D22 change two things here. Expressions are evaluated
+  when what they read changes, not every frame (every frame only while they read time or a `smooth()` is settling),
+  and StarCalc is also the language of **Synapses** ([signals-and-synapses.md](../signals-and-synapses.md)). Slice 2
+  gains a Synapse context and slice 5 is reshaped so Synapses and NeuroNodes share one evaluator; both are written into
+  the slices below. Slices 2, 3 and 5 are on the path to the 0.01 prototype (see the README's "Path to 0.01"). The
+  slice 5 change is a proposal from Alan to agree with Krondor before it is built.
 
 - 2026-11-27: the user settled the remaining gaps for slices 2-7 (listed under Open questions) and the logging
   facade (D19). For slice 2: the function list grew (`exp`, `sign`, `deg`, `rad`, `rgba`), `min`/`max` are
@@ -89,10 +96,14 @@ Produces: a syntax tree, checked against a context description, becomes a compil
 type (number, boolean, color, text). The context is the node's bindings with their kinds, the locals defined so
 far, window and time variables, and `t` when the expression is a Parametric `x`/`y`. Errors with spans for the
 type and name rules in Language Rules: unknown names, unbound variables, reserved or function names used as
-binding names, duplicate names, wrong function arity and type mismatches.
+binding names, duplicate names, wrong function arity and type mismatches. The context can also describe a
+**Synapse** (2026-12-04, D22): its named, typed inputs, its locals so far, `time`, `deltaTime`, `pi` and `e`, but no
+window variables and no `t` (using one is a "not available in a Synapse" error), and each output has a declared type
+that its expression must produce.
 
 Done when: tests cover each error kind, the reserved-name list, every built-in's arity (including `min`/`max`
-with two or more), `lerp` on numbers and on colors, and `smooth()` rejected in a Parametric `x`/`y`.
+with two or more), `lerp` on numbers and on colors, `smooth()` rejected in a Parametric `x`/`y`, and in a Synapse
+context a window variable rejected and an output type mismatch reported.
 
 ### 3. Evaluation: todo
 
@@ -114,15 +125,22 @@ Done when: tests feed known values over simulated frames and check speed 0.0 (no
 10.0, the first-frame value, that 90 Hz and 144 Hz converge alike, that call sites are independent, and that a
 branch not taken does not advance its state.
 
-### 5. NeuroNode evaluation: todo
+### 5. Synapse and NeuroNode evaluation: todo
 
-Produces: evaluating one NeuroNode's expression set in the documented order: locals top to bottom (each sees the
-ones above it), then property expressions. Failures follow Error Handling: last good value, else the fixed
+*Reshaped 2026-12-04 (Alan's proposal, D22; to agree with Krondor): one evaluator for any expression set, so a
+Synapse and a NeuroNode share it. Deciding when to evaluate (changed inputs, order between Synapses) is the app's job
+(Render and editor, slice 5), not StarCalc's.*
+
+Produces: evaluating one expression set, a Synapse's (named inputs, locals, typed outputs) or a NeuroNode's (input
+pins, locals, properties, window variables), compiled once, in the documented order: locals top to bottom (each sees
+the ones above it), then outputs or property expressions. The caller owns the output buffer, so repeated evaluation
+does not allocate, and the set reports whether it reads `time`/`deltaTime` (it ticks). Failures follow Error Handling: last good value, else the fixed
 default, dependents of a failed local fail too, the node is flagged, and the error is logged when it starts, not
 on every frame. The caller always receives plain values.
 
 Done when: tests cover ordering, a local referring to a later local (an error), a failing local and its
-dependents, last-good-value and default fallback, and failure isolation. Logs through `tracing` (D19), which this slice adds to `crates/starcalc` as its first
+dependents, last-good-value and default fallback, failure isolation, a Synapse set and a NeuroNode set, the
+"reads time" report, and no allocation on repeated evaluation. Logs through `tracing` (D19), which this slice adds to `crates/starcalc` as its first
 dependency.
 
 ### 6. Parametric sweep: todo

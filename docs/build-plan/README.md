@@ -54,12 +54,35 @@ Start a session with `/next-slice <section>`.
 
 In build order. A section can start once what it depends on has the slices it needs, not necessarily all of them.
 
+### Path to 0.01
+
+0.01 is the first build that runs end to end: a controller's Signals show live, the user wires two axes through a
+Synapse into a Dot, and the Dot moves in its own transparent window. It takes these slices from four sections. Within
+a section the brief's order holds; across sections, a slice waits only for the ones it names. There is no cap on the
+number of slices: a slice that does not fit one session is split.
+
+| Order | Slice | Waits for |
+|---|---|---|
+| 1 | Render and editor 1, App shell | none |
+| 1 | Input 1, Signals from SDL3 | none |
+| 1 | StarCalc 2, Validation and compilation | none |
+| 1 | Model 1, Types and graph rules | none |
+| 2 | Render and editor 2, Signals panel | Render 1, Input 1 |
+| 2 | StarCalc 3, Evaluation | StarCalc 2 |
+| 2 | Model 2, Files and autosave | Model 1 |
+| 3 | StarCalc 5, Synapse and NeuroNode evaluation | StarCalc 3 (slice 4, `smooth()`, can wait) |
+| 3 | Render and editor 3, Graph editor | Render 2, StarCalc 2, Model 2 |
+| 4 | Render and editor 4, Vizlet windows | Render 3 |
+| 5 | Render and editor 5, Live evaluation | Render 4, StarCalc 5 |
+
+Slices with the same order number can run in separate sessions on the same day.
+
 | Section | Brief | Crate | Design doc | Depends on | Status |
 |---|---|---|---|---|---|
 | StarCalc | `starcalc.md` | `crates/starcalc` | `starcalc-expression-engine.md` | none | in progress |
-| Input | `input.md` | `crates/input` | `vizlet-and-node-system.md` (Input Capture) | input backend decision | not started |
-| Model and files | `model.md` | `crates/model` | `vizlet-and-node-system.md`, `holoframes-and-persistence.md` | StarCalc | not started |
-| Render and editor | `render.md` | `crates/render`, `crates/starvizion` | `ui-layout.md`, `vizlet-and-node-system.md`, `vr-overlay.md` | UI toolkit decision, Model | not started |
+| Input | `input.md` | `crates/input` | `vizlet-and-node-system.md` (Input Capture), `signals-and-synapses.md` | none (backend decided: SDL3, D20) | in progress |
+| Model and files | `model.md` | `crates/model` | `vizlet-and-node-system.md`, `holoframes-and-persistence.md`, `signals-and-synapses.md` | none for slice 1 | in progress |
+| Render and editor | `render.md` | `crates/render`, `crates/starvizion` | `ui-layout.md`, `vizlet-and-node-system.md`, `vr-overlay.md` | Input, Model, StarCalc per slice (toolkit decided: egui/eframe, wgpu, egui-snarl, D21) | in progress |
 | Plugins | `plugins.md` | `crates/provider-api` | `DECISIONS.md` D8, `plugin-development.md` | Model; starts with the D8 spike | not started |
 | Elite Intel plugin | `elite-intel.md` | `plugins/elite-intel` | `DECISIONS.md` D4, D7 | Plugins, Elite Intel 2.0 instrumentation | not started |
 | Packaging | `packaging.md` | workspace | `DECISIONS.md` D6 | a runnable app | not started |

@@ -26,15 +26,16 @@ Straight after install it shows controller state, and nothing else
 ([D3](DECISIONS.md#d3-usable-on-its-own-extended-through-providers)). Everything game-specific comes in through a
 plugin:
 
-- **Fields:** named, typed values such as `shields`, `fuel_main`, `gear_down` or `target_name`. A pilot binds a
-  field to a NeuroNode exactly like a controller axis, and uses it in StarCalc
+- **Fields:** named, typed values such as `shields`, `fuel_main`, `gear_down` or `target_name`. Each field is a
+  [Signal](signals-and-synapses.md#plugin-signals) in the plugin's tab of the Editor's Signals panel. A pilot wires
+  it into a Synapse or a NeuroNode exactly like a controller axis, and uses it in StarCalc
   ([Binding a NeuroNode](vizlet-and-node-system.md#binding-a-neuronode)).
 - **Game modes:** the modes the plugin can detect for its game (on foot, in a ship, docked) and the current one.
   They drive [Mode-Based Visibility](ui-layout.md#mode-based-visibility) and automatic
   [HoloFrame switching](holoframes-and-persistence.md#mode-based-holoframe-switching).
 - **Cards:** declarative content (text, gauges, lists, images) that StarVizion draws inside a Vizlet. Use a card
   when the content does not fit a handful of fields, such as a route list or a mission board.
-- **Vizlet templates:** ready-made Vizlets that appear in the Vizlet palette, so a pilot gets something useful from
+- **Vizlet templates:** ready-made Vizlets that appear in the Template Library ([D23](DECISIONS.md#d23-template-library-and-user-library-ship-in-the-first-release-cortexunit-is-dropped)), so a pilot gets something useful from
   the plugin without building it themselves.
 
 A plugin never draws. It sends data and cards, and StarVizion renders them on the desktop and in VR. A plugin
@@ -283,7 +284,7 @@ Plugins may offer colour fields.
 ### Vizlet templates
 
 A plugin can ship Vizlet templates in `assets/`, in StarVizion's own Vizlet format, bound to its fields. They appear
-in the Vizlet palette; a pilot places one and edits it like any other Vizlet. **(Settled, D8; the file layout is
+in the Template Library; a pilot uses one (which copies it into their User Library) and edits it like any other Vizlet. **(Settled, D8; the file layout is
 proposed.)** A template's colours are theme roles, never literal colours **(Settled, D11)**, so it matches the rest of
 the pilot's cockpit as soon as it is placed.
 
@@ -508,8 +509,8 @@ will carry the real slices.
 - Internet access, LAN access, the signing scheme, what "passing our validation" means, and update checks
   ([Security](#security)).
 - Whether feeding applications over a local socket become a supported tier (D8).
-- How a plugin's Vizlet templates relate to [CortexUnit](roadmap.md#cortexunit-reusableshareable-vizlet-templates),
-  if CortexUnit is ever designed.
+- Whether a plugin can also ship Synapse and NeuroNode templates, not only Vizlet templates (CortexUnit is dropped;
+  the Template Library covers templates, D23).
 
 ---
 

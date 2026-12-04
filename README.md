@@ -11,7 +11,7 @@ files, and never interacts with the game process.
 StarVizion is a standalone application for Windows and Linux, written in Rust. It is not tied to
 any one game: controller visualization works whatever you are playing.
 
-**Status:** scaffold only. Development starts after Elite Intel 1.2 ships (December 2026).
+**Status:** scaffold; building toward the first runnable prototype, 0.01 (December 2026). Elite Intel 1.2 has shipped; the Elite Intel 2.0 integration ([D4](docs/DECISIONS.md#d4-elite-intel-is-a-bundled-plugin-elite-intel-20-integrates)) follows.
 
 ## Standalone, with plugins
 
@@ -26,7 +26,7 @@ into StarVizion.
 A third-party plugin is a single `.svplugin` file: a WebAssembly component plus a manifest. Write it
 in Rust ([D15](docs/DECISIONS.md#d15-rust-is-the-plugin-language-python-is-not-supported-in-the-first-release)).
 The same file runs on Windows and Linux. Users add it from the StarVizion UI and approve what it
-asks to access. Its Vizlets then appear in the palette, ready to place on the canvas. Plugins send
+asks to access. Its Vizlet templates then appear in the Template Library, ready to use. Plugins send
 data and cards, and StarVizion draws them on the desktop and in VR. See
 [D8](docs/DECISIONS.md#d8-third-party-plugins-are-webassembly-components-starvizion-renders-their-cards).
 
@@ -41,7 +41,7 @@ as any third-party plugin and shipped with StarVizion already installed. It stay
 | `crates/starvizion` | The application: wires everything together and hosts the editor |
 | `crates/model` | Vizlets, NeuroNodes, HoloFrames, and their files |
 | `crates/starcalc` | The StarCalc expression language |
-| `crates/input` | Controllers, mouse, and opt-in keyboard capture |
+| `crates/input` | Controllers (SDL3 joystick API), mouse, and opt-in keyboard capture, published as Signals |
 | `crates/render` | Composes a frame and presents it on the desktop |
 | `crates/provider-api` | The public API for providers and plugins |
 | `plugins/elite-intel` | The bundled Elite Intel plugin |
@@ -55,6 +55,13 @@ cargo build             # debug build of the app
 cargo run               # run it
 cargo test --workspace  # all tests
 ```
+
+## Built with
+
+Rust; [egui](https://github.com/emilk/egui) through eframe for the UI, [wgpu](https://wgpu.rs) for rendering,
+[egui-snarl](https://github.com/zakarumych/egui-snarl) for the node-graph editor, and
+[SDL3](https://wiki.libsdl.org/SDL3/CategoryJoystick)'s joystick API (the `sdl3` crate) for controllers. Why:
+[D20 and D21](docs/DECISIONS.md#d20-controllers-are-read-through-sdl3s-joystick-layer).
 
 ## Platforms
 

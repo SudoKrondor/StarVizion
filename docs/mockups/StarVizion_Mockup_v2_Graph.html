@@ -4,7 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>StarVizion Graph Mockup</title>
-<!-- Draft 2 (2026-12-03): node-graph editor layout. Signals panel | graph | Details panel. Mockup only, no real data. -->
+<!-- Draft 2 (2026-12-03): node-graph editor layout. Signals panel | graph | Details panel. Mockup only, no real data.
+     Real app stack (decided 2026-12-04): egui via eframe for the UI, egui-snarl for the node graph, wgpu for rendering.
+     Controller input (decided 2026-12-04): SDL3 joystick layer via the Rust sdl3 crate.
+     See docs/StarVizion-Data-Flow.md sections 6 and 9. -->
 <style>
 :root{
   --bg:#090D12; --panel:#0E141B; --panel2:#101721; --line:#24313A; --line2:#2D3A44;
@@ -20,7 +23,21 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-famil
 .menubar .logo{font-weight:800;letter-spacing:.6px;color:var(--accent)}
 .menubar span.m{color:var(--muted);cursor:default}
 .menubar span.m:hover{color:var(--text)}
-.menubar .doc{margin-left:auto;color:var(--dim)}
+.menubar .doc{margin-left:14px;color:var(--muted)}
+.menubar .saved{margin-left:auto;color:var(--ok);font-size:11px;transition:opacity .3s}
+.menubar .mb{width:24px;height:22px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:4px;color:var(--muted);cursor:pointer}
+.menubar .mb:hover{border-color:var(--accent2);color:var(--accent3)}
+.sb.on{border-color:var(--accent2);color:var(--accent)}
+.sb .cnt{display:inline-block;min-width:16px;padding:0 4px;margin-left:5px;border-radius:8px;background:#5A3A07;color:#FFC24D;font-size:10px;font-weight:700;text-align:center}
+.logpane{display:none;flex-direction:column;height:100%}
+.drawer.log .logpane{display:flex}.drawer.log .libpane{display:none}
+.drawer .libpane{display:flex;flex-direction:column;height:100%}
+.logbody{flex:1;overflow:auto;padding:6px 10px;font-family:Consolas,monospace;font-size:11px;line-height:1.7}
+.logbody .t{color:var(--dim);margin-right:8px}.logbody .w{color:var(--warn)}.logbody .e{color:#D94F4F}.logbody .i{color:var(--muted)}
+.prob{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-bottom:1px solid #151B22;font-family:'Segoe UI',system-ui,sans-serif;font-size:12px}
+.prob .ic{color:var(--warn)}.prob .ic.e{color:#D94F4F}
+.prob .where{color:var(--dim);font-size:11px}
+.prob .go{margin-left:auto;color:var(--accent3);cursor:pointer;font-size:11px;white-space:nowrap}
 .toolbar{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
 .tb{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid transparent;border-radius:4px;color:var(--muted);cursor:pointer;white-space:nowrap}
 .tb:hover{border-color:var(--line2);color:var(--text)}
@@ -29,6 +46,67 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-famil
 .tsep{width:1px;height:20px;background:var(--line)}
 /* main 3 panels */
 .main{display:grid;grid-template-columns:300px 1fr 300px;min-height:0}
+.main.lib{grid-template-columns:1fr 1fr 1fr}
+.main.lib > .panel.sigs, .main.lib > .center{display:none}
+.main:not(.lib) > .libcol{display:none}
+.main.lib .rtabs{display:none}
+/* view switch */
+.vswitch{display:flex;border:1px solid var(--line2);border-radius:5px;overflow:hidden;margin-right:6px}
+.vswitch span{padding:5px 14px;color:var(--muted);cursor:pointer;font-weight:700;letter-spacing:.4px}
+.vswitch span.on{background:#1A1206;color:var(--accent)}
+.edonly{display:contents}
+body.libmode .edonly{display:none}
+/* library columns */
+.libcol{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+.libhead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);font-weight:700;letter-spacing:.5px;color:var(--muted);font-size:11px}
+.libhead .sp{flex:1}
+.libbtn{padding:4px 10px;border:1px solid var(--accent2);border-radius:4px;color:var(--accent);cursor:pointer;font-weight:700;font-size:11px;background:transparent;font-family:inherit}
+.libbtn.fill{background:var(--accent);color:#090D12}
+.libbody{flex:1;overflow:auto;padding:10px}
+.libhint{color:var(--dim);font-size:11px;line-height:1.5;margin-bottom:10px}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.vcard{border:1px solid var(--line);border-radius:6px;background:var(--panel2);padding:8px;cursor:pointer;user-select:none}
+.vcard:hover{border-color:var(--accent2)}
+.vcard.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.vcard.dragging{opacity:.4}
+.vthumb{position:relative;height:110px;border-radius:4px;background:#0A0F14;border:1px solid #18212B;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.vthumb canvas{max-width:100%;max-height:100%}
+.vthumb.off canvas{opacity:.25}
+.cbtn{position:absolute;width:24px;height:24px;border-radius:50%;background:rgba(9,13,18,.85);border:1px solid var(--line2);color:var(--text);display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer}
+.cbtn:hover{border-color:var(--accent2);color:var(--accent3)}
+.cbtn.on{background:#123B28;border-color:var(--ok);color:var(--ok)}
+.cbtn.tl{top:6px;left:6px}.cbtn.bl{bottom:6px;left:6px}.cbtn.br{bottom:6px;right:6px}
+.vname{margin-top:7px;font-weight:600;color:var(--text)}
+.vtags{font-size:11px;color:var(--dim);margin:2px 0 4px}
+.vstat{font-size:10.5px;font-weight:700;letter-spacing:.5px}
+.vstat.live{color:var(--ok)}.vstat.off{color:var(--dim)}.vstat.miss{color:var(--warn)}
+.vhf{font-size:10px;color:var(--axis);margin-top:3px}
+.hfcard{border:1px solid var(--line);border-radius:6px;background:var(--panel2);padding:10px;margin-bottom:10px;cursor:pointer;position:relative}
+.hfcard:hover{border-color:var(--accent2)}
+.hfcard.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.hfcard.active{background:#0D1A16;border-color:var(--ok)}
+.hfcard.dropok{box-shadow:inset 0 0 0 2px var(--accent);background:#1A1206}
+.hftop{display:flex;align-items:center;gap:8px}
+.hftop .cbtn{position:static}
+.hfname{font-weight:700;color:var(--text);font-size:13px;flex:1}
+.hfcount{color:var(--dim);font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:26px;padding:6px;border:1px dashed #2D3A44;border-radius:4px}
+.chip{display:flex;align-items:center;gap:6px;background:#0A0F14;border:1px solid var(--line2);border-radius:4px;padding:3px 8px;font-size:11px}
+.chip .x{color:var(--dim);cursor:pointer}.chip .x:hover{color:#D94F4F}
+.chips .ph{color:var(--dim);font-size:11px}
+.badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.bdg{font-size:9.5px;font-weight:700;letter-spacing:.4px;padding:2px 7px;border-radius:8px;border:1px solid #2D5C66;color:var(--axis)}
+.bdg.win{border-color:#8B6BC0;color:var(--button)}
+/* multi-select dropdown (egui ComboBox with checkboxes) */
+details.msel{flex:1;min-width:0;position:relative}
+details.msel summary{list-style:none;background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:4px 22px 4px 6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+details.msel summary::after{content:'\25BE';position:absolute;right:7px;top:4px;color:var(--dim)}
+details.msel .menu{position:absolute;left:0;right:0;z-index:20;margin-top:2px;background:#131A22;border:1px solid var(--line2);border-radius:4px;padding:6px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+details.msel .menu .chk{margin-bottom:5px}
+.row details.msel .chk input{flex:none;width:auto;padding:0;border:none;background:none;margin:0}
+.row details.msel label.chk{width:auto;color:var(--text)}
+details.msel .menu .newhf{color:var(--accent3);cursor:pointer;padding-top:5px;border-top:1px solid var(--line);margin-top:4px}
+.dangerlink{width:100%;margin-top:6px;background:transparent;border:1px solid #5A2A2A;color:#D94F4F;padding:6px;border-radius:4px;cursor:pointer;font-family:inherit}
 .panel{background:var(--panel);display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
 .panel.right{border-right:none;border-left:1px solid var(--line)}
 .phead{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-bottom:1px solid var(--line);font-weight:700;letter-spacing:.5px;color:var(--muted);font-size:11px}
@@ -102,7 +180,7 @@ svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 /* vizlet preview */
 .preview{flex:1;display:grid;grid-template-columns:1fr 260px;gap:14px;padding:14px;min-height:0;overflow:auto;background:
   repeating-linear-gradient(45deg,#0C1218 0 12px,#0A0F14 12px 24px)}
-.desk{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.desk{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;align-content:center;gap:14px}
 .vwin{border:1px dashed #3A4855;border-radius:3px;cursor:pointer}
 .vwin.cur{border:1px solid var(--accent2);box-shadow:0 0 0 1px var(--accent2)}
 .vwin.cur .vtitle{color:var(--accent3);border-bottom-color:var(--accent2)}
@@ -114,7 +192,7 @@ svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .vtitle{display:flex;justify-content:space-between;gap:20px;padding:3px 8px;font-size:10.5px;color:var(--dim);border-bottom:1px dashed #3A4855}
 .vsize{font-family:Consolas,monospace}
 #vcanvas{display:block}
-.deskhint{color:var(--dim);font-size:11px;max-width:360px;text-align:center;line-height:1.5}
+.deskhint{color:var(--dim);font-size:11px;flex-basis:100%;max-width:420px;text-align:center;line-height:1.5}
 .plegend .row span.v{font-family:Consolas,monospace;color:var(--accent3)}
 .lrow{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .lrow .nm{flex:1}
@@ -123,10 +201,10 @@ svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .rtabs{display:flex;border-bottom:1px solid var(--line)}
 .rtab{flex:1;text-align:center;padding:8px 6px;font-weight:700;font-size:11px;letter-spacing:.4px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
 .rtab.active{color:var(--accent);border-bottom-color:var(--accent2);background:#0B1016}
-details.dsec summary{padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.5px;color:var(--muted);cursor:pointer;list-style:none;border-bottom:1px solid var(--line)}
-details.dsec summary::before{content:'\25B8';display:inline-block;width:12px;color:var(--dim)}
-details.dsec[open] summary::before{content:'\25BE'}
-details.dsec:not([open]) summary{border-bottom:none}
+details.dsec > summary{padding:7px 10px;font-size:10.5px;font-weight:700;letter-spacing:.5px;color:var(--muted);cursor:pointer;list-style:none;border-bottom:1px solid var(--line)}
+details.dsec > summary::before{content:'\25B8';display:inline-block;width:12px;color:var(--dim)}
+details.dsec[open] > summary::before{content:'\25BE'}
+details.dsec:not([open]) > summary{border-bottom:none}
 .selcard{display:flex;flex-direction:column;gap:5px;padding:8px 10px;margin-bottom:10px;border-radius:5px;border:1px solid var(--line)}
 .selcard .k{font-size:9.5px;font-weight:700;letter-spacing:.5px;color:#EDEDED;opacity:.8}
 .selcard input{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);border-radius:3px;color:#fff;padding:5px 7px;font-size:13px;font-weight:600;font-family:inherit}
@@ -173,27 +251,43 @@ textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid 
 <div class="app">
   <div class="menubar">
     <span class="logo">STARVIZION</span>
-    <span class="m">File</span><span class="m">Edit</span><span class="m">View</span><span class="m">Window</span><span class="m">Help</span>
-    <span class="doc">Vizlet: Right Stick &bull; unsaved</span>
+    <span class="doc">Vizlet: Right Stick</span>
+    <span class="saved" id="saved" title="Every change is saved the moment you make it">&#10003; All changes saved</span>
+    <span class="mb" title="Undo (Ctrl+Z)" onclick="flashSaved('Undone')">&#8630;</span><span class="mb" title="Redo (Ctrl+Y)" onclick="flashSaved('Redone')">&#8631;</span>
+    <span class="mb" title="Settings: storage folders, theme, keyboard capture opt-in, author name">&#9881;</span>
   </div>
   <div class="toolbar">
-    <span class="tb">&#128190; Save</span>
-    <span class="tb">&#128269; Find</span>
-    <span class="tsep"></span>
+    <div class="vswitch"><span id="vs-lib" onclick="setTop('library')">LIBRARY</span><span id="vs-ed" class="on" onclick="setTop('editor')">EDITOR</span></div>
+    <span class="edonly">
     <span class="tb primary" onclick="addNode('sensory')">+ Sensory Synapse</span>
     <span class="tb primary" onclick="addNode('motor')">+ Motor Synapse</span>
-    <span class="tb primary" onclick="addNode('neuro')">+ NeuroNode</span>
+    <span class="tb primary" onclick="addNode('neuro')">+ NeuroNode</span></span>
     <span class="tsep"></span>
     <span class="tb on" id="livebtn" onclick="toggleLive()">&#9654; Live preview</span>
-    <span class="tb">Vizlet settings</span>
   </div>
 
   <div class="main">
+    <!-- LIBRARY (landing page): Vizlets | HoloFrames | properties (right panel) -->
+    <div class="libcol">
+      <div class="libhead"><span>VIZLETS</span><span class="count" id="vcount" style="font-weight:400;color:var(--dim)"></span><span class="sp"></span><button class="libbtn" title="Import a Vizlet file (or drop one on this pane). Imported Vizlets start off." onclick="ioNote('Import Vizlet')">&#8613; Import</button><button class="libbtn" title="Export the selected Vizlet with its images and Synapses" onclick="ioNote('Export Vizlet')">&#8615; Export</button><button class="libbtn fill" onclick="newVizlet()">+ New Vizlet</button></div>
+      <div class="libbody">
+        <div class="libhint">&#9654; turns a Vizlet's window on or off &middot; &#9998; opens it in the Editor (or double-click the card) &middot; drag a card onto a HoloFrame to group it. Click a card to edit its window on the right.</div>
+        <div class="vgrid" id="vgrid"></div>
+      </div>
+    </div>
+    <div class="libcol">
+      <div class="libhead"><span>HOLOFRAMES</span><span class="sp"></span><button class="libbtn" title="Import a HoloFrame archive: adds the group and its Vizlets" onclick="ioNote('Import HoloFrame')">&#8613; Import</button><button class="libbtn" title="Export the selected HoloFrame: one archive with its Vizlets and images" onclick="ioNote('Export HoloFrame')">&#8615; Export</button><button class="libbtn fill" onclick="newHoloFrame(true)">+ New HoloFrame</button></div>
+      <div class="libbody">
+        <div class="libhint">A HoloFrame is a named group of Vizlets that turn on and off together, by hand or automatically by game mode. It only lists its members; deleting it never deletes a Vizlet.</div>
+        <div id="hflist"></div>
+      </div>
+    </div>
+
     <!-- LEFT: Signals -->
-    <div class="panel">
+    <div class="panel sigs">
       <div class="phead"><span>SIGNALS</span><span class="count" id="sigcount"></span></div>
       <div class="pbody">
-        <input class="search" placeholder="Search signals">
+        <input class="search" placeholder="Search signals" aria-label="Search signals">
         <div class="tabgroup">DEVICES</div>
         <div class="tabs" id="tabs-dev"></div>
         <div class="tabgroup">INPUT PLUGINS</div>
@@ -221,6 +315,10 @@ textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid 
             <div class="vtitle"><span>Button Light</span><span class="vsize">300 &times; 70</span></div>
             <canvas id="vcanvas2" width="300" height="70"></canvas>
           </div>
+          <div class="vwin" id="vwin-thr" onclick="openDoc('thr')">
+            <div class="vtitle"><span>Throttle Bar</span><span class="vsize">80 &times; 240</span></div>
+            <canvas id="vcanvas3" width="80" height="240"></canvas>
+          </div>
           <div class="deskhint">These are the Vizlet windows as they float on your desktop: transparent, always on top. In the real app a Vizlet gets its window the moment it is created and updates live while you edit. The highlighted one is the Vizlet you are editing; click a window to switch.</div>
         </div>
         <div class="plegend">
@@ -242,26 +340,28 @@ textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid 
   </div>
 
   <div class="status">
-    <span class="sb" onclick="toggleDrawer()">&#128218; Library</span>
-    <span class="sb">&#128065; Signal Inspector</span>
-    <span class="sb">Output Log</span>
-    <span class="right">3 devices &middot; 2 plugins &middot; 60 fps &middot; draft 2 mockup</span>
+    <span class="sb" id="sb-lib" onclick="openDrawer('lib')">&#128218; Library</span>
+    <span class="sb" id="sb-log" onclick="openDrawer('log','log')">Output Log</span>
+    <span class="sb" id="sb-prob" onclick="openDrawer('log','prob')">&#9888; Problems<span class="cnt" id="probcnt">2</span></span>
+    <span class="right">3 devices &middot; 2 plugins &middot; 60 fps &middot; draft 2 mockup (library + editor) &middot; autosave &middot; <span title="Decided 2026-12-04: egui (eframe) for panels and tabs, egui-snarl for the node graph, wgpu for rendering, SDL3 joystick layer for controller input">built with egui + egui-snarl on wgpu &middot; input: SDL3</span></span>
   </div>
   <div class="drawer" id="drawer">
-    <div class="dh">
-      <span class="tab active">Template Library <span class="lock">&#128274; read-only</span></span>
-      <span class="tab">User Library</span>
-      <span style="margin-left:auto"></span>
-      <span class="tab active">All</span><span class="tab">Synapses</span><span class="tab">NeuroNodes</span><span class="tab">Vizlets</span>
+    <div class="libpane">
+      <div class="dh">
+        <span class="tab" id="lt-tpl" onclick="libSrc='tpl';renderDrawer()">Template Library <span class="lock">&#128274; read-only</span></span>
+        <span class="tab" id="lt-usr" onclick="libSrc='usr';renderDrawer()">User Library</span>
+        <span style="margin-left:auto"></span>
+        <span class="tab" data-f="all" onclick="libFilter='all';renderDrawer()">All</span><span class="tab" data-f="syn" onclick="libFilter='syn';renderDrawer()">Synapses</span><span class="tab" data-f="neuro" onclick="libFilter='neuro';renderDrawer()">NeuroNodes</span><span class="tab" data-f="viz" onclick="libFilter='viz';renderDrawer()">Vizlets</span>
+      </div>
+      <div class="cards" id="libcards"></div>
     </div>
-    <div class="cards">
-      <div class="card"><div class="k">SENSORY SYNAPSE</div><div class="t">XY Position</div></div>
-      <div class="card"><div class="k">SENSORY SYNAPSE</div><div class="t">Axis to 0..1</div></div>
-      <div class="card"><div class="k">MOTOR SYNAPSE</div><div class="t">Breathe</div></div>
-      <div class="card"><div class="k">NEURONODE</div><div class="t">Stick Dot</div></div>
-      <div class="card"><div class="k">NEURONODE</div><div class="t">Radial Grid</div></div>
-      <div class="card"><div class="k">VIZLET</div><div class="t">Elite Intel Status</div></div>
-      <div class="card"><div class="k">VIZLET</div><div class="t">Frameshift Command Panel</div></div>
+    <div class="logpane">
+      <div class="dh">
+        <span class="tab" id="lg-log" onclick="logTab='log';renderDrawer()">Output Log</span>
+        <span class="tab" id="lg-prob" onclick="logTab='prob';renderDrawer()">Problems <span class="cnt" style="background:#5A3A07;color:#FFC24D;border-radius:8px;padding:0 5px;font-size:10px">2</span></span>
+        <span style="margin-left:auto;color:var(--dim);font-size:11px" id="loghint"></span>
+      </div>
+      <div class="logbody" id="logbody"></div>
     </div>
   </div>
 </div>
@@ -344,18 +444,32 @@ var docs = {
     ['s3',0,'y2',0], ['y2',0,'n3',0], ['n3',0,'v2',0], ['n4',0,'v2',1]
   ], sel:'y2'}
 };
+docs.thr = { title:'Throttle Bar', nodes:{
+    s4:{kind:'signal', title:'Device 3 \u00b7 Axis 1', x:30, y:120, src:'d3', sk:'a', si:1, outs:[['Value','a']]},
+    y3:{kind:'sensory', title:'Axis to 0..1', x:280, y:120, ins:[['Axis','a']], outs:[['Fill','a']], code:'fill = (in.Axis + 1) / 2'},
+    n5:{kind:'neuro', title:'Throttle Fill', x:530, y:110, mode:'live', prim:'Bar', ins:[['Fill','a']], outs:[['Layer','l']]},
+    v3:{kind:'vizlet', title:'Vizlet: Throttle Bar', x:780, y:120, ins:[['Layer 1 (top)','l'],['+ add layer','l']], outs:[]}
+  }, wires:[ ['s4',0,'y3',0], ['y3',0,'n5',0], ['n5',0,'v3',0] ], sel:'y3'};
+var openDocs = ['stick','btn'];
 var curDoc = 'stick';
 var nodes = docs.stick.nodes, wires = docs.stick.wires;
 function renderDocTabs(){
-  document.getElementById('dtabs').innerHTML = Object.keys(docs).map(function(k){
-    return '<div class="dtab'+(k===curDoc?' active':'')+'" onclick="openDoc(\''+k+'\')">&#9638; '+docs[k].title+' <span class="x">&times;</span></div>';
-  }).join('') + '<div class="dtab add" title="New Vizlet (opens its window right away)">+ New Vizlet</div>';
+  document.getElementById('dtabs').innerHTML = openDocs.map(function(k){
+    return '<div class="dtab'+(k===curDoc?' active':'')+'" onclick="openDoc(\''+k+'\')">&#9638; '+docs[k].title+' <span class="x" onclick="event.stopPropagation();closeDoc(\''+k+'\')" title="Close tab (the Vizlet and its window stay)">&times;</span></div>';
+  }).join('') + '<div class="dtab add" title="New Vizlet (opens its window right away)" onclick="newVizlet()">+ New Vizlet</div>';
+}
+function closeDoc(k){
+  if(openDocs.length<2) return;
+  openDocs = openDocs.filter(function(x){return x!==k;});
+  if(curDoc===k) openDoc(openDocs[0]); else renderDocTabs();
 }
 function openDoc(k){
+  if(openDocs.indexOf(k)<0) openDocs.push(k);
+  if(topView!=='editor') setTop('editor');
   docs[curDoc].sel = selected;
   curDoc = k; nodes = docs[k].nodes; wires = docs[k].wires; selected = docs[k].sel;
   document.getElementById('crumbdoc').textContent = docs[k].title;
-  document.querySelector('.menubar .doc').innerHTML = 'Vizlet: '+docs[k].title+' &bull; unsaved';
+  document.querySelector('.menubar .doc').innerHTML = 'Vizlet: '+docs[k].title;
   renderDocTabs(); renderNodes(); renderDetails(); drawPreview();
 }
 var kindLabel = {signal:'SIGNAL', sensory:'SENSORY SYNAPSE', motor:'MOTOR SYNAPSE', neuro:'NEURONODE', vizlet:'VIZLET'};
@@ -422,7 +536,7 @@ document.addEventListener('mousemove', function(e){
   var el = document.getElementById('node-'+drag.id); el.style.left = n.x+'px'; el.style.top = n.y+'px';
   drawWires();
 });
-document.addEventListener('mouseup', function(){ drag = null; });
+document.addEventListener('mouseup', function(){ if(drag) flashSaved(); drag = null; });
 
 /* drag a Signal from the left panel onto the graph */
 var dragging = null;
@@ -445,22 +559,26 @@ function addNode(kind){
 
 /* ---------- Right panel: Selected Node | Vizlet Window ---------- */
 var rtab = 'node';
-var winDefaults = function(name, w, h, x, y){ return {name:name, tags:'', id:fakeId(), w:w, h:h, x:x, y:y, onTop:true, transparent:true, clickThrough:false, locked:false, bg:'#000000', bgOpacity:0, render:'Desktop', vis:'Always visible', modes:{}}; };
+var winDefaults = function(name, w, h, x, y){ return {name:name, tags:'', id:fakeId(), w:w, h:h, x:x, y:y, onTop:true, transparent:true, clickThrough:false, locked:false, bg:'#000000', bgOpacity:0, overlay:true, capture:false, capBg:'Transparent (Desktop+)', vis:'Always visible', modes:{}}; };
 function fakeId(){ return 'xxxxxxxx'.replace(/x/g,function(){return (Math.random()*16|0).toString(16);}); }
 docs.stick.win = winDefaults('Right Stick', 300, 300, 1280, 620);
 docs.btn.win = winDefaults('Button Light', 300, 70, 1280, 940);
+docs.thr.win = winDefaults('Throttle Bar', 80, 240, 1600, 620);
+docs.thr.win.tags = 'throttle';
+docs.stick.win.active = true; docs.btn.win.active = true; docs.thr.win.active = false;
 docs.stick.win.tags = 'stick, axes'; docs.btn.win.tags = 'button';
 // visual properties on the NeuroNodes (used by the preview)
 Object.assign(docs.stick.nodes.n1, {color:'#FF7100', size:9, opacity:1, px:0, py:0, pw:300, ph:300, rot:0, shown:true, defaults:{X:0, Y:0, Glow:1}});
 Object.assign(docs.stick.nodes.n2, {color:'#33D7E8', size:4, opacity:1, px:0, py:0, pw:300, ph:300, rot:0, shown:true, defaults:{Glow:1}});
 Object.assign(docs.btn.nodes.n3, {color:'#4FC56B', size:16, opacity:1, px:24, py:19, pw:32, ph:32, rot:0, shown:true, defaults:{Lit:false}});
+Object.assign(docs.thr.nodes.n5, {color:'#33D7E8', size:28, opacity:1, px:26, py:20, pw:28, ph:200, rot:0, shown:true, defaults:{Fill:0}});
 Object.assign(docs.btn.nodes.n4, {color:'#C2C2C2', size:15, opacity:1, px:72, py:20, pw:200, ph:30, rot:0, shown:true, text:'BUTTON 3', defaults:{}});
 var modeList = ['Ship — Normal Flight','Supercruise','SRV','On Foot','Docked / Station','FSS Scanner'];
 
 function setRTab(t){ rtab = t; renderDetails(); }
 function sec(title, body, open){ return '<details class="dsec"'+(open===false?'':' open')+'><summary>'+title+'</summary><div class="in">'+body+'</div></details>'; }
 function fld(label, obj, key, type, extra){
-  var o = obj==='win' ? docs[curDoc].win : nodes[selected], v = o[key], d = 'data-o="'+obj+'" data-k="'+key+'"';
+  var o = obj==='win' ? docs[winKey()].win : nodes[selected], v = o[key], d = 'data-o="'+obj+'" data-k="'+key+'"';
   if(type==='check') return '<label class="chk"><input type="checkbox" '+d+(v?' checked':'')+'> '+label+'</label>';
   if(type==='color') return '<div class="row"><label>'+label+'</label><input type="color" '+d+' value="'+v+'" class="sw"><input '+d+' value="'+v+'" class="hex"></div>';
   if(type==='range') return '<div class="row"><label>'+label+'</label><input type="range" min="0" max="1" step="0.05" '+d+' value="'+v+'"><span class="rv">'+(+v).toFixed(2)+'</span></div>';
@@ -469,7 +587,7 @@ function fld(label, obj, key, type, extra){
   return '<div class="row"><label>'+label+'</label><input '+(type==='num'?'type="number" ':'')+d+' value="'+v+'"></div>';
 }
 function pair(label, obj, k1, k2){
-  var o = obj==='win' ? docs[curDoc].win : nodes[selected];
+  var o = obj==='win' ? docs[winKey()].win : nodes[selected];
   return '<div class="row"><label>'+label+'</label><input type="number" data-o="'+obj+'" data-k="'+k1+'" value="'+o[k1]+'"><input type="number" data-o="'+obj+'" data-k="'+k2+'" value="'+o[k2]+'"></div>';
 }
 function pinRows(list, side){
@@ -480,6 +598,7 @@ function pinRows(list, side){
 
 function renderDetails(){
   var d = document.getElementById('details'), h = '';
+  if(topView==='library'){ d.innerHTML = libSel.type==='hf' ? hfPanel(libSel.id) : (libSel.id ? winPanel() : '<div class="empty">Select a Vizlet or a HoloFrame.</div>'); return; }
   document.getElementById('rt-node').classList.toggle('active', rtab==='node');
   document.getElementById('rt-win').classList.toggle('active', rtab==='win');
   if(rtab==='win'){ d.innerHTML = winPanel(); updateDetailValue(); return; }
@@ -504,7 +623,7 @@ function renderDetails(){
     h += sec('LAYER', '<div class="row"><label>Type</label><select><option>'+n.prim+'</option><option>Dot</option><option>Bar</option><option>Line</option><option>Arc</option><option>Text</option><option>Grid</option><option>Bitmap</option><option>Parametric</option></select></div>'+
       '<div class="row"><label>Mode</label><input class="ro" readonly value="'+n.mode.toUpperCase()+(n.mode==='live'?' (fed by a Sensory Synapse)':' (no data)')+'"></div>'+
       fld('Shown','node','shown','check'));
-    h += sec('PLACEMENT IN WINDOW', pair('X / Y','node','px','py') + pair('W / H','node','pw','ph') + fld('Rotation','node','rot','num') + '<div class="empty">In window pixels, from the top left.</div>');
+    h += sec('SHAPE', pair('X / Y','node','px','py') + pair('W / H','node','pw','ph') + fld('Rotation','node','rot','num') + '<div class="empty">The layer always fills the Vizlet window and resizes with it; it has no position of its own. These place the shape drawn on it (in the app, StarCalc written from width and height, so the shape scales with the window).</div>');
     var app = fld('Color','node','color','color') + fld('Opacity','node','opacity','range');
     if(n.prim==='Text') app = fld('Text','node','text','text') + app + fld('Font size','node','size','num');
     else if(n.prim==='Grid') app += fld('Rings','node','size','num');
@@ -524,32 +643,34 @@ function isWiredName(pinName){
   return i>=0 && wires.some(function(w){ return w[2]===selected && w[3]===i; });
 }
 function winPanel(){
-  var w = docs[curDoc].win, h = '';
+  var w = docs[winKey()].win, h = '';
   h += '<div class="selcard vizlet"><span class="k">VIZLET WINDOW</span><input data-o="win" data-k="name" value="'+w.name+'"></div>';
   h += sec('IDENTITY', fld('Tags','win','tags','text') + fld('ID','win','id','ro') + '<div class="row"><label>File</label><input class="ro" readonly value="'+w.name.replace(/\s+/g,'')+'-'+w.id+'.vizlet"></div>');
-  h += sec('SIZE AND POSITION', pair('W / H','win','w','h') + pair('X / Y','win','x','y') + '<div class="empty">Also changes when you drag or resize the window itself on the desktop.</div>');
+  h += sec('SIZE AND POSITION', pair('W / H','win','w','h') + pair('X / Y','win','x','y') + '<div class="empty">Position also changes when you drag the window on the desktop (unless locked). Size is set here only.</div>');
   h += sec('WINDOW BEHAVIOUR', fld('Always on top','win','onTop','check') + fld('Transparent background','win','transparent','check') + fld('Click-through (mouse passes to the game)','win','clickThrough','check') + fld('Locked (cannot be moved)','win','locked','check'));
   h += sec('BACKGROUND', fld('Color','win','bg','color') + fld('Opacity','win','bgOpacity','range'), !w.transparent);
-  h += sec('OUTPUT', fld('Show on','win','render','select',['Desktop','Desktop+ (capture window for OBS)']));
-  var ml = modeList.map(function(m){ return '<label class="chk"><input type="checkbox" '+(w.modes[m]?'checked':'')+' onchange="docs[curDoc].win.modes[\''+m+'\']=this.checked"> '+m+'</label>'; }).join('');
+  h += sec('WINDOW KINDS', fld('Overlay (on the desktop, over the game)','win','overlay','check') + fld('Capture window (for Desktop+ in VR, and OBS)','win','capture','check') + (w.capture ? fld('Capture background','win','capBg','select',['Transparent (Desktop+)','Black (key in OBS)','Other colour']) : '') + '<div class="empty">Either or both (D18). A HoloFrame can override this for its members.</div>');
+  var ml = modeList.map(function(m){ return '<label class="chk"><input type="checkbox" '+(w.modes[m]?'checked':'')+' onchange="docs[winKey()].win.modes[\''+m+'\']=this.checked"> '+m+'</label>'; }).join('');
+  h += sec('HOLOFRAMES', hfPicker(winKey()));
   h += sec('WHEN TO SHOW', fld('Visibility','win','vis','select',['Always visible','Visible in…','Hidden in…']) + (w.vis==='Always visible' ? '' : '<div class="empty">Modes reported by the Elite Intel plugin:</div>'+ml));
+  if(topView==='library') h += '<button class="btnlink" onclick="openDoc(\''+winKey()+'\')">&#9998; Open in Editor</button>';
   return h;
 }
 document.getElementById('details').addEventListener('input', onDetailEdit);
 document.getElementById('details').addEventListener('change', onDetailEdit);
 function onDetailEdit(e){
   var el = e.target, o = el.dataset.o, k = el.dataset.k; if(!o||!k) return;
-  var obj = o==='win' ? docs[curDoc].win : nodes[selected];
+  var obj = o==='win' ? docs[winKey()].win : nodes[selected];
   var v = el.type==='checkbox' ? el.checked : (el.type==='number'||el.type==='range') ? parseFloat(el.value)||0 : el.value;
   obj[k] = v;
   if(el.type==='range'){ var rv = el.parentNode.querySelector('.rv'); if(rv) rv.textContent = (+v).toFixed(2); }
   if(el.type==='color' || el.classList.contains('hex')) el.parentNode.querySelectorAll('[data-k="'+k+'"]').forEach(function(x){ if(x!==el) x.value = v; });
-  if(o==='win' && k==='name'){ docs[curDoc].title = v; renderDocTabs(); document.getElementById('crumbdoc').textContent = v; }
-  if(o==='win' && (k==='vis' || k==='transparent') && e.type==='change') renderDetails();
-  syncWindows(); drawPreview();
+  if(o==='win' && k==='name'){ docs[winKey()].title = v; renderDocTabs(); document.getElementById('crumbdoc').textContent = docs[curDoc].title; renderLibrary(); }
+  if(o==='win' && (k==='vis' || k==='transparent' || k==='capture') && e.type==='change') renderDetails();
+  syncWindows(); drawPreview(); if(topView==='library') renderLibrary(); flashSaved();
 }
 function syncWindows(){
-  [['stick','vcanvas','vwin-stick'],['btn','vcanvas2','vwin-btn']].forEach(function(a){
+  [['stick','vcanvas','vwin-stick'],['btn','vcanvas2','vwin-btn'],['thr','vcanvas3','vwin-thr']].forEach(function(a){
     var w = docs[a[0]].win, c = document.getElementById(a[1]), win = document.getElementById(a[2]);
     var cw = Math.max(40, Math.min(800, w.w|0)), ch = Math.max(30, Math.min(800, w.h|0));
     if(c.width!==cw) c.width = cw; if(c.height!==ch) c.height = ch;
@@ -584,7 +705,6 @@ function stepGraph(){
   lastPress = press;
 }
 function drawPreview(){
-  if(view!=='preview') return;
   var c = document.getElementById('vcanvas'), g = c.getContext('2d'), W = c.width, H = c.height, cx = W/2, cy = H/2;
   var t = frame/12.5;                       // seconds
   var glow = 0.6 + 0.4*Math.sin(t*2);       // Breathe (Motor Synapse)
@@ -615,6 +735,16 @@ function drawPreview(){
   g2.fillStyle = dotVisible ? N3.color : '#6F7D89'; g2.font = '700 13px Consolas, monospace';
   g2.fillText(dotVisible ? 'ON' : 'OFF', N4.px+tw+12, N4.py+N4.ph/2+1); g2.globalAlpha = 1; }
 
+  // Throttle Bar Vizlet: Bar fed by Device 3 Axis 1 (device missing -> empty, greyed)
+  var c3 = document.getElementById('vcanvas3'), g3 = c3.getContext('2d'), N5 = docs.thr.nodes.n5, miss = !srcById('d3').on;
+  g3.clearRect(0,0,c3.width,c3.height);
+  var fill = miss ? 0 : (axisVal('d3',1)+1)/2;
+  g3.strokeStyle = '#2D3A44'; g3.strokeRect(N5.px+.5, N5.py+.5, N5.size, N5.ph);
+  g3.globalAlpha = N5.opacity; g3.fillStyle = N5.color; g3.fillRect(N5.px+1, N5.py+N5.ph*(1-fill), N5.size-1, N5.ph*fill); g3.globalAlpha = 1;
+  if(miss){ g3.fillStyle = '#D39207'; g3.font = '700 10px Segoe UI, sans-serif'; g3.textAlign='center'; g3.fillText('\u26A0 missing', c3.width/2, c3.height-6); g3.textAlign='start'; }
+  document.getElementById('vwin-thr').classList.toggle('cur', curDoc==='thr');
+  drawMinis();
+  if(view!=='preview' || topView!=='editor') return;
   document.getElementById('vwin-stick').classList.toggle('cur', curDoc==='stick');
   document.getElementById('vwin-btn').classList.toggle('cur', curDoc==='btn');
 
@@ -627,6 +757,9 @@ function drawPreview(){
       '<div class="row"><label>Axis 2 &rarr; Y</label><span class="v">'+ay.toFixed(2)+'</span></div>'+
       '<div class="row"><label>Breathe glow</label><span class="v">'+glow.toFixed(2)+'</span></div>'+
       '<div class="hint" style="margin-top:4px">The dot follows Axis 1 and 2 through the XY Position Synapse. The grid breathes from the Motor Synapse but stays Static, because no data reaches it.</div>';
+  } else if(curDoc==='thr'){
+    document.getElementById('players').innerHTML = '<div class="lrow"><span class="badge live">LIVE</span><span class="nm">1 &middot; Throttle Fill</span><span class="st">'+(miss?'no data':'shown')+'</span></div>';
+    document.getElementById('pfeed').innerHTML = '<div class="row"><label>Device 3 Axis 1</label><span class="v">'+(miss?'missing':axisVal('d3',1).toFixed(2))+'</span></div><div class="hint" style="margin-top:4px">Device 3 is unplugged, so the bar stays empty and the Vizlet shows Device missing in the Library.</div>';
   } else {
     document.getElementById('players').innerHTML =
       '<div class="lrow"><span class="badge live">LIVE</span><span class="nm">1 &middot; Lamp</span><span class="st'+(dotVisible?' on':'')+'">'+(dotVisible?'lit':'dark')+'</span></div>'+
@@ -638,10 +771,170 @@ function drawPreview(){
   }
 }
 
-function toggleLive(){ live=!live; document.getElementById('livebtn').classList.toggle('on', live); }
-function toggleDrawer(){ document.getElementById('drawer').classList.toggle('open'); }
 
-renderTabs(); renderSrc(); renderDocTabs(); renderNodes(); renderDetails(); syncWindows();
+/* ---------- Library (landing page): Vizlets | HoloFrames | properties ---------- */
+var topView = 'library', libSel = {type:'viz', id:'stick'};
+var hfs = [
+  {id:'hf1', name:'Ship Flight', members:['stick','thr'], auto:true, modes:{'Ship — Normal Flight':true,'Supercruise':true}, kind:'No override', active:true},
+  {id:'hf2', name:'On Foot', members:['btn'], auto:true, modes:{'On Foot':true}, kind:'Overlay only', active:false}
+];
+var hfNext = 3;
+function winKey(){ return (topView==='library' && libSel.type==='viz' && libSel.id) ? libSel.id : curDoc; }
+function hfById(id){ return hfs.filter(function(h){return h.id===id;})[0]; }
+function vizMissing(k){ var n = docs[k].nodes; return Object.keys(n).some(function(id){ return n[id].kind==='signal' && !srcById(n[id].src).on; }); }
+function setTop(v){
+  topView = v;
+  document.body.classList.toggle('libmode', v==='library');
+  document.querySelector('.main').classList.toggle('lib', v==='library');
+  document.getElementById('vs-lib').classList.toggle('on', v==='library');
+  document.getElementById('vs-ed').classList.toggle('on', v==='editor');
+  document.querySelector('.menubar .doc').innerHTML = v==='library' ? 'Library' : 'Vizlet: '+docs[curDoc].title;
+  if(v==='library') renderLibrary(); else { renderNodes(); }
+  renderDetails();
+}
+function renderLibrary(){
+  var keys = Object.keys(docs);
+  document.getElementById('vcount').textContent = keys.length;
+  document.getElementById('vgrid').innerHTML = keys.map(function(k){
+    var w = docs[k].win, miss = vizMissing(k), stat = miss ? '<span class="vstat miss">⚠ DEVICE MISSING</span>' : (w.active ? '<span class="vstat live">● ON</span>' : '<span class="vstat off">○ OFF</span>');
+    var groups = hfs.filter(function(h){return h.members.indexOf(k)>=0;}).map(function(h){return h.name;});
+    return '<div class="vcard'+(libSel.type==='viz'&&libSel.id===k?' sel':'')+'" draggable="true" ondragstart="vDragStart(event,\''+k+'\')" ondragend="this.classList.remove(\'dragging\')" onclick="libSelect(\'viz\',\''+k+'\')" ondblclick="openDoc(\''+k+'\')">'+
+      '<div class="vthumb'+(w.active?'':' off')+'"><canvas class="mini" data-k="'+k+'"></canvas>'+
+      '<span class="cbtn tl'+(w.active?' on':'')+'" title="Turn window on/off" onclick="event.stopPropagation();toggleViz(\''+k+'\')">▶</span>'+
+      '<span class="cbtn bl" title="Open in Editor" onclick="event.stopPropagation();openDoc(\''+k+'\')">✎</span>'+
+      '<span class="cbtn br" title="More: duplicate, export, delete" onclick="event.stopPropagation()">⋮</span></div>'+
+      '<div class="vname">'+w.name+'</div><div class="vtags">'+(w.tags||'untagged')+'</div>'+stat+
+      (groups.length?'<div class="vhf">▣ '+groups.join(', ')+'</div>':'')+'</div>';
+  }).join('');
+  document.getElementById('hflist').innerHTML = hfs.map(function(h){
+    var modes = Object.keys(h.modes).filter(function(m){return h.modes[m];});
+    return '<div class="hfcard'+(h.active?' active':'')+(libSel.type==='hf'&&libSel.id===h.id?' sel':'')+'" onclick="libSelect(\'hf\',\''+h.id+'\')" ondragover="event.preventDefault();this.classList.add(\'dropok\')" ondragleave="this.classList.remove(\'dropok\')" ondrop="hfDrop(event,\''+h.id+'\')">'+
+      '<div class="hftop"><span class="cbtn'+(h.active?' on':'')+'" title="Turn the whole group on/off" onclick="event.stopPropagation();toggleHf(\''+h.id+'\')">▶</span><span class="hfname">'+h.name+'</span><span class="hfcount">'+h.members.length+' Vizlet'+(h.members.length===1?'':'s')+'</span></div>'+
+      '<div class="chips">'+(h.members.length ? h.members.map(function(k){ return '<span class="chip">'+docs[k].win.name+'<span class="x" title="Remove from group" onclick="event.stopPropagation();hfRemove(\''+h.id+'\',\''+k+'\')">×</span></span>'; }).join('') : '<span class="ph">Drag Vizlets here</span>')+'</div>'+
+      '<div class="badges">'+(h.auto&&modes.length?'<span class="bdg">AUTO: '+modes.join(', ')+'</span>':'<span class="bdg" style="border-color:#2D3A44;color:var(--dim)">MANUAL</span>')+(h.kind!=='No override'?'<span class="bdg win">WINDOW: '+h.kind+'</span>':'')+'</div></div>';
+  }).join('') + '<div class="hfcard" style="border-style:dashed;text-align:center;color:var(--dim)" onclick="newHoloFrame(true)" ondragover="event.preventDefault();this.classList.add(\'dropok\')" ondragleave="this.classList.remove(\'dropok\')" ondrop="hfDropNew(event)">+ New HoloFrame (or drop a Vizlet here)</div>';
+  drawMinis();
+}
+function drawMinis(){
+  if(topView!=='library') return;
+  var map = {stick:'vcanvas', btn:'vcanvas2', thr:'vcanvas3'};
+  document.querySelectorAll('canvas.mini').forEach(function(m){
+    var src = document.getElementById(map[m.dataset.k]); if(!src) return;
+    var sc = Math.min(160/src.width, 96/src.height, 1);
+    var w = Math.max(1,Math.round(src.width*sc)), h = Math.max(1,Math.round(src.height*sc));
+    if(m.width!==w) m.width = w; if(m.height!==h) m.height = h;
+    var g = m.getContext('2d'); g.clearRect(0,0,w,h); g.drawImage(src,0,0,w,h);
+  });
+}
+function libSelect(type, id){ libSel = {type:type, id:id}; renderLibrary(); renderDetails(); }
+function toggleViz(k){ docs[k].win.active = !docs[k].win.active; renderLibrary(); if(libSel.id===k) renderDetails(); }
+function toggleHf(id){ var h = hfById(id); h.active = !h.active; h.members.forEach(function(k){ docs[k].win.active = h.active; }); renderLibrary(); renderDetails(); }
+var vDrag = null;
+function vDragStart(e,k){ vDrag = k; e.dataTransfer.effectAllowed = 'copy'; e.currentTarget.classList.add('dragging'); }
+function hfDrop(e,id){ e.preventDefault(); if(!vDrag) return; var h = hfById(id); if(h.members.indexOf(vDrag)<0) h.members.push(vDrag); vDrag = null; renderLibrary(); renderDetails(); }
+function hfDropNew(e){ e.preventDefault(); if(!vDrag) return; var k = vDrag; vDrag = null; var h = newHoloFrame(false); h.members.push(k); renderLibrary(); renderDetails(); }
+function hfRemove(id,k){ var h = hfById(id); h.members = h.members.filter(function(x){return x!==k;}); renderLibrary(); renderDetails(); }
+function newHoloFrame(select){
+  var h = {id:'hf'+(hfNext++), name:'New HoloFrame '+(hfNext-1), members:[], auto:false, modes:{}, kind:'No override', active:false};
+  hfs.push(h); if(select){ libSel = {type:'hf', id:h.id}; renderLibrary(); renderDetails(); } return h;
+}
+function ioNote(what){
+  var sel = libSel.type==='viz' ? docs[libSel.id].win.name : (libSel.type==='hf' ? hfById(libSel.id).name : '');
+  var msg = {
+    'Import Vizlet':'Mockup: opens a file picker for a Vizlet file (or drop one on the pane). Name clash asks rename / overwrite / cancel. Imported Vizlets start OFF.',
+    'Export Vizlet':'Mockup: saves the selected Vizlet'+(libSel.type==='viz'?' ("'+sel+'")':'')+' to one file, with the images and Synapses it uses.',
+    'Import HoloFrame':'Mockup: opens a file picker for a HoloFrame archive. Adds the group and imports its member Vizlets (they start OFF).',
+    'Export HoloFrame':'Mockup: saves the selected HoloFrame'+(libSel.type==='hf'?' ("'+sel+'")':'')+' as one archive: a manifest, every member Vizlet and their images.'
+  }[what];
+  alert(msg);
+}
+function newVizlet(){ alert('Mockup: + New Vizlet creates an empty Vizlet, opens it as a tab in the Editor and gives it its own live window straight away.'); }
+// HoloFrame picker on the Vizlet Window panel: an egui ComboBox holding checkboxes (a Vizlet may be in several groups)
+function hfPicker(k){
+  var mine = hfs.filter(function(h){return h.members.indexOf(k)>=0;}).map(function(h){return h.name;});
+  var rows = hfs.map(function(h){ return '<label class="chk"><input type="checkbox" '+(h.members.indexOf(k)>=0?'checked':'')+' onchange="hfToggleMember(\''+h.id+'\',\''+k+'\',this.checked)"> '+h.name+'</label>'; }).join('');
+  return '<div class="row"><label>Member of</label><details class="msel"><summary>'+(mine.length?mine.join(', '):'None')+'</summary><div class="menu">'+rows+
+    '<div class="newhf" onclick="var h=newHoloFrame(false);h.members.push(\''+k+'\');renderDetails();if(topView===\'library\')renderLibrary();">+ New HoloFrame…</div></div></details></div>'+
+    '<div class="empty">While a Vizlet is in a HoloFrame that switches by game mode, the group\'s rule replaces "When to show" below.</div>';
+}
+function hfToggleMember(id,k,on){ var h = hfById(id); if(on && h.members.indexOf(k)<0) h.members.push(k); if(!on) h.members = h.members.filter(function(x){return x!==k;}); renderDetails(); if(topView==='library') renderLibrary(); }
+function hfSet(id,key,val){ hfById(id)[key] = val; renderLibrary(); if(key==='auto') renderDetails(); }
+function hfPanel(id){
+  var h = hfById(id), x = '\'' + id + '\'';
+  var p = '<div class="selcard" style="background:linear-gradient(90deg,#1C5E6B,#0E2328)"><span class="k">HOLOFRAME</span><input value="'+h.name+'" oninput="hfSet('+x+',\'name\',this.value)"></div>';
+  p += sec('MEMBERS', (h.members.length ? h.members.map(function(k){ return '<div class="row"><label style="width:auto;flex:1;color:var(--text)">'+docs[k].win.name+'</label><span class="addpin" style="color:#D94F4F" onclick="hfRemove('+x+',\''+k+'\')">remove</span></div>'; }).join('') : '<div class="empty">No members yet. Drag Vizlet cards onto this group.</div>') +
+    '<div class="row"><label>Add</label><select onchange="if(this.value){var h=hfById('+x+');if(h.members.indexOf(this.value)<0)h.members.push(this.value);renderLibrary();renderDetails();}"><option value="">Choose a Vizlet…</option>'+Object.keys(docs).filter(function(k){return h.members.indexOf(k)<0;}).map(function(k){return '<option value="'+k+'">'+docs[k].win.name+'</option>';}).join('')+'</select></div>');
+  p += sec('ACTIVATION', '<label class="chk"><input type="checkbox" '+(h.active?'checked':'')+' onchange="toggleHf('+x+')"> On (all members shown)</label><div class="empty">Turning a group off hides its Vizlets. It never closes their windows.</div>');
+  var ml = modeList.map(function(m){ return '<label class="chk"><input type="checkbox" '+(h.modes[m]?'checked':'')+' onchange="hfById('+x+').modes[\''+m+'\']=this.checked;renderLibrary()"> '+m+'</label>'; }).join('');
+  p += sec('AUTO-SWITCH BY GAME MODE', '<label class="chk"><input type="checkbox" '+(h.auto?'checked':'')+' onchange="hfSet('+x+',\'auto\',this.checked)"> Switch on automatically</label>' + (h.auto ? '<div class="empty">Turn on in these modes (from the Elite Intel plugin):</div>'+ml : '<div class="empty">Manual only.</div>'));
+  p += sec('WINDOW KIND OVERRIDE', '<div class="row"><label>Members show as</label><select onchange="hfSet('+x+',\'kind\',this.value)">'+['No override','Overlay only','Capture window only (Desktop+)','Overlay + capture window'].map(function(o){return '<option'+(o===h.kind?' selected':'')+'>'+o+'</option>';}).join('')+'</select></div><div class="empty">Applies to the whole group. With no override, each Vizlet keeps its own setting.</div>');
+  p += '<button class="btnlink">&#8615; Export HoloFrame (Vizlets + images in one file)</button><button class="dangerlink" onclick="if(confirm(\'Delete this HoloFrame? Its Vizlets are kept.\')){hfs=hfs.filter(function(q){return q.id!=='+x+';});libSel={type:\'viz\',id:\'stick\'};renderLibrary();renderDetails();}">Delete group (keeps the Vizlets)</button>';
+  return p;
+}
+
+function toggleLive(){ live=!live; document.getElementById('livebtn').classList.toggle('on', live); }
+
+/* ---------- Bottom drawer: Library (wired) and Output Log / Problems ---------- */
+var libSrc = 'tpl', libFilter = 'all', logTab = 'log', drawerMode = null;
+var libItems = {
+  tpl:[['syn','SENSORY SYNAPSE','XY Position'],['syn','SENSORY SYNAPSE','Axis to 0..1'],['syn','SENSORY SYNAPSE','Toggle'],['syn','SENSORY SYNAPSE','Smooth'],['syn','MOTOR SYNAPSE','Breathe'],['syn','MOTOR SYNAPSE','Blink'],
+       ['neuro','NEURONODE','Stick Dot'],['neuro','NEURONODE','Radial Grid'],['neuro','NEURONODE','Fill Bar'],['neuro','NEURONODE','Lamp'],
+       ['viz','VIZLET','Elite Intel Status'],['viz','VIZLET','Frameshift Command Panel'],['viz','VIZLET','HOTAS Overview']],
+  usr:[['syn','SENSORY SYNAPSE','XY Position (my copy)'],['syn','MOTOR SYNAPSE','Slow Breathe'],['neuro','NEURONODE','Stick Dot (orange)'],
+       ['viz','VIZLET','Right Stick'],['viz','VIZLET','Button Light'],['viz','VIZLET','Throttle Bar']]
+};
+function openDrawer(mode, tab){
+  var d = document.getElementById('drawer');
+  if(drawerMode===mode && (!tab || tab===logTab) && d.classList.contains('open')){ d.classList.remove('open'); drawerMode=null; }
+  else { d.classList.add('open'); drawerMode = mode; if(tab) logTab = tab; }
+  d.classList.toggle('log', drawerMode==='log');
+  renderDrawer();
+}
+function toggleDrawer(){ openDrawer('lib'); }
+function renderDrawer(){
+  document.getElementById('sb-lib').classList.toggle('on', drawerMode==='lib');
+  document.getElementById('sb-log').classList.toggle('on', drawerMode==='log' && logTab==='log');
+  document.getElementById('sb-prob').classList.toggle('on', drawerMode==='log' && logTab==='prob');
+  document.getElementById('lt-tpl').classList.toggle('active', libSrc==='tpl');
+  document.getElementById('lt-usr').classList.toggle('active', libSrc==='usr');
+  document.querySelectorAll('.libpane [data-f]').forEach(function(t){ t.classList.toggle('active', t.dataset.f===libFilter); });
+  var items = libItems[libSrc].filter(function(i){ return libFilter==='all' || i[0]===libFilter; });
+  document.getElementById('libcards').innerHTML = items.length ? items.map(function(i){
+    return '<div class="card" draggable="true" title="'+(libSrc==='tpl'?'Drag onto the graph: a copy goes into your User Library, the template stays unchanged':'Drag onto the graph to use it')+'"><div class="k">'+i[1]+(libSrc==='tpl'?' &middot; TEMPLATE':'')+'</div><div class="t">'+i[2]+'</div></div>';
+  }).join('') : '<div class="empty" style="padding:6px">Nothing of this type here yet.</div>';
+  document.getElementById('lg-log').classList.toggle('active', logTab==='log');
+  document.getElementById('lg-prob').classList.toggle('active', logTab==='prob');
+  var lb = document.getElementById('logbody');
+  if(logTab==='log'){
+    document.getElementById('loghint').textContent = 'Everything StarVizion did, newest last';
+    lb.innerHTML = [
+      ['21:14:02','i','StarVizion started. Loaded 3 Vizlets, 2 HoloFrames.'],
+      ['21:14:02','i','SDL3: Device 1 connected (VID 231D / PID 0200, S/N 4F2A01): 6 axes, 16 buttons.'],
+      ['21:14:02','i','SDL3: Device 2 connected (VID 231D / PID 0201, S/N 4F2A02): 5 axes, 24 buttons.'],
+      ['21:14:03','i','Plugin Elite Intel loaded: 4 values, 6 on/off Signals.'],
+      ['21:14:03','i','Plugin Frameshift Command loaded: 2 values, 4 on/off Signals.'],
+      ['21:14:03','w','Device 3 (VID 044F / PID B679) not found. Throttle Bar has no data until it is plugged in.'],
+      ['21:14:05','i','HoloFrame Ship Flight turned on (game mode: Supercruise).'],
+      ['21:16:40','i','Saved Right Stick (Stick Dot colour changed).'],
+      ['21:17:12','e','Synapse Axis to 0..1 (in Throttle Bar): StarCalc error on line 2: unknown name "axs".']
+    ].map(function(r){ return '<div><span class="t">'+r[0]+'</span><span class="'+r[1]+'">'+r[2]+'</span></div>'; }).join('');
+  } else {
+    document.getElementById('loghint').textContent = 'Only what needs fixing; empty when all is well';
+    lb.innerHTML =
+      '<div class="prob"><span class="ic">&#9888;</span><div>Device 3 is not connected<div class="where">Used by: Throttle Bar (Device 3 &middot; Axis 1)</div></div><span class="go" onclick="openDoc(\'thr\')">Show in graph &rarr;</span></div>'+
+      '<div class="prob"><span class="ic e">&#10006;</span><div>StarCalc error in Synapse "Axis to 0..1": unknown name "axs" (line 2)<div class="where">Throttle Bar &middot; the Synapse keeps its last good output until fixed</div></div><span class="go" onclick="openDoc(\'thr\')">Show in graph &rarr;</span></div>';
+  }
+}
+var savedTimer = null;
+function flashSaved(msg){
+  var s = document.getElementById('saved'); if(!s) return;
+  s.innerHTML = msg ? (msg+' &middot; saved') : 'Saving&hellip;'; s.style.opacity = .6;
+  clearTimeout(savedTimer); savedTimer = setTimeout(function(){ s.innerHTML = '&#10003; All changes saved'; s.style.opacity = 1; }, 700);
+}
+
+
+renderTabs(); renderSrc(); renderDocTabs(); renderNodes(); syncWindows(); drawPreview(); setTop('library'); renderDrawer();
+document.addEventListener('keydown', function(e){ if(e.ctrlKey && (e.key==='z'||e.key==='y')){ e.preventDefault(); flashSaved(e.key==='z'?'Undone':'Redone'); } if(e.ctrlKey && e.key==='f'){ e.preventDefault(); var q = prompt('Find in graph (Ctrl+F): node name'); if(q){ var k = Object.keys(nodes).filter(function(id){ return nodes[id].title.toLowerCase().indexOf(q.toLowerCase())>=0; })[0]; if(k){ selected=k; rtab='node'; markSel(); renderDetails(); } } } });
 window.addEventListener('resize', drawWires);
 setInterval(function(){ if(!live) return; tick++; frame++; stepGraph(); updateSrcValues(); updateNodeValues(); updateDetailValue(); drawPreview(); }, 80);
 </script>
