@@ -32,7 +32,7 @@ StarCalc knows nothing about windows, devices, files or any game.
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1 |
 | `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules), the reserved names, resolved `Variable` slots | 2 |
 | `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function` | 2 |
-| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (with `evaluate`) and its typed, name-resolved `Node` tree | 2, 3 |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (with `evaluate` and `reads_time`) and its typed, name-resolved `Node` tree | 2, 3, Render 9 |
 | `crates/starcalc/src/evaluate.rs` | `Value`, `Frame` and the evaluator: every operator and function but `smooth()` and `format()`, runtime failures | 3 |
 | `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation, succeeding or failing, allocates nothing | 3 |
 
@@ -55,6 +55,10 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-04 (Render and editor slice 9, not a StarCalc slice): `CompiledExpr::reads_time()` was added for the
+  proof-of-concept Vizlet: whether an expression reads `time` or `deltaTime`, counting branches not taken. Slice 5's
+  "reads time" report can build on it.
 
 - 2026-12-04, slice 3 done.
   - Decided (Krondor, recorded in `docs/starcalc-expression-engine.md`, Functions and evaluation): infinite and NaN

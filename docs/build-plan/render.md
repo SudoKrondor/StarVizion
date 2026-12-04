@@ -24,15 +24,20 @@ only when something it shows changed.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe on wgpu; no console window in Windows release builds | 1 |
-| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch), drains its events each frame; top bar, bottom bar, the drawer, the current view | 1, 2 |
+| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains its events and evaluates the Vizlet; top bar, bottom bar, the drawer, the current view, the Vizlet window | 1, 2, 9 |
 | `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
 | `crates/starvizion/src/library_view.rs` | The Library view's three empty panes | 1 |
-| `crates/starvizion/src/editor_view.rs` | The Editor's empty Signals panel, graph area and right panel with its two tabs | 1 |
-| `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab | 2 |
+| `crates/starvizion/src/editor_view.rs` | The Editor's Signals panel, graph area (empty) and right panel with its two tabs | 1, 9 |
+| `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs, header, search, axis bars and button states; rows are drag sources carrying `DraggedSignal` | 2 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
-| `crates/render/Cargo.toml`, `src/lib.rs` | Crate scaffold | scaffold |
+| `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
+| `crates/render/src/layer.rs` | `Layer`, `Primitive` (Dot, Bar, Bitmap), `BarOrigin`; `shapes` and `paint` turn plain values into egui shapes | 9 |
+| `crates/starvizion/src/poc_vizlet.rs` | `PocLayer`: the proof-of-concept layer, its Signal-bound inputs and StarCalc property fields, evaluation and fallback | 9 |
+| `crates/starvizion/src/vizlet_window.rs` | `VizletWindow`: the Vizlet's deferred egui viewport, redrawn only when its layer changed | 9 |
+| `crates/starvizion/src/layer_panel.rs` | The right panel's Selected Node (layer editor) and Vizlet Window (show, size) tabs | 9 |
+| `crates/starvizion/src/bitmap.rs` | `BitmapImage`: PNG read and decoded off the UI thread, then an egui texture | 9 |
 
 ## Open questions
 
@@ -52,6 +57,22 @@ Hand-off notes, newest first:
   Slice 4 draws Engrams (Circle, Bar, Text) on the NeuroNode panes with the values the Synapse slots produced. The
   proof of concept (slice 9) keeps its primitive-on-a-layer design: it is a throwaway check of windows and
   StarCalc, not the model. See [Engrams and slots](../signals-and-synapses.md#engrams-and-slots) and the v2 mockup.
+- 2026-12-04, slice 9 done (checked by Krondor on Linux: the dot follows the stick; Alan checked it on Windows).
+  - Decided (Krondor, recorded in `vizlet-and-node-system.md`, Bar and Bitmap Properties): Bar and Bitmap
+    properties, the Bar's track, Bitmap size as its longer side, fixed defaults for properties that never succeeded,
+    and window variables in egui points. Findings on egui viewports are in `vr-overlay.md`, Open.
+  - Found: eframe 0.37 makes a viewport's surface transparent only if the main window's is, so the main window is
+    created transparent and `clear_color` is fully transparent. `App::logic` runs even while the main window is
+    minimised, so evaluation lives there, not in `ui`. A deferred viewport (`show_viewport_deferred` plus
+    `request_repaint_of`) redraws on its own, so the Vizlet window repaints only when its layer changed. StarCalc
+    gained `CompiledExpr::reads_time()`: while a shown field reads time, the main window repaints every frame too.
+  - Not built: click-through, the live window's right-click menu, Lock, saving anything. Desktop+ and OBS capture
+    and covered windows are untested.
+  - For slice 4: `VizletWindow`, `starvizion_render::Layer` and `paint` are the starting point; slice 4 takes one
+    viewport per Vizlet from the model and adds what is not built above. `PocLayer` and `layer_panel.rs` are
+    replaced by the graph editor (slice 3) and live evaluation (slice 5).
+  - Next: slice 3 still waits for Model slices 1 and 2, so `/next-slice model` is the next step on the path to
+    0.01. Slice 8 (Signal Simulator) stays next here; it is not on that path.
 - 2026-12-04, slice 2 done (checked by Krondor on Linux with three devices: live values, search, unplug and replug
   into the same tab, Output Log lines, idle CPU near zero).
   - Decided: tab numbering, replug matching, the drag payload (`DraggedSignal`: identity + kind + number) and the
@@ -171,7 +192,7 @@ axes and buttons are saved with the user's settings. Depends on slice 2. Not nee
 
 Done when: a Vizlet can be driven from the Simulator with no device attached; tests for the Simulator's Signal table.
 
-### 9. Proof-of-concept Vizlet: blocked (needs StarCalc slices 2 and 3)
+### 9. Proof-of-concept Vizlet: **done** 2026-12-04
 
 *Added 2026-12-04 for the proof of concept (README, "Proof of concept"). Runs before slice 3; numbered last so the
 other slice numbers stay put.*

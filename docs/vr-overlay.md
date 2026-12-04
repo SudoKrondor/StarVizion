@@ -70,6 +70,12 @@ second draw, not a second evaluation.
 ## Open
 
 - **egui viewports as Vizlet windows.** Transparent, frameless, always-on-top and click-through windows through eframe/winit on Windows, captured by Desktop+ and OBS, are to be proved in the first window slice (D21).
+  *Partly proved 2026-12-04 by the proof-of-concept Vizlet (Render and editor slice 9):* an egui deferred viewport
+  works as a frameless, transparent, always-on-top window that is dragged with the left button and follows a stick
+  while another app has focus, checked by Krondor on Linux and by Alan on Windows. eframe gives a viewport a
+  transparent surface only when the **main window** is created transparent, so the main window is transparent too,
+  with a fully transparent clear colour, and its panels paint it opaque. Still to prove: click-through, Desktop+ and
+  OBS capture, and covered windows (below).
 - **Covered windows.** A capture window sits behind the game. Some compositors stop redrawing a window that is fully
   covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not. To be
   tested in the window prototype.

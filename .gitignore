@@ -6,7 +6,7 @@
 /.vscode/
 *.iml
 
-# Drafts and reports written by the .claude/commands workflows
+# Drafts and reports written by the Claude Code skills
 /change-summary.txt
 /code-integrity-review.md
 /version-diff.txt
