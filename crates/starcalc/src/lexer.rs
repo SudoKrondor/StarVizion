@@ -280,6 +280,12 @@ impl Lexer<'_> {
     }
 }
 
+/// Whether `text` is one whole StarCalc name, as the lexer would read it.
+pub(crate) fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(is_name_start) && chars.all(is_name_char)
+}
+
 fn is_name_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_'
 }

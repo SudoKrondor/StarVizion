@@ -72,6 +72,14 @@ Type errors are found as the expression is typed, not while it runs.
 - A binding or local cannot reuse a reserved name, a function name, or the name of another binding or local in
   the same NeuroNode.
 - `t` exists only inside a Parametric primitive's `x` and `y` expressions.
+- A binding or local name must itself be a StarCalc name (see Lexical rules), so `my axis` is refused: no
+  expression could refer to it (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
+- A function's name used without a call (`sin + 1`) is an error that says to call it, not "unknown name"
+  (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
+- In a Synapse, a window variable or `t` is a "not available in a Synapse" error. In a NeuroNode, `t` outside a
+  Parametric `x` or `y` is its own error (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
+- A NeuroNode property or Synapse output has a type, and its expression must produce that type. A local takes
+  whatever type its expression produces.
 
 These rules are the strict starting point and may be relaxed before 1.0 (see
 [Decisions — D9](DECISIONS.md#d9-no-compatibility-obligations-before-10)).
@@ -162,6 +170,8 @@ a diagonal as its own state writes it in a Synapse, for example `up && right`.
 
 If an expression references a variable that has not been bound, it fails validation. An unbound variable is a hard error, not a silent default.
 
+*Settled by Krondor, 2026-12-04, StarCalc slice 2:* "bound" here means **declared**: a NeuroNode's input pin or a Synapse's named input exists, whether or not anything is wired into it yet. A pin that is not wired uses its pin default ([Binding a NeuroNode](vizlet-and-node-system.md#binding-a-neuronode)); wiring is the app's concern, not StarCalc's. A name that is not a declared input, a local above it, a constant or a window or time variable is one "unknown name" error.
+
 ### Window Variables
 
 Always available to every NeuroNode with no setup required — they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
@@ -195,7 +205,7 @@ In addition to the standard math functions above, StarCalc provides:
 
 ### Reserved Names
 
-`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding variable names. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation.
+`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation.
 
 ### Built-in Constants
 

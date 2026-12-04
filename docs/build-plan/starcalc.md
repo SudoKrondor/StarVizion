@@ -25,11 +25,14 @@ StarCalc knows nothing about windows, devices, files or any game.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starcalc/Cargo.toml` | Crate manifest, no dependencies | scaffold |
-| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1 |
+| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2 |
 | `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA` | 1 |
-| `crates/starcalc/src/error.rs` | `Span`, `ParseError`, `ParseErrorKind` with editor messages | 1 |
-| `crates/starcalc/src/lexer.rs` | Tokens and `tokenize` (crate-private) | 1 |
-| `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit | 1 |
+| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind` and `NameError` with editor messages | 1, 2 |
+| `crates/starcalc/src/lexer.rs` | Tokens, `tokenize` and `is_name` (crate-private) | 1, 2 |
+| `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1 |
+| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules), the reserved names, resolved `Variable` slots | 2 |
+| `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function` | 2 |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` and its typed, name-resolved `Node` tree | 2 |
 
 ## Open questions
 
@@ -50,6 +53,28 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-04, slice 2 done.
+  - Decided (Krondor, recorded in `docs/starcalc-expression-engine.md`, Names are strict, Input Variables and
+    Reserved Names): "unbound" means not declared, so a declared pin with nothing wired still compiles (its pin
+    default is the app's concern) and any other name is one "unknown name" error; reserved and function names are
+    refused for locals as well as inputs; an input or local name must be a valid StarCalc name; a function name
+    without a call has its own message; a window variable or `t` in a Synapse is "not available in a Synapse".
+  - API: `compile(source, &Context, Expect) -> Result<CompiledExpr, CompileError>`. `Context::neuronode()` or
+    `Context::synapse()`, then `add_input` / `add_local` (each returns a `NameError`). Locals are added after their
+    own expression compiles, so a local naming a later one is "unknown name". `Expect::Any` for a local,
+    `Expect::Type(t)` for a property or Synapse output, `Expect::SweepPoint` for a Parametric `x`/`y` (a number,
+    `t` allowed, `smooth()` not). `parse`, `Expr` and `ParseError` are now crate-private; parse errors reach
+    callers as `CompileErrorKind::Parse`.
+  - For slice 3: evaluate `CompiledExpr`'s `root: Node` (`compile.rs`). Names are already resolved to
+    `Variable::Input(i)` / `Local(i)` (positions in the `Context`), the five window variables, `Time`,
+    `DeltaTime` and `SweepParameter`; `pi` and `e` are folded to numbers. `Node::Binary` carries `operand_type`
+    so `+` and `==` know what they work on, and `lerp` is already split into `Function::LerpNumber` and
+    `LerpColor`. Type checking is done: evaluation never needs to check a type. `smooth` and `format` compile but
+    are evaluated in slices 4 and 7, so slice 3 needs a decision on what evaluating them does until then (the
+    brief leaves them out). The frame of variable values that slice 3 evaluates against is still to design.
+  - Not this section: the unused-dependency warnings in `crates/starvizion/Cargo.toml` and
+    `plugins/elite-intel/Cargo.toml` are still there; they don't fail clippy.
 
 - 2026-12-04 (docs, not a slice): Alan's decisions D21 and D22 change two things here. Expressions are evaluated
   when what they read changes, not every frame (every frame only while they read time or a `smooth()` is settling),
@@ -90,7 +115,7 @@ Typed errors, `#![forbid(unsafe_code)]`.
 Done when: unit tests cover every row of the precedence table, `-2^2`, every literal form and each kind of parse
 error with its span. The lexical details are settled in the design doc.
 
-### 2. Validation and compilation: **next**
+### 2. Validation and compilation: **done** 2026-12-04
 
 Produces: a syntax tree, checked against a context description, becomes a compiled expression with a known result
 type (number, boolean, color, text). The context is the node's bindings with their kinds, the locals defined so
@@ -105,7 +130,7 @@ Done when: tests cover each error kind, the reserved-name list, every built-in's
 with two or more), `lerp` on numbers and on colors, `smooth()` rejected in a Parametric `x`/`y`, and in a Synapse
 context a window variable rejected and an output type mismatch reported.
 
-### 3. Evaluation: todo
+### 3. Evaluation: **next**
 
 Produces: a compiled expression evaluated against a frame of variable values, with every built-in function and
 constant from the doc except `smooth()` and `format()`. Evaluation does no heap allocation and no parsing. The

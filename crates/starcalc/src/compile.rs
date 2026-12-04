@@ -1,0 +1,741 @@
+//! Turns source text into a compiled expression: parses it, resolves every name against its
+//! [`Context`] and checks the type and name rules in the design doc's Language Rules.
+
+use crate::color::Color;
+use crate::context::{self, Context, ValueType, Variable};
+use crate::error::{CompileError, CompileErrorKind, Span};
+use crate::functions::{self, Function, Signature};
+use crate::parser::{self, BinaryOp, Expr, ExprKind, UnaryOp};
+
+/// What an expression is written for, which decides the type it must produce and whether `t` and
+/// `smooth()` are available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expect {
+    /// A local: any type, which [`CompiledExpr::result_type`] reports.
+    Any,
+    /// A NeuroNode property or a Synapse output of this type.
+    Type(ValueType),
+    /// A Parametric primitive's `x` or `y`: a number, with `t` available and `smooth()` not.
+    SweepPoint,
+}
+
+/// An expression that has been checked and is ready to evaluate. Its names are resolved to the
+/// inputs, locals and variables of the context it was compiled against.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompiledExpr {
+    root: Node,
+    result_type: ValueType,
+}
+
+impl CompiledExpr {
+    /// The type the expression produces.
+    pub fn result_type(&self) -> ValueType {
+        self.result_type
+    }
+}
+
+/// Compiles one expression against `context`.
+///
+/// # Errors
+///
+/// Returns a [`CompileError`] whose span marks the offending text when `source` does not parse,
+/// names something the context does not have, breaks a type rule, calls a function wrongly or does
+/// not produce the type `expect` asks for.
+pub fn compile(
+    source: &str,
+    context: &Context,
+    expect: Expect,
+) -> Result<CompiledExpr, CompileError> {
+    let expr = parser::parse(source)?;
+    let span = expr.span;
+    let checker = Checker {
+        context,
+        in_sweep: expect == Expect::SweepPoint,
+    };
+    let (root, result_type) = checker.check(expr)?;
+    let expected = match expect {
+        Expect::Any => result_type,
+        Expect::Type(expected) => expected,
+        Expect::SweepPoint => ValueType::Number,
+    };
+    if result_type != expected {
+        let kind = CompileErrorKind::ResultType {
+            expected,
+            found: result_type,
+        };
+        return Err(CompileError::new(kind, span));
+    }
+    Ok(CompiledExpr { root, result_type })
+}
+
+/// A compiled expression's tree. Operators and functions are resolved to what their operand types
+/// need, so evaluation never checks a type.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Node {
+    Number(f64),
+    Boolean(bool),
+    Color(Color),
+    Text(String),
+    Variable(Variable),
+    Unary {
+        op: UnaryOp,
+        operand: Box<Node>,
+    },
+    Binary {
+        op: BinaryOp,
+        /// The type of both operands, which tells `+` and `==` what they work on.
+        operand_type: ValueType,
+        left: Box<Node>,
+        right: Box<Node>,
+    },
+    Conditional {
+        condition: Box<Node>,
+        if_true: Box<Node>,
+        if_false: Box<Node>,
+    },
+    Call {
+        function: Function,
+        args: Vec<Node>,
+    },
+}
+
+type Checked = Result<(Node, ValueType), CompileError>;
+
+struct Checker<'a> {
+    context: &'a Context,
+    /// Compiling a Parametric `x` or `y`.
+    in_sweep: bool,
+}
+
+impl Checker<'_> {
+    fn check(&self, expr: Expr) -> Checked {
+        let span = expr.span;
+        match expr.kind {
+            ExprKind::Number(value) => Ok((Node::Number(value), ValueType::Number)),
+            ExprKind::Bool(value) => Ok((Node::Boolean(value), ValueType::Boolean)),
+            ExprKind::Color(color) => Ok((Node::Color(color), ValueType::Color)),
+            ExprKind::Text(text) => Ok((Node::Text(text), ValueType::Text)),
+            ExprKind::Name(name) => self.name(name, span),
+            ExprKind::Unary { op, operand } => self.unary(op, *operand, span),
+            ExprKind::Binary { op, left, right } => self.binary(op, *left, *right, span),
+            ExprKind::Conditional {
+                condition,
+                if_true,
+                if_false,
+            } => self.conditional(*condition, *if_true, *if_false, span),
+            ExprKind::Call {
+                name,
+                name_span,
+                args,
+            } => self.call(name, name_span, args),
+        }
+    }
+
+    fn name(&self, name: String, span: Span) -> Checked {
+        let number = |variable| Ok((Node::Variable(variable), ValueType::Number));
+        match name.as_str() {
+            "pi" => return Ok((Node::Number(std::f64::consts::PI), ValueType::Number)),
+            "e" => return Ok((Node::Number(std::f64::consts::E), ValueType::Number)),
+            "time" => return number(Variable::Time),
+            "deltaTime" => return number(Variable::DeltaTime),
+            "t" => return self.sweep_parameter(span),
+            _ => {}
+        }
+        if let Some(variable) = context::window_variable(&name) {
+            if self.context.is_synapse() {
+                return Err(CompileError::new(
+                    CompileErrorKind::NotInSynapse(name),
+                    span,
+                ));
+            }
+            return number(variable);
+        }
+        if let Some((variable, value_type)) = self.context.find(&name) {
+            return Ok((Node::Variable(variable), value_type));
+        }
+        let kind = if functions::is_function_name(&name) {
+            CompileErrorKind::FunctionWithoutCall(name)
+        } else {
+            CompileErrorKind::UnknownName(name)
+        };
+        Err(CompileError::new(kind, span))
+    }
+
+    fn sweep_parameter(&self, span: Span) -> Checked {
+        if self.context.is_synapse() {
+            let kind = CompileErrorKind::NotInSynapse("t".to_owned());
+            return Err(CompileError::new(kind, span));
+        }
+        if !self.in_sweep {
+            let kind = CompileErrorKind::SweepParameterOutsideSweep;
+            return Err(CompileError::new(kind, span));
+        }
+        Ok((Node::Variable(Variable::SweepParameter), ValueType::Number))
+    }
+
+    fn unary(&self, op: UnaryOp, operand: Expr, span: Span) -> Checked {
+        let (operand, found) = self.check(operand)?;
+        let (operator, expected) = match op {
+            UnaryOp::Negate => ("-", ValueType::Number),
+            UnaryOp::Not => ("!", ValueType::Boolean),
+        };
+        if found != expected {
+            let kind = CompileErrorKind::OperandType {
+                operator,
+                expected: expected.with_article(),
+                found,
+            };
+            return Err(CompileError::new(kind, span));
+        }
+        let node = Node::Unary {
+            op,
+            operand: Box::new(operand),
+        };
+        Ok((node, expected))
+    }
+
+    fn binary(&self, op: BinaryOp, left: Expr, right: Expr, span: Span) -> Checked {
+        let (left, left_type) = self.check(left)?;
+        let (right, right_type) = self.check(right)?;
+        let Some(result_type) = binary_result(op, left_type, right_type) else {
+            let kind = CompileErrorKind::OperandTypes {
+                operator: symbol(op),
+                expected: operand_rule(op),
+                left: left_type,
+                right: right_type,
+            };
+            return Err(CompileError::new(kind, span));
+        };
+        let node = Node::Binary {
+            op,
+            operand_type: left_type,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        Ok((node, result_type))
+    }
+
+    fn conditional(&self, condition: Expr, if_true: Expr, if_false: Expr, span: Span) -> Checked {
+        let condition_span = condition.span;
+        let (condition, condition_type) = self.check(condition)?;
+        if condition_type != ValueType::Boolean {
+            let kind = CompileErrorKind::ConditionNotBoolean(condition_type);
+            return Err(CompileError::new(kind, condition_span));
+        }
+        let (if_true, true_type) = self.check(if_true)?;
+        let (if_false, false_type) = self.check(if_false)?;
+        if true_type != false_type {
+            let kind = CompileErrorKind::BranchesDiffer {
+                if_true: true_type,
+                if_false: false_type,
+            };
+            return Err(CompileError::new(kind, span));
+        }
+        let node = Node::Conditional {
+            condition: Box::new(condition),
+            if_true: Box::new(if_true),
+            if_false: Box::new(if_false),
+        };
+        Ok((node, true_type))
+    }
+
+    fn call(&self, name: String, name_span: Span, args: Vec<Expr>) -> Checked {
+        let Some(builtin) = functions::find(&name) else {
+            let kind = CompileErrorKind::UnknownFunction(name);
+            return Err(CompileError::new(kind, name_span));
+        };
+        if !builtin.accepts(args.len()) {
+            let kind = CompileErrorKind::WrongArgumentCount {
+                function: builtin.name,
+                expected: builtin.arity,
+                found: args.len(),
+            };
+            return Err(CompileError::new(kind, name_span));
+        }
+        let (function, result_type) = match builtin.signature {
+            Signature::Lerp => return self.lerp(args),
+            Signature::Numbers { function, result } => (function, result),
+        };
+        if function == Function::Smooth && self.in_sweep {
+            return Err(CompileError::new(
+                CompileErrorKind::SmoothInSweep,
+                name_span,
+            ));
+        }
+        let args = args
+            .into_iter()
+            .map(|arg| self.argument(builtin.name, arg, ValueType::Number))
+            .collect::<Result<_, _>>()?;
+        Ok((Node::Call { function, args }, result_type))
+    }
+
+    /// `lerp(a, b, factor)` blends two numbers or two colors.
+    fn lerp(&self, args: Vec<Expr>) -> Checked {
+        let [a, b, factor] =
+            <[Expr; 3]>::try_from(args).expect("the caller checked that lerp has 3 arguments");
+        let a_span = a.span;
+        let (a, a_type) = self.check(a)?;
+        let function = match a_type {
+            ValueType::Number => Function::LerpNumber,
+            ValueType::Color => Function::LerpColor,
+            found => {
+                let kind = CompileErrorKind::ArgumentType {
+                    function: "lerp",
+                    expected: "a number or a color",
+                    found,
+                };
+                return Err(CompileError::new(kind, a_span));
+            }
+        };
+        let b = self.argument("lerp", b, a_type)?;
+        let factor = self.argument("lerp", factor, ValueType::Number)?;
+        let node = Node::Call {
+            function,
+            args: vec![a, b, factor],
+        };
+        Ok((node, a_type))
+    }
+
+    fn argument(
+        &self,
+        function: &'static str,
+        arg: Expr,
+        expected: ValueType,
+    ) -> Result<Node, CompileError> {
+        let span = arg.span;
+        let (node, found) = self.check(arg)?;
+        if found != expected {
+            let kind = CompileErrorKind::ArgumentType {
+                function,
+                expected: expected.with_article(),
+                found,
+            };
+            return Err(CompileError::new(kind, span));
+        }
+        Ok(node)
+    }
+}
+
+/// The type a binary operator produces from these operand types, or `None` if it does not take them.
+fn binary_result(op: BinaryOp, left: ValueType, right: ValueType) -> Option<ValueType> {
+    use BinaryOp::*;
+    use ValueType::{Boolean, Number, Text};
+    match (op, left, right) {
+        (Add, Number, Number) | (Add, Text, Text) => Some(left),
+        (Power | Multiply | Divide | Remainder | Subtract, Number, Number) => Some(Number),
+        (Less | LessOrEqual | Greater | GreaterOrEqual, Number, Number) => Some(Boolean),
+        (Equal | NotEqual, _, _) if left == right => Some(Boolean),
+        (And | Or, Boolean, Boolean) => Some(Boolean),
+        _ => None,
+    }
+}
+
+/// What a binary operator takes, as an error message says it.
+fn operand_rule(op: BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Add => "two numbers or two texts",
+        BinaryOp::Equal | BinaryOp::NotEqual => "two values of the same type",
+        BinaryOp::And | BinaryOp::Or => "two booleans",
+        _ => "two numbers",
+    }
+}
+
+fn symbol(op: BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Power => "^",
+        BinaryOp::Multiply => "*",
+        BinaryOp::Divide => "/",
+        BinaryOp::Remainder => "%",
+        BinaryOp::Add => "+",
+        BinaryOp::Subtract => "-",
+        BinaryOp::Less => "<",
+        BinaryOp::LessOrEqual => "<=",
+        BinaryOp::Greater => ">",
+        BinaryOp::GreaterOrEqual => ">=",
+        BinaryOp::Equal => "==",
+        BinaryOp::NotEqual => "!=",
+        BinaryOp::And => "&&",
+        BinaryOp::Or => "||",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ParseErrorKind;
+    use crate::functions::Arity;
+    use CompileErrorKind as K;
+    use ValueType::{Boolean, Color, Number, Text};
+
+    /// A NeuroNode with one input of each type.
+    fn neuronode() -> Context {
+        let mut context = Context::neuronode();
+        context.add_input("wheel", Number).unwrap();
+        context.add_input("fire", Boolean).unwrap();
+        context.add_input("tint", Color).unwrap();
+        context.add_input("label", Text).unwrap();
+        context
+    }
+
+    fn type_of(source: &str) -> ValueType {
+        compile(source, &neuronode(), Expect::Any)
+            .unwrap_or_else(|error| panic!("{source:?}: {error}"))
+            .result_type()
+    }
+
+    fn error_in(source: &str, context: &Context, expect: Expect) -> (CompileErrorKind, Span) {
+        let error = compile(source, context, expect).unwrap_err();
+        (error.kind().clone(), error.span())
+    }
+
+    fn error(source: &str) -> (CompileErrorKind, Span) {
+        error_in(source, &neuronode(), Expect::Any)
+    }
+
+    fn span(start: usize, end: usize) -> Span {
+        Span::new(start, end)
+    }
+
+    #[test]
+    fn literals_constants_and_variables_have_their_types() {
+        for (source, expected) in [
+            ("1.5", Number),
+            ("true", Boolean),
+            ("#FF8800", Color),
+            ("\"Speed: \"", Text),
+            ("pi", Number),
+            ("e", Number),
+            ("time", Number),
+            ("deltaTime", Number),
+            ("width", Number),
+            ("height", Number),
+            ("centerX", Number),
+            ("centerY", Number),
+            ("aspectRatio", Number),
+            ("wheel", Number),
+            ("fire", Boolean),
+            ("tint", Color),
+            ("label", Text),
+        ] {
+            assert_eq!(type_of(source), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn constants_fold_to_their_values() {
+        let compiled = compile("pi", &neuronode(), Expect::Any).unwrap();
+        assert_eq!(compiled.root, Node::Number(std::f64::consts::PI));
+    }
+
+    #[test]
+    fn a_local_sees_only_the_locals_above_it() {
+        let mut context = neuronode();
+        let first = compile("wheel * 450", &context, Expect::Any).unwrap();
+        context.add_local("angle", first.result_type()).unwrap();
+        assert_eq!(
+            compile("angle > 90", &context, Expect::Any)
+                .unwrap()
+                .result_type(),
+            Boolean
+        );
+        assert_eq!(
+            error_in("later + 1", &context, Expect::Any),
+            (K::UnknownName("later".to_owned()), span(0, 5))
+        );
+    }
+
+    #[test]
+    fn unknown_names_and_functions() {
+        assert_eq!(
+            error("wheels + 1"),
+            (K::UnknownName("wheels".to_owned()), span(0, 6))
+        );
+        assert_eq!(
+            error("Wheel"),
+            (K::UnknownName("Wheel".to_owned()), span(0, 5))
+        );
+        assert_eq!(
+            error("1 + sine(2)"),
+            (K::UnknownFunction("sine".to_owned()), span(4, 8))
+        );
+        assert_eq!(
+            error("wheel(2)"),
+            (K::UnknownFunction("wheel".to_owned()), span(0, 5))
+        );
+        assert_eq!(
+            error("sin + 1"),
+            (K::FunctionWithoutCall("sin".to_owned()), span(0, 3))
+        );
+    }
+
+    #[test]
+    fn operators_produce_their_types() {
+        for (source, expected) in [
+            ("-wheel ^ 2 * 3 / 4 % 5 - 6", Number),
+            ("label + \"!\"", Text),
+            ("wheel < 1 && wheel >= -1", Boolean),
+            ("!fire || false", Boolean),
+            ("tint == #FF0000", Boolean),
+            ("label != \"\"", Boolean),
+            ("fire == true", Boolean),
+        ] {
+            assert_eq!(type_of(source), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn operators_refuse_other_types() {
+        let operands = |operator, expected, left, right| K::OperandTypes {
+            operator,
+            expected,
+            left,
+            right,
+        };
+        let any_same = "two values of the same type";
+        let numbers_or_texts = "two numbers or two texts";
+        for (source, expected) in [
+            ("true + 1", operands("+", numbers_or_texts, Boolean, Number)),
+            ("\"5\" == 5", operands("==", any_same, Text, Number)),
+            ("label + 1", operands("+", numbers_or_texts, Text, Number)),
+            ("tint + tint", operands("+", numbers_or_texts, Color, Color)),
+            ("1 < 2 < 3", operands("<", "two numbers", Boolean, Number)),
+            ("tint < tint", operands("<", "two numbers", Color, Color)),
+            ("fire && 1", operands("&&", "two booleans", Boolean, Number)),
+            ("1 % fire", operands("%", "two numbers", Number, Boolean)),
+            ("label * 2", operands("*", "two numbers", Text, Number)),
+        ] {
+            assert_eq!(error(source), (expected, span(0, source.len())), "{source}");
+        }
+        assert_eq!(
+            error("-fire"),
+            (
+                K::OperandType {
+                    operator: "-",
+                    expected: "a number",
+                    found: Boolean
+                },
+                span(0, 5)
+            )
+        );
+        assert_eq!(
+            error("!wheel"),
+            (
+                K::OperandType {
+                    operator: "!",
+                    expected: "a boolean",
+                    found: Number
+                },
+                span(0, 6)
+            )
+        );
+    }
+
+    #[test]
+    fn conditionals_need_a_boolean_and_matching_branches() {
+        assert_eq!(type_of("fire ? #FF0000 : #00FF00"), Color);
+        assert_eq!(
+            error("wheel ? 1 : 2"),
+            (K::ConditionNotBoolean(Number), span(0, 5))
+        );
+        assert_eq!(
+            error("fire ? 1 : \"one\""),
+            (
+                K::BranchesDiffer {
+                    if_true: Number,
+                    if_false: Text
+                },
+                span(0, 16)
+            )
+        );
+    }
+
+    #[test]
+    fn every_function_takes_its_number_of_arguments() {
+        let functions = [
+            ("sin", Arity::Exactly(1)),
+            ("cos", Arity::Exactly(1)),
+            ("tan", Arity::Exactly(1)),
+            ("abs", Arity::Exactly(1)),
+            ("round", Arity::Exactly(1)),
+            ("floor", Arity::Exactly(1)),
+            ("ceiling", Arity::Exactly(1)),
+            ("sqrt", Arity::Exactly(1)),
+            ("ln", Arity::Exactly(1)),
+            ("log10", Arity::Exactly(1)),
+            ("exp", Arity::Exactly(1)),
+            ("sign", Arity::Exactly(1)),
+            ("deg", Arity::Exactly(1)),
+            ("rad", Arity::Exactly(1)),
+            ("atan2", Arity::Exactly(2)),
+            ("min", Arity::AtLeast(2)),
+            ("max", Arity::AtLeast(2)),
+            ("clamp", Arity::Exactly(3)),
+            ("map", Arity::Exactly(5)),
+            ("lerp", Arity::Exactly(3)),
+            ("smooth", Arity::Exactly(2)),
+            ("format", Arity::Exactly(2)),
+            ("rgba", Arity::Exactly(4)),
+        ];
+        let call = |name: &str, count: usize| format!("{name}({})", vec!["1"; count].join(", "));
+        for (name, arity) in functions {
+            let (fewest, too_many) = match arity {
+                Arity::Exactly(n) => (n, Some(n + 1)),
+                Arity::AtLeast(n) => (n, None),
+            };
+            type_of(&call(name, fewest));
+            let mut wrong = vec![fewest - 1];
+            wrong.extend(too_many);
+            for found in wrong {
+                let expected = K::WrongArgumentCount {
+                    function: functions::find(name).unwrap().name,
+                    expected: arity,
+                    found,
+                };
+                assert_eq!(error(&call(name, found)), (expected, span(0, name.len())));
+            }
+        }
+        assert_eq!(type_of("max(1, 2, 3, 4)"), Number);
+    }
+
+    #[test]
+    fn functions_return_their_types_and_take_numbers() {
+        assert_eq!(type_of("sin(rad(30))"), Number);
+        assert_eq!(type_of("format(wheel, 1)"), Text);
+        assert_eq!(type_of("rgba(wheel, 0, 0, 1)"), Color);
+        assert_eq!(type_of("\"Speed: \" + format(wheel, 1)"), Text);
+        assert_eq!(
+            error("clamp(wheel, fire, 1)"),
+            (
+                K::ArgumentType {
+                    function: "clamp",
+                    expected: "a number",
+                    found: Boolean
+                },
+                span(13, 17)
+            )
+        );
+    }
+
+    #[test]
+    fn lerp_blends_two_numbers_or_two_colors() {
+        assert_eq!(type_of("lerp(0, 10, wheel)"), Number);
+        assert_eq!(type_of("lerp(#00FF00, #FF0000, wheel)"), Color);
+        let argument = |expected, found| K::ArgumentType {
+            function: "lerp",
+            expected,
+            found,
+        };
+        assert_eq!(
+            error("lerp(tint, 1, 0.5)"),
+            (argument("a color", Number), span(11, 12))
+        );
+        assert_eq!(
+            error("lerp(fire, fire, 0.5)"),
+            (argument("a number or a color", Boolean), span(5, 9))
+        );
+        assert_eq!(
+            error("lerp(tint, tint, tint)"),
+            (argument("a number", Color), span(17, 21))
+        );
+    }
+
+    #[test]
+    fn t_and_smooth_follow_the_parametric_rules() {
+        let context = neuronode();
+        let sweep = compile(
+            "cos(t) * centerX + smooth(wheel, 2) * 0",
+            &context,
+            Expect::Any,
+        );
+        assert_eq!(sweep.unwrap_err().kind(), &K::SweepParameterOutsideSweep);
+        assert!(compile("cos(t) * centerX", &context, Expect::SweepPoint).is_ok());
+        assert!(compile("smooth(wheel, 2)", &context, Expect::Any).is_ok());
+        assert_eq!(
+            error_in("1 + smooth(wheel, 2)", &context, Expect::SweepPoint),
+            (K::SmoothInSweep, span(4, 10))
+        );
+        assert_eq!(
+            error_in("t > 1", &context, Expect::SweepPoint),
+            (
+                K::ResultType {
+                    expected: Number,
+                    found: Boolean
+                },
+                span(0, 5)
+            )
+        );
+    }
+
+    #[test]
+    fn a_synapse_has_time_but_no_window_variables_or_t() {
+        let mut context = Context::synapse();
+        context.add_input("pitch", Number).unwrap();
+        let output = compile(
+            "sin(time) * pitch + deltaTime",
+            &context,
+            Expect::Type(Number),
+        );
+        assert!(output.is_ok());
+        for name in ["width", "height", "centerX", "centerY", "aspectRatio", "t"] {
+            for expect in [Expect::Any, Expect::SweepPoint] {
+                assert_eq!(
+                    error_in(name, &context, expect),
+                    (K::NotInSynapse(name.to_owned()), span(0, name.len()))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_output_or_property_must_produce_its_declared_type() {
+        let mut context = Context::synapse();
+        context.add_input("pitch", Number).unwrap();
+        assert_eq!(
+            error_in("pitch > 0", &context, Expect::Type(Number)),
+            (
+                K::ResultType {
+                    expected: Number,
+                    found: Boolean
+                },
+                span(0, 9)
+            )
+        );
+        assert!(compile("pitch > 0", &context, Expect::Type(Boolean)).is_ok());
+    }
+
+    #[test]
+    fn parse_errors_keep_their_kind_and_span() {
+        assert_eq!(
+            error("1 +"),
+            (
+                K::Parse(ParseErrorKind::UnexpectedEnd {
+                    expected: "a value"
+                }),
+                span(3, 3)
+            )
+        );
+    }
+
+    #[test]
+    fn errors_display_as_editor_messages() {
+        let message = |source| {
+            compile(source, &neuronode(), Expect::Any)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            message("true + 1"),
+            "`+` needs two numbers or two texts, found a boolean and a number"
+        );
+        assert_eq!(message("clamp(1, 2)"), "`clamp` takes 3 arguments, found 2");
+        assert_eq!(message("sin()"), "`sin` takes 1 argument, found 0");
+        assert_eq!(
+            message("min(1)"),
+            "`min` takes 2 or more arguments, found 1"
+        );
+        assert_eq!(
+            message("t"),
+            "`t` is only available in a Parametric x and y"
+        );
+    }
+}

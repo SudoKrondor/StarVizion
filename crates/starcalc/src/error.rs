@@ -1,6 +1,10 @@
-//! Errors from parsing an expression, each pointing at the text that caused it.
+//! Errors from compiling an expression, each pointing at the text that caused it, and errors from
+//! naming an input or local.
 
 use std::fmt;
+
+use crate::context::ValueType;
+use crate::functions::Arity;
 
 /// A byte range in an expression's source text: where the editor draws its error marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,9 +24,9 @@ impl Span {
     }
 }
 
-/// Why an expression could not be parsed, and where.
+/// Why an expression could not be parsed, and where. Reaches callers as [`CompileErrorKind::Parse`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
+pub(crate) struct ParseError {
     kind: ParseErrorKind,
     span: Span,
 }
@@ -32,22 +36,14 @@ impl ParseError {
         ParseError { kind, span }
     }
 
-    pub fn kind(&self) -> &ParseErrorKind {
+    pub(crate) fn kind(&self) -> &ParseErrorKind {
         &self.kind
     }
 
-    pub fn span(&self) -> Span {
+    pub(crate) fn span(&self) -> Span {
         self.span
     }
 }
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.kind.fmt(f)
-    }
-}
-
-impl std::error::Error for ParseError {}
 
 /// The kinds of parse error. Each displays as a message the editor can show beside the field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,3 +119,181 @@ impl fmt::Display for ParseErrorKind {
         }
     }
 }
+
+/// Why an expression could not be compiled, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompileError {
+    kind: CompileErrorKind,
+    span: Span,
+}
+
+impl CompileError {
+    pub(crate) fn new(kind: CompileErrorKind, span: Span) -> CompileError {
+        CompileError { kind, span }
+    }
+
+    pub fn kind(&self) -> &CompileErrorKind {
+        &self.kind
+    }
+
+    /// The text the editor should flag.
+    pub fn span(&self) -> Span {
+        self.span
+    }
+}
+
+impl From<ParseError> for CompileError {
+    fn from(error: ParseError) -> CompileError {
+        CompileError::new(CompileErrorKind::Parse(error.kind().clone()), error.span())
+    }
+}
+
+impl fmt::Display for CompileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.kind.fmt(f)
+    }
+}
+
+impl std::error::Error for CompileError {}
+
+/// The kinds of compile error. Each displays as a message the editor can show beside the field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompileErrorKind {
+    /// The text is not a well-formed expression.
+    Parse(ParseErrorKind),
+    /// A name that is not an input, a local, a constant or a window or time variable.
+    UnknownName(String),
+    /// A function's name used as a value, such as `sin` without `(x)`.
+    FunctionWithoutCall(String),
+    /// A call to a function StarCalc does not have.
+    UnknownFunction(String),
+    /// A window variable or `t` used in a Synapse, which has neither.
+    NotInSynapse(String),
+    /// `t` used outside a Parametric primitive's `x` and `y`.
+    SweepParameterOutsideSweep,
+    /// `smooth()` in a Parametric primitive's `x` or `y`, which run once per step.
+    SmoothInSweep,
+    /// A call with the wrong number of arguments.
+    WrongArgumentCount {
+        function: &'static str,
+        expected: Arity,
+        found: usize,
+    },
+    /// A function argument of the wrong type.
+    ArgumentType {
+        function: &'static str,
+        expected: &'static str,
+        found: ValueType,
+    },
+    /// The operand of `-` or `!` has the wrong type.
+    OperandType {
+        operator: &'static str,
+        expected: &'static str,
+        found: ValueType,
+    },
+    /// The operands of a binary operator have the wrong types.
+    OperandTypes {
+        operator: &'static str,
+        expected: &'static str,
+        left: ValueType,
+        right: ValueType,
+    },
+    /// The condition of `? :` is not a boolean.
+    ConditionNotBoolean(ValueType),
+    /// The two branches of `? :` have different types.
+    BranchesDiffer {
+        if_true: ValueType,
+        if_false: ValueType,
+    },
+    /// The expression produces a different type from the property or output it is written for.
+    ResultType {
+        expected: ValueType,
+        found: ValueType,
+    },
+}
+
+impl fmt::Display for CompileErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse(kind) => kind.fmt(f),
+            Self::UnknownName(name) => {
+                write!(f, "`{name}` is not an input, a local or a variable")
+            }
+            Self::FunctionWithoutCall(name) => {
+                write!(f, "`{name}` is a function; call it like `{name}(x)`")
+            }
+            Self::UnknownFunction(name) => write!(f, "there is no function `{name}`"),
+            Self::NotInSynapse(name) => write!(f, "`{name}` is not available in a Synapse"),
+            Self::SweepParameterOutsideSweep => {
+                write!(f, "`t` is only available in a Parametric x and y")
+            }
+            Self::SmoothInSweep => write!(
+                f,
+                "`smooth()` cannot be used in a Parametric x or y; smooth the value in a local"
+            ),
+            Self::WrongArgumentCount {
+                function,
+                expected,
+                found,
+            } => write!(f, "`{function}` takes {expected}, found {found}"),
+            Self::ArgumentType {
+                function,
+                expected,
+                found,
+            } => write!(f, "`{function}` needs {expected} here, found {found}"),
+            Self::OperandType {
+                operator,
+                expected,
+                found,
+            } => write!(f, "`{operator}` needs {expected}, found {found}"),
+            Self::OperandTypes {
+                operator,
+                expected,
+                left,
+                right,
+            } => write!(f, "`{operator}` needs {expected}, found {left} and {right}"),
+            Self::ConditionNotBoolean(found) => {
+                write!(
+                    f,
+                    "the condition before `?` must be a boolean, found {found}"
+                )
+            }
+            Self::BranchesDiffer { if_true, if_false } => write!(
+                f,
+                "both sides of `:` must have the same type, found {if_true} and {if_false}"
+            ),
+            Self::ResultType { expected, found } => {
+                write!(f, "this must give {expected}, found {found}")
+            }
+        }
+    }
+}
+
+/// Why a name cannot be given to an input or a local.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameError {
+    /// Not a StarCalc name: an ASCII letter or `_`, then letters, digits or `_`.
+    NotAName(String),
+    /// A reserved name, such as `width` or `t`.
+    Reserved(String),
+    /// The name of a function, such as `sin`.
+    FunctionName(String),
+    /// Already the name of another input or local.
+    Duplicate(String),
+}
+
+impl fmt::Display for NameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAName(name) => write!(
+                f,
+                "`{name}` is not a valid name: start with a letter or `_`, then letters, digits or `_`"
+            ),
+            Self::Reserved(name) => write!(f, "`{name}` is a reserved name"),
+            Self::FunctionName(name) => write!(f, "`{name}` is the name of a function"),
+            Self::Duplicate(name) => write!(f, "`{name}` is already used"),
+        }
+    }
+}
+
+impl std::error::Error for NameError {}

@@ -1,0 +1,224 @@
+//! What an expression may refer to: the inputs and locals of the NeuroNode or Synapse it belongs to,
+//! and the variables and constants StarCalc provides (the design doc's Variable Contract).
+
+use std::fmt;
+
+use crate::error::NameError;
+use crate::functions;
+use crate::lexer;
+
+/// StarCalc's four value types. Nothing converts between them implicitly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueType {
+    Number,
+    Boolean,
+    Color,
+    Text,
+}
+
+impl fmt::Display for ValueType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.with_article())
+    }
+}
+
+impl ValueType {
+    /// How the type is named in an error message: "a number", "text".
+    pub(crate) fn with_article(self) -> &'static str {
+        match self {
+            Self::Number => "a number",
+            Self::Boolean => "a boolean",
+            Self::Color => "a color",
+            Self::Text => "text",
+        }
+    }
+}
+
+/// Names no input or local may take, because StarCalc provides them.
+const RESERVED_NAMES: [&str; 12] = [
+    "width",
+    "height",
+    "centerX",
+    "centerY",
+    "aspectRatio",
+    "time",
+    "deltaTime",
+    "t",
+    "pi",
+    "e",
+    "true",
+    "false",
+];
+
+/// The inputs and locals one NeuroNode or Synapse defines, in order, which its expressions are
+/// compiled against.
+///
+/// Locals are added one by one, each after its own expression compiles, so a local sees only the
+/// locals above it.
+#[derive(Debug, Clone)]
+pub struct Context {
+    owner: Owner,
+    inputs: Vec<(String, ValueType)>,
+    locals: Vec<(String, ValueType)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    NeuroNode,
+    /// A Synapse is window-independent: no window variables, no `t`.
+    Synapse,
+}
+
+/// A variable an expression reads, resolved to where its value will come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Variable {
+    /// The input at this position in the context.
+    Input(usize),
+    /// The local at this position in the context.
+    Local(usize),
+    Width,
+    Height,
+    CenterX,
+    CenterY,
+    AspectRatio,
+    Time,
+    DeltaTime,
+    /// `t`, the Parametric sweep parameter.
+    SweepParameter,
+}
+
+impl Context {
+    /// A context for a NeuroNode's locals and properties, with window variables.
+    pub fn neuronode() -> Context {
+        Context::new(Owner::NeuroNode)
+    }
+
+    /// A context for a Synapse's locals and outputs, without window variables.
+    pub fn synapse() -> Context {
+        Context::new(Owner::Synapse)
+    }
+
+    fn new(owner: Owner) -> Context {
+        Context {
+            owner,
+            inputs: Vec::new(),
+            locals: Vec::new(),
+        }
+    }
+
+    /// Adds a named input: a NeuroNode's input pin or a Synapse's input.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`NameError`] if `name` is not a valid name, is reserved, is a function name or is
+    /// already an input or local here.
+    pub fn add_input(&mut self, name: &str, value_type: ValueType) -> Result<(), NameError> {
+        self.check_new_name(name)?;
+        self.inputs.push((name.to_owned(), value_type));
+        Ok(())
+    }
+
+    /// Adds a local after the ones already added, with the type its expression compiled to.
+    ///
+    /// # Errors
+    ///
+    /// As [`Context::add_input`].
+    pub fn add_local(&mut self, name: &str, value_type: ValueType) -> Result<(), NameError> {
+        self.check_new_name(name)?;
+        self.locals.push((name.to_owned(), value_type));
+        Ok(())
+    }
+
+    pub(crate) fn is_synapse(&self) -> bool {
+        self.owner == Owner::Synapse
+    }
+
+    /// The input or local with this name, and its type.
+    pub(crate) fn find(&self, name: &str) -> Option<(Variable, ValueType)> {
+        let position = |list: &[(String, ValueType)]| {
+            list.iter()
+                .position(|(existing, _)| existing == name)
+                .map(|index| (index, list[index].1))
+        };
+        if let Some((index, value_type)) = position(&self.inputs) {
+            return Some((Variable::Input(index), value_type));
+        }
+        position(&self.locals).map(|(index, value_type)| (Variable::Local(index), value_type))
+    }
+
+    fn check_new_name(&self, name: &str) -> Result<(), NameError> {
+        if !lexer::is_name(name) {
+            return Err(NameError::NotAName(name.to_owned()));
+        }
+        if RESERVED_NAMES.contains(&name) {
+            return Err(NameError::Reserved(name.to_owned()));
+        }
+        if functions::is_function_name(name) {
+            return Err(NameError::FunctionName(name.to_owned()));
+        }
+        if self.find(name).is_some() {
+            return Err(NameError::Duplicate(name.to_owned()));
+        }
+        Ok(())
+    }
+}
+
+/// The window variable with this name, if it is one.
+pub(crate) fn window_variable(name: &str) -> Option<Variable> {
+    match name {
+        "width" => Some(Variable::Width),
+        "height" => Some(Variable::Height),
+        "centerX" => Some(Variable::CenterX),
+        "centerY" => Some(Variable::CenterY),
+        "aspectRatio" => Some(Variable::AspectRatio),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_reserved_name_is_refused_for_inputs_and_locals() {
+        let mut context = Context::neuronode();
+        for name in RESERVED_NAMES {
+            let expected = Err(NameError::Reserved(name.to_owned()));
+            assert_eq!(context.add_input(name, ValueType::Number), expected);
+            assert_eq!(context.add_local(name, ValueType::Number), expected);
+        }
+    }
+
+    #[test]
+    fn function_names_are_refused() {
+        let mut context = Context::synapse();
+        for name in ["sin", "min", "lerp", "smooth", "format", "rgba", "map"] {
+            let expected = Err(NameError::FunctionName(name.to_owned()));
+            assert_eq!(context.add_input(name, ValueType::Number), expected);
+        }
+    }
+
+    #[test]
+    fn a_name_is_used_once_across_inputs_and_locals() {
+        let mut context = Context::neuronode();
+        context.add_input("wheel", ValueType::Number).unwrap();
+        context.add_local("angle", ValueType::Number).unwrap();
+        for name in ["wheel", "angle"] {
+            let expected = Err(NameError::Duplicate(name.to_owned()));
+            assert_eq!(context.add_input(name, ValueType::Boolean), expected);
+            assert_eq!(context.add_local(name, ValueType::Boolean), expected);
+        }
+    }
+
+    #[test]
+    fn names_follow_the_lexical_rules_and_are_case_sensitive() {
+        let mut context = Context::neuronode();
+        for name in ["", "my axis", "2x", "a.b", "é"] {
+            let expected = Err(NameError::NotAName(name.to_owned()));
+            assert_eq!(context.add_input(name, ValueType::Number), expected);
+        }
+        for name in ["_x", "x2", "Width", "True", "Sin"] {
+            assert_eq!(context.add_input(name, ValueType::Number), Ok(()), "{name}");
+        }
+    }
+}

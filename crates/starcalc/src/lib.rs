@@ -1,16 +1,23 @@
-//! StarCalc: parse a NeuroNode expression once, evaluate it every frame against input, window
-//! and time variables (and, for a Parametric primitive, the sweep parameter `t`).
+//! StarCalc: compile a NeuroNode's or Synapse's expressions once, then evaluate them when what they
+//! read changes (every frame while they read time, D22), against inputs, locals, window and time
+//! variables and, for a Parametric primitive, the sweep parameter `t`.
 //!
-//! [`parse`] turns source text into an [`Expr`] syntax tree, or a [`ParseError`] whose [`Span`]
+//! [`compile`] checks one expression against a [`Context`] (the inputs and locals it may read) and
+//! returns a [`CompiledExpr`] with a known [`ValueType`], or a [`CompileError`] whose [`Span`]
 //! marks the text the editor should flag.
 
 #![forbid(unsafe_code)]
 
 mod color;
+mod compile;
+mod context;
 mod error;
+mod functions;
 mod lexer;
 mod parser;
 
 pub use color::Color;
-pub use error::{ParseError, ParseErrorKind, Span};
-pub use parser::{BinaryOp, Expr, ExprKind, UnaryOp, parse};
+pub use compile::{CompiledExpr, Expect, compile};
+pub use context::{Context, ValueType};
+pub use error::{CompileError, CompileErrorKind, NameError, ParseErrorKind, Span};
+pub use functions::Arity;

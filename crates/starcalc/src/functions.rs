@@ -1,0 +1,152 @@
+//! StarCalc's built-in functions: their names, how many arguments each takes and what each returns,
+//! from the design doc's Functions and evaluation, Helper Functions, Color Values and Text Values.
+
+use std::fmt;
+
+use crate::context::ValueType;
+
+/// A built-in function, resolved from its name when an expression is compiled. `lerp` resolves to
+/// one of two functions, by the type of its first two arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Function {
+    Sin,
+    Cos,
+    Tan,
+    Abs,
+    Round,
+    Floor,
+    Ceiling,
+    Sqrt,
+    Ln,
+    Log10,
+    Exp,
+    Sign,
+    Deg,
+    Rad,
+    Atan2,
+    Min,
+    Max,
+    Clamp,
+    Map,
+    LerpNumber,
+    LerpColor,
+    Smooth,
+    Format,
+    Rgba,
+}
+
+/// How many arguments a function takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arity {
+    Exactly(usize),
+    AtLeast(usize),
+}
+
+impl Arity {
+    fn accepts(self, count: usize) -> bool {
+        match self {
+            Self::Exactly(n) => count == n,
+            Self::AtLeast(n) => count >= n,
+        }
+    }
+}
+
+impl fmt::Display for Arity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exactly(1) => write!(f, "1 argument"),
+            Self::Exactly(n) => write!(f, "{n} arguments"),
+            Self::AtLeast(n) => write!(f, "{n} or more arguments"),
+        }
+    }
+}
+
+/// What a function's arguments must be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Signature {
+    /// Every argument is a number; the function returns `result`.
+    Numbers {
+        function: Function,
+        result: ValueType,
+    },
+    /// `lerp(a, b, factor)`: `a` and `b` are two numbers or two colors, `factor` a number.
+    Lerp,
+}
+
+/// A built-in function as an expression names it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Builtin {
+    pub(crate) name: &'static str,
+    pub(crate) arity: Arity,
+    pub(crate) signature: Signature,
+}
+
+impl Builtin {
+    pub(crate) fn accepts(&self, count: usize) -> bool {
+        self.arity.accepts(count)
+    }
+}
+
+/// The built-in function with this name, if there is one.
+pub(crate) fn find(name: &str) -> Option<&'static Builtin> {
+    BUILTINS.iter().find(|builtin| builtin.name == name)
+}
+
+/// Whether `name` is the name of a built-in function, so no input or local may take it.
+pub(crate) fn is_function_name(name: &str) -> bool {
+    find(name).is_some()
+}
+
+const fn numbers(name: &'static str, arity: Arity, function: Function) -> Builtin {
+    returning(name, arity, function, ValueType::Number)
+}
+
+const fn returning(
+    name: &'static str,
+    arity: Arity,
+    function: Function,
+    result: ValueType,
+) -> Builtin {
+    Builtin {
+        name,
+        arity,
+        signature: Signature::Numbers { function, result },
+    }
+}
+
+const ONE: Arity = Arity::Exactly(1);
+
+const BUILTINS: &[Builtin] = &[
+    numbers("sin", ONE, Function::Sin),
+    numbers("cos", ONE, Function::Cos),
+    numbers("tan", ONE, Function::Tan),
+    numbers("abs", ONE, Function::Abs),
+    numbers("round", ONE, Function::Round),
+    numbers("floor", ONE, Function::Floor),
+    numbers("ceiling", ONE, Function::Ceiling),
+    numbers("sqrt", ONE, Function::Sqrt),
+    numbers("ln", ONE, Function::Ln),
+    numbers("log10", ONE, Function::Log10),
+    numbers("exp", ONE, Function::Exp),
+    numbers("sign", ONE, Function::Sign),
+    numbers("deg", ONE, Function::Deg),
+    numbers("rad", ONE, Function::Rad),
+    numbers("atan2", Arity::Exactly(2), Function::Atan2),
+    numbers("min", Arity::AtLeast(2), Function::Min),
+    numbers("max", Arity::AtLeast(2), Function::Max),
+    numbers("clamp", Arity::Exactly(3), Function::Clamp),
+    numbers("map", Arity::Exactly(5), Function::Map),
+    numbers("smooth", Arity::Exactly(2), Function::Smooth),
+    returning(
+        "format",
+        Arity::Exactly(2),
+        Function::Format,
+        ValueType::Text,
+    ),
+    returning("rgba", Arity::Exactly(4), Function::Rgba, ValueType::Color),
+    Builtin {
+        name: "lerp",
+        arity: Arity::Exactly(3),
+        signature: Signature::Lerp,
+    },
+];

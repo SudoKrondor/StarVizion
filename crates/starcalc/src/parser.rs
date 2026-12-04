@@ -17,7 +17,7 @@ const MAX_DEPTH: usize = 64;
 ///
 /// Returns a [`ParseError`] whose span marks the offending text when `source` is empty, contains
 /// text StarCalc does not recognise, is not one complete expression, or nests too deeply.
-pub fn parse(source: &str) -> Result<Expr, ParseError> {
+pub(crate) fn parse(source: &str) -> Result<Expr, ParseError> {
     let tokens = lexer::tokenize(source)?;
     if tokens.is_empty() {
         let whole = Span::new(0, source.len());
@@ -41,13 +41,13 @@ pub fn parse(source: &str) -> Result<Expr, ParseError> {
 
 /// A parsed expression and the part of the source text it covers.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Expr {
-    pub kind: ExprKind,
-    pub span: Span,
+pub(crate) struct Expr {
+    pub(crate) kind: ExprKind,
+    pub(crate) span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum ExprKind {
+pub(crate) enum ExprKind {
     Number(f64),
     Bool(bool),
     Color(Color),
@@ -77,13 +77,13 @@ pub enum ExprKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnaryOp {
+pub(crate) enum UnaryOp {
     Negate,
     Not,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BinaryOp {
+pub(crate) enum BinaryOp {
     Power,
     Multiply,
     Divide,
@@ -614,12 +614,12 @@ mod tests {
 
     #[test]
     fn errors_display_as_editor_messages() {
-        let error = parse("a = b").unwrap_err();
+        let error = parse("a = b").unwrap_err().kind().clone();
         assert_eq!(
             error.to_string(),
             "`=` is not an operator; did you mean `==`?"
         );
-        let error = parse("1 +").unwrap_err();
+        let error = parse("1 +").unwrap_err().kind().clone();
         assert_eq!(
             error.to_string(),
             "expected a value, found the end of the expression"
