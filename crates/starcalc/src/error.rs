@@ -1,5 +1,5 @@
-//! Errors from compiling an expression, each pointing at the text that caused it, and errors from
-//! naming an input or local.
+//! Errors from compiling an expression, each pointing at the text that caused it, errors from
+//! naming an input or local, and the runtime failures of evaluating an expression.
 
 use std::fmt;
 
@@ -297,3 +297,42 @@ impl fmt::Display for NameError {
 }
 
 impl std::error::Error for NameError {}
+
+/// Why evaluating an expression failed: the design doc's runtime failures. The caller falls back
+/// to the last good value (Error Handling).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvalError {
+    /// `/` by zero, or `map()` from an empty range.
+    DivisionByZero,
+    /// `%` by zero.
+    RemainderByZero,
+    /// A result too large to represent, such as `ln(0)`.
+    Infinite,
+    /// A result that is not a number, such as `sqrt(-1)`.
+    NotANumber,
+    /// `clamp(x, min, max)` with `min` greater than `max`.
+    ClampRangeInverted,
+    /// Something StarCalc compiles but does not evaluate yet: `smooth()` (slice 4), and `format()`
+    /// and joining text (slice 7).
+    NotYetSupported(&'static str),
+}
+
+impl fmt::Display for EvalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DivisionByZero => write!(f, "division by zero"),
+            Self::RemainderByZero => write!(f, "`%` by zero"),
+            Self::Infinite => write!(f, "the result is too large"),
+            Self::NotANumber => write!(f, "the result is not a number"),
+            Self::ClampRangeInverted => {
+                write!(
+                    f,
+                    "`clamp` needs its minimum to be no greater than its maximum"
+                )
+            }
+            Self::NotYetSupported(what) => write!(f, "{what} is not supported yet"),
+        }
+    }
+}
+
+impl std::error::Error for EvalError {}

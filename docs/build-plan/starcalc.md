@@ -24,15 +24,17 @@ StarCalc knows nothing about windows, devices, files or any game.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/starcalc/Cargo.toml` | Crate manifest, no dependencies | scaffold |
-| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2 |
-| `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA` | 1 |
-| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind` and `NameError` with editor messages | 1, 2 |
+| `crates/starcalc/Cargo.toml` | Crate manifest; no dependencies, `allocation-counter` as a dev-dependency | scaffold, 3 |
+| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3 |
+| `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels and color `lerp` | 1, 3 |
+| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError` and `EvalError` with editor messages | 1, 2, 3 |
 | `crates/starcalc/src/lexer.rs` | Tokens, `tokenize` and `is_name` (crate-private) | 1, 2 |
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1 |
 | `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules), the reserved names, resolved `Variable` slots | 2 |
 | `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function` | 2 |
-| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` and its typed, name-resolved `Node` tree | 2 |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (with `evaluate`) and its typed, name-resolved `Node` tree | 2, 3 |
+| `crates/starcalc/src/evaluate.rs` | `Value`, `Frame` and the evaluator: every operator and function but `smooth()` and `format()`, runtime failures | 3 |
+| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation, succeeding or failing, allocates nothing | 3 |
 
 ## Open questions
 
@@ -53,6 +55,26 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-04, slice 3 done.
+  - Decided (Krondor, recorded in `docs/starcalc-expression-engine.md`, Functions and evaluation): infinite and NaN
+    are caught after every operator and function and on every variable read; division by zero (`0 / 0` and `map()`
+    from an empty range included) is its own failure; `rgba()` and color `lerp` round to the nearest 8-bit step;
+    number `lerp` does not clamp its factor.
+  - API: `CompiledExpr::evaluate(&Frame) -> Result<Value, EvalError>`. `Frame` is plain data: `inputs` and
+    `locals` as `&[Value]` in `Context` order, `width`, `height`, `time`, `delta_time`, and `sweep_parameter`
+    (`Some(t)` only while sweeping). `Value::Text` borrows from the expression or the frame, so nothing allocates;
+    `tests/evaluation_does_not_allocate.rs` shows it with the `allocation-counter` dev-dependency (approved this
+    slice). A frame that does not match the expression's context (missing or wrongly typed value, no `t` in a
+    sweep) is a caller bug and panics, as `evaluate`'s doc says.
+  - Until their slices land, `smooth()` (slice 4), and `format()` and joining text with `+` (slice 7), evaluate to
+    `EvalError::NotYetSupported`. Each of those slices removes its case, and slice 7 removes the variant.
+  - For slice 4: `smooth()` needs a state slot per call site. `Node::Call` has no slot index yet, and `evaluate`
+    takes `&self`, so the state lives outside `CompiledExpr` (a caller-owned buffer, which slice 5 will also need
+    for outputs). `Frame::delta_time` is already there. A branch not taken is never evaluated, so it cannot advance.
+  - For slice 7: joining text needs a buffer the NeuroNode owns; `Value::Text(&str)` can then borrow from it.
+  - Not this section: the unused-dependency warnings in `crates/starvizion/Cargo.toml` and
+    `plugins/elite-intel/Cargo.toml` are still there.
 
 - 2026-12-04, slice 2 done.
   - Decided (Krondor, recorded in `docs/starcalc-expression-engine.md`, Names are strict, Input Variables and
@@ -130,7 +152,7 @@ Done when: tests cover each error kind, the reserved-name list, every built-in's
 with two or more), `lerp` on numbers and on colors, `smooth()` rejected in a Parametric `x`/`y`, and in a Synapse
 context a window variable rejected and an output type mismatch reported.
 
-### 3. Evaluation: **next**
+### 3. Evaluation: **done** 2026-12-04
 
 Produces: a compiled expression evaluated against a frame of variable values, with every built-in function and
 constant from the doc except `smooth()` and `format()`. Evaluation does no heap allocation and no parsing. The
@@ -141,7 +163,7 @@ Done when: tests cover every function and operator against known values, includi
 `round` on halves, `rgba` and color `lerp` clamping, short-circuiting (`b != 0 ? a / b : 0` with `b` = 0), and each
 runtime failure case. A test or benchmark shows repeated evaluation does not allocate.
 
-### 4. `smooth()`: todo
+### 4. `smooth()`: **next**
 
 Produces: `smooth(value, speed)` as the design doc's Helper Functions describe it: one state slot per call site,
 fixed at compile time, driven by `deltaTime`.

@@ -3,7 +3,8 @@
 
 use crate::color::Color;
 use crate::context::{self, Context, ValueType, Variable};
-use crate::error::{CompileError, CompileErrorKind, Span};
+use crate::error::{CompileError, CompileErrorKind, EvalError, Span};
+use crate::evaluate::{self, Frame, Value};
 use crate::functions::{self, Function, Signature};
 use crate::parser::{self, BinaryOp, Expr, ExprKind, UnaryOp};
 
@@ -31,6 +32,22 @@ impl CompiledExpr {
     /// The type the expression produces.
     pub fn result_type(&self) -> ValueType {
         self.result_type
+    }
+
+    /// Evaluates the expression against `frame`, without allocating. The value has
+    /// [`CompiledExpr::result_type`]'s type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`EvalError`] for a runtime failure: division or `%` by zero, an infinite or NaN
+    /// result, `clamp` with its minimum above its maximum, or something not evaluated yet.
+    ///
+    /// # Panics
+    ///
+    /// If `frame` does not match the context the expression was compiled against: a missing or
+    /// wrongly typed input or local, or no `t` for a Parametric `x` or `y`.
+    pub fn evaluate<'a>(&'a self, frame: &Frame<'a>) -> Result<Value<'a>, EvalError> {
+        evaluate::evaluate(&self.root, frame)
     }
 }
 

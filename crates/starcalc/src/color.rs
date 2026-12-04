@@ -28,6 +28,40 @@ impl Color {
             a: alpha,
         })
     }
+
+    /// `rgba(r, g, b, a)`: four channels from 0.0 to 1.0, each clamped to that range and rounded
+    /// to the nearest step.
+    pub(crate) fn from_unit_channels(r: f64, g: f64, b: f64, a: f64) -> Color {
+        let byte = |channel: f64| to_byte(channel.clamp(0.0, 1.0) * 255.0);
+        Color {
+            r: byte(r),
+            g: byte(g),
+            b: byte(b),
+            a: byte(a),
+        }
+    }
+
+    /// Color `lerp`: blends towards `other` channel by channel, alpha included, with `factor`
+    /// clamped to 0.0 to 1.0.
+    pub(crate) fn lerp(self, other: Color, factor: f64) -> Color {
+        let factor = factor.clamp(0.0, 1.0);
+        let blend = |from: u8, to: u8| {
+            let from = f64::from(from);
+            to_byte(from + (f64::from(to) - from) * factor)
+        };
+        Color {
+            r: blend(self.r, other.r),
+            g: blend(self.g, other.g),
+            b: blend(self.b, other.b),
+            a: blend(self.a, other.a),
+        }
+    }
+}
+
+/// Rounds a channel already within 0.0 to 255.0 to the nearest byte.
+fn to_byte(channel: f64) -> u8 {
+    // WHY: the callers keep `channel` within 0.0 to 255.0, so the cast neither truncates nor saturates.
+    channel.round() as u8
 }
 
 #[cfg(test)]

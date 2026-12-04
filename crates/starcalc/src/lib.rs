@@ -4,7 +4,8 @@
 //!
 //! [`compile`] checks one expression against a [`Context`] (the inputs and locals it may read) and
 //! returns a [`CompiledExpr`] with a known [`ValueType`], or a [`CompileError`] whose [`Span`]
-//! marks the text the editor should flag.
+//! marks the text the editor should flag. [`CompiledExpr::evaluate`] then turns a [`Frame`] of
+//! variable values into a [`Value`] without allocating, or reports a runtime [`EvalError`].
 
 #![forbid(unsafe_code)]
 
@@ -12,6 +13,7 @@ mod color;
 mod compile;
 mod context;
 mod error;
+mod evaluate;
 mod functions;
 mod lexer;
 mod parser;
@@ -19,5 +21,6 @@ mod parser;
 pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
 pub use context::{Context, ValueType};
-pub use error::{CompileError, CompileErrorKind, NameError, ParseErrorKind, Span};
+pub use error::{CompileError, CompileErrorKind, EvalError, NameError, ParseErrorKind, Span};
+pub use evaluate::{Frame, Value};
 pub use functions::Arity;

@@ -108,6 +108,17 @@ These rules are the strict starting point and may be relaxed before 1.0 (see
 - **Number equality is exact**, as in the C family: `0.1 + 0.2 == 0.3` is `false`. To compare with a tolerance,
   write it out: `abs(a - b) < 0.001`.
 
+*Settled by Krondor, 2026-12-04, StarCalc slice 3:*
+
+- **Infinite and NaN are caught at every step**, not only in the final value: after every operator and function,
+  and on every variable read. So `1e308 * 10 > 0` fails instead of giving `true`, and an input, or `aspectRatio`
+  in a window of zero height, that is not a finite number fails whatever reads it.
+- **Division by zero is its own failure**, `0 / 0` included, separate from an infinite result. `map(v, inMin,
+  inMax, outMin, outMax)` with `inMin` equal to `inMax` maps from an empty range, so it fails as a division by
+  zero.
+- **Colors are 8 bits a channel.** `rgba()` and color `lerp` round each channel to the nearest of the 256 steps:
+  `rgba(0.5, 0, 0, 1)` is `#800000`. Number `lerp` does not clamp its factor: `lerp(0, 10, 1.5)` is `15`.
+
 ## Local (Intermediate) Expressions
 
 A NeuroNode can define **local expressions** — named computed values evaluated before the node's property expressions, and available within them exactly like variables. Locals let a complex calculation be written once and referenced multiple times across different properties, instead of repeating it in every property expression that needs it.

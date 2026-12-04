@@ -37,6 +37,9 @@ sdl3-sys = { version = "0.7.4", default-features = false, features = [
     "no-sdl-dialog",
     "no-sdl-tray",
 ] }
+# WHY: a test-only dependency: it replaces the global allocator in the test binaries that use it, so a test can
+# show that StarCalc evaluates without allocating (docs/CODING_STANDARD.md, Concurrency and the Render Loop).
+allocation-counter = "0.8.1"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "std", "registry"] }
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
