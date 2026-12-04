@@ -1,0 +1,79 @@
+//! What the main window shows: which view, which right-panel tab, which drawer. Plain data, so
+//! the rules are tested without a window.
+
+/// The two views of the main window (D24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    /// The landing page.
+    #[default]
+    Library,
+    Editor,
+}
+
+/// The Editor's right panel tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RightTab {
+    #[default]
+    SelectedNode,
+    VizletWindow,
+}
+
+/// What the drawer above the bottom bar shows. One drawer, three buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drawer {
+    Library,
+    OutputLog,
+    Problems,
+}
+
+#[derive(Debug, Default)]
+pub struct Shell {
+    pub view: View,
+    pub right_tab: RightTab,
+    drawer: Option<Drawer>,
+}
+
+impl Shell {
+    pub fn drawer(&self) -> Option<Drawer> {
+        self.drawer
+    }
+
+    /// A bottom-bar button: opens its drawer, or closes it if it is the one already open.
+    pub fn toggle_drawer(&mut self, drawer: Drawer) {
+        self.drawer = if self.drawer == Some(drawer) {
+            None
+        } else {
+            Some(drawer)
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starts_on_the_library_with_no_drawer() {
+        let shell = Shell::default();
+        assert_eq!(shell.view, View::Library);
+        assert_eq!(shell.right_tab, RightTab::SelectedNode);
+        assert_eq!(shell.drawer(), None);
+    }
+
+    #[test]
+    fn a_drawer_button_opens_its_drawer_and_closes_it_again() {
+        let mut shell = Shell::default();
+        shell.toggle_drawer(Drawer::OutputLog);
+        assert_eq!(shell.drawer(), Some(Drawer::OutputLog));
+        shell.toggle_drawer(Drawer::OutputLog);
+        assert_eq!(shell.drawer(), None);
+    }
+
+    #[test]
+    fn another_drawer_button_switches_the_one_drawer() {
+        let mut shell = Shell::default();
+        shell.toggle_drawer(Drawer::Library);
+        shell.toggle_drawer(Drawer::Problems);
+        assert_eq!(shell.drawer(), Some(Drawer::Problems));
+    }
+}

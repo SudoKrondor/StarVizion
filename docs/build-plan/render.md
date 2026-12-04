@@ -23,7 +23,12 @@ only when something it shows changed.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/starvizion/src/main.rs` | Scaffold binary | scaffold |
+| `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe on wgpu; no console window in Windows release builds | 1 |
+| `crates/starvizion/src/app.rs` | `StarVizionApp`: top bar, bottom bar, the drawer, the current view | 1 |
+| `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
+| `crates/starvizion/src/library_view.rs` | The Library view's three empty panes | 1 |
+| `crates/starvizion/src/editor_view.rs` | The Editor's empty Signals panel, graph area and right panel with its two tabs | 1 |
+| `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate scaffold | scaffold |
 
 ## Open questions
@@ -37,10 +42,24 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-04, slice 1 done (checked by Krondor on Linux: views, tabs, drawer, idle CPU near zero, clean exit).
+  - Decided: eframe **0.37**, not the newest 0.38, because egui-snarl 0.13 is built on egui 0.37; workspace
+    `rust-version` raised to **1.95** (README, Building). The drawer spans the window above the bottom bar, in both
+    views. Release builds on Windows have no console window. Log lines go to stderr, without colour codes when
+    stderr is not a terminal.
+  - Found: egui 0.37 renamed panels to `egui::Panel::left/right/top/bottom` shown inside a `Ui`, and eframe's
+    `App::ui(&mut self, ui, frame)` replaces `update`. The app cannot open a window from inside Claude Code's
+    sandbox (no display access); run it from RustRover or a normal terminal.
+  - Not done here: colours are egui's default dark theme, not the mockup's palette (theme belongs to Global
+    Settings); the gear and Undo/Redo do nothing yet (Render 7 for Undo/Redo).
+  - For slice 2: put the Signal table in the app state next to `Shell`, start `InputThread` in `main.rs` with a wake
+    that calls `egui::Context::request_repaint` (take the `Context` from eframe's creation context), and fill the
+    Editor's Signals panel in `editor_view.rs`.
+
 - 2026-12-04: brief written from the aligned design docs (no code yet). Slices 1 to 5 are the path to the 0.01
   prototype (see the README's "Path to 0.01"). Several are blocked on other sections; slice 1 is not.
 
-### 1. App shell: **next**
+### 1. App shell: **done** 2026-12-04
 
 Produces: eframe with the wgpu renderer (no glow); the `tracing` subscriber (console in debug builds, D19); the
 LIBRARY | EDITOR switch; the Editor as titled empty panels (Signals left, document tabs and graph centre, right panel
@@ -52,7 +71,7 @@ Done when: `cargo run` opens the window and switching views works; idle CPU is n
 dependencies to approve: `eframe` (default features off, `wgpu` on; pick the newest release the newest `egui-snarl`
 supports), `tracing`, `tracing-subscriber`.
 
-### 2. Signals panel: todo
+### 2. Signals panel: **next**
 
 Produces: the app starts `crates/input` with a wake callback that requests a repaint, drains its events at the start
 of each frame without blocking into a Signal table it owns, and shows one tab per device (name, VID/PID, serial or

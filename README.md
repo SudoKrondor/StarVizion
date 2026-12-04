@@ -61,6 +61,9 @@ to install and no `SDL3.dll` to ship. It needs **cmake** and a **C compiler** (o
 tools that Rust already uses). On Linux nothing else: SDL is built without its window system, so no X11 or Wayland
 headers are needed.
 
+Rust 1.95 or newer is needed (eframe and egui-snarl require it). RustRover picks up the shared run configurations in
+`.run/`: **Run starvizion**, **Test StarVizion** and **Signals example**.
+
 To check controller input on its own: `cargo run -p starvizion-input --example signals` prints every device and every
 change; Ctrl+C stops it.
 
