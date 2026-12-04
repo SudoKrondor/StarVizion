@@ -45,6 +45,13 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-04 (Alan, D26 and D27, design only): **Engrams change slices 3 and 4.** Slice 3's graph gets an Engram
+  node (shape and base look, no pins) and a visual-object pin type; a Synapse with an Object pin gets the "What it
+  changes" slots (position, size, colour, glow, opacity, rotation) in the right panel; a NeuroNode has only a Draw pin
+  and no type, property expressions or pin defaults; groups (box, collapse, copy, save to Library) can come later.
+  Slice 4 draws Engrams (Circle, Bar, Text) on the NeuroNode panes with the values the Synapse slots produced. The
+  proof of concept (slice 9) keeps its primitive-on-a-layer design: it is a throwaway check of windows and
+  StarCalc, not the model. See [Engrams and slots](../signals-and-synapses.md#engrams-and-slots) and the v2 mockup.
 - 2026-12-04, slice 2 done (checked by Krondor on Linux with three devices: live values, search, unplug and replug
   into the same tab, Output Log lines, idle CPU near zero).
   - Decided: tab numbering, replug matching, the drag payload (`DraggedSignal`: identity + kind + number) and the
@@ -185,7 +192,9 @@ slice 2 and StarCalc slice 3.
 
 ## Out of scope
 
-- HoloFrames, mode-based visibility, export and import in the UI: later slices once Model slices 3 and 4 exist.
+- HoloFrames, export and import in the UI: later slices once Model slices 3 and 4 exist. Per-Vizlet mode-based
+  visibility is in 0.01 (Alan, 2026-12-04): its checkboxes belong in slice 3's Vizlet Window tab; hiding by mode
+  needs game modes from the Elite Intel plugin.
 - Capture windows as a separate kind, Static-layer texture caching (D21), Line/Arc/Grid/Bitmap/Parametric, live mini
   previews on Library cards, the Visual view inside a Synapse, plugin tabs in the Signals panel: later slices.
 - Packaging: its own section (D6).

@@ -50,7 +50,7 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet" creates one, and its window appears on the desktop at once.
 
-Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, or layer. Toolbar buttons add Sensory Synapses, Motor Synapses and NeuroNodes. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
+Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's shape and size. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
 **Every Vizlet has a live window.** There is no separate preview in the app: the Vizlet's own window on the desktop updates live as the user edits ("every change is reflected immediately; no OK, no Apply"). The mockup's "Vizlet Preview" view only simulates those windows, because a browser has no desktop.
 
@@ -59,8 +59,9 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
-- **Synapse:** editable input and output pins and its StarCalc, with a **Script / Visual** view switch (one engine). The script view follows [Expression Editing Design](#expression-editing-design) below.
-- **NeuroNode:** **Layer** (primitive type, chosen once: Dot, Bar, Line, Arc, Text, Grid, Bitmap, Parametric; the Live/Static mode, read-only; shown), **Shape** (the primitive's own properties, such as a Dot's centre and radius or a Bar's length, as StarCalc expressions normally written from the window size so the shape scales with the window and keeps its proportions (sizes from the shorter side, see [Node System](vizlet-and-node-system.md#node-system)); the layer itself has no position or size, see [Node System](vizlet-and-node-system.md#node-system)), **Appearance** (colour, opacity, size or text) and **Pin defaults** for unwired pins.
+- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for Position, Size, Colour, Glow, Opacity and Rotation, showing "keeps Engram value" while blank. Below it, an optional **Script** with a **Script / Visual** view switch (one engine), run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below.
+- **Engram:** **What it draws** (shape, chosen from Circle, Square, Triangle, Line, Arc, Bar, Text, grids, Bitmap and Parametric; size, or text and font size), **Used by** (the Synapses it feeds, read-only), **Look** (colour, opacity, shown) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
+- **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its layers top to bottom, and a link to the Vizlet Window tab.
 
 ### Vizlet Window Panel
@@ -78,7 +79,7 @@ The window itself (the same panel as in the Library):
 
 **Library**, **Output Log** and **Problems** each open the same drawer under the graph.
 
-- **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, NeuroNodes, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
+- **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, Engrams, Groups, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
 - **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19). *Built 2026-12-04:* every `tracing` event at INFO or above, the same lines the console shows, with the time of day in UTC; the last 1000 lines are kept, errors and warnings coloured.
 - **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged, a plugin failed to load, a [placeholder Signal](signals-and-synapses.md#placeholder-signals) needs one of the user's Signals, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count.
 
@@ -142,3 +143,10 @@ Whenever a Vizlet becomes hidden — from its own Mode-Based Visibility setting,
 ### Manual Override
 
 The user can always manually toggle any Vizlet on or off regardless of the detected mode. The manual state is preserved until the user changes it again or until a HoloFrame activation overrides it.
+
+## Graph Groups
+
+*Alan, 2026-12-04 ([D27](DECISIONS.md#d27-graph-groups)).* Select nodes and box them into a named group, drawn as a
+dashed frame with a header holding **Collapse**, **Copy** and **Save group to Library**. Collapsed, the group is one
+node whose pins are the wires crossing its edge; expanded, the nodes show inside the frame. A group saved to the
+Library appears under **Groups** in the Library drawer and can be dragged into any graph, where it arrives as a copy.

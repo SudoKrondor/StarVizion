@@ -71,6 +71,40 @@ open. Krondor's material that does not conflict stays as he wrote it. The defini
 | 16 | Keep Data-Flow, delete Synapse-Doc-Additions | `Synapse-Doc-Additions.md` deleted; links in Data-Flow point to `signals-and-synapses.md` |
 | 14 | Bring the coding-standard change to Krondor | My edit to `CODING_STANDARD.md` is reverted; the change is listed below for Krondor |
 
+## Engrams and graph groups (2026-12-04, evening)
+
+Alan reworked what a NeuroNode draws while answering Krondor's Model slice 1 questions. Built in the v2 mockup first,
+then written up:
+
+| Change | Where |
+|---|---|
+| New node kind **Engram**: a stored drawing (shape + base look), no input pins | D26; `vizlet-and-node-system.md` (Engrams replaces Primitives; Binding a NeuroNode rewritten); `ui-layout.md` |
+| **Synapse slots**: position, size, colour, glow, opacity, rotation; blank keeps the Engram's value; optional script; Draw output; Synapses chain; one Engram feeds several Synapses | D26; `signals-and-synapses.md` (Engrams and slots) |
+| **NeuroNode = blank pane** with one Draw pin; no primitive, property expressions or pin defaults | D26; `vizlet-and-node-system.md`; `holoframes-and-persistence.md` |
+| Engram files (`.engram.json`); groups stored in the graph | `holoframes-and-persistence.md`; Model slices 1 and 2 |
+| **Graph groups**: box, collapse, copy, save to Library; Groups filter | D27; `ui-layout.md` (Graph Groups) |
+| Library drawer filters: All, Synapses, Engrams, Groups, Vizlets | `ui-layout.md`; mockup |
+| Build briefs | `build-plan/model.md` slices 1 and 2 rewritten, with a note on question answers; `build-plan/render.md` note for slices 3 and 4 |
+| Mockup | Engrams have no pins; Synapse panel "What it changes"; chains XY Position → Edge Warning and Throttle Position → Throttle Warning; Breathe feeds a Synapse glow slot |
+
+New open items (in `signals-and-synapses.md`): how far the Parametric Engram goes, units in look slots, slot syntax
+(`.` in names), and whether one NeuroNode can take several Draw inputs.
+
+**Synapse input defaults** (Alan, later the same evening, Model slice 1 question 4): every number or on/off Synapse
+input has a default the user sets (0 / off unless set). It is read when nothing is wired, and when a placeholder Signal
+feeds the input, which is what an exported or shared item has until the receiver drops their own Signal on it.
+Written into `signals-and-synapses.md` (Synapses, Placeholder Signals) and the Model brief.
+
+**Signal kind type in `model`** (Alan, Model slice 1 question 6): yes, as Krondor recommends, like the device identity
+(D25). Recorded in the Model brief. Alan's rule: never adopt Krondor's recommendation by default, even on small
+coding details; always show Alan what Krondor suggests and why, so he can decide.
+
+**Model slice 1 question 7** (Alan): pin defaults as StarCalc literals, yes. Dates are sortable UTC timestamps
+(ISO 8601, year to second), not Unix seconds. A shared format version in every file, in 0.01 (open: whether it tracks
+StarVizion's version). Per-Vizlet game-mode visibility checkboxes in 0.01, with a mode-assigned HoloFrame taking
+over. New D28; Model slices 1 and 2 and `holoframes-and-persistence.md` updated. All seven questions are now
+answered.
+
 ## To bring to Krondor
 
 1. **CODING_STANDARD.md, Concurrency and the Render Loop:** "StarCalc expressions are parsed once and evaluated every
@@ -81,6 +115,8 @@ open. Krondor's material that does not conflict stays as he wrote it. The defini
 3. **D20 to D24** in `DECISIONS.md`, and the design-doc changes listed above (conflicts C1–C6, C9, C10 from
    `StarVizion-Data-Flow.md`).
 4. **Who owns the device identity type**, `input` or `model`. *Settled 2026-12-04 in Input slice 1: `model` (D25).*
+5. **D26 and D27 (Engrams, Synapse slots, graph groups).** They replace the primitive on each NeuroNode, which the
+   proof of concept and Model slice 1 were built around.
 
 ## Still open
 

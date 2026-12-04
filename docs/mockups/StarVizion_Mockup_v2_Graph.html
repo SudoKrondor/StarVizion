@@ -13,7 +13,7 @@
   --bg:#090D12; --panel:#0E141B; --panel2:#101721; --line:#24313A; --line2:#2D3A44;
   --text:#C2C2C2; --muted:#8FA0AD; --dim:#6F7D89; --accent:#FF7100; --accent2:#B85A14; --accent3:#FF822E;
   --axis:#33D7E8; --button:#B78CD9; --layer:#4FC56B; --ok:#4FC56B; --warn:#D39207;
-  --sensory:#1C5E6B; --motor:#5A3F7A; --neuro:#1F5A33; --signal:#6B3A12; --vizlet:#7A2E1A;
+  --sensory:#1C5E6B; --motor:#5A3F7A; --engram:#6B5A12; --visual:#F2C14E; --neuro:#1F5A33; --signal:#6B3A12; --vizlet:#7A2E1A;
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:12px;overflow:hidden}
@@ -149,6 +149,13 @@ details.msel .menu .newhf{color:var(--accent3);cursor:pointer;padding-top:5px;bo
   linear-gradient(90deg,#18212B 1px,transparent 1px) 0 0/128px 128px,
   #0A0F14}
 .graph.dropok{box-shadow:inset 0 0 0 2px var(--accent)}
+.gbox{position:absolute;border:1.5px dashed #F2C14E;border-radius:8px;background:rgba(242,193,78,.05);pointer-events:none}
+.gbox .gh{position:absolute;left:0;right:0;top:0;height:24px;display:flex;align-items:center;gap:6px;padding:0 8px;background:rgba(107,90,18,.55);border-radius:7px 7px 0 0;pointer-events:auto;font-size:11px;font-weight:700;color:#F2E3B0}
+.gbox .gh .sp{flex:1}
+.gbtn{cursor:pointer;border:1px solid #8A7428;border-radius:3px;padding:0 6px;font-weight:600;color:#F2E3B0;background:#2A240A}
+.gbtn:hover{border-color:#F2C14E}
+.node.group .nh{background:linear-gradient(90deg,#6B5A12,#2A240A)}
+.node.group{border:1.5px dashed #F2C14E}
 .watermark{position:absolute;right:20px;bottom:12px;font-size:44px;font-weight:900;color:#151D26;letter-spacing:2px;pointer-events:none}
 svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .node{position:absolute;min-width:170px;background:rgba(16,23,33,.96);border:1px solid #2D3A44;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.5);user-select:none}
@@ -159,6 +166,7 @@ svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .node.sensory .nh{background:linear-gradient(90deg,var(--sensory),#0F2A30)}
 .node.motor .nh{background:linear-gradient(90deg,var(--motor),#24192F)}
 .node.neuro .nh{background:linear-gradient(90deg,var(--neuro),#0F2618)}
+.node.engram .nh{background:linear-gradient(90deg,var(--engram),#2A240A)}
 .node.vizlet .nh{background:linear-gradient(90deg,var(--vizlet),#2E140D)}
 .nb{display:flex;justify-content:space-between;gap:18px;padding:7px 0 8px}
 .col{display:flex;flex-direction:column;gap:7px}
@@ -168,6 +176,9 @@ svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .pd{width:10px;height:10px;border-radius:50%;border:2px solid var(--axis);background:#0A0F14;flex-shrink:0}
 .pd.b{border-color:var(--button)}
 .pd.l{border-color:var(--layer);border-radius:2px}
+.pd.o{border-color:var(--visual);transform:rotate(45deg);border-radius:1px}
+.pd.o.wired{background:var(--visual)}
+.selcard.engram{background:linear-gradient(90deg,var(--engram),#221D08)}
 .pd.c{background:currentColor}
 .pd.wired{background:var(--axis)}
 .pd.b.wired{background:var(--button)}
@@ -230,6 +241,7 @@ details.dsec:not([open]) > summary{border-bottom:none}
 .row label{width:78px;flex-shrink:0;color:var(--muted)}
 .row input,.row select{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:3px;color:var(--text);padding:4px 6px;font-family:inherit;font-size:11.5px}
 textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid var(--line);border-radius:3px;color:#E6C07B;font-family:Consolas,monospace;font-size:11.5px;padding:6px;resize:vertical}
+input.slotf{flex:1;font-family:Consolas,monospace;font-size:11px;color:#E6C07B}
 .empty{color:var(--dim);line-height:1.6}
 /* status bar */
 .status{display:flex;align-items:center;gap:8px;padding:0 8px;background:#06090D;border-top:1px solid var(--line)}
@@ -261,6 +273,7 @@ textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid 
     <span class="edonly">
     <span class="tb primary" onclick="addNode('sensory')">+ Sensory Synapse</span>
     <span class="tb primary" onclick="addNode('motor')">+ Motor Synapse</span>
+    <span class="tb primary" onclick="addNode('engram')" title="A visual item: shape and look">+ Engram</span>
     <span class="tb primary" onclick="addNode('neuro')">+ NeuroNode</span></span>
     <span class="tsep"></span>
     <span class="tb on" id="livebtn" onclick="toggleLive()">&#9654; Live preview</span>
@@ -351,7 +364,7 @@ textarea.code{width:100%;min-height:110px;background:var(--bg);border:1px solid 
         <span class="tab" id="lt-tpl" onclick="libSrc='tpl';renderDrawer()">Template Library <span class="lock">&#128274; read-only</span></span>
         <span class="tab" id="lt-usr" onclick="libSrc='usr';renderDrawer()">User Library</span>
         <span style="margin-left:auto"></span>
-        <span class="tab" data-f="all" onclick="libFilter='all';renderDrawer()">All</span><span class="tab" data-f="syn" onclick="libFilter='syn';renderDrawer()">Synapses</span><span class="tab" data-f="neuro" onclick="libFilter='neuro';renderDrawer()">NeuroNodes</span><span class="tab" data-f="viz" onclick="libFilter='viz';renderDrawer()">Vizlets</span>
+        <span class="tab" data-f="all" onclick="libFilter='all';renderDrawer()">All</span><span class="tab" data-f="syn" onclick="libFilter='syn';renderDrawer()">Synapses</span><span class="tab" data-f="eng" onclick="libFilter='eng';renderDrawer()">Engrams</span><span class="tab" data-f="viz" onclick="libFilter='viz';renderDrawer()">Vizlets</span><span class="tab" data-f="grp" onclick="libFilter='grp';renderDrawer()">Groups</span>
       </div>
       <div class="cards" id="libcards"></div>
     </div>
@@ -419,37 +432,49 @@ function updateSrcValues(){
 }
 
 /* ---------- Graph ---------- */
-// pin kinds: a = number (axis/value), b = on/off (button/flag), l = layer (NeuroNode -> Vizlet)
+// pin kinds: a = number (axis/value), b = on/off (button/flag), o = visual object (Engram -> Synapse -> NeuroNode), l = layer (NeuroNode -> Vizlet)
+// MOCKUP 2026-12-04 (Alan's model, not in the docs yet): a NeuroNode is a blank pane. An Engram is only the stored drawing
+// (primitive, bitmap or StarCalc shape + base look) and has NO input pins. A Synapse does all the changing: it takes Signals
+// and Engrams (Object pins), fills property slots (blank = keep the Engram's value) or runs a StarCalc script, and its Draw
+// output is the changed Engram, which can feed another Synapse (chaining) or a NeuroNode. One Engram can feed several Synapses.
 // Each open Vizlet is a document tab with its own graph.
 var docs = {
   stick:{ title:'Right Stick', nodes:{
-    s1:{kind:'signal', title:'Device 1 · Axis 1', x:30,  y:60,  src:'d1', sk:'a', si:1, outs:[['Value','a']]},
-    s2:{kind:'signal', title:'Device 1 · Axis 2', x:30,  y:170, src:'d1', sk:'a', si:2, outs:[['Value','a']]},
-    y1:{kind:'sensory', title:'XY Position', x:280, y:80, ins:[['X','a'],['Y','a']], outs:[['X','a'],['Y','a']], code:'x = in.X * width/2\ny = in.Y * height/2'},
-    m1:{kind:'motor', title:'Breathe', x:280, y:300, ins:[], outs:[['Glow','a']], code:'glow = 0.6 + 0.4 * sin(time * 2)'},
-    n1:{kind:'neuro', title:'Stick Dot', x:530, y:110, mode:'live', prim:'Dot', ins:[['X','a'],['Y','a'],['Glow','a']], outs:[['Layer','l']]},
-    n2:{kind:'neuro', title:'Radial Grid', x:530, y:310, mode:'static', prim:'Grid', ins:[['Glow','a']], outs:[['Layer','l']]},
-    v1:{kind:'vizlet', title:'Vizlet: Right Stick', x:780, y:200, ins:[['Layer 1 (top)','l'],['Layer 2','l'],['+ add layer','l']], outs:[]}
+    s1:{kind:'signal', title:'Device 1 · Axis 1', x:20, y:40,  src:'d1', sk:'a', si:1, outs:[['Value','a']]},
+    s2:{kind:'signal', title:'Device 1 · Axis 2', x:20, y:140, src:'d1', sk:'a', si:2, outs:[['Value','a']]},
+    m1:{kind:'motor', title:'Breathe', x:20, y:450, ins:[], outs:[['Glow','a']], code:'glow = 0.6 + 0.4 * sin(time * 2)'},
+    c1:{kind:'engram', title:'Orange Circle', x:20, y:250, ins:[], outs:[['Object','o']]},
+    c2:{kind:'engram', title:'Blue Halo', x:20, y:350, ins:[], outs:[['Object','o']]},
+    y1:{kind:'sensory', title:'XY Position', x:240, y:90, ins:[['X','a'],['Y','a'],['Glow','a'],['Object 1 (top)','o'],['Object 2','o']], outs:[['Draw','o']], code:'', slots:{position:'(in.X, in.Y)', glow:'in.Glow'}},
+    w1:{kind:'sensory', title:'Edge Warning', x:480, y:120, ins:[['Object','o']], outs:[['Draw','o']], code:'', slots:{colour:'length(engram.position) > 0.9 ? red : engram.colour'}},
+    g1:{kind:'engram', title:'Radial Grid', x:480, y:430, ins:[], outs:[['Object','o']]},
+    n1:{kind:'neuro', title:'Stick Dot', x:700, y:120, mode:'live', ins:[['Draw','o']], outs:[['Layer','l']]},
+    n2:{kind:'neuro', title:'Grid Layer', x:700, y:400, mode:'static', ins:[['Draw','o']], outs:[['Layer','l']]},
+    v1:{kind:'vizlet', title:'Vizlet: Right Stick', x:920, y:240, ins:[['Layer 1 (top)','l'],['Layer 2','l'],['+ add layer','l']], outs:[]}
   }, wires:[
-    ['s1',0,'y1',0], ['s2',0,'y1',1], ['y1',0,'n1',0], ['y1',1,'n1',1],
-    ['m1',0,'n1',2], ['m1',0,'n2',0], ['n1',0,'v1',0], ['n2',0,'v1',1]
-  ], sel:'y1'},
+    ['s1',0,'y1',0], ['s2',0,'y1',1], ['m1',0,'y1',2], ['c1',0,'y1',3], ['c2',0,'y1',4], ['y1',0,'w1',0], ['w1',0,'n1',0],
+    ['g1',0,'n2',0], ['n1',0,'v1',0], ['n2',0,'v1',1]
+  ], sel:'w1', groups:[{id:'gp1', title:'Stick Dot with Halo', members:['s1','s2','c1','c2','y1'], collapsed:false}]},
   btn:{ title:'Button Light', nodes:{
-    s3:{kind:'signal', title:'Device 1 · Button 3', x:30, y:120, src:'d1', sk:'b', si:3, outs:[['On','b']]},
-    y2:{kind:'sensory', title:'Toggle', x:280, y:120, ins:[['Press','b']], outs:[['On','b']], code:'on = rising(in.Press) ? !on : on'},
-    n3:{kind:'neuro', title:'Lamp', x:530, y:90, mode:'live', prim:'Dot', ins:[['Lit','b']], outs:[['Layer','l']]},
-    n4:{kind:'neuro', title:'Label', x:530, y:240, mode:'static', prim:'Text', ins:[], outs:[['Layer','l']]},
+    s3:{kind:'signal', title:'Device 1 · Button 3', x:30, y:60, src:'d1', sk:'b', si:3, outs:[['On','b']]},
+    c3:{kind:'engram', title:'Lamp Circle', x:30, y:190, ins:[], outs:[['Object','o']]},
+    y2:{kind:'sensory', title:'Toggle', x:280, y:90, ins:[['Press','b'],['Object','o']], outs:[['Draw','o']], code:'on = rising(in.Press) ? !on : on', slots:{colour:'on ? engram.colour : dark(engram.colour)', glow:'on ? engram.glow : 0'}},
+    t1:{kind:'engram', title:'Label Text', x:280, y:270, ins:[], outs:[['Object','o']]},
+    n3:{kind:'neuro', title:'Lamp', x:530, y:90, mode:'live', ins:[['Draw','o']], outs:[['Layer','l']]},
+    n4:{kind:'neuro', title:'Label', x:530, y:240, mode:'static', ins:[['Draw','o']], outs:[['Layer','l']]},
     v2:{kind:'vizlet', title:'Vizlet: Button Light', x:780, y:150, ins:[['Layer 1 (top)','l'],['Layer 2','l'],['+ add layer','l']], outs:[]}
   }, wires:[
-    ['s3',0,'y2',0], ['y2',0,'n3',0], ['n3',0,'v2',0], ['n4',0,'v2',1]
+    ['s3',0,'y2',0], ['c3',0,'y2',1], ['y2',0,'n3',0], ['t1',0,'n4',0], ['n3',0,'v2',0], ['n4',0,'v2',1]
   ], sel:'y2'}
 };
 docs.thr = { title:'Throttle Bar', nodes:{
-    s4:{kind:'signal', title:'Device 3 \u00b7 Axis 1', x:30, y:120, src:'d3', sk:'a', si:1, outs:[['Value','a']]},
-    y3:{kind:'sensory', title:'Axis to 0..1', x:280, y:120, ins:[['Axis','a']], outs:[['Fill','a']], code:'fill = (in.Axis + 1) / 2'},
-    n5:{kind:'neuro', title:'Throttle Fill', x:530, y:110, mode:'live', prim:'Bar', ins:[['Fill','a']], outs:[['Layer','l']]},
-    v3:{kind:'vizlet', title:'Vizlet: Throttle Bar', x:780, y:120, ins:[['Layer 1 (top)','l'],['+ add layer','l']], outs:[]}
-  }, wires:[ ['s4',0,'y3',0], ['y3',0,'n5',0], ['n5',0,'v3',0] ], sel:'y3'};
+    s4:{kind:'signal', title:'Device 3 · Axis 1', x:30, y:80, src:'d3', sk:'a', si:1, outs:[['Value','a']]},
+    b1:{kind:'engram', title:'Fill Bar', x:30, y:200, ins:[], outs:[['Object','o']]},
+    y3:{kind:'sensory', title:'Throttle Position', x:250, y:190, ins:[['Axis','a'],['Object','o']], outs:[['Draw','o']], code:'', slots:{size:'(engram.width, engram.height * (in.Axis + 1) / 2)'}},
+    y4:{kind:'sensory', title:'Throttle Warning', x:480, y:80, ins:[['Axis','a'],['Object','o']], outs:[['Draw','o']], code:'', slots:{colour:'(in.Axis + 1) / 2 > 0.9 ? red : engram.colour'}},
+    n5:{kind:'neuro', title:'Throttle Fill', x:710, y:110, mode:'live', ins:[['Draw','o']], outs:[['Layer','l']]},
+    v3:{kind:'vizlet', title:'Vizlet: Throttle Bar', x:930, y:260, ins:[['Layer 1 (top)','l'],['+ add layer','l']], outs:[]}
+  }, wires:[ ['s4',0,'y3',0], ['b1',0,'y3',1], ['s4',0,'y4',0], ['y3',0,'y4',1], ['y4',0,'n5',0], ['n5',0,'v3',0] ], sel:'y4'};
 var openDocs = ['stick','btn'];
 var curDoc = 'stick';
 var nodes = docs.stick.nodes, wires = docs.stick.wires;
@@ -472,7 +497,7 @@ function openDoc(k){
   document.querySelector('.menubar .doc').innerHTML = 'Vizlet: '+docs[k].title;
   renderDocTabs(); renderNodes(); renderDetails(); drawPreview();
 }
-var kindLabel = {signal:'SIGNAL', sensory:'SENSORY SYNAPSE', motor:'MOTOR SYNAPSE', neuro:'NEURONODE', vizlet:'VIZLET'};
+var kindLabel = {signal:'SIGNAL', sensory:'SENSORY SYNAPSE', motor:'MOTOR SYNAPSE', engram:'ENGRAM', neuro:'NEURONODE', vizlet:'VIZLET'};
 var selected = 'y1', nextId = 1;
 var graph = document.getElementById('graph');
 
@@ -487,8 +512,10 @@ function nodeHTML(id){
   if(n.kind==='signal') h += '<div class="p"><span class="nval" data-nv="'+id+'"></span></div>';
   (n.outs||[]).forEach(function(p,i){ h += '<div class="p">'+p[0]+'<span class="pd '+p[1]+(isWired(id,'out',i)?' wired':'')+'" data-pin="'+id+':out:'+i+'"></span></div>'; });
   h += '</div></div>';
+  if(n.slots) Object.keys(n.slots).forEach(function(k){ if(n.slots[k]){ var t = k+' = '+n.slots[k]; h += '<div class="nfoot" title="'+t.replace(/"/g,'&quot;')+'">'+(t.length>30?t.slice(0,29)+'…':t)+'</div>'; } });
   if(n.code) h += '<div class="nfoot">'+n.code.split('\n')[0]+(n.code.indexOf('\n')>-1?' …':'')+'</div>';
-  if(n.kind==='neuro') h += '<div class="nfoot">'+n.prim+(n.mode==='static'?' · static, no data':' · fed by Sensory Synapse')+'</div>';
+  if(n.kind==='neuro') h += '<div class="nfoot">blank pane'+(n.mode==='static'?' · static, no data':' · fed by Sensory Synapse')+'</div>';
+  if(n.kind==='engram') h += '<div class="nfoot">'+n.shape+' · '+(n.shape==='Text'?'"'+n.text+'"':'size '+n.size)+'</div>';
   return h;
 }
 function renderNodes(){
@@ -501,7 +528,54 @@ function renderNodes(){
     el.addEventListener('mousedown', function(){ if(selected!==id || rtab!=='node'){ selected=id; rtab='node'; markSel(); renderDetails(); } });
     graph.appendChild(el);
   });
-  drawWires(); updateNodeValues();
+  renderGroups(); drawWires(); updateNodeValues();
+}
+/* ---------- Groups (mockup 2026-12-04): a box around nodes; collapse to one node; copy; save to Library ---------- */
+function curGroups(){ return docs[curDoc].groups || []; }
+function collapsedGroupOf(id){ return curGroups().filter(function(g){ return g.collapsed && g.members.indexOf(id)>=0; })[0]; }
+function groupPins(g){
+  var ins = [], outs = [], key = function(a){ return a.join(':'); };
+  wires.forEach(function(w){
+    var sIn = g.members.indexOf(w[0])>=0, dIn = g.members.indexOf(w[2])>=0;
+    if(dIn && !sIn && !ins.some(function(p){return key(p)===key([w[2],w[3]]);})) ins.push([w[2],w[3]]);
+    if(sIn && !dIn && !outs.some(function(p){return key(p)===key([w[0],w[1]]);})) outs.push([w[0],w[1]]);
+  });
+  return {ins:ins, outs:outs};
+}
+function renderGroups(){
+  graph.querySelectorAll('.gbox, .node.group').forEach(function(e){ e.remove(); });
+  curGroups().forEach(function(g, gi){
+    if(g.collapsed){
+      g.members.forEach(function(id){ var el = document.getElementById('node-'+id); if(el) el.style.display = 'none'; });
+      var pins = groupPins(g), el = document.createElement('div'), h = '';
+      el.className = 'node group'; el.id = 'node-'+g.id; el.style.left = (g.x+12)+'px'; el.style.top = (g.y+36)+'px';
+      h += '<div class="nh">'+g.title+' <small>GROUP &middot; '+g.members.length+' nodes</small></div><div class="nb"><div class="col in">';
+      pins.ins.forEach(function(p,i){ var pk = nodes[p[0]].ins[p[1]]; h += '<div class="p"><span class="pd '+pk[1]+' wired" data-pin="'+g.id+':in:'+i+'"></span>'+nodes[p[0]].title+' &middot; '+pk[0]+'</div>'; });
+      h += '</div><div class="col out">';
+      pins.outs.forEach(function(p,i){ var pk = nodes[p[0]].outs[p[1]]; h += '<div class="p">'+nodes[p[0]].title+' &middot; '+pk[0]+'<span class="pd '+pk[1]+' wired" data-pin="'+g.id+':out:'+i+'"></span></div>'; });
+      h += '</div></div><div class="nfoot"><span class="gbtn" onclick="toggleGroup('+gi+')">&#9656; Expand</span> <span class="gbtn" onclick="saveGroup('+gi+')">&#8615; Save group to Library</span></div>';
+      el.innerHTML = h; graph.appendChild(el); return;
+    }
+    var x1=1e9,y1=1e9,x2=-1e9,y2=-1e9;
+    g.members.forEach(function(id){ var el = document.getElementById('node-'+id); if(!el) return; el.style.display='';
+      x1=Math.min(x1,el.offsetLeft); y1=Math.min(y1,el.offsetTop); x2=Math.max(x2,el.offsetLeft+el.offsetWidth); y2=Math.max(y2,el.offsetTop+el.offsetHeight); });
+    var b = document.createElement('div'); b.className = 'gbox';
+    b.style.left=(x1-12)+'px'; b.style.top=(y1-36)+'px'; b.style.width=(x2-x1+24)+'px'; b.style.height=(y2-y1+48)+'px';
+    b.innerHTML = '<div class="gh"><span class="gbtn" title="Collapse into one node" onclick="toggleGroup('+gi+')">&#9662;</span><span>GROUP &middot; '+g.title+'</span><span class="sp"></span>'+
+      '<span class="gbtn" title="Copy the group (Ctrl+C), paste anywhere (Ctrl+V)" onclick="flashSaved(\'Group copied\')">&#10697; Copy</span>'+
+      '<span class="gbtn" title="Save as a reusable piece in your User Library" onclick="saveGroup('+gi+')">&#8615; Save group to Library</span></div>';
+    graph.insertBefore(b, document.getElementById('wires').nextSibling);
+    g.x = x1-12; g.y = y1-36;
+  });
+}
+function toggleGroup(gi){ var g = curGroups()[gi]; g.collapsed = !g.collapsed; renderNodes(); flashSaved(); }
+function saveGroup(gi){ var g = curGroups()[gi]; libItems.usr.unshift(['grp','GROUP',g.title]); libSrc='usr'; libFilter='grp'; if(drawerMode!=='lib') openDrawer('lib'); else renderDrawer(); flashSaved('Group saved to User Library'); }
+function wireEnd(id, side, idx, other){
+  var g = collapsedGroupOf(id); if(!g) return pinPos(id, side, idx);
+  if(g.members.indexOf(other)>=0) return null;
+  var pins = groupPins(g)[side==='out'?'outs':'ins'];
+  for(var i=0;i<pins.length;i++) if(pins[i][0]===id && pins[i][1]===idx) return pinPos(g.id, side, i);
+  return null;
 }
 function markSel(){ graph.querySelectorAll('.node').forEach(function(e){ e.classList.toggle('sel', e.id==='node-'+selected); }); }
 function pinPos(id, side, idx){
@@ -509,11 +583,11 @@ function pinPos(id, side, idx){
   var r = el.getBoundingClientRect(), g = graph.getBoundingClientRect();
   return {x:r.left-g.left+r.width/2, y:r.top-g.top+r.height/2};
 }
-var pinColor = {a:'#33D7E8', b:'#B78CD9', l:'#4FC56B'};
+var pinColor = {a:'#33D7E8', b:'#B78CD9', o:'#F2C14E', l:'#4FC56B'};
 function drawWires(){
   var svg = document.getElementById('wires'), h='';
   wires.forEach(function(w){
-    var a = pinPos(w[0],'out',w[1]), b = pinPos(w[2],'in',w[3]); if(!a||!b) return;
+    var a = wireEnd(w[0],'out',w[1],w[2]), b = wireEnd(w[2],'in',w[3],w[0]); if(!a||!b) return;
     var kind = nodes[w[0]].outs[w[1]][1], dx = Math.max(50, Math.abs(b.x-a.x)/2);
     h += '<path d="M'+a.x+','+a.y+' C'+(a.x+dx)+','+a.y+' '+(b.x-dx)+','+b.y+' '+b.x+','+b.y+'" fill="none" stroke="'+pinColor[kind]+'" stroke-width="2" opacity=".85"/>';
   });
@@ -534,7 +608,7 @@ document.addEventListener('mousemove', function(e){
   if(!drag) return;
   var n = nodes[drag.id]; n.x = drag.ox + e.clientX - drag.sx; n.y = drag.oy + e.clientY - drag.sy;
   var el = document.getElementById('node-'+drag.id); el.style.left = n.x+'px'; el.style.top = n.y+'px';
-  drawWires();
+  renderGroups(); drawWires();
 });
 document.addEventListener('mouseup', function(){ if(drag) flashSaved(); drag = null; });
 
@@ -553,7 +627,9 @@ function addNode(kind){
   var id = kind[0]+'x'+(nextId++), base = {kind:kind, x:300+nextId*12, y:420-nextId*10};
   if(kind==='sensory'){ base.title='New Sensory Synapse'; base.ins=[['In 1','a']]; base.outs=[['Out 1','a']]; base.code='out1 = in.In1'; }
   if(kind==='motor'){ base.title='New Motor Synapse'; base.ins=[]; base.outs=[['Out 1','a']]; base.code='out1 = sin(time)'; }
-  if(kind==='neuro'){ base.title='New NeuroNode'; base.mode='static'; base.prim='(choose type)'; base.ins=[]; base.outs=[['Layer','l']]; }
+  if(kind==='sensory'){ base.ins.push(['Object','o']); base.outs.push(['Draw','o']); base.slots={}; base.code=''; }
+  if(kind==='engram'){ Object.assign(base, {title:'New Circle', shape:'Circle', size:10, color:'#FF7100', opacity:1, glowColor:'#FF7100', glow:0.5, fade:0, edge:0, edgeColor:'#000000', shown:true, text:'', ins:[], outs:[['Object','o']]}); }
+  if(kind==='neuro'){ base.title='New NeuroNode'; base.mode='static'; base.shown=true; base.ins=[['Draw','o']]; base.outs=[['Layer','l']]; }
   nodes[id] = base; selected = id; renderNodes(); renderDetails();
 }
 
@@ -567,12 +643,15 @@ docs.thr.win = winDefaults('Throttle Bar', 80, 240, 1600, 620);
 docs.thr.win.tags = 'throttle';
 docs.stick.win.active = true; docs.btn.win.active = true; docs.thr.win.active = false;
 docs.stick.win.tags = 'stick, axes'; docs.btn.win.tags = 'button';
-// visual properties on the NeuroNodes (used by the preview)
-Object.assign(docs.stick.nodes.n1, {color:'#FF7100', size:9, opacity:1, px:0, py:0, pw:300, ph:300, rot:0, shown:true, defaults:{X:0, Y:0, Glow:1}});
-Object.assign(docs.stick.nodes.n2, {color:'#33D7E8', size:4, opacity:1, px:0, py:0, pw:300, ph:300, rot:0, shown:true, defaults:{Glow:1}});
-Object.assign(docs.btn.nodes.n3, {color:'#4FC56B', size:16, opacity:1, px:24, py:19, pw:32, ph:32, rot:0, shown:true, defaults:{Lit:false}});
-Object.assign(docs.thr.nodes.n5, {color:'#33D7E8', size:28, opacity:1, px:26, py:20, pw:28, ph:200, rot:0, shown:true, defaults:{Fill:0}});
-Object.assign(docs.btn.nodes.n4, {color:'#C2C2C2', size:15, opacity:1, px:72, py:20, pw:200, ph:30, rot:0, shown:true, text:'BUTTON 3', defaults:{}});
+// visual properties now live on the Engram nodes (used by the preview); a NeuroNode is a blank pane
+var P0 = {opacity:1, fade:0, edge:0, edgeColor:'#000000', shown:true, text:''};
+Object.assign(docs.stick.nodes.c1, P0, {shape:'Circle', size:9, color:'#FF7100', glowColor:'#FF7100', glow:1});
+Object.assign(docs.stick.nodes.c2, P0, {shape:'Circle', size:22, color:'#2F7BFF', opacity:0.8, glowColor:'#33A0FF', glow:1, fade:0.35});
+Object.assign(docs.stick.nodes.g1, P0, {shape:'Radial Grid', size:4, color:'#33D7E8', glowColor:'#33D7E8', glow:1});
+Object.assign(docs.btn.nodes.c3, P0, {shape:'Circle', size:16, color:'#4FC56B', glowColor:'#4FC56B', glow:1, edge:1, edgeColor:'#2D3A44'});
+Object.assign(docs.btn.nodes.t1, P0, {shape:'Text', size:15, color:'#C2C2C2', glowColor:'#C2C2C2', glow:0, text:'BUTTON 3'});
+Object.assign(docs.thr.nodes.b1, P0, {shape:'Bar', size:28, color:'#33D7E8', glowColor:'#33D7E8', glow:0, edge:1, edgeColor:'#2D3A44'});
+['n1','n2'].forEach(function(k){ docs.stick.nodes[k].shown = true; }); ['n3','n4'].forEach(function(k){ docs.btn.nodes[k].shown = true; }); docs.thr.nodes.n5.shown = true;
 var modeList = ['Ship — Normal Flight','Supercruise','SRV','On Foot','Docked / Station','FSS Scanner'];
 
 function setRTab(t){ rtab = t; renderDetails(); }
@@ -592,7 +671,7 @@ function pair(label, obj, k1, k2){
 }
 function pinRows(list, side){
   return list.map(function(p,i){
-    return '<div class="row pinrow"><span class="pd '+p[1]+'"></span><input value="'+p[0]+'" oninput="nodes[selected].'+side+'['+i+'][0]=this.value;renderNodes()"><select onchange="nodes[selected].'+side+'['+i+'][1]=this.value;renderNodes();renderDetails()"><option value="a"'+(p[1]==='a'?' selected':'')+'>number</option><option value="b"'+(p[1]==='b'?' selected':'')+'>on/off</option></select><span class="rm" onclick="nodes[selected].'+side+'.splice('+i+',1);wires=wires.filter(function(w){return true;});renderNodes();renderDetails()">&times;</span></div>';
+    return '<div class="row pinrow"><span class="pd '+p[1]+'"></span><input value="'+p[0]+'" oninput="nodes[selected].'+side+'['+i+'][0]=this.value;renderNodes()"><select onchange="nodes[selected].'+side+'['+i+'][1]=this.value;renderNodes();renderDetails()"><option value="a"'+(p[1]==='a'?' selected':'')+'>number</option><option value="b"'+(p[1]==='b'?' selected':'')+'>on/off</option><option value="o"'+(p[1]==='o'?' selected':'')+'>visual object</option></select><span class="rm" onclick="nodes[selected].'+side+'.splice('+i+',1);wires=wires.filter(function(w){return true;});renderNodes();renderDetails()">&times;</span></div>';
   }).join('') + '<span class="addpin" onclick="nodes[selected].'+side+'.push([\'New\',\'a\']);renderNodes();renderDetails()">+ add '+(side==='ins'?'input':'output')+'</span>';
 }
 
@@ -617,20 +696,31 @@ function renderDetails(){
   if(n.kind==='sensory' || n.kind==='motor'){
     h += sec('INPUT PINS', n.kind==='motor' && !n.ins.length ? '<div class="empty">Motor Synapses take no data. They run on time only.</div>' : pinRows(n.ins,'ins'));
     h += sec('OUTPUT PINS', pinRows(n.outs,'outs'));
-    h += sec('STARCALC', '<div class="row"><label>View as</label><select><option>Script</option><option>Visual (drag and wire)</option></select></div><textarea class="code" oninput="nodes[selected].code=this.value">'+n.code+'</textarea><div class="empty">Same engine, two views.</div>');
+    if(n.kind==='sensory' && (n.ins||[]).some(function(p){return p[1]==='o';})){
+      n.slots = n.slots || {};
+      var slotList = [['position','Position'],['size','Size'],['colour','Colour'],['glow','Glow'],['opacity','Opacity'],['rotation','Rotation']];
+      h += sec('WHAT IT CHANGES', slotList.map(function(s){ var v = n.slots[s[0]]||''; return '<div class="row"><label>'+s[1]+'</label><input class="slotf" placeholder="keeps Engram value" value="'+v.replace(/"/g,'&quot;')+'" oninput="nodes[selected].slots[\''+s[0]+'\']=this.value;renderNodes()"></div>'; }).join('') +
+        '<div class="empty">Each slot is a StarCalc formula. Blank keeps the Engram\'s own value. Pins are variables (in.X, in.Glow), and engram.colour, engram.position and so on are what came in. Draw sends out the changed Engram, to a NeuroNode or to another Synapse.</div>');
+    }
+    h += sec(n.kind==='sensory' ? 'SCRIPT (OPTIONAL)' : 'STARCALC', '<div class="row"><label>View as</label><select><option>Script</option><option>Visual (drag and wire)</option></select></div><textarea class="code" placeholder="bigger StarCalc: pins feed variables, results fill the slots" oninput="nodes[selected].code=this.value">'+n.code+'</textarea><div class="empty">Same engine, two views.'+(n.kind==='sensory'?' Use a script when one formula per slot is not enough. It runs before the slots.':'')+'</div>');
   }
   if(n.kind==='neuro'){
-    h += sec('LAYER', '<div class="row"><label>Type</label><select><option>'+n.prim+'</option><option>Dot</option><option>Bar</option><option>Line</option><option>Arc</option><option>Text</option><option>Grid</option><option>Bitmap</option><option>Parametric</option></select></div>'+
-      '<div class="row"><label>Mode</label><input class="ro" readonly value="'+n.mode.toUpperCase()+(n.mode==='live'?' (fed by a Sensory Synapse)':' (no data)')+'"></div>'+
-      fld('Shown','node','shown','check'));
-    h += sec('SHAPE', pair('X / Y','node','px','py') + pair('W / H','node','pw','ph') + fld('Rotation','node','rot','num') + '<div class="empty">The layer always fills the Vizlet window and resizes with it; it has no position of its own. These place the shape drawn on it (in the app, StarCalc written from width and height, so the shape scales with the window).</div>');
-    var app = fld('Color','node','color','color') + fld('Opacity','node','opacity','range');
-    if(n.prim==='Text') app = fld('Text','node','text','text') + app + fld('Font size','node','size','num');
-    else if(n.prim==='Grid') app += fld('Rings','node','size','num');
-    else app += fld('Size','node','size','num');
-    h += sec('APPEARANCE', app);
-    var dk = Object.keys(n.defaults||{});
-    h += sec('PIN DEFAULTS', dk.length ? dk.map(function(k){ var v=n.defaults[k]; return '<div class="row"><label>'+k+'</label><input value="'+v+'" '+(isWiredName(k)?'readonly class="ro" title="Wired: value comes from the graph"':'')+'></div>'; }).join('') + '<div class="empty">Used when a pin is not wired. Wired pins show greyed out.</div>' : '<div class="empty">No input pins.</div>', false);
+    var feeds = wires.filter(function(w){return w[2]===selected;}).map(function(w){return nodes[w[0]].title+' ('+kindLabel[nodes[w[0]].kind].toLowerCase()+')';});
+    h += sec('LAYER', '<div class="row"><label>Mode</label><input class="ro" readonly value="'+n.mode.toUpperCase()+(n.mode==='live'?' (data reaches it)':' (no data)')+'"></div>'+
+      fld('Shown','node','shown','check') +
+      '<div class="row"><label>Drawn by</label><input class="ro" readonly value="'+(feeds.join(', ')||'(nothing wired)')+'"></div>' +
+      '<div class="empty">A NeuroNode is a blank pane the size of the Vizlet window. It has no shape and no look of its own: whatever is wired into Draw is drawn on it.</div>');
+    h += sec('INPUT PINS', pinRows(n.ins,'ins'), false);
+  }
+  if(n.kind==='engram'){
+    var shapes = ['Circle','Square','Triangle','Line','Arc','Bar','Text','Radial Grid','Square Grid','Bitmap','Parametric (StarCalc)'];
+    h += sec('WHAT IT DRAWS', fld('Shape','node','shape','select',shapes) + (n.shape==='Text' ? fld('Text','node','text','text') : '') + fld(n.shape==='Text'?'Font size':(n.shape.indexOf('Grid')>=0?'Rings':'Size'),'node','size','num') +
+      '<div class="empty">Sizes scale with the window\'s shorter side, so a circle stays a circle in any Vizlet. An Engram is only the stored drawing: it has no input pins and never takes data. Synapses move and change it (it sits at the window centre if it goes straight into a NeuroNode).</div>');
+    var users = wires.filter(function(w){return w[0]===selected;}).map(function(w){return nodes[w[2]].title;});
+    h += sec('USED BY', '<div class="row"><label>Feeds</label><input class="ro" readonly value="'+(users.join(', ')||'(nothing wired)')+'"></div><div class="empty">One Engram can feed several Synapses. Each one changes its own copy.</div>');
+    h += sec('LOOK', fld('Colour','node','color','color') + fld('Opacity','node','opacity','range') + fld('Shown','node','shown','check'));
+    h += sec('EFFECTS', fld('Glow','node','glow','range') + fld('Glow colour','node','glowColor','color') + fld('Edge fade','node','fade','range') + fld('Edge line','node','edge','range') + fld('Edge colour','node','edgeColor','color') +
+      '<div class="empty">These are base values. A Synapse slot can override any of them: here Breathe feeds the Glow slot of the XY Position Synapse.</div>');
   }
   if(n.kind==='vizlet'){
     h += sec('LAYERS (TOP TO BOTTOM)', n.ins.filter(function(p){return p[0].indexOf('+')<0;}).map(function(p,i){ var w = wires.filter(function(x){return x[2]===selected && x[3]===i;})[0]; return '<div class="row"><label>'+p[0]+'</label><input class="ro" readonly value="'+(w?nodes[w[0]].title:'(empty)')+'"></div>'; }).join(''));
@@ -709,38 +799,46 @@ function drawPreview(){
   var t = frame/12.5;                       // seconds
   var glow = 0.6 + 0.4*Math.sin(t*2);       // Breathe (Motor Synapse)
   var ax = axisVal('d1',1), ay = axisVal('d1',2);
-  var x = ax * W/2 * 0.85, y = ay * H/2 * 0.85;   // XY Position (Sensory Synapse)
+  var M = Math.min(W,H), x = ax * M/2 * 0.85, y = ay * M/2 * 0.85;   // XY Position (Sensory Synapse)
   g.clearRect(0,0,W,H);
   // Layer 2: Radial Grid (Static), glow from Breathe
-  g.save(); g.globalAlpha = 0.25 + 0.35*glow; var N2=docs.stick.nodes.n2, N1=docs.stick.nodes.n1; g.globalAlpha *= N2.opacity; g.strokeStyle = N2.color; g.lineWidth = 1; g.setLineDash([4,4]);
-  if(N2.shown) for(var r=0, step=Math.min(W,H)/2/Math.max(1,N2.size); r<N2.size; r++){ var rr=step*(r+0.85); g.beginPath(); g.arc(cx,cy,rr,0,Math.PI*2); g.stroke(); }
-  g.setLineDash([]); if(N2.shown){ g.beginPath(); g.moveTo(0,cy); g.lineTo(W,cy); g.moveTo(cx,0); g.lineTo(cx,H); g.stroke(); }
+  g.save(); g.globalAlpha = 0.45; var SN=docs.stick.nodes, N2=SN.g1, N1=SN.c1, NH=SN.c2, L1=SN.n1, L2=SN.n2; g.globalAlpha *= N2.opacity; g.strokeStyle = N2.color; g.lineWidth = 1; g.setLineDash([4,4]);
+  if(N2.shown && L2.shown) for(var r=0, step=Math.min(W,H)/2/Math.max(1,N2.size); r<N2.size; r++){ var rr=step*(r+0.85); g.beginPath(); g.arc(cx,cy,rr,0,Math.PI*2); g.stroke(); }
+  g.setLineDash([]); if(N2.shown && L2.shown){ g.beginPath(); g.moveTo(0,cy); g.lineTo(W,cy); g.moveTo(cx,0); g.lineTo(cx,H); g.stroke(); }
   g.restore();
   // Layer 1: Stick Dot (Live)
-  if(N1.shown){ g.save(); g.shadowColor = N1.color; g.shadowBlur = 8 + 22*glow; g.fillStyle = N1.color; g.globalAlpha = (0.75 + 0.25*glow)*N1.opacity;
-  g.beginPath(); g.arc(cx+x, cy-y, Math.max(1,N1.size), 0, Math.PI*2); g.fill(); g.restore(); }
+  // Synapse XY Position draws Object 2 (Blue Halo) first, then Object 1 (Orange Circle) on top; glow slot fed by Breathe
+  // XY Position fills position and glow (glow from Breathe); Edge Warning then fills colour (red past 90%)
+  var warn = Math.sqrt(ax*ax+ay*ay) > 0.9;
+  function engram(P, px, py, gl, col){ if(!P.shown) return; var r = Math.max(1, P.size*M/300), cc = col||P.color;
+    g.save(); g.globalAlpha = P.opacity*(0.75+0.25*gl); g.shadowColor = col||P.glowColor; g.shadowBlur = (8 + 22*gl)*P.glow;
+    if(P.fade>0){ var gr = g.createRadialGradient(px,py,r*(1-P.fade),px,py,r); gr.addColorStop(0,cc); gr.addColorStop(1,'rgba(0,0,0,0)'); g.fillStyle = gr; } else g.fillStyle = cc;
+    g.beginPath(); g.arc(px, py, r, 0, Math.PI*2); g.fill();
+    if(P.edge>0){ g.shadowBlur = 0; g.globalAlpha = P.edge; g.strokeStyle = P.edgeColor; g.lineWidth = 1; g.stroke(); }
+    g.restore(); }
+  if(L1.shown){ engram(NH, cx+x, cy-y, glow, warn?'#E5484D':null); engram(N1, cx+x, cy-y, glow, warn?'#FF3B30':null); }
 
   // Button Light Vizlet: Lamp (Live, lit by Toggle) + Label (Static)
   var c2 = document.getElementById('vcanvas2'), g2 = c2.getContext('2d');
   g2.clearRect(0,0,c2.width,c2.height);
   g2.save();
-  var N3=docs.btn.nodes.n3, N4=docs.btn.nodes.n4, lx=N3.px+N3.pw/2, ly=N3.py+N3.ph/2, lr=Math.max(2,N3.size);
+  var N3=docs.btn.nodes.c3, N4=docs.btn.nodes.t1, lx=40, ly=35, lr=Math.max(2,N3.size); var S3 = N3.shown && docs.btn.nodes.n3.shown; var T4 = N4.shown && docs.btn.nodes.n4.shown, tx=72, ty=20, th=30;
   g2.globalAlpha = N3.opacity;
-  if(N3.shown){ if(dotVisible){ g2.shadowColor = N3.color; g2.shadowBlur = 18; g2.fillStyle = N3.color; } else { g2.fillStyle = '#1B2A22'; }
+  if(S3){ if(dotVisible){ g2.shadowColor = N3.color; g2.shadowBlur = 18; g2.fillStyle = N3.color; } else { g2.fillStyle = '#1B2A22'; }
   g2.beginPath(); g2.arc(lx, ly, lr, 0, Math.PI*2); g2.fill(); }
   g2.restore();
-  if(N3.shown){ g2.strokeStyle = '#2D3A44'; g2.lineWidth = 1; g2.beginPath(); g2.arc(lx, ly, lr, 0, Math.PI*2); g2.stroke(); }
-  if(N4.shown){ g2.globalAlpha = N4.opacity; g2.fillStyle = N4.color; g2.font = '600 '+N4.size+'px Segoe UI, sans-serif'; g2.textBaseline = 'middle';
-  g2.fillText(N4.text, N4.px, N4.py+N4.ph/2); var tw = g2.measureText(N4.text).width;
+  if(S3){ g2.strokeStyle = '#2D3A44'; g2.lineWidth = 1; g2.beginPath(); g2.arc(lx, ly, lr, 0, Math.PI*2); g2.stroke(); }
+  if(T4){ g2.globalAlpha = N4.opacity; g2.fillStyle = N4.color; g2.font = '600 '+N4.size+'px Segoe UI, sans-serif'; g2.textBaseline = 'middle';
+  g2.fillText(N4.text, tx, ty+th/2); var tw = g2.measureText(N4.text).width;
   g2.fillStyle = dotVisible ? N3.color : '#6F7D89'; g2.font = '700 13px Consolas, monospace';
-  g2.fillText(dotVisible ? 'ON' : 'OFF', N4.px+tw+12, N4.py+N4.ph/2+1); g2.globalAlpha = 1; }
+  g2.fillText(dotVisible ? 'ON' : 'OFF', tx+tw+12, ty+th/2+1); g2.globalAlpha = 1; }
 
   // Throttle Bar Vizlet: Bar fed by Device 3 Axis 1 (device missing -> empty, greyed)
-  var c3 = document.getElementById('vcanvas3'), g3 = c3.getContext('2d'), N5 = docs.thr.nodes.n5, miss = !srcById('d3').on;
+  var c3 = document.getElementById('vcanvas3'), g3 = c3.getContext('2d'), N5 = Object.assign({}, docs.thr.nodes.b1, {px:26, py:20, ph:200}), miss = !srcById('d3').on;
   g3.clearRect(0,0,c3.width,c3.height);
   var fill = miss ? 0 : (axisVal('d3',1)+1)/2;
   g3.strokeStyle = '#2D3A44'; g3.strokeRect(N5.px+.5, N5.py+.5, N5.size, N5.ph);
-  g3.globalAlpha = N5.opacity; g3.fillStyle = N5.color; g3.fillRect(N5.px+1, N5.py+N5.ph*(1-fill), N5.size-1, N5.ph*fill); g3.globalAlpha = 1;
+  g3.globalAlpha = N5.opacity; g3.fillStyle = fill > 0.9 ? '#FF3B30' : N5.color; g3.fillRect(N5.px+1, N5.py+N5.ph*(1-fill), N5.size-1, N5.ph*fill); g3.globalAlpha = 1;
   if(miss){ g3.fillStyle = '#D39207'; g3.font = '700 10px Segoe UI, sans-serif'; g3.textAlign='center'; g3.fillText('\u26A0 missing', c3.width/2, c3.height-6); g3.textAlign='start'; }
   document.getElementById('vwin-thr').classList.toggle('cur', curDoc==='thr');
   drawMinis();
@@ -751,12 +849,13 @@ function drawPreview(){
   if(curDoc==='stick'){
     document.getElementById('players').innerHTML =
       '<div class="lrow"><span class="badge live">LIVE</span><span class="nm">1 &middot; Stick Dot</span><span class="st on">shown</span></div>'+
-      '<div class="lrow"><span class="badge static">STATIC</span><span class="nm">2 &middot; Radial Grid</span><span class="st on">shown</span></div>';
+      '<div class="lrow"><span class="badge static">STATIC</span><span class="nm">2 &middot; Grid Layer</span><span class="st on">shown</span></div>';
     document.getElementById('pfeed').innerHTML =
       '<div class="row"><label>Axis 1 &rarr; X</label><span class="v">'+ax.toFixed(2)+'</span></div>'+
       '<div class="row"><label>Axis 2 &rarr; Y</label><span class="v">'+ay.toFixed(2)+'</span></div>'+
       '<div class="row"><label>Breathe glow</label><span class="v">'+glow.toFixed(2)+'</span></div>'+
-      '<div class="hint" style="margin-top:4px">The dot follows Axis 1 and 2 through the XY Position Synapse. The grid breathes from the Motor Synapse but stays Static, because no data reaches it.</div>';
+      '<div class="row"><label>Edge Warning</label><span class="v">'+(warn?'RED':'off')+'</span></div>'+
+      '<div class="hint" style="margin-top:4px">The Orange Circle and the bigger Blue Halo are stored Engrams. XY Position fills their position slot from Axis 1 and 2 and their glow slot from Breathe, then passes them to Edge Warning, which turns them red past 90% before they reach the Stick Dot pane. The Radial Grid goes straight into its pane, so that layer stays Static.</div>';
   } else if(curDoc==='thr'){
     document.getElementById('players').innerHTML = '<div class="lrow"><span class="badge live">LIVE</span><span class="nm">1 &middot; Throttle Fill</span><span class="st">'+(miss?'no data':'shown')+'</span></div>';
     document.getElementById('pfeed').innerHTML = '<div class="row"><label>Device 3 Axis 1</label><span class="v">'+(miss?'missing':axisVal('d3',1).toFixed(2))+'</span></div><div class="hint" style="margin-top:4px">Device 3 is unplugged, so the bar stays empty and the Vizlet shows Device missing in the Library.</div>';
@@ -878,9 +977,10 @@ function toggleLive(){ live=!live; document.getElementById('livebtn').classList.
 var libSrc = 'tpl', libFilter = 'all', logTab = 'log', drawerMode = null;
 var libItems = {
   tpl:[['syn','SENSORY SYNAPSE','XY Position'],['syn','SENSORY SYNAPSE','Axis to 0..1'],['syn','SENSORY SYNAPSE','Toggle'],['syn','SENSORY SYNAPSE','Smooth'],['syn','MOTOR SYNAPSE','Breathe'],['syn','MOTOR SYNAPSE','Blink'],
-       ['neuro','NEURONODE','Stick Dot'],['neuro','NEURONODE','Radial Grid'],['neuro','NEURONODE','Fill Bar'],['neuro','NEURONODE','Lamp'],
+       ['eng','ENGRAM','Circle'],['eng','ENGRAM','Radial Grid'],['eng','ENGRAM','Fill Bar'],['eng','ENGRAM','Text Label'],['eng','ENGRAM','Bitmap'],['eng','ENGRAM','Parametric Star (StarCalc)'],
+       ['grp','GROUP','Stick Dot with Halo (2 axes, XY, 2 circles)'],['grp','GROUP','Button Lamp (button, toggle, circle)'],
        ['viz','VIZLET','Elite Intel Status'],['viz','VIZLET','Frameshift Command Panel'],['viz','VIZLET','HOTAS Overview']],
-  usr:[['syn','SENSORY SYNAPSE','XY Position (my copy)'],['syn','MOTOR SYNAPSE','Slow Breathe'],['neuro','NEURONODE','Stick Dot (orange)'],
+  usr:[['syn','SENSORY SYNAPSE','XY Position (my copy)'],['syn','MOTOR SYNAPSE','Slow Breathe'],['eng','ENGRAM','Orange Circle'],['eng','ENGRAM','Blue Halo'],
        ['viz','VIZLET','Right Stick'],['viz','VIZLET','Button Light'],['viz','VIZLET','Throttle Bar']]
 };
 function openDrawer(mode, tab){

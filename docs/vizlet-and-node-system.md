@@ -40,35 +40,44 @@ This behaviour is intentionally simple. Players who need visual confirmation of 
 
 ## Node System
 
-A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizlet window size and contributes to the final visual output. A NeuroNode never has a position or size of its own inside the Vizlet: it is always exactly the size of the window and resizes with it. A NeuroNode used in two Vizlets of different sizes fills each of them (*Alan, 2026-12-04*). What is drawn on the layer (a dot, a bar) is placed by its primitive's own properties, normally written from the window variables so it scales with the window.
+A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizlet window size and contributes to the final visual output. A NeuroNode never has a position or size of its own inside the Vizlet: it is always exactly the size of the window and resizes with it. A NeuroNode used in two Vizlets of different sizes fills each of them (*Alan, 2026-12-04*). A NeuroNode is a **blank pane**: it has no shape and no look of its own. What is drawn on it is an [Engram](#engrams) (a stored drawing), usually moved and changed by a Synapse, wired into the NeuroNode's **Draw** pin ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).
 
-**Shapes keep their proportions** (*Alan, 2026-12-04*). A circle drawn in a square Vizlet is still a circle in a rectangular one, never stretched into an oval. Sizes (radius, thickness, length, font size) scale with the window's **shorter side**, `min(width, height)`; positions follow the window, usually measured from its centre (`centerX`, `centerY`). The leftover space along the longer side stays empty (transparent). Templates are written this way, and the editor's default expressions for a new shape use it. Example: a Dot with radius `min(width, height) * 0.1` at `centerX`, `centerY` is the same round dot, centred, in a 300 × 300 and a 300 × 100 window. Nodes are ordered by Z-order (higher values render on top). Multiple nodes can coexist within a single Vizlet.
+**Shapes keep their proportions** (*Alan, 2026-12-04*). A circle drawn in a square Vizlet is still a circle in a rectangular one, never stretched into an oval. Sizes (radius, thickness, length, font size) scale with the window's **shorter side**, `min(width, height)`; positions follow the window, usually measured from its centre (`centerX`, `centerY`). The leftover space along the longer side stays empty (transparent). Templates are written this way, and the editor's default expressions for a new shape use it. Example: a Circle Engram of size 10 drawn at the centre is the same round dot, centred, in a 300 × 300 and a 300 × 100 window. Nodes are ordered by Z-order (higher values render on top). Multiple nodes can coexist within a single Vizlet.
 
-There is exactly one node type: **NeuroNode**. A NeuroNode can be fully Live (driven by live input), fully Static (fixed expressions that never change), or anything in between. There is no separate static node type — a grid drawn at fixed coordinates with fixed colors is still a NeuroNode, just one whose expressions resolve to constants.
+There is exactly one layer type: **NeuroNode**. There is no separate static layer type: a grid Engram wired straight into a NeuroNode is still a NeuroNode, just one that no data reaches. The graph's node kinds are Signal, Synapse (Sensory or Motor), Engram, NeuroNode and Vizlet.
 
 ### NeuroNode Modes
 
 NeuroNodes operate in one of two modes, determined by whether the node has input bindings — named **Live** and **Static** (earlier design generations called these "Reactive mode" and "Decoration mode"; same concepts, renamed):
 
-**Live mode** — data reaches the node: it is fed by a **Sensory Synapse** (a Synapse that reads a Signal somewhere up its chain), or by a Signal bound directly. Its properties are driven by StarCalc expressions over those values. It re-evaluates and redraws when one of them changes, not every frame ([D22](DECISIONS.md#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change)). This is how moving indicators and live readouts are built.
+**Live mode** — data reaches the node: what is wired into its Draw pin comes through a **Sensory Synapse** (a Synapse that reads a Signal somewhere up its chain). The Synapse's slots drive what is drawn from those values. It re-evaluates and redraws when one of them changes, not every frame ([D22](DECISIONS.md#d22-signal-synapse-neuronode-vizlet-one-chain-evaluated-on-change)). This is how moving indicators and live readouts are built.
 
-**Static mode** — no data reaches the node. Properties can still be driven by StarCalc expressions that reference window variables or time, or by a **Motor Synapse** (time and constants only), so a Static node can animate (a glow, a breathe, a brightness wash) or size itself relative to the window, but it cannot react to a joystick, a button or game data. A Static node that reads no time is drawn once and cached; one that reads time is redrawn every frame while it animates. This is how tick marks, axis lines, centre markers, end stops, background gradients, pictures and frames are built.
+**Static mode** — no data reaches the node: an Engram wired straight in, or one changed only by **Motor Synapses** (time and constants only), so a Static node can animate (a glow, a breathe, a brightness wash) or size itself relative to the window, but it cannot react to a joystick, a button or game data. A Static node that reads no time is drawn once and cached; one that reads time is redrawn every frame while it animates. This is how tick marks, axis lines, centre markers, end stops, background gradients, pictures and frames are built.
 
-The mode is not an explicit setting. A NeuroNode is Live if any value it uses comes from data: a Signal, or a Synapse that reads a Signal anywhere up its chain. Otherwise it is Static, even if it animates with time or uses Motor Synapses. Animation alone never makes a layer Live (*Alan, 2026-12-03; replaces the earlier rule that any binding makes a node Live*). Motor Synapses can be used on Live layers too, so a Live throttle bar can also pulse. StarCalc is the only place a NeuroNode's behaviour lives: there are no animation settings outside it. The editor shows the mode on the node (see [UI Layout — Editor](ui-layout.md#editor-view)).
+The mode is not an explicit setting. A NeuroNode is Live if any value it uses comes from data: a Signal, or a Synapse that reads a Signal anywhere up its chain. Otherwise it is Static, even if it animates with time or uses Motor Synapses. Animation alone never makes a layer Live (*Alan, 2026-12-03; replaces the earlier rule that any binding makes a node Live*). Motor Synapses can be used on Live layers too, so a Live throttle bar can also pulse. StarCalc, in Synapse slots and scripts, is the only place behaviour lives: there are no animation settings outside it. The editor shows the mode on the node (see [UI Layout — Editor](ui-layout.md#editor-view)).
 
 ### Authoring Workflow: NeuroNode-First, Bind-on-Demand
 
-A Vizlet is authored **layer-first**, not input-first. The user creates a Vizlet, adds a NeuroNode, and designs how it looks — a NeuroNode starts in Static mode by default, with no input source chosen yet. Only when the user decides a specific layer needs to react to something does the editor require them to choose an input source for it; making that choice is what turns the layer Live. There is no upfront step where the user must pick a controller, axis, or button before they can start building a Vizlet's visuals.
+A Vizlet is authored **layer-first**, not input-first. The user creates a Vizlet, adds a NeuroNode and an Engram, and designs how the Engram looks — the layer starts in Static mode by default, with no input source chosen yet. Only when the user decides a specific layer needs to react to something does the editor require them to choose an input source for it; making that choice is what turns the layer Live. There is no upfront step where the user must pick a controller, axis, or button before they can start building a Vizlet's visuals.
 
 This deliberately generalizes "input source" beyond just a physical controller — see [Binding a NeuroNode](#binding-a-neuronode) below for the full set of source types a Live NeuroNode can call out to.
 
-When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers and Vizlets can share one cleaned-up value instead of repeating the same maths. See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
+When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel and the Engram into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse's Draw output into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers and Vizlets can share one cleaned-up value instead of repeating the same maths. See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
 
-### Primitives
+### Engrams
 
-| Primitive | Description | Typical Use |
+*Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)). Replaces "a primitive chosen once on each NeuroNode".*
+
+An **Engram** is a stored drawing: one of the shapes below plus its **base look**. It has **no input pins**: it never reads data, time or position, and its properties are plain values set in the editor. A Synapse moves and changes it through its slots ([Engrams and slots](signals-and-synapses.md#engrams-and-slots)); an Engram wired straight into a NeuroNode is drawn as stored, centred. One Engram can feed several Synapses. Engrams live in the Template and User Libraries like Synapses.
+
+**Base look (all shapes):** size, colour, opacity, shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). Sizes scale with the window's shorter side, so shapes keep their proportions.
+
+The shapes are the earlier primitives, now chosen on the Engram:
+
+| Shape | Description | Typical Use |
 |---|---|---|
-| Dot | Circle, defined by position and radius. | Axis position indicator, button state |
+| Circle (was Dot) | Circle, sized by its radius. | Axis position indicator, button state |
+| Square, Triangle | Filled shapes, sized like a Circle. *Added in the mockup, 2026-12-04.* | Markers, warning shapes |
 | Bar | Filled linear bar. | Throttle, slider, progress |
 | Line | Line drawn from an origin point at a given angle and length. Supports tick mark sub-properties. | Axis line, crosshair, scale marks |
 | Arc | Circular arc, defined by centre, radius, and angle range. Supports tick mark sub-properties. | Radial gauge, heading ring |
@@ -79,9 +88,11 @@ When a layer needs to react, the user wires it in the Editor's node graph: a Sig
 
 The Grid primitive covers the common named grid types (square, circle, radial, hexagon, triangle) as a direct configuration option — no math required. For truly custom or mathematical grid patterns not covered by these types, the Parametric primitive is the appropriate tool.
 
-**Common properties (all primitives):** horizontal position, vertical position, rotation (degrees), opacity (0.0–1.0), visible (boolean show/hide). In Live mode, any property can be expression-driven against bound Synapse outputs and Signals, time, or window variables. In Static mode, properties can reference window and time variables and Motor Synapses, but no data.
+**Changed by Synapse slots:** position, size, colour, glow, opacity, rotation. A blank slot keeps the Engram's value. Shape-specific properties below (a Bar's fill, a Text's content) are base values on the Engram; which of them also get Synapse slots is settled when Synapse evaluation is built (a Throttle Bar fills from an axis, so Bar fill needs one).
 
 ### Parametric Primitive
+
+*The Parametric Engram is an open capability (D26): Alan expects it to draw a great deal more than the fixed shapes, and how far it goes is worked out as StarCalc grows.*
 
 The general-purpose, expression-defined drawing tool. Rather than selecting a pre-defined shape, the user writes two StarCalc expressions — one for x, one for y — and the system evaluates them repeatedly across a parameter range, connecting the resulting points into a path.
 
@@ -125,25 +136,18 @@ When a user adds a Bitmap node and selects an image file, StarVizion copies that
 
 ### Dot, Line, Arc, Grid Properties
 
-- **Dot** — radius, fill color, optional border (color, thickness, independent opacity).
+- **Circle (Dot)** — radius, fill color, optional border (color, thickness, independent opacity).
 - **Line** — length, angle (0 = right, 90 = down), thickness, color. Originates from the node's position and extends in the direction of the angle.
 - **Arc** — radius, start angle, sweep (angular extent — 360 produces a full circle), thickness, color. Centred on the node's position.
 - **Grid** — pattern type (square, circle, radial, hexagon, triangle), color, spacing (or ring radius for circle/radial), thickness, and an optional dashed/dotted line style with configurable dash length and gap.
 
 ### Binding a NeuroNode
 
-Input bindings are optional. A NeuroNode with no bindings operates in Static mode. A NeuroNode with one or more bindings operates in Live mode — properties can reference those bound values in StarCalc expressions.
+*Changed 2026-12-04 by D26.* A NeuroNode has one input, **Draw**, which takes a visual object: a Synapse's Draw output (the usual case) or an Engram wired straight in (drawn as stored, centred). It has no other pins, no property expressions and no pin defaults. A Signal never goes straight into a NeuroNode: even one that only moves something goes through a Synapse that fills just the position slot (the template XY Position).
 
-Each binding maps a user-chosen variable name (a NeuroNode input pin) to a source. In the Editor a binding is a wire into the NeuroNode's pin:
+The sources a Synapse can read are listed in [Signals and Synapses](signals-and-synapses.md): controller axes and buttons (hat directions are buttons), keyboard keys, mouse axes and buttons, simulator and placeholder Signals, and fields from a provider or plugin through `starvizion-provider-api`.
 
-| Source Type | Description |
-|---|---|
-| Synapse | A named output of a Synapse ([Signals and Synapses](signals-and-synapses.md)). The usual case |
-| Signal | A raw Signal: a controller axis or button (hat directions are buttons), a keyboard key, a mouse axis or button, or a field from a provider or plugin through `starvizion-provider-api`. A shortcut for a value that needs no processing; it behaves like a pass-through Sensory Synapse |
-
-A pin that is not wired uses its default value, set on the node's Pin defaults.
-
-A NeuroNode may also use StarCalc expressions that reference only window or time variables with no device input at all — for example, a Static-mode node that pulses over time.
+Whether one NeuroNode can take several Draw inputs, or each drawn thing gets its own layer, is open. The mockup draws two Engrams on one pane through one Synapse with two Object pins.
 
 ### Redraw and Performance
 
@@ -151,7 +155,7 @@ A Vizlet is redrawn, whole, only when something it shows changed ([D21](DECISION
 
 ### Multiple NeuroNodes
 
-A single Vizlet can contain any number of NeuroNodes, each bound to a different input or data source. All render simultaneously, stacked by Z-order, producing a composite visual — for example, a stick-grip Vizlet combining a Dot bound to the stick's X/Y axes, a Bar bound to a throttle axis, four Dots each bound to a face button, and a Text node showing a computed value.
+A single Vizlet can contain any number of NeuroNodes, each bound to a different input or data source. All render simultaneously, stacked by Z-order, producing a composite visual — for example, a stick-grip Vizlet combining a circle moved by the stick's X/Y axes, a bar filled by a throttle axis, four circles each lit by a face button, and a text readout showing a computed value.
 
 ---
 

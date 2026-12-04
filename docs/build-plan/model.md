@@ -31,34 +31,58 @@ None open. The device identity type lives here (`DeviceIdentity`, D25), added by
 
 Hand-off notes, newest first:
 
+- 2026-12-04 (Alan, D26 and D27): **Engrams change slice 1.** What is drawn moved off the NeuroNode into a new
+  Engram node (shape and base look, no pins); Synapses change it through per-property slots and chain; a NeuroNode
+  is a blank pane with one Draw pin. Slices 1 and 2 below are rewritten to match. This answers question 5 (shapes
+  are Engram kinds; Circle, Bar and Text for 0.01, Bitmap later) and question 4: a blank look slot keeps the Engram's value, and every Synapse input has a default
+  the user sets (0 / off unless set), read when nothing is wired or a placeholder feeds it (Alan, 2026-12-04). Alan's answers so far
+  to the other questions: 1, the Vizlet stores only the layer order and the NeuroNode stores what feeds it (now: what
+  feeds its Draw pin); 2, at most once per Vizlet, duplicate to reuse; 3, yes, stable pin ids. 6, yes: the Signal kind
+  (axis or button) type moves into `model`, as with the device identity (D25). Question 7 is still open. Alan's
+  rule: never adopt a recommendation by default, even on small coding details; show Alan what is suggested and why,
+  so he can decide.
+- 2026-12-04 (Alan, question 7): pin defaults stored as StarCalc literals with their type: yes. **Dates are not Unix
+  seconds:** every date StarVizion stores is a plain, sortable UTC timestamp, year-month-day-hour-minute-second
+  (ISO 8601, `2026-12-04T23:24:00Z`), so files sort chronologically (Alan's call over the recommendation). **File
+  format version is in 0.01:** every file StarVizion writes carries one shared format version number. **Per-Vizlet
+  mode visibility is in 0.01:** a checkbox per known game mode on each Vizlet, overridden while the Vizlet is in a
+  mode-assigned HoloFrame. Slices 1 and 2 below include all three.
 - 2026-12-04: brief written from the aligned design docs (no code yet). Slices 1 and 2 are on the path to the 0.01
   prototype (see the README's "Path to 0.01").
 
 ### 1. Types and graph rules: **next**
 
-Produces: typed, serde-ready data for a Synapse (id, name, typed inputs, locals, typed outputs, StarCalc source per
-entry), a NeuroNode (id, name, primitive chosen once (Dot, Bar and Text for now), input pins, property expressions,
-pin defaults, shown) and a Vizlet (id, name, tags, author, created, window settings: size, position, always on top,
-click-through, locked, overlay on, capture window on, capture background; and its graph: Signal nodes by device
+Produces: typed, serde-ready data for a Synapse (id, name, typed inputs including visual-object (Object) inputs,
+locals, typed outputs, StarCalc source per entry, an optional script, and look slots: position, size, colour, glow,
+opacity, rotation, each an optional StarCalc source, blank meaning "keep the Engram's value"), an Engram (id, name,
+shape (Circle, Bar and Text for 0.01), base look: size, colour, opacity, shown, glow, glow colour, edge fade, edge
+line, edge colour, plus the shape's own values such as text or Bar fill; no pins), a NeuroNode (id, name, shown; one
+Draw input) and a Vizlet (id, name, tags, author, created (UTC timestamp, ISO 8601), window settings: size, position, always on top,
+click-through, locked, overlay on, capture window on, capture background, mode-based visibility (always, visible in
+or hidden in the checked game modes, from the known mode list; the HoloFrame's assignment wins while it is a member of
+a mode-assigned HoloFrame); and its graph: Signal nodes by device
 identity and Signal number, the Synapses and NeuroNodes it uses by id, wires from output pin to input pin, node
-positions as plain numbers). Pin types: number, on/off, colour, text, layer. Pure functions: Synapse kind (Sensory
+positions as plain numbers). Pin types: number, on/off, colour, text, visual object, layer. A
+visual-object wire runs from an Engram or a Synapse's Draw output to a Synapse Object pin or a NeuroNode's Draw pin.
+Groups (D27: name, member node ids, collapsed) are stored in the Vizlet's graph. Pure functions: Synapse kind (Sensory
 if any input traces to a Signal, else Motor), NeuroNode mode (Live if data reaches it, else Static), wire checks (type
 match, one wire per input, no loops, with an error naming the nodes) and evaluation order (topological).
 
-Done when: tests for Sensory/Motor and Live/Static (including a Motor-only NeuroNode staying Static and a Live one
-with a Motor input), loop and type mismatch refused, evaluation order. New dependencies to approve: `serde`,
+Done when: tests for Sensory/Motor and Live/Static (including a Motor-only NeuroNode staying Static, a Live one
+with a Motor input, an Engram never making a Synapse Sensory, and a chain Synapse → Synapse → NeuroNode staying Live), loop and type mismatch refused, evaluation order. New dependencies to approve: `serde`,
 `uuid` (v4, serde).
 
 ### 2. Files and autosave: todo
 
-Produces: one JSON file per Synapse (`{Name}-{ID}.synapse.json`), per NeuroNode (`{Name}-{ID}.neuronode.json`) and per
+Produces: every file starts with the shared **format version** (`"format": 1`) (D28); a
+file with an older version is upgraded on load, a newer one is refused with a clear message, never half-read. One JSON file per Synapse (`{Name}-{ID}.synapse.json`), per Engram (`{Name}-{ID}.engram.json`), per NeuroNode (`{Name}-{ID}.neuronode.json`) and per
 Vizlet (`{Name}-{ID}.vizlet.json`) in the User Library folder (per-user data folder by default), renamed when the
 item is renamed. Everything is loaded into memory once at start; a missing or malformed referenced file is logged and
 reported, the rest loads. In the app (`crates/starvizion`): every edit marks the item dirty and a saver thread writes
 it after a short debounce, atomically (temp file, then rename), never on the render thread. A failed write is
 reported, never dropped.
 
-Done when: tests for save/load round trip across the three kinds, rename renames the file, a missing referenced
+Done when: tests for save/load round trip across the four kinds, rename renames the file, a missing referenced
 Synapse is reported, a malformed node entry is skipped. In the app, a change survives a restart (checked with Render
 and editor slice 3). New dependencies to approve: `serde_json`, `directories`, `tracing`. Depends on slice 1.
 

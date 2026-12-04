@@ -13,10 +13,11 @@ Sources       controllers (SDL3 joystick API)        apps: Elite Intel, Frameshi
 Signals       button 1..N (on/off), axis 1..N (−1.0..1.0)  + plugin fields
                     │
                     ▼
-Synapses      StarCalc. Sensory (reads data) or Motor (time and constants only). Synapses can feed Synapses
-                    │
+Synapses      StarCalc. Sensory (reads data) or Motor (time and constants only). Synapses can feed Synapses.
+                    │       ◄── Engrams: stored drawings (shape + base look), plugged into a Synapse's Object pin
+                    │           (D26). The Synapse's slots change them; its Draw output is the changed Engram
                     ▼
-NeuroNodes    a Vizlet's layers. Live when data reaches them, otherwise Static
+NeuroNodes    a Vizlet's layers: blank panes. Live when data reaches them, otherwise Static
                     │
                     ▼
 Vizlet        a window holding the layers, redrawn only when something it shows changed
@@ -98,7 +99,8 @@ ones: a Vizlet Krondor builds on a VKB stick, used by Alan with a Virpil stick, 
   one of their own Signals from the Signals panel onto the placeholder node, which replaces it; the wiring behind it is
   kept. A placeholder only accepts a Signal of its type.
 - **Until then**, the Vizlet loads and renders: Static layers work fully, and anything fed by a placeholder rests at
-  its pin defaults. A placeholder can also be fed from the Signal Simulator to try the Vizlet before remapping.
+  its pin defaults: each Synapse input a placeholder feeds reads its settable default
+  ([Input defaults](#synapses)). A placeholder can also be fed from the Signal Simulator to try the Vizlet before remapping.
 - There is no automatic remapping: Signals carry no meaning, so StarVizion cannot know which of the receiver's axes
   matches.
 
@@ -118,7 +120,14 @@ into a toggle, combining two axes into an XY position, turning a fuel percentage
   or operator. Both produce the same thing.
 - **Inputs** are Signals or other Synapses' outputs, each given a variable name inside the Synapse. Inputs can come
   from different devices: a stick on one device and a twist rudder on another can feed one Synapse.
-- **Outputs** are named and typed (number, boolean, colour or text).
+- **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
+  (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal
+  feeds the input nothing, so the input reads its default until a real Signal replaces the placeholder
+  ([Placeholder Signals](#placeholder-signals)).
+- **Outputs** are named and typed (number, boolean, colour or text), plus **Draw** (a visual object) on a Synapse
+  that takes Engrams ([Engrams and slots](#engrams-and-slots)).
+- **Data flow only.** The graph carries values; it has no events or flow control. A condition is a StarCalc
+  expression (`a ? b : c`) inside a Synapse.
 - **Synapses feed Synapses.** A loop is an error shown in the editor, never at run time.
 - **Window-independent.** Window variables (`width`, `height`, `centerX`, `centerY`, `aspectRatio`) are not
   available in a Synapse; `time` and `deltaTime` are.
@@ -132,6 +141,28 @@ The kind is worked out from what the Synapse reads, never set by hand:
 |---|---|---|
 | **Sensory Synapse** | at least one Signal, directly or through another Synapse | yes |
 | **Motor Synapse** | only `time` and constants (Pulse, Breathe, Brightness Wash) | no; usable on Static and Live layers |
+
+### Engrams and slots
+
+*Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).*
+
+An **Engram** is a stored drawing: a shape and its base look ([Engrams](vizlet-and-node-system.md#engrams)). It has
+no input pins. A Synapse is where it is moved and changed:
+
+- **Object pins.** A Synapse takes one or more Engrams on Object pins, beside its Signal inputs. With two Objects,
+  Object 1 is drawn on top.
+- **Slots.** For each drawable property (**position, size, colour, glow, opacity, rotation**) the Synapse has a slot
+  holding one StarCalc formula. A **blank slot keeps the Engram's value**. Inside a formula, the Synapse's pins are
+  variables (`in.X`, `in.Glow`) and `engram.<property>` is the value that came in (`engram.colour`,
+  `engram.position`). Examples: `position = (in.X, in.Y)`; `colour = (in.Axis + 1) / 2 > 0.9 ? red : engram.colour`.
+- **Script.** When one formula per slot is not enough, the Synapse holds a longer StarCalc script, run before the
+  slots: its pins feed variables and its results fill the slots. Same engine, Script or Visual view.
+- **Draw output.** The changed Engram. It goes to a NeuroNode's Draw pin, or to another Synapse's Object pin, so
+  changes chain: **XY Position** (position and glow) → **Edge Warning** (colour) → the Stick Dot NeuroNode.
+- **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.
+- **Motor Synapses** feed slots the same way: Breathe's output wired to a Synapse's Glow pin, used in its glow slot.
+- **Kind.** A Synapse that takes Engrams is still Sensory or Motor by what it reads. An Engram reads nothing, so it
+  never makes a Synapse Sensory.
 
 ### Where Synapses live
 
@@ -196,6 +227,14 @@ soft warnings when something is expensive. The thresholds are open.
 - Which stateful helpers ship first (`deadband`, `toggle`, `hysteresis`, `rising`/`falling`, `hold`, `rate`,
   `average`).
 - Whether every typed Synapse must convert to a graph and back without loss.
+- How far the Parametric Engram goes (D26): Alan expects it to draw much more than the fixed shapes; worked out as
+  StarCalc grows.
+- Units in look slots. Synapses cannot read window variables, so a position or size slot is likely in window-free
+  units (−1..1 from the centre) that the NeuroNode scales by `min(width, height)` when it draws; the mockup works
+  this way. To confirm when Synapse evaluation is built.
+- Slot syntax. The mockup writes `in.X` and `engram.colour`, but StarCalc names cannot contain `.` today (see the
+  item above on naming a Synapse output). Either the lexer allows it, or slots use plain names such as `X` and
+  `engramColour`. Krondor's call.
 - Performance warning thresholds.
 - Trackpads: likely per-finger X/Y axes plus a touch button; check real device data first.
 - Friendly names from BindForge ("axis 6" shown as "right controller slider"); BindForge would need to export them.

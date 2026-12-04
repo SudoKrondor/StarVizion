@@ -406,3 +406,61 @@ connected device) is defined in `crates/model`. `crates/input` depends on `model
 **Follows from it:** `model` still reads no device; it only stores which device a Signal came from. While a device
 is connected, Signals carry a short-lived device key from `input` instead of the whole identity
 ([Device identity](signals-and-synapses.md#device-identity)).
+
+## D26. Engrams: what is drawn is its own node; Synapses change it; a NeuroNode is a blank pane
+
+*Alan, 2026-12-04. Shown in the v2 mockup.*
+
+- **Engram** is a node kind holding one **stored drawing**: a shape (Circle, Square, Line, Arc, Bar, Text, a grid, a
+  Bitmap, or a Parametric shape written in StarCalc) and its **base look** (size, colour, opacity, glow, glow colour,
+  edge fade, edge line). It has **no input pins** and never reads data, time or position. It has one output, a
+  visual object.
+- **Synapses do all the changing.** A Synapse takes Signals (or other Synapses' values) and one or more Engrams on
+  **Object** pins. For each drawable property (position, size, colour, glow, opacity, rotation) it has a **slot**
+  holding a StarCalc formula; a blank slot keeps the Engram's own value. Example:
+  `colour = (in.Axis + 1) / 2 > 0.9 ? red : engram.colour`. A Synapse can instead hold a longer StarCalc script whose
+  variables are its pins and whose results fill the slots. Its **Draw** output is the changed Engram.
+- **Synapses chain.** A Draw output can feed another Synapse's Object pin before it reaches a NeuroNode (XY Position →
+  Edge Warning → Stick Dot). **One Engram can feed several Synapses**; each one changes its own copy.
+- **A NeuroNode is a blank pane** the size of its Vizlet window, with no shape or look of its own. Whatever is wired
+  into its **Draw** pin is drawn on it. An Engram wired straight into a NeuroNode is drawn unchanged, centred.
+- **Motor Synapses** (time only) are unchanged and feed a slot the same way, for example Breathe into the Glow slot.
+  There is no separate "effect" Synapse kind and no modifier nodes: Sensory and Motor are still the only kinds.
+- **Node kinds** are now Signal, Synapse (Sensory or Motor), Engram, NeuroNode and Vizlet.
+- **Data flow only.** The graph carries values; it has no events and no flow control. Conditions live inside StarCalc
+  (`a ? b : c`).
+- **The Parametric Engram is an open capability.** Alan expects it to cover a lot of what a fixed shape list cannot;
+  how far it goes is worked out as StarCalc grows.
+
+**What it supersedes:** a primitive chosen once on each NeuroNode (Dot, Bar, Text and so on) with its properties as
+NeuroNode expressions and NeuroNode pin defaults. Those shapes and properties now belong to Engrams, and the
+property expressions move into Synapse slots. Krondor's settled Bar and Bitmap properties
+([Vizlets and the Node System](vizlet-and-node-system.md#bar-and-bitmap-properties)) carry over as Engram properties.
+It answers Model slice 1 question 5 (shapes are Engram kinds, not NeuroNode types) and part of question 4 (an unwired
+look slot keeps the Engram's value).
+
+## D27. Graph groups
+
+*Alan, 2026-12-04. Shown in the v2 mockup.*
+
+Any set of nodes in a graph can be boxed into a named **group**. A group can be collapsed into one node that shows
+only the pins wired across its edge, copied, and **saved to the Library**, where a **Groups** filter lists saved
+groups next to Synapses, Engrams and Vizlets. A saved group is a reusable piece of graph, such as "Stick
+Dot with Halo".
+
+## D28. Files: one shared format version; dates as sortable UTC timestamps
+
+*Alan, 2026-12-04, answering Model slice 1 question 7.*
+
+- **Format version in every file, from 0.01.** Every file StarVizion writes (Synapse, Engram, NeuroNode, Vizlet,
+  HoloFrame, saved group, export packages and the placeholder Signals in them) carries one **shared format version**
+  number. All files written by one release carry the same number. On load, an older version is upgraded, and a newer
+  one is refused with a clear message rather than half-read. The version goes up when the file layout changes.
+  *Open (Alan):* whether the format version simply follows StarVizion's own version or moves on its own.
+- **Dates.** Every date StarVizion stores is a UTC timestamp written year, month, day, hour, minute, second (ISO 8601,
+  `2026-12-04T23:24:00Z`), so dates sort chronologically as text. Not Unix seconds.
+- **Pin defaults** are stored as StarCalc literals with their type (`0.5`, `true`, `#FF0000`, `"text"`), checked when
+  compiled: the same way a user types them in a formula, so one parser reads both.
+
+**What it changes:** the Model slice 1 recommendation to store Unix seconds and to leave the version number until
+after 0.01. D9 (formats change freely before 1.0) still holds; the version number is how those changes are detected.
