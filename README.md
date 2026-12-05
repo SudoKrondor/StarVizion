@@ -89,7 +89,8 @@ prints the chat as StarVizion reads it.
 
 ## Built with
 
-Rust; [egui](https://github.com/emilk/egui) through eframe for the UI, [wgpu](https://wgpu.rs) for rendering,
+Rust; [egui](https://github.com/emilk/egui) through eframe for the UI, [wgpu](https://wgpu.rs) for rendering on Linux and
+OpenGL on Windows ([D32](docs/DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)),
 [egui-snarl](https://github.com/zakarumych/egui-snarl) for the node-graph editor, and
 [SDL3](https://wiki.libsdl.org/SDL3/CategoryJoystick)'s joystick API (the `sdl3` crate) for controllers. Why:
 [D20 and D21](docs/DECISIONS.md#d20-controllers-are-read-through-sdl3s-joystick-layer).

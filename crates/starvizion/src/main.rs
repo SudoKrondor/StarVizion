@@ -6,23 +6,21 @@
 #![forbid(unsafe_code)]
 
 mod app;
-mod bitmap;
 mod editor_view;
 mod graph_editor;
 mod graph_view;
-mod layer_panel;
 mod library_view;
 mod node_panel;
 mod output_log;
-mod poc_vizlet;
+mod settings_file;
 mod shell;
 mod signal_table;
 mod signals_panel;
 mod synapse_check;
 mod user_library;
-mod vizlet_window;
+mod vizlet_picture;
+mod vizlet_windows;
 mod youtube_chat;
-mod youtube_settings;
 mod youtube_tab;
 
 use std::io::IsTerminal;
@@ -33,12 +31,20 @@ use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+/// The renderer under egui (D32). On Windows, wgpu's surfaces are opaque on the desktop, so a
+/// Vizlet window would show a white background; OpenGL keeps it transparent there, in OBS and in
+/// Desktop+. Linux keeps wgpu, which is transparent on KDE Plasma.
+#[cfg(windows)]
+const RENDERER: eframe::Renderer = eframe::Renderer::Glow;
+#[cfg(not(windows))]
+const RENDERER: eframe::Renderer = eframe::Renderer::Wgpu;
+
 fn main() -> eframe::Result {
     let output_log = OutputLog::default();
     install_logging(&output_log);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "StarVizion starting");
     let options = eframe::NativeOptions {
-        renderer: eframe::Renderer::Wgpu,
+        renderer: RENDERER,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("StarVizion")
             .with_inner_size([1400.0, 860.0])

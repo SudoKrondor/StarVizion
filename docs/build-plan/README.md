@@ -56,6 +56,8 @@ In build order. A section can start once what it depends on has the slices it ne
 
 ### Proof of concept (before 0.01)
 
+*Done 2026-12-04; removed 2026-12-05 by Render and editor slice 4, whose Vizlet windows replaced it.*
+
 *Krondor, 2026-12-04; to go over with Alan.* The quickest way to find out whether the theory holds and how the UI
 feels, before building the graph editor, Synapses, files or the Library view: move a real stick, watch a layer react
 in its own transparent window, change a StarCalc expression and see the change at once. It also tests the riskiest

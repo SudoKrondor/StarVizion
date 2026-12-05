@@ -23,36 +23,64 @@ only when something it shows changed.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe on wgpu; no console window in Windows release builds | 1 |
-| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains its events and evaluates the Vizlet; top bar, bottom bar, the drawer, the current view, the Vizlet window; fills each part of the Editor; hands every edited item to autosave | 1, 2, 9, 3, 10 |
+| `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe, on wgpu on Linux and OpenGL (glow) on Windows (D32); no console window in Windows release builds | 1, 4 |
+| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains input and YouTube chat, carries out what was done in Vizlet windows (Edit, Lock, Close, moved) and updates them; top bar, bottom bar, the drawer, the current view; fills each part of the Editor; hands every edited item to autosave | 1, 2, 9, 3, 10, 4 |
 | `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
-| `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane names each Vizlet, double-click opens it in the Editor | 1, 3 |
+| `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane lists each Vizlet with a play button (window on/off) and ON/OFF, double-click opens it in the Editor (`LibraryAction`) | 1, 3, 4 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
-| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (proof of concept, open Vizlets, "+ New Vizlet"), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet | 3, 10 |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (open Vizlets, "+ New Vizlet", reported by `take_created`), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `bar_reaches`, `fed_by`, `feeding` as plain data | 10 |
 | `crates/starvizion/src/synapse_check.rs` | `check` → `SynapseCheck` (each input's variable and default, local and output compiled as StarCalc), `CheckCache`, `suggest_variable`, `starcalc_type` | 10 |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
-| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs, header, search, axis bars and button states; rows are drag sources carrying `DraggedSignal` | 2 |
+| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal` | 2, D31 |
+| `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
+| `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
+| `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
+| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored and centred until slice 5; the capture background | 4 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
-| `crates/render/src/layer.rs` | `Layer`, `Primitive` (Dot, Bar, Bitmap), `BarOrigin`; `shapes` and `paint` turn plain values into egui shapes | 9 |
-| `crates/starvizion/src/poc_vizlet.rs` | `PocLayer`: the proof-of-concept layer, its Signal-bound inputs and StarCalc property fields, evaluation and fallback | 9 |
-| `crates/starvizion/src/vizlet_window.rs` | `VizletWindow`: the Vizlet's deferred egui viewport, redrawn only when its layer changed | 9 |
-| `crates/starvizion/src/layer_panel.rs` | The right panel's Selected Node (layer editor) and Vizlet Window (show, size) tabs | 9 |
-| `crates/starvizion/src/bitmap.rs` | `BitmapImage`: PNG read and decoded off the UI thread, then an egui texture | 9 |
+| `crates/render/src/layer.rs` | `Layer`, `Primitive` (Circle, Bar, Text), `BarOrigin`; `shapes` turns a Circle or Bar into egui shapes, `paint` draws any layer (a Text with the painter's fonts) | 9, 4 |
 
 ## Open questions
 
 - **Where the runtime lives.** Change-driven evaluation (slice 5) starts in `crates/starvizion`; whether it moves to
   its own crate is settled when a second user of it appears.
 - **egui viewports as Vizlet windows** (transparent, frameless, always on top, click-through, captured by Desktop+
-  and OBS): proved in slice 4, findings recorded in `vr-overlay.md`.
+  and OBS): transparency on Windows settled by D32 (OpenGL there); click-through and covered windows still to be
+  checked, findings in `vr-overlay.md`.
 
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-05, slice 4 built (Krondor's plan; checks below are pending).
+  - Decided (Krondor and Alan, **D32**): Windows draws with OpenGL (eframe's glow), Linux keeps wgpu. wgpu's DX12
+    surfaces are opaque on the Windows desktop (white), its DirectComposition mode made things worse, and glow passed
+    Alan's test: transparent on the desktop, in OBS and in VR through Desktop+ and SteamVR. **One window per Vizlet**
+    serves the desktop, VR and OBS; the Overlay and Capture-window switches are settled with their controls in slice
+    11. Findings in `vr-overlay.md`, Open.
+  - Decided (Krondor): the proof of concept is removed (its tab, `PocLayer`, `layer_panel.rs`, `bitmap.rs`, the
+    Bitmap primitive and the `image` dependency). Which Vizlets are shown is kept in `shown-vizlets.json` in the
+    config folder, not in the Vizlet file, so a shared Vizlet does not arrive switched on; until slice 6 the Library
+    list's play button switches them. An Engram's size is in egui points (to confirm with Alan:
+    `vizlet-and-node-system.md`, Engrams).
+  - Built that way: `vizlet_picture::picture` follows each layer's Draw wire back through Synapses' Object pins to
+    its Engrams; slots are not applied until slice 5, so everything is drawn as stored and centred. A window keeps
+    the position it opened at in its `ViewportBuilder`: egui sends `OuterPosition` whenever the builder's position
+    changes, which would fight a drag. A move is read back from `viewport().outer_rect` and saved; on Wayland that is
+    `None`, so positions are not saved or restored there. The window's title is the Vizlet's name, which is how OBS
+    and Desktop+ list it. `youtube_settings.rs` became the shared `settings_file.rs`.
+  - Not built: glow, edge fade and edge line; a Text's bold, italic and font family (the bundled font only);
+    closing windows for a missing device (slice 5); Overlay and Capture-window switches as two windows; the window
+    settings' controls (slice 11).
+  - To check (Krondor, Linux): + New Vizlet opens its window at once; play opens and closes windows; an Engram
+    edit shows in its window at once; Lock stops dragging; Close and Alt+F4 switch the Vizlet off; the shown set
+    survives a restart. (Alan, Windows): the same, plus position surviving a restart, always on top over a game,
+    click-through once slice 11 gives it a switch, and Desktop+ and OBS capture of a new Vizlet's window.
+  - For slice 5: replace `vizlet_picture::layer`'s centred, stored values with the evaluated slot values; the
+    window side (`VizletWindows::update` comparing frames) already redraws only on change.
 
 - 2026-12-05, slice 10 done (checked by Krondor on Linux: renaming a Synapse and adding a pin shows in the graph,
   an output's error shows and clears, removing or retyping a wired pin takes its wire, Engram and NeuroNode edits,
@@ -210,7 +238,7 @@ LIVE/STATIC badges; moving nodes, unwiring, selecting and Delete. Every edit is 
 Done when: the user builds a graph by hand (two axes → a Synapse with an Engram → a NeuroNode → the Vizlet) and it
 survives a restart; tests for the model ↔ graph conversion. New dependency: `egui-snarl` (approved).
 
-### 4. Vizlet windows: todo
+### 4. Vizlet windows: **done** 2026-12-05 (checks pending)
 
 Produces: one egui viewport per Vizlet, opened when it is created or switched on: frameless, transparent, always on
 top, its saved size and position, no OS resize handles. Click-through follows its switch; locked stops dragging;

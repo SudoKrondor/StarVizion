@@ -2,15 +2,26 @@
 //! fields it feeds. The Signals panel's YouTube tab shows and edits it.
 
 use std::path::PathBuf;
-use std::thread;
 
 use eframe::egui;
+use serde::{Deserialize, Serialize};
 use starvizion_youtube::{
     ChatConnection, ChatEvent, ChatFeed, ChatMessage, ChatStatus, EndReason, Membership,
     MembershipKind, Settings, SuperChat,
 };
 
-use crate::youtube_settings;
+use crate::settings_file;
+
+/// The settings file, `youtube.json` (D31). It holds the API key, so it is kept out of the User
+/// Library, which users share.
+const SETTINGS_FILE: &str = "youtube.json";
+
+/// The settings as stored.
+#[derive(Serialize, Deserialize)]
+struct StoredSettings {
+    api_key: String,
+    stream: String,
+}
 
 pub struct YouTubeChat {
     /// What the tab's fields edit. Saved when the pilot connects.
@@ -27,16 +38,21 @@ impl YouTubeChat {
     /// Reads the saved settings. If they cannot be read, the tab starts empty and the Output Log
     /// says why.
     pub fn load() -> YouTubeChat {
-        let settings_path = youtube_settings::default_path();
-        let settings = match &settings_path {
-            Ok(path) => youtube_settings::load(path).unwrap_or_else(|error| {
+        let settings_path = settings_file::path(SETTINGS_FILE);
+        let stored = settings_path
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|path| settings_file::load::<StoredSettings>(path));
+        let settings = match stored {
+            Ok(Some(stored)) => Settings {
+                api_key: stored.api_key,
+                stream: stored.stream,
+            },
+            Ok(None) => Settings::default(),
+            Err(error) => {
                 // WHY: the chat is optional; with unreadable settings the pilot types them again,
                 // and the next Connect writes a good file over the bad one.
                 tracing::error!("the YouTube chat settings were not loaded: {error}");
-                Settings::default()
-            }),
-            Err(error) => {
-                tracing::error!("the YouTube chat settings cannot be saved: {error}");
                 Settings::default()
             }
         };
@@ -116,26 +132,12 @@ impl YouTubeChat {
         }));
     }
 
-    /// Writes the settings on a thread of its own: file I/O never runs on the render thread.
     fn save_settings(&self) {
-        let path = match &self.settings_path {
-            Ok(path) => path.clone(),
-            Err(error) => {
-                tracing::warn!("the YouTube chat settings were not saved: {error}");
-                return;
-            }
+        let stored = StoredSettings {
+            api_key: self.settings.api_key.clone(),
+            stream: self.settings.stream.clone(),
         };
-        let settings = self.settings.clone();
-        let spawned = thread::Builder::new()
-            .name("youtube-settings".to_owned())
-            .spawn(move || {
-                if let Err(error) = youtube_settings::save(&path, &settings) {
-                    tracing::error!("the YouTube chat settings were not saved: {error}");
-                }
-            });
-        if let Err(error) = spawned {
-            tracing::error!("the YouTube chat settings were not saved: {error}");
-        }
+        settings_file::save_in_background(&self.settings_path, stored, "YouTube chat settings");
     }
 }
 

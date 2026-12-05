@@ -19,6 +19,8 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 The landing page, in thirds.
 
+*Built 2026-12-05 (Render and editor slice 4), until the Library view slice:* the Vizlets pane is a plain list, each Vizlet with a **play** button that switches its window on or off and its **ON** or **OFF** status; double-clicking a name opens it in the Editor. Which Vizlets are on is kept in `shown-vizlets.json` in the per-user config folder, not in the Vizlet's file, so a shared Vizlet never arrives switched on, and they come back on at the next start. A new Vizlet is switched on when it is made.
+
 ### Vizlets (left)
 
 One poster card per Vizlet, in the style of Plex's movie posters (Krondor's design, kept in the mockup): the thumbnail is a live mini preview drawn from the Vizlet itself, not a screenshot, with three icon buttons on its corners so the actions are visible without hovering: **play** (top left, turns the window on/off and fills in when on), **pencil** (bottom left, opens it as a document tab in the Editor; double-click does the same) and **dots** (bottom right, a menu with duplicate, export and delete with confirmation). Below the poster: name, tags, status (**ON**, **OFF** or **Device missing**) and the HoloFrames it belongs to. Clicking a card selects it and shows its properties on the right. Header buttons: **Import**, **Export**, **+ New Vizlet**.
@@ -139,6 +141,8 @@ The window itself (the same panel as in the Library):
 ### Live Vizlet Context Menu
 
 Right-clicking an active Vizlet's own overlay window — the floating window itself, on the desktop, not anything in StarVizion's main window — opens a small context menu: **Edit** (opens the Vizlet as a document tab in the Editor), **Lock/Unlock** (same state as the Vizlet Window panel's Locked switch above — a locked overlay can't be dragged), and **Close** (deactivates it, same as the on/off button on its Library card). This is the live window's own menu, separate from the Library card's "more" menu — the two happen to share Edit and Close, but the card's "more" menu also has Delete (removing the Vizlet entirely), which has no place on the live window's menu since deleting a Vizlet that's still running isn't a sensible action from that surface.
+
+*Built 2026-12-05 (Render and editor slice 4):* Edit opens the Vizlet's tab, switches to the Editor and brings the main window forward. Closing the window from the operating system (Alt+F4) switches the Vizlet off, like Close. A dragged window's position is saved, except on Linux Wayland, where a window can neither place itself nor learn where it is.
 
 ## Expression Editing Design
 

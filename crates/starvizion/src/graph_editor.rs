@@ -1,6 +1,6 @@
 //! The Editor's centre: one document tab per open Vizlet, the toolbar that adds nodes, and the
 //! Vizlet's graph drawn with egui-snarl (`docs/ui-layout.md`, Document Tabs and the Graph; D21,
-//! D24, D26). Until Vizlet windows are built, the proof-of-concept Vizlet keeps a tab of its own.
+//! D24, D26).
 //!
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
@@ -25,19 +25,14 @@ use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
 use crate::synapse_check::CheckCache;
 
-/// Which tab the centre shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Tab {
-    #[default]
-    ProofOfConcept,
-    Vizlet(VizletId),
-}
-
 /// The open documents and what the graph area shows above them.
 #[derive(Default)]
 pub struct GraphEditor {
     documents: Vec<Document>,
-    pub active: Tab,
+    /// The tab shown; `None` while no Vizlet is open.
+    active: Option<VizletId>,
+    /// A Vizlet "+ New Vizlet" made, until the app takes it to show its window.
+    created: Option<VizletId>,
     /// Why the last edit was refused, until the next edit or until dismissed.
     refused: Option<String>,
     /// The StarCalc errors of the Synapse the right panel shows.
@@ -85,7 +80,7 @@ enum NewNode {
 impl GraphEditor {
     /// Opens a Vizlet from the library as a document tab, or switches to it if it is open.
     pub fn open(&mut self, id: VizletId, library: &Library) {
-        self.active = Tab::Vizlet(id);
+        self.active = Some(id);
         if self.document_index(id).is_some() {
             return;
         }
@@ -105,14 +100,14 @@ impl GraphEditor {
     pub fn show(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
         let mut changed = self.tabs(ui, library);
         ui.separator();
-        let Tab::Vizlet(id) = self.active else {
+        let Some(id) = self.active else {
             ui.centered_and_justified(|ui| {
-                ui.weak("The proof-of-concept Vizlet: its one layer is edited in the right panel.")
+                ui.weak("Open a Vizlet from the Library, or make one with + New Vizlet.")
             });
             return changed;
         };
         let Some(index) = self.document_index(id) else {
-            self.active = Tab::ProofOfConcept;
+            self.active = None;
             return changed;
         };
         let add = toolbar(ui, &mut self.refused);
@@ -147,7 +142,7 @@ impl GraphEditor {
         signals: &SignalTable,
     ) -> PanelEdits {
         let mut edits = PanelEdits::default();
-        let Tab::Vizlet(id) = self.active else {
+        let Some(id) = self.active else {
             return edits;
         };
         let Some(document) = self.document_index(id).map(|index| &self.documents[index]) else {
@@ -230,20 +225,32 @@ impl GraphEditor {
         changed
     }
 
+    /// The Vizlet "+ New Vizlet" made since the last call, whose window should appear at once.
+    pub fn take_created(&mut self) -> Option<VizletId> {
+        self.created.take()
+    }
+
+    /// A Vizlet's window was dragged or locked from the window itself: the open document's copy
+    /// takes the new window settings, or the next graph edit would save the old ones back.
+    pub fn window_changed(&mut self, vizlet: &Vizlet) {
+        if let Some(index) = self.document_index(vizlet.id()) {
+            self.documents[index].vizlet.window = vizlet.window.clone();
+        }
+    }
+
     fn document_index(&self, id: VizletId) -> Option<usize> {
         self.documents
             .iter()
             .position(|document| document.vizlet.id() == id)
     }
 
-    /// The tab row: the proof of concept, each open Vizlet (double-click renames it, × closes
+    /// The tab row: each open Vizlet (double-click renames it, × closes
     /// it), and "+ New Vizlet". Returns the Vizlet it made or renamed.
     fn tabs(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
         let mut closed = None;
         let mut created = None;
         let mut renamed = None;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.active, Tab::ProofOfConcept, "Proof of concept");
             for document in &self.documents {
                 let id = document.vizlet.id();
                 match self.renaming.as_mut().filter(|renaming| renaming.id == id) {
@@ -252,7 +259,7 @@ impl GraphEditor {
                         let tab = ui
                             .selectable_value(
                                 &mut self.active,
-                                Tab::Vizlet(id),
+                                Some(id),
                                 tab_label(&document.vizlet.name),
                             )
                             .on_hover_text("Double-click to rename");
@@ -289,13 +296,14 @@ impl GraphEditor {
         if let Some(id) = closed {
             self.documents.retain(|document| document.vizlet.id() != id);
             self.renaming.take_if(|renaming| renaming.id == id);
-            if self.active == Tab::Vizlet(id) {
-                self.active = Tab::ProofOfConcept;
+            if self.active == Some(id) {
+                self.active = self.documents.last().map(|document| document.vizlet.id());
             }
         }
         if let Some(vizlet) = created {
             tracing::info!(name = %vizlet.name, "Vizlet created");
             self.open(vizlet.id(), library);
+            self.created = Some(vizlet.id());
             changed.push(Item::Vizlet(vizlet));
         }
         changed
@@ -1215,6 +1223,22 @@ mod tests {
         assert_eq!(saved.name, "Left Stick");
         assert_eq!(library.vizlet(id).unwrap().name, "Left Stick");
         assert_eq!(editor.documents[0].vizlet.name, "Left Stick");
+    }
+
+    #[test]
+    fn a_window_dragged_or_locked_reaches_the_open_documents_copy() {
+        let mut library = Library::default();
+        let mut vizlet = new_vizlet(&library);
+        let id = vizlet.id();
+        library.insert_vizlet(vizlet.clone());
+        let mut editor = GraphEditor::default();
+        editor.open(id, &library);
+
+        vizlet.window.position = WindowPosition { x: 640.0, y: 80.0 };
+        vizlet.window.locked = true;
+        editor.window_changed(&vizlet);
+
+        assert_eq!(editor.documents[0].vizlet.window, vizlet.window);
     }
 
     #[test]

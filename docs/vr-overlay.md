@@ -18,6 +18,12 @@ Intel feature, is superseded by [Decisions — D1 and D2](DECISIONS.md).
 A Vizlet can show as an overlay, as a capture window, or as both at once. Each is a per-Vizlet switch on the
 [Vizlet Window panel](ui-layout.md#vizlet-window-panel). A [HoloFrame can set them for all its members at once](holoframes-and-persistence.md#window-kind-override).
 
+*One window per Vizlet, 2026-12-05 ([D32](DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)):* the same
+transparent window is captured by Desktop+, SteamVR and OBS with its transparency, so a Vizlet has one window, and
+its settings (always on top, click-through, background) decide how it behaves. What the Overlay and Capture-window
+switches become is settled with their controls (Render and editor slice 11). Whether a **click-through** window can
+still be captured is not tested yet.
+
 Overlays draw over a game in borderless windowed mode, not exclusive fullscreen, on every OS. Pilots already expect
 that.
 
@@ -76,6 +82,13 @@ second draw, not a second evaluation.
   transparent surface only when the **main window** is created transparent, so the main window is transparent too,
   with a fully transparent clear colour, and its panels paint it opaque. Still to prove: click-through, Desktop+ and
   OBS capture, and covered windows (below).
+  *Windows transparency, 2026-12-05 (Alan's tests, [D32](DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)):*
+  with wgpu the window was white on the Windows desktop, though Desktop+ and SteamVR captured it transparent (wgpu's
+  default DX12 swapchain is opaque on the desktop). wgpu's DirectComposition mode (`WGPU_DX12_PRESENTATION_SYSTEM=Visual`)
+  made it opaque in capture too and left a stale frame, because eframe does not create the window without its
+  redirection bitmap. With eframe's OpenGL renderer (glow) it is transparent on the desktop, in OBS and in VR through
+  Desktop+ and SteamVR, so Windows uses glow. On KDE Plasma (wgpu) the same kind of window is transparent on the
+  desktop and in OBS (Krondor's YouTubeVocalizer chat window). Still to prove: click-through, and covered windows.
 - **Covered windows.** A capture window sits behind the game. Some compositors stop redrawing a window that is fully
   covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not. To be
   tested in the window prototype.
@@ -87,5 +100,7 @@ second draw, not a second evaluation.
   panel). The earlier proposal to make Lock/Unlock the click-through switch is dropped.
 - **Both backgrounds at once.** A pilot who wants the same Vizlet transparent in Desktop+ and on black in OBS would
   need two capture windows. Not in the first release unless it proves cheap.
-- **Whether OBS keeps transparency** when capturing a window. If it does, streamers may not need a key colour at all.
+- **Whether OBS keeps transparency** when capturing a window. *Yes, 2026-12-05:* on KDE Plasma with wgpu, and on
+  Windows with OpenGL (D32). Streamers may not need a key colour; the solid capture background stays for those who
+  want one.
 - **Linux VR**, as above.

@@ -19,8 +19,12 @@ starvizion-youtube.workspace = true
 eframe.workspace = true
 egui-snarl.workspace = true
 directories.workspace = true
-image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+# WHY: Vizlet windows are drawn with OpenGL on Windows, where wgpu cannot make a window transparent
+# on the desktop (D32).
+[target.'cfg(windows)'.dependencies]
+eframe = { workspace = true, features = ["glow"] }

@@ -34,6 +34,8 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
 
 Every Vizlet is stored as its own document file. There is no unsaved state — edits are written immediately (with debouncing to avoid excessive disk writes). This file is the single source of truth for that Vizlet.
 
+*2026-12-05 (Render and editor slice 4):* whether a Vizlet's window is switched on is not part of its file. It is kept in `shown-vizlets.json` in StarVizion's per-user config folder, beside `youtube.json`, so a Vizlet shared with someone else never arrives switched on.
+
 **Conceptual contents of a saved Vizlet:**
 - **ID** — a stable identifier, generated once when the Vizlet is created and never changed afterward. This is what HoloFrames actually reference, what import conflict-detection keys off, and what every internal lookup uses — never the Name, and never the filename.
 - Descriptive metadata: name, author, creation timestamp, version, tags

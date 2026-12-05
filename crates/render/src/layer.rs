@@ -1,12 +1,10 @@
-//! A layer's primitive, placed in window coordinates, turned into egui shapes
-//! (`docs/vizlet-and-node-system.md`, Primitives).
+//! One drawn Engram, placed in window coordinates, turned into egui shapes
+//! (`docs/vizlet-and-node-system.md`, Engrams).
 
-use eframe::egui::{
-    Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureId, Vec2, emath::Rot2,
-};
+use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, Vec2};
 
-/// One NeuroNode's evaluated values, in window coordinates (egui points). A layer that is not
-/// visible is not given to `render` at all.
+/// One Engram as a Vizlet window draws it, with its values already worked out, in window
+/// coordinates (egui points). An Engram that is not shown is not given to `render` at all.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
     pub primitive: Primitive,
@@ -17,7 +15,7 @@ pub struct Layer {
 /// What a layer draws.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Primitive {
-    Dot {
+    Circle {
         center: Pos2,
         radius: f32,
         color: Color32,
@@ -34,14 +32,14 @@ pub enum Primitive {
         origin: BarOrigin,
         color: Color32,
     },
-    /// An image whose longer side is `size`, keeping its proportions, rotated about its centre.
-    Bitmap {
-        center: Pos2,
+    /// One line of text in the bundled font, `size` points high, placed at `anchor` by
+    /// `alignment` (left-centre, centre or right-centre).
+    Text {
+        anchor: Pos2,
+        alignment: Align2,
+        content: String,
         size: f32,
-        rotation_degrees: f32,
-        texture: TextureId,
-        /// The image's own size, for its proportions.
-        image_size: Vec2,
+        color: Color32,
     },
 }
 
@@ -62,14 +60,37 @@ const TRACK_OPACITY: f32 = 0.2;
 
 /// Draws `layer` with `painter`.
 pub fn paint(painter: &Painter, layer: &Layer) {
-    painter.extend(shapes(layer));
+    let Primitive::Text {
+        anchor,
+        alignment,
+        content,
+        size,
+        color,
+    } = &layer.primitive
+    else {
+        painter.extend(shapes(layer));
+        return;
+    };
+    // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
+    if *size <= 0.0 {
+        return;
+    }
+    let color = color.gamma_multiply(layer.opacity.clamp(0.0, 1.0));
+    painter.text(
+        *anchor,
+        *alignment,
+        content,
+        FontId::proportional(*size),
+        color,
+    );
 }
 
-/// The shapes that draw `layer`, back to front.
+/// The shapes that draw a Circle or a Bar, back to front. A Text needs the painter's fonts to be
+/// laid out, so it has none here: [`paint`] draws it.
 pub fn shapes(layer: &Layer) -> Vec<Shape> {
     let opacity = layer.opacity.clamp(0.0, 1.0);
     match &layer.primitive {
-        Primitive::Dot {
+        Primitive::Circle {
             center,
             radius,
             color,
@@ -100,20 +121,7 @@ pub fn shapes(layer: &Layer) -> Vec<Shape> {
             }
             shapes
         }
-        Primitive::Bitmap {
-            center,
-            size,
-            rotation_degrees,
-            texture,
-            image_size,
-        } => vec![bitmap(
-            *center,
-            *size,
-            *rotation_degrees,
-            *texture,
-            *image_size,
-            opacity,
-        )],
+        Primitive::Text { .. } => Vec::new(),
     }
 }
 
@@ -170,23 +178,6 @@ impl BarAxis {
     }
 }
 
-fn bitmap(
-    center: Pos2,
-    size: f32,
-    rotation_degrees: f32,
-    texture: TextureId,
-    image_size: Vec2,
-    opacity: f32,
-) -> Shape {
-    let scale = size.max(0.0) / image_size.max_elem().max(1.0);
-    let rect = Rect::from_center_size(center, image_size * scale);
-    let mut mesh = Mesh::with_texture(texture);
-    let whole_image = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    mesh.add_rect_with_uv(rect, whole_image, Color32::WHITE.gamma_multiply(opacity));
-    mesh.rotate(Rot2::from_angle(rotation_degrees.to_radians()), center);
-    Shape::mesh(mesh)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,9 +222,9 @@ mod tests {
     }
 
     #[test]
-    fn a_dot_is_a_circle_with_its_opacity_applied() {
+    fn a_circle_has_its_opacity_applied() {
         let dot = Layer {
-            primitive: Primitive::Dot {
+            primitive: Primitive::Circle {
                 center: Pos2::new(10.0, 20.0),
                 radius: 5.0,
                 color: GREEN,
@@ -252,7 +243,7 @@ mod tests {
     #[test]
     fn negative_sizes_and_out_of_range_opacity_are_clamped() {
         let dot = Layer {
-            primitive: Primitive::Dot {
+            primitive: Primitive::Circle {
                 center: Pos2::ZERO,
                 radius: -5.0,
                 color: GREEN,
@@ -309,41 +300,5 @@ mod tests {
             corners(&shapes[1]),
             [(105.0, 10.0), (105.0, 90.0), (95.0, 90.0), (95.0, 10.0)]
         );
-    }
-
-    #[test]
-    fn a_bitmap_keeps_its_proportions_and_turns_about_its_centre() {
-        let bitmap = |rotation_degrees| {
-            let layer = Layer {
-                primitive: Primitive::Bitmap {
-                    center: Pos2::new(100.0, 100.0),
-                    size: 50.0,
-                    rotation_degrees,
-                    texture: TextureId::Managed(7),
-                    image_size: Vec2::new(200.0, 100.0),
-                },
-                opacity: 0.5,
-            };
-            let drawn = shapes(&layer);
-            let [Shape::Mesh(mesh)] = drawn.as_slice() else {
-                panic!("not one mesh");
-            };
-            mesh.as_ref().clone()
-        };
-        let flat = bitmap(0.0);
-        assert_eq!(flat.texture_id, TextureId::Managed(7));
-        let bounds = flat.calc_bounds();
-        assert_eq!(
-            bounds,
-            Rect::from_center_size(Pos2::new(100.0, 100.0), Vec2::new(50.0, 25.0))
-        );
-        assert!(
-            flat.vertices
-                .iter()
-                .all(|vertex| vertex.color == Color32::WHITE.gamma_multiply(0.5))
-        );
-        let turned = bitmap(90.0).calc_bounds();
-        assert!((turned.width() - 25.0).abs() < 1e-3 && (turned.height() - 50.0).abs() < 1e-3);
-        assert!((turned.center() - Pos2::new(100.0, 100.0)).length() < 1e-3);
     }
 }

@@ -1,17 +1,29 @@
 //! The Library view, the landing page: Vizlets, HoloFrames and Properties, in thirds
-//! (`docs/ui-layout.md`, Library View). Until the Library view slice, the Vizlets pane only names
-//! the Vizlets read from the User Library; double-clicking one opens it in the Editor.
+//! (`docs/ui-layout.md`, Library View). Until the Library view slice, the Vizlets pane is a plain
+//! list of the Vizlets read from the User Library: each with a play button that switches its
+//! window on or off and its ON/OFF status; double-clicking a name opens it in the Editor.
 
-use eframe::egui::{self, Ui};
+use eframe::egui::{self, RichText, Ui};
 use starvizion_model::{Library, VizletId};
 
-/// Returns the Vizlet the user double-clicked, to open in the Editor.
-pub fn show(ui: &mut Ui, library: &Library) -> Option<VizletId> {
+use crate::signals_panel::{CONNECTED, MISSING};
+use crate::vizlet_windows::VizletWindows;
+
+/// What the user asked for in the Library view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryAction {
+    /// Open the Vizlet in the Editor.
+    Open(VizletId),
+    /// Switch its window on (`true`) or off.
+    Show(VizletId, bool),
+}
+
+pub fn show(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<LibraryAction> {
     let third = ui.available_width() / 3.0;
     let opened = egui::Panel::left("library_vizlets")
         .resizable(true)
         .default_size(third)
-        .show(ui, |ui| vizlets(ui, library))
+        .show(ui, |ui| vizlets(ui, library, windows))
         .inner;
     egui::Panel::right("library_properties")
         .resizable(true)
@@ -29,7 +41,7 @@ fn pane(ui: &mut Ui, title: &str, empty: &str) {
     ui.weak(empty);
 }
 
-fn vizlets(ui: &mut Ui, library: &Library) -> Option<VizletId> {
+fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<LibraryAction> {
     let mut vizlets: Vec<(&str, VizletId)> = library
         .vizlets()
         .map(|vizlet| (vizlet.name.as_str(), vizlet.id()))
@@ -41,14 +53,31 @@ fn vizlets(ui: &mut Ui, library: &Library) -> Option<VizletId> {
     vizlets.sort_unstable_by_key(|&(name, _)| name);
     ui.heading("Vizlets");
     ui.separator();
-    let mut opened = None;
+    let mut action = None;
     for (name, id) in vizlets {
-        let label = ui
-            .add(egui::Label::new(name).sense(egui::Sense::click()))
-            .on_hover_text("Double-click to open it in the Editor");
-        if label.double_clicked() {
-            opened = Some(id);
-        }
+        ui.horizontal(|ui| {
+            let shown = windows.is_shown(id);
+            let (play, hint) = if shown {
+                ("⏹", "Switch its window off")
+            } else {
+                ("▶", "Switch its window on")
+            };
+            if ui.button(play).on_hover_text(hint).clicked() {
+                action = Some(LibraryAction::Show(id, !shown));
+            }
+            let (status, colour) = if shown {
+                ("ON", CONNECTED)
+            } else {
+                ("OFF", MISSING)
+            };
+            ui.label(RichText::new(status).small().strong().color(colour));
+            let label = ui
+                .add(egui::Label::new(name).sense(egui::Sense::click()))
+                .on_hover_text("Double-click to open it in the Editor");
+            if label.double_clicked() {
+                action = Some(LibraryAction::Open(id));
+            }
+        });
     }
-    opened
+    action
 }

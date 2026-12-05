@@ -92,7 +92,7 @@ The Grid primitive covers the common named grid types (square, circle, radial, h
 
 **Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its size and look and gives the new shape's own values these starting points: a Bar is 2 thick, filled 0.5 from the low end; a Text reads "Text" in the bundled font, not bold or italic, centred. Switching back starts the old shape afresh.
 
-**Size** (*D29*) is each shape's main measure: a Circle's radius, a Bar's length, a Text's font size. The other values sit beside it: a Bar's thickness, fill and fill origin; a Text's content, font family, bold, italic and alignment. A Synapse must be able to drive a Bar's fill: a fixed, empty rectangle filled from an axis, from one end or from the centre, its colour changing with the amount (green to red). Both ways, fill as an Engram value and fill driven from a Synapse, are tried once Vizlets can be built.
+**Size** (*D29*) is each shape's main measure: a Circle's radius, a Bar's length, a Text's font size. *Render and editor slice 4, 2026-12-05 (Krondor; to confirm with Alan):* it is in egui points, so a Circle of size 10 has a 10-point radius in any window; keeping proportions across window sizes is done by Synapse formulas such as `size = min(width, height) * 0.05`. The other values sit beside it: a Bar's thickness, fill and fill origin; a Text's content, font family, bold, italic and alignment. A Synapse must be able to drive a Bar's fill: a fixed, empty rectangle filled from an axis, from one end or from the centre, its colour changing with the amount (green to red). Both ways, fill as an Engram value and fill driven from a Synapse, are tried once Vizlets can be built.
 
 ### Parametric Primitive
 

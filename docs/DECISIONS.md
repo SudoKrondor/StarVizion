@@ -535,3 +535,23 @@ source: these Signals carry text as well as numbers and booleans.
 
 **Not yet:** the fields cannot be dragged onto the graph. A graph's Signal node stores a device Signal (device, kind,
 number); a named, typed source Signal needs a model and file change, and graph evaluation (Render 5) comes first.
+
+## D32. OpenGL on Windows; one window per Vizlet
+
+*Krondor and Alan, 2026-12-05, from Alan's tests on Windows.*
+
+- **Windows draws with OpenGL** (eframe's `glow` renderer); Linux keeps wgpu. With wgpu, a Vizlet window was white
+  on the Windows desktop, though Desktop+ and SteamVR captured it transparent: wgpu's default DirectX 12 swapchain
+  cannot be transparent on the desktop. wgpu's DirectComposition mode made capture opaque too, because eframe does
+  not create the window without its redirection bitmap. With OpenGL the window is transparent on the desktop, in OBS,
+  and in VR through Desktop+ and SteamVR.
+- **One window per Vizlet.** That one transparent window serves a pilot on a monitor, VR through Desktop+ and
+  SteamVR, and OBS. Its settings (always on top, click-through, background) decide how it behaves. What the Overlay
+  and Capture-window switches become is settled when their controls are built (Render and editor slice 11).
+
+**Why:** a white box over the game makes desktop overlays useless on Windows, and OpenGL is a renderer eframe already
+ships: every Vizlet is drawn with plain egui shapes, so nothing else changes. One window instead of two halves the
+windows to manage, now that capture keeps transparency.
+
+**What it changes:** D21 (egui on wgpu) holds on Linux only; on Windows egui draws through OpenGL. D18's two kinds of
+window become two uses of one window. Whether a click-through window can still be captured is not tested yet.

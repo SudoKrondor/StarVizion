@@ -3,28 +3,25 @@
 //!
 //! Edits made in the graph editor are kept in the library and handed to autosave.
 //!
-//! It also runs the proof-of-concept Vizlet: its layer is evaluated in [`eframe::App::logic`],
-//! which runs even while the main window is minimised, and its window is redrawn only when the
-//! layer changed.
+//! It also keeps every shown Vizlet's window up to date. That happens in
+//! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
+//! redrawn only when what it shows changed.
 
-use std::time::Instant;
-
-use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
+use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
 use starvizion_input::InputThread;
-use starvizion_model::{Autosave, Item, Library, SaveStatus};
+use starvizion_model::{Autosave, Item, Library, SaveStatus, VizletId};
 use tracing::Level;
 
-use crate::bitmap::BitmapImage;
 use crate::editor_view::EditorPart;
-use crate::graph_editor::{GraphEditor, Tab};
+use crate::graph_editor::GraphEditor;
+use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
-use crate::poc_vizlet::{PocLayer, PrimitiveKind};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
-use crate::vizlet_window::VizletWindow;
+use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
-use crate::{editor_view, layer_panel, library_view, user_library};
+use crate::{editor_view, library_view, user_library};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -40,13 +37,8 @@ pub struct StarVizionApp {
     /// The saver, or why the User Library could not be opened. The editor works without it.
     autosave: Result<Autosave, String>,
     graph_editor: GraphEditor,
-    layer: PocLayer,
-    bitmap: BitmapImage,
-    vizlet_window: VizletWindow,
-    /// When the Vizlet started, for `time`.
-    started: Instant,
-    /// When the layer was last evaluated, for `deltaTime`; `None` before its first frame.
-    last_evaluated: Option<Instant>,
+    /// The windows of the Vizlets switched on.
+    windows: VizletWindows,
 }
 
 impl StarVizionApp {
@@ -68,6 +60,7 @@ impl StarVizionApp {
                 (Library::default(), Err(error))
             }
         };
+        let windows = VizletWindows::load(&library);
         StarVizionApp {
             shell: Shell::default(),
             input,
@@ -78,11 +71,7 @@ impl StarVizionApp {
             library,
             autosave,
             graph_editor: GraphEditor::default(),
-            layer: PocLayer::default(),
-            bitmap: BitmapImage::default(),
-            vizlet_window: VizletWindow::default(),
-            started: Instant::now(),
-            last_evaluated: None,
+            windows,
         }
     }
 
@@ -93,32 +82,6 @@ impl StarVizionApp {
         };
         for event in input.events() {
             self.signals.apply(event);
-        }
-    }
-
-    /// Evaluates the layer against the current Signal values and hands it to its window, which
-    /// redraws only if it changed. While the layer reads time, this runs again next frame.
-    fn evaluate_vizlet(&mut self, context: &egui::Context) {
-        let now = Instant::now();
-        // WHY: on the Vizlet's first frame `time` and `deltaTime` are both 0 (StarCalc, Time
-        // Variables).
-        let (time, delta_time) = match self.last_evaluated {
-            None => (0.0, 0.0),
-            Some(last) => (
-                now.duration_since(self.started).as_secs_f64(),
-                now.duration_since(last).as_secs_f64(),
-            ),
-        };
-        self.last_evaluated = Some(now);
-        let signals = &self.signals;
-        self.layer
-            .evaluate(self.vizlet_window.size, time, delta_time, |signal| {
-                signals.value(&signal.device, signal.kind, signal.number)
-            });
-        self.vizlet_window
-            .publish(context, self.layer.layer(self.bitmap.texture()));
-        if self.layer.reads_time() && self.vizlet_window.open {
-            context.request_repaint();
         }
     }
 
@@ -133,12 +96,45 @@ impl StarVizionApp {
         }
     }
 
-    /// The Editor view. Its right panel edits the node selected in the open Vizlet, or the
-    /// proof-of-concept Vizlet while that tab is shown.
+    /// Carries out what the pilot did in the Vizlet windows.
+    fn window_actions(&mut self, context: &egui::Context) {
+        for (id, action) in self.windows.take_actions() {
+            match action {
+                WindowAction::Edit => {
+                    self.graph_editor.open(id, &self.library);
+                    self.shell.view = View::Editor;
+                    context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                }
+                WindowAction::Close => self.windows.set_shown(id, false),
+                WindowAction::ToggleLock | WindowAction::Moved(_) => {
+                    self.change_window(id, action);
+                }
+            }
+        }
+    }
+
+    /// A Vizlet's window was locked, unlocked or dragged: the change goes into the library, the
+    /// open document's copy and the Vizlet's file.
+    fn change_window(&mut self, id: VizletId, action: WindowAction) {
+        let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
+            return;
+        };
+        let window = &mut vizlet.window;
+        match action {
+            WindowAction::ToggleLock => window.locked = !window.locked,
+            WindowAction::Moved(position) if position != window.position => {
+                window.position = position;
+            }
+            WindowAction::Moved(_) | WindowAction::Edit | WindowAction::Close => return,
+        }
+        self.graph_editor.window_changed(&vizlet);
+        self.library.insert_vizlet(vizlet.clone());
+        self.save(vec![Item::Vizlet(vizlet)]);
+    }
+
+    /// The Editor view. Its right panel edits the node selected in the open Vizlet.
     fn editor(&mut self, ui: &mut Ui) {
         let input_error = self.input.as_ref().err().map(String::as_str);
-        let proof_of_concept = self.graph_editor.active == Tab::ProofOfConcept;
-        let mut edited = false;
         let mut open_window_tab = false;
         let mut changed = Vec::new();
         editor_view::show(ui, &mut self.shell.right_tab, |ui, part| match part {
@@ -152,23 +148,12 @@ impl StarVizionApp {
                 );
             }
             EditorPart::Graph => changed.extend(self.graph_editor.show(ui, &mut self.library)),
-            EditorPart::SelectedNode if proof_of_concept => {
-                edited = layer_panel::selected_node(
-                    ui,
-                    &mut self.layer,
-                    &mut self.bitmap,
-                    &self.signals,
-                );
-            }
             EditorPart::SelectedNode => {
                 let edits = self
                     .graph_editor
                     .selected_node(ui, &mut self.library, &self.signals);
                 changed.extend(edits.items);
                 open_window_tab |= edits.open_window_tab;
-            }
-            EditorPart::VizletWindow if proof_of_concept => {
-                layer_panel::vizlet_window(ui, &mut self.vizlet_window);
             }
             EditorPart::VizletWindow => {
                 ui.weak("The Vizlet's window settings are edited here in a later slice.");
@@ -178,27 +163,9 @@ impl StarVizionApp {
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
         }
-        if edited {
-            // WHY: the edit is evaluated in `logic`, which runs before the next pass.
-            ui.ctx().request_repaint();
+        if let Some(created) = self.graph_editor.take_created() {
+            self.windows.set_shown(created, true);
         }
-    }
-
-    /// A file dropped on the main window becomes the Bitmap layer's image.
-    fn take_dropped_file(&mut self, context: &egui::Context) {
-        let dropped = context.input(|input| {
-            input
-                .raw
-                .dropped_files
-                .iter()
-                .map(|file| file.path().to_path_buf())
-                .find(|path| !path.as_os_str().is_empty())
-        });
-        let Some(path) = dropped else {
-            return;
-        };
-        self.layer.kind = PrimitiveKind::Bitmap;
-        self.bitmap.load(path, context);
     }
 }
 
@@ -206,8 +173,8 @@ impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_input();
         self.youtube.drain();
-        self.bitmap.poll(context);
-        self.evaluate_vizlet(context);
+        self.window_actions(context);
+        self.windows.update(context, &self.library);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -220,16 +187,20 @@ impl eframe::App for StarVizionApp {
                 .show(ui, |ui| drawer_contents(ui, drawer, &self.output_log));
         }
         match self.shell.view {
-            View::Library => {
-                if let Some(id) = library_view::show(ui, &self.library) {
+            View::Library => match library_view::show(ui, &self.library, &self.windows) {
+                Some(LibraryAction::Open(id)) => {
                     self.graph_editor.open(id, &self.library);
                     self.shell.view = View::Editor;
                 }
-            }
+                Some(LibraryAction::Show(id, shown)) => self.windows.set_shown(id, shown),
+                None => {}
+            },
             View::Editor => self.editor(ui),
         }
-        self.take_dropped_file(ui.ctx());
-        self.vizlet_window.show(ui.ctx());
+        // WHY: a window switched on or an item edited this pass is drawn in its window now, not
+        // on the next input.
+        self.windows.update(ui.ctx(), &self.library);
+        self.windows.show(ui.ctx(), &self.library);
     }
 
     /// Fully transparent, so the Vizlet window shows only its layer. The main window's panels

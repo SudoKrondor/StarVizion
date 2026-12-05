@@ -1,0 +1,279 @@
+//! Every shown Vizlet's window (D18, D32): one egui viewport per Vizlet, frameless, transparent,
+//! without OS resize handles, at its saved size and position, always on top and click-through as
+//! its settings say (`docs/vizlet-and-node-system.md`, The Vizlet). Left-drag moves it unless it
+//! is locked; right-click gives Edit, Lock/Unlock and Close (`docs/ui-layout.md`, Live Vizlet
+//! Context Menu). A window redraws only when what it shows changed.
+//!
+//! Which Vizlets are shown is kept in `shown-vizlets.json` in the per-user config folder, not in
+//! the Vizlet's own file, so a shared Vizlet does not arrive switched on.
+//!
+//! Each window draws on its own schedule (a deferred viewport), so the main window hands it what
+//! to draw through shared state, and the window hands back what the pilot did there.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use eframe::egui::{
+    self, PointerButton, Pos2, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    WindowLevel,
+};
+use serde::{Deserialize, Serialize};
+use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
+
+use crate::settings_file;
+use crate::vizlet_picture::{self, Picture};
+
+const SHOWN_FILE: &str = "shown-vizlets.json";
+
+/// What the pilot did in a Vizlet's window, for the main window to carry out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WindowAction {
+    /// Open the Vizlet in the Editor.
+    Edit,
+    ToggleLock,
+    /// Switch the Vizlet off: from the menu, or the OS closing the window (Alt+F4).
+    Close,
+    /// The window is now here. Never reported on Wayland, where a window cannot learn where it is.
+    Moved(WindowPosition),
+}
+
+pub struct VizletWindows {
+    /// The Vizlets switched on, in the order they were switched on.
+    shown: Vec<VizletId>,
+    shown_path: Result<PathBuf, String>,
+    open: HashMap<VizletId, OpenWindow>,
+}
+
+/// The shown list as stored.
+#[derive(Serialize, Deserialize)]
+struct StoredShown {
+    shown: Vec<VizletId>,
+}
+
+struct OpenWindow {
+    /// Where the window was opened. The viewport keeps this position: given the saved one each
+    /// frame, egui would move the window back while the pilot drags it.
+    opened_at: Pos2,
+    /// What the window was last handed, which the next frame is compared against.
+    published: Option<Frame>,
+    shared: Arc<Shared>,
+}
+
+/// What a window draws, and whether it may be dragged.
+#[derive(Debug, Clone, PartialEq)]
+struct Frame {
+    picture: Picture,
+    locked: bool,
+}
+
+/// What a window and the main window share. Neither holds a lock while drawing.
+#[derive(Default)]
+struct Shared {
+    frame: Mutex<Option<Frame>>,
+    actions: Mutex<Vec<WindowAction>>,
+    /// The position last reported, so a window that did not move reports nothing.
+    reported: Mutex<Option<Pos2>>,
+}
+
+impl VizletWindows {
+    /// Reads which Vizlets were shown when StarVizion last ran. Vizlets no longer in `library`
+    /// are left out.
+    pub fn load(library: &Library) -> VizletWindows {
+        let shown_path = settings_file::path(SHOWN_FILE);
+        let stored = shown_path
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|path| settings_file::load::<StoredShown>(path));
+        let shown = match stored {
+            // WHY: a Vizlet deleted by hand since is simply no longer shown.
+            Ok(Some(stored)) => stored
+                .shown
+                .into_iter()
+                .filter(|&id| library.vizlet(id).is_some())
+                .collect(),
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                // WHY: losing which windows were open is an inconvenience, not a reason to stop.
+                tracing::error!("which Vizlets were shown was not read: {error}");
+                Vec::new()
+            }
+        };
+        VizletWindows {
+            shown,
+            shown_path,
+            open: HashMap::new(),
+        }
+    }
+
+    pub fn is_shown(&self, id: VizletId) -> bool {
+        self.shown.contains(&id)
+    }
+
+    /// Switches a Vizlet's window on or off, and saves which are shown.
+    pub fn set_shown(&mut self, id: VizletId, shown: bool) {
+        if shown == self.is_shown(id) {
+            return;
+        }
+        if shown {
+            self.shown.push(id);
+        } else {
+            self.shown.retain(|&other| other != id);
+        }
+        let stored = StoredShown {
+            shown: self.shown.clone(),
+        };
+        settings_file::save_in_background(&self.shown_path, stored, "shown Vizlets");
+    }
+
+    /// Hands each shown window what it should draw now, and asks it to redraw only if that
+    /// changed. Windows of Vizlets switched off or gone are forgotten.
+    pub fn update(&mut self, context: &egui::Context, library: &Library) {
+        let shown = &self.shown;
+        self.open
+            .retain(|id, _| shown.contains(id) && library.vizlet(*id).is_some());
+        for &id in shown {
+            let Some(vizlet) = library.vizlet(id) else {
+                continue;
+            };
+            let window = self.open.entry(id).or_insert_with(|| OpenWindow {
+                opened_at: position(vizlet),
+                published: None,
+                shared: Arc::default(),
+            });
+            let frame = Frame {
+                picture: vizlet_picture::picture(vizlet, library),
+                locked: vizlet.window.locked,
+            };
+            if window.published.as_ref() == Some(&frame) {
+                continue;
+            }
+            *lock(&window.shared.frame) = Some(frame.clone());
+            window.published = Some(frame);
+            context.request_repaint_of(viewport_id(id));
+        }
+    }
+
+    /// Keeps every shown window open. Called on every pass of the main window, as egui closes a
+    /// viewport that is not shown.
+    pub fn show(&self, context: &egui::Context, library: &Library) {
+        for (&id, window) in &self.open {
+            let Some(vizlet) = library.vizlet(id) else {
+                continue;
+            };
+            let shared = Arc::clone(&window.shared);
+            context.show_viewport_deferred(
+                viewport_id(id),
+                builder(vizlet, window.opened_at),
+                move |ui, _| draw(ui, &shared),
+            );
+        }
+    }
+
+    /// What the pilot did in the windows since the last call, oldest first.
+    pub fn take_actions(&self) -> Vec<(VizletId, WindowAction)> {
+        let mut actions = Vec::new();
+        for (&id, window) in &self.open {
+            actions.extend(
+                lock(&window.shared.actions)
+                    .drain(..)
+                    .map(|action| (id, action)),
+            );
+        }
+        actions
+    }
+}
+
+fn viewport_id(id: VizletId) -> ViewportId {
+    ViewportId::from_hash_of(("vizlet", id))
+}
+
+fn position(vizlet: &Vizlet) -> Pos2 {
+    let position = vizlet.window.position;
+    Pos2::new(position.x, position.y)
+}
+
+fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
+    let window = &vizlet.window;
+    let level = if window.always_on_top {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::Normal
+    };
+    ViewportBuilder::default()
+        // WHY: the title is how OBS and Desktop+ list the window to capture.
+        .with_title(&vizlet.name)
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_resizable(false)
+        .with_window_level(level)
+        .with_mouse_passthrough(window.click_through)
+        .with_position(opened_at)
+        .with_inner_size(Vec2::new(window.size.width(), window.size.height()))
+}
+
+/// The window's own pass: report what the pilot did, then draw.
+fn draw(ui: &mut Ui, shared: &Shared) {
+    if ui.input(|input| input.viewport().close_requested()) {
+        push(ui.ctx(), shared, WindowAction::Close);
+    }
+    report_position(ui, shared);
+    let Some(frame) = lock(&shared.frame).clone() else {
+        return;
+    };
+    let whole_window = ui.max_rect();
+    let painter = ui.painter();
+    painter.rect_filled(whole_window, 0.0, frame.picture.background);
+    for layer in &frame.picture.layers {
+        starvizion_render::paint(painter, layer);
+    }
+    let response = ui.interact(
+        whole_window,
+        ui.scope_id().with("window"),
+        Sense::click_and_drag(),
+    );
+    if !frame.locked && response.drag_started_by(PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+    }
+    response.context_menu(|ui| menu(ui, shared, frame.locked));
+}
+
+fn menu(ui: &mut Ui, shared: &Shared, locked: bool) {
+    let lock_label = if locked { "Unlock" } else { "Lock" };
+    for (label, action) in [
+        ("Edit", WindowAction::Edit),
+        (lock_label, WindowAction::ToggleLock),
+        ("Close", WindowAction::Close),
+    ] {
+        if ui.button(label).clicked() {
+            push(ui.ctx(), shared, action);
+        }
+    }
+}
+
+fn report_position(ui: &Ui, shared: &Shared) {
+    let Some(outer) = ui.input(|input| input.viewport().outer_rect) else {
+        return;
+    };
+    let mut reported = lock(&shared.reported);
+    if *reported == Some(outer.min) {
+        return;
+    }
+    *reported = Some(outer.min);
+    drop(reported);
+    let moved = WindowPosition {
+        x: outer.min.x,
+        y: outer.min.y,
+    };
+    push(ui.ctx(), shared, WindowAction::Moved(moved));
+}
+
+fn push(context: &egui::Context, shared: &Shared, action: WindowAction) {
+    lock(&shared.actions).push(action);
+    context.request_repaint_of(ViewportId::ROOT);
+}
+
+/// The lock, whether or not a thread panicked holding it: what it guards is replaced whole.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

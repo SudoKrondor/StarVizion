@@ -43,8 +43,6 @@ sdl3-sys = { version = "0.7.4", default-features = false, features = [
 allocation-counter = "0.8.1"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "std", "registry"] }
-# WHY: PNG only, for the Bitmap primitive; every other format and the default features are off.
-image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1.0", features = ["derive"] }
 # WHY: v4 for the ids of Synapses, Engrams, NeuroNodes and Vizlets, generated once and never changed.
 uuid = { version = "1.29", features = ["v4", "serde"] }
