@@ -301,7 +301,7 @@ fn read_item(path: &Path, kind: Kind) -> Result<(Item, Vec<LoadProblem>), FileEr
     let item = match kind {
         Kind::Synapse => {
             let mut synapse: Synapse = typed(path, value)?;
-            synapse.repair_next_pin();
+            synapse.repair();
             Item::Synapse(synapse)
         }
         Kind::Engram => Item::Engram(typed(path, value)?),

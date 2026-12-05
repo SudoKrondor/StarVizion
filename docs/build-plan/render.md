@@ -24,12 +24,14 @@ only when something it shows changed.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe on wgpu; no console window in Windows release builds | 1 |
-| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains its events and evaluates the Vizlet; top bar, bottom bar, the drawer, the current view, the Vizlet window; hands every edited item to autosave | 1, 2, 9, 3 |
+| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains its events and evaluates the Vizlet; top bar, bottom bar, the drawer, the current view, the Vizlet window; fills each part of the Editor; hands every edited item to autosave | 1, 2, 9, 3, 10 |
 | `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
 | `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane names each Vizlet, double-click opens it in the Editor | 1, 3 |
-| `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs | 1, 9, 3 |
+| `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
-| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (proof of concept, open Vizlets, "+ New Vizlet"), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete | 3 |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (proof of concept, open Vizlets, "+ New Vizlet"), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet | 3, 10 |
+| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `bar_reaches`, `fed_by`, `feeding` as plain data | 10 |
+| `crates/starvizion/src/synapse_check.rs` | `check` → `SynapseCheck` (each input's variable and default, local and output compiled as StarCalc), `CheckCache`, `suggest_variable`, `starcalc_type` | 10 |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs, header, search, axis bars and button states; rows are drag sources carrying `DraggedSignal` | 2 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
@@ -51,6 +53,36 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-05, slice 10 done (checked by Krondor on Linux: renaming a Synapse and adding a pin shows in the graph,
+  an output's error shows and clears, removing or retyping a wired pin takes its wire, Engram and NeuroNode edits,
+  edits surviving a restart, Delete and Backspace typing into a focused field without deleting the node).
+  - Decided (Krondor): **an input has a label and a variable** (`signals-and-synapses.md`, Synapses; `ui-layout.md`,
+    Right Panel: Selected Node): the label is any text, the variable a StarCalc name suggested from the label and
+    never changed by renaming it; outputs have a label only. Also in `ui-layout.md`: every field checked as typed,
+    locals as `name = expression` rows, removing or retyping a pin takes its wires off in every Vizlet that uses the
+    Synapse, the fill slot also shown while it holds a formula, egui's colour button until the Colour Picker. Shape
+    switching values are in `vizlet-and-node-system.md`, Engrams; reading older Synapse files (no variable: the label
+    is used) in `holoframes-and-persistence.md`. The toolbar's Sensory Synapse starts with `in1`.
+  - Built that way: each panel function edits a clone of the item; `GraphEditor::selected_node` compares it with the
+    library's copy, puts it back and returns it to be saved. The right panel is drawn before the graph, so an edit
+    shows in the graph the same frame; a repaint is requested after an edit so the panel shows the new errors. A
+    Synapse is compiled only when it changed (`CheckCache`), and the compiled form is thrown away. `crates/model`
+    gained `Synapse::input_mut`, `output_mut`, `remove_pin`, `ValueInput::variable`, private pin ids with `id()`,
+    and `Graph::remove_pin_wires`.
+  - Found: `editor_view::show` took one closure per part, which cannot work once the graph and the right panel both
+    edit the graph editor and the library; it now takes one closure called with an `EditorPart`. Synapse files saved
+    by slice 3 have input "In 1", which loads as variable "In 1" and shows an error until renamed. `cargo clippy`
+    prints two unused-dependency warnings from manifests (`starvizion-plugin-elite-intel` in `crates/starvizion`,
+    `starvizion-provider-api` in the plugin); they were there before and do not fail the check.
+  - Not built: the Script / Visual switch and the Synapse editor (double-click); the expanded expression editor
+    (variables and functions lists, live value readout, which needs slice 5); D29's Colour Picker; Engram shapes
+    beyond Circle, Bar and Text; slots are stored, not checked (StarCalc slice 5).
+  - For slice 11: `synapse_check::check` gives each StarCalc error by field, ready for Problems; "Show in graph"
+    sets the document's `selected` (`Document::selected`) and the right tab. The Vizlet node's button already asks
+    for the Vizlet Window tab (`PanelEdits::open_window_tab`); the tab itself is `EditorPart::VizletWindow` in
+    `app.rs`, a placeholder outside the proof of concept. Slice 4 (on the path to 0.01) can run before or after 11;
+    its click-through and locked switches live in 11's tab, so 11 first gives them a place.
 
 - 2026-12-05, slice 3 done (checked by Krondor on Linux: building the Stick Dot chain, refused wires, Delete,
   unwiring, Signal drops, and the graph surviving a restart).
@@ -247,7 +279,7 @@ always-on-top and dragging behave on Windows and Linux (findings into `vr-overla
 values to shapes on plain data. New dependency to approve: an image decoder for PNG (`image`, PNG only). Depends on
 slice 2 and StarCalc slice 3.
 
-### 10. Selected Node panel: **next**
+### 10. Selected Node panel: **done** 2026-12-05
 
 *Split from slice 3, 2026-12-05.* Produces: the right panel's Selected Node tab for the selected graph node
 (`docs/ui-layout.md`, Right Panel: Selected Node): a Signal read-only with its live value; a Synapse's name, input
@@ -261,7 +293,7 @@ Done when: the user renames a Synapse and adds a pin, and the node changes in th
 inline and clears when fixed; edits survive a restart; tests for adding, renaming and removing pins (a wire to a
 removed pin goes too).
 
-### 11. Vizlet Window tab, Problems and Ctrl+F: todo
+### 11. Vizlet Window tab, Problems and Ctrl+F: **next**
 
 *Split from slice 3, 2026-12-05.* Produces: the Vizlet Window tab for the open Vizlet (`docs/ui-layout.md`, Vizlet
 Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background;

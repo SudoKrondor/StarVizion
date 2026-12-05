@@ -12,11 +12,13 @@ mod graph_editor;
 mod graph_view;
 mod layer_panel;
 mod library_view;
+mod node_panel;
 mod output_log;
 mod poc_vizlet;
 mod shell;
 mod signal_table;
 mod signals_panel;
+mod synapse_check;
 mod user_library;
 mod vizlet_window;
 

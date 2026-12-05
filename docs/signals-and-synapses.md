@@ -119,7 +119,10 @@ into a toggle, combining two axes into an XY position, turning a fuel percentage
   locals for in-between steps. StarCalc is the only place behaviour lives.
 - **Two ways to build, one engine.** Typed script, or visual drag-and-wire where each block is a StarCalc function
   or operator. Both produce the same thing.
-- **Inputs** are Signals or other Synapses' outputs, each given a variable name inside the Synapse. Inputs can come
+- **Inputs** are Signals or other Synapses' outputs, each given a variable name inside the Synapse. *Krondor,
+  2026-12-05 (Render 10):* an input has a **label** (any text, shown on the node) and a **variable** (a StarCalc
+  name, what formulas read). The variable is suggested from the label when the input is added and never follows a
+  later rename of the label, so formulas keep working. Outputs have a label only. Inputs can come
   from different devices: a stick on one device and a twist rudder on another can feed one Synapse.
 - **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
   (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal

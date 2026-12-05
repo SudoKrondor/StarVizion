@@ -15,10 +15,11 @@ use starvizion_model::{Autosave, Item, Library, SaveStatus};
 use tracing::Level;
 
 use crate::bitmap::BitmapImage;
+use crate::editor_view::EditorPart;
 use crate::graph_editor::{GraphEditor, Tab};
 use crate::output_log::OutputLog;
 use crate::poc_vizlet::{PocLayer, PrimitiveKind};
-use crate::shell::{Drawer, Shell, View};
+use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
 use crate::vizlet_window::VizletWindow;
@@ -128,38 +129,45 @@ impl StarVizionApp {
         }
     }
 
-    /// The Editor view. Its right panel edits the proof-of-concept Vizlet while that tab is shown.
+    /// The Editor view. Its right panel edits the node selected in the open Vizlet, or the
+    /// proof-of-concept Vizlet while that tab is shown.
     fn editor(&mut self, ui: &mut Ui) {
         let input_error = self.input.as_ref().err().map(String::as_str);
         let proof_of_concept = self.graph_editor.active == Tab::ProofOfConcept;
         let mut edited = false;
+        let mut open_window_tab = false;
         let mut changed = Vec::new();
-        editor_view::show(
-            ui,
-            &mut self.shell.right_tab,
-            |ui| signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error),
-            |ui| changed = self.graph_editor.show(ui, &mut self.library),
-            |ui| {
-                if !proof_of_concept {
-                    ui.weak("The selected node is edited here in a later slice.");
-                    return;
-                }
+        editor_view::show(ui, &mut self.shell.right_tab, |ui, part| match part {
+            EditorPart::Signals => {
+                signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error);
+            }
+            EditorPart::Graph => changed.extend(self.graph_editor.show(ui, &mut self.library)),
+            EditorPart::SelectedNode if proof_of_concept => {
                 edited = layer_panel::selected_node(
                     ui,
                     &mut self.layer,
                     &mut self.bitmap,
                     &self.signals,
                 );
-            },
-            |ui| {
-                if !proof_of_concept {
-                    ui.weak("The Vizlet's window settings are edited here in a later slice.");
-                    return;
-                }
+            }
+            EditorPart::SelectedNode => {
+                let edits = self
+                    .graph_editor
+                    .selected_node(ui, &mut self.library, &self.signals);
+                changed.extend(edits.items);
+                open_window_tab |= edits.open_window_tab;
+            }
+            EditorPart::VizletWindow if proof_of_concept => {
                 layer_panel::vizlet_window(ui, &mut self.vizlet_window);
-            },
-        );
+            }
+            EditorPart::VizletWindow => {
+                ui.weak("The Vizlet's window settings are edited here in a later slice.");
+            }
+        });
         self.save(changed);
+        if open_window_tab {
+            self.shell.right_tab = RightTab::VizletWindow;
+        }
         if edited {
             // WHY: the edit is evaluated in `logic`, which runs before the next pass.
             ui.ctx().request_repaint();

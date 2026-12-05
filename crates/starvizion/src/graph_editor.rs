@@ -15,12 +15,15 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, Snarl};
 use starvizion_model::{
     CaptureBackground, Engram, Graph, GraphError, GraphPosition, Item, Library, Look, NeuroNode,
-    NodeKind, Rgba, Shape, Signal, Synapse, ValueType, Vizlet, VizletId, WindowPosition,
-    WindowSettings, WindowSize,
+    NodeId, NodeKind, Port, Rgba, Shape, Signal, Synapse, SynapseId, ValueType, Vizlet, VizletId,
+    WindowPosition, WindowSettings, WindowSize,
 };
 
 use crate::graph_view::{self, Badge, GraphNode, PinKind, Source, Tint, Unwire, WireEdit};
+use crate::node_panel;
+use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
+use crate::synapse_check::CheckCache;
 
 /// Which tab the centre shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -37,6 +40,17 @@ pub struct GraphEditor {
     pub active: Tab,
     /// Why the last edit was refused, until the next edit or until dismissed.
     refused: Option<String>,
+    /// The StarCalc errors of the Synapse the right panel shows.
+    synapse_check: CheckCache,
+}
+
+/// What the right panel's Selected Node tab did this frame.
+#[derive(Default)]
+pub struct PanelEdits {
+    /// Every item that changed, already in the library, to be saved.
+    pub items: Vec<Item>,
+    /// The user asked for the Vizlet Window tab.
+    pub open_window_tab: bool,
 }
 
 /// One open Vizlet. Its graph is edited here and copied into the library whenever it changes.
@@ -112,6 +126,92 @@ impl GraphEditor {
         if edits.graph_changed {
             library.insert_vizlet(document.vizlet.clone());
             changed.push(Item::Vizlet(document.vizlet.clone()));
+        }
+        changed
+    }
+
+    /// The right panel's Selected Node tab for the node selected in the open Vizlet. An edited
+    /// Synapse, Engram or NeuroNode goes into the library at once, so the graph shows it this
+    /// frame; a pin taken away takes its wires with it in every Vizlet.
+    pub fn selected_node(
+        &mut self,
+        ui: &mut Ui,
+        library: &mut Library,
+        signals: &SignalTable,
+    ) -> PanelEdits {
+        let mut edits = PanelEdits::default();
+        let Tab::Vizlet(id) = self.active else {
+            return edits;
+        };
+        let Some(document) = self.document_index(id).map(|index| &self.documents[index]) else {
+            return edits;
+        };
+        let Some(source) = document.selected else {
+            ui.weak("Select something on the graph.");
+            return edits;
+        };
+        let vizlet = &document.vizlet;
+        let changed = ui
+            .push_id(source, |ui| {
+                egui::ScrollArea::vertical()
+                    .show(ui, |ui| match source {
+                        Source::Vizlet => {
+                            edits.open_window_tab = node_panel::vizlet_node(ui, vizlet, library);
+                            None
+                        }
+                        Source::Node(node) => {
+                            edit_node(ui, vizlet, node, library, signals, &mut self.synapse_check)
+                        }
+                    })
+                    .inner
+            })
+            .inner;
+        let Some(item) = changed else {
+            return edits;
+        };
+        if let Item::Synapse(after) = &item {
+            let before = library
+                .synapse(after.id())
+                .expect("an edited Synapse came from the library");
+            for port in node_panel::removed_ports(before, after) {
+                edits
+                    .items
+                    .extend(self.remove_pin_wires(after.id(), port, library));
+            }
+        }
+        insert_item(library, item.clone());
+        edits.items.push(item);
+        // WHY: the panel showed the errors of the Synapse before this edit; it shows the new ones
+        // on the next pass.
+        ui.ctx().request_repaint();
+        edits
+    }
+
+    /// Takes the wires off one pin of a Synapse in every Vizlet that uses it, open or not, and
+    /// returns the Vizlets that changed.
+    fn remove_pin_wires(
+        &mut self,
+        synapse: SynapseId,
+        port: Port,
+        library: &mut Library,
+    ) -> Vec<Item> {
+        let mut changed = Vec::new();
+        for document in &mut self.documents {
+            if document.vizlet.graph.remove_pin_wires(synapse, port) {
+                library.insert_vizlet(document.vizlet.clone());
+                changed.push(Item::Vizlet(document.vizlet.clone()));
+            }
+        }
+        let closed: Vec<Vizlet> = library
+            .vizlets()
+            .filter(|vizlet| self.document_index(vizlet.id()).is_none())
+            .cloned()
+            .collect();
+        for mut vizlet in closed {
+            if vizlet.graph.remove_pin_wires(synapse, port) {
+                library.insert_vizlet(vizlet.clone());
+                changed.push(Item::Vizlet(vizlet));
+            }
         }
         changed
     }
@@ -241,6 +341,77 @@ impl Document {
     }
 }
 
+/// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram
+/// or NeuroNode if it was edited, not yet in the library.
+fn edit_node(
+    ui: &mut Ui,
+    vizlet: &Vizlet,
+    node: NodeId,
+    library: &Library,
+    signals: &SignalTable,
+    synapse_check: &mut CheckCache,
+) -> Option<Item> {
+    let graph = &vizlet.graph;
+    let kind = &graph.node(node)?.kind;
+    match kind {
+        NodeKind::Signal(signal) => {
+            node_panel::signal(ui, signal, signals);
+            None
+        }
+        NodeKind::Synapse(item) => {
+            let Some(before) = library.synapse(*item) else {
+                return missing_item(ui, graph, node, library);
+            };
+            let mut synapse = before.clone();
+            let bar_wired = node_panel::bar_reaches(graph, node, library);
+            node_panel::synapse(ui, &mut synapse, synapse_check.check(before), bar_wired);
+            (synapse != *before).then_some(Item::Synapse(synapse))
+        }
+        NodeKind::Engram(item) => {
+            let Some(before) = library.engram(*item) else {
+                return missing_item(ui, graph, node, library);
+            };
+            let mut engram = before.clone();
+            let used_by = node_panel::fed_by(graph, node, library);
+            node_panel::engram(ui, &mut engram, &used_by);
+            (engram != *before).then_some(Item::Engram(engram))
+        }
+        NodeKind::NeuroNode(item) => {
+            let Some(before) = library.neuronode(*item) else {
+                return missing_item(ui, graph, node, library);
+            };
+            let mut neuronode = before.clone();
+            // WHY: a hand-edited graph with a loop cannot be analysed; its mode shows as unknown.
+            let mode = graph
+                .analyse(library)
+                .ok()
+                .and_then(|analysis| analysis.neuronode_mode(node));
+            let drawn_by = node_panel::feeding(graph, node, library);
+            node_panel::neuronode(ui, &mut neuronode, mode, drawn_by);
+            (neuronode != *before).then_some(Item::NeuroNode(neuronode))
+        }
+    }
+}
+
+/// A node whose Synapse, Engram or NeuroNode was not loaded: there is nothing to edit.
+fn missing_item(ui: &mut Ui, graph: &Graph, node: NodeId, library: &Library) -> Option<Item> {
+    ui.weak(format!(
+        "{} is not in the User Library.",
+        graph.label(node, library)
+    ));
+    None
+}
+
+/// Puts an edited Synapse, Engram or NeuroNode into the library in place of its old copy.
+fn insert_item(library: &mut Library, item: Item) {
+    match item {
+        Item::Synapse(synapse) => library.insert_synapse(synapse),
+        Item::Engram(engram) => library.insert_engram(engram),
+        Item::NeuroNode(neuronode) => library.insert_neuronode(neuronode),
+        Item::Vizlet(vizlet) => library.insert_vizlet(vizlet),
+    }
+}
+
 /// What one frame's edits did.
 #[derive(Default)]
 struct Edits {
@@ -357,9 +528,9 @@ fn new_synapse(sensory: bool) -> Synapse {
         return synapse;
     }
     let mut synapse = Synapse::new("New Sensory Synapse");
-    synapse.add_input("In 1", ValueType::Number);
+    synapse.add_input("In 1", "in1", ValueType::Number);
     synapse.add_object();
-    synapse.add_output("Out 1", ValueType::Number, "In1");
+    synapse.add_output("Out 1", ValueType::Number, "in1");
     synapse
 }
 
@@ -808,5 +979,105 @@ mod tests {
             panic!("the second node is the Engram");
         };
         assert!(bench.library.engram(item).is_some());
+    }
+
+    /// A graph editor with the bench's Vizlet open, and a second Vizlet, not open, that uses the
+    /// same Sensory Synapse with a Signal wired into its input.
+    fn editor_with_two_vizlets(bench: &mut Bench) -> (GraphEditor, VizletId, SynapseId) {
+        let vizlet_id = bench.document.vizlet.id();
+        let synapse_node = bench.document.vizlet.graph.nodes()[3].clone();
+        let NodeKind::Synapse(synapse_id) = synapse_node.kind else {
+            panic!("the fourth node is the Sensory Synapse");
+        };
+        let input = bench.library.synapse(synapse_id).unwrap().inputs()[0].id();
+        let signal = DraggedSignal {
+            device: starvizion_model::DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a"),
+            kind: starvizion_model::SignalKind::Axis,
+            number: std::num::NonZeroU16::new(1).unwrap(),
+        };
+        let wire_signal = |graph: &mut Graph, synapse: starvizion_model::NodeId| {
+            add_signal(graph, &signal, GraphPosition::default(), &bench.library);
+            let from = graph.nodes().last().unwrap().id;
+            let pin = |node, port| starvizion_model::Endpoint { node, port };
+            graph
+                .connect(
+                    pin(from, Port::Fixed),
+                    pin(synapse, Port::Pin(input)),
+                    &bench.library,
+                )
+                .unwrap();
+        };
+        let mut closed = new_vizlet();
+        let closed_synapse = closed
+            .graph
+            .add_node(
+                NodeKind::Synapse(synapse_id),
+                GraphPosition::default(),
+                &bench.library,
+            )
+            .unwrap();
+        wire_signal(&mut closed.graph, closed_synapse);
+        wire_signal(&mut bench.document.vizlet.graph, synapse_node.id);
+        let closed_id = closed.id();
+        bench.library.insert_vizlet(closed);
+        let mut editor = GraphEditor::default();
+        editor.open(vizlet_id, &bench.library);
+        editor.documents[0].vizlet = bench.document.vizlet.clone();
+        (editor, closed_id, synapse_id)
+    }
+
+    #[test]
+    fn a_removed_pins_wires_go_in_every_vizlet_that_uses_the_synapse() {
+        let mut bench = Bench::new();
+        let (mut editor, closed_id, synapse_id) = editor_with_two_vizlets(&mut bench);
+        let input = bench.library.synapse(synapse_id).unwrap().inputs()[0].id();
+
+        let changed = editor.remove_pin_wires(synapse_id, Port::Pin(input), &mut bench.library);
+
+        assert_eq!(changed.len(), 2, "the open Vizlet and the closed one");
+        assert!(editor.documents[0].vizlet.graph.wires().is_empty());
+        let closed = bench.library.vizlet(closed_id).unwrap();
+        assert!(closed.graph.wires().is_empty());
+        let open = bench
+            .library
+            .vizlet(editor.documents[0].vizlet.id())
+            .unwrap();
+        assert!(
+            open.graph.wires().is_empty(),
+            "the library holds the change"
+        );
+    }
+
+    #[test]
+    fn showing_the_panel_for_each_node_changes_nothing() {
+        let mut bench = Bench::new();
+        let (mut editor, _, _) = editor_with_two_vizlets(&mut bench);
+        let signals = SignalTable::default();
+        let sources: Vec<Source> = editor.documents[0]
+            .vizlet
+            .graph
+            .nodes()
+            .iter()
+            .map(|node| Source::Node(node.id))
+            .chain([Source::Vizlet])
+            .collect();
+        let context = egui::Context::default();
+        for source in sources {
+            editor.documents[0].selected = Some(source);
+            let mut edits = PanelEdits::default();
+            let mut output = context.run_ui(RawInput::default(), |ui| {
+                edits = editor.selected_node(ui, &mut bench.library, &signals);
+            });
+            output.textures_delta.clear();
+            assert!(edits.items.is_empty(), "{source:?}: {:?}", edits.items);
+        }
+    }
+
+    #[test]
+    fn the_sensory_starting_point_compiles() {
+        let synapse = new_synapse(true);
+        let check = crate::synapse_check::check(&synapse);
+        assert_eq!(check.inputs[0], crate::synapse_check::InputCheck::default());
+        assert_eq!(check.outputs, [None]);
     }
 }

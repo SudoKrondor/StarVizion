@@ -1,0 +1,728 @@
+//! The right panel's Selected Node tab for a Vizlet's graph: what the selected node is, and its
+//! fields to edit (`docs/ui-layout.md`, Right Panel: Selected Node). Each function edits the
+//! item it is given in place; the graph editor compares it with the library's copy, keeps the
+//! change and hands it to autosave.
+//!
+//! What the graph knows about a node (what feeds it, what it feeds, Live or Static) is worked out
+//! here from the model as plain data, so it is tested without a window.
+
+use std::collections::HashSet;
+
+use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
+use starvizion_input::SignalValue;
+use starvizion_model::{
+    Bar, Engram, FillOrigin, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
+    PinId, Port, Rgba, Shape, Signal, SignalKind, Slots, Synapse, Text, TextAlignment, ValueType,
+    Vizlet,
+};
+
+use crate::signal_table::SignalTable;
+use crate::synapse_check::{SynapseCheck, suggest_variable};
+
+/// A Signal: where it comes from and its live value. Nothing to edit.
+pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable) {
+    let device = &signal.device;
+    let tab = match signals.tab_of(device) {
+        Some(tab) => format!("Device {}", tab + 1),
+        None => "A device not seen this session".to_owned(),
+    };
+    let serial = device.serial().unwrap_or("no serial");
+    let (kind, type_text, range) = match signal.kind {
+        SignalKind::Axis => ("Axis", "Axis (number)", "−1 .. 1"),
+        SignalKind::Button => ("Button", "Button (on/off)", "off / on"),
+    };
+    let value = match signals.value(device, signal.kind, signal.number) {
+        Some(SignalValue::Axis(value)) => format!("{value:.3}"),
+        Some(SignalValue::Button(pressed)) => if pressed { "on" } else { "off" }.to_owned(),
+        None => "—".to_owned(),
+    };
+    kind_card(ui, "SIGNAL", |ui| {
+        ui.strong(format!("{kind} {}", signal.number));
+    });
+    section(ui, "SOURCE", |ui| {
+        read_only_rows(
+            ui,
+            "signal_source",
+            &[
+                ("From", tab),
+                (
+                    "Device",
+                    format!(
+                        "{:04x}:{:04x}, {serial}",
+                        device.vendor_id(),
+                        device.product_id()
+                    ),
+                ),
+                ("Signal", format!("{kind} {}", signal.number)),
+                ("Type", type_text.to_owned()),
+                ("Range", range.to_owned()),
+                ("Live value", value),
+            ],
+        );
+    });
+    ui.weak("A Signal carries no meaning. Wire it into a Sensory Synapse to give it one.");
+}
+
+/// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.
+/// `check` holds the errors of the Synapse as it was before this frame's edit. `bar_wired` says
+/// whether a Bar reaches one of its Object pins, which shows the fill slot.
+pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, bar_wired: bool) {
+    kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
+    section(ui, "INPUT PINS", |ui| input_pins(ui, synapse, check));
+    section(ui, "OBJECT PINS", |ui| object_pins(ui, synapse));
+    section(ui, "LOCALS (SCRIPT)", |ui| locals(ui, synapse, check));
+    section(ui, "OUTPUT PINS", |ui| output_pins(ui, synapse, check));
+    if synapse.draws() {
+        section(ui, "WHAT IT CHANGES", |ui| {
+            slots(ui, &mut synapse.slots, bar_wired)
+        });
+    }
+}
+
+/// An Engram: what it draws, what it feeds, its look and its effects. Plain values, no StarCalc.
+pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String]) {
+    kind_card(ui, "ENGRAM", |ui| name_field(ui, &mut engram.name));
+    section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram));
+    section(ui, "USED BY", |ui| {
+        let feeds = if used_by.is_empty() {
+            "(nothing wired)".to_owned()
+        } else {
+            used_by.join(", ")
+        };
+        read_only_rows(ui, "engram_used_by", &[("Feeds", feeds)]);
+        ui.weak("One Engram can feed several Synapses. Each changes its own copy.");
+    });
+    let look = &mut engram.look;
+    section(ui, "LOOK", |ui| {
+        colour_row(ui, "Colour", &mut look.color);
+        fraction_row(ui, "Opacity", &mut look.opacity);
+        ui.checkbox(&mut look.shown, "Shown");
+    });
+    section(ui, "EFFECTS", |ui| {
+        fraction_row(ui, "Glow", &mut look.glow);
+        colour_row(ui, "Glow colour", &mut look.glow_color);
+        fraction_row(ui, "Edge fade", &mut look.edge_fade);
+        fraction_row(ui, "Edge line", &mut look.edge_line);
+        colour_row(ui, "Edge colour", &mut look.edge_color);
+        ui.weak("These are base values. A Synapse's slots can change them.");
+    });
+}
+
+/// A NeuroNode: its name, whether it is shown, its mode and what draws on it. `mode` is `None`
+/// when the graph cannot be analysed (a loop in a hand-edited file).
+pub fn neuronode(
+    ui: &mut Ui,
+    neuronode: &mut NeuroNode,
+    mode: Option<NeuroNodeMode>,
+    drawn_by: Option<String>,
+) {
+    kind_card(ui, "NEURONODE", |ui| name_field(ui, &mut neuronode.name));
+    section(ui, "LAYER", |ui| {
+        let mode = match mode {
+            Some(NeuroNodeMode::Live) => "LIVE (data reaches it)",
+            Some(NeuroNodeMode::Static) => "STATIC (no data)",
+            None => "unknown: the graph has a loop",
+        };
+        let drawn_by = drawn_by.unwrap_or_else(|| "(nothing wired)".to_owned());
+        read_only_rows(
+            ui,
+            "neuronode_layer",
+            &[("Mode", mode.to_owned()), ("Drawn by", drawn_by)],
+        );
+        ui.checkbox(&mut neuronode.shown, "Shown");
+    });
+    ui.weak(
+        "A NeuroNode is a blank pane the size of the Vizlet window: whatever is wired into Draw \
+         is drawn on it.",
+    );
+}
+
+/// The Vizlet node: its layers, top first. Returns whether the user asked for the Vizlet Window
+/// tab.
+pub fn vizlet_node(ui: &mut Ui, vizlet: &Vizlet, library: &Library) -> bool {
+    kind_card(ui, "VIZLET", |ui| {
+        ui.strong(&vizlet.name);
+    });
+    let graph = &vizlet.graph;
+    section(ui, "LAYERS (TOP TO BOTTOM)", |ui| {
+        if graph.layers().is_empty() {
+            ui.weak("No layers yet: wire a NeuroNode's Layer into the Vizlet node.");
+            return;
+        }
+        let rows: Vec<(String, String)> = graph
+            .layers()
+            .iter()
+            .enumerate()
+            .map(|(at, &node)| (format!("Layer {}", at + 1), graph.label(node, library)))
+            .collect();
+        read_only_rows(ui, "vizlet_layers", &rows);
+    });
+    ui.button("Edit the Vizlet window →").clicked()
+}
+
+/// The ports a Synapse edit took away from the graph: each pin it no longer has or whose type
+/// changed, and its Draw output if it no longer takes an Engram. Their wires must go.
+pub fn removed_ports(before: &Synapse, after: &Synapse) -> Vec<Port> {
+    let pins = before
+        .inputs()
+        .iter()
+        .map(|input| input.id())
+        .chain(before.objects().iter().copied())
+        .chain(before.outputs().iter().map(|output| output.id()));
+    let mut ports: Vec<Port> = pins
+        .filter(|&pin| before.pin(pin) != after.pin(pin))
+        .map(Port::Pin)
+        .collect();
+    if before.draws() && !after.draws() {
+        ports.push(Port::Fixed);
+    }
+    ports
+}
+
+/// Whether a Bar Engram reaches one of this Synapse's Object pins, straight or through other
+/// Synapses' Draw outputs.
+pub fn bar_reaches(graph: &Graph, synapse: NodeId, library: &Library) -> bool {
+    let mut seen = HashSet::new();
+    let mut waiting = vec![synapse];
+    while let Some(id) = waiting.pop() {
+        // WHY: wires are checked for loops as they are added, but a hand-edited file may hold one.
+        if !seen.insert(id) {
+            continue;
+        }
+        for wire in graph.wires().iter().filter(|wire| wire.to.node == id) {
+            let Some(from) = graph.node(wire.from.node) else {
+                continue;
+            };
+            match from.kind {
+                NodeKind::Engram(item) => {
+                    let bar = library
+                        .engram(item)
+                        .is_some_and(|engram| matches!(engram.shape, Shape::Bar(_)));
+                    if bar {
+                        return true;
+                    }
+                }
+                NodeKind::Synapse(_) if wire.from.port == Port::Fixed => waiting.push(from.id),
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// What a node's fixed output feeds in this graph, by name: the Synapses an Engram feeds.
+pub fn fed_by(graph: &Graph, node: NodeId, library: &Library) -> Vec<String> {
+    graph
+        .wires()
+        .iter()
+        .filter(|wire| wire.from.node == node && wire.from.port == Port::Fixed)
+        .map(|wire| graph.label(wire.to.node, library))
+        .collect()
+}
+
+/// What is wired into a node's fixed input, by name: what draws on a NeuroNode.
+pub fn feeding(graph: &Graph, node: NodeId, library: &Library) -> Option<String> {
+    graph
+        .wires()
+        .iter()
+        .find(|wire| wire.to.node == node && wire.to.port == Port::Fixed)
+        .map(|wire| graph.label(wire.from.node, library))
+}
+
+fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
+    let ids: Vec<PinId> = synapse.inputs().iter().map(|input| input.id()).collect();
+    let mut removed = None;
+    for (index, id) in ids.into_iter().enumerate() {
+        let errors = check.inputs.get(index);
+        let input = synapse.input_mut(id).expect("listed from this Synapse");
+        ui.push_id(("input", id), |ui| {
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut input.name).desired_width(110.0));
+                let before = input.value_type;
+                type_choice(ui, &mut input.value_type);
+                if input.value_type != before {
+                    input.default = input.value_type.default_literal().to_owned();
+                }
+                if remove_button(ui) {
+                    removed = Some(id);
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.weak("variable");
+                code_field(ui, &mut input.variable, 70.0);
+                ui.weak("default");
+                code_field(ui, &mut input.default, f32::INFINITY);
+            });
+            if let Some(errors) = errors {
+                error_line(ui, errors.variable.as_ref());
+                error_line(ui, errors.default.as_ref());
+            }
+        });
+    }
+    if let Some(id) = removed {
+        synapse.remove_pin(id);
+    }
+    if ui.button("+ add input").clicked() {
+        let label = format!("In {}", synapse.inputs().len() + 1);
+        let variable = suggest_variable(&label, synapse);
+        synapse.add_input(&label, &variable, ValueType::Number);
+    }
+}
+
+fn object_pins(ui: &mut Ui, synapse: &mut Synapse) {
+    let mut removed = None;
+    for (index, &id) in synapse.objects().iter().enumerate() {
+        ui.push_id(("object", id), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("Object {}", index + 1));
+                if index == 0 && synapse.objects().len() > 1 {
+                    ui.weak("(drawn on top)");
+                }
+                if remove_button(ui) {
+                    removed = Some(id);
+                }
+            });
+        });
+    }
+    if let Some(id) = removed {
+        synapse.remove_pin(id);
+    }
+    if synapse.objects().is_empty() {
+        ui.weak("No Object pins: this Synapse changes no Engram and has no Draw output.");
+    }
+    if ui.button("+ add Object").clicked() {
+        synapse.add_object();
+    }
+}
+
+fn locals(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
+    let mut removed = None;
+    for (index, local) in synapse.locals.iter_mut().enumerate() {
+        let errors = check.locals.get(index);
+        ui.push_id(("local", index), |ui| {
+            ui.horizontal(|ui| {
+                code_field(ui, &mut local.name, 70.0);
+                ui.label("=");
+                let width = ui.available_width() - 24.0;
+                code_field(ui, &mut local.expression, width);
+                if remove_button(ui) {
+                    removed = Some(index);
+                }
+            });
+            if let Some(errors) = errors {
+                error_line(ui, errors.name.as_ref());
+                error_line(ui, errors.expression.as_ref());
+            }
+        });
+    }
+    if let Some(index) = removed {
+        synapse.locals.remove(index);
+    }
+    if ui.button("+ add local").clicked() {
+        let name = suggest_variable("local", synapse);
+        synapse.locals.push(Local {
+            name,
+            expression: "0".to_owned(),
+        });
+    }
+    ui.weak("Each local can use the inputs and the locals above it.");
+}
+
+fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
+    let ids: Vec<PinId> = synapse.outputs().iter().map(|output| output.id()).collect();
+    let mut removed = None;
+    for (index, id) in ids.into_iter().enumerate() {
+        let error = check.outputs.get(index).and_then(Option::as_ref);
+        let output = synapse.output_mut(id).expect("listed from this Synapse");
+        ui.push_id(("output", id), |ui| {
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(&mut output.name).desired_width(110.0));
+                type_choice(ui, &mut output.value_type);
+                if remove_button(ui) {
+                    removed = Some(id);
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("=");
+                code_field(ui, &mut output.expression, f32::INFINITY);
+            });
+            error_line(ui, error);
+        });
+    }
+    if let Some(id) = removed {
+        synapse.remove_pin(id);
+    }
+    if ui.button("+ add output").clicked() {
+        let label = format!("Out {}", synapse.outputs().len() + 1);
+        synapse.add_output(&label, ValueType::Number, "0");
+    }
+}
+
+/// One formula field per slot, blank keeping the Engram's value. Fill shows only while a Bar is
+/// wired in, or while it holds a formula, so a stored formula never disappears.
+fn slots(ui: &mut Ui, slots: &mut Slots, bar_wired: bool) {
+    let show_fill = bar_wired || slots.fill.is_some();
+    let mut rows = vec![
+        ("Position", &mut slots.position),
+        ("Size", &mut slots.size),
+        ("Colour", &mut slots.color),
+        ("Glow", &mut slots.glow),
+        ("Opacity", &mut slots.opacity),
+        ("Rotation", &mut slots.rotation),
+    ];
+    if show_fill {
+        rows.push(("Fill (Bars)", &mut slots.fill));
+    }
+    egui::Grid::new("slots").num_columns(2).show(ui, |ui| {
+        for (label, slot) in rows {
+            ui.label(label);
+            let mut text = slot.clone().unwrap_or_default();
+            let field = TextEdit::singleline(&mut text)
+                .code_editor()
+                .hint_text("keeps Engram value")
+                .desired_width(f32::INFINITY);
+            if ui.add(field).changed() {
+                *slot = (!text.trim().is_empty()).then_some(text);
+            }
+            ui.end_row();
+        }
+    });
+    ui.weak(
+        "Each slot is a StarCalc formula, checked once Synapses run. Blank keeps the Engram's own \
+         value.",
+    );
+}
+
+/// The shape, its size and the values only that shape has.
+fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
+    let mut kind = ShapeKind::of(&engram.shape);
+    ui.horizontal(|ui| {
+        ui.label("Shape");
+        egui::ComboBox::from_id_salt("shape")
+            .selected_text(kind.label())
+            .show_ui(ui, |ui| {
+                for choice in ShapeKind::ALL {
+                    ui.selectable_value(&mut kind, choice, choice.label());
+                }
+            });
+    });
+    if kind != ShapeKind::of(&engram.shape) {
+        engram.shape = kind.new_shape();
+    }
+    let size_label = match engram.shape {
+        Shape::Circle => "Size (radius)",
+        Shape::Bar(_) => "Length",
+        Shape::Text(_) => "Font size",
+    };
+    number_row(ui, size_label, &mut engram.look.size);
+    match &mut engram.shape {
+        Shape::Circle => {}
+        Shape::Bar(bar) => bar_values(ui, bar),
+        Shape::Text(text) => text_values(ui, text),
+    }
+    ui.weak("Sizes scale with the window's shorter side, so a circle stays a circle.");
+}
+
+fn bar_values(ui: &mut Ui, bar: &mut Bar) {
+    number_row(ui, "Thickness", &mut bar.thickness);
+    ui.horizontal(|ui| {
+        ui.label("Fill from");
+        for (origin, label) in [
+            (FillOrigin::Low, "low end"),
+            (FillOrigin::Midpoint, "middle"),
+            (FillOrigin::High, "high end"),
+        ] {
+            ui.radio_value(&mut bar.fill_origin, origin, label);
+        }
+    });
+    let range = match bar.fill_origin {
+        FillOrigin::Midpoint => -1.0..=1.0,
+        FillOrigin::Low | FillOrigin::High => 0.0..=1.0,
+    };
+    bar.fill = bar.fill.clamp(*range.start(), *range.end());
+    ui.horizontal(|ui| {
+        ui.label("Fill");
+        ui.add(egui::Slider::new(&mut bar.fill, range));
+    });
+}
+
+fn text_values(ui: &mut Ui, text: &mut Text) {
+    ui.horizontal(|ui| {
+        ui.label("Text");
+        ui.add(TextEdit::singleline(&mut text.content).desired_width(f32::INFINITY));
+    });
+    ui.horizontal(|ui| {
+        ui.label("Font");
+        let mut family = text.font_family.clone().unwrap_or_default();
+        let field = TextEdit::singleline(&mut family)
+            .hint_text("bundled font")
+            .desired_width(f32::INFINITY);
+        if ui.add(field).changed() {
+            text.font_family = (!family.trim().is_empty()).then_some(family);
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut text.bold, "Bold");
+        ui.checkbox(&mut text.italic, "Italic");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Align");
+        for (alignment, label) in [
+            (TextAlignment::Left, "left"),
+            (TextAlignment::Center, "centre"),
+            (TextAlignment::Right, "right"),
+        ] {
+            ui.radio_value(&mut text.alignment, alignment, label);
+        }
+    });
+}
+
+/// The shapes an Engram can have today, for the shape list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShapeKind {
+    Circle,
+    Bar,
+    Text,
+}
+
+impl ShapeKind {
+    const ALL: [ShapeKind; 3] = [Self::Circle, Self::Bar, Self::Text];
+
+    fn of(shape: &Shape) -> ShapeKind {
+        match shape {
+            Shape::Circle => Self::Circle,
+            Shape::Bar(_) => Self::Bar,
+            Shape::Text(_) => Self::Text,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Circle => "Circle",
+            Self::Bar => "Bar",
+            Self::Text => "Text",
+        }
+    }
+
+    /// The values a shape starts with when an Engram is switched to it
+    /// (`docs/vizlet-and-node-system.md`, Engrams).
+    fn new_shape(self) -> Shape {
+        match self {
+            Self::Circle => Shape::Circle,
+            Self::Bar => Shape::Bar(Bar {
+                thickness: 2.0,
+                fill: 0.5,
+                fill_origin: FillOrigin::Low,
+            }),
+            Self::Text => Shape::Text(Text {
+                content: "Text".to_owned(),
+                font_family: None,
+                bold: false,
+                italic: false,
+                alignment: TextAlignment::Center,
+            }),
+        }
+    }
+}
+
+/// The header of the panel: what kind of node it is, then its name.
+fn kind_card(ui: &mut Ui, kind: &str, name: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(kind).small().strong());
+        name(ui);
+    });
+    ui.separator();
+}
+
+fn name_field(ui: &mut Ui, name: &mut String) {
+    ui.add(TextEdit::singleline(name).desired_width(f32::INFINITY));
+}
+
+fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {
+    egui::CollapsingHeader::new(title)
+        .default_open(true)
+        .show(ui, contents);
+}
+
+fn read_only_rows(ui: &mut Ui, id: &str, rows: &[(impl Into<WidgetText> + Clone, String)]) {
+    egui::Grid::new(id).num_columns(2).show(ui, |ui| {
+        for (label, value) in rows {
+            ui.label(label.clone());
+            ui.weak(value);
+            ui.end_row();
+        }
+    });
+}
+
+fn code_field(ui: &mut Ui, text: &mut String, width: f32) {
+    ui.add(
+        TextEdit::singleline(text)
+            .code_editor()
+            .desired_width(width),
+    );
+}
+
+fn type_choice(ui: &mut Ui, value_type: &mut ValueType) {
+    egui::ComboBox::from_id_salt("type")
+        .width(80.0)
+        .selected_text(type_label(*value_type))
+        .show_ui(ui, |ui| {
+            for choice in [
+                ValueType::Number,
+                ValueType::Boolean,
+                ValueType::Color,
+                ValueType::Text,
+            ] {
+                ui.selectable_value(value_type, choice, type_label(choice));
+            }
+        });
+}
+
+fn type_label(value_type: ValueType) -> &'static str {
+    match value_type {
+        ValueType::Number => "number",
+        ValueType::Boolean => "on/off",
+        ValueType::Color => "colour",
+        ValueType::Text => "text",
+    }
+}
+
+fn remove_button(ui: &mut Ui) -> bool {
+    ui.small_button("×").on_hover_text("Remove").clicked()
+}
+
+fn error_line(ui: &mut Ui, error: Option<&impl ToString>) {
+    if let Some(error) = error {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            format!("✖ {}", error.to_string()),
+        );
+    }
+}
+
+fn number_row(ui: &mut Ui, label: &str, value: &mut f64) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(egui::DragValue::new(value).speed(0.1).range(0.0..=10_000.0));
+    });
+}
+
+fn fraction_row(ui: &mut Ui, label: &str, value: &mut f64) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(egui::Slider::new(value, 0.0..=1.0));
+    });
+}
+
+fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let mut channels = [color.r, color.g, color.b, color.a];
+        if ui
+            .color_edit_button_srgba_unmultiplied(&mut channels)
+            .changed()
+        {
+            let [r, g, b, a] = channels;
+            *color = Rgba { r, g, b, a };
+        }
+        ui.monospace(color.to_string());
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use starvizion_model::{Endpoint, GraphPosition, Look};
+
+    use super::*;
+
+    fn look() -> Look {
+        Look {
+            size: 10.0,
+            color: Rgba::WHITE,
+            opacity: 1.0,
+            shown: true,
+            glow: 0.0,
+            glow_color: Rgba::WHITE,
+            edge_fade: 0.0,
+            edge_line: 0.0,
+            edge_color: Rgba::BLACK,
+        }
+    }
+
+    #[test]
+    fn removed_and_retyped_pins_lose_their_wires_and_renamed_ones_keep_them() {
+        let mut before = Synapse::new("Edited");
+        let x = before.add_input("X", "x", ValueType::Number);
+        let y = before.add_input("Y", "y", ValueType::Number);
+        let object = before.add_object();
+        let out = before.add_output("Out", ValueType::Number, "x");
+        let mut after = before.clone();
+        after.input_mut(x).unwrap().name = "Stick X".to_owned();
+        after.input_mut(y).unwrap().value_type = ValueType::Boolean;
+        after.remove_pin(out);
+        assert_eq!(
+            removed_ports(&before, &after),
+            [Port::Pin(y), Port::Pin(out)]
+        );
+
+        after.remove_pin(object);
+        assert_eq!(
+            removed_ports(&before, &after),
+            [Port::Pin(y), Port::Pin(object), Port::Pin(out), Port::Fixed]
+        );
+    }
+
+    /// A Bar into one Synapse whose Draw goes into a second; a Circle into a third.
+    #[test]
+    fn a_bar_reaches_a_synapse_straight_or_through_a_draw_chain() {
+        let mut library = Library::default();
+        let mut graph = Graph::default();
+        let mut add = |kind, library: &Library| {
+            graph
+                .add_node(kind, GraphPosition::default(), library)
+                .unwrap()
+        };
+        let bar = Engram::new("Bar", ShapeKind::Bar.new_shape(), look());
+        let circle = Engram::new("Circle", Shape::Circle, look());
+        let synapses: Vec<Synapse> = (0..3)
+            .map(|n| {
+                let mut synapse = Synapse::new(&format!("S{n}"));
+                synapse.add_object();
+                synapse
+            })
+            .collect();
+        let objects: Vec<PinId> = synapses.iter().map(|s| s.objects()[0]).collect();
+        let bar_node = add(NodeKind::Engram(bar.id()), &library);
+        let circle_node = add(NodeKind::Engram(circle.id()), &library);
+        let nodes: Vec<NodeId> = synapses
+            .iter()
+            .map(|synapse| add(NodeKind::Synapse(synapse.id()), &library))
+            .collect();
+        library.insert_engram(bar);
+        library.insert_engram(circle);
+        for synapse in synapses {
+            library.insert_synapse(synapse);
+        }
+        let fixed = |node| Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let object = |at: usize| Endpoint {
+            node: nodes[at],
+            port: Port::Pin(objects[at]),
+        };
+        for (from, to) in [
+            (fixed(bar_node), object(0)),
+            (fixed(nodes[0]), object(1)),
+            (fixed(circle_node), object(2)),
+        ] {
+            graph.connect(from, to, &library).unwrap();
+        }
+
+        assert!(bar_reaches(&graph, nodes[0], &library));
+        assert!(bar_reaches(&graph, nodes[1], &library));
+        assert!(!bar_reaches(&graph, nodes[2], &library));
+        assert_eq!(fed_by(&graph, bar_node, &library), ["S0"]);
+        assert_eq!(feeding(&graph, nodes[2], &library), None);
+    }
+}

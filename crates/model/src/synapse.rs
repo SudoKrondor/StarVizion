@@ -44,8 +44,14 @@ pub enum ValueType {
 /// A named input that reads a value: a Signal or another Synapse's output.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueInput {
-    pub id: PinId,
+    id: PinId,
+    /// The label on the node: any text.
     pub name: String,
+    /// The name the Synapse's StarCalc reads the input by, such as `stickX`. Renaming the label
+    /// never changes it, so formulas keep working. Files written before it existed read it as
+    /// empty; see [`Synapse::repair`].
+    #[serde(default)]
+    pub variable: String,
     pub value_type: ValueType,
     /// What the input reads when nothing is wired into it, or a placeholder Signal feeds it: a
     /// StarCalc literal of the input's type, such as `0.5` or `#FF0000FF` (D28).
@@ -62,7 +68,8 @@ pub struct Local {
 /// A named, typed output and the StarCalc that computes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueOutput {
-    pub id: PinId,
+    id: PinId,
+    /// The label on the node: any text. Nothing reads an output by name; a wire carries it.
     pub name: String,
     pub value_type: ValueType,
     pub expression: String,
@@ -87,6 +94,18 @@ pub enum SynapsePin {
     Input(ValueType),
     Object,
     Output(ValueType),
+}
+
+impl ValueInput {
+    pub fn id(&self) -> PinId {
+        self.id
+    }
+}
+
+impl ValueOutput {
+    pub fn id(&self) -> PinId {
+        self.id
+    }
 }
 
 impl ValueType {
@@ -137,12 +156,14 @@ impl Synapse {
         !self.objects.is_empty()
     }
 
-    /// Adds a value input with its type's unset default.
-    pub fn add_input(&mut self, name: &str, value_type: ValueType) -> PinId {
+    /// Adds a value input labelled `name`, read in StarCalc as `variable`, with its type's unset
+    /// default.
+    pub fn add_input(&mut self, name: &str, variable: &str, value_type: ValueType) -> PinId {
         let id = self.next_pin_id();
         self.inputs.push(ValueInput {
             id,
             name: name.to_owned(),
+            variable: variable.to_owned(),
             value_type,
             default: value_type.default_literal().to_owned(),
         });
@@ -168,6 +189,27 @@ impl Synapse {
         id
     }
 
+    /// The value input with this id, to rename, retype or give a new default. Its id stays.
+    pub fn input_mut(&mut self, id: PinId) -> Option<&mut ValueInput> {
+        self.inputs.iter_mut().find(|input| input.id == id)
+    }
+
+    /// The value output with this id, to rename, retype or give a new expression. Its id stays.
+    pub fn output_mut(&mut self, id: PinId) -> Option<&mut ValueOutput> {
+        self.outputs.iter_mut().find(|output| output.id == id)
+    }
+
+    /// Removes the pin with this id, whichever kind it is. Returns whether the Synapse had it. The
+    /// wires to it are the graph's to remove ([`crate::Graph::remove_pin_wires`]); its id is never
+    /// given to another pin.
+    pub fn remove_pin(&mut self, id: PinId) -> bool {
+        let before = self.inputs.len() + self.objects.len() + self.outputs.len();
+        self.inputs.retain(|input| input.id != id);
+        self.objects.retain(|&object| object != id);
+        self.outputs.retain(|output| output.id != id);
+        before != self.inputs.len() + self.objects.len() + self.outputs.len()
+    }
+
     /// What the pin with this id is, if this Synapse has it.
     pub fn pin(&self, id: PinId) -> Option<SynapsePin> {
         if let Some(input) = self.inputs.iter().find(|input| input.id == id) {
@@ -182,9 +224,23 @@ impl Synapse {
             .map(|output| SynapsePin::Output(output.value_type))
     }
 
+    /// Makes a Synapse read from a file safe to use: see [`Synapse::repair_next_pin`], and an
+    /// input stored without a variable (a file written before inputs had one) takes its label as
+    /// its variable.
+    pub(crate) fn repair(&mut self) {
+        self.repair_next_pin();
+        for input in &mut self.inputs {
+            if input.variable.is_empty() {
+                // WHY: a label that is not a valid StarCalc name shows as an error in the editor,
+                // where the user renames the variable; the file still loads.
+                input.variable = input.name.clone();
+            }
+        }
+    }
+
     /// Moves the next pin id past every stored one, so a Synapse read from a hand-edited file
     /// never gives a new pin an id in use.
-    pub(crate) fn repair_next_pin(&mut self) {
+    fn repair_next_pin(&mut self) {
         let stored = self
             .inputs
             .iter()
@@ -210,9 +266,9 @@ mod tests {
     #[test]
     fn every_pin_gets_its_own_id_and_is_found_by_it() {
         let mut synapse = Synapse::new("XY Position");
-        let x = synapse.add_input("X", ValueType::Number);
+        let x = synapse.add_input("X", "x", ValueType::Number);
         let object = synapse.add_object();
-        let out = synapse.add_output("Distance", ValueType::Number, "sqrt(X^2)");
+        let out = synapse.add_output("Distance", ValueType::Number, "sqrt(x^2)");
         assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Number)));
         assert_eq!(synapse.pin(object), Some(SynapsePin::Object));
         assert_eq!(
@@ -225,11 +281,11 @@ mod tests {
     #[test]
     fn repair_moves_the_next_pin_id_past_every_stored_one() {
         let mut synapse = Synapse::new("Edited by hand");
-        synapse.add_input("X", ValueType::Number);
+        synapse.add_input("X", "x", ValueType::Number);
         let object = synapse.add_object();
         synapse.next_pin = 0;
-        synapse.repair_next_pin();
-        let new = synapse.add_input("Y", ValueType::Number);
+        synapse.repair();
+        let new = synapse.add_input("Y", "y", ValueType::Number);
         assert!(new.0 > object.0, "{new:?}");
     }
 
@@ -242,7 +298,7 @@ mod tests {
             ValueType::Color,
             ValueType::Text,
         ] {
-            synapse.add_input("in", value_type);
+            synapse.add_input("In", "in", value_type);
         }
         let defaults: Vec<&str> = synapse
             .inputs()
@@ -250,6 +306,51 @@ mod tests {
             .map(|input| input.default.as_str())
             .collect();
         assert_eq!(defaults, ["0", "false", "#FFFFFFFF", "\"\""]);
+    }
+
+    #[test]
+    fn repair_gives_an_input_stored_without_a_variable_its_label() {
+        let mut synapse = Synapse::new("Old file");
+        synapse.add_input("Stick X", "", ValueType::Number);
+        synapse.add_input("Y", "stickY", ValueType::Number);
+        synapse.repair();
+        let variables: Vec<&str> = synapse
+            .inputs()
+            .iter()
+            .map(|input| input.variable.as_str())
+            .collect();
+        assert_eq!(variables, ["Stick X", "stickY"]);
+    }
+
+    #[test]
+    fn a_removed_pin_is_gone_and_its_id_is_not_given_again() {
+        let mut synapse = Synapse::new("XY Position");
+        let x = synapse.add_input("X", "x", ValueType::Number);
+        let object = synapse.add_object();
+        let out = synapse.add_output("Out", ValueType::Number, "x");
+
+        for pin in [x, object, out] {
+            assert!(synapse.remove_pin(pin));
+            assert_eq!(synapse.pin(pin), None);
+            assert!(!synapse.remove_pin(pin));
+        }
+        let new = synapse.add_input("Y", "y", ValueType::Number);
+        assert!(new.0 > out.0, "{new:?}");
+        assert!(!synapse.draws());
+    }
+
+    #[test]
+    fn a_pin_edited_in_place_keeps_its_id() {
+        let mut synapse = Synapse::new("Edited");
+        let x = synapse.add_input("X", "x", ValueType::Number);
+        let out = synapse.add_output("Out", ValueType::Number, "x");
+        let input = synapse.input_mut(x).unwrap();
+        input.name = "Stick X".to_owned();
+        input.value_type = ValueType::Boolean;
+        synapse.output_mut(out).unwrap().name = "Pressed".to_owned();
+        assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Boolean)));
+        assert_eq!(synapse.inputs()[0].name, "Stick X");
+        assert_eq!(synapse.outputs()[0].name, "Pressed");
     }
 
     #[test]

@@ -59,8 +59,8 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 - **A new Vizlet** is called "New Vizlet", with a 300 × 300 window at (200, 200), always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
-- **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input "In 1", one Object
-  pin (so a Draw output) and an output "Out 1"; **+ Motor Synapse** has only an output "Out 1" = `sin(time)`;
+- **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input "In 1" (variable
+  `in1`, *Render 10*), one Object pin (so a Draw output) and an output "Out 1" = `in1`; **+ Motor Synapse** has only an output "Out 1" = `sin(time)`;
   **+ Engram** is an orange Circle of size 10 with glow 0.5; **+ NeuroNode** is a shown, blank NeuroNode. Sensory or
   Motor is still worked out from the wiring: the two buttons only differ in the pins they start with. A node is
   added in the middle of the visible graph; a Signal where it is dropped.
@@ -90,6 +90,26 @@ Edits whatever is selected on the graph:
 - **Engram:** **What it draws** (shape, chosen from Circle, Square, Triangle, Line, Arc, Bar, Text, grids, Bitmap and Parametric; size, or text and font size), **Used by** (the Synapses it feeds, read-only), **Look** (colour, opacity, shown) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its layers top to bottom, and a link to the Vizlet Window tab.
+
+*Built 2026-12-05 (Render and editor slice 10, decided by Krondor):*
+
+- **An input has a label and a variable.** The label is any text and is what the node shows; the variable is the
+  StarCalc name the Synapse's formulas read it by ([Synapses](signals-and-synapses.md#synapses)). A new input's
+  variable is suggested from its label in camel case ("Left Stick X" → `leftStickX`), with a number added if the name
+  is taken or reserved. Renaming the label never changes the variable. Outputs have a label only: nothing reads an
+  output by name, a wire carries it. Locals have one name, which is their variable.
+- **Every field is checked as it is typed:** an input's variable (the StarCalc name rules), its default (a value of
+  the input's type, which may name nothing), each local and each output, the error shown under the field. Slots are
+  stored but not checked until Synapses run.
+- **Locals** are listed as rows, `name = expression`, each able to use the inputs and the locals above it. The
+  Script / Visual switch and the Synapse editor come later.
+- **Removing a pin, or changing its type, takes its wires off in every Vizlet that uses the Synapse**, open or not,
+  and those Vizlets are saved. Removing the last Object pin also takes off the Draw output's wires. A new type resets
+  an input's default to that type's unset default.
+- **The fill slot** shows while a Bar Engram reaches one of the Synapse's Object pins (straight, or through other
+  Synapses' Draw outputs), and also while it holds a formula, so a stored formula never disappears.
+- **Colours** use egui's own colour button (wheel, RGB, HSV and hex) until the [Colour Picker](#colour-picker) is
+  built.
 
 ### Vizlet Window Panel
 

@@ -445,7 +445,7 @@ fn synapse_pins(
     let value_inputs = synapse.inputs().iter().map(|input| GraphPin {
         label: input.name.clone(),
         kind: PinKind::Value(input.value_type),
-        role: PinRole::Port(Port::Pin(input.id)),
+        role: PinRole::Port(Port::Pin(input.id())),
     });
     let objects = synapse
         .objects()
@@ -463,7 +463,7 @@ fn synapse_pins(
         .map(|output| GraphPin {
             label: output.name.clone(),
             kind: PinKind::Value(output.value_type),
-            role: PinRole::Port(Port::Pin(output.id)),
+            role: PinRole::Port(Port::Pin(output.id())),
         })
         .collect();
     if synapse.draws() {
@@ -528,7 +528,7 @@ mod tests {
         let mut library = Library::default();
         let mut vizlet = Vizlet::new("Right Stick", "", window());
         let mut synapse = Synapse::new("XY Position");
-        let x = synapse.add_input("X", ValueType::Number);
+        let x = synapse.add_input("X", "X", ValueType::Number);
         let object = synapse.add_object();
         synapse.slots.position = Some("(X, 0)".to_owned());
         let engram = Engram::new("Orange Circle", Shape::Circle, look());

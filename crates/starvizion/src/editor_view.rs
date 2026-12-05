@@ -1,26 +1,28 @@
 //! The Editor view, laid out like the Unreal Blueprint editor: Signals on the left, document tabs
-//! and the graph in the centre, the right panel (`docs/ui-layout.md`, Editor View). The graph and
-//! the right panel. Until the graph editor slice, the centre is empty and the right panel edits the
-//! proof-of-concept Vizlet's one layer.
+//! and the graph in the centre, the right panel with its two tabs (`docs/ui-layout.md`, Editor
+//! View).
 
 use eframe::egui::{self, Ui};
 
 use crate::shell::RightTab;
 
-/// `signals_panel` draws the Signals panel on the left, `graph` the document tabs and the graph in
-/// the centre; `selected_node` and `vizlet_window` draw the right panel's two tabs.
-pub fn show(
-    ui: &mut Ui,
-    right_tab: &mut RightTab,
-    signals_panel: impl FnOnce(&mut Ui),
-    graph: impl FnOnce(&mut Ui),
-    selected_node: impl FnOnce(&mut Ui),
-    vizlet_window: impl FnOnce(&mut Ui),
-) {
+/// A part of the Editor view, which the caller fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorPart {
+    Signals,
+    /// The document tabs and the graph.
+    Graph,
+    SelectedNode,
+    VizletWindow,
+}
+
+/// Lays out the Editor and has `part` draw each part into its place. The right panel is drawn
+/// before the graph, so an edit made there shows in the graph the same frame.
+pub fn show(ui: &mut Ui, right_tab: &mut RightTab, mut part: impl FnMut(&mut Ui, EditorPart)) {
     egui::Panel::left("signals")
         .resizable(true)
         .default_size(280.0)
-        .show(ui, signals_panel);
+        .show(ui, |ui| part(ui, EditorPart::Signals));
     egui::Panel::right("right_panel")
         .resizable(true)
         .default_size(320.0)
@@ -31,9 +33,9 @@ pub fn show(
             });
             ui.separator();
             match right_tab {
-                RightTab::SelectedNode => selected_node(ui),
-                RightTab::VizletWindow => vizlet_window(ui),
+                RightTab::SelectedNode => part(ui, EditorPart::SelectedNode),
+                RightTab::VizletWindow => part(ui, EditorPart::VizletWindow),
             }
         });
-    egui::CentralPanel::default().show(ui, graph);
+    egui::CentralPanel::default().show(ui, |ui| part(ui, EditorPart::Graph));
 }

@@ -112,9 +112,9 @@ struct XyPosition {
 
 fn xy_position(bench: &mut Bench) -> XyPosition {
     let mut synapse = Synapse::new("XY Position");
-    let x = synapse.add_input("X", ValueType::Number);
-    let y = synapse.add_input("Y", ValueType::Number);
-    let glow = synapse.add_input("Glow", ValueType::Number);
+    let x = synapse.add_input("X", "X", ValueType::Number);
+    let y = synapse.add_input("Y", "Y", ValueType::Number);
+    let glow = synapse.add_input("Glow", "Glow", ValueType::Number);
     let object = synapse.add_object();
     synapse.slots.position = Some("(X, Y)".to_owned());
     XyPosition {
@@ -268,10 +268,10 @@ fn the_evaluation_order_puts_every_node_after_what_feeds_it() {
 fn a_wire_that_would_close_a_loop_is_refused_naming_the_nodes() {
     let mut bench = Bench::new();
     let mut first = Synapse::new("First");
-    let first_in = first.add_input("a", ValueType::Number);
+    let first_in = first.add_input("a", "a", ValueType::Number);
     let first_out = first.add_output("out", ValueType::Number, "a");
     let mut second = Synapse::new("Second");
-    let second_in = second.add_input("b", ValueType::Number);
+    let second_in = second.add_input("b", "b", ValueType::Number);
     let second_out = second.add_output("out", ValueType::Number, "b");
     let first = bench.synapse(first);
     let second = bench.synapse(second);
@@ -453,4 +453,29 @@ fn a_moved_node_keeps_its_new_position() {
     bench.graph.move_node(circle, to).unwrap();
 
     assert_eq!(bench.graph.node(circle).unwrap().position, to);
+}
+
+#[test]
+fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
+    let mut bench = Bench::new();
+    let axis = bench.signal(SignalKind::Axis, 1);
+    let mut deadband = Synapse::new("Deadband");
+    let input = deadband.add_input("In", "x", ValueType::Number);
+    let output = deadband.add_output("Out", ValueType::Number, "x");
+    let deadband_id = deadband.id();
+    let deadband = bench.synapse(deadband);
+    let xy = xy_position(&mut bench);
+    bench.connect(fixed(axis), pin(deadband, input)).unwrap();
+    bench
+        .connect(pin(deadband, output), pin(xy.node, xy.x))
+        .unwrap();
+    bench
+        .connect(pin(deadband, output), pin(xy.node, xy.y))
+        .unwrap();
+
+    assert!(bench.graph.remove_pin_wires(deadband_id, Port::Pin(output)));
+
+    assert_eq!(bench.graph.wires().len(), 1);
+    assert_eq!(bench.graph.wires()[0].to, pin(deadband, input));
+    assert!(!bench.graph.remove_pin_wires(deadband_id, Port::Pin(output)));
 }

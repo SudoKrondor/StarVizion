@@ -25,7 +25,7 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/id.rs` | `SynapseId`, `EngramId`, `NeuroNodeId`, `VizletId`: v4 UUIDs | 1 |
 | `crates/model/src/signal.rs` | `SignalKind` (moved from `input`, which re-exports it) and `Signal`: a graph's Signal node | 1 |
 | `crates/model/src/color.rs` | `Rgba`, stored as `"#RRGGBBAA"` | 1 |
-| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs with literal defaults, Object pins, locals (the Script view), outputs, `Slots` (seven, `fill` for Bars) | 1 |
+| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs (a label, a StarCalc variable, a literal default), Object pins, locals (the Script view), outputs, `Slots` (seven, `fill` for Bars); `input_mut`, `output_mut`, `remove_pin` | 1, Render 10 |
 | `crates/model/src/engram.rs` | `Engram`: `Shape` (Circle, `Bar`, `Text`) and `Look` | 1 |
 | `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
 | `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
@@ -36,7 +36,8 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.<kind>.json` file per item, `"format": 1`, atomic writes, rename with the item | 2 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
 | `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
-| `Graph::repair`, `Synapse::repair_next_pin` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones | 2 |
+| `Graph::remove_pin_wires` | Take every wire off one pin of a Synapse, after the pin was removed or retyped | Render 10 |
+| `Graph::repair`, `Synapse::repair` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones; an input without a variable takes its label | 2, Render 10 |
 | `crates/model/tests/files.rs`, `tests/autosave.rs`, `tests/common/mod.rs` | Round trip, file names, rename, missing and malformed entries, format version, duplicates; autosave writes and failures | 2 |
 | `crates/starvizion/src/user_library.rs` | Opens the default folder at start, logs what loaded and every problem, starts `Autosave`; the top bar shows its status, the Library view lists Vizlet names | 2 |
 

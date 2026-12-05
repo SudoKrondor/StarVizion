@@ -193,6 +193,23 @@ impl Graph {
         Some(self.wires.remove(index))
     }
 
+    /// Takes off every wire into or out of one pin of a Synapse: one it no longer has, or whose
+    /// type changed. Returns whether any wire went. A graph without that Synapse is left as it is.
+    pub fn remove_pin_wires(&mut self, synapse: SynapseId, port: Port) -> bool {
+        let Some(node) = self
+            .nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Synapse(synapse))
+            .map(|node| node.id)
+        else {
+            return false;
+        };
+        let pin = Endpoint { node, port };
+        let before = self.wires.len();
+        self.wires.retain(|wire| wire.from != pin && wire.to != pin);
+        before != self.wires.len()
+    }
+
     /// Takes a node out of this graph with its wires, its layer and its group membership. A
     /// Synapse, Engram or NeuroNode stays in the library: other Vizlets may use it.
     ///
