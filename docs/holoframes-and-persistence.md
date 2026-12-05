@@ -54,6 +54,15 @@ Malformed node entries are logged and skipped on load; other nodes in the same V
 
 **Storage location:** a user-configurable folder, defaulting to StarVizion's per-user application data folder.
 
+**How the files are read and written** (*Krondor, 2026-12-05, Model slice 2*; built in `crates/model`, `files.rs` and `autosave.rs`):
+
+- **One flat folder.** The User Library is a single folder, `StarVizion/User Library` in the per-user data folder (`~/.local/share` on Linux, `%APPDATA%` on Windows); the file extension tells the kinds apart. Other files in it are left alone. Changing the folder waits for Global Settings.
+- **File names.** The name part replaces every character Windows or Linux refuses (`<>:"/\|?*` and control characters) with `_`, is cut to 64 characters, and is `Unnamed` when blank. Renaming moves the old file to the new name before writing, so a crash leaves one file, never two.
+- **Atomic writes.** A file is written to `<file>.tmp` beside it, synced, then renamed over the old one: a crash leaves the old file or the new one, never half of one.
+- **Format version.** Format 1 is the first, so nothing is upgraded yet; the next format adds its upgrade. A file with no format version, or 0, is reported as malformed; a newer one is refused, naming both versions.
+- **What is reported, and the rest still loads:** a file that cannot be read (skipped); two files holding the same id (the one whose name sorts first is kept); a malformed graph node (skipped, **and every wire, layer entry and group membership that names it is dropped too**, each reported, so the rest of the graph can still be evaluated); a Synapse, Engram or NeuroNode a Vizlet uses that did not load (the node stays in the graph); a graph that cannot be ordered (a loop). On load, the next node id and next pin id move past every stored id, so a hand-edited file never makes a new node or pin reuse an id. The app logs each problem; the Problems panel will list them.
+- **Autosave.** Each change hands the item to a saver thread, which writes everything changed **500 ms after the first unsaved change**, so a dragged slider is saved at most twice a second and never waits longer. What is unsaved is written when StarVizion closes. A failed write is logged, shown in the top bar ("Not saved", with the reason on hover), and kept: it is tried again with the next change.
+
 **Corrupt or missing files:** if a Vizlet's file is missing or unreadable when a HoloFrame is activated, that specific Vizlet is skipped and logged; other Vizlets in the HoloFrame load normally, and the editor shows a warning badge on the affected entry.
 
 ## Export and Import

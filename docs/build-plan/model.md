@@ -20,7 +20,7 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/model/Cargo.toml`, `src/lib.rs` | Crate manifest (`serde`, `uuid`, `jiff`) and crate doc | scaffold, 1 |
+| `crates/model/Cargo.toml`, `src/lib.rs` | Crate manifest (`serde`, `serde_json`, `uuid`, `jiff`) and crate doc | scaffold, 1, 2 |
 | `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25); serde, an empty stored serial loading as none | Input 1, 1 |
 | `crates/model/src/id.rs` | `SynapseId`, `EngramId`, `NeuroNodeId`, `VizletId`: v4 UUIDs | 1 |
 | `crates/model/src/signal.rs` | `SignalKind` (moved from `input`, which re-exports it) and `Signal`: a graph's Signal node | 1 |
@@ -29,10 +29,15 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/engram.rs` | `Engram`: `Shape` (Circle, `Bar`, `Text`) and `Look` | 1 |
 | `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
 | `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
-| `crates/model/src/library.rs` | `Library`: Synapses, Engrams and NeuroNodes in memory by id | 1 |
+| `crates/model/src/library.rs` | `Library`: Synapses, Engrams, NeuroNodes and Vizlets in memory by id | 1, 2 |
 | `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
 | `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order, `SynapseKind`, `NeuroNodeMode` | 1 |
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
+| `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.<kind>.json` file per item, `"format": 1`, atomic writes, rename with the item | 2 |
+| `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
+| `Graph::repair`, `Synapse::repair_next_pin` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones | 2 |
+| `crates/model/tests/files.rs`, `tests/autosave.rs`, `tests/common/mod.rs` | Round trip, file names, rename, missing and malformed entries, format version, duplicates; autosave writes and failures | 2 |
+| `crates/starvizion/src/user_library.rs` | Opens the default folder at start, logs what loaded and every problem, starts `Autosave`; the top bar shows its status, the Library view lists Vizlet names | 2 |
 
 ## Open questions
 
@@ -41,6 +46,27 @@ None open. The device identity type lives here (`DeviceIdentity`, D25), added by
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-05, slice 2 done.
+  - Decided (Krondor, all as recommended): the folder code and the saver thread live in `model` (**D30**); the
+    rest (flat `StarVizion/User Library` folder, file-name rules, atomic write, rename by moving first, no upgrade
+    code until format 2, a malformed node also drops its wires, layer entry and group membership, duplicate ids keep
+    the first file by name, 500 ms after the first unsaved change, failed writes kept and retried with the next
+    change, next ids raised on load) is in `holoframes-and-persistence.md`, Vizlet Persistence, "How the files are
+    read and written". The top bar's three states are in `ui-layout.md`, Top Bar.
+  - Built that way: a file is checked for its format as a `serde_json::Value`, the Vizlet's bad nodes are removed
+    there, then the whole item is read as its typed struct. `model` returns `LoadProblem`s and does not log;
+    `crates/starvizion/src/user_library.rs` logs them (warnings) and logs failed saves (errors). Loading runs once
+    on the UI thread before the first frame (not the render loop), which is fine for now; a large library may want
+    it moved to a thread later.
+  - Changed from the plan: names are trimmed of spaces at both ends, but trailing dots are not removed, because
+    `-{ID}.<kind>.json` always follows the name, so the name part never ends a file name.
+  - Not built: deleting an item's file (needed when the editor deletes a Synapse or Vizlet), choosing the folder in
+    Global Settings, listing load problems in the Problems panel (Render 3 or the Problems slice), stale `.tmp` files
+    are left alone. Duplicate node ids inside one graph, or one Synapse twice in a graph, are not checked on load.
+  - For Render 3: start with `self.library` and `self.autosave` in `StarVizionApp`; after every edit, call
+    `autosave.mark_dirty(Item::Vizlet(vizlet.clone()))` (and the same for a changed Synapse, Engram or NeuroNode),
+    and keep `self.library` in step. The brief's "a change survives a restart" check is done there.
 
 - 2026-12-05, slice 1 done.
   - Decided (Krondor): a Bar's fill is a seventh slot on every Synapse, acting on Bars only (recorded in
@@ -107,7 +133,7 @@ Done when: tests for Sensory/Motor and Live/Static (including a Motor-only Neuro
 with a Motor input, an Engram never making a Synapse Sensory, and a chain Synapse → Synapse → NeuroNode staying Live), loop and type mismatch refused, evaluation order. New dependencies to approve: `serde`,
 `uuid` (v4, serde).
 
-### 2. Files and autosave: **next**
+### 2. Files and autosave: **done** 2026-12-05
 
 Produces: every file starts with the shared **format version** (`"format": 1`) (D28); a
 file with an older version is upgraded on load, a newer one is refused with a clear message, never half-read. One JSON file per Synapse (`{Name}-{ID}.synapse.json`), per Engram (`{Name}-{ID}.engram.json`), per NeuroNode (`{Name}-{ID}.neuronode.json`) and per
@@ -121,7 +147,7 @@ Done when: tests for save/load round trip across the four kinds, rename renames 
 Synapse is reported, a malformed node entry is skipped. In the app, a change survives a restart (checked with Render
 and editor slice 3). New dependencies to approve: `serde_json`, `directories`, `tracing`. Depends on slice 1.
 
-### 3. HoloFrames: todo
+### 3. HoloFrames: **next**
 
 Produces: HoloFrame data and `{Name}-{ID}.holoframe.json` files, membership by Vizlet id (a Vizlet in several),
 mode assignment and window kind override as plain data. Not needed for 0.01.

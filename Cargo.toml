@@ -49,6 +49,10 @@ serde = { version = "1.0", features = ["derive"] }
 uuid = { version = "1.29", features = ["v4", "serde"] }
 # WHY: stored dates are ISO 8601 UTC timestamps (D28, D29). Only `std` and `serde`: no time zone database.
 jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
+# WHY: every file in the User Library is JSON (docs/holoframes-and-persistence.md, Vizlet Persistence).
+serde_json = "1.0"
+# WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
+directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
 

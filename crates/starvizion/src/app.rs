@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 use starvizion_input::InputThread;
+use starvizion_model::{Autosave, Library, SaveStatus};
 use tracing::Level;
 
 use crate::bitmap::BitmapImage;
@@ -18,7 +19,7 @@ use crate::shell::{Drawer, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
 use crate::vizlet_window::VizletWindow;
-use crate::{editor_view, layer_panel, library_view};
+use crate::{editor_view, layer_panel, library_view, user_library};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -27,6 +28,10 @@ pub struct StarVizionApp {
     signals: SignalTable,
     signals_panel: SignalsPanelState,
     output_log: OutputLog,
+    /// Everything read from the User Library folder at start.
+    library: Library,
+    /// The saver, or why the User Library could not be opened. The editor works without it.
+    autosave: Result<Autosave, String>,
     layer: PocLayer,
     bitmap: BitmapImage,
     vizlet_window: VizletWindow,
@@ -46,12 +51,23 @@ impl StarVizionApp {
             tracing::error!(%error, "controller input is off");
             error.to_string()
         });
+        let (library, autosave) = match user_library::open(context) {
+            Ok((library, autosave)) => (library, Ok(autosave)),
+            Err(error) => {
+                // WHY: the editor still works without its folder; nothing is saved, and the top
+                // bar says why.
+                tracing::error!(%error, "the User Library is off");
+                (Library::default(), Err(error))
+            }
+        };
         StarVizionApp {
             shell: Shell::default(),
             input,
             signals: SignalTable::default(),
             signals_panel: SignalsPanelState::default(),
             output_log,
+            library,
+            autosave,
             layer: PocLayer::default(),
             bitmap: BitmapImage::default(),
             vizlet_window: VizletWindow::default(),
@@ -122,7 +138,7 @@ impl eframe::App for StarVizionApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell));
+        egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell, &self.autosave));
         egui::Panel::bottom("bottom_bar").show(ui, |ui| bottom_bar(ui, &mut self.shell));
         if let Some(drawer) = self.shell.drawer() {
             egui::Panel::bottom("drawer")
@@ -131,7 +147,7 @@ impl eframe::App for StarVizionApp {
                 .show(ui, |ui| drawer_contents(ui, drawer, &self.output_log));
         }
         match self.shell.view {
-            View::Library => library_view::show(ui),
+            View::Library => library_view::show(ui, &self.library),
             View::Editor => {
                 let input_error = self.input.as_ref().err().map(String::as_str);
                 let mut edited = false;
@@ -170,7 +186,7 @@ impl eframe::App for StarVizionApp {
 
 /// View switch on the left; save state, Undo/Redo and settings on the right. No menus, no Save
 /// button: everything is saved as it changes (D24).
-fn top_bar(ui: &mut Ui, shell: &mut Shell) {
+fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, String>) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("STARVIZION").strong());
         ui.separator();
@@ -183,10 +199,34 @@ fn top_bar(ui: &mut Ui, shell: &mut Shell) {
                 .on_disabled_hover_text("Redo (Ctrl+Y)");
             ui.add_enabled(false, egui::Button::new("↶"))
                 .on_disabled_hover_text("Undo (Ctrl+Z)");
-            ui.label("✓ All changes saved")
-                .on_hover_text("Every change is saved the moment you make it");
+            save_status(ui, autosave);
         });
     });
+}
+
+fn save_status(ui: &mut Ui, autosave: &Result<Autosave, String>) {
+    let status = match autosave {
+        Ok(autosave) => autosave.status(),
+        Err(error) => {
+            ui.colored_label(ui.visuals().error_fg_color, "⚠ Not saving")
+                .on_hover_text(error);
+            return;
+        }
+    };
+    match status {
+        SaveStatus::Saved => {
+            ui.label("✓ All changes saved")
+                .on_hover_text("Every change is saved the moment you make it");
+        }
+        SaveStatus::Saving => {
+            ui.weak("Saving…");
+        }
+        SaveStatus::Failed(failures) => {
+            let details: Vec<String> = failures.iter().map(ToString::to_string).collect();
+            ui.colored_label(ui.visuals().error_fg_color, "⚠ Not saved")
+                .on_hover_text(details.join("\n"));
+        }
+    }
 }
 
 fn bottom_bar(ui: &mut Ui, shell: &mut Shell) {

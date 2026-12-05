@@ -1,0 +1,243 @@
+//! The User Library folder: every item in its own file, read back as it was written, renamed with
+//! the item, and loading what it can when a file or a node is broken.
+
+mod common;
+
+use std::fs;
+
+use common::{StickDot, TempFolder};
+use starvizion_model::{
+    DanglingReference, FileErrorKind, Item, LibraryFolder, LoadProblem, NodeKind, OpenedLibrary,
+};
+
+fn save_all(folder: &TempFolder, items: &[Item]) {
+    let mut library = LibraryFolder::open(folder.path()).unwrap().folder;
+    for item in items {
+        library.save(item).unwrap();
+    }
+}
+
+fn open(folder: &TempFolder) -> OpenedLibrary {
+    LibraryFolder::open(folder.path()).unwrap()
+}
+
+/// The path of the one file whose name ends with `ending`.
+fn file_ending(folder: &TempFolder, ending: &str) -> std::path::PathBuf {
+    let names: Vec<String> = folder
+        .file_names()
+        .into_iter()
+        .filter(|name| name.ends_with(ending))
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    folder.path().join(&names[0])
+}
+
+#[test]
+fn every_kind_reads_back_exactly_as_it_was_saved() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+
+    let opened = open(&folder);
+
+    assert!(opened.problems.is_empty(), "{:?}", opened.problems);
+    let library = &opened.library;
+    assert_eq!(library.synapse(stick.synapse.id()), Some(&stick.synapse));
+    assert_eq!(library.engram(stick.engram.id()), Some(&stick.engram));
+    assert_eq!(
+        library.neuronode(stick.neuronode.id()),
+        Some(&stick.neuronode)
+    );
+    assert_eq!(library.vizlet(stick.vizlet.id()), Some(&stick.vizlet));
+}
+
+#[test]
+fn each_item_has_its_own_named_file_starting_with_the_format_version() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+
+    let expected = [
+        format!("Orange Bar-{}.engram.json", stick.engram.id()),
+        format!("Stick Dot-{}.neuronode.json", stick.neuronode.id()),
+        format!("Stick-{}.vizlet.json", stick.vizlet.id()),
+        format!("XY Position-{}.synapse.json", stick.synapse.id()),
+    ];
+    assert_eq!(folder.file_names(), expected);
+    for name in expected {
+        let text = fs::read_to_string(folder.path().join(&name)).unwrap();
+        assert!(text.starts_with("{\n  \"format\": 1,\n"), "{name}: {text}");
+    }
+}
+
+#[test]
+fn renaming_an_item_renames_its_file() {
+    let folder = TempFolder::new();
+    let mut stick = StickDot::new();
+    let mut library = open(&folder).folder;
+    library.save(&Item::Vizlet(stick.vizlet.clone())).unwrap();
+
+    stick.vizlet.name = "Left Stick".to_owned();
+    library.save(&Item::Vizlet(stick.vizlet.clone())).unwrap();
+
+    assert_eq!(
+        folder.file_names(),
+        [format!("Left Stick-{}.vizlet.json", stick.vizlet.id())]
+    );
+    let reopened = open(&folder);
+    assert_eq!(
+        reopened.library.vizlet(stick.vizlet.id()).unwrap().name,
+        "Left Stick"
+    );
+}
+
+#[test]
+fn a_renamed_item_from_an_earlier_run_still_has_one_file() {
+    let folder = TempFolder::new();
+    let mut stick = StickDot::new();
+    save_all(&folder, &[Item::Synapse(stick.synapse.clone())]);
+
+    stick.synapse.name = "XY Pos".to_owned();
+    let mut library = open(&folder).folder;
+    library.save(&Item::Synapse(stick.synapse.clone())).unwrap();
+
+    assert_eq!(
+        folder.file_names(),
+        [format!("XY Pos-{}.synapse.json", stick.synapse.id())]
+    );
+}
+
+#[test]
+fn a_missing_synapse_is_reported_and_the_vizlet_still_loads() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    let [_synapse, engram, neuronode, vizlet] = stick.items();
+    save_all(&folder, &[engram, neuronode, vizlet]);
+
+    let opened = open(&folder);
+
+    assert!(opened.library.vizlet(stick.vizlet.id()).is_some());
+    let [LoadProblem::MissingItem { vizlet, item }] = opened.problems.as_slice() else {
+        panic!("{:?}", opened.problems);
+    };
+    assert_eq!(vizlet, "Stick");
+    assert_eq!(item, &format!("Synapse {}", stick.synapse.id()));
+}
+
+#[test]
+fn a_malformed_node_is_skipped_with_its_wire_and_the_rest_of_the_vizlet_loads() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+    let path = file_ending(&folder, ".vizlet.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    // The axis Signal, node 0: Signal numbers start at 1.
+    json["graph"]["nodes"][0]["kind"]["signal"]["number"] = 0.into();
+    fs::write(&path, json.to_string()).unwrap();
+
+    let opened = open(&folder);
+
+    let [
+        LoadProblem::MalformedNode { .. },
+        LoadProblem::DanglingReference {
+            reference: DanglingReference::Wire(wire),
+            ..
+        },
+    ] = opened.problems.as_slice()
+    else {
+        panic!("{:?}", opened.problems);
+    };
+    let graph = &opened.library.vizlet(stick.vizlet.id()).unwrap().graph;
+    assert!(
+        !graph
+            .nodes()
+            .iter()
+            .any(|node| matches!(node.kind, NodeKind::Signal(_)))
+    );
+    assert_eq!(graph.nodes().len(), 3);
+    assert_eq!(graph.wires().len(), 2);
+    assert!(!graph.wires().contains(wire));
+}
+
+#[test]
+fn a_file_from_a_newer_starvizion_is_refused_and_the_rest_loads() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+    let path = file_ending(&folder, ".engram.json");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("\"format\": 1,", "\"format\": 2,")).unwrap();
+
+    let opened = open(&folder);
+
+    assert!(opened.library.engram(stick.engram.id()).is_none());
+    assert!(opened.library.vizlet(stick.vizlet.id()).is_some());
+    assert!(
+        opened.problems.iter().any(|problem| matches!(
+            problem,
+            LoadProblem::Unreadable(error)
+                if error.path == path && matches!(error.kind, FileErrorKind::NewerFormat { found: 2 })
+        )),
+        "{:?}",
+        opened.problems
+    );
+}
+
+#[test]
+fn a_file_without_a_format_version_or_not_json_is_reported() {
+    let folder = TempFolder::new();
+    fs::write(folder.path().join("a.synapse.json"), "{\"name\": \"A\"}").unwrap();
+    fs::write(folder.path().join("b.neuronode.json"), "not json").unwrap();
+
+    let opened = open(&folder);
+
+    assert_eq!(opened.problems.len(), 2, "{:?}", opened.problems);
+    for problem in &opened.problems {
+        assert!(
+            matches!(
+                problem,
+                LoadProblem::Unreadable(error) if matches!(error.kind, FileErrorKind::Malformed(_))
+            ),
+            "{problem:?}"
+        );
+    }
+}
+
+#[test]
+fn two_files_holding_one_item_keep_the_first_and_report_the_second() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &[Item::NeuroNode(stick.neuronode.clone())]);
+    let original = file_ending(&folder, ".neuronode.json");
+    let copy = folder.path().join("Z copy.neuronode.json");
+    fs::copy(&original, &copy).unwrap();
+
+    let opened = open(&folder);
+
+    let [LoadProblem::DuplicateId { kept, skipped }] = opened.problems.as_slice() else {
+        panic!("{:?}", opened.problems);
+    };
+    assert_eq!((kept, skipped), (&original, &copy));
+}
+
+#[test]
+fn other_files_in_the_folder_are_left_alone() {
+    let folder = TempFolder::new();
+    fs::write(folder.path().join("notes.txt"), "mine").unwrap();
+    fs::write(folder.path().join("A-1.vizlet.json.tmp"), "half").unwrap();
+
+    let opened = open(&folder);
+
+    assert!(opened.problems.is_empty(), "{:?}", opened.problems);
+}
+
+#[test]
+fn a_missing_folder_is_created() {
+    let folder = TempFolder::new();
+    let inner = folder.path().join("User Library");
+
+    LibraryFolder::open(&inner).unwrap();
+
+    assert!(inner.is_dir());
+}

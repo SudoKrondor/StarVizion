@@ -10,7 +10,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Top Bar
 
-- **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, NeuroNodes, Synapses, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved".
+- **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, NeuroNodes, Synapses, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session.
 - **Settings gear:** the [global settings](#global-settings) below.
 - **Find** is Ctrl+F inside the graph (jump to a node by name), not a button.

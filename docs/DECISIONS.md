@@ -489,3 +489,17 @@ after 0.01. D9 (formats change freely before 1.0) still holds; the version numbe
 - **Layer order** is an ordered list of NeuroNode ids, first = top (frontmost). A hand-edited, broken file is the
   user's problem; a message in Problems is enough.
 - **Groups:** a node is in at most one group, groups don't nest, a collapsed group stores one position.
+
+## D30. The User Library folder and autosave live in `model`
+
+*Krondor, 2026-12-05, in Model slice 2.*
+
+`crates/model` reads and writes the User Library folder (`LibraryFolder`) and runs the debounced saver thread
+(`Autosave`). The app only opens the folder at start, hands each changed item to `Autosave::mark_dirty`, and shows
+the save status. The details (folder, file names, what is reported on load, the 500 ms delay) are in
+[Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence).
+
+**Why:** writing the user's files is `model`'s job, so the debounce and the failure reporting are tested with the
+files they write, without a window. It also gives the saver a home before any editor code calls it (Render 3 is the
+first caller). `model` still knows nothing about rendering, devices or windows. It returns load problems as typed
+values instead of logging them, so it does not depend on `tracing`.

@@ -140,3 +140,54 @@ impl Graph {
         Ok(order)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A graph as a hand-edited file could hold it: two Synapses, with `wires` between them.
+    fn stored_graph(wires: &str) -> Graph {
+        let json = format!(
+            r#"{{
+                "nodes": [
+                    {{"id": 0, "kind": {{"synapse": "{a}"}}, "position": {{"x": 0, "y": 0}}}},
+                    {{"id": 1, "kind": {{"synapse": "{b}"}}, "position": {{"x": 0, "y": 0}}}}
+                ],
+                "wires": {wires},
+                "layers": [],
+                "groups": [],
+                "vizlet_node_position": {{"x": 0, "y": 0}},
+                "next_node": 2
+            }}"#,
+            a = crate::SynapseId::generate(),
+            b = crate::SynapseId::generate(),
+        );
+        serde_json::from_str(&json).unwrap()
+    }
+
+    fn wire(from: u32, to: u32) -> String {
+        format!(
+            r#"{{"from": {{"node": {from}, "port": {{"pin": 0}}}}, "to": {{"node": {to}, "port": {{"pin": 1}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn a_stored_loop_cannot_be_ordered() {
+        let graph = stored_graph(&format!("[{}, {}]", wire(0, 1), wire(1, 0)));
+        let result = graph.analyse(&Library::default());
+        assert!(
+            matches!(&result, Err(GraphError::Loop { nodes }) if nodes.len() == 2),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn a_stored_wire_to_a_missing_node_cannot_be_ordered() {
+        let graph = stored_graph(&format!("[{}]", wire(0, 9)));
+        let result = graph.analyse(&Library::default());
+        assert!(
+            matches!(result, Err(GraphError::UnknownNode(_))),
+            "{result:?}"
+        );
+    }
+}

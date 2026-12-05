@@ -182,6 +182,20 @@ impl Synapse {
             .map(|output| SynapsePin::Output(output.value_type))
     }
 
+    /// Moves the next pin id past every stored one, so a Synapse read from a hand-edited file
+    /// never gives a new pin an id in use.
+    pub(crate) fn repair_next_pin(&mut self) {
+        let stored = self
+            .inputs
+            .iter()
+            .map(|input| input.id)
+            .chain(self.objects.iter().copied())
+            .chain(self.outputs.iter().map(|output| output.id));
+        if let Some(highest) = stored.map(|id| id.0).max() {
+            self.next_pin = self.next_pin.max(highest.saturating_add(1));
+        }
+    }
+
     fn next_pin_id(&mut self) -> PinId {
         let id = PinId(self.next_pin);
         self.next_pin += 1;
@@ -206,6 +220,17 @@ mod tests {
             Some(SynapsePin::Output(ValueType::Number))
         );
         assert_eq!(synapse.pin(PinId(99)), None);
+    }
+
+    #[test]
+    fn repair_moves_the_next_pin_id_past_every_stored_one() {
+        let mut synapse = Synapse::new("Edited by hand");
+        synapse.add_input("X", ValueType::Number);
+        let object = synapse.add_object();
+        synapse.next_pin = 0;
+        synapse.repair_next_pin();
+        let new = synapse.add_input("Y", ValueType::Number);
+        assert!(new.0 > object.0, "{new:?}");
     }
 
     #[test]

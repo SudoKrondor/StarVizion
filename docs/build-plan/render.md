@@ -50,6 +50,10 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-05: slice 3 is no longer blocked. StarCalc 2 and Model 1 and 2 are done, so slice 3 is **next** (on the
+  path to 0.01) and slice 8 goes back to todo. For slice 3, start from the Model brief's slice 2 hand-off note
+  (`StarVizionApp::library`, `Autosave::mark_dirty`).
+
 - 2026-12-04 (Alan, D26 and D27, design only): **Engrams change slices 3 and 4.** Slice 3's graph gets an Engram
   node (shape and base look, no pins) and a visual-object pin type; a Synapse with an Object pin gets the "What it
   changes" slots (position, size, colour, glow, opacity, rotation) in the right panel; a NeuroNode has only a Draw pin
@@ -128,7 +132,7 @@ Device added/removed lines appear in the Output Log.
 Done when: the user sees live values, unplug and replug; with the stick still the app does not repaint; tests for the
 Signal table (add, change, remove, re-add keeps its tab). Depends on slice 1 and Input slice 1.
 
-### 3. Graph editor: blocked (needs StarCalc slice 2 and Model slices 1 and 2)
+### 3. Graph editor: **next**
 
 Produces: one document tab per open Vizlet ("+ New Vizlet" makes one); an egui-snarl graph converted to and from the
 model (the model never sees egui-snarl types); Signal, Sensory Synapse, Motor Synapse, NeuroNode and Vizlet nodes with
@@ -183,7 +187,7 @@ buttons, keystrokes in a StarCalc field grouped into one step, Vizlet create and
 
 Done when: tests on the history (order, a new edit clears redo, grouping, undoing a delete).
 
-### 8. Signal Simulator: **next**
+### 8. Signal Simulator: todo
 
 Produces: a built-in Simulator tab in the Signals panel, shown like an input plugin: the user adds virtual axes
 (sliders, −1.0..1.0) and buttons (toggle or press-and-hold), names them, and wires them like any Signal; they can

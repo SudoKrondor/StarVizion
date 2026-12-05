@@ -1,16 +1,18 @@
-//! The Synapses, Engrams and NeuroNodes in memory, by id: what a Vizlet's graph refers to.
+//! The User Library in memory, by id: the Vizlets, and the Synapses, Engrams and NeuroNodes their
+//! graphs refer to.
 
 use std::collections::HashMap;
 
-use crate::{Engram, EngramId, NeuroNode, NeuroNodeId, Synapse, SynapseId};
+use crate::{Engram, EngramId, NeuroNode, NeuroNodeId, Synapse, SynapseId, Vizlet, VizletId};
 
-/// Everything a graph can refer to by id. Files are read into it once at start, so nothing on the
+/// Every Vizlet, and everything a graph can refer to, by id. Files are read into it once at start, so nothing on the
 /// render thread touches a file.
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     synapses: HashMap<SynapseId, Synapse>,
     engrams: HashMap<EngramId, Engram>,
     neuronodes: HashMap<NeuroNodeId, NeuroNode>,
+    vizlets: HashMap<VizletId, Vizlet>,
 }
 
 impl Library {
@@ -29,6 +31,11 @@ impl Library {
         self.neuronodes.insert(neuronode.id(), neuronode);
     }
 
+    /// Adds a Vizlet, replacing one with the same id.
+    pub fn insert_vizlet(&mut self, vizlet: Vizlet) {
+        self.vizlets.insert(vizlet.id(), vizlet);
+    }
+
     pub fn synapse(&self, id: SynapseId) -> Option<&Synapse> {
         self.synapses.get(&id)
     }
@@ -39,5 +46,14 @@ impl Library {
 
     pub fn neuronode(&self, id: NeuroNodeId) -> Option<&NeuroNode> {
         self.neuronodes.get(&id)
+    }
+
+    pub fn vizlet(&self, id: VizletId) -> Option<&Vizlet> {
+        self.vizlets.get(&id)
+    }
+
+    /// Every Vizlet, in no particular order.
+    pub fn vizlets(&self) -> impl Iterator<Item = &Vizlet> {
+        self.vizlets.values()
     }
 }

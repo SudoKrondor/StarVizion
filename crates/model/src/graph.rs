@@ -6,6 +6,7 @@
 //! input, no loops. A Synapse, Engram or NeuroNode is in a graph at most once; to use one twice,
 //! duplicate it.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,14 @@ pub struct Group {
     pub collapsed: bool,
     /// Where the group's single node sits while it is collapsed.
     pub collapsed_position: GraphPosition,
+}
+
+/// A reference a stored graph held to a node it does not have, dropped when the graph was loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DanglingReference {
+    Wire(Wire),
+    Layer(NodeId),
+    GroupMember { group: String, node: NodeId },
 }
 
 /// What a wire carries.
@@ -265,6 +274,45 @@ impl Graph {
         }
     }
 
+    /// Makes a graph read from a file safe to use: drops every wire, layer and group member that
+    /// names a node the graph does not have (one skipped as malformed, or edited out by hand), and
+    /// moves the next node id past every stored one so a new node never takes an id in use.
+    pub(crate) fn repair(&mut self) -> Vec<DanglingReference> {
+        let known: HashSet<NodeId> = self.nodes.iter().map(|node| node.id).collect();
+        let mut dropped = Vec::new();
+        self.wires.retain(|wire| {
+            let keep = known.contains(&wire.from.node) && known.contains(&wire.to.node);
+            if !keep {
+                dropped.push(DanglingReference::Wire(*wire));
+            }
+            keep
+        });
+        self.layers.retain(|id| {
+            let keep = known.contains(id);
+            if !keep {
+                dropped.push(DanglingReference::Layer(*id));
+            }
+            keep
+        });
+        for group in &mut self.groups {
+            let name = &group.name;
+            group.members.retain(|id| {
+                let keep = known.contains(id);
+                if !keep {
+                    dropped.push(DanglingReference::GroupMember {
+                        group: name.clone(),
+                        node: *id,
+                    });
+                }
+                keep
+            });
+        }
+        if let Some(highest) = known.iter().map(|id| id.0).max() {
+            self.next_node = self.next_node.max(highest.saturating_add(1));
+        }
+        dropped
+    }
+
     /// The type an output pin sends.
     fn output_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
         let node = self
@@ -419,6 +467,22 @@ impl fmt::Display for GraphError {
 
 impl std::error::Error for GraphError {}
 
+impl fmt::Display for DanglingReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Wire(wire) => write!(
+                f,
+                "a wire from node {} to node {}",
+                wire.from.node.0, wire.to.node.0
+            ),
+            Self::Layer(node) => write!(f, "layer node {}", node.0),
+            Self::GroupMember { group, node } => {
+                write!(f, "node {} in the group \"{group}\"", node.0)
+            }
+        }
+    }
+}
+
 impl fmt::Display for PinType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -428,5 +492,86 @@ impl fmt::Display for PinType {
             PinType::Value(ValueType::Text) => "text",
             PinType::Object => "an Engram",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: u32) -> Node {
+        Node {
+            id: NodeId(id),
+            kind: NodeKind::NeuroNode(NeuroNodeId::generate()),
+            position: GraphPosition::default(),
+        }
+    }
+
+    fn fixed(id: u32) -> Endpoint {
+        Endpoint {
+            node: NodeId(id),
+            port: Port::Fixed,
+        }
+    }
+
+    #[test]
+    fn repair_drops_what_names_a_missing_node_and_keeps_the_rest() {
+        let kept_wire = Wire {
+            from: fixed(0),
+            to: fixed(1),
+        };
+        let dangling_wire = Wire {
+            from: fixed(0),
+            to: fixed(7),
+        };
+        let mut graph = Graph {
+            nodes: vec![node(0), node(1)],
+            wires: vec![kept_wire, dangling_wire],
+            layers: vec![NodeId(1), NodeId(7)],
+            groups: vec![Group {
+                name: "Halo".to_owned(),
+                members: vec![NodeId(0), NodeId(7)],
+                collapsed: false,
+                collapsed_position: GraphPosition::default(),
+            }],
+            vizlet_node_position: GraphPosition::default(),
+            next_node: 2,
+        };
+
+        let dropped = graph.repair();
+
+        assert_eq!(
+            dropped,
+            [
+                DanglingReference::Wire(dangling_wire),
+                DanglingReference::Layer(NodeId(7)),
+                DanglingReference::GroupMember {
+                    group: "Halo".to_owned(),
+                    node: NodeId(7)
+                },
+            ]
+        );
+        assert_eq!(graph.wires, [kept_wire]);
+        assert_eq!(graph.layers, [NodeId(1)]);
+        assert_eq!(graph.groups[0].members, [NodeId(0)]);
+    }
+
+    #[test]
+    fn repair_moves_the_next_node_id_past_every_stored_one() {
+        let mut graph = Graph {
+            nodes: vec![node(0), node(5)],
+            next_node: 1,
+            ..Graph::default()
+        };
+        graph.repair();
+        let library = Library::default();
+        let new = graph
+            .add_node(
+                NodeKind::NeuroNode(NeuroNodeId::generate()),
+                GraphPosition::default(),
+                &library,
+            )
+            .unwrap();
+        assert_eq!(new, NodeId(6));
     }
 }

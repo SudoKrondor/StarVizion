@@ -15,6 +15,7 @@ mod poc_vizlet;
 mod shell;
 mod signal_table;
 mod signals_panel;
+mod user_library;
 mod vizlet_window;
 
 use std::io::IsTerminal;
