@@ -23,6 +23,7 @@ use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
 use crate::vizlet_window::VizletWindow;
+use crate::youtube_chat::YouTubeChat;
 use crate::{editor_view, layer_panel, library_view, user_library};
 
 pub struct StarVizionApp {
@@ -31,6 +32,8 @@ pub struct StarVizionApp {
     input: Result<InputThread, String>,
     signals: SignalTable,
     signals_panel: SignalsPanelState,
+    /// The YouTube chat data source; connected only when the pilot asks.
+    youtube: YouTubeChat,
     output_log: OutputLog,
     /// Everything read from the User Library folder at start.
     library: Library,
@@ -70,6 +73,7 @@ impl StarVizionApp {
             input,
             signals: SignalTable::default(),
             signals_panel: SignalsPanelState::default(),
+            youtube: YouTubeChat::load(),
             output_log,
             library,
             autosave,
@@ -139,7 +143,13 @@ impl StarVizionApp {
         let mut changed = Vec::new();
         editor_view::show(ui, &mut self.shell.right_tab, |ui, part| match part {
             EditorPart::Signals => {
-                signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error);
+                signals_panel::show(
+                    ui,
+                    &mut self.signals_panel,
+                    &self.signals,
+                    input_error,
+                    &mut self.youtube,
+                );
             }
             EditorPart::Graph => changed.extend(self.graph_editor.show(ui, &mut self.library)),
             EditorPart::SelectedNode if proof_of_concept => {
@@ -195,6 +205,7 @@ impl StarVizionApp {
 impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_input();
+        self.youtube.drain();
         self.bitmap.poll(context);
         self.evaluate_vizlet(context);
     }

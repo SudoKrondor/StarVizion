@@ -36,7 +36,8 @@ pub use color::{ColorParseError, Rgba};
 pub use device::DeviceIdentity;
 pub use engram::{Bar, Engram, FillOrigin, Look, Shape, Text, TextAlignment};
 pub use files::{
-    FileError, FileErrorKind, Item, ItemId, LibraryFolder, LoadProblem, OpenedLibrary,
+    FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder, LoadProblem,
+    OpenedLibrary,
 };
 pub use graph::{
     DanglingReference, Endpoint, Graph, GraphError, GraphPosition, Group, Node, NodeId, NodeKind,

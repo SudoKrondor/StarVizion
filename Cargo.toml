@@ -18,6 +18,7 @@ starvizion-input = { path = "crates/input" }
 starvizion-render = { path = "crates/render" }
 starvizion-provider-api = { path = "crates/provider-api" }
 starvizion-plugin-elite-intel = { path = "plugins/elite-intel" }
+starvizion-youtube = { path = "crates/youtube" }
 
 # WHY: sdl3-sys, not the `sdl3` wrapper: the wrapper only runs on the main thread and does not expose a joystick's
 # vendor, product, serial or path. SDL is built from source and linked statically, so there is no SDL3.dll to ship
@@ -57,6 +58,21 @@ directories = "6.0"
 # WHY: the Editor's node graph (D21). No features: StarVizion stores graphs in its own files, not snarl's serde form.
 egui-snarl = { version = "0.13", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+# WHY: YouTube live chat (D31) is pushed over gRPC (`liveChatMessages.streamList`). Client only: no server and no
+# router. `tls-aws-lc` so tonic and reqwest share one rustls crypto provider, the one reqwest's `rustls` brings.
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-native-roots", "tls-aws-lc"] }
+tonic-prost = "0.14"
+prost = "0.14"
+# WHY: the chat proto imports google.protobuf.Duration.
+prost-types = "0.14"
+# WHY: tonic and reqwest run on tokio. Only the YouTube chat thread runs a runtime; nothing else in StarVizion is async.
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
+# WHY: the one REST call (`videos.list`) that finds a stream's live chat id before the gRPC stream opens.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query"] }
+# WHY: build-time only: generates the chat client from crates/youtube/proto, with a vendored protoc so no protobuf
+# compiler has to be installed.
+tonic-prost-build = { version = "0.14", default-features = false }
+protoc-bin-vendored = "3"
 
 [profile.release]
 lto = "thin"

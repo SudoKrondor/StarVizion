@@ -8,6 +8,7 @@ Data flows through one chain:
 
 ```
 Sources       controllers (SDL3 joystick API)        apps: Elite Intel, Frameshift Command (plugins, D8/D12)
+              YouTube live chat (built in, D31)
                     │                                      │
                     ▼                                      ▼
 Signals       button 1..N (on/off), axis 1..N (−1.0..1.0)  + plugin fields
@@ -77,7 +78,30 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
 Fields from plugins and providers (Elite Intel, Frameshift Command, third-party plugins, D8 and D12) are Signals
 too, used the same way as a controller axis. Their names come from the plugin. How app data arrives (plugin,
 socket, file-watch or a mix) is Krondor's call. Whether plugin Signals can carry StarCalc's colour and text types as
-well as numbers and booleans is open.
+well as numbers and booleans is open. *YouTube chat's Signals carry text (D31, Krondor, 2026-12-05).*
+
+### YouTube Chat Signals
+
+*Krondor, 2026-12-05 ([D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)).* The built-in
+YouTube chat source (`crates/youtube`) offers these fields. Each holds the latest of its kind, and keeps it after a
+disconnect, as a missing device keeps its last values. Text from YouTube is cut at 500 characters.
+
+| Field | Type | What it holds |
+|---|---|---|
+| `connected` | boolean | The chat stream is open |
+| `status` | text | `off`, `looking up`, `connected`, `reconnecting` or `ended` |
+| `chat.author`, `chat.message` | text | The latest chat line and who wrote it, without YouTube's `@` |
+| `superchat.author`, `superchat.message` | text | The latest Super Chat or Super Sticker; a sticker has no message |
+| `superchat.amount` | text | What was paid, as the viewer sees it: `$5.00`, `€2.00` |
+| `superchat.tier` | number | YouTube's colour tier: 1 is the cheapest, rising with the amount |
+| `superchat.count` | number | Rises by one with every Super Chat, so a Synapse can tell a new one from a repeat |
+| `membership.author`, `membership.message` | text | The latest membership event, in YouTube's wording |
+| `membership.kind` | text | `new member` (joined or moved up a level), `milestone` (a member announced N months) or `gifting` (bought memberships for others) |
+| `membership.count` | number | Rises by one with every membership event |
+
+Gifted memberships as each viewer receives them are not read: one gift to fifty viewers would be fifty events, and the
+`gifting` event already covers it. Deleted messages, polls and bans are not read either. Chat from before connecting
+(YouTube sends the last few minutes on connect) is skipped.
 
 ### Simulator Signals
 

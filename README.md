@@ -43,6 +43,7 @@ as any third-party plugin and shipped with StarVizion already installed. It stay
 | `crates/starcalc` | The StarCalc expression language |
 | `crates/input` | Controllers (SDL3 joystick API), mouse, and opt-in keyboard capture, published as Signals |
 | `crates/render` | Composes a frame and presents it on the desktop |
+| `crates/youtube` | YouTube live chat as a built-in data source: chat lines, Super Chats and memberships ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
 | `crates/provider-api` | The public API for providers and plugins |
 | `plugins/elite-intel` | The bundled Elite Intel plugin |
 
@@ -82,6 +83,9 @@ Rust 1.95 or newer is needed (eframe and egui-snarl require it). RustRover picks
 
 To check controller input on its own: `cargo run -p starvizion-input --example signals` prints every device and every
 change; Ctrl+C stops it.
+
+To check YouTube chat on its own: `YOUTUBE_API_KEY=… cargo run -p starvizion-youtube --example chat -- <stream address>`
+prints the chat as StarVizion reads it.
 
 ## Built with
 

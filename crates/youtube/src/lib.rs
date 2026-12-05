@@ -1,0 +1,33 @@
+//! YouTube live chat as a StarVizion data source (D31): the latest chat line, Super Chat and
+//! membership event of the pilot's own live stream, as text and number fields a Vizlet can show.
+//!
+//! [`ChatConnection::start`] reads the chat on a thread of its own, never the render thread. It
+//! finds the stream's live chat with one REST call (`videos.list`), then keeps one gRPC stream
+//! open (`liveChatMessages.streamList`), which YouTube pushes messages down as they are posted. A
+//! dropped stream is reopened from where it left off, so nothing is shown twice.
+//!
+//! [`ChatFeed`] keeps what the connection reported, as the fields the Signals panel shows. Nothing
+//! above this crate knows that gRPC or tokio do the reading. StarVizion only reads the chat: it
+//! never posts to it.
+
+#![forbid(unsafe_code)]
+
+mod connection;
+mod feed;
+mod message;
+mod stream;
+mod video_id;
+
+pub use connection::{ChatConnection, ChatError, ChatEvent, ChatStatus, EndReason, Settings};
+pub use feed::{ChatFeed, Field, FieldValue};
+pub use message::{ChatMessage, Membership, MembershipKind, SuperChat};
+pub use video_id::video_id;
+
+/// The client generated from `proto/stream_list.proto`.
+#[expect(
+    dead_code,
+    reason = "generated: the proto has wrapper types for its enums that nothing constructs"
+)]
+mod proto {
+    tonic::include_proto!("youtube.api.v3");
+}

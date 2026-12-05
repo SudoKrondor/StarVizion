@@ -503,3 +503,35 @@ the save status. The details (folder, file names, what is reported on load, the 
 files they write, without a window. It also gives the saver a home before any editor code calls it (Render 3 is the
 first caller). `model` still knows nothing about rendering, devices or windows. It returns load problems as typed
 values instead of logging them, so it does not depend on `tracing`.
+
+## D31. YouTube live chat is built in, like controller input
+
+*Krondor, 2026-12-05.*
+
+StarVizion reads the pilot's own YouTube live chat and offers it as data a Vizlet can show: the latest chat line, the
+latest Super Chat (or Super Sticker) and the latest membership event, as text and number fields. It is built in, in
+`crates/youtube`, not a plugin: a casual user cannot write a YouTube connection, so StarVizion provides it the way it
+provides HOTAS input. It is off until the pilot enters a YouTube Data API key and their stream's address in the
+Signals panel's YouTube tab and clicks Connect. It only reads the chat; it never posts.
+
+- **How:** one REST call (`videos.list`) finds the stream's live chat; then one gRPC stream
+  (`liveChatMessages.streamList`) stays open and YouTube pushes messages down it. A dropped stream is reopened from
+  its last page token, so nothing is shown twice. It runs on its own thread with its own tokio runtime; the render
+  thread never waits on the network. Ported from Krondor's YouTubeVocalizer.
+- **The fields** are listed in [YouTube Chat Signals](signals-and-synapses.md#youtube-chat-signals). Graphs have no
+  events (D26), so each Super Chat and membership event also raises a count, which a Synapse can watch for change.
+- **The API key** is saved in `StarVizion/youtube.json` in the per-user config folder, not in the User Library,
+  which users share. On Linux only its owner can read the file. It is never logged.
+- **"Try Super Chat" and "Try membership"** feed made-up events into the fields. YouTube has no test mode, and
+  nobody should have to pay to try a Vizlet.
+
+**Why:** a stream overlay is a natural use of StarVizion beyond hardware, and it shows that a Vizlet can show any
+data, not only a controller's. Data plugins (D8, D12) cannot do this yet: there is no WebAssembly host, and the gRPC client
+(tonic) does not build for a WebAssembly component today.
+
+**What it changes:** D12 says data-driven content comes from plugins; YouTube chat is the exception, treated as
+infrastructure. It also answers [Plugin Signals](signals-and-synapses.md#plugin-signals)' open question for this
+source: these Signals carry text as well as numbers and booleans.
+
+**Not yet:** the fields cannot be dragged onto the graph. A graph's Signal node stores a device Signal (device, kind,
+number); a named, typed source Signal needs a model and file change, and graph evaluation (Render 5) comes first.

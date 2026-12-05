@@ -21,6 +21,9 @@ mod signals_panel;
 mod synapse_check;
 mod user_library;
 mod vizlet_window;
+mod youtube_chat;
+mod youtube_settings;
+mod youtube_tab;
 
 use std::io::IsTerminal;
 

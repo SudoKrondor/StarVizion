@@ -20,9 +20,9 @@ use crate::{
     NodeKind, Synapse, SynapseId, Vizlet, VizletId,
 };
 
-/// The format version every file this release writes carries (D28). It goes up when the layout
-/// of a file changes; an older file is then upgraded on load.
-const FORMAT_VERSION: u64 = 1;
+/// The format version every file this release writes carries (D28), the app's own settings files
+/// included. It goes up when the layout of a file changes; an older file is then upgraded on load.
+pub const FORMAT_VERSION: u64 = 1;
 
 /// The longest name part of a file name, in characters. The id after it keeps the file unique.
 const MAX_NAME_CHARS: usize = 64;

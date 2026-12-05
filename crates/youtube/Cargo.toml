@@ -1,0 +1,24 @@
+[package]
+name = "starvizion-youtube"
+description = "YouTube live chat as a data source: chat lines, Super Chats and memberships"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tonic.workspace = true
+tonic-prost.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+jiff.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+protoc-bin-vendored.workspace = true
