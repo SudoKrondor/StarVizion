@@ -42,6 +42,16 @@ pub struct GraphEditor {
     refused: Option<String>,
     /// The StarCalc errors of the Synapse the right panel shows.
     synapse_check: CheckCache,
+    /// The tab whose name is being typed, after a double-click on it.
+    renaming: Option<Renaming>,
+}
+
+/// A tab being renamed: the Vizlet and the name typed so far.
+struct Renaming {
+    id: VizletId,
+    name: String,
+    /// The text field has been given the keyboard focus.
+    focused: bool,
 }
 
 /// What the right panel's Selected Node tab did this frame.
@@ -93,10 +103,7 @@ impl GraphEditor {
     /// The centre of the Editor: the tabs, then the active tab. Returns every item that changed,
     /// to be saved; the library already holds the changes.
     pub fn show(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
-        let mut changed = Vec::new();
-        if let Some(created) = self.tabs(ui, library) {
-            changed.push(created);
-        }
+        let mut changed = self.tabs(ui, library);
         ui.separator();
         let Tab::Vizlet(id) = self.active else {
             ui.centered_and_justified(|ui| {
@@ -156,8 +163,10 @@ impl GraphEditor {
                 egui::ScrollArea::vertical()
                     .show(ui, |ui| match source {
                         Source::Vizlet => {
-                            edits.open_window_tab = node_panel::vizlet_node(ui, vizlet, library);
-                            None
+                            let mut after = vizlet.clone();
+                            edits.open_window_tab =
+                                node_panel::vizlet_node(ui, &mut after, library);
+                            (after != *vizlet).then_some(Item::Vizlet(after))
                         }
                         Source::Node(node) => {
                             edit_node(ui, vizlet, node, library, signals, &mut self.synapse_check)
@@ -178,6 +187,11 @@ impl GraphEditor {
                     .items
                     .extend(self.remove_pin_wires(after.id(), port, library));
             }
+        }
+        if let Item::Vizlet(after) = &item
+            && let Some(index) = self.document_index(after.id())
+        {
+            self.documents[index].vizlet = after.clone();
         }
         insert_item(library, item.clone());
         edits.items.push(item);
@@ -222,16 +236,35 @@ impl GraphEditor {
             .position(|document| document.vizlet.id() == id)
     }
 
-    /// The tab row: the proof of concept, each open Vizlet (× closes it), and "+ New Vizlet",
-    /// which returns the Vizlet it made.
-    fn tabs(&mut self, ui: &mut Ui, library: &mut Library) -> Option<Item> {
+    /// The tab row: the proof of concept, each open Vizlet (double-click renames it, × closes
+    /// it), and "+ New Vizlet". Returns the Vizlet it made or renamed.
+    fn tabs(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
         let mut closed = None;
         let mut created = None;
+        let mut renamed = None;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.active, Tab::ProofOfConcept, "Proof of concept");
             for document in &self.documents {
                 let id = document.vizlet.id();
-                ui.selectable_value(&mut self.active, Tab::Vizlet(id), &document.vizlet.name);
+                match self.renaming.as_mut().filter(|renaming| renaming.id == id) {
+                    Some(renaming) => renamed = rename_field(ui, renaming),
+                    None => {
+                        let tab = ui
+                            .selectable_value(
+                                &mut self.active,
+                                Tab::Vizlet(id),
+                                tab_label(&document.vizlet.name),
+                            )
+                            .on_hover_text("Double-click to rename");
+                        if tab.double_clicked() {
+                            self.renaming = Some(Renaming {
+                                id,
+                                name: document.vizlet.name.clone(),
+                                focused: false,
+                            });
+                        }
+                    }
+                }
                 if ui
                     .small_button("×")
                     .on_hover_text("Close the tab")
@@ -241,21 +274,79 @@ impl GraphEditor {
                 }
             }
             if ui.button("+ New Vizlet").clicked() {
-                let vizlet = new_vizlet();
+                let vizlet = new_vizlet(library);
                 library.insert_vizlet(vizlet.clone());
                 created = Some(vizlet);
             }
         });
+        let mut changed = Vec::new();
+        if let Some(done) = renamed {
+            let renaming = self.renaming.take().expect("a tab was being renamed");
+            if let Some(name) = done {
+                changed.extend(self.rename(renaming.id, &name, library));
+            }
+        }
         if let Some(id) = closed {
             self.documents.retain(|document| document.vizlet.id() != id);
+            self.renaming.take_if(|renaming| renaming.id == id);
             if self.active == Tab::Vizlet(id) {
                 self.active = Tab::ProofOfConcept;
             }
         }
-        let vizlet = created?;
-        tracing::info!(name = %vizlet.name, "Vizlet created");
-        self.open(vizlet.id(), library);
-        Some(Item::Vizlet(vizlet))
+        if let Some(vizlet) = created {
+            tracing::info!(name = %vizlet.name, "Vizlet created");
+            self.open(vizlet.id(), library);
+            changed.push(Item::Vizlet(vizlet));
+        }
+        changed
+    }
+
+    /// Renames an open Vizlet and puts it in the library. Returns it to be saved, or nothing if
+    /// the name is blank or unchanged.
+    fn rename(&mut self, id: VizletId, name: &str, library: &mut Library) -> Option<Item> {
+        let name = name.trim();
+        let index = self.document_index(id)?;
+        let document = &mut self.documents[index];
+        if name.is_empty() || name == document.vizlet.name {
+            return None;
+        }
+        tracing::info!(from = %document.vizlet.name, to = %name, "Vizlet renamed");
+        document.vizlet.name = name.to_owned();
+        library.insert_vizlet(document.vizlet.clone());
+        Some(Item::Vizlet(document.vizlet.clone()))
+    }
+}
+
+/// The text field in place of a tab being renamed. Returns `None` while the user types, then
+/// `Some(Some(name))` when Enter or a click elsewhere keeps it, `Some(None)` when Escape drops it.
+#[expect(
+    clippy::option_option,
+    reason = "still typing, kept and dropped are three different answers"
+)]
+fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Option<Option<String>> {
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut renaming.name)
+            .desired_width(140.0)
+            .hint_text("Vizlet name"),
+    );
+    if !renaming.focused {
+        field.request_focus();
+        renaming.focused = true;
+        return None;
+    }
+    if !field.lost_focus() {
+        return None;
+    }
+    let dropped = ui.input(|input| input.key_pressed(Key::Escape));
+    Some((!dropped).then(|| renaming.name.clone()))
+}
+
+/// A tab's text: the Vizlet's name, or "Unnamed" while the name is blank.
+fn tab_label(name: &str) -> &str {
+    if name.trim().is_empty() {
+        "Unnamed"
+    } else {
+        name
     }
 }
 
@@ -474,9 +565,9 @@ fn toolbar(ui: &mut Ui, refused: &mut Option<String>) -> Option<NewNode> {
     add
 }
 
-/// A new Vizlet with an empty graph and the default window (`docs/ui-layout.md`, Document Tabs
-/// and the Graph).
-fn new_vizlet() -> Vizlet {
+/// A new Vizlet with an empty graph and the default window, named "New Vizlet 1", or the lowest
+/// number no Vizlet in the library has (`docs/ui-layout.md`, Document Tabs and the Graph).
+fn new_vizlet(library: &Library) -> Vizlet {
     let window = WindowSettings {
         size: WindowSize::new(300.0, 300.0).expect("300 × 300 is a valid window size"),
         position: WindowPosition { x: 200.0, y: 200.0 },
@@ -488,7 +579,14 @@ fn new_vizlet() -> Vizlet {
         capture_background: CaptureBackground::Transparent,
     };
     // WHY: the author comes from Global Settings, which do not exist yet.
-    Vizlet::new("New Vizlet", "", window)
+    Vizlet::new(&new_vizlet_name(library), "", window)
+}
+
+fn new_vizlet_name(library: &Library) -> String {
+    (1..)
+        .map(|n| format!("New Vizlet {n}"))
+        .find(|name| library.vizlets().all(|vizlet| vizlet.name != *name))
+        .expect("an unbounded range always yields an unused name")
 }
 
 /// Makes a new Synapse, Engram or NeuroNode as the mockup's toolbar does, puts it in the library
@@ -869,7 +967,7 @@ mod tests {
     impl Bench {
         fn new() -> Bench {
             let mut library = Library::default();
-            let mut vizlet = new_vizlet();
+            let mut vizlet = new_vizlet(&library);
             let kinds = [
                 NewNode::MotorSynapse,
                 NewNode::Engram,
@@ -1007,7 +1105,7 @@ mod tests {
                 )
                 .unwrap();
         };
-        let mut closed = new_vizlet();
+        let mut closed = new_vizlet(&bench.library);
         let closed_synapse = closed
             .graph
             .add_node(
@@ -1071,6 +1169,66 @@ mod tests {
             output.textures_delta.clear();
             assert!(edits.items.is_empty(), "{source:?}: {:?}", edits.items);
         }
+    }
+
+    #[test]
+    fn new_vizlets_made_back_to_back_are_numbered_from_one() {
+        let mut library = Library::default();
+        let mut names = Vec::new();
+        for _ in 0..3 {
+            let vizlet = new_vizlet(&library);
+            names.push(vizlet.name.clone());
+            library.insert_vizlet(vizlet);
+        }
+        assert_eq!(names, ["New Vizlet 1", "New Vizlet 2", "New Vizlet 3"]);
+    }
+
+    #[test]
+    fn a_new_vizlet_takes_the_lowest_number_a_rename_freed() {
+        let mut library = Library::default();
+        let mut editor = GraphEditor::default();
+        for _ in 0..3 {
+            let vizlet = new_vizlet(&library);
+            library.insert_vizlet(vizlet.clone());
+            editor.open(vizlet.id(), &library);
+        }
+        let first = editor.documents[0].vizlet.id();
+        editor.rename(first, "Left Stick", &mut library);
+
+        assert_eq!(new_vizlet(&library).name, "New Vizlet 1");
+    }
+
+    #[test]
+    fn renaming_a_tab_renames_the_vizlet_in_the_library_and_hands_it_to_be_saved() {
+        let mut library = Library::default();
+        let vizlet = new_vizlet(&library);
+        let id = vizlet.id();
+        library.insert_vizlet(vizlet);
+        let mut editor = GraphEditor::default();
+        editor.open(id, &library);
+
+        let saved = editor.rename(id, "  Left Stick ", &mut library);
+
+        let Some(Item::Vizlet(saved)) = saved else {
+            panic!("the renamed Vizlet is handed back to be saved");
+        };
+        assert_eq!(saved.name, "Left Stick");
+        assert_eq!(library.vizlet(id).unwrap().name, "Left Stick");
+        assert_eq!(editor.documents[0].vizlet.name, "Left Stick");
+    }
+
+    #[test]
+    fn a_blank_or_unchanged_name_renames_nothing() {
+        let mut library = Library::default();
+        let vizlet = new_vizlet(&library);
+        let id = vizlet.id();
+        library.insert_vizlet(vizlet);
+        let mut editor = GraphEditor::default();
+        editor.open(id, &library);
+
+        assert!(editor.rename(id, "   ", &mut library).is_none());
+        assert!(editor.rename(id, "New Vizlet 1", &mut library).is_none());
+        assert_eq!(library.vizlet(id).unwrap().name, "New Vizlet 1");
     }
 
     #[test]

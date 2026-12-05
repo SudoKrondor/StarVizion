@@ -56,7 +56,11 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 
 - **Opening.** Double-clicking a Vizlet's name in the Library view opens it as a tab; × on a tab closes the tab, not
   the Vizlet. Until Vizlet windows are built (Render 4), the proof-of-concept Vizlet keeps a tab of its own.
-- **A new Vizlet** is called "New Vizlet", with a 300 × 300 window at (200, 200), always on top, not click-through,
+- **Renaming.** Double-click a tab to type a new name: Enter or a click elsewhere keeps it, Escape drops it, and a
+  blank name is ignored. The Vizlet node's Selected Node panel has the same name as an editable field. The file is
+  renamed with it (*Krondor, 2026-12-05*).
+- **A new Vizlet** is called "New Vizlet 1", "New Vizlet 2" and so on, taking the lowest number no Vizlet has yet
+  (*Krondor, 2026-12-05*), with a 300 × 300 window at (200, 200), always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
 - **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input "In 1" (variable
@@ -89,7 +93,7 @@ Edits whatever is selected on the graph:
 - **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for Position, Size, Colour, Glow, Opacity and Rotation, showing "keeps Engram value" while blank. Below it, an optional **Script** with a **Script / Visual** view switch (one engine), run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor**, a bigger code view in its own tab or window for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel.
 - **Engram:** **What it draws** (shape, chosen from Circle, Square, Triangle, Line, Arc, Bar, Text, grids, Bitmap and Parametric; size, or text and font size), **Used by** (the Synapses it feeds, read-only), **Look** (colour, opacity, shown) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
-- **Vizlet node:** its layers top to bottom, and a link to the Vizlet Window tab.
+- **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
 
 *Built 2026-12-05 (Render and editor slice 10, decided by Krondor):*
 

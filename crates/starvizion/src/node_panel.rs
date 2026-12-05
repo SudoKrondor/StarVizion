@@ -137,12 +137,10 @@ pub fn neuronode(
     );
 }
 
-/// The Vizlet node: its layers, top first. Returns whether the user asked for the Vizlet Window
-/// tab.
-pub fn vizlet_node(ui: &mut Ui, vizlet: &Vizlet, library: &Library) -> bool {
-    kind_card(ui, "VIZLET", |ui| {
-        ui.strong(&vizlet.name);
-    });
+/// The Vizlet node: its name and its layers, top first. Returns whether the user asked for the
+/// Vizlet Window tab.
+pub fn vizlet_node(ui: &mut Ui, vizlet: &mut Vizlet, library: &Library) -> bool {
+    kind_card(ui, "VIZLET", |ui| name_field(ui, &mut vizlet.name));
     let graph = &vizlet.graph;
     section(ui, "LAYERS (TOP TO BOTTOM)", |ui| {
         if graph.layers().is_empty() {
