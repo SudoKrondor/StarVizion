@@ -44,6 +44,11 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "std", "registry"] }
 # WHY: PNG only, for the Bitmap primitive; every other format and the default features are off.
 image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1.0", features = ["derive"] }
+# WHY: v4 for the ids of Synapses, Engrams, NeuroNodes and Vizlets, generated once and never changed.
+uuid = { version = "1.29", features = ["v4", "serde"] }
+# WHY: stored dates are ISO 8601 UTC timestamps (D28, D29). Only `std` and `serde`: no time zone database.
+jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
 

@@ -1,0 +1,432 @@
+//! A Vizlet's graph: its nodes and their positions, every wire (the Draw wires included), the
+//! layer order and the groups (`docs/ui-layout.md`, Document Tabs and the Graph, Graph Groups;
+//! D26, D27, D29).
+//!
+//! Wires are checked as they are added: an output into an input of the same type, one wire per
+//! input, no loops. A Synapse, Engram or NeuroNode is in a graph at most once; to use one twice,
+//! duplicate it.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind, SynapseId, SynapsePin, ValueType,
+};
+
+/// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Graph {
+    nodes: Vec<Node>,
+    wires: Vec<Wire>,
+    /// NeuroNode nodes, first = top (frontmost) layer.
+    layers: Vec<NodeId>,
+    groups: Vec<Group>,
+    pub vizlet_node_position: GraphPosition,
+    next_node: u32,
+}
+
+/// A node's id within its graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NodeId(u32);
+
+/// Where a node sits on the graph, so it reopens as it was left.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct GraphPosition {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: NodeId,
+    pub kind: NodeKind,
+    pub position: GraphPosition,
+}
+
+/// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal is stored in
+/// the graph itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    Signal(Signal),
+    Synapse(SynapseId),
+    Engram(EngramId),
+    NeuroNode(NeuroNodeId),
+}
+
+/// A pin on a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Port {
+    /// The node's one fixed pin: a Signal's value, an Engram's visual object, a Synapse's Draw
+    /// output or a NeuroNode's Draw input.
+    Fixed,
+    /// One of a Synapse's own pins.
+    Pin(PinId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Endpoint {
+    pub node: NodeId,
+    pub port: Port,
+}
+
+/// A wire from an output pin to an input pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wire {
+    pub from: Endpoint,
+    pub to: Endpoint,
+}
+
+/// A named box around nodes (D27). A node is in at most one group, and groups do not nest (D29).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub name: String,
+    pub members: Vec<NodeId>,
+    pub collapsed: bool,
+    /// Where the group's single node sits while it is collapsed.
+    pub collapsed_position: GraphPosition,
+}
+
+/// What a wire carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PinType {
+    Value(ValueType),
+    /// An Engram, changed or not.
+    Object,
+}
+
+impl Graph {
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    pub fn wires(&self) -> &[Wire] {
+        &self.wires
+    }
+
+    pub fn layers(&self) -> &[NodeId] {
+        &self.layers
+    }
+
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    pub fn node(&self, id: NodeId) -> Option<&Node> {
+        self.nodes.iter().find(|node| node.id == id)
+    }
+
+    /// Adds a node at `position`.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::AlreadyInGraph`] if the Synapse, Engram or NeuroNode is already in this graph.
+    pub fn add_node(
+        &mut self,
+        kind: NodeKind,
+        position: GraphPosition,
+        library: &Library,
+    ) -> Result<NodeId, GraphError> {
+        let is_item = !matches!(kind, NodeKind::Signal(_));
+        if let Some(existing) = self.nodes.iter().find(|node| is_item && node.kind == kind) {
+            return Err(GraphError::AlreadyInGraph {
+                node: self.label(existing.id, library),
+            });
+        }
+        let id = NodeId(self.next_node);
+        self.next_node += 1;
+        self.nodes.push(Node { id, kind, position });
+        Ok(id)
+    }
+
+    /// Wires an output into an input.
+    ///
+    /// # Errors
+    ///
+    /// Refused, with the nodes named, if either end is not a pin of that kind, the types differ,
+    /// the input already has a wire, or the wire would close a loop.
+    pub fn connect(
+        &mut self,
+        from: Endpoint,
+        to: Endpoint,
+        library: &Library,
+    ) -> Result<(), GraphError> {
+        let output = self.output_type(from, library)?;
+        let input = self.input_type(to, library)?;
+        if output != input {
+            return Err(GraphError::TypeMismatch {
+                from: self.label(from.node, library),
+                to: self.label(to.node, library),
+                output,
+                input,
+            });
+        }
+        if self.wires.iter().any(|wire| wire.to == to) {
+            return Err(GraphError::InputTaken {
+                node: self.label(to.node, library),
+            });
+        }
+        if let Some(path) = self.path(to.node, from.node) {
+            return Err(GraphError::Loop {
+                nodes: path.into_iter().map(|id| self.label(id, library)).collect(),
+            });
+        }
+        self.wires.push(Wire { from, to });
+        Ok(())
+    }
+
+    /// Sets the layer order, first = top.
+    ///
+    /// # Errors
+    ///
+    /// If a node is not a NeuroNode in this graph, or appears twice.
+    pub fn set_layers(&mut self, layers: Vec<NodeId>, library: &Library) -> Result<(), GraphError> {
+        for (index, &id) in layers.iter().enumerate() {
+            let node = self.node(id).ok_or(GraphError::UnknownNode(id))?;
+            if !matches!(node.kind, NodeKind::NeuroNode(_)) {
+                return Err(GraphError::NotANeuroNode {
+                    node: self.label(id, library),
+                });
+            }
+            if layers[..index].contains(&id) {
+                return Err(GraphError::RepeatedLayer {
+                    node: self.label(id, library),
+                });
+            }
+        }
+        self.layers = layers;
+        Ok(())
+    }
+
+    /// Boxes `members` into a new, expanded group.
+    ///
+    /// # Errors
+    ///
+    /// If a member is not in this graph or is already in a group.
+    pub fn add_group(
+        &mut self,
+        name: &str,
+        members: Vec<NodeId>,
+        collapsed_position: GraphPosition,
+        library: &Library,
+    ) -> Result<(), GraphError> {
+        for &id in &members {
+            if self.node(id).is_none() {
+                return Err(GraphError::UnknownNode(id));
+            }
+            if let Some(group) = self.groups.iter().find(|g| g.members.contains(&id)) {
+                return Err(GraphError::AlreadyGrouped {
+                    node: self.label(id, library),
+                    group: group.name.clone(),
+                });
+            }
+        }
+        self.groups.push(Group {
+            name: name.to_owned(),
+            members,
+            collapsed: false,
+            collapsed_position,
+        });
+        Ok(())
+    }
+
+    /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a Signal as
+    /// "Axis 3 (231d:0200)".
+    pub fn label(&self, id: NodeId, library: &Library) -> String {
+        let Some(node) = self.node(id) else {
+            return format!("unknown node {}", id.0);
+        };
+        match &node.kind {
+            NodeKind::Signal(signal) => {
+                let kind = match signal.kind {
+                    SignalKind::Axis => "Axis",
+                    SignalKind::Button => "Button",
+                };
+                let device = &signal.device;
+                format!(
+                    "{kind} {} ({:04x}:{:04x})",
+                    signal.number,
+                    device.vendor_id(),
+                    device.product_id()
+                )
+            }
+            NodeKind::Synapse(item) => library
+                .synapse(*item)
+                .map_or_else(|| format!("missing Synapse {item}"), |s| s.name.clone()),
+            NodeKind::Engram(item) => library
+                .engram(*item)
+                .map_or_else(|| format!("missing Engram {item}"), |e| e.name.clone()),
+            NodeKind::NeuroNode(item) => library
+                .neuronode(*item)
+                .map_or_else(|| format!("missing NeuroNode {item}"), |n| n.name.clone()),
+        }
+    }
+
+    /// The type an output pin sends.
+    fn output_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
+        let node = self
+            .node(end.node)
+            .ok_or(GraphError::UnknownNode(end.node))?;
+        let found = match (&node.kind, end.port) {
+            (NodeKind::Signal(signal), Port::Fixed) => Some(PinType::Value(match signal.kind {
+                SignalKind::Axis => ValueType::Number,
+                SignalKind::Button => ValueType::Boolean,
+            })),
+            (NodeKind::Engram(_), Port::Fixed) => Some(PinType::Object),
+            (NodeKind::Synapse(item), port) => {
+                let synapse = library
+                    .synapse(*item)
+                    .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
+                match port {
+                    Port::Fixed => synapse.draws().then_some(PinType::Object),
+                    Port::Pin(pin) => match synapse.pin(pin) {
+                        Some(SynapsePin::Output(value_type)) => Some(PinType::Value(value_type)),
+                        _ => None,
+                    },
+                }
+            }
+            _ => None,
+        };
+        found.ok_or_else(|| GraphError::NoSuchOutput {
+            node: self.label(end.node, library),
+        })
+    }
+
+    /// The type an input pin takes.
+    fn input_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
+        let node = self
+            .node(end.node)
+            .ok_or(GraphError::UnknownNode(end.node))?;
+        let found = match (&node.kind, end.port) {
+            (NodeKind::NeuroNode(_), Port::Fixed) => Some(PinType::Object),
+            (NodeKind::Synapse(item), Port::Pin(pin)) => {
+                let synapse = library
+                    .synapse(*item)
+                    .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
+                match synapse.pin(pin) {
+                    Some(SynapsePin::Input(value_type)) => Some(PinType::Value(value_type)),
+                    Some(SynapsePin::Object) => Some(PinType::Object),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        found.ok_or_else(|| GraphError::NoSuchInput {
+            node: self.label(end.node, library),
+        })
+    }
+
+    /// The nodes along the wires from `start` to `goal`, both included, if there is a way.
+    fn path(&self, start: NodeId, goal: NodeId) -> Option<Vec<NodeId>> {
+        let mut stack = vec![vec![start]];
+        let mut seen = vec![start];
+        while let Some(path) = stack.pop() {
+            let last = *path.last().expect("a path holds at least its start");
+            if last == goal {
+                return Some(path);
+            }
+            for wire in self.wires.iter().filter(|wire| wire.from.node == last) {
+                if seen.contains(&wire.to.node) {
+                    continue;
+                }
+                seen.push(wire.to.node);
+                let mut longer = path.clone();
+                longer.push(wire.to.node);
+                stack.push(longer);
+            }
+        }
+        None
+    }
+}
+
+/// Why a change to a graph was refused, or why a stored graph cannot be used. Nodes are named as
+/// [`Graph::label`] names them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GraphError {
+    /// A Synapse, Engram or NeuroNode used twice in one graph.
+    AlreadyInGraph {
+        node: String,
+    },
+    /// A node id this graph does not have.
+    UnknownNode(NodeId),
+    /// A node whose Synapse is not in the library.
+    MissingItem(String),
+    NoSuchOutput {
+        node: String,
+    },
+    NoSuchInput {
+        node: String,
+    },
+    TypeMismatch {
+        from: String,
+        to: String,
+        output: PinType,
+        input: PinType,
+    },
+    /// The input already has a wire.
+    InputTaken {
+        node: String,
+    },
+    /// A loop: for a refused wire, the nodes it would close the loop through; for a stored graph,
+    /// the nodes that cannot be ordered (the loop and whatever it feeds).
+    Loop {
+        nodes: Vec<String>,
+    },
+    NotANeuroNode {
+        node: String,
+    },
+    RepeatedLayer {
+        node: String,
+    },
+    AlreadyGrouped {
+        node: String,
+        group: String,
+    },
+}
+
+impl fmt::Display for GraphError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AlreadyInGraph { node } => {
+                write!(
+                    f,
+                    "{node} is already in this Vizlet; duplicate it to use it twice"
+                )
+            }
+            Self::UnknownNode(id) => write!(f, "this Vizlet has no node {}", id.0),
+            Self::MissingItem(node) => write!(f, "{node} is not in the library"),
+            Self::NoSuchOutput { node } => write!(f, "{node} has no such output"),
+            Self::NoSuchInput { node } => write!(f, "{node} has no such input"),
+            Self::TypeMismatch {
+                from,
+                to,
+                output,
+                input,
+            } => write!(f, "{from} gives {output}, but {to} takes {input}"),
+            Self::InputTaken { node } => write!(f, "this input of {node} already has a wire"),
+            Self::Loop { nodes } => write!(f, "a loop through {}", nodes.join(" → ")),
+            Self::NotANeuroNode { node } => write!(f, "{node} is not a NeuroNode, so not a layer"),
+            Self::RepeatedLayer { node } => write!(f, "{node} is listed as a layer twice"),
+            Self::AlreadyGrouped { node, group } => {
+                write!(f, "{node} is already in the group \"{group}\"")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GraphError {}
+
+impl fmt::Display for PinType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            PinType::Value(ValueType::Number) => "a number",
+            PinType::Value(ValueType::Boolean) => "on/off",
+            PinType::Value(ValueType::Color) => "a colour",
+            PinType::Value(ValueType::Text) => "text",
+            PinType::Object => "an Engram",
+        })
+    }
+}

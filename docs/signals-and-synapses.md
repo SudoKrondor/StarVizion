@@ -63,7 +63,8 @@ the serial is missing or two devices share one. Vizlet files store this identity
 again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-node-system.md#multi-device-identity).
 
 - **Where it lives.** The type is `DeviceIdentity` in `crates/model`, so a Vizlet file can store it, and `crates/input`
-  depends on `model` to fill it in ([D25](DECISIONS.md#d25-the-device-identity-type-lives-in-model)).
+  depends on `model` to fill it in ([D25](DECISIONS.md#d25-the-device-identity-type-lives-in-model)). The Signal kind
+  (`SignalKind`, axis or button) lives there too, for the same reason (*Model slice 1, 2026-12-05*).
 - **Matching.** Vendor, product and serial must all match. Only when that leaves more than one device does the path
   decide; two identical devices without a serial that both moved to new ports are not guessed at.
 - **Serials are often missing.** None of the three test devices (Thrustmaster T.16000M, VKB Gladiator EVO R, VKB
@@ -152,8 +153,8 @@ no input pins. A Synapse is where it is moved and changed:
 
 - **Object pins.** A Synapse takes one or more Engrams on Object pins, beside its Signal inputs. With two Objects,
   Object 1 is drawn on top.
-- **Slots.** For each drawable property (**position, size, colour, glow, opacity, rotation**) the Synapse has a slot
-  holding one StarCalc formula. A **blank slot keeps the Engram's value**. Inside a formula, the Synapse's pins are
+- **Slots.** For each drawable property (**position, size, colour, glow, opacity, rotation**, and **fill**, which acts
+  on Bars only: *Krondor, 2026-12-05*) the Synapse has a slot holding one StarCalc formula. A **blank slot keeps the Engram's value**. Inside a formula, the Synapse's pins are
   variables (`in.X`, `in.Glow`) and `engram.<property>` is the value that came in (`engram.colour`,
   `engram.position`). Examples: `position = (in.X, in.Y)`; `colour = (in.Axis + 1) / 2 > 0.9 ? red : engram.colour`.
 - **Script.** When one formula per slot is not enough, the Synapse holds a longer StarCalc script, run before the

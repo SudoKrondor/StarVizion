@@ -5,7 +5,8 @@ use std::num::NonZeroU16;
 
 use tracing::warn;
 
-use crate::signal::{DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
+use crate::signal::{DeviceKey, InputEvent, SignalId, SignalValue};
+use starvizion_model::SignalKind;
 
 /// Hat directions in the order their buttons are numbered, with SDL's bit for each.
 const HAT_DIRECTIONS: [u8; 4] = [HAT_UP, HAT_RIGHT, HAT_DOWN, HAT_LEFT];

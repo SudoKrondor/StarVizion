@@ -20,8 +20,19 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/model/Cargo.toml`, `src/lib.rs` | Crate manifest (no dependencies) and crate doc | scaffold |
-| `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25); slice 1 adds serde to it | Input 1 |
+| `crates/model/Cargo.toml`, `src/lib.rs` | Crate manifest (`serde`, `uuid`, `jiff`) and crate doc | scaffold, 1 |
+| `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25); serde, an empty stored serial loading as none | Input 1, 1 |
+| `crates/model/src/id.rs` | `SynapseId`, `EngramId`, `NeuroNodeId`, `VizletId`: v4 UUIDs | 1 |
+| `crates/model/src/signal.rs` | `SignalKind` (moved from `input`, which re-exports it) and `Signal`: a graph's Signal node | 1 |
+| `crates/model/src/color.rs` | `Rgba`, stored as `"#RRGGBBAA"` | 1 |
+| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs with literal defaults, Object pins, locals (the Script view), outputs, `Slots` (seven, `fill` for Bars) | 1 |
+| `crates/model/src/engram.rs` | `Engram`: `Shape` (Circle, `Bar`, `Text`) and `Look` | 1 |
+| `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
+| `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
+| `crates/model/src/library.rs` | `Library`: Synapses, Engrams and NeuroNodes in memory by id | 1 |
+| `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
+| `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order, `SynapseKind`, `NeuroNodeMode` | 1 |
+| `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
 
 ## Open questions
 
@@ -30,6 +41,24 @@ None open. The device identity type lives here (`DeviceIdentity`, D25), added by
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-05, slice 1 done.
+  - Decided (Krondor): a Bar's fill is a seventh slot on every Synapse, acting on Bars only (recorded in
+    `vizlet-and-node-system.md`, Engrams, and `signals-and-synapses.md`, Engrams and slots); an Engram, like a Synapse
+    or NeuroNode, is in a graph at most once (`holoframes-and-persistence.md`, Vizlet Persistence); `SignalKind` moved
+    into `model` (D25's follow-on note).
+  - Built that way: a wire end is an `Endpoint` (node + `Port::Fixed` for the one fixed pin, or `Port::Pin(PinId)`
+    for a Synapse's own pins). The layer pins are the list `Graph::layers`, so there is no "layer" wire type, and the
+    Vizlet node is implied (its position is `Graph::vizlet_node_position`). A Synapse's Draw output exists exactly
+    when it has an Object pin. Every fallible graph operation takes the `Library` so its error can name the nodes
+    (`Graph::label`). `Graph::analyse` works out order, kinds and modes in one pass.
+  - Not built (Render 3 adds what it needs): removing nodes, disconnecting, moving nodes, collapsing groups,
+    renaming or removing pins. No default window settings for a new Vizlet: Render 3 decides them. Engram size
+    units are still open (Render 4, with the slot units question in `signals-and-synapses.md`).
+  - Not tested yet: `analyse` on a stored graph with a loop or a wire to a missing node; only a file can hold one,
+    so slice 2 tests it with `serde_json`.
+  - For slice 2: everything derives serde. `Rgba` is written `"#RRGGBBAA"`, `created` as `2026-12-04T23:24:00Z`,
+    enums in snake_case; `WindowSize` and `DeviceIdentity` are checked on load. Add the format version.
 
 - 2026-12-04 (Alan, D26 and D27): **Engrams change slice 1.** What is drawn moved off the NeuroNode into a new
   Engram node (shape and base look, no pins); Synapses change it through per-property slots and chain; a NeuroNode
@@ -56,7 +85,7 @@ Hand-off notes, newest first:
 - 2026-12-04: brief written from the aligned design docs (no code yet). Slices 1 and 2 are on the path to the 0.01
   prototype (see the README's "Path to 0.01").
 
-### 1. Types and graph rules: **next**
+### 1. Types and graph rules: **done** 2026-12-05
 
 Produces: typed, serde-ready data for a Synapse (id, name, typed inputs including visual-object (Object) inputs,
 locals, typed outputs, StarCalc source per entry, an optional script, and look slots: position, size, colour, glow,
@@ -78,7 +107,7 @@ Done when: tests for Sensory/Motor and Live/Static (including a Motor-only Neuro
 with a Motor input, an Engram never making a Synapse Sensory, and a chain Synapse → Synapse → NeuroNode staying Live), loop and type mismatch refused, evaluation order. New dependencies to approve: `serde`,
 `uuid` (v4, serde).
 
-### 2. Files and autosave: todo
+### 2. Files and autosave: **next**
 
 Produces: every file starts with the shared **format version** (`"format": 1`) (D28); a
 file with an older version is upgraded on load, a newer one is refused with a clear message, never half-read. One JSON file per Synapse (`{Name}-{ID}.synapse.json`), per Engram (`{Name}-{ID}.engram.json`), per NeuroNode (`{Name}-{ID}.neuronode.json`) and per

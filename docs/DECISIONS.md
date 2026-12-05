@@ -405,7 +405,8 @@ connected device) is defined in `crates/model`. `crates/input` depends on `model
 
 **Follows from it:** `model` still reads no device; it only stores which device a Signal came from. While a device
 is connected, Signals carry a short-lived device key from `input` instead of the whole identity
-([Device identity](signals-and-synapses.md#device-identity)).
+([Device identity](signals-and-synapses.md#device-identity)). The Signal kind (`SignalKind`, axis or button) moved
+into `model` for the same reason (*Alan and Krondor, 2026-12-05, Model slice 1*); `input` re-exports it.
 
 ## D26. Engrams: what is drawn is its own node; Synapses change it; a NeuroNode is a blank pane
 

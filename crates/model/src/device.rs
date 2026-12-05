@@ -1,10 +1,13 @@
 //! Which physical device a Signal comes from, as a Vizlet stores it so it finds the device again
 //! after a restart or a replug.
 
+use serde::{Deserialize, Serialize};
+
 /// A device's identity: vendor ID, product ID and serial number, with the device path as the
 /// tie-break when the serial is missing or two devices share one
 /// (`docs/vizlet-and-node-system.md`, Multi-Device Identity).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(from = "StoredDeviceIdentity")]
 pub struct DeviceIdentity {
     vendor_id: u16,
     product_id: u16,
@@ -65,6 +68,27 @@ impl DeviceIdentity {
     }
 }
 
+/// A device identity as a file holds it, read through [`DeviceIdentity::new`] so an empty serial
+/// still counts as no serial.
+#[derive(Deserialize)]
+struct StoredDeviceIdentity {
+    vendor_id: u16,
+    product_id: u16,
+    serial: Option<String>,
+    path: String,
+}
+
+impl From<StoredDeviceIdentity> for DeviceIdentity {
+    fn from(stored: StoredDeviceIdentity) -> DeviceIdentity {
+        DeviceIdentity::new(
+            stored.vendor_id,
+            stored.product_id,
+            stored.serial.as_deref(),
+            &stored.path,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,6 +102,17 @@ mod tests {
     #[test]
     fn an_empty_serial_is_no_serial() {
         assert_eq!(stick(Some(""), "/dev/input/event5").serial(), None);
+    }
+
+    #[test]
+    fn an_empty_serial_in_a_file_loads_as_no_serial() {
+        let stored = StoredDeviceIdentity {
+            vendor_id: VKB.0,
+            product_id: VKB.1,
+            serial: Some(String::new()),
+            path: "/dev/input/event5".to_owned(),
+        };
+        assert_eq!(DeviceIdentity::from(stored).serial(), None);
     }
 
     #[test]

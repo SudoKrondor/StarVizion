@@ -1,0 +1,59 @@
+//! The ids of the things a user builds. Each is generated once, when the thing is made, and never
+//! changes: every reference resolves through it, never through a name or a file name
+//! (`docs/holoframes-and-persistence.md`, Vizlet Persistence).
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+// WHY: four ids with the same shape but different meanings; a macro keeps them identical without
+// letting one be passed where another is expected.
+macro_rules! item_id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(Uuid);
+
+        impl $name {
+            /// A new, random (v4) id.
+            pub fn generate() -> $name {
+                $name(Uuid::new_v4())
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+    };
+}
+
+item_id!(
+    /// A Synapse's id.
+    SynapseId
+);
+item_id!(
+    /// An Engram's id.
+    EngramId
+);
+item_id!(
+    /// A NeuroNode's id.
+    NeuroNodeId
+);
+item_id!(
+    /// A Vizlet's id.
+    VizletId
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_ids_differ() {
+        assert_ne!(SynapseId::generate(), SynapseId::generate());
+    }
+}

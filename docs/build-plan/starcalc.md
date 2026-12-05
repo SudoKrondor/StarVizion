@@ -56,6 +56,18 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 
 Hand-off notes, newest first:
 
+- 2026-12-05 (from Model slice 1, not a StarCalc slice): **Synapse slots (D26, D29) need StarCalc decisions** before
+  slice 5 can run them. Alan wants to see each pick and its reason. From the v2 mockup:
+  - Slot syntax. Krondor's recommendation: pins are plain names (`X`, not `in.X`); `engram.<property>` is the only
+    dotted name, allowed by the lexer after `engram` only. Slots run once per Object, so `engram` is the Object being
+    changed, unambiguous with two Objects.
+  - Pairs: position and size are written `(in.X, in.Y)`, but StarCalc has no pair type: split slots, or a point type.
+  - Functions the mockup uses that StarCalc lacks: `length()`, `rising()`, `dark()`.
+  - A local that reads its own last value (the Toggle: `on = rising(in.Press) ? !on : on`).
+  - Slot units (−1..1 from the centre, `signals-and-synapses.md`, Open).
+  - The slots are stored in `starvizion_model::Slots` (seven, `fill` for Bars), the Script view as the Synapse's
+    locals (`Synapse::locals`), and input defaults as literals (`ValueInput::default`).
+
 - 2026-12-04 (Render and editor slice 9, not a StarCalc slice): `CompiledExpr::reads_time()` was added for the
   proof-of-concept Vizlet: whether an expression reads `time` or `deltaTime`, counting branches not taken. Slice 5's
   "reads time" report can build on it.

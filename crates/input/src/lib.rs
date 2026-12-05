@@ -19,7 +19,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryIter};
 use std::thread::{self, JoinHandle};
 
-pub use signal::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
+pub use signal::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalValue};
+// WHY: the type lives in `model` so a Vizlet file can store it (D25); re-exported so callers of
+// this crate need not know that.
+pub use starvizion_model::SignalKind;
 
 /// The input thread. Dropping it stops the thread and waits for it (at most a tenth of a second).
 pub struct InputThread {

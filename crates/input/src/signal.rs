@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU16;
 
-use starvizion_model::DeviceIdentity;
+use starvizion_model::{DeviceIdentity, SignalKind};
 
 /// A connected device, for as long as it stays connected. A replugged device gets a new key; its
 /// [`DeviceIdentity`] is what finds it again.
@@ -14,13 +14,6 @@ impl DeviceKey {
     pub fn new(raw: u32) -> DeviceKey {
         DeviceKey(raw)
     }
-}
-
-/// The two kinds of controller Signal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SignalKind {
-    Button,
-    Axis,
 }
 
 /// One numbered Signal on one device: "Device 2, Axis 6". Numbers start at 1.

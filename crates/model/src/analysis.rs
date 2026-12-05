@@ -1,0 +1,142 @@
+//! What a Vizlet's graph implies but never stores: the order its nodes are evaluated in, whether
+//! each Synapse is Sensory or Motor, and whether each NeuroNode is Live or Static
+//! (`docs/signals-and-synapses.md`, Sensory and Motor; `docs/vizlet-and-node-system.md`, NeuroNode
+//! Modes; D22, D26).
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use crate::{Graph, GraphError, Library, NodeId, NodeKind};
+
+/// A Synapse is Sensory if data reaches it (a Signal, directly or through other Synapses), else
+/// Motor. Engrams read nothing, so they never make a Synapse Sensory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SynapseKind {
+    Sensory,
+    Motor,
+}
+
+/// A NeuroNode is Live if what feeds its Draw pin carries data, else Static.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NeuroNodeMode {
+    Live,
+    Static,
+}
+
+/// The derived facts of one graph, worked out together in one pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Analysis {
+    order: Vec<NodeId>,
+    synapse_kinds: HashMap<NodeId, SynapseKind>,
+    neuronode_modes: HashMap<NodeId, NeuroNodeMode>,
+}
+
+impl Analysis {
+    /// Every node, each after all the nodes that feed it. Nodes that do not depend on each other
+    /// keep the order they were added in.
+    pub fn evaluation_order(&self) -> &[NodeId] {
+        &self.order
+    }
+
+    /// The kind of a Synapse node; `None` if `node` is not one.
+    pub fn synapse_kind(&self, node: NodeId) -> Option<SynapseKind> {
+        self.synapse_kinds.get(&node).copied()
+    }
+
+    /// The mode of a NeuroNode node; `None` if `node` is not one.
+    pub fn neuronode_mode(&self, node: NodeId) -> Option<NeuroNodeMode> {
+        self.neuronode_modes.get(&node).copied()
+    }
+}
+
+impl Graph {
+    /// Works out the evaluation order, Synapse kinds and NeuroNode modes.
+    ///
+    /// # Errors
+    ///
+    /// A graph whose wires form a loop, or name a node it does not have, cannot be ordered. Wires
+    /// are checked as they are added, so only a hand-edited file gets here.
+    pub fn analyse(&self, library: &Library) -> Result<Analysis, GraphError> {
+        let order = self.evaluation_order(library)?;
+        let mut carries_data = HashSet::new();
+        let mut synapse_kinds = HashMap::new();
+        let mut neuronode_modes = HashMap::new();
+        for &id in &order {
+            let fed = self
+                .wires()
+                .iter()
+                .any(|wire| wire.to.node == id && carries_data.contains(&wire.from.node));
+            let kind = &self.node(id).expect("ordered nodes are in the graph").kind;
+            let data = match kind {
+                NodeKind::Signal(_) => true,
+                NodeKind::Engram(_) => false,
+                NodeKind::Synapse(_) => {
+                    let synapse_kind = if fed {
+                        SynapseKind::Sensory
+                    } else {
+                        SynapseKind::Motor
+                    };
+                    synapse_kinds.insert(id, synapse_kind);
+                    fed
+                }
+                NodeKind::NeuroNode(_) => {
+                    let mode = if fed {
+                        NeuroNodeMode::Live
+                    } else {
+                        NeuroNodeMode::Static
+                    };
+                    neuronode_modes.insert(id, mode);
+                    fed
+                }
+            };
+            if data {
+                carries_data.insert(id);
+            }
+        }
+        Ok(Analysis {
+            order,
+            synapse_kinds,
+            neuronode_modes,
+        })
+    }
+
+    /// Kahn's algorithm, taking ready nodes in the order they were added.
+    fn evaluation_order(&self, library: &Library) -> Result<Vec<NodeId>, GraphError> {
+        let mut waiting_on: HashMap<NodeId, usize> =
+            self.nodes().iter().map(|node| (node.id, 0)).collect();
+        for wire in self.wires() {
+            for end in [wire.from.node, wire.to.node] {
+                if !waiting_on.contains_key(&end) {
+                    return Err(GraphError::UnknownNode(end));
+                }
+            }
+            *waiting_on.get_mut(&wire.to.node).expect("checked above") += 1;
+        }
+        let mut ready: VecDeque<NodeId> = self
+            .nodes()
+            .iter()
+            .map(|node| node.id)
+            .filter(|id| waiting_on[id] == 0)
+            .collect();
+        let mut order = Vec::with_capacity(self.nodes().len());
+        while let Some(id) = ready.pop_front() {
+            order.push(id);
+            for wire in self.wires().iter().filter(|wire| wire.from.node == id) {
+                let count = waiting_on.get_mut(&wire.to.node).expect("checked above");
+                *count -= 1;
+                if *count == 0 {
+                    ready.push_back(wire.to.node);
+                }
+            }
+        }
+        if order.len() < self.nodes().len() {
+            let in_loop = self
+                .nodes()
+                .iter()
+                .filter(|node| !order.contains(&node.id))
+                .map(|node| self.label(node.id, library))
+                .collect();
+            return Err(GraphError::Loop { nodes: in_loop });
+        }
+        Ok(order)
+    }
+}

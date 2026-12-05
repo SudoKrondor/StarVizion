@@ -1,0 +1,238 @@
+//! A Synapse: StarCalc that shapes Signals and, through its slots, moves and changes the Engrams
+//! wired into it (`docs/signals-and-synapses.md`, Synapses and Engrams and slots; D26, D29).
+//!
+//! Everything StarCalc is stored as source text and is compiled by the app, never here.
+
+use serde::{Deserialize, Serialize};
+
+use crate::SynapseId;
+
+/// One Synapse, as stored in its own file and shared by every Vizlet that uses it.
+///
+/// Its pins are added through it, so each gets an id no other pin of this Synapse has had; wires
+/// refer to that id, so renaming or reordering a pin never breaks a wire (D29).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Synapse {
+    id: SynapseId,
+    pub name: String,
+    inputs: Vec<ValueInput>,
+    /// Object pins, top first: with two Objects, the first is drawn on top.
+    objects: Vec<PinId>,
+    /// The Script view: named values in order, each able to read the ones above it (D29).
+    pub locals: Vec<Local>,
+    outputs: Vec<ValueOutput>,
+    pub slots: Slots,
+    next_pin: u32,
+}
+
+/// A pin's id, unique within its Synapse and never reused there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PinId(u32);
+
+/// StarCalc's four value types, as a pin carries them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueType {
+    Number,
+    /// On or off.
+    Boolean,
+    Color,
+    Text,
+}
+
+/// A named input that reads a value: a Signal or another Synapse's output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ValueInput {
+    pub id: PinId,
+    pub name: String,
+    pub value_type: ValueType,
+    /// What the input reads when nothing is wired into it, or a placeholder Signal feeds it: a
+    /// StarCalc literal of the input's type, such as `0.5` or `#FF0000FF` (D28).
+    pub default: String,
+}
+
+/// A local: a name and the StarCalc that computes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Local {
+    pub name: String,
+    pub expression: String,
+}
+
+/// A named, typed output and the StarCalc that computes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ValueOutput {
+    pub id: PinId,
+    pub name: String,
+    pub value_type: ValueType,
+    pub expression: String,
+}
+
+/// What a Synapse changes on each Engram wired into it: one StarCalc formula per property, `None`
+/// (blank) keeping the Engram's own value (D26). `fill` acts on Bars only (D29).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Slots {
+    pub position: Option<String>,
+    pub size: Option<String>,
+    pub color: Option<String>,
+    pub glow: Option<String>,
+    pub opacity: Option<String>,
+    pub rotation: Option<String>,
+    pub fill: Option<String>,
+}
+
+/// What one of a Synapse's pins is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SynapsePin {
+    Input(ValueType),
+    Object,
+    Output(ValueType),
+}
+
+impl ValueType {
+    /// An unset default: 0, off, white or empty text (D29).
+    pub fn default_literal(self) -> &'static str {
+        match self {
+            ValueType::Number => "0",
+            ValueType::Boolean => "false",
+            ValueType::Color => "#FFFFFFFF",
+            ValueType::Text => "\"\"",
+        }
+    }
+}
+
+impl Synapse {
+    /// A new Synapse with no pins, locals or slots.
+    pub fn new(name: &str) -> Synapse {
+        Synapse {
+            id: SynapseId::generate(),
+            name: name.to_owned(),
+            inputs: Vec::new(),
+            objects: Vec::new(),
+            locals: Vec::new(),
+            outputs: Vec::new(),
+            slots: Slots::default(),
+            next_pin: 0,
+        }
+    }
+
+    pub fn id(&self) -> SynapseId {
+        self.id
+    }
+
+    pub fn inputs(&self) -> &[ValueInput] {
+        &self.inputs
+    }
+
+    pub fn objects(&self) -> &[PinId] {
+        &self.objects
+    }
+
+    pub fn outputs(&self) -> &[ValueOutput] {
+        &self.outputs
+    }
+
+    /// Whether the Synapse has a Draw output: it does exactly when it takes an Engram.
+    pub fn draws(&self) -> bool {
+        !self.objects.is_empty()
+    }
+
+    /// Adds a value input with its type's unset default.
+    pub fn add_input(&mut self, name: &str, value_type: ValueType) -> PinId {
+        let id = self.next_pin_id();
+        self.inputs.push(ValueInput {
+            id,
+            name: name.to_owned(),
+            value_type,
+            default: value_type.default_literal().to_owned(),
+        });
+        id
+    }
+
+    /// Adds an Object pin below the ones already there.
+    pub fn add_object(&mut self) -> PinId {
+        let id = self.next_pin_id();
+        self.objects.push(id);
+        id
+    }
+
+    /// Adds a typed output computed by `expression`.
+    pub fn add_output(&mut self, name: &str, value_type: ValueType, expression: &str) -> PinId {
+        let id = self.next_pin_id();
+        self.outputs.push(ValueOutput {
+            id,
+            name: name.to_owned(),
+            value_type,
+            expression: expression.to_owned(),
+        });
+        id
+    }
+
+    /// What the pin with this id is, if this Synapse has it.
+    pub fn pin(&self, id: PinId) -> Option<SynapsePin> {
+        if let Some(input) = self.inputs.iter().find(|input| input.id == id) {
+            return Some(SynapsePin::Input(input.value_type));
+        }
+        if self.objects.contains(&id) {
+            return Some(SynapsePin::Object);
+        }
+        self.outputs
+            .iter()
+            .find(|output| output.id == id)
+            .map(|output| SynapsePin::Output(output.value_type))
+    }
+
+    fn next_pin_id(&mut self) -> PinId {
+        let id = PinId(self.next_pin);
+        self.next_pin += 1;
+        id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_pin_gets_its_own_id_and_is_found_by_it() {
+        let mut synapse = Synapse::new("XY Position");
+        let x = synapse.add_input("X", ValueType::Number);
+        let object = synapse.add_object();
+        let out = synapse.add_output("Distance", ValueType::Number, "sqrt(X^2)");
+        assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Number)));
+        assert_eq!(synapse.pin(object), Some(SynapsePin::Object));
+        assert_eq!(
+            synapse.pin(out),
+            Some(SynapsePin::Output(ValueType::Number))
+        );
+        assert_eq!(synapse.pin(PinId(99)), None);
+    }
+
+    #[test]
+    fn a_new_input_reads_its_types_unset_default() {
+        let mut synapse = Synapse::new("Defaults");
+        for value_type in [
+            ValueType::Number,
+            ValueType::Boolean,
+            ValueType::Color,
+            ValueType::Text,
+        ] {
+            synapse.add_input("in", value_type);
+        }
+        let defaults: Vec<&str> = synapse
+            .inputs()
+            .iter()
+            .map(|input| input.default.as_str())
+            .collect();
+        assert_eq!(defaults, ["0", "false", "#FFFFFFFF", "\"\""]);
+    }
+
+    #[test]
+    fn a_synapse_draws_only_when_it_takes_an_engram() {
+        let mut synapse = Synapse::new("Breathe");
+        synapse.add_output("Glow", ValueType::Number, "sin(time)");
+        assert!(!synapse.draws());
+        synapse.add_object();
+        assert!(synapse.draws());
+    }
+}

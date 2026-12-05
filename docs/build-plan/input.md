@@ -23,7 +23,7 @@ StarVizion only reads: it never opens a device exclusively and never sends anyth
 |---|---|---|
 | `crates/input/Cargo.toml` | Depends on `starvizion-model`, `sdl3-sys` (SDL3 built from source, joystick only), `tracing` | 1 |
 | `crates/input/src/lib.rs` | `InputThread` (start with a wake callback, `events()`, stop on drop), `InputError` | 1 |
-| `crates/input/src/signal.rs` | `DeviceKey`, `SignalKind`, `SignalId`, `SignalValue`, `DeviceInfo`, `InputEvent` | 1 |
+| `crates/input/src/signal.rs` | `DeviceKey`, `SignalId`, `SignalValue`, `DeviceInfo`, `InputEvent`; `SignalKind` moved to `model` in Model slice 1 and is re-exported from `input` | 1, Model 1 |
 | `crates/input/src/device_state.rs` | Axis normalization, hat expansion, change-only publishing (plain data, tested) | 1 |
 | `crates/input/src/sdl.rs` | The SDL3 backend: the only module with `unsafe`; the input thread's loop | 1 |
 | `crates/input/examples/signals.rs` | Prints every device and change, for checking real hardware | 1 |
