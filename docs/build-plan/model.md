@@ -35,6 +35,7 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
 | `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.<kind>.json` file per item, `"format": 1`, atomic writes, rename with the item | 2 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
+| `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
 | `Graph::repair`, `Synapse::repair_next_pin` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones | 2 |
 | `crates/model/tests/files.rs`, `tests/autosave.rs`, `tests/common/mod.rs` | Round trip, file names, rename, missing and malformed entries, format version, duplicates; autosave writes and failures | 2 |
 | `crates/starvizion/src/user_library.rs` | Opens the default folder at start, logs what loaded and every problem, starts `Autosave`; the top bar shows its status, the Library view lists Vizlet names | 2 |

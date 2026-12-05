@@ -54,6 +54,8 @@ serde_json = "1.0"
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
+# WHY: the Editor's node graph (D21). No features: StarVizion stores graphs in its own files, not snarl's serde form.
+egui-snarl = { version = "0.13", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
 
 [profile.release]

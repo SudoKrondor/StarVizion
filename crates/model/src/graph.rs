@@ -187,6 +187,49 @@ impl Graph {
         Ok(())
     }
 
+    /// Takes the wire off an input, returning it; `None` if the input had none.
+    pub fn disconnect(&mut self, to: Endpoint) -> Option<Wire> {
+        let index = self.wires.iter().position(|wire| wire.to == to)?;
+        Some(self.wires.remove(index))
+    }
+
+    /// Takes a node out of this graph with its wires, its layer and its group membership. A
+    /// Synapse, Engram or NeuroNode stays in the library: other Vizlets may use it.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] if the graph has no such node.
+    pub fn remove_node(&mut self, id: NodeId) -> Result<(), GraphError> {
+        let index = self
+            .nodes
+            .iter()
+            .position(|node| node.id == id)
+            .ok_or(GraphError::UnknownNode(id))?;
+        self.nodes.remove(index);
+        self.wires
+            .retain(|wire| wire.from.node != id && wire.to.node != id);
+        self.layers.retain(|&layer| layer != id);
+        for group in &mut self.groups {
+            group.members.retain(|&member| member != id);
+        }
+        Ok(())
+    }
+
+    /// Moves a node on the graph.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] if the graph has no such node.
+    pub fn move_node(&mut self, id: NodeId, position: GraphPosition) -> Result<(), GraphError> {
+        let node = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .ok_or(GraphError::UnknownNode(id))?;
+        node.position = position;
+        Ok(())
+    }
+
     /// Sets the layer order, first = top.
     ///
     /// # Errors

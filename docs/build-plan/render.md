@@ -24,10 +24,12 @@ only when something it shows changed.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe on wgpu; no console window in Windows release builds | 1 |
-| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains its events and evaluates the Vizlet; top bar, bottom bar, the drawer, the current view, the Vizlet window | 1, 2, 9 |
+| `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains its events and evaluates the Vizlet; top bar, bottom bar, the drawer, the current view, the Vizlet window; hands every edited item to autosave | 1, 2, 9, 3 |
 | `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
-| `crates/starvizion/src/library_view.rs` | The Library view's three empty panes | 1 |
-| `crates/starvizion/src/editor_view.rs` | The Editor's Signals panel, graph area (empty) and right panel with its two tabs | 1, 9 |
+| `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane names each Vizlet, double-click opens it in the Editor | 1, 3 |
+| `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs | 1, 9, 3 |
+| `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (proof of concept, open Vizlets, "+ New Vizlet"), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete | 3 |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs, header, search, axis bars and button states; rows are drag sources carrying `DraggedSignal` | 2 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
@@ -49,6 +51,35 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-05, slice 3 done (checked by Krondor on Linux: building the Stick Dot chain, refused wires, Delete,
+  unwiring, Signal drops, and the graph surviving a restart).
+  - **Split:** the old slice 3 was written before D26 and was more than one session. It is now slice 3 (Graph
+    canvas, done), slice 10 (Selected Node panel) and slice 11 (Vizlet Window tab, Problems and Ctrl+F), all
+    approved by Krondor.
+  - Decided (Krondor, recorded in `ui-layout.md`, Document Tabs and the Graph): opening by double-click in the
+    Library view, a new Vizlet's name and window defaults, the toolbar's starting points, the Vizlet node's layer
+    pins, refused wires shown above the graph and in the Output Log (not Problems), click selection, Delete
+    removing a node from the Vizlet only, zoom 20% to 100%. The proof-of-concept Vizlet keeps its own tab until
+    slice 4 (option ii).
+  - Built that way: the model is the only source of truth; `graph_view::sync` brings egui-snarl's graph in line
+    with it before every frame and keeps each node's snarl id, so egui-snarl's selection never moves to another
+    node. A document holds a working copy of its Vizlet; each change is copied into the library and handed to
+    autosave. `Graph::disconnect`, `remove_node` and `move_node` were added to `crates/model`.
+  - Found (egui-snarl 0.13): it selects only with Shift (click or box), so the editor tracks its own click
+    selection (`Document::selected`); `final_node_rect` gives the node's rect in graph space; the response
+    `SnarlWidget::show` returns does not count as under the pointer while a node is, and its rect is not in screen
+    space, so the editor uses the area it gave the graph; on first show it fits the nodes into view up to 200%
+    unless `max_scale` is set; labels must be unselectable or they take the header drag. The headless tests in
+    `graph_editor.rs` (egui `Context::run_ui` with simulated pointer events) are the way to check such behaviour
+    without a window.
+  - Not built: nodes cannot be renamed or edited (slice 10); the Vizlet's window settings are not editable
+    (slice 11); groups are stored but not drawn; deleting a node never deletes its item's file; a wire to a pin a
+    Synapse no longer has stays in the model but is not drawn.
+  - For slice 10: the selected node is `Document::selected` (a `graph_view::Source`). An edit to a Synapse,
+    Engram or NeuroNode goes into the library and is returned as an `Item` from `GraphEditor::show`, like a new
+    node is now; the graph picks up new pins and names on its next `sync`. Slot formulas are stored, not compiled,
+    until StarCalc slice 5 settles the slot syntax (StarCalc brief, hand-off of 2026-12-05).
 
 - 2026-12-05: slice 3 is no longer blocked. StarCalc 2 and Model 1 and 2 are done, so slice 3 is **next** (on the
   path to 0.01) and slice 8 goes back to todo. For slice 3, start from the Model brief's slice 2 hand-off note
@@ -132,34 +163,35 @@ Device added/removed lines appear in the Output Log.
 Done when: the user sees live values, unplug and replug; with the stick still the app does not repaint; tests for the
 Signal table (add, change, remove, re-add keeps its tab). Depends on slice 1 and Input slice 1.
 
-### 3. Graph editor: **next**
+### 3. Graph canvas: **done** 2026-12-05
 
-Produces: one document tab per open Vizlet ("+ New Vizlet" makes one); an egui-snarl graph converted to and from the
-model (the model never sees egui-snarl types); Signal, Sensory Synapse, Motor Synapse, NeuroNode and Vizlet nodes with
-typed pins and coloured wires; wrong-type wires, a second wire into one input and loops refused with a message;
-Signals dropped from the Signals panel; LIVE/STATIC on NeuroNodes; Delete key and Ctrl+F. Right panel: Signal
-read-only; Synapse pins and StarCalc compiled on every keystroke with inline errors (Script view only); NeuroNode type
-(chosen once: Dot, Bar, Text), pins, property expressions, pin defaults; the Vizlet Window tab. StarCalc errors and
-refused wires listed in Problems with "Show in graph". Every edit is autosaved.
+*Rewritten 2026-12-05 for D26 and split: the right panel moved to slice 10, the Vizlet Window tab, Problems and
+Ctrl+F to slice 11.*
 
-Done when: the user builds a graph by hand (two axes → a Synapse → a Dot → the Vizlet) and it survives a restart; a
-Synapse typo shows inline and in Problems and clears when fixed; tests for the model ↔ graph conversion. New
-dependency to approve: `egui-snarl`.
+Produces: one document tab per open Vizlet ("+ New Vizlet" makes one; double-click in the Library view opens one);
+an egui-snarl graph converted to and from the model (the model never sees egui-snarl types); Signal, Synapse,
+Engram, NeuroNode and Vizlet nodes with typed pins and coloured wires; the toolbar's + Sensory Synapse, + Motor
+Synapse, + Engram, + NeuroNode; Signals dropped from the Signals panel; NeuroNodes wired into the Vizlet node's
+layer pins; wrong-type wires, a second wire into one input and loops refused with a message; SENSORY/MOTOR and
+LIVE/STATIC badges; moving nodes, unwiring, selecting and Delete. Every edit is autosaved.
 
-### 4. Vizlet windows: blocked (needs slice 3)
+Done when: the user builds a graph by hand (two axes → a Synapse with an Engram → a NeuroNode → the Vizlet) and it
+survives a restart; tests for the model ↔ graph conversion. New dependency: `egui-snarl` (approved).
+
+### 4. Vizlet windows: todo
 
 Produces: one egui viewport per Vizlet, opened when it is created or switched on: frameless, transparent, always on
 top, its saved size and position, no OS resize handles. Click-through follows its switch; locked stops dragging;
 when not click-through, left-drag moves it (position saved) and right-click gives Edit, Lock/Unlock, Close. `render`
 draws Dot, Bar and Text from plain evaluated values with egui's `Painter` (a deliberate, documented use of an egui
 type in `render`'s API), in Z-order. A window repaints only when marked dirty. Values come from pin defaults and
-constant expressions until slice 5.
+constant expressions until slice 5. Replaces the proof of concept's tab, `PocLayer` and `layer_panel.rs`.
 
 Done when: a new Vizlet's window appears at once; editing a Dot updates it at once; position survives a restart; the
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: blocked (needs slice 4 and StarCalc slice 5)
+### 5. Live evaluation: blocked (needs slices 4 and 10, and StarCalc slice 5)
 
 Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
 each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not
@@ -214,6 +246,31 @@ layer keeps its last good value; with the stick still, nothing repaints. The use
 always-on-top and dragging behave on Windows and Linux (findings into `vr-overlay.md`). Tests for mapping property
 values to shapes on plain data. New dependency to approve: an image decoder for PNG (`image`, PNG only). Depends on
 slice 2 and StarCalc slice 3.
+
+### 10. Selected Node panel: **next**
+
+*Split from slice 3, 2026-12-05.* Produces: the right panel's Selected Node tab for the selected graph node
+(`docs/ui-layout.md`, Right Panel: Selected Node): a Signal read-only with its live value; a Synapse's name, input
+pins (name, type, default) and output pins, add, rename and remove, each output and local compiled on every keystroke
+with its error inline; its "What it changes" slots (shown "keeps Engram value" while blank; stored, not compiled
+until StarCalc slice 5); an Engram's name, shape (Circle, Bar, Text), size, the shape's own values, look and effects;
+a NeuroNode's name, shown, mode and what draws on it; the Vizlet node's layers. Every edit autosaved and seen in the
+graph at once. Depends on slice 3.
+
+Done when: the user renames a Synapse and adds a pin, and the node changes in the graph; a typo in an output shows
+inline and clears when fixed; edits survive a restart; tests for adding, renaming and removing pins (a wire to a
+removed pin goes too).
+
+### 11. Vizlet Window tab, Problems and Ctrl+F: todo
+
+*Split from slice 3, 2026-12-05.* Produces: the Vizlet Window tab for the open Vizlet (`docs/ui-layout.md`, Vizlet
+Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background;
+always on top, click-through, locked; "When to show" with a checkbox per known game mode. Problems lists StarCalc
+errors and load problems with "Show in graph", which opens the tab and selects the node; the button shows a count.
+Ctrl+F jumps to a node by name. Depends on slice 10.
+
+Done when: settings survive a restart; a StarCalc error appears in Problems and "Show in graph" selects its node;
+tests for the Problems list.
 
 ## Out of scope
 

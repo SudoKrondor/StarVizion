@@ -1,16 +1,18 @@
 //! The Library view, the landing page: Vizlets, HoloFrames and Properties, in thirds
 //! (`docs/ui-layout.md`, Library View). Until the Library view slice, the Vizlets pane only names
-//! the Vizlets read from the User Library.
+//! the Vizlets read from the User Library; double-clicking one opens it in the Editor.
 
 use eframe::egui::{self, Ui};
-use starvizion_model::Library;
+use starvizion_model::{Library, VizletId};
 
-pub fn show(ui: &mut Ui, library: &Library) {
+/// Returns the Vizlet the user double-clicked, to open in the Editor.
+pub fn show(ui: &mut Ui, library: &Library) -> Option<VizletId> {
     let third = ui.available_width() / 3.0;
-    egui::Panel::left("library_vizlets")
+    let opened = egui::Panel::left("library_vizlets")
         .resizable(true)
         .default_size(third)
-        .show(ui, |ui| vizlets(ui, library));
+        .show(ui, |ui| vizlets(ui, library))
+        .inner;
     egui::Panel::right("library_properties")
         .resizable(true)
         .default_size(third)
@@ -18,6 +20,7 @@ pub fn show(ui: &mut Ui, library: &Library) {
             pane(ui, "Properties", "Select a Vizlet or a HoloFrame.")
         });
     egui::CentralPanel::default().show(ui, |ui| pane(ui, "HoloFrames", "No HoloFrames yet."));
+    opened
 }
 
 fn pane(ui: &mut Ui, title: &str, empty: &str) {
@@ -26,19 +29,26 @@ fn pane(ui: &mut Ui, title: &str, empty: &str) {
     ui.weak(empty);
 }
 
-fn vizlets(ui: &mut Ui, library: &Library) {
-    let mut names: Vec<&str> = library
+fn vizlets(ui: &mut Ui, library: &Library) -> Option<VizletId> {
+    let mut vizlets: Vec<(&str, VizletId)> = library
         .vizlets()
-        .map(|vizlet| vizlet.name.as_str())
+        .map(|vizlet| (vizlet.name.as_str(), vizlet.id()))
         .collect();
-    if names.is_empty() {
+    if vizlets.is_empty() {
         pane(ui, "Vizlets", "No Vizlets yet.");
-        return;
+        return None;
     }
-    names.sort_unstable();
+    vizlets.sort_unstable_by_key(|&(name, _)| name);
     ui.heading("Vizlets");
     ui.separator();
-    for name in names {
-        ui.label(name);
+    let mut opened = None;
+    for (name, id) in vizlets {
+        let label = ui
+            .add(egui::Label::new(name).sense(egui::Sense::click()))
+            .on_hover_text("Double-click to open it in the Editor");
+        if label.double_clicked() {
+            opened = Some(id);
+        }
     }
+    opened
 }

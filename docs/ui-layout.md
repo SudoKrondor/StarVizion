@@ -52,6 +52,33 @@ Each open Vizlet is a document tab, like a file in a code editor, with its own g
 
 Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's shape and size. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
+*Built 2026-12-05 (Render and editor slice 3, decided by Krondor):*
+
+- **Opening.** Double-clicking a Vizlet's name in the Library view opens it as a tab; × on a tab closes the tab, not
+  the Vizlet. Until Vizlet windows are built (Render 4), the proof-of-concept Vizlet keeps a tab of its own.
+- **A new Vizlet** is called "New Vizlet", with a 300 × 300 window at (200, 200), always on top, not click-through,
+  not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
+  Settings exist.
+- **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input "In 1", one Object
+  pin (so a Draw output) and an output "Out 1"; **+ Motor Synapse** has only an output "Out 1" = `sin(time)`;
+  **+ Engram** is an orange Circle of size 10 with glow 0.5; **+ NeuroNode** is a shown, blank NeuroNode. Sensory or
+  Motor is still worked out from the wiring: the two buttons only differ in the pins they start with. A node is
+  added in the middle of the visible graph; a Signal where it is dropped.
+- **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
+  pin puts it at that place (moving it if it was a layer already); taking the wire off removes the layer, not the
+  NeuroNode. Only a NeuroNode's Layer goes into the Vizlet node.
+- **Wires.** A wire the model refuses (wrong type, an input already wired, a loop) is never drawn: the reason shows
+  above the graph and in the Output Log. It is not listed in Problems, which holds only what still needs fixing.
+  Right-clicking a pin, or clicking a wire twice, takes wires off.
+- **Selecting.** A click selects a node and outlines it in orange; a click on empty graph space clears it.
+  Shift+click or a Shift+drag box selects several.
+- **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
+  NeuroNode stays in the User Library, because another Vizlet may use it. The Vizlet node cannot be deleted.
+- **Zoom** goes from 20% to 100%, never larger: opening a graph, or double-clicking empty graph space, fits the
+  nodes into view at 100% at most.
+- Each Synapse shows its filled slots underneath (`colour = …`), an Engram its shape and size, a hidden NeuroNode
+  "hidden".
+
 **Every Vizlet has a live window.** There is no separate preview in the app: the Vizlet's own window on the desktop updates live as the user edits ("every change is reflected immediately; no OK, no Apply"). The mockup's "Vizlet Preview" view only simulates those windows, because a browser has no desktop.
 
 ### Right Panel: Selected Node

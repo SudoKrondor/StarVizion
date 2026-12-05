@@ -395,3 +395,62 @@ fn a_node_is_in_one_group_at_most() {
         })
     );
 }
+
+#[test]
+fn removing_a_node_takes_its_wires_layer_and_group_membership_with_it() {
+    let mut bench = Bench::new();
+    let axis = bench.signal(SignalKind::Axis, 1);
+    let xy = xy_position(&mut bench);
+    let circle = bench.engram("Orange Circle");
+    let stick_dot = bench.neuronode("Stick Dot");
+    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+    bench
+        .connect(fixed(circle), pin(xy.node, xy.object))
+        .unwrap();
+    bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
+    bench
+        .graph
+        .set_layers(vec![stick_dot], &bench.library)
+        .unwrap();
+    let at = GraphPosition::default();
+    bench
+        .graph
+        .add_group("Dot", vec![stick_dot, circle], at, &bench.library)
+        .unwrap();
+
+    bench.graph.remove_node(stick_dot).unwrap();
+
+    assert!(bench.graph.node(stick_dot).is_none());
+    assert_eq!(bench.graph.wires().len(), 2);
+    assert!(bench.graph.layers().is_empty());
+    assert_eq!(bench.graph.groups()[0].members, [circle]);
+    assert_eq!(
+        bench.graph.remove_node(stick_dot),
+        Err(GraphError::UnknownNode(stick_dot))
+    );
+}
+
+#[test]
+fn disconnecting_an_input_frees_it_for_another_wire() {
+    let mut bench = Bench::new();
+    let first = bench.signal(SignalKind::Axis, 1);
+    let second = bench.signal(SignalKind::Axis, 2);
+    let xy = xy_position(&mut bench);
+    bench.connect(fixed(first), pin(xy.node, xy.x)).unwrap();
+
+    let removed = bench.graph.disconnect(pin(xy.node, xy.x)).unwrap();
+    assert_eq!(removed.from, fixed(first));
+    assert_eq!(bench.graph.disconnect(pin(xy.node, xy.x)), None);
+    bench.connect(fixed(second), pin(xy.node, xy.x)).unwrap();
+}
+
+#[test]
+fn a_moved_node_keeps_its_new_position() {
+    let mut bench = Bench::new();
+    let circle = bench.engram("Orange Circle");
+    let to = GraphPosition { x: 120.0, y: -40.0 };
+
+    bench.graph.move_node(circle, to).unwrap();
+
+    assert_eq!(bench.graph.node(circle).unwrap().position, to);
+}

@@ -7,12 +7,13 @@ use eframe::egui::{self, Ui};
 
 use crate::shell::RightTab;
 
-/// `signals_panel` draws the Signals panel on the left; `selected_node` and `vizlet_window` draw
-/// the right panel's two tabs.
+/// `signals_panel` draws the Signals panel on the left, `graph` the document tabs and the graph in
+/// the centre; `selected_node` and `vizlet_window` draw the right panel's two tabs.
 pub fn show(
     ui: &mut Ui,
     right_tab: &mut RightTab,
     signals_panel: impl FnOnce(&mut Ui),
+    graph: impl FnOnce(&mut Ui),
     selected_node: impl FnOnce(&mut Ui),
     vizlet_window: impl FnOnce(&mut Ui),
 ) {
@@ -34,11 +35,5 @@ pub fn show(
                 RightTab::VizletWindow => vizlet_window(ui),
             }
         });
-    egui::CentralPanel::default().show(ui, |ui| {
-        ui.horizontal(|ui| ui.weak("Proof-of-concept Vizlet"));
-        ui.separator();
-        ui.centered_and_justified(|ui| {
-            ui.weak("No graph yet: the Vizlet's one layer is edited in the right panel.")
-        });
-    });
+    egui::CentralPanel::default().show(ui, graph);
 }

@@ -1,6 +1,8 @@
 //! The main window: top bar, the current view, the drawer and the bottom bar
 //! (`docs/ui-layout.md`). It repaints only on input or when something asks for it (D21).
 //!
+//! Edits made in the graph editor are kept in the library and handed to autosave.
+//!
 //! It also runs the proof-of-concept Vizlet: its layer is evaluated in [`eframe::App::logic`],
 //! which runs even while the main window is minimised, and its window is redrawn only when the
 //! layer changed.
@@ -9,10 +11,11 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 use starvizion_input::InputThread;
-use starvizion_model::{Autosave, Library, SaveStatus};
+use starvizion_model::{Autosave, Item, Library, SaveStatus};
 use tracing::Level;
 
 use crate::bitmap::BitmapImage;
+use crate::graph_editor::{GraphEditor, Tab};
 use crate::output_log::OutputLog;
 use crate::poc_vizlet::{PocLayer, PrimitiveKind};
 use crate::shell::{Drawer, Shell, View};
@@ -32,6 +35,7 @@ pub struct StarVizionApp {
     library: Library,
     /// The saver, or why the User Library could not be opened. The editor works without it.
     autosave: Result<Autosave, String>,
+    graph_editor: GraphEditor,
     layer: PocLayer,
     bitmap: BitmapImage,
     vizlet_window: VizletWindow,
@@ -68,6 +72,7 @@ impl StarVizionApp {
             output_log,
             library,
             autosave,
+            graph_editor: GraphEditor::default(),
             layer: PocLayer::default(),
             bitmap: BitmapImage::default(),
             vizlet_window: VizletWindow::default(),
@@ -112,6 +117,55 @@ impl StarVizionApp {
         }
     }
 
+    /// Hands every changed item to autosave. Without a User Library nothing is saved; the top bar
+    /// says so.
+    fn save(&self, changed: Vec<Item>) {
+        let Ok(autosave) = &self.autosave else {
+            return;
+        };
+        for item in changed {
+            autosave.mark_dirty(item);
+        }
+    }
+
+    /// The Editor view. Its right panel edits the proof-of-concept Vizlet while that tab is shown.
+    fn editor(&mut self, ui: &mut Ui) {
+        let input_error = self.input.as_ref().err().map(String::as_str);
+        let proof_of_concept = self.graph_editor.active == Tab::ProofOfConcept;
+        let mut edited = false;
+        let mut changed = Vec::new();
+        editor_view::show(
+            ui,
+            &mut self.shell.right_tab,
+            |ui| signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error),
+            |ui| changed = self.graph_editor.show(ui, &mut self.library),
+            |ui| {
+                if !proof_of_concept {
+                    ui.weak("The selected node is edited here in a later slice.");
+                    return;
+                }
+                edited = layer_panel::selected_node(
+                    ui,
+                    &mut self.layer,
+                    &mut self.bitmap,
+                    &self.signals,
+                );
+            },
+            |ui| {
+                if !proof_of_concept {
+                    ui.weak("The Vizlet's window settings are edited here in a later slice.");
+                    return;
+                }
+                layer_panel::vizlet_window(ui, &mut self.vizlet_window);
+            },
+        );
+        self.save(changed);
+        if edited {
+            // WHY: the edit is evaluated in `logic`, which runs before the next pass.
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// A file dropped on the main window becomes the Bitmap layer's image.
     fn take_dropped_file(&mut self, context: &egui::Context) {
         let dropped = context.input(|input| {
@@ -147,31 +201,13 @@ impl eframe::App for StarVizionApp {
                 .show(ui, |ui| drawer_contents(ui, drawer, &self.output_log));
         }
         match self.shell.view {
-            View::Library => library_view::show(ui, &self.library),
-            View::Editor => {
-                let input_error = self.input.as_ref().err().map(String::as_str);
-                let mut edited = false;
-                editor_view::show(
-                    ui,
-                    &mut self.shell.right_tab,
-                    |ui| {
-                        signals_panel::show(ui, &mut self.signals_panel, &self.signals, input_error)
-                    },
-                    |ui| {
-                        edited = layer_panel::selected_node(
-                            ui,
-                            &mut self.layer,
-                            &mut self.bitmap,
-                            &self.signals,
-                        );
-                    },
-                    |ui| layer_panel::vizlet_window(ui, &mut self.vizlet_window),
-                );
-                if edited {
-                    // WHY: the edit is evaluated in `logic`, which runs before the next pass.
-                    ui.ctx().request_repaint();
+            View::Library => {
+                if let Some(id) = library_view::show(ui, &self.library) {
+                    self.graph_editor.open(id, &self.library);
+                    self.shell.view = View::Editor;
                 }
             }
+            View::Editor => self.editor(ui),
         }
         self.take_dropped_file(ui.ctx());
         self.vizlet_window.show(ui.ctx());

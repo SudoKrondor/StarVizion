@@ -8,6 +8,8 @@
 mod app;
 mod bitmap;
 mod editor_view;
+mod graph_editor;
+mod graph_view;
 mod layer_panel;
 mod library_view;
 mod output_log;
