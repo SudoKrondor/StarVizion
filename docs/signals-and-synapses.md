@@ -123,7 +123,8 @@ into a toggle, combining two axes into an XY position, turning a fuel percentage
 - **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
   (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal
   feeds the input nothing, so the input reads its default until a real Signal replaces the placeholder
-  ([Placeholder Signals](#placeholder-signals)).
+  ([Placeholder Signals](#placeholder-signals)). Colour inputs default to white and text inputs to empty text
+  (D29).
 - **Outputs** are named and typed (number, boolean, colour or text), plus **Draw** (a visual object) on a Synapse
   that takes Engrams ([Engrams and slots](#engrams-and-slots)).
 - **Data flow only.** The graph carries values; it has no events or flow control. A condition is a StarCalc
@@ -156,7 +157,12 @@ no input pins. A Synapse is where it is moved and changed:
   variables (`in.X`, `in.Glow`) and `engram.<property>` is the value that came in (`engram.colour`,
   `engram.position`). Examples: `position = (in.X, in.Y)`; `colour = (in.Axis + 1) / 2 > 0.9 ? red : engram.colour`.
 - **Script.** When one formula per slot is not enough, the Synapse holds a longer StarCalc script, run before the
-  slots: its pins feed variables and its results fill the slots. Same engine, Script or Visual view.
+  slots: its pins feed variables and its results fill the slots. Same engine, Script or Visual view. *D29:* the
+  script **is the Synapse's locals** shown as text (named values in order, each able to use the ones above it).
+  Simple formulas are typed on the node or in the right panel; double-clicking a Synapse opens the **Synapse
+  editor**, a bigger code view in its own tab or window.
+- **Bar fill** (*D29*). Beside the six slots, a Synapse must be able to drive a Bar Engram's fill (from one end or
+  the centre, colour changing with the amount). A seventh slot or shape-specific slots: Krondor's call.
 - **Draw output.** The changed Engram. It goes to a NeuroNode's Draw pin, or to another Synapse's Object pin, so
   changes chain: **XY Position** (position and glow) → **Edge Warning** (colour) → the Stick Dot NeuroNode.
 - **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.

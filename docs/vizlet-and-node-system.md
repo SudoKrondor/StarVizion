@@ -90,6 +90,8 @@ The Grid primitive covers the common named grid types (square, circle, radial, h
 
 **Changed by Synapse slots:** position, size, colour, glow, opacity, rotation. A blank slot keeps the Engram's value. Shape-specific properties below (a Bar's fill, a Text's content) are base values on the Engram; which of them also get Synapse slots is settled when Synapse evaluation is built (a Throttle Bar fills from an axis, so Bar fill needs one).
 
+**Size** (*D29*) is each shape's main measure: a Circle's radius, a Bar's length, a Text's font size. The other values sit beside it: a Bar's thickness, fill and fill origin; a Text's content, font family, bold, italic and alignment. A Synapse must be able to drive a Bar's fill: a fixed, empty rectangle filled from an axis, from one end or from the centre, its colour changing with the amount (green to red). Both ways, fill as an Engram value and fill driven from a Synapse, are tried once Vizlets can be built.
+
 ### Parametric Primitive
 
 *The Parametric Engram is an open capability (D26): Alan expects it to draw a great deal more than the fixed shapes, and how far it goes is worked out as StarCalc grows.*

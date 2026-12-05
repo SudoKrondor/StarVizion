@@ -464,3 +464,27 @@ Dot with Halo".
 
 **What it changes:** the Model slice 1 recommendation to store Unix seconds and to leave the version number until
 after 0.01. D9 (formats change freely before 1.0) still holds; the version number is how those changes are detected.
+
+## D29. Model slice 1 plan: wires in the Vizlet, Engram size, script = locals, and four UI asks
+
+*Alan, 2026-12-05, answering Krondor's "Model slice 1 plan, after D26 to D28". The full replies are in
+[Model-Slice-1-Plan-Answers-2026-12-05.md](Model-Slice-1-Plan-Answers-2026-12-05.md).*
+
+- **The Vizlet graph holds every wire,** the Draw wire included, plus node positions, the layer order and groups.
+  The NeuroNode stores nothing about what feeds it. Every part of a graph has an id. *Replaces Alan's earlier answer
+  to Model slice 1 question 1.*
+- **Engram size** is each shape's main measure: a Circle's radius, a Bar's length, a Text's font size. The shape's
+  other values sit beside it. **A Synapse must also be able to drive a Bar's fill** (from one end or the centre,
+  colour changing with the amount); how (a fill slot or shape-specific slots) is Krondor's call, and both approaches
+  are tried once Vizlets can be built.
+- **Dates** use the `jiff` library and the computer's clock as it is.
+- **A Synapse's script is its locals,** shown as text. Simple formulas are typed on the node; **double-clicking a
+  Synapse opens a Synapse editor** (tab or window) for longer scripts. Simple, but powerful for those who want it.
+- **Colours** are stored as `"#RRGGBBAA"`. The editor gets a **colour picker**: palette, one way to dial a colour
+  (wheel and brightness bar with RGB, HSL and hex fields), "Add to palette", OK.
+- **Game modes** are stored as opaque ids from the provider. The per-Vizlet mode list Alan wants is in
+  [UI Layout — Elite Dangerous Modes](ui-layout.md#elite-dangerous-modes-v1-via-the-elite-intel-plugin).
+- **Colour and text Synapse inputs** default to white and empty text.
+- **Layer order** is an ordered list of NeuroNode ids, first = top (frontmost). A hand-edited, broken file is the
+  user's problem; a message in Problems is enough.
+- **Groups:** a node is in at most one group, groups don't nest, a collapsed group stores one position.

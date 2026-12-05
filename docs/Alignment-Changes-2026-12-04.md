@@ -105,6 +105,20 @@ StarVizion's version). Per-Vizlet game-mode visibility checkboxes in 0.01, with 
 over. New D28; Model slices 1 and 2 and `holoframes-and-persistence.md` updated. All seven questions are now
 answered.
 
+## Model slice 1 plan answers (2026-12-05)
+
+Krondor sent a revised Model slice 1 plan with nine decisions. Alan accepted all nine and added four asks.
+Recorded as D29; reply for Krondor in `Model-Slice-1-Plan-Answers-2026-12-05.md`.
+
+| Decision | Where |
+|---|---|
+| Every wire, positions, layer order (ordered NeuroNode ids, first = top) and groups in the Vizlet graph; ids on every part | D29; `holoframes-and-persistence.md`; Model brief |
+| Engram size = main measure; a Synapse can drive a Bar's fill | D29; `vizlet-and-node-system.md`; `signals-and-synapses.md` |
+| `jiff` for dates; `#RRGGBBAA`; opaque mode ids; white / empty text defaults; groups don't nest | D29; Model brief |
+| Script = locals; Synapse editor on double-click | D29; `signals-and-synapses.md`; `ui-layout.md` |
+| Colour picker | D29; `ui-layout.md` (Colour Picker) |
+| Wanted game-mode list | `ui-layout.md` (Elite Dangerous Modes) |
+
 ## To bring to Krondor
 
 1. **CODING_STANDARD.md, Concurrency and the Render Loop:** "StarCalc expressions are parsed once and evaluated every

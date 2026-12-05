@@ -41,6 +41,12 @@ Hand-off notes, newest first:
   (axis or button) type moves into `model`, as with the device identity (D25). Question 7 is still open. Alan's
   rule: never adopt a recommendation by default, even on small coding details; show Alan what is suggested and why,
   so he can decide.
+- 2026-12-05 (Alan, D29): **all nine decisions of Krondor's slice 1 plan accepted**
+  ([answers](../Model-Slice-1-Plan-Answers-2026-12-05.md)). Every wire, the Draw wire included, lives in the Vizlet
+  graph (replaces Alan's earlier question 1 answer); Engram size = main measure, and a Synapse must also drive a
+  Bar's fill (how is Krondor's call); `jiff` for dates; script = locals; `#RRGGBBAA`; opaque mode ids; white and
+  empty text defaults; layer order = ordered NeuroNode list, first = top; groups don't nest. The slice text below is
+  read with these applied.
 - 2026-12-04 (Alan, question 7): pin defaults stored as StarCalc literals with their type: yes. **Dates are not Unix
   seconds:** every date StarVizion stores is a plain, sortable UTC timestamp, year-month-day-hour-minute-second
   (ISO 8601, `2026-12-04T23:24:00Z`), so files sort chronologically (Alan's call over the recommendation). **File

@@ -59,7 +59,7 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
-- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for Position, Size, Colour, Glow, Opacity and Rotation, showing "keeps Engram value" while blank. Below it, an optional **Script** with a **Script / Visual** view switch (one engine), run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below.
+- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for Position, Size, Colour, Glow, Opacity and Rotation, showing "keeps Engram value" while blank. Below it, an optional **Script** with a **Script / Visual** view switch (one engine), run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor**, a bigger code view in its own tab or window for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel.
 - **Engram:** **What it draws** (shape, chosen from Circle, Square, Triangle, Line, Arc, Bar, Text, grids, Bitmap and Parametric; size, or text and font size), **Used by** (the Synapses it feeds, read-only), **Look** (colour, opacity, shown) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its layers top to bottom, and a link to the Vizlet Window tab.
@@ -100,6 +100,17 @@ The expression editor is not a modal dialog — it is a persistent panel within 
 
 Each expression field has a control that expands the field into a larger editing surface with: the expression text in a larger input area; a clickable list of all available variables (input pins, locals, window variables for a NeuroNode, time variables); a clickable list of available functions; a live current-value readout; and a valid/invalid indicator. The specific layout of this expanded surface (inline expansion, side panel, or popover) is an implementation detail.
 
+## Colour Picker
+
+*Alan, 2026-12-05 (D29).* Clicking any colour box opens one dialog:
+
+- a **palette** of saved colours, to pick from at once
+- **one** way to dial a colour: a colour wheel with a brightness bar, plus RGB, HSL and hex fields
+- **Add to palette**, which saves the dialled colour
+- **OK**, which applies the colour to whatever was being edited (Cancel leaves it as it was).
+
+Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
+
 ## Global Settings
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
@@ -127,6 +138,18 @@ The first release ships mode detection for one game, Elite Dangerous: Odyssey, s
 | On Foot | Journal disembark event |
 | Docked / Station | Journal docked event |
 | Supercruise | Journal supercruise-entry event |
+
+**Modes Alan wants as per-Vizlet checkboxes** (*Alan, 2026-12-05, D29*), wherever Elite Intel can detect them:
+
+- Main modes: **Ship, SRV, On foot**.
+- Also: SRV turret, Multi-crew, Camera mode, Galaxy map, System map, FSS, DSS, Colonisation placement, Supercruise
+  vs normal flight, Hyperspace jump, Analysis vs combat, Docked and landed (at a station, and on a planet if
+  detectable).
+- Not wanted: Fighter (it is the same as a ship), looking at panels, General.
+- To check: which modes apply in a fighter, the Nomad and the Rhino (multi-crew).
+
+A Vizlet file stores each mode as an opaque id exactly as the provider reports it; StarVizion never names a game
+mode itself (D29).
 
 Mode detection is best-effort. If the provider stops reporting, or the mode is ambiguous, Vizlets fall back to their manual state (whatever the user last set).
 
