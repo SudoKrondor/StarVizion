@@ -67,6 +67,7 @@ Hand-off notes, newest first:
   - Slot units (−1..1 from the centre, `signals-and-synapses.md`, Open).
   - The slots are stored in `starvizion_model::Slots` (seven, `fill` for Bars), the Script view as the Synapse's
     locals (`Synapse::locals`), and input defaults as literals (`ValueInput::default`).
+  - 2026-12-06: Alan answered all five ([answers](../StarCalc-Slot-Answers-2026-12-06.md)).
 
 - 2026-12-04 (Render and editor slice 9, not a StarCalc slice): `CompiledExpr::reads_time()` was added for the
   proof-of-concept Vizlet: whether an expression reads `time` or `deltaTime`, counting branches not taken. Slice 5's
