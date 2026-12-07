@@ -55,6 +55,9 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-06: Alan answered Krondor's eight build picks, the Engram shape and anchor questions, the D28 file-version
+  question and D32 ([answers](../Build-Pick-Answers-2026-12-06.md)).
+
 - 2026-12-05, slice 4 built (Krondor's plan; checks below are pending).
   - Decided (Krondor and Alan, **D32**): Windows draws with OpenGL (eframe's glow), Linux keeps wgpu. wgpu's DX12
     surfaces are opaque on the Windows desktop (white), its DirectComposition mode made things worse, and glow passed

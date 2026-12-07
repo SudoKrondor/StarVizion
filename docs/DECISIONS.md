@@ -458,6 +458,7 @@ Dot with Halo".
   number. All files written by one release carry the same number. On load, an older version is upgraded, and a newer
   one is refused with a clear message rather than half-read. The version goes up when the file layout changes.
   *Open (Alan):* whether the format version simply follows StarVizion's own version or moves on its own.
+  *Answered (Alan, 2026-12-06):* see [Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md), File versioning.
 - **Dates.** Every date StarVizion stores is a UTC timestamp written year, month, day, hour, minute, second (ISO 8601,
   `2026-12-04T23:24:00Z`), so dates sort chronologically as text. Not Unix seconds.
 - **Pin defaults** are stored as StarCalc literals with their type (`0.5`, `true`, `#FF0000`, `"text"`), checked when
