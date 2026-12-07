@@ -322,6 +322,10 @@ device path as the tie-break when serials are missing or identical ([Signals](si
 StarVizion wants, and reports VID/PID, serial and path. D13 rejected SDL's *game-controller* API (and `gilrs`)
 because it forces an Xbox layout. The joystick API does not. Alan has used SDL3 for the same job in BindForge.
 
+*Changed by Input slice 1 and confirmed by Alan, 2026-12-06 (build Pick 1):* StarVizion uses the `sdl3-sys`
+bindings, not the `sdl3` wrapper crate, which runs only on the main thread and does not expose a joystick's vendor
+and product ID, serial or device path.
+
 **What it supersedes in D13:** the hand-written per-OS backends. D13's reasons, "one interface in
 `crates/input`" (nothing above the input layer knows SDL is there) and the Linux udev rule (D6) still apply.
 
@@ -458,7 +462,9 @@ Dot with Halo".
   number. All files written by one release carry the same number. On load, an older version is upgraded, and a newer
   one is refused with a clear message rather than half-read. The version goes up when the file layout changes.
   *Open (Alan):* whether the format version simply follows StarVizion's own version or moves on its own.
-  *Answered (Alan, 2026-12-06):* see [Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md), File versioning.
+  *Answered (Alan, 2026-12-06, [D35](#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* it moves on its own.
+  Every file carries **two stamps**: the StarVizion version that saved it (`"starvizion": "0.01"`) and the format
+  version, which goes up only when the way that kind of file is written changes.
 - **Dates.** Every date StarVizion stores is a UTC timestamp written year, month, day, hour, minute, second (ISO 8601,
   `2026-12-04T23:24:00Z`), so dates sort chronologically as text. Not Unix seconds.
 - **Pin defaults** are stored as StarCalc literals with their type (`0.5`, `true`, `#FF0000`, `"text"`), checked when
@@ -636,9 +642,45 @@ one surface to build.
 **What it changes:** "two ways to build, one engine" (`signals-and-synapses.md`, `ui-layout.md`'s Script / Visual
 switch) is dropped.
 
-**Still to check (Krondor, 2026-12-06):** Alan suggests egui_dock with egui's multiple viewports, and asks whether
-that works with OpenGL on Windows (D32). Multiple viewports already do: every Vizlet window is one, drawn with OpenGL
-on Windows since Render slice 4. But egui_dock (0.22 is the release for our egui 0.37; 0.23 needs egui 0.38) tears a
-tab off into a floating window *inside* the main window, not into its own OS window, so it cannot reach another
-monitor by itself. Tearing off onto another monitor means showing a torn-off panel in a viewport of its own, which
-StarVizion would build on top of egui_dock or without it. Decided when the docking slice is planned.
+**Tear-off is real** (*Alan, 2026-12-06*): a torn-off panel is its own OS window that can go onto another monitor.
+Window positions are remembered, and panels can dock in the main window or in any torn-off window. *Krondor's note:*
+multiple OS windows already work with OpenGL on Windows (every Vizlet window is one), but egui_dock (0.22 for our egui
+0.37) tears tabs off only into floating windows inside the main window, so showing a torn-off window in a viewport of
+its own is StarVizion's to build, on top of egui_dock or without it. How is decided when the docking slice is
+planned.
+## D35. Build picks: inputs name themselves, names are unique, files carry two versions
+
+*Alan, 2026-12-06, answering Krondor's eight build picks in
+[Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md). Pick 3 and the Engram answers are in D33, the
+SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
+
+- **Synapse inputs name themselves (Pick 2).** Wiring a Signal onto a Synapse, or onto its "+ add input", creates the
+  input: its label comes from the Signal ("Axis 1", or the Signal's user-given name once Signals can be renamed) and
+  its variable from the label (`Axis1`). Editing the label updates the variable ("Lateral thrust" → `LateralThrust`)
+  **until the variable is used in a formula**; from then on the variable stays fixed, so formulas never break. Bind
+  names exported from BindForge are a future idea for Alan and Krondor.
+- **One node per item per graph (Pick 4).** An Engram appears once in a graph and is wired to as many Synapses as
+  needed; a separate Engram with its own shape and look is the user's choice, made by duplicating.
+- **Deleting (Pick 5).** Deleting a node removes it from that graph only; the User Library copy, saved chains and
+  groups included, stays. Items are deleted for good only in the Library view, and that is final (a backup system may
+  come later). The shipped Template Library can never be deleted or changed by the user.
+- **Refused wires (Pick 6)** show briefly above the graph and in the Output Log, never in Problems, which holds issues
+  in saved work. *As Render slice 3 built.*
+- **Graph zoom (Pick 7)** runs from 20% to 150%, and up to 200% on 4K-class screens if that is easy. egui already
+  follows the OS display scaling, so whether that covers 4K is checked before adding anything. A visible zoom readout
+  shows the current percentage and lets the user pick a level.
+- **Ids and names (Pick 8).** Every saved item (Vizlet, Synapse, Engram, NeuroNode, template, group) has a generated
+  UUID. A duplicate id can only come from outside StarVizion (a file copied by hand, an item imported twice), and the
+  newcomer gets a fresh id instead of one being silently dropped. **Names are unique per kind:** a Synapse, an Engram,
+  a NeuroNode, a Vizlet and a Signal may all be called "Throttle", but never two Synapses or two Vizlets. Naming,
+  renaming and saving refuse a taken name, and new items number themselves ("New Synapse 2"). Autosave 500 ms after
+  the first change is confirmed (D30).
+- **File versions.** Every file carries the StarVizion version that saved it (`"starvizion": "0.01"`) and its format
+  version (D28). An older format is recognised and upgraded on load. There is no per-item edit history.
+
+**What it changes:** the input variable no longer stays fixed from the start (Render slice 10); two files with one id
+no longer keep only the first (Model slice 2); the graph zoom no longer stops at 100% (Render slice 3).
+
+**To confirm with Alan:** Pick 4 says Engrams "still wire only to Synapses, never straight to a NeuroNode", but D26
+and the docs since let an Engram go straight into a NeuroNode's Draw pin, drawn as stored at the centre (a static
+grid or frame), and the graph allows it. The docs keep D26's rule until Alan confirms which he means.

@@ -38,6 +38,8 @@ note).
 
 Hand-off notes, newest first:
 
+- 2026-12-06 (docs, not a slice): Alan confirmed `sdl3-sys` over the `sdl3` wrapper (build Pick 1); D20 now says so.
+
 - 2026-12-04, slice 1 done (checked by Krondor with a Thrustmaster T.16000M, VKB Gladiator EVO R and VKB S-TECS on
   Linux).
   - Decided: axes map SDL's −32768..32767 to −1.0..1.0 one half at a time; a hat is four buttons (up, right, down,

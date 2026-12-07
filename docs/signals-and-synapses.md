@@ -146,8 +146,10 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   offers blocks (functions and snippets) to insert into the script instead.
 - **Inputs** are Signals or other Synapses' outputs, each given a variable name inside the Synapse. *Krondor,
   2026-12-05 (Render 10):* an input has a **label** (any text, shown on the node) and a **variable** (a StarCalc
-  name, what formulas read). The variable is suggested from the label when the input is added and never follows a
-  later rename of the label, so formulas keep working. Outputs have a label only. Inputs can come
+  name, what formulas read). *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* wiring a Signal onto a Synapse, or onto its
+  "+ add input", creates the input, its label taken from the Signal ("Axis 1", or the Signal's user-given name) and
+  its variable from the label (`Axis1`). Editing the label updates the variable until the variable is used in a
+  formula; from then on it stays fixed, so formulas keep working. Outputs have a label only. Inputs can come
   from different devices: a stick on one device and a twist rudder on another can feed one Synapse.
 - **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
   (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal

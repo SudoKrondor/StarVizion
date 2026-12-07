@@ -45,6 +45,8 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 
 - **How 0.01 draws its presets:** through their StarCalc formulas, which puts StarCalc slice 6 (the sweep) on the
   path to 0.01, or natively at first, with the formulas coming later. Settled in slice 5's plan.
+- **Can an Engram go straight into a NeuroNode?** D26 and the graph allow it (drawn as stored, at the centre); Alan's
+  Pick 4 says Engrams wire only to Synapses. To confirm with Alan (D35) before slice 5, which touches the graph rules.
 - **Old files:** Engrams saved as `"format": 1` have a Bar type and a size. Upgrade them on load (Alan's file
   versioning answer, `docs/Build-Pick-Answers-2026-12-06.md`) or, as D9 allows before 1.0, let them go. Settled in
   slice 5's plan.
@@ -66,9 +68,10 @@ Hand-off notes, newest first:
     from Line), familiar names as presets, names with capitals (`OuterRadius`), angles in degrees, on/off settings
     drivable, two anchors (size anchor and rotation pivot), Opacity on every Engram, and a gradient of up to 5 stops
     that lives on the Engram only. All are in `vizlet-and-node-system.md` (Engrams, Shape Presets) and D33.
-  - Not in this pass: the rest of Alan's build-pick answers that touch this crate (Pick 4, one Engram node per
-    graph; Pick 5, deleting keeps the file; Pick 8, unique ids and names unique per kind; the two version stamps per
-    file) are in `docs/Build-Pick-Answers-2026-12-06.md` and still need recording in the design docs and this brief.
+  - Alan's other build picks are recorded in [D35](../DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions) and `holoframes-and-persistence.md`, Vizlet Persistence.
+    For this crate: a duplicate id gives the newcomer a fresh id (slice 2 kept the first file), names are unique per
+    kind, and every file also carries the StarVizion version that saved it. Those are slice 6. One Engram node per
+    graph (Pick 4) is how slice 1 built it.
 
 - 2026-12-05, slice 2 done.
   - Decided (Krondor, all as recommended): the folder code and the saver thread live in `model` (**D30**); the
@@ -185,6 +188,16 @@ drawing move to the new types. The full Engram editor (preset picker, settings, 
 Done when: tests for a round trip of an Engram with settings and both anchors, slots with units, a setting slot reaching
 only the Engrams whose shape has that setting, and old files handled as the plan decides. Its plan settles the two
 open questions above.
+
+### 6. Ids, names and version stamps: todo
+
+*Added 2026-12-06 for D35.* Produces: on load, an item whose id another file already holds gets a fresh id (and the
+graphs that named it keep the one they loaded first), reported as a load problem; a name check per kind that naming,
+renaming, saving and import use, with new items numbered ("New Synapse 2"); and the `"starvizion"` version stamp
+written beside `"format"` in every file.
+
+Done when: tests for two files with one id both loading, a taken name refused per kind but allowed across kinds,
+numbering of new items, and the stamp written and read.
 
 ### 3. HoloFrames: todo
 

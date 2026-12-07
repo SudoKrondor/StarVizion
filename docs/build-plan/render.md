@@ -63,10 +63,15 @@ Hand-off notes, newest first:
     window, and 0.22 is its release for our egui 0.37. Tearing onto another monitor is ours to build; see D34.
   - Input variables are suggested with capitals (`LeftStickX`), not camel case as slice 10 built (`leftStickX`).
     Change it with the Engram rework or the next slice that touches `node_panel.rs`.
-  - **Alan's report:** in the current build, changing an Engram's Colour, Glow colour, Edge fade, Edge line or Edge
-    colour does nothing. Glow, edge fade and edge line are not drawn yet (slice 4, "Not built"). Colour is passed
-    through (`node_panel::colour_row` → the library → `vizlet_picture::layer` → `render`), so if Colour really does
-    nothing, it is a bug to reproduce: on which build, with the Vizlet's window shown, and for which shape.
+  - **Alan's report, settled:** the Engram's Effects (Glow, Glow colour, Edge fade, Edge line, Edge colour) do
+    nothing because they are not drawn yet (slice 4, "Not built"). Look Colour and Opacity work. Not a bug.
+  - Tear-off is real (Alan, D34): a torn-off panel is its own OS window on any monitor, panels dock in the main
+    window or any torn-off one, and window positions are remembered.
+  - [D35](../DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions) (Alan's other build picks), for the slices that touch them: wiring a Signal onto a Synapse creates
+    the input, and the variable follows label edits until a formula uses it (changes slice 10's `node_panel.rs`);
+    zoom runs 20% to 150% (200% on 4K-class screens if easy) with a readout that picks a level (changes slice 3);
+    deleting for good is in the Library view only, final, and never for Template Library items (slice 6); names are
+    unique per kind, so naming and renaming in the panels refuse a taken name.
 
 - 2026-12-06 (docs, not a slice): [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan) reshapes Engrams and slots. Engrams are now shape presets with
   their own settings and two anchors, and have no Bar, size or position. Slots are X and Y (each with Units), Rotation,

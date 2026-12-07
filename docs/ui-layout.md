@@ -40,7 +40,7 @@ Per [Export and Import](holoframes-and-persistence.md#export-and-import): *Expor
 
 ## Editor View
 
-Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Signals, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as a floating window onto another monitor, and the layout is remembered between sessions.
+Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Signals, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as its own window onto another monitor. Panels dock in the main window or in any torn-off window, and the layout and window positions are remembered between sessions.
 
 ### Signals Panel (left)
 
@@ -82,8 +82,12 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   Shift+click or a Shift+drag box selects several.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
   NeuroNode stays in the User Library, because another Vizlet may use it. The Vizlet node cannot be deleted.
+  *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final; the
+  Template Library can never be deleted or changed.
 - **Zoom** goes from 20% to 100%, never larger: opening a graph, or double-clicking empty graph space, fits the
-  nodes into view at 100% at most.
+  nodes into view at 100% at most. *Changed by Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* 20% to 150%, up to 200% on 4K-class
+  screens if easy (check first whether egui's OS display scaling already covers them), with a visible readout of the
+  current percentage that also picks a level.
 - Each Synapse shows its filled slots underneath (`colour = …`), an Engram its shape and size, a hidden NeuroNode
   "hidden".
 
@@ -103,9 +107,11 @@ Edits whatever is selected on the graph:
 
 - **An input has a label and a variable.** The label is any text and is what the node shows; the variable is the
   StarCalc name the Synapse's formulas read it by ([Synapses](signals-and-synapses.md#synapses)). A new input's
-  variable is suggested from its label as one word with capitals ("Left Stick X" → `LeftStickX`; *Alan, 2026-12-06,
+  variable is made from its label as one word with capitals ("Left Stick X" → `LeftStickX`; *Alan, 2026-12-06,
   D33 and his build Pick 2*; Render 10 built camel case, `leftStickX`, which is to change), with a number added if the name
-  is taken or reserved. Renaming the label never changes the variable. Outputs have a label only: nothing reads an
+  is taken or reserved. *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* wiring a Signal onto the Synapse creates the input with
+  the Signal's label, and renaming the label renames the variable until a formula uses it; slice 10 built the
+  variable as fixed from the start, which is to change. Outputs have a label only: nothing reads an
   output by name, a wire carries it. Locals have one name, which is their variable.
 - **Every field is checked as it is typed:** an input's variable (the StarCalc name rules), its default (a value of
   the input's type, which may name nothing), each local and each output, the error shown under the field. Slots are
