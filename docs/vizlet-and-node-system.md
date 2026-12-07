@@ -42,7 +42,7 @@ This behaviour is intentionally simple. Players who need visual confirmation of 
 
 A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizlet window size and contributes to the final visual output. A NeuroNode never has a position or size of its own inside the Vizlet: it is always exactly the size of the window and resizes with it. A NeuroNode used in two Vizlets of different sizes fills each of them (*Alan, 2026-12-04*). A NeuroNode is a **blank pane**: it has no shape and no look of its own. What is drawn on it is an [Engram](#engrams) (a stored drawing), usually moved and changed by a Synapse, wired into the NeuroNode's **Draw** pin ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).
 
-**Shapes keep their proportions** (*Alan, 2026-12-04*). A circle drawn in a square Vizlet is still a circle in a rectangular one, never stretched into an oval. Sizes (radius, thickness, length, font size) scale with the window's **shorter side**, `min(width, height)`; positions follow the window, usually measured from its centre (`centerX`, `centerY`). The leftover space along the longer side stays empty (transparent). Templates are written this way, and the editor's default expressions for a new shape use it. Example: a Circle Engram of size 10 drawn at the centre is the same round dot, centred, in a 300 × 300 and a 300 × 100 window. Nodes are ordered by Z-order (higher values render on top). Multiple nodes can coexist within a single Vizlet.
+**Shapes keep their proportions** (*Alan, 2026-12-04*). A circle drawn in a square Vizlet is still a circle in a rectangular one, never stretched into an oval. *Since D33 (Alan, 2026-12-06):* a shape's settings (radius, length, font size) are in logical pixels and do not scale with the window. Positions follow the window: a Synapse's X and Y are measured from the centre, Normalised (to each edge) or in Pixels ([Engrams and slots](signals-and-synapses.md#engrams-and-slots)). Example: a Circle of radius 10 drawn at the centre is the same round dot, centred, in a 300 × 300 and a 300 × 100 window. Nodes are ordered by Z-order (higher values render on top). Multiple nodes can coexist within a single Vizlet.
 
 There is exactly one layer type: **NeuroNode**. There is no separate static layer type: a grid Engram wired straight into a NeuroNode is still a NeuroNode, just one that no data reaches. The graph's node kinds are Signal, Synapse (Sensory or Motor), Engram, NeuroNode and Vizlet.
 
@@ -66,33 +66,52 @@ When a layer needs to react, the user wires it in the Editor's node graph: a Sig
 
 ### Engrams
 
-*Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)). Replaces "a primitive chosen once on each NeuroNode".*
+*Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)). Replaces "a primitive chosen once on each NeuroNode". Reshaped by Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)): shapes are formulas, and Engrams have no size or position of their own.*
 
-An **Engram** is a stored drawing: one of the shapes below plus its **base look**. It has **no input pins**: it never reads data, time or position, and its properties are plain values set in the editor. A Synapse moves and changes it through its slots ([Engrams and slots](signals-and-synapses.md#engrams-and-slots)); an Engram wired straight into a NeuroNode is drawn as stored, centred. One Engram can feed several Synapses. Engrams live in the Template and User Libraries like Synapses.
+An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **no input pins**: it never reads data, time or position, and its values are set in the editor. A Synapse moves and changes it through its slots ([Engrams and slots](signals-and-synapses.md#engrams-and-slots)); an Engram wired straight into a NeuroNode is drawn as stored, at the centre. One Engram can feed several Synapses. Engrams live in the Template and User Libraries like Synapses.
 
-**Base look (all shapes):** size, colour, opacity, shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). Sizes scale with the window's shorter side, so shapes keep their proportions.
+**A shape is a formula with settings.** The shape is a path its formula draws, and the formula reads the shape's named **settings**: an Ellipse's Width and Height, a Polygon's number of Sides, a Text's font and type-writer effect. There is no generic size, width or height: an Engram is not a box, and its settings say how big it is. Settings are in logical pixels (they follow the OS display scaling). A Synapse drives a setting by name (`Width = Throttle * 200`), so a horizontal bar, a Rectangle 10 high and 0 wide anchored at its left end, grows as the axis moves. *Alan, 2026-12-06.*
 
-The shapes are the earlier primitives, now chosen on the Engram:
+**Shape kinds:** Points/Line (Line is strictly two points, Start and End; Path is a line through any number of points, closed or not), Formula (StarCalc, see [Parametric Primitive](#parametric-primitive)), Text and, later, Bitmap. A **Text Engram is the text's formatting** (font, colour, effects, alignment); a fixed label is a Text Engram with fixed words, and live text reaches it through a Synapse's Text slot from a text Signal.
 
-| Shape | Description | Typical Use |
+**The shape picker is a library of presets.** It lists the shapes and the familiar names as presets that set a shape's values: Circle is an Ellipse with equal sides, Hexagon a Polygon with 6 sides, Chevron an Arrow with no shaft, Ring an Arc (*Alan, 2026-12-06*). Picking one puts the formula that draws it, and its settings, into the Engram. Users see that every shape is a formula without having to write one; an advanced user can change the formula, as with After Effects expressions. The shapes and their settings are listed in [Shape Presets](#shape-presets). A bar is a Rectangle: there is no Bar type. Moving single points of a shape from a Synapse comes later.
+
+**Two anchors** (*Alan, 2026-12-06*). An Engram has no position of its own: Synapses place it with their X and Y slots. It has a **size anchor**, the point it grows from as its Width and Height change, which is the point X and Y place, and a **rotation pivot**, the point it turns around under the Rotation slot. Each is picked with a 9-dot grid on the shape's box (4 corners, 4 edge midpoints, the centre), as in GIMP, and stored as an X and Y from −1 to 1 on that box, 0, 0 being the centre, so points between the dots are possible later. The pivot follows the size anchor until the user moves it. Anchors are set on the Engram only; Synapses have no anchor slots.
+
+**Base look:** fill (on/off), outline thickness, colour, opacity (its resting value; a Synapse's Opacity slot changes it live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
+
+**Changed by Synapse slots:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name. A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*
+
+**Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its look and gives the new shape's own values their starting points. Switching back starts the old shape afresh. *The starting points are each preset's own settings ([Shape Presets](#shape-presets)); their values are set when the library is built.*
+
+### Shape Presets
+
+*Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).* **Every shape** has Fill (on/off), Outline thickness, Colour, Glow and Anchor X/Y. Fifteen shapes cover the familiar ones through their settings (Alan folded his first list of 31 into 14 the same evening, then split Path from Line):
+
+| Shape | Its own settings | Covers |
 |---|---|---|
-| Circle (was Dot) | Circle, sized by its radius. | Axis position indicator, button state |
-| Square, Triangle | Filled shapes, sized like a Circle. *Added in the mockup, 2026-12-04.* | Markers, warning shapes |
-| Bar | Filled linear bar. | Throttle, slider, progress |
-| Line | Line drawn from an origin point at a given angle and length. Supports tick mark sub-properties. | Axis line, crosshair, scale marks |
-| Arc | Circular arc, defined by centre, radius, and angle range. Supports tick mark sub-properties. | Radial gauge, heading ring |
-| Text | Text string, static or expression-driven. | Numerical readout, label |
-| Grid | Repeating grid pattern across the node area. Supports multiple types: square, circle, radial, hexagon, triangle, and others. | Background guide, alignment reference, radar overlay |
-| Bitmap | User-supplied image file. | Cockpit art, custom overlay, complex shapes |
-| Parametric | User-defined parametric shape — the user writes x(t) and y(t) expressions; the system evaluates them across a parameter range and draws the resulting path. | Any mathematically-defined shape, custom gauges, live geometry |
+| Ellipse | Width, Height | Circle (equal) |
+| Rectangle | Width, Height, Rounded corners (on/off), Corner radius | Square (equal), rounded rectangle, capsule (the largest radius), bar |
+| Triangle | Width, Height, Top point position | Equal-sided triangle (centre), right triangle (at an edge) |
+| Polygon | Sides, Width, Height, Start angle, Corner radius | Diamond (4 sides), hexagon (6) |
+| Trapezoid | Bottom width, Top width, Height, Top offset | Parallelogram (equal widths and an offset) |
+| Star | Point count, Outer radius, Inner radius, Start angle | |
+| Line | Start, End, Thickness, Bend amount, Dashed (on/off), Dash length, Gap length, End caps | Curve (bend), dashed line |
+| Path | Its points, Thickness, Closed (on/off), Dashed (on/off), Dash length, Gap length; the rest to come | Polyline, closed outline |
+| Arc | Radius, Start angle, Sweep, Thickness | Half circle (180), ring (360), pie wedge (full thickness), arc band |
+| Cross | Arm length, Arm thickness, Angle | X (45) |
+| Arrow | Length, Head width, Head length, Shaft (on/off), Shaft thickness | Chevron (no shaft) |
+| Crosshair | Arm length, Thickness, Centre gap, Centre dot (on/off) | |
+| Tick marks | Count, Radius, Tick length, Thickness, Start angle, Sweep | |
+| Bracket corners | Width, Height, Corner arm length, Thickness | |
+| Heart | Size, Width-to-height ratio | |
 
-The Grid primitive covers the common named grid types (square, circle, radial, hexagon, triangle) as a direct configuration option — no math required. For truly custom or mathematical grid patterns not covered by these types, the Parametric primitive is the appropriate tool.
+A Path's points are placed in a small drawing area in the Engram editor. Text (font and its attributes, a type-writer effect with its speed; see [Text Properties](#text-properties)) and, later, Bitmap are shape kinds of their own, not formula shapes. **Grid** comes later, not in the first set; Paths placed by a Motor Synapse stand in until then.
 
-**Changed by Synapse slots:** position, size, colour, glow, opacity, rotation, and **fill** (Bars only). A blank slot keeps the Engram's value. *Settled by Krondor, 2026-12-05, Model slice 1:* a Bar's fill is a seventh slot, the same on every Synapse, rather than slots that change with the shape; it acts on Bar Objects only, and the editor shows it only when a Bar is wired in. A fill colour that changes with the amount is the colour slot's job (`lerp(#00FF00, #FF0000, X)`). Whether a Text's content gets a slot the same way is settled when Synapse evaluation is built. *Render 10, 2026-12-05:* the fill slot also shows while it holds a formula, so a stored formula never disappears when its Bar is unwired.
-
-**Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its size and look and gives the new shape's own values these starting points: a Bar is 2 thick, filled 0.5 from the low end; a Text reads "Text" in the bundled font, not bold or italic, centred. Switching back starts the old shape afresh.
-
-**Size** (*D29*) is each shape's main measure: a Circle's radius, a Bar's length, a Text's font size. *Render and editor slice 4, 2026-12-05 (Krondor; to confirm with Alan):* it is in egui points, so a Circle of size 10 has a 10-point radius in any window; keeping proportions across window sizes is done by Synapse formulas such as `size = min(width, height) * 0.05`. The other values sit beside it: a Bar's thickness, fill and fill origin; a Text's content, font family, bold, italic and alignment. A Synapse must be able to drive a Bar's fill: a fixed, empty rectangle filled from an axis, from one end or from the centre, its colour changing with the amount (green to red). Both ways, fill as an Engram value and fill driven from a Synapse, are tried once Vizlets can be built.
+**Settled with Alan, 2026-12-06** ([Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md)):
+- **Names in formulas** are the setting's label in one word with capitals, the same rule as input variables: "Outer radius" is `OuterRadius`, read as `engram.OuterRadius`.
+- **Angles are degrees** wherever a user types one, in Engram settings and in slots: 0 points right, 90 down, 180 left, 270 up (clockwise). StarCalc's `sin()` and the rest stay in radians; `deg()` and `rad()` convert.
+- **On/off settings can be driven** by a Synapse (Fill, Rounded corners, Dashed, Closed, Shaft, Centre dot), so shapes can animate. End caps is a choice set on the Engram only.
 
 ### Parametric Primitive
 
@@ -104,17 +123,17 @@ A parameter sweeps from a start value to an end value in a set number of evenly-
 
 This primitive is the creative escape hatch for geometry — anything expressible as a mathematical path can be drawn with it. For raster art and images that cannot be described mathematically, the Bitmap primitive fills the same role.
 
-### Tick Mark Sub-Properties (Line and Arc)
-
-The Line and Arc primitives support an optional set of tick-mark properties in Static mode: how many ticks, their length, their thickness, their color, and an optional "every Nth tick is larger" major-tick setting. These draw evenly-spaced marks perpendicular to the Line or radially outward from the Arc, without requiring a separate node per mark. For tick marks that need to be Live or mathematically defined, the Parametric primitive is the appropriate tool.
-
 ### Bar Fill Options
+
+*Superseded by [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (no Bar type, no fill); it describes the Bar as built until the Engram rework (Model and files) replaces it.*
 
 The Bar primitive's fill can originate from the midpoint (extends outward in both directions — suitable for bidirectional axes resting at centre), the low end (suitable for values ranging from zero to maximum, e.g. throttle), or the high end (reverses the direction — full value looks empty, suitable for countdown-style readouts).
 
 ### Bar and Bitmap Properties
 
 *Settled by Krondor, 2026-12-04, Render and editor slice 9 (proof of concept):*
+
+*The Bar bullet is superseded by D33, like Bar Fill Options above; the rest still holds.*
 
 - **Bar:** centre position, length, thickness, rotation (0° points right, 90° down, like a Line), fill, colour,
   opacity, visible. The fill origin (above) is a choice, not an expression. From the low or high end, fill runs from
@@ -132,18 +151,13 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
 
 ### Text Properties
 
+*D33, 2026-12-06:* a Text Engram is the text's formatting; its words are fixed, or filled by a Synapse's Text slot from a text Signal. Alan adds a **type-writer effect** (on/off, with a speed).
+
 Content (which can itself be a StarCalc expression producing a formatted string), font family, font size, bold, italic, color, and horizontal alignment. StarVizion ships one bundled fallback font used when a Vizlet references a system font not installed on the current machine — the import does not fail; the editor flags which nodes had their font substituted so the user can update them.
 
 ### Bitmap Asset Handling
 
 When a user adds a Bitmap node and selects an image file, StarVizion copies that file into its own managed resource folder. The Vizlet's saved data stores the relative path to the copy, not the original location — moving, renaming, or deleting the original file afterward does not break the Vizlet. When exporting a Vizlet or HoloFrame, the resource file is included in the export package. If a referenced resource file is later missing (a manual deletion, a corrupted export), the node renders as an empty placeholder and flags a warning in the editor.
-
-### Dot, Line, Arc, Grid Properties
-
-- **Circle (Dot)** — radius, fill color, optional border (color, thickness, independent opacity).
-- **Line** — length, angle (0 = right, 90 = down), thickness, color. Originates from the node's position and extends in the direction of the angle.
-- **Arc** — radius, start angle, sweep (angular extent — 360 produces a full circle), thickness, color. Centred on the node's position.
-- **Grid** — pattern type (square, circle, radial, hexagon, triangle), color, spacing (or ring radius for circle/radial), thickness, and an optional dashed/dotted line style with configurable dash length and gap.
 
 ### Binding a NeuroNode
 

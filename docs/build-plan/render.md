@@ -55,8 +55,24 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
-- 2026-12-06: Alan answered the nine Shapes questions (D33), plus the Synapse editor and dockable panels
-  ([answers](../Shape-Answers-2026-12-06.md)).
+- 2026-12-06 (docs, not a slice): Alan's `docs/Shape-Answers-2026-12-06.md`.
+  - **[D34](../DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)**: every panel docks, tabs or tears off onto another monitor, and the layout is remembered. The
+    Synapse editor is script only (no Visual mode), with live values per line and insertable blocks. Both need
+    slices of their own here, not yet written. Checked for Alan: multiple viewports already work with OpenGL on
+    Windows (every Vizlet window is one), but egui_dock tears tabs off only into floating windows inside the main
+    window, and 0.22 is its release for our egui 0.37. Tearing onto another monitor is ours to build; see D34.
+  - Input variables are suggested with capitals (`LeftStickX`), not camel case as slice 10 built (`leftStickX`).
+    Change it with the Engram rework or the next slice that touches `node_panel.rs`.
+  - **Alan's report:** in the current build, changing an Engram's Colour, Glow colour, Edge fade, Edge line or Edge
+    colour does nothing. Glow, edge fade and edge line are not drawn yet (slice 4, "Not built"). Colour is passed
+    through (`node_panel::colour_row` → the library → `vizlet_picture::layer` → `render`), so if Colour really does
+    nothing, it is a bug to reproduce: on which build, with the Vizlet's window shown, and for which shape.
+
+- 2026-12-06 (docs, not a slice): [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan) reshapes Engrams and slots. Engrams are now shape presets with
+  their own settings and two anchors, and have no Bar, size or position. Slots are X and Y (each with Units), Rotation,
+  Colour, Glow, Opacity, Text and the shape settings. Model slice 5 builds the types and moves the Selected Node panel
+  and `vizlet_picture` onto them. The full Engram editor (preset picker, settings, 9-dot anchor) and the Units
+  dropdowns are still to place in a slice here. Slice 5 now also waits for Model slice 5.
 
 - 2026-12-06: Alan answered Krondor's eight build picks, the Engram shape and anchor questions, the D28 file-version
   question and D32 ([answers](../Build-Pick-Answers-2026-12-06.md)).
@@ -257,7 +273,7 @@ Done when: a new Vizlet's window appears at once; editing a Dot updates it at on
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: blocked (needs slices 4 and 10, and StarCalc slice 5)
+### 5. Live evaluation: blocked (needs slices 4 and 10, StarCalc slice 5 and Model slice 5)
 
 Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
 each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not

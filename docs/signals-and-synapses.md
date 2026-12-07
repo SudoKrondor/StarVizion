@@ -136,13 +136,14 @@ evaluated or redrawn.
 
 ## Synapses
 
-A **Synapse** shapes Signals: a deadband on a twitchy axis, smoothing, averaging two throttles, turning a button
-into a toggle, combining two axes into an XY position, turning a fuel percentage into a warning colour.
+A **Synapse** shapes Signals: a deadband on a twitchy axis, smoothing, averaging two throttles, combining two axes
+into an XY position, turning a fuel percentage into a warning colour. It shows input; it does not toggle things
+(D33).
 
 - **Written in StarCalc.** Each output is a StarCalc expression ([StarCalc](starcalc-expression-engine.md)), with
   locals for in-between steps. StarCalc is the only place behaviour lives.
-- **Two ways to build, one engine.** Typed script, or visual drag-and-wire where each block is a StarCalc function
-  or operator. Both produce the same thing.
+- **Typed script** (*Alan, 2026-12-06, [D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)*). There is no visual drag-and-wire mode; the Synapse editor
+  offers blocks (functions and snippets) to insert into the script instead.
 - **Inputs** are Signals or other Synapses' outputs, each given a variable name inside the Synapse. *Krondor,
   2026-12-05 (Render 10):* an input has a **label** (any text, shown on the node) and a **variable** (a StarCalc
   name, what formulas read). The variable is suggested from the label when the input is added and never follows a
@@ -160,7 +161,9 @@ into a toggle, combining two axes into an XY position, turning a fuel percentage
 - **Synapses feed Synapses.** A loop is an error shown in the editor, never at run time.
 - **Window-independent.** Window variables (`width`, `height`, `centerX`, `centerY`, `aspectRatio`) are not
   available in a Synapse; `time` and `deltaTime` are.
-- **State.** Stateful functions such as `smooth()` keep their state per Synapse.
+- **State.** Stateful functions such as `smooth()` and `rising()` keep their state per Synapse. A local never
+  remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
+  source (a chat Signal keeps its last lines) or inside a built-in function.
 
 ### Sensory and Motor
 
@@ -180,19 +183,32 @@ no input pins. A Synapse is where it is moved and changed:
 
 - **Object pins.** A Synapse takes one or more Engrams on Object pins, beside its Signal inputs. With two Objects,
   Object 1 is drawn on top.
-- **Slots.** For each drawable property (**position, size, colour, glow, opacity, rotation**, and **fill**, which acts
-  on Bars only: *Krondor, 2026-12-05*) the Synapse has a slot holding one StarCalc formula. A **blank slot keeps the Engram's value**. Inside a formula, the Synapse's pins are
-  variables (`in.X`, `in.Glow`) and `engram.<property>` is the value that came in (`engram.colour`,
-  `engram.position`). Examples: `position = (in.X, in.Y)`; `colour = (in.Axis + 1) / 2 > 0.9 ? red : engram.colour`.
+- **Slots** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings), replacing the seven slots of D29 and Model slice 1*). Each slot
+  holds one StarCalc formula, and a **blank slot keeps the Engram's value**. Every Synapse has **X, Y, Rotation,
+  Colour, Glow, Opacity and Text** (Text fills a Text Engram's words from a text Signal: `Text = Chat`). Beside
+  them it has the **settings of the shapes on its Object pins, by name** (a Rectangle's Width, an Arc's Radius): a
+  setting drives every Engram on the Synapse whose shape has a setting of that name, and the others ignore it. All
+  Engrams on a Synapse's Object pins get the same changes; different movement needs separate Synapses.
+- **Formula names.** Inside a slot, the Synapse's inputs are plain names, their variables (`Axis1`), never the
+  Signal wired to them. `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`,
+  `engram.Radius`). Examples: `X = Axis1`, `Y = Axis2`; `Width = Throttle * 200`;
+  `Colour = (Axis + 1) / 2 > 0.9 ? #FF0000 : engram.Colour`. Names are one word with capitals, like input
+  variables (`engram.OuterRadius`). Angles in slots are degrees, clockwise from right (D33).
+- **X and Y units.** X and Y each have a **Units** dropdown, saved with the Synapse. **Normalised** (the default): 1
+  is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a non-square NeuroNode
+  turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`X = Axis1 * 200`).
+  Filling only X, or only Y, locks movement to one direction. Shape settings are in logical pixels.
 - **Script.** When one formula per slot is not enough, the Synapse holds a longer StarCalc script, run before the
-  slots: its pins feed variables and its results fill the slots. Same engine, Script or Visual view. *D29:* the
+  slots: its pins feed variables and its results fill the slots (script only, [D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)). *D29:* the
   script **is the Synapse's locals** shown as text (named values in order, each able to use the ones above it).
   Simple formulas are typed on the node or in the right panel; double-clicking a Synapse opens the **Synapse
-  editor**, a bigger code view in its own tab or window.
-- **Bar fill** (*D29*). Beside the six slots, a Synapse must be able to drive a Bar Engram's fill (from one end or
-  the centre, colour changing with the amount). A seventh slot or shape-specific slots: Krondor's call.
+  editor**, a bigger code view in its own tab or window, with live values and insertable blocks (D34).
+- **Bars** (*D33*). There is no Bar type and no fill slot: a bar is a shape preset whose length a Synapse drives.
+  A colour that changes with the amount is the Colour slot's job (`lerp(#00FF00, #FF0000, Throttle)`); a gradient
+  across the shape is the Engram's alone: a Synapse never changes it, but its Colour slot can replace it with a
+  plain colour.
 - **Draw output.** The changed Engram. It goes to a NeuroNode's Draw pin, or to another Synapse's Object pin, so
-  changes chain: **XY Position** (position and glow) → **Edge Warning** (colour) → the Stick Dot NeuroNode.
+  changes chain: **XY Position** (X, Y and glow) → **Edge Warning** (colour) → the Stick Dot NeuroNode.
 - **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.
 - **Motor Synapses** feed slots the same way: Breathe's output wired to a Synapse's Glow pin, used in its glow slot.
 - **Kind.** A Synapse that takes Engrams is still Sensory or Motor by what it reads. An Engram reads nothing, so it
@@ -258,17 +274,11 @@ soft warnings when something is expensive. The thresholds are open.
 - Whether NeuroNode locals stay beside Synapses, or all reusable maths moves into Synapses.
 - Whether an expression may name a Synapse output directly (`StabilizedPitch.value`); that needs `.` in names, which
   the lexer does not allow.
-- Which stateful helpers ship first (`deadband`, `toggle`, `hysteresis`, `rising`/`falling`, `hold`, `rate`,
-  `average`).
+- Which further stateful helpers ship (`deadband`, `hysteresis`, `falling`, `hold`, `rate`, `average`). `rising` is
+  decided and `toggle` is dropped (D33).
 - Whether every typed Synapse must convert to a graph and back without loss.
-- How far the Parametric Engram goes (D26): Alan expects it to draw much more than the fixed shapes; worked out as
-  StarCalc grows.
-- Units in look slots. Synapses cannot read window variables, so a position or size slot is likely in window-free
-  units (−1..1 from the centre) that the NeuroNode scales by `min(width, height)` when it draws; the mockup works
-  this way. To confirm when Synapse evaluation is built.
-- Slot syntax. The mockup writes `in.X` and `engram.colour`, but StarCalc names cannot contain `.` today (see the
-  item above on naming a Synapse output). Either the lexer allows it, or slots use plain names such as `X` and
-  `engramColour`. Krondor's call.
+- Each shape preset's settings (Alan, D33), and how far Formula shapes go: Alan expects them to draw much more than
+  the fixed shapes; worked out as StarCalc grows.
 - Performance warning thresholds.
 - Trackpads: likely per-finger X/Y axes plus a touch button; check real device data first.
 - Friendly names from BindForge ("axis 6" shown as "right controller slider"); BindForge would need to export them.

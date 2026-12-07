@@ -41,7 +41,9 @@ StarCalc knows nothing about windows, devices, files or any game.
 Gaps the design doc still leaves. Each is settled in the slice named, and the answer goes into
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
-None open.
+- **`rising()`'s first frame, and whether a branch not taken updates its memory.** Settled in slice 4.
+- **`dark(colour, amount)`'s exact formula** (for example, a blend toward black keeping the alpha) and what an
+  `amount` outside 0 to 1 does. Settled in the slice that adds it, slice 5.
 
 Settled 2026-11-24 and recorded in the design doc: lexical rules and the nesting limit, precedence and associativity, case sensitivity, bare color
 literals, strict typing, strict name rules, runtime failures, `%` and `round`, `smooth()` state, the fallback for
@@ -55,6 +57,27 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-06 (docs, not a slice): **the slot questions are settled** in [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan; his answers and the Matrix
+  follow-ups are in `docs/StarCalc-Slot-Answers-2026-12-06.md` and `docs/StarCalc-Slot-Followups-2026-12-06.md`).
+  Recorded in `starcalc-expression-engine.md` (Names are strict, Locals do not remember, Helper Functions, Reserved
+  Names) and `signals-and-synapses.md` (Engrams and slots). What it means here:
+  - Slot formulas read inputs by their variable, as plain names (`Axis1`). The only dotted name is `engram.<name>`,
+    so the lexer allows `.` after `engram` only; `engram` is reserved. A slot runs once per Engram on the Synapse's
+    Object pins, so `engram` is that Engram; locals run once per Synapse and cannot read it.
+  - The slots are X, Y, Rotation, Colour, Glow, Opacity, Text, plus the settings of the shapes on the Object pins,
+    by name. To StarCalc they are named, typed outputs; which slots exist is the app's and `model`'s business. A
+    setting may share a name with a function (an Arrow's `Length` and `length()`): `engram.Length` is not a call, and a
+    slot's name is never a variable, so nothing clashes.
+  - No self-remembering locals: a local never reads its own last value.
+  - Later the same night (`docs/Shape-Answers-2026-12-06.md`): names are one word with capitals (`engram.OuterRadius`,
+    like input variables), and angles typed into slots are degrees; StarCalc's own functions stay in radians, so
+    nothing changes in the evaluator.
+  - New functions: `rising(onoff)` in slice 4 (it keeps state per call site, as `smooth()` does) and `length(x, y)`
+    and `dark(colour, amount)` in slice 5.
+  - Shapes are formulas now (D33): every preset is drawn by a StarCalc formula, which makes slice 6 (the sweep)
+    matter for drawing at all. Whether 0.01's presets are drawn as formulas (slice 6 before 0.01) or natively at
+    first is open in the Model brief.
 
 - 2026-12-05 (from Model slice 1, not a StarCalc slice): **Synapse slots (D26, D29) need StarCalc decisions** before
   slice 5 can run them. Alan wants to see each pick and its reason. From the v2 mockup:
@@ -180,14 +203,16 @@ Done when: tests cover every function and operator against known values, includi
 `round` on halves, `rgba` and color `lerp` clamping, short-circuiting (`b != 0 ? a / b : 0` with `b` = 0), and each
 runtime failure case. A test or benchmark shows repeated evaluation does not allocate.
 
-### 4. `smooth()`: **next**
+### 4. `smooth()` and `rising()`: **next**
 
 Produces: `smooth(value, speed)` as the design doc's Helper Functions describe it: one state slot per call site,
-fixed at compile time, driven by `deltaTime`.
+fixed at compile time, driven by `deltaTime`. `rising(onoff)` (D33, 2026-12-06) uses the same state slots: true for
+exactly the frame its value turns on.
 
 Done when: tests feed known values over simulated frames and check speed 0.0 (no smoothing), a middle value and
 10.0, the first-frame value, that 90 Hz and 144 Hz converge alike, that call sites are independent, and that a
-branch not taken does not advance its state.
+branch not taken does not advance its state. For `rising()`: true on the off-to-on frame only, false while held and on
+release, and its first frame as the open question settles it.
 
 ### 5. Synapse and NeuroNode evaluation: todo
 
@@ -198,7 +223,9 @@ Synapse and a NeuroNode share it. Deciding when to evaluate (changed inputs, ord
 Produces: evaluating one expression set, a Synapse's (named inputs, locals, typed outputs) or a NeuroNode's (input
 pins, locals, properties, window variables), compiled once, in the documented order: locals top to bottom (each sees
 the ones above it), then outputs or property expressions. The caller owns the output buffer, so repeated evaluation
-does not allocate, and the set reports whether it reads `time`/`deltaTime` (it ticks). Failures follow Error Handling: last good value, else the fixed
+does not allocate, and the set reports whether it reads `time`/`deltaTime` (it ticks). Synapse slots (D33): inputs
+as plain names, `engram.<name>` (the lexer allows `.` after `engram` only), each slot run once per Engram on the
+Object pins; and the functions `length(x, y)` and `dark(colour, amount)`. Failures follow Error Handling: last good value, else the fixed
 default, dependents of a failed local fail too, the node is flagged, and the error is logged when it starts, not
 on every frame. The caller always receives plain values.
 

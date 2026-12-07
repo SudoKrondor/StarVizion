@@ -40,7 +40,7 @@ Per [Export and Import](holoframes-and-persistence.md#export-and-import): *Expor
 
 ## Editor View
 
-Laid out like the Unreal Blueprint editor.
+Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Signals, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as a floating window onto another monitor, and the layout is remembered between sessions.
 
 ### Signals Panel (left)
 
@@ -94,8 +94,8 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
-- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for Position, Size, Colour, Glow, Opacity and Rotation, showing "keeps Engram value" while blank. Below it, an optional **Script** with a **Script / Visual** view switch (one engine), run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor**, a bigger code view in its own tab or window for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel.
-- **Engram:** **What it draws** (shape, chosen from Circle, Square, Triangle, Line, Arc, Bar, Text, grids, Bitmap and Parametric; size, or text and font size), **Used by** (the Synapses it feeds, read-only), **Look** (colour, opacity, shown) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
+- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
+- **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; the size anchor and rotation pivot, each picked with a 9-dot grid; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
 
@@ -103,18 +103,19 @@ Edits whatever is selected on the graph:
 
 - **An input has a label and a variable.** The label is any text and is what the node shows; the variable is the
   StarCalc name the Synapse's formulas read it by ([Synapses](signals-and-synapses.md#synapses)). A new input's
-  variable is suggested from its label in camel case ("Left Stick X" → `leftStickX`), with a number added if the name
+  variable is suggested from its label as one word with capitals ("Left Stick X" → `LeftStickX`; *Alan, 2026-12-06,
+  D33 and his build Pick 2*; Render 10 built camel case, `leftStickX`, which is to change), with a number added if the name
   is taken or reserved. Renaming the label never changes the variable. Outputs have a label only: nothing reads an
   output by name, a wire carries it. Locals have one name, which is their variable.
 - **Every field is checked as it is typed:** an input's variable (the StarCalc name rules), its default (a value of
   the input's type, which may name nothing), each local and each output, the error shown under the field. Slots are
   stored but not checked until Synapses run.
 - **Locals** are listed as rows, `name = expression`, each able to use the inputs and the locals above it. The
-  Script / Visual switch and the Synapse editor come later.
+  Synapse editor comes later (D34: script only, no Visual switch).
 - **Removing a pin, or changing its type, takes its wires off in every Vizlet that uses the Synapse**, open or not,
   and those Vizlets are saved. Removing the last Object pin also takes off the Draw output's wires. A new type resets
   an input's default to that type's unset default.
-- **The fill slot** shows while a Bar Engram reaches one of the Synapse's Object pins (straight, or through other
+- *Replaced by [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (no Bar type, no fill slot): shape settings show for the shapes that reach the Synapse.* **The fill slot** shows while a Bar Engram reaches one of the Synapse's Object pins (straight, or through other
   Synapses' Draw outputs), and also while it holds a formula, so a stored formula never disappears.
 - **Colours** use egui's own colour button (wheel, RGB, HSV and hex) until the [Colour Picker](#colour-picker) is
   built.
