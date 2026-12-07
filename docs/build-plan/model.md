@@ -43,11 +43,32 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 
 ## Open questions
 
-None open. The device identity type lives here (`DeviceIdentity`, D25), added by Input slice 1.
+- **How 0.01 draws its presets:** through their StarCalc formulas, which puts StarCalc slice 6 (the sweep) on the
+  path to 0.01, or natively at first, with the formulas coming later. Settled in slice 5's plan.
+- **Old files:** Engrams saved as `"format": 1` have a Bar type and a size. Upgrade them on load (Alan's file
+  versioning answer, `docs/Build-Pick-Answers-2026-12-06.md`) or, as D9 allows before 1.0, let them go. Settled in
+  slice 5's plan.
+
+The device identity type lives here (`DeviceIdentity`, D25), added by Input slice 1.
 
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-06 (docs, not a slice): [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan) **reshapes Engrams and Synapse slots**, so slice 5 is added
+  before HoloFrames and is next, because 0.01 needs it and HoloFrames does not. Recorded in `vizlet-and-node-system.md`
+  (Engrams, Shape Presets), `signals-and-synapses.md` (Engrams and slots) and `starcalc-expression-engine.md`.
+  - Replaces Krondor's slice 1 fill slot and D29's Engram size: there is no Bar type, no size and no position on an
+    Engram. A shape is a preset (a formula with named settings), with two anchors.
+  - `Slots` becomes X and Y, each with a Units choice, then Rotation, Colour, Glow, Opacity and Text, plus the shape
+    settings by name.
+  - Later the same night Alan answered the shape questions (`docs/Shape-Answers-2026-12-06.md`): 15 shapes (Path split
+    from Line), familiar names as presets, names with capitals (`OuterRadius`), angles in degrees, on/off settings
+    drivable, two anchors (size anchor and rotation pivot), Opacity on every Engram, and a gradient of up to 5 stops
+    that lives on the Engram only. All are in `vizlet-and-node-system.md` (Engrams, Shape Presets) and D33.
+  - Not in this pass: the rest of Alan's build-pick answers that touch this crate (Pick 4, one Engram node per
+    graph; Pick 5, deleting keeps the file; Pick 8, unique ids and names unique per kind; the two version stamps per
+    file) are in `docs/Build-Pick-Answers-2026-12-06.md` and still need recording in the design docs and this brief.
 
 - 2026-12-05, slice 2 done.
   - Decided (Krondor, all as recommended): the folder code and the saver thread live in `model` (**D30**); the
@@ -149,7 +170,23 @@ Done when: tests for save/load round trip across the four kinds, rename renames 
 Synapse is reported, a malformed node entry is skipped. In the app, a change survives a restart (checked with Render
 and editor slice 3). New dependencies to approve: `serde_json`, `directories`, `tracing`. Depends on slice 1.
 
-### 3. HoloFrames: **next**
+### 5. Engram shapes and Synapse slots: **next**
+
+*Added 2026-12-06 for D33.* Produces: an `Engram` with a shape kind (Points/Line, Formula, Text; Bitmap later), the
+preset it came from, its formula source and its named settings; the look every shape has (fill on/off, outline
+thickness, colour or a gradient of up to 5 stops, glow, opacity, shown, effects) and two anchors, the size anchor
+and the rotation pivot (each an X and Y from −1 to 1; the pivot follows the size anchor until moved).
+It has no size, no position and no Bar. `Slots` holds X and Y, each with its Units (Normalised or Pixels), plus
+Rotation, Colour, Glow, Opacity and Text, and the shape settings by name (one word with capitals, `OuterRadius`;
+angles in degrees). The 15 shapes and the familiar-name presets, as data: each one's name, formula and settings with
+their starting values (`vizlet-and-node-system.md`, Shape Presets). The app keeps building: the Selected Node panel and the window
+drawing move to the new types. The full Engram editor (preset picker, settings, 9-dot anchor) is Render's.
+
+Done when: tests for a round trip of an Engram with settings and both anchors, slots with units, a setting slot reaching
+only the Engrams whose shape has that setting, and old files handled as the plan decides. Its plan settles the two
+open questions above.
+
+### 3. HoloFrames: todo
 
 Produces: HoloFrame data and `{Name}-{ID}.holoframe.json` files, membership by Vizlet id (a Vizlet in several),
 mode assignment and window kind override as plain data. Not needed for 0.01.

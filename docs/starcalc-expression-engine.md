@@ -80,6 +80,11 @@ Type errors are found as the expression is typed, not while it runs.
   Parametric `x` or `y` is its own error (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - A NeuroNode property or Synapse output has a type, and its expression must produce that type. A local takes
   whatever type its expression produces.
+- **In a Synapse slot** (*Alan, 2026-12-06,
+  [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*), an input is read by its
+  variable name as a plain name (`Axis1`), with no `in.` or other prefix, and never by the Signal wired to it, so
+  rewiring a pin never breaks a formula. The only dotted name is `engram.<name>`: that slot's or shape setting's
+  value as it came in on the Engram the Synapse is changing (`engram.Colour`, `engram.Radius`). Names are one word with capitals, like input variables: a setting labelled "Outer radius" is `engram.OuterRadius` (*Alan, 2026-12-06*).
 
 These rules are the strict starting point and may be relaxed before 1.0 (see
 [Decisions — D9](DECISIONS.md#d9-no-compatibility-obligations-before-10)).
@@ -99,7 +104,8 @@ These rules are the strict starting point and may be relaxed before 1.0 (see
 - **Arity.** `min` and `max` take two or more numbers: `max(a, b, c)`. Every other function takes exactly the
   arguments shown in this document. A wrong count is an error found as the expression is typed.
 - **Angles are radians**, as in the C family. `deg(x)` turns radians into degrees and `rad(x)` turns degrees into
-  radians: `sin(rad(30))` is `0.5`.
+  radians: `sin(rad(30))` is `0.5`. *Alan, 2026-12-06 (D33):* angles a user types into an Engram setting or a
+  Synapse slot (Start angle, Sweep, Rotation) are degrees, clockwise from right, so `Rotation = deg(atan2(Y, X))`.
 - **`atan2(y, x)`** takes `y` first, as in the C family, and returns radians.
 - **`exp(x)`** is e to the power x. **`sign(x)`** is `-1`, `0` or `1`. There is no `pow()`: write `a ^ b`.
 - **Short-circuiting.** `? :` evaluates only the branch it picks, and `&&` and `||` stop as soon as the result is
@@ -130,6 +136,8 @@ A NeuroNode can define **local expressions** — named computed values evaluated
 4. Property expressions are evaluated using all variables and locals
 
 **Scope:** locals are per-NeuroNode. A local defined in one node is not visible to other nodes in the same Vizlet. A calculation that more than one NeuroNode needs, or that cleans up an input, belongs in a [Synapse](signals-and-synapses.md#synapses) instead, which every NeuroNode and Vizlet can use (this replaces the roadmap's Vizlet-wide shared locals). Synapses have locals too, with the same rules, and evaluate the same way without window variables.
+
+**Locals do not remember** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*). A local is a pure calculation: it cannot read its own last value, so there is no user-written toggle (`on = rising(Press) ? !on : on` is not allowed). Controller buttons are momentary, and StarVizion shows the input rather than toggling things. Memory lives in the source (a chat Signal that keeps its last lines) or inside built-in functions (`smooth()`, `rising()`).
 
 **In the editor:** locals appear as an editable list above the property expressions in the property panel. Each row is a name and an expression field; rows can be added, removed, and reordered.
 
@@ -203,6 +211,15 @@ In addition to the standard math functions above, StarCalc provides:
 | `smooth(value, speed)` | Exponential smoothing that damps sudden changes over time; `speed` is a unitless strength value from 0.0 (no smoothing) to 10.0 (heavy, slow, floaty smoothing) |
 | `format(number, decimals)` | Convert a number to text with a fixed number of decimal places: `format(0.756, 1)` is `"0.8"` (see [Text Values](#text-values)) |
 | `rgba(r, g, b, a)` | Build a color from four numbers, each 0.0 to 1.0 (see [Color Values](#color-values-in-expressions)) |
+| `length(x, y)` | Distance from the centre, `sqrt(x^2 + y^2)`: how far a stick is pushed in any direction |
+| `rising(onoff)` | True only on the moment an on/off value goes from off to on (see below) |
+| `dark(colour, amount)` | A darker shade of a color: `amount` 0 leaves it unchanged, 1 is black |
+
+*`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
+`rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula
+can neither read nor set that memory. It is true for exactly one frame, the frame the value turns on. Still to settle
+in StarCalc slice 4: its first frame, and whether a branch not taken updates it. `dark()`'s exact formula (for
+example, a blend toward black that keeps the alpha) and the range of `amount` are settled in the slice that adds it.
 
 **`smooth()` behaviour** (*settled by Krondor, 2026-11-24, leaning to performance*):
 - Each `smooth()` call in an expression keeps its own state, in a slot fixed when the expression is compiled. Two calls in one expression never share it, and a frame costs no lookup.
@@ -216,7 +233,7 @@ In addition to the standard math functions above, StarCalc provides:
 
 ### Reserved Names
 
-`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation.
+`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots.
 
 ### Built-in Constants
 

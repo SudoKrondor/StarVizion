@@ -556,3 +556,89 @@ windows to manage, now that capture keeps transparency.
 
 **What it changes:** D21 (egui on wgpu) holds on Linux only; on Windows egui draws through OpenGL. D18's two kinds of
 window become two uses of one window. Whether a click-through window can still be captured is not tested yet.
+
+## D33. Engram shapes are formulas; Synapses drive their settings
+
+*Alan, 2026-12-06, answering Krondor's slot questions and build picks:
+[StarCalc-Slot-Answers-2026-12-06.md](StarCalc-Slot-Answers-2026-12-06.md),
+[Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md) (Pick 3, Engram changes) and the Matrix
+follow-ups in [StarCalc-Slot-Followups-2026-12-06.md](StarCalc-Slot-Followups-2026-12-06.md), then his answers to the shape
+questions in [Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md).*
+
+- **A shape is a formula with settings.** An Engram holds a shape: a path its formula draws, with named settings (an
+  Ellipse's Width and Height, a Polygon's number of Sides). The shape picker is a **library of
+  presets**: picking one puts its formula and settings into the Engram, and an advanced user can change the formula,
+  as with After Effects expressions. Shape kinds: Points/Line (a list of points; closed is a polygon), Formula
+  (StarCalc), Text and, later, Bitmap. Every shape has Fill (on/off), Outline thickness, Colour, Opacity, Glow and two anchors. The
+  picker also lists familiar names (Circle, Hexagon, Chevron) as presets that set a shape's values.
+- **An Engram is not a box.** It has no width, height or size of its own; its shape's settings say how big it is.
+  The Bar Engram type and the Bar fill slot go: a bar is a Rectangle that a Synapse grows by driving its setting (10
+  high and 0 wide, its Width driven by an axis).
+- **No position of its own; two anchors instead.** The **size anchor** is the point an Engram grows from, and the
+  point a Synapse's X and Y place. The **rotation pivot** is the point it turns around; it follows the size anchor
+  until the user moves it. Each is picked with 9 dots on the shape's box (corners, edge midpoints, centre) and stored
+  as an X and Y from −1 to 1 on that box (0, 0 is the centre). Anchors are set on the Engram only: Synapses have no
+  anchor slots.
+- **Synapse slots.** Common to every shape: **X, Y, Rotation, Colour, Glow, Opacity and Text** (Text fills a Text
+  Engram's words from a text Signal, `Text = Chat`; the Text Engram is the formatting). Beside them, the **settings
+  of the shapes on its Object pins, by name**: `Width = Throttle * 200`. A setting drives every Engram on the
+  Synapse whose shape has a setting of that name; the others ignore it. All Engrams on a Synapse's Object pins get
+  the same changes; different movement needs separate Synapses. A blank slot keeps the Engram's value.
+- **Position is two slots, X and Y,** so filling only one locks movement to that direction. Each has its own **Units**
+  dropdown, saved with the Synapse: **Normalised** (the default: 1 is the NeuroNode's edge, −1 the opposite edge, 0
+  the centre, each axis to its own edge, so a wide NeuroNode turns a stick's circle into an oval, as intended) or
+  **Pixels** (1 is one pixel from the centre). 2D only; 3D is a far-future idea.
+- **Pixels are logical pixels:** they follow the OS display scaling. Shape settings are in pixels.
+- **Colour** is a single colour or a **gradient across the shape** (left to right, up to 5 stops). The gradient
+  lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour. A
+  colour that changes with the input (hot/cold) is a formula, as `lerp` already allows.
+- **Angles are degrees** wherever a user types one (Engram settings and slots): 0 right, 90 down, clockwise.
+  StarCalc's maths functions stay in radians.
+- **Formula names.** A slot formula reads the Synapse's inputs by their variable names (`Axis1`), never the Signal
+  itself, so rewiring a pin never breaks a formula. The only dotted name is `engram.<name>`: that slot's or
+  setting's value as it came in on the Engram this Synapse is changing. Names are one word with capitals, like input
+  variables: "Outer radius" is `engram.OuterRadius`.
+- **No self-remembering locals.** A local is a pure calculation; it cannot read its own last value, and the Toggle
+  example is dropped. Controller buttons are momentary: StarVizion shows the input, it does not toggle things.
+  Memory lives in the source (a chat Signal keeps its last lines) or inside built-in functions (`smooth()`,
+  `rising()`), never in a user's local.
+- **New functions:** `length(x, y)`, `rising(onoff)` and `dark(colour, amount)`.
+
+**Why:** shapes stay open-ended. Users pick from a library, see that every shape is a formula, and can change it;
+data drives a shape's own settings instead of one fixed size. Separate X and Y let a Vizlet lock movement to one
+direction.
+
+**What it changes:** D29's Engram size ("each shape's main measure") and its Bar fill requirement; the fill slot
+from Model slice 1; the Engram shape list in `vizlet-and-node-system.md`, which becomes presets of four kinds; sizes
+no longer scale with the window's shorter side. In code: `starvizion_model::Engram` and `Slots`, the Selected Node
+panel and the window drawing.
+
+**Settings:** Alan listed 15 shapes and their settings the same evening (folding a first list of 31, then splitting
+Path from Line); they are in [Shape Presets](vizlet-and-node-system.md#shape-presets), with on/off settings drivable
+from a Synapse and End caps set on the Engram only. Grid comes later.
+
+## D34. Panels dock, tab or tear off; the Synapse editor is script only
+
+*Alan, 2026-12-06, in [Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md), Synapse editor and panels.*
+
+- **Every panel can dock, sit in tabs, or tear off** as a floating window onto another monitor: Signals, Selected
+  Node, the Synapse editor, Output Log and Problems. The layout is remembered between sessions.
+- **The Synapse editor** opens on double-click and is **script only**: there is no Visual (drag-and-wire) mode. It
+  shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and
+  error marks, the live result of each line, and a side list of **blocks**: functions and snippets with short
+  descriptions. Double-clicking a block, or dragging it in, inserts it at the text cursor with fill-in placeholders,
+  as in `clamp(value, min, max)`.
+
+**Why:** a pilot with several monitors wants the Signals and the Synapse editor beside the game or the Vizlet, not
+inside one window; and a typed script with live values and insertable blocks gives what the Visual mode would, with
+one surface to build.
+
+**What it changes:** "two ways to build, one engine" (`signals-and-synapses.md`, `ui-layout.md`'s Script / Visual
+switch) is dropped.
+
+**Still to check (Krondor, 2026-12-06):** Alan suggests egui_dock with egui's multiple viewports, and asks whether
+that works with OpenGL on Windows (D32). Multiple viewports already do: every Vizlet window is one, drawn with OpenGL
+on Windows since Render slice 4. But egui_dock (0.22 is the release for our egui 0.37; 0.23 needs egui 0.38) tears a
+tab off into a floating window *inside* the main window, not into its own OS window, so it cannot reach another
+monitor by itself. Tearing off onto another monitor means showing a torn-off panel in a viewport of its own, which
+StarVizion would build on top of egui_dock or without it. Decided when the docking slice is planned.
