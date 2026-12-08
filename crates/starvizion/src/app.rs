@@ -21,7 +21,7 @@ use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
-use crate::{editor_view, library_view, user_library};
+use crate::{editor_view, library_view, theme, user_library};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -44,6 +44,7 @@ pub struct StarVizionApp {
 impl StarVizionApp {
     /// Starts reading controllers; each batch of input events asks `context` for a repaint.
     pub fn new(context: &egui::Context, output_log: OutputLog) -> StarVizionApp {
+        theme::apply(context);
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
             // WHY: without controllers the editor still works; the error shows in the Signals
@@ -181,10 +182,7 @@ impl eframe::App for StarVizionApp {
         egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell, &self.autosave));
         egui::Panel::bottom("bottom_bar").show(ui, |ui| bottom_bar(ui, &mut self.shell));
         if let Some(drawer) = self.shell.drawer() {
-            egui::Panel::bottom("drawer")
-                .resizable(true)
-                .default_size(180.0)
-                .show(ui, |ui| drawer_contents(ui, drawer, &self.output_log));
+            drawer_panel(ui, drawer, &self.output_log);
         }
         match self.shell.view {
             View::Library => match library_view::show(ui, &self.library, &self.windows) {
@@ -221,9 +219,9 @@ fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, String>) 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // WHY: does nothing yet; Global Settings come in a later slice.
             let _ = ui.button("⚙").on_hover_text("Settings");
-            ui.add_enabled(false, egui::Button::new("↷"))
+            ui.add_enabled(false, egui::Button::new("↻"))
                 .on_disabled_hover_text("Redo (Ctrl+Y)");
-            ui.add_enabled(false, egui::Button::new("↶"))
+            ui.add_enabled(false, egui::Button::new("↺"))
                 .on_disabled_hover_text("Undo (Ctrl+Z)");
             save_status(ui, autosave);
         });
@@ -241,7 +239,7 @@ fn save_status(ui: &mut Ui, autosave: &Result<Autosave, String>) {
     };
     match status {
         SaveStatus::Saved => {
-            ui.label("✓ All changes saved")
+            ui.label("✔ All changes saved")
                 .on_hover_text("Every change is saved the moment you make it");
         }
         SaveStatus::Saving => {
@@ -270,6 +268,22 @@ fn bottom_bar(ui: &mut Ui, shell: &mut Shell) {
             }
         }
     });
+}
+
+/// The drawer above the bottom bar; returns where it was drawn.
+fn drawer_panel(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog) -> egui::Rect {
+    egui::Panel::bottom("drawer")
+        .resizable(true)
+        .default_size(180.0)
+        .show(ui, |ui| {
+            // WHY: a panel is only painted as tall as its contents, and the main window is
+            // transparent (for Vizlet windows), so a short drawer showed the desktop through
+            // the rest and then shrank.
+            ui.take_available_height();
+            drawer_contents(ui, drawer, output_log);
+        })
+        .response
+        .rect
 }
 
 fn drawer_contents(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog) {
@@ -312,5 +326,37 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
         Level::ERROR => ui.visuals().error_fg_color,
         Level::WARN => ui.visuals().warn_fg_color,
         _ => ui.visuals().text_color(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::RawInput;
+
+    use super::*;
+
+    /// Alan saw the window through the drawer: a drawer shorter than its contents' panel leaves
+    /// the transparent window bare below it.
+    #[test]
+    fn every_drawer_fills_the_same_height() {
+        let context = egui::Context::default();
+        let output_log = OutputLog::default();
+        let mut heights = Vec::new();
+        for drawer in [
+            Drawer::OutputLog,
+            Drawer::Library,
+            Drawer::Problems,
+            Drawer::OutputLog,
+        ] {
+            let mut output = context.run_ui(RawInput::default(), |ui| {
+                heights.push((drawer, drawer_panel(ui, drawer, &output_log).height()));
+            });
+            output.textures_delta.clear();
+        }
+        let full = heights[0].1;
+        assert!(
+            heights.iter().all(|&(_, height)| height == full),
+            "{heights:?}"
+        );
     }
 }

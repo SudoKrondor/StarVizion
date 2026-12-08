@@ -3259,6 +3259,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "eframe",
+ "egui",
  "egui-snarl",
  "serde",
  "serde_json",

@@ -24,7 +24,9 @@ pub fn show(ui: &mut Ui, chat: &mut YouTubeChat, search: &str) {
     buttons(ui, chat);
     ui.separator();
     ui.label(RichText::new("FIELDS").small().weak());
-    egui::ScrollArea::vertical().show(ui, |ui| field_rows(ui, chat, search));
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .show(ui, |ui| field_rows(ui, chat, search));
 }
 
 fn status_line(ui: &mut Ui, status: &ChatStatus) {
@@ -34,7 +36,7 @@ fn status_line(ui: &mut Ui, status: &ChatStatus) {
         ChatStatus::Ended(EndReason::Failed(_)) => ui.visuals().error_fg_color,
         ChatStatus::Off | ChatStatus::LookingUp | ChatStatus::Ended(_) => MISSING,
     };
-    ui.colored_label(colour, format!("● {status}"));
+    ui.colored_label(colour, format!("⏺ {status}"));
 }
 
 /// The key and the stream address. Locked while connected: they are what it connected with.

@@ -56,6 +56,10 @@ directories = "6.0"
 # WHY: the Editor's node graph (D21). No features: StarVizion stores graphs in its own files, not snarl's serde form.
 egui-snarl = { version = "0.13", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+# WHY: eframe does not forward this feature. Without it egui 0.37 bundles only Ubuntu-Light and Hack, which have
+# none of the UI's symbols (⏺, ⚙, ⚠, ▶...), so they drew as empty boxes. Bundled rather than eframe's
+# `system_fonts`, so every machine shows the same glyphs (theme.rs tests them).
+egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
 # WHY: YouTube live chat (D31) is pushed over gRPC (`liveChatMessages.streamList`). Client only: no server and no
 # router. `tls-aws-lc` so tonic and reqwest share one rustls crypto provider, the one reqwest's `rustls` brings.
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-native-roots", "tls-aws-lc"] }

@@ -17,6 +17,7 @@ mod shell;
 mod signal_table;
 mod signals_panel;
 mod synapse_check;
+mod theme;
 mod user_library;
 mod vizlet_picture;
 mod vizlet_windows;

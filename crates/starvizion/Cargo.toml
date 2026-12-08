@@ -17,6 +17,7 @@ starvizion-provider-api.workspace = true
 starvizion-plugin-elite-intel.workspace = true
 starvizion-youtube.workspace = true
 eframe.workspace = true
+egui.workspace = true
 egui-snarl.workspace = true
 directories.workspace = true
 serde.workspace = true

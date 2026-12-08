@@ -78,7 +78,10 @@ pub fn show(
             };
             device_header(ui, device);
             ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| signal_rows(ui, device, &search));
+            // WHY: full width, so the scroll bar sits at the panel edge, clear of the values.
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, true])
+                .show(ui, |ui| signal_rows(ui, device, &search));
         }
     }
 }
@@ -95,11 +98,11 @@ fn tabs(ui: &mut Ui, selected: &mut Tab, devices: &[DeviceEntry], youtube: &YouT
     ui.horizontal_wrapped(|ui| {
         for (index, device) in devices.iter().enumerate() {
             let label =
-                RichText::new(format!("● Device {}", index + 1)).color(status_colour(device));
+                RichText::new(format!("⏺ Device {}", index + 1)).color(status_colour(device));
             ui.selectable_value(selected, Tab::Device(index), label)
                 .on_hover_text(&device.name);
         }
-        let label = RichText::new("● YouTube").color(youtube_tab::tab_colour(youtube));
+        let label = RichText::new("⏺ YouTube").color(youtube_tab::tab_colour(youtube));
         ui.selectable_value(selected, Tab::YouTube, label)
             .on_hover_text("YouTube live chat: chat lines, Super Chats and memberships");
     });
@@ -117,9 +120,9 @@ fn device_header(ui: &mut Ui, device: &DeviceEntry) {
             .map_or("no serial".to_owned(), |serial| format!("serial {serial}")),
     ));
     let status = if device.is_connected() {
-        "● connected"
+        "⏺ connected"
     } else {
-        "● missing"
+        "⏺ missing"
     };
     ui.colored_label(status_colour(device), status);
 }

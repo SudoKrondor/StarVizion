@@ -155,7 +155,7 @@ pub fn vizlet_node(ui: &mut Ui, vizlet: &mut Vizlet, library: &Library) -> bool 
             .collect();
         read_only_rows(ui, "vizlet_layers", &rows);
     });
-    ui.button("Edit the Vizlet window →").clicked()
+    ui.button("Edit the Vizlet window ➡").clicked()
 }
 
 /// The ports a Synapse edit took away from the graph: each pin it no longer has or whose type
