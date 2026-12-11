@@ -660,7 +660,9 @@ SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
   **until the variable is used in a formula**; from then on the variable stays fixed, so formulas never break. Bind
   names exported from BindForge are a future idea for Alan and Krondor.
 - **One node per item per graph (Pick 4).** An Engram appears once in a graph and is wired to as many Synapses as
-  needed; a separate Engram with its own shape and look is the user's choice, made by duplicating.
+  needed; a separate Engram with its own shape and look is the user's choice, made by duplicating. *Changed by
+  [D36](#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped):* Pick 4 also said Engrams wire only to
+  Synapses; an Engram can now also go straight into a NeuroNode, for a static drawing.
 - **Deleting (Pick 5).** Deleting a node removes it from that graph only; the User Library copy, saved chains and
   groups included, stays. Items are deleted for good only in the Library view, and that is final (a backup system may
   come later). The shipped Template Library can never be deleted or changed by the user.
@@ -681,6 +683,26 @@ SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
 **What it changes:** the input variable no longer stays fixed from the start (Render slice 10); two files with one id
 no longer keep only the first (Model slice 2); the graph zoom no longer stops at 100% (Render slice 3).
 
-**To confirm with Alan:** Pick 4 says Engrams "still wire only to Synapses, never straight to a NeuroNode", but D26
-and the docs since let an Engram go straight into a NeuroNode's Draw pin, drawn as stored at the centre (a static
-grid or frame), and the graph allows it. The docs keep D26's rule until Alan confirms which he means.
+**Confirmed with Alan (2026-12-07, [D36](#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)):**
+Pick 4 said Engrams "still wire only to Synapses, never straight to a NeuroNode". Alan reversed that: an Engram can
+go straight into a NeuroNode's Draw pin, as D26 had it.
+
+## D36. Engrams into NeuroNodes, native presets, old Engram files dropped
+
+*Alan, 2026-12-07, answering the three questions left open for Model slice 5.*
+
+- **An Engram can plug straight into a NeuroNode's Draw pin.** This is for a completely static drawing, such as a
+  background, and it is drawn exactly as stored. Signals still never plug into a NeuroNode. Anything animated or
+  scripted goes Engram → Motor Synapse → NeuroNode.
+- **Shape presets are drawn natively (in Rust) first,** but only if their settings still work as settings: rounded
+  corners, star points and polygon sides. A preset that cannot support its settings natively is drawn through its
+  StarCalc formula instead. If any preset needs the formula route, Alan is told before StarCalc slice 6 (the sweep)
+  goes on the Path to 0.01.
+- **Old Engram files are dropped, not upgraded.** An Engram saved as `"format": 1`, with a Bar type and a size, is
+  not loaded: it is reported as a load problem in the log, and StarVizion does not crash. Until the first release,
+  compatibility is not kept (D9), so anything can break.
+
+**What it changes:** Pick 4 of D35 ("Engrams wire only to Synapses", in
+[Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md)) is reversed and D26's rule stands. The Model
+brief's open question on how 0.01 draws its presets is settled: StarCalc slice 6 stays off the Path to 0.01 unless a
+preset needs its formula. D28's and D35's "an older format is upgraded on load" does not cover these Engram files.

@@ -113,8 +113,10 @@ number of slices: a slice that does not fit one session is split.
 | 4 | Render and editor 4, Vizlet windows | Render 3 |
 | 5 | Render and editor 5, Live evaluation | Render 4, Render 10, StarCalc 5, Model 5 |
 
-*2026-12-06 (D33):* if 0.01's presets are drawn through their formulas, StarCalc 6 (Parametric sweep) joins this
-path before Render 5; Model slice 5's plan decides.
+*2026-12-07 (D36):* 0.01's presets are drawn natively in Rust, as long as rounded corners, star points and polygon
+sides still work as settings, so StarCalc 6 (Parametric sweep) is not on this path. A preset that cannot be drawn
+natively is drawn through its formula, which would put StarCalc 6 on this path before Render 5; Alan is told before
+that happens.
 
 Slices with the same order number can run in separate sessions on the same day.
 

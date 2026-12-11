@@ -76,8 +76,8 @@ Hand-off notes, newest first:
   - New functions: `rising(onoff)` in slice 4 (it keeps state per call site, as `smooth()` does) and `length(x, y)`
     and `dark(colour, amount)` in slice 5.
   - Shapes are formulas now (D33): every preset is drawn by a StarCalc formula, which makes slice 6 (the sweep)
-    matter for drawing at all. Whether 0.01's presets are drawn as formulas (slice 6 before 0.01) or natively at
-    first is open in the Model brief.
+    matter for drawing at all. *Settled 2026-12-07 (D36):* 0.01's presets are drawn natively first; slice 6 joins
+    the Path to 0.01 only if a preset cannot be drawn natively, and Alan is told first.
 
 - 2026-12-05 (from Model slice 1, not a StarCalc slice): **Synapse slots (D26, D29) need StarCalc decisions** before
   slice 5 can run them. Alan wants to see each pick and its reason. From the v2 mockup:

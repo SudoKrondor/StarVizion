@@ -43,19 +43,24 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 
 ## Open questions
 
-- **How 0.01 draws its presets:** through their StarCalc formulas, which puts StarCalc slice 6 (the sweep) on the
-  path to 0.01, or natively at first, with the formulas coming later. Settled in slice 5's plan.
-- **Can an Engram go straight into a NeuroNode?** D26 and the graph allow it (drawn as stored, at the centre); Alan's
-  Pick 4 says Engrams wire only to Synapses. To confirm with Alan (D35) before slice 5, which touches the graph rules.
-- **Old files:** Engrams saved as `"format": 1` have a Bar type and a size. Upgrade them on load (Alan's file
-  versioning answer, `docs/Build-Pick-Answers-2026-12-06.md`) or, as D9 allows before 1.0, let them go. Settled in
-  slice 5's plan.
+None at the moment. The three questions for slice 5 were answered by Alan on 2026-12-07 (D36).
 
 The device identity type lives here (`DeviceIdentity`, D25), added by Input slice 1.
 
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-07 (docs, not a slice): Alan answered slice 5's three open questions,
+  [D36](../DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped).
+  - An Engram can go straight into a NeuroNode's Draw pin, for a completely static drawing (a background), drawn
+    exactly as stored. Signals still cannot. Anything animated or scripted goes Engram → Motor Synapse → NeuroNode.
+    This reverses Pick 4's "Synapses only" (D35); the graph already allows it.
+  - Presets are drawn natively in Rust first, as long as rounded corners, star points and polygon sides still work
+    as settings; a preset that cannot is drawn through its StarCalc formula. Tell Alan about any such preset before
+    StarCalc 6 goes on the Path to 0.01.
+  - Engrams saved as `"format": 1` (a Bar type and a size) are dropped, not upgraded: reported as a load problem in
+    the log, no crash (D9).
 
 - 2026-12-06 (docs, not a slice): [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan) **reshapes Engrams and Synapse slots**, so slice 5 is added
   before HoloFrames and is next, because 0.01 needs it and HoloFrames does not. Recorded in `vizlet-and-node-system.md`
@@ -119,7 +124,8 @@ Hand-off notes, newest first:
   the user sets (0 / off unless set), read when nothing is wired or a placeholder feeds it (Alan, 2026-12-04). Alan's answers so far
   to the other questions: 1, the Vizlet stores only the layer order and the NeuroNode stores what feeds it (now: what
   feeds its Draw pin); 2, at most once per Vizlet, duplicate to reuse; 3, yes, stable pin ids. 6, yes: the Signal kind
-  (axis or button) type moves into `model`, as with the device identity (D25). Question 7 is still open. Alan's
+  (axis or button) type moves into `model`, as with the device identity (D25). Question 7 was answered later that
+  day (the entry below, D28). Alan's
   rule: never adopt a recommendation by default, even on small coding details; show Alan what is suggested and why,
   so he can decide.
 - 2026-12-05 (Alan, D29): **all nine decisions of Krondor's slice 1 plan accepted**
@@ -178,16 +184,19 @@ and editor slice 3). New dependencies to approve: `serde_json`, `directories`, `
 *Added 2026-12-06 for D33.* Produces: an `Engram` with a shape kind (Points/Line, Formula, Text; Bitmap later), the
 preset it came from, its formula source and its named settings; the look every shape has (fill on/off, outline
 thickness, colour or a gradient of up to 5 stops, glow, opacity, shown, effects) and two anchors, the size anchor
-and the rotation pivot (each an X and Y from −1 to 1; the pivot follows the size anchor until moved).
+and the rotation pivot (each an X and Y from −1 to 1; the pivot follows the size anchor until moved). An Engram can
+be wired straight into a NeuroNode's Draw pin (D36).
 It has no size, no position and no Bar. `Slots` holds X and Y, each with its Units (Normalised or Pixels), plus
 Rotation, Colour, Glow, Opacity and Text, and the shape settings by name (one word with capitals, `OuterRadius`;
 angles in degrees). The 15 shapes and the familiar-name presets, as data: each one's name, formula and settings with
 their starting values (`vizlet-and-node-system.md`, Shape Presets). The app keeps building: the Selected Node panel and the window
-drawing move to the new types. The full Engram editor (preset picker, settings, 9-dot anchor) is Render's.
+drawing move to the new types, and presets are drawn natively in Rust while their settings still work as settings
+(rounded corners, star points, polygon sides), through their formula otherwise (D36). The full Engram editor (preset
+picker, settings, 9-dot anchor) is Render's.
 
 Done when: tests for a round trip of an Engram with settings and both anchors, slots with units, a setting slot reaching
-only the Engrams whose shape has that setting, and old files handled as the plan decides. Its plan settles the two
-open questions above.
+only the Engrams whose shape has that setting, and an Engram saved as `"format": 1` dropped and reported as a load
+problem while the rest loads (D36).
 
 ### 6. Ids, names and version stamps: todo
 

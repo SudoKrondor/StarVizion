@@ -211,6 +211,9 @@ no input pins. A Synapse is where it is moved and changed:
   plain colour.
 - **Draw output.** The changed Engram. It goes to a NeuroNode's Draw pin, or to another Synapse's Object pin, so
   changes chain: **XY Position** (X, Y and glow) → **Edge Warning** (colour) → the Stick Dot NeuroNode.
+- **Straight into a NeuroNode** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*). An Engram can also go
+  straight into a NeuroNode's Draw pin, for a completely static drawing such as a background, drawn exactly as
+  stored. A Signal never can. Anything animated or scripted goes Engram → Motor Synapse → NeuroNode.
 - **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.
 - **Motor Synapses** feed slots the same way: Breathe's output wired to a Synapse's Glow pin, used in its glow slot.
 - **Kind.** A Synapse that takes Engrams is still Sensory or Motor by what it reads. An Engram reads nothing, so it

@@ -68,7 +68,7 @@ When a layer needs to react, the user wires it in the Editor's node graph: a Sig
 
 *Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)). Replaces "a primitive chosen once on each NeuroNode". Reshaped by Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)): shapes are formulas, and Engrams have no size or position of their own.*
 
-An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **no input pins**: it never reads data, time or position, and its values are set in the editor. A Synapse moves and changes it through its slots ([Engrams and slots](signals-and-synapses.md#engrams-and-slots)); an Engram wired straight into a NeuroNode is drawn as stored, at the centre. One Engram can feed several Synapses. Engrams live in the Template and User Libraries like Synapses.
+An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **no input pins**: it never reads data, time or position, and its values are set in the editor. A Synapse moves and changes it through its slots ([Engrams and slots](signals-and-synapses.md#engrams-and-slots)); an Engram wired straight into a NeuroNode is drawn as stored, at the centre. That is for a completely static drawing, such as a background; anything animated or scripted goes Engram → Motor Synapse → NeuroNode (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*). One Engram can feed several Synapses. Engrams live in the Template and User Libraries like Synapses.
 
 **A shape is a formula with settings.** The shape is a path its formula draws, and the formula reads the shape's named **settings**: an Ellipse's Width and Height, a Polygon's number of Sides, a Text's font and type-writer effect. There is no generic size, width or height: an Engram is not a box, and its settings say how big it is. Settings are in logical pixels (they follow the OS display scaling). A Synapse drives a setting by name (`Width = Throttle * 200`), so a horizontal bar, a Rectangle 10 high and 0 wide anchored at its left end, grows as the axis moves. *Alan, 2026-12-06.*
 
@@ -105,6 +105,8 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 | Tick marks | Count, Radius, Tick length, Thickness, Start angle, Sweep | |
 | Bracket corners | Width, Height, Corner arm length, Thickness | |
 | Heart | Size, Width-to-height ratio | |
+
+**How presets are drawn** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*): natively in Rust first, but only if their settings still work as settings (rounded corners, star points, polygon sides). A preset that cannot support its settings natively is drawn through its StarCalc formula instead.
 
 A Path's points are placed in a small drawing area in the Engram editor. Text (font and its attributes, a type-writer effect with its speed; see [Text Properties](#text-properties)) and, later, Bitmap are shape kinds of their own, not formula shapes. **Grid** comes later, not in the first set; Paths placed by a Motor Synapse stand in until then.
 
@@ -161,7 +163,7 @@ When a user adds a Bitmap node and selects an image file, StarVizion copies that
 
 ### Binding a NeuroNode
 
-*Changed 2026-12-04 by D26.* A NeuroNode has one input, **Draw**, which takes a visual object: a Synapse's Draw output (the usual case) or an Engram wired straight in (drawn as stored, centred). It has no other pins, no property expressions and no pin defaults. A Signal never goes straight into a NeuroNode: even one that only moves something goes through a Synapse that fills just the position slot (the template XY Position).
+*Changed 2026-12-04 by D26.* A NeuroNode has one input, **Draw**, which takes a visual object: a Synapse's Draw output (the usual case) or an Engram wired straight in (drawn as stored, centred: a completely static drawing such as a background, confirmed by Alan on 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)). It has no other pins, no property expressions and no pin defaults. A Signal never goes straight into a NeuroNode: even one that only moves something goes through a Synapse that fills just the position slot (the template XY Position).
 
 The sources a Synapse can read are listed in [Signals and Synapses](signals-and-synapses.md): controller axes and buttons (hat directions are buttons), keyboard keys, mouse axes and buttons, simulator and placeholder Signals, and fields from a provider or plugin through `starvizion-provider-api`.
 
