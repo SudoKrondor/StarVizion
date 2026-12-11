@@ -1,0 +1,25 @@
+StarVizion Plugin Exception
+
+Additional permission under section 7 of the GNU General Public License, version 3
+
+StarVizion is licensed under the GNU General Public License, version 3 or (at your option) any later version (the
+"GPL"). The copyright holders of StarVizion grant you the following additional permission.
+
+Definitions
+
+"Plugin Interface" means the interface StarVizion publishes for plugin and provider authors: the WIT definitions of
+the plugin contract, the `starvizion-provider-api` crate, and code generated from either of them.
+
+"Plugin" means a work that runs with StarVizion only through the Plugin Interface, such as a `.svplugin` file, and that
+contains no part of StarVizion other than the Plugin Interface.
+
+Permission
+
+You may make, convey and license a Plugin, including any part of the Plugin Interface compiled into or bundled with
+it, under terms of your choice. The GPL does not require you to license the Plugin under the GPL or to release its
+source code. Running a Plugin inside StarVizion does not change this.
+
+This permission does not apply to StarVizion itself or to a modified version of it, which remain under the GPL.
+
+If you modify StarVizion, you may extend this permission to your version, but you are not obliged to do so. If you
+do not wish to do so, delete this permission from your version.

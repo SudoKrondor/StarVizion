@@ -253,7 +253,7 @@ DO NOT:
 
 ## Dependencies & Libraries
 
-- Keep dependencies minimal; each one is compile time, audit surface and a licence to check (the project is MIT).
+- Keep dependencies minimal; each one is compile time, audit surface and a licence to check (the project is GPL-3.0-or-later; a dependency must be GPL-3.0 compatible).
 - Declare shared dependency versions once in the root `[workspace.dependencies]` and reference them with
   `.workspace = true` from member crates.
 - Investigate a crate's intended usage before abandoning it over an initial snag.
