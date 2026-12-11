@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 
 use starvizion_model::{
     DeviceIdentity, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, PinId, Port, Rgba, Shape, Signal, SignalKind, Synapse,
+    NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Signal, SignalKind, Synapse,
     SynapseKind, ValueType,
 };
 
@@ -44,7 +44,11 @@ impl Bench {
     }
 
     fn engram(&mut self, name: &str) -> NodeId {
-        let engram = Engram::new(name, Shape::Circle, look());
+        let engram = Engram::new(
+            name,
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
         let id = engram.id();
         self.library.insert_engram(engram);
         self.add(NodeKind::Engram(id))
@@ -69,20 +73,6 @@ impl Bench {
     fn neuronode_mode(&self, node: NodeId) -> NeuroNodeMode {
         let analysis = self.graph.analyse(&self.library).unwrap();
         analysis.neuronode_mode(node).unwrap()
-    }
-}
-
-fn look() -> Look {
-    Look {
-        size: 10.0,
-        color: Rgba::WHITE,
-        opacity: 1.0,
-        shown: true,
-        glow: 0.0,
-        glow_color: Rgba::WHITE,
-        edge_fade: 0.0,
-        edge_line: 0.0,
-        edge_color: Rgba::WHITE,
     }
 }
 
@@ -116,7 +106,8 @@ fn xy_position(bench: &mut Bench) -> XyPosition {
     let y = synapse.add_input("Y", "Y", ValueType::Number);
     let glow = synapse.add_input("Glow", "Glow", ValueType::Number);
     let object = synapse.add_object();
-    synapse.slots.position = Some("(X, Y)".to_owned());
+    synapse.slots.x = Some("X".to_owned());
+    synapse.slots.y = Some("Y".to_owned());
     XyPosition {
         node: bench.synapse(synapse),
         x,

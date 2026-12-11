@@ -80,9 +80,9 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 **Base look:** fill (on/off), outline thickness, colour, opacity (its resting value; a Synapse's Opacity slot changes it live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
 
-**Changed by Synapse slots:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name. A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*
+**Changed by Synapse slots:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name, and `Fill`, which reaches every Engram ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*
 
-**Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its look and gives the new shape's own values their starting points. Switching back starts the old shape afresh. *The starting points are each preset's own settings ([Shape Presets](#shape-presets)); their values are set when the library is built.*
+**Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its look and gives the new shape's own values their starting points. Switching back starts the old shape afresh. *Built 2026-12-11 (Model slice 5):* picking a preset keeps the look and takes the preset's settings and size anchor; the rotation pivot follows the size anchor again. The starting values are in [Shape Presets](#shape-presets).
 
 ### Shape Presets
 
@@ -108,6 +108,33 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 **How presets are drawn** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*): natively in Rust first, but only if their settings still work as settings (rounded corners, star points, polygon sides). A preset that cannot support its settings natively is drawn through its StarCalc formula instead.
 
+**Starting values** (*Krondor, 2026-12-11, Model slice 5; for Alan to try and change*). A user starts from something visible and adjusts it. Settings are named as formulas read them; lengths are logical pixels, angles degrees.
+
+| Shape | Settings and starting values |
+|---|---|
+| Ellipse | `Width` 20, `Height` 20 |
+| Rectangle | `Width` 40, `Height` 40, `RoundedCorners` off, `CornerRadius` 6 (cut to half the shorter side, so the largest makes a capsule) |
+| Triangle | `Width` 40, `Height` 40, `TopPointPosition` 0 (−1 over the left edge, 0 the centre, 1 the right edge, like an anchor's X) |
+| Polygon | `Sides` 6, `Width` 40, `Height` 40, `StartAngle` 270 (a point at the top), `CornerRadius` 0 |
+| Trapezoid | `BottomWidth` 60, `TopWidth` 30, `Height` 30, `TopOffset` 0 |
+| Star | `PointCount` 5, `OuterRadius` 20, `InnerRadius` 8, `StartAngle` 270 |
+| Line | Start (−30, 0) and End (30, 0); `Thickness` 2, `BendAmount` 0, `Dashed` off, `DashLength` 6, `GapLength` 4; End caps Round (Flat, Round or Square, set on the Engram only) |
+| Path | Points (−30, 10), (0, −10), (30, 10); `Thickness` 2, `Closed` off, `Dashed` off, `DashLength` 6, `GapLength` 4 |
+| Arc | `Radius` 20, `StartAngle` 0, `Sweep` 270, `Thickness` 4 |
+| Cross | `ArmLength` 20, `ArmThickness` 4, `Angle` 0 |
+| Arrow | `Length` 40, `HeadWidth` 16, `HeadLength` 12, `Shaft` on, `ShaftThickness` 4 |
+| Crosshair | `ArmLength` 12, `Thickness` 2, `CentreGap` 4, `CentreDot` off |
+| Tick marks | `Count` 9, `Radius` 40, `TickLength` 6, `Thickness` 2, `StartAngle` 135, `Sweep` 270 (a gauge) |
+| Bracket corners | `Width` 60, `Height` 40, `CornerArmLength` 10, `Thickness` 2 |
+| Heart | `Size` 30, `WidthToHeightRatio` 1 |
+| Text | `FontSize` 16, `Bold` off, `Italic` off, `TypeWriter` off, `TypeWriterSpeed` 20 (characters a second); its words, font family and alignment are set on the Engram |
+
+The familiar names change only what differs: **Circle** (an Ellipse), **Square** (a Rectangle), **Rounded rectangle** (60 × 30, corner radius 8), **Capsule** (60 × 20, corner radius 10), **Bar** (a Rectangle 100 × 10, its size anchor at the middle of its left edge, so it grows to the right), **Equal-sided triangle** (height 35), **Right triangle** (top point position −1), **Diamond** (4 sides, 30 wide), **Hexagon** (a Polygon), **Parallelogram** (both widths 50, top offset 15), **Curve** (bend 20), **Dashed line**, **Polyline** (a Path), **Closed outline**, **Half circle** (start 180, sweep 180), **Ring** (sweep 360), **Pie wedge** (start 270, sweep 90, thickness 20), **Arc band** (sweep 120, thickness 10), **X** (a Cross at 45) and **Chevron** (an Arrow with no shaft). Every other preset starts with its size anchor at the centre. Counts (`Sides`, `PointCount`, `Count`) are stored as numbers and rounded when drawn, at least 3 sides or points. A new Engram's look is filled, fully opaque, shown, with an outline thickness of 2 and no effects.
+
+**Drawn as stored** (*Krondor, 2026-12-11*): an Engram wired straight into a NeuroNode, or reached through Synapses before their slots run (Render slice 5), is drawn with its size anchor at the window's centre, where X = 0 and Y = 0 put it. A Text is placed at the centre by its alignment instead, since its box is known only once its words are laid out. Model slice 5 draws Ellipse, Rectangle and Text; the other shapes, gradients and the effects are drawn by Render slice 12 ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). A gradient is drawn in its start colour until then.
+
+**Formulas come with StarCalc slice 6** ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)): the formula an advanced user edits is added to Engrams once the sweep can evaluate and test it.
+
 A Path's points are placed in a small drawing area in the Engram editor. Text (font and its attributes, a type-writer effect with its speed; see [Text Properties](#text-properties)) and, later, Bitmap are shape kinds of their own, not formula shapes. **Grid** comes later, not in the first set; Paths placed by a Motor Synapse stand in until then.
 
 **Settled with Alan, 2026-12-06** ([Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md)):
@@ -127,7 +154,7 @@ This primitive is the creative escape hatch for geometry — anything expressibl
 
 ### Bar Fill Options
 
-*Superseded by [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (no Bar type, no fill); it describes the Bar as built until the Engram rework (Model and files) replaces it.*
+*Superseded by [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (no Bar type, no fill); the Bar was removed from the code by Model slice 5 (2026-12-11). A bar is now the Bar preset, a Rectangle.*
 
 The Bar primitive's fill can originate from the midpoint (extends outward in both directions — suitable for bidirectional axes resting at centre), the low end (suitable for values ranging from zero to maximum, e.g. throttle), or the high end (reverses the direction — full value looks empty, suitable for countdown-style readouts).
 

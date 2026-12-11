@@ -2,9 +2,9 @@
 //! `{Name}-{ID}.<kind>.json`, read once at start and written as things change
 //! (`docs/holoframes-and-persistence.md`, Vizlet Persistence; D24, D28).
 //!
-//! Every file starts with the shared format version, `"format": 1`. A file from a newer
-//! StarVizion is refused, never half-read. One bad file, or one bad node in a Vizlet, is reported
-//! and the rest loads.
+//! Every file starts with the shared format version, `"format": 2`. A file from a newer
+//! StarVizion is refused, never half-read; one from format 1 is upgraded, except an Engram, which
+//! is dropped (D36). One bad file, or one bad node in a Vizlet, is reported and the rest loads.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -22,7 +22,9 @@ use crate::{
 
 /// The format version every file this release writes carries (D28), the app's own settings files
 /// included. It goes up when the layout of a file changes; an older file is then upgraded on load.
-pub const FORMAT_VERSION: u64 = 1;
+///
+/// Format 2 (D37) is D33's Engram shapes and Synapse slots.
+pub const FORMAT_VERSION: u64 = 2;
 
 /// The longest name part of a file name, in characters. The id after it keeps the file unique.
 const MAX_NAME_CHARS: usize = 64;
@@ -99,6 +101,16 @@ pub enum LoadProblem {
     MissingItem { vizlet: String, item: String },
     /// A Vizlet's graph cannot be evaluated, such as one with a loop.
     UnusableGraph { vizlet: String, error: GraphError },
+    /// An Engram saved before shapes were reworked (format 1, with a Bar type and a size) was
+    /// dropped, not upgraded (D36).
+    OldEngram { file: PathBuf },
+    /// A format-1 Synapse's Position, Size or Fill slot, which format 2 does not have, was
+    /// dropped; the rest of the Synapse loaded (D37).
+    DroppedSlot {
+        file: PathBuf,
+        slot: String,
+        formula: String,
+    },
 }
 
 /// What kind of item a file holds, read from the end of its name.
@@ -140,7 +152,8 @@ impl LibraryFolder {
                     problems.extend(item_problems);
                     problems.extend(folder.add_loaded(item, file, &mut library));
                 }
-                Err(error) => problems.push(LoadProblem::Unreadable(error)),
+                Err(ItemError::Unreadable(error)) => problems.push(LoadProblem::Unreadable(error)),
+                Err(ItemError::Dropped(problem)) => problems.push(problem),
             }
         }
         problems.extend(check_references(&library));
@@ -293,11 +306,14 @@ fn item_files(folder: &Path) -> Result<Vec<(PathBuf, Kind)>, FileError> {
 }
 
 /// Reads one file, with the problems found in it that did not stop it loading.
-fn read_item(path: &Path, kind: Kind) -> Result<(Item, Vec<LoadProblem>), FileError> {
+fn read_item(path: &Path, kind: Kind) -> Result<(Item, Vec<LoadProblem>), ItemError> {
     let text = fs::read_to_string(path).map_err(|error| FileError::io(path, error))?;
-    let value: Value =
+    let mut value: Value =
         serde_json::from_str(&text).map_err(|error| FileError::malformed(path, error))?;
-    check_format(path, &value)?;
+    let mut problems = Vec::new();
+    if read_format(path, &value)? == 1 {
+        problems = upgrade_from_1(path, kind, &mut value)?;
+    }
     let item = match kind {
         Kind::Synapse => {
             let mut synapse: Synapse = typed(path, value)?;
@@ -306,15 +322,31 @@ fn read_item(path: &Path, kind: Kind) -> Result<(Item, Vec<LoadProblem>), FileEr
         }
         Kind::Engram => Item::Engram(typed(path, value)?),
         Kind::NeuroNode => Item::NeuroNode(typed(path, value)?),
-        Kind::Vizlet => return read_vizlet(path, value),
+        Kind::Vizlet => {
+            let (vizlet, vizlet_problems) = read_vizlet(path, value)?;
+            problems.extend(vizlet_problems);
+            vizlet
+        }
     };
-    Ok((item, Vec::new()))
+    Ok((item, problems))
 }
 
-/// Format 1 is the first, so no file needs upgrading yet. The next format adds its upgrade here.
-fn check_format(path: &Path, value: &Value) -> Result<(), FileError> {
+/// Why a file was not loaded: it could not be read, or it is one that is dropped on purpose.
+enum ItemError {
+    Unreadable(FileError),
+    Dropped(LoadProblem),
+}
+
+impl From<FileError> for ItemError {
+    fn from(error: FileError) -> ItemError {
+        ItemError::Unreadable(error)
+    }
+}
+
+/// The file's format version: this release's, or format 1, which is upgraded.
+fn read_format(path: &Path, value: &Value) -> Result<u64, FileError> {
     match value.get("format").and_then(Value::as_u64) {
-        Some(FORMAT_VERSION) => Ok(()),
+        Some(found @ (1 | FORMAT_VERSION)) => Ok(found),
         Some(found) if found > FORMAT_VERSION => Err(FileError {
             path: path.to_owned(),
             kind: FileErrorKind::NewerFormat { found },
@@ -324,6 +356,47 @@ fn check_format(path: &Path, value: &Value) -> Result<(), FileError> {
             "it has no format version this StarVizion knows",
         )),
     }
+}
+
+/// Format 1 to 2 (D37): a format-1 Engram is dropped (D36); a Synapse loses its Position, Size
+/// and Fill slots, each one that held a formula reported, since X and Y cannot be read out of
+/// `(X, 0)`; NeuroNodes and Vizlets read as they are.
+fn upgrade_from_1(
+    path: &Path,
+    kind: Kind,
+    value: &mut Value,
+) -> Result<Vec<LoadProblem>, ItemError> {
+    match kind {
+        Kind::Engram => Err(ItemError::Dropped(LoadProblem::OldEngram {
+            file: path.to_owned(),
+        })),
+        Kind::Synapse => Ok(drop_old_slots(path, value)),
+        Kind::NeuroNode | Kind::Vizlet => Ok(Vec::new()),
+    }
+}
+
+fn drop_old_slots(path: &Path, synapse: &mut Value) -> Vec<LoadProblem> {
+    let Some(slots) = synapse.get_mut("slots").and_then(Value::as_object_mut) else {
+        return Vec::new();
+    };
+    let mut problems = Vec::new();
+    for slot in ["position", "size", "fill"] {
+        if let Some(Value::String(formula)) = slots.remove(slot) {
+            problems.push(LoadProblem::DroppedSlot {
+                file: path.to_owned(),
+                slot: slot.to_owned(),
+                formula,
+            });
+        }
+    }
+    for (slot, empty) in [
+        ("x_units", Value::from("normalised")),
+        ("y_units", Value::from("normalised")),
+        ("settings", Value::Array(Vec::new())),
+    ] {
+        slots.entry(slot).or_insert(empty);
+    }
+    problems
 }
 
 /// Reads a Vizlet, skipping each graph node that cannot be read and dropping whatever named it,
@@ -534,6 +607,22 @@ impl fmt::Display for LoadProblem {
             LoadProblem::UnusableGraph { vizlet, error } => {
                 write!(f, "the Vizlet \"{vizlet}\" cannot be evaluated: {error}")
             }
+            LoadProblem::OldEngram { file } => write!(
+                f,
+                "skipped {}: an Engram saved before shapes were reworked (format 1) is not \
+                 upgraded; make it again from a shape preset",
+                file.display()
+            ),
+            LoadProblem::DroppedSlot {
+                file,
+                slot,
+                formula,
+            } => write!(
+                f,
+                "{}: dropped the {slot} slot ({formula}), which Synapses no longer have; use the \
+                 X and Y slots or the shape's settings instead",
+                file.display()
+            ),
         }
     }
 }

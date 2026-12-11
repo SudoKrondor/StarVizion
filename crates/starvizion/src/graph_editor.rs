@@ -15,7 +15,7 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, Snarl};
 use starvizion_model::{
     CaptureBackground, Engram, Graph, GraphError, GraphPosition, Item, Library, Look, NeuroNode,
-    NodeId, NodeKind, Port, Rgba, Shape, Signal, Synapse, SynapseId, ValueType, Vizlet, VizletId,
+    NodeId, NodeKind, Port, Preset, Rgba, Signal, Synapse, SynapseId, ValueType, Vizlet, VizletId,
     WindowPosition, WindowSettings, WindowSize,
 };
 
@@ -462,8 +462,8 @@ fn edit_node(
                 return missing_item(ui, graph, node, library);
             };
             let mut synapse = before.clone();
-            let bar_wired = node_panel::bar_reaches(graph, node, library);
-            node_panel::synapse(ui, &mut synapse, synapse_check.check(before), bar_wired);
+            let settings = node_panel::settings_reaching(graph, node, library);
+            node_panel::synapse(ui, &mut synapse, synapse_check.check(before), &settings);
             (synapse != *before).then_some(Item::Synapse(synapse))
         }
         NodeKind::Engram(item) => {
@@ -634,26 +634,18 @@ fn new_synapse(sensory: bool) -> Synapse {
         return synapse;
     }
     let mut synapse = Synapse::new("New Sensory Synapse");
-    synapse.add_input("In 1", "in1", ValueType::Number);
+    synapse.add_input("In 1", "In1", ValueType::Number);
     synapse.add_object();
-    synapse.add_output("Out 1", ValueType::Number, "in1");
+    synapse.add_output("Out 1", ValueType::Number, "In1");
     synapse
 }
 
 fn new_engram() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x71, 0x00);
-    let look = Look {
-        size: 10.0,
-        color: orange,
-        opacity: 1.0,
-        shown: true,
-        glow: 0.5,
-        glow_color: orange,
-        edge_fade: 0.0,
-        edge_line: 0.0,
-        edge_color: Rgba::BLACK,
-    };
-    Engram::new("New Circle", Shape::Circle, look)
+    let mut look = Look::solid(orange);
+    look.glow = 0.5;
+    let circle = Preset::named("Circle").expect("the shape picker has a Circle");
+    Engram::new("New Circle", circle, look)
 }
 
 fn add_signal(

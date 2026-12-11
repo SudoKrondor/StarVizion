@@ -189,8 +189,10 @@ no input pins. A Synapse is where it is moved and changed:
   holds one StarCalc formula, and a **blank slot keeps the Engram's value**. Every Synapse has **X, Y, Rotation,
   Colour, Glow, Opacity and Text** (Text fills a Text Engram's words from a text Signal: `Text = Chat`). Beside
   them it has the **settings of the shapes on its Object pins, by name** (a Rectangle's Width, an Arc's Radius): a
-  setting drives every Engram on the Synapse whose shape has a setting of that name, and the others ignore it. All
-  Engrams on a Synapse's Object pins get the same changes; different movement needs separate Synapses.
+  setting drives every Engram on the Synapse whose shape has a setting of that name, and the others ignore it. A
+  setting slot called `Fill` reaches every Engram, since every shape has Fill (*Krondor, 2026-12-11,
+  [D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)*). All Engrams on a Synapse's Object
+  pins get the same changes; different movement needs separate Synapses.
 - **Formula names.** Inside a slot, the Synapse's inputs are plain names, their variables (`Axis1`), never the
   Signal wired to them. `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`,
   `engram.Radius`). Examples: `X = Axis1`, `Y = Axis2`; `Width = Throttle * 200`;

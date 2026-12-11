@@ -1,16 +1,20 @@
 //! What a Vizlet's window shows: the Engrams that reach each of its NeuroNodes, bottom layer first,
 //! as `render` draws them (`docs/vizlet-and-node-system.md`, Engrams; D26).
 //!
-//! Until Synapse evaluation (Render slice 5), every Engram is drawn as stored, centred in the
-//! window, also when it reaches its NeuroNode through a Synapse: the Synapse's slots are not
-//! applied yet. An Engram's size is in egui points (a Circle of size 10 has a 10-point radius).
+//! Until Synapse evaluation (Render slice 5), every Engram is drawn as stored, its size anchor at
+//! the window's centre (where X = 0, Y = 0 puts it), also when it reaches its NeuroNode through a
+//! Synapse: the Synapse's slots are not applied yet. Settings are in egui points, which are
+//! logical pixels (D33).
+//!
+//! Ellipse, Rectangle and Text are drawn; the other shapes, a gradient and the effects are not
+//! yet (Render slice 12).
 
-use eframe::egui::{Align2, Color32, Pos2};
+use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2};
 use starvizion_model::{
-    CaptureBackground, Endpoint, Engram, FillOrigin, Graph, Library, NodeId, NodeKind, Port, Rgba,
-    Shape, TextAlignment, Vizlet,
+    CaptureBackground, Endpoint, Engram, Graph, Library, NodeId, NodeKind, Paint, Port, Rgba,
+    SettingValue, Shape, TextAlignment, Vizlet,
 };
-use starvizion_render::{BarOrigin, Layer, Primitive};
+use starvizion_render::{Layer, Primitive, Style};
 
 /// One Vizlet window's contents.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,45 +101,100 @@ fn collect_engrams<'a>(
     }
 }
 
-/// How `engram` is drawn at `center`; `None` if it is not shown.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "Engram values are f64 as StarCalc's numbers are; egui draws in f32"
-)]
+/// How `engram` is drawn with its size anchor at `center`; `None` if it is not shown or its shape
+/// is not drawn yet.
 fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
     let look = &engram.look;
     if !look.shown {
         return None;
     }
-    let size = look.size as f32;
-    let color = color32(look.color);
-    let primitive = match &engram.shape {
-        Shape::Circle => Primitive::Circle {
-            center,
-            radius: size,
-            color,
-        },
-        Shape::Bar(bar) => Primitive::Bar {
-            center,
-            length: size,
-            thickness: bar.thickness as f32,
-            rotation_degrees: 0.0,
-            fill: bar.fill as f32,
-            origin: bar_origin(bar.fill_origin),
-            color,
-        },
+    let style = if look.fill {
+        Style::Filled
+    } else {
+        Style::Outlined {
+            thickness: to_f32(look.outline_thickness),
+        }
+    };
+    let primitive = match engram.shape() {
+        Shape::Ellipse => {
+            let size = box_size(engram);
+            Primitive::Ellipse {
+                center: box_around(engram, center, size).center(),
+                radius: size / 2.0,
+                style,
+            }
+        }
+        Shape::Rectangle => {
+            let size = box_size(engram);
+            let corner_radius = if on_off(engram, "RoundedCorners") {
+                number(engram, "CornerRadius")
+            } else {
+                0.0
+            };
+            Primitive::Rectangle {
+                rect: box_around(engram, center, size),
+                corner_radius,
+                style,
+            }
+        }
+        // WHY: a text's box is known only once egui lays it out, so its alignment places it at
+        // the centre instead of its anchor (Krondor, 2026-12-11).
         Shape::Text(text) => Primitive::Text {
             anchor: center,
             alignment: text_alignment(text.alignment),
             content: text.content.clone(),
-            size,
-            color,
+            size: number(engram, "FontSize"),
         },
+        _ => return None,
     };
     Some(Layer {
         primitive,
-        opacity: look.opacity as f32,
+        color: color32(base_color(&look.color)),
+        opacity: to_f32(look.opacity),
     })
+}
+
+/// The shape's box, from its Width and Height.
+fn box_size(engram: &Engram) -> Vec2 {
+    Vec2::new(number(engram, "Width"), number(engram, "Height"))
+}
+
+/// The box of `size` whose size anchor is at `anchor_at`: an anchor of −1, 0 (the left edge's
+/// middle) puts the box to the right of it.
+fn box_around(engram: &Engram, anchor_at: Pos2, size: Vec2) -> Rect {
+    let anchor = engram.anchors.size;
+    let offset = Vec2::new(to_f32(anchor.x()), to_f32(anchor.y())) * size / 2.0;
+    Rect::from_center_size(anchor_at - offset, size)
+}
+
+// WHY: a gradient is drawn with its start colour until gradients are drawn (Render slice 12).
+fn base_color(paint: &Paint) -> Rgba {
+    match paint {
+        Paint::Solid(color) => *color,
+        Paint::Gradient(gradient) => gradient.stops()[0].color,
+    }
+}
+
+fn number(engram: &Engram, name: &str) -> f32 {
+    match engram.setting(name) {
+        Some(SettingValue::Number(value)) => to_f32(value),
+        other => panic!("an Engram's settings always match its shape, but {name} is {other:?}"),
+    }
+}
+
+fn on_off(engram: &Engram, name: &str) -> bool {
+    match engram.setting(name) {
+        Some(SettingValue::OnOff(on)) => on,
+        other => panic!("an Engram's settings always match its shape, but {name} is {other:?}"),
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Engram values are f64 as StarCalc's numbers are; egui draws in f32"
+)]
+fn to_f32(value: f64) -> f32 {
+    value as f32
 }
 
 fn background(vizlet: &Vizlet) -> Color32 {
@@ -150,14 +209,6 @@ fn color32(color: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
-fn bar_origin(origin: FillOrigin) -> BarOrigin {
-    match origin {
-        FillOrigin::Low => BarOrigin::Low,
-        FillOrigin::Midpoint => BarOrigin::Midpoint,
-        FillOrigin::High => BarOrigin::High,
-    }
-}
-
 /// Where the anchor sits on the text: its left end, its middle or its right end.
 fn text_alignment(alignment: TextAlignment) -> Align2 {
     match alignment {
@@ -170,29 +221,36 @@ fn text_alignment(alignment: TextAlignment) -> Align2 {
 #[cfg(test)]
 mod tests {
     use starvizion_model::{
-        Bar, GraphPosition, Look, NeuroNode, Synapse, WindowPosition, WindowSettings, WindowSize,
+        Anchor, GraphPosition, Look, NeuroNode, Preset, SettingValueMut, Synapse, WindowPosition,
+        WindowSettings, WindowSize,
     };
 
     use super::*;
 
     const CENTER: Pos2 = Pos2::new(150.0, 100.0);
 
-    fn look(size: f64, color: Rgba) -> Look {
-        Look {
-            size,
-            color,
-            opacity: 1.0,
-            shown: true,
-            glow: 0.0,
-            glow_color: Rgba::WHITE,
-            edge_fade: 0.0,
-            edge_line: 0.0,
-            edge_color: Rgba::WHITE,
-        }
+    fn engram(preset: &str, color: Rgba) -> Engram {
+        Engram::new(preset, Preset::named(preset).unwrap(), Look::solid(color))
     }
 
-    fn circle(size: f64) -> Engram {
-        Engram::new("Circle", Shape::Circle, look(size, Rgba::WHITE))
+    /// Sets the number setting called `name`.
+    fn set(engram: &mut Engram, name: &str, value: f64) {
+        let setting = engram
+            .settings_mut()
+            .iter_mut()
+            .find(|setting| setting.name() == name)
+            .unwrap();
+        let SettingValueMut::Number(number) = setting.value_mut() else {
+            panic!("{name} is not a number");
+        };
+        *number = value;
+    }
+
+    fn circle(radius: f64) -> Engram {
+        let mut circle = engram("Circle", Rgba::WHITE);
+        set(&mut circle, "Width", radius * 2.0);
+        set(&mut circle, "Height", radius * 2.0);
+        circle
     }
 
     fn window() -> WindowSettings {
@@ -280,8 +338,8 @@ mod tests {
                 .layers
                 .iter()
                 .map(|layer| match layer.primitive {
-                    Primitive::Circle { radius, .. } => radius,
-                    _ => panic!("not a circle"),
+                    Primitive::Ellipse { radius, .. } => radius.x,
+                    _ => panic!("not an ellipse"),
                 })
                 .collect()
         }
@@ -297,7 +355,7 @@ mod tests {
     #[test]
     fn an_engram_wired_straight_in_is_drawn_centred_as_stored() {
         let mut build = Build::new();
-        let engram = build.engram(Engram::new("Dot", Shape::Circle, look(10.0, Rgba::WHITE)));
+        let engram = build.engram(circle(10.0));
         let layer = build.neuronode(true);
         build.wire(engram, draw_pin(layer));
         build.layers(vec![layer]);
@@ -305,11 +363,12 @@ mod tests {
         assert_eq!(
             picture.layers,
             [Layer {
-                primitive: Primitive::Circle {
+                primitive: Primitive::Ellipse {
                     center: CENTER,
-                    radius: 10.0,
-                    color: Color32::WHITE,
+                    radius: Vec2::splat(10.0),
+                    style: Style::Filled,
                 },
+                color: Color32::WHITE,
                 opacity: 1.0,
             }]
         );
@@ -359,29 +418,55 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_keeps_its_fill_and_origin() {
-        let bar = Engram::new(
-            "Throttle",
-            Shape::Bar(Bar {
-                thickness: 4.0,
-                fill: 0.5,
-                fill_origin: FillOrigin::Midpoint,
-            }),
-            look(80.0, Rgba::opaque(0, 255, 0)),
-        );
+    fn a_bar_grows_from_its_size_anchor_at_the_left_end() {
+        let bar = engram("Bar", Rgba::opaque(0, 255, 0));
         let layer = layer(&bar, CENTER).unwrap();
         assert_eq!(
             layer.primitive,
-            Primitive::Bar {
-                center: CENTER,
-                length: 80.0,
-                thickness: 4.0,
-                rotation_degrees: 0.0,
-                fill: 0.5,
-                origin: BarOrigin::Midpoint,
-                color: Color32::from_rgb(0, 255, 0),
+            Primitive::Rectangle {
+                rect: Rect::from_min_max(Pos2::new(150.0, 95.0), Pos2::new(250.0, 105.0)),
+                corner_radius: 0.0,
+                style: Style::Filled,
             }
         );
+        assert_eq!(layer.color, Color32::from_rgb(0, 255, 0));
+    }
+
+    #[test]
+    fn an_unfilled_rounded_rectangle_is_its_outline_with_its_corners() {
+        let mut capsule = engram("Capsule", Rgba::WHITE);
+        capsule.look.fill = false;
+        capsule.look.outline_thickness = 3.0;
+        capsule.anchors.size = Anchor::new(1.0, 1.0).unwrap();
+        let layer = layer(&capsule, CENTER).unwrap();
+        assert_eq!(
+            layer.primitive,
+            Primitive::Rectangle {
+                rect: Rect::from_min_max(Pos2::new(90.0, 80.0), CENTER),
+                corner_radius: 10.0,
+                style: Style::Outlined { thickness: 3.0 },
+            }
+        );
+    }
+
+    #[test]
+    fn a_text_is_placed_at_the_centre_at_its_font_size() {
+        let label = engram("Text", Rgba::WHITE);
+        let layer = layer(&label, CENTER).unwrap();
+        assert_eq!(
+            layer.primitive,
+            Primitive::Text {
+                anchor: CENTER,
+                alignment: Align2::CENTER_CENTER,
+                content: "Text".to_owned(),
+                size: 16.0,
+            }
+        );
+    }
+
+    #[test]
+    fn a_shape_not_drawn_yet_draws_nothing() {
+        assert_eq!(layer(&engram("Star", Rgba::WHITE), CENTER), None);
     }
 
     #[test]

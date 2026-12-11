@@ -66,7 +66,7 @@ fn each_item_has_its_own_named_file_starting_with_the_format_version() {
     assert_eq!(folder.file_names(), expected);
     for name in expected {
         let text = fs::read_to_string(folder.path().join(&name)).unwrap();
-        assert!(text.starts_with("{\n  \"format\": 1,\n"), "{name}: {text}");
+        assert!(text.starts_with("{\n  \"format\": 2,\n"), "{name}: {text}");
     }
 }
 
@@ -167,7 +167,7 @@ fn a_file_from_a_newer_starvizion_is_refused_and_the_rest_loads() {
     save_all(&folder, &stick.items());
     let path = file_ending(&folder, ".engram.json");
     let text = fs::read_to_string(&path).unwrap();
-    fs::write(&path, text.replace("\"format\": 1,", "\"format\": 2,")).unwrap();
+    fs::write(&path, text.replace("\"format\": 2,", "\"format\": 3,")).unwrap();
 
     let opened = open(&folder);
 
@@ -177,7 +177,7 @@ fn a_file_from_a_newer_starvizion_is_refused_and_the_rest_loads() {
         opened.problems.iter().any(|problem| matches!(
             problem,
             LoadProblem::Unreadable(error)
-                if error.path == path && matches!(error.kind, FileErrorKind::NewerFormat { found: 2 })
+                if error.path == path && matches!(error.kind, FileErrorKind::NewerFormat { found: 3 })
         )),
         "{:?}",
         opened.problems
@@ -240,4 +240,69 @@ fn a_missing_folder_is_created() {
     LibraryFolder::open(&inner).unwrap();
 
     assert!(inner.is_dir());
+}
+
+/// An Engram as Model slice 1 wrote it: a Bar with a size.
+const FORMAT_1_ENGRAM: &str = r##"{
+  "format": 1,
+  "id": "6f0c1a52-3f0e-4a57-9d55-1c7a0a3e1b11",
+  "name": "Old Bar",
+  "shape": { "bar": { "thickness": 4.0, "fill": 0.5, "fill_origin": "midpoint" } },
+  "look": {
+    "size": 0.25, "color": "#FF8800FF", "opacity": 0.9, "shown": true, "glow": 0.1,
+    "glow_color": "#FFFFFFFF", "edge_fade": 0.0, "edge_line": 1.5, "edge_color": "#000000FF"
+  }
+}
+"##;
+
+#[test]
+fn a_format_1_engram_is_dropped_and_reported_while_the_rest_loads() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+    let old = folder.path().join("Old Bar-1.engram.json");
+    fs::write(&old, FORMAT_1_ENGRAM).unwrap();
+
+    let opened = open(&folder);
+
+    let [LoadProblem::OldEngram { file }] = opened.problems.as_slice() else {
+        panic!("{:?}", opened.problems);
+    };
+    assert_eq!(file, &old);
+    assert_eq!(
+        opened.library.engram(stick.engram.id()),
+        Some(&stick.engram)
+    );
+    assert!(opened.library.vizlet(stick.vizlet.id()).is_some());
+}
+
+#[test]
+fn a_format_1_synapse_loads_without_its_old_slots_each_reported() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &[Item::Synapse(stick.synapse.clone())]);
+    let path = file_ending(&folder, ".synapse.json");
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    value["format"] = 1.into();
+    value["slots"] = serde_json::json!({
+        "position": "(X, 0)", "size": null, "color": "#FF0000FF", "glow": null,
+        "opacity": null, "rotation": null, "fill": "X"
+    });
+    fs::write(&path, value.to_string()).unwrap();
+
+    let opened = open(&folder);
+
+    let synapse = opened.library.synapse(stick.synapse.id()).unwrap();
+    assert_eq!(synapse.slots.color.as_deref(), Some("#FF0000FF"));
+    assert_eq!(synapse.slots.x, None);
+    let dropped: Vec<(&str, &str)> = opened
+        .problems
+        .iter()
+        .map(|problem| match problem {
+            LoadProblem::DroppedSlot { slot, formula, .. } => (slot.as_str(), formula.as_str()),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(dropped, [("position", "(X, 0)"), ("fill", "X")]);
 }

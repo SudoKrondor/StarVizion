@@ -4,9 +4,10 @@ use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 
 use starvizion_model::{
-    Bar, CaptureBackground, DeviceIdentity, Endpoint, Engram, FillOrigin, GraphPosition, Item,
-    Library, Look, NeuroNode, NodeKind, Port, Rgba, Shape, Signal, SignalKind, Synapse, ValueType,
-    Vizlet, WindowPosition, WindowSettings, WindowSize,
+    Anchor, CaptureBackground, DeviceIdentity, Endpoint, Engram, Gradient, GradientStop,
+    GraphPosition, Item, Library, Look, NeuroNode, NodeKind, Paint, Port, Preset, Rgba,
+    SettingValueMut, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WindowPosition,
+    WindowSettings, WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -58,26 +59,10 @@ impl StickDot {
         let x = synapse.add_input("X", "X", ValueType::Number);
         let object = synapse.add_object();
         synapse.add_output("Distance", ValueType::Number, "abs(X)");
-        synapse.slots.position = Some("(X, 0)".to_owned());
-        let engram = Engram::new(
-            "Orange Bar",
-            Shape::Bar(Bar {
-                thickness: 4.0,
-                fill: 0.5,
-                fill_origin: FillOrigin::Midpoint,
-            }),
-            Look {
-                size: 0.25,
-                color: Rgba::opaque(0xFF, 0x88, 0x00),
-                opacity: 0.9,
-                shown: true,
-                glow: 0.1,
-                glow_color: Rgba::WHITE,
-                edge_fade: 0.0,
-                edge_line: 1.5,
-                edge_color: Rgba::BLACK,
-            },
-        );
+        synapse.slots.x = Some("X".to_owned());
+        synapse.slots.y_units = Units::Pixels;
+        synapse.slots.set_setting("Width", "abs(X) * 200");
+        let engram = orange_bar();
         let neuronode = NeuroNode::new("Stick Dot");
         let mut vizlet = Vizlet::new("Stick", "Krondor", window());
         vizlet.tags.push("hotas".to_owned());
@@ -131,6 +116,45 @@ impl StickDot {
             Item::Vizlet(self.vizlet.clone()),
         ]
     }
+}
+
+/// A Bar with an edited setting, a gradient and a moved pivot, so every part of an Engram is
+/// written and read.
+fn orange_bar() -> Engram {
+    let orange = Rgba::opaque(0xFF, 0x88, 0x00);
+    let mut look = Look::solid(orange);
+    look.opacity = 0.9;
+    look.glow = 0.1;
+    look.edge_line = 1.5;
+    look.color = Paint::Gradient(
+        Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: orange,
+            },
+            GradientStop {
+                position: 0.25,
+                color: Rgba::WHITE,
+            },
+            GradientStop {
+                position: 1.0,
+                color: Rgba::BLACK,
+            },
+        ])
+        .unwrap(),
+    );
+    let mut engram = Engram::new("Orange Bar", Preset::named("Bar").unwrap(), look);
+    let height = engram
+        .settings_mut()
+        .iter_mut()
+        .find(|setting| setting.name() == "Height")
+        .unwrap();
+    let SettingValueMut::Number(height) = height.value_mut() else {
+        panic!("a Rectangle's Height is a number");
+    };
+    *height = 4.0;
+    engram.anchors.pivot = Some(Anchor::new(0.5, -1.0).unwrap());
+    engram
 }
 
 fn library_of(synapse: &Synapse, engram: &Engram, neuronode: &NeuroNode) -> Library {

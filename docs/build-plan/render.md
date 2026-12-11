@@ -30,18 +30,18 @@ only when something it shows changed.
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (open Vizlets, "+ New Vizlet", reported by `take_created`), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
-| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `bar_reaches`, `fed_by`, `feeding` as plain data | 10 |
-| `crates/starvizion/src/synapse_check.rs` | `check` → `SynapseCheck` (each input's variable and default, local and output compiled as StarCalc), `CheckCache`, `suggest_variable`, `starcalc_type` | 10 |
+| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `settings_reaching`, `fed_by`, `feeding` as plain data | 10, Model 5 |
+| `crates/starvizion/src/synapse_check.rs` | `check` → `SynapseCheck` (each input's variable and default, local and output compiled as StarCalc), `CheckCache`, `suggest_variable` (one word with capitals), `starcalc_type` | 10, Model 5 |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal` | 2, D31 |
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
-| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored and centred until slice 5; the capture background | 4 |
+| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored with the size anchor at the centre until slice 5 (Ellipse, Rectangle, Text; a gradient in its start colour); the capture background | 4, Model 5 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
-| `crates/render/src/layer.rs` | `Layer`, `Primitive` (Circle, Bar, Text), `BarOrigin`; `shapes` turns a Circle or Bar into egui shapes, `paint` draws any layer (a Text with the painter's fonts) | 9, 4 |
+| `crates/render/src/layer.rs` | `Layer` (primitive, colour, opacity), `Primitive` (Ellipse, Rectangle, Text), `Style` (filled or outlined); `shapes` turns an Ellipse or Rectangle into egui shapes, `paint` draws any layer (a Text with the painter's fonts) | 9, 4, Model 5 |
 
 ## Open questions
 
@@ -54,6 +54,21 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-11 (from Model slice 5, not a Render slice): Engrams are D33's presets with settings and anchors, and
+  slots are X/Y with Units, Rotation, Colour, Glow, Opacity, Text and setting slots by name (Model brief, slice 5
+  hand-off). What it changed here:
+  - `render::Primitive` is Ellipse, Rectangle and Text with a `Style` (filled or outlined); the Bar, its fill and
+    `BarOrigin` are gone. `vizlet_picture` places each Engram's size anchor at the window's centre.
+  - **New slice 12** draws the other 12 shapes natively, plus gradients, before slice 5 on the Path to 0.01
+    ([D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). Effects (glow, edge fade, edge line) are still not drawn and could join it.
+  - The Selected Node panel is moved over (`ui-layout.md`, "Built 2026-12-11"): a preset list, settings by name, a
+    Text's words, a Line's end caps, read-only anchors, X/Y Units dropdowns and setting slots for the shapes that
+    reach a Synapse. The full Engram editor (9-dot anchors, gradient stops, Path points) still needs a slice here.
+  - Input variables are now suggested with capitals (`In1`, `LeftStickX`); the toolbar's Sensory Synapse starts with
+    `In1`.
+  - For slice 5: slots apply to an Engram through `Slots::settings_for`; X and Y place the size anchor, Rotation
+    turns around `Anchors::pivot()`.
 
 - 2026-12-06 (docs, not a slice): Alan's `docs/Shape-Answers-2026-12-06.md`.
   - **[D34](../DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)**: every panel docks, tabs or tears off onto another monitor, and the layout is remembered. The
@@ -278,7 +293,7 @@ Done when: a new Vizlet's window appears at once; editing a Dot updates it at on
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: blocked (needs slices 4 and 10, StarCalc slice 5 and Model slice 5)
+### 5. Live evaluation: blocked (needs slices 4, 10 and 12, and StarCalc slice 5)
 
 Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
 each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not
@@ -359,11 +374,24 @@ Ctrl+F jumps to a node by name. Depends on slice 10.
 Done when: settings survive a restart; a StarCalc error appears in Problems and "Show in graph" selects its node;
 tests for the Problems list.
 
+### 12. Native shapes: todo
+
+*Added 2026-12-11 by Model slice 5 ([D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)).* Produces: the shapes Model slice 5 left undrawn, drawn natively in
+`render` from their settings (`vizlet-and-node-system.md`, Shape Presets, with its starting values): Triangle,
+Polygon (corner radius), Trapezoid, Star, Line (bend, dashes, end caps), Path (closed, dashes), Arc, Cross, Arrow,
+Crosshair, Tick marks, Bracket corners and Heart, filled or outlined; counts rounded, at least 3 sides or points;
+an Engram's gradient across the shape, left to right. A shape whose settings cannot all work natively is reported to
+Alan before it is drawn through its formula, which would put StarCalc 6 on the Path to 0.01 (D36).
+
+Done when: each preset at its starting values appears in a Vizlet window as its name says (the user checks);
+tests on plain data for each shape's outline points at a known size, a non-convex Star filled correctly and a
+gradient's stops. Depends on Model slice 5.
+
 ## Out of scope
 
 - HoloFrames, export and import in the UI: later slices once Model slices 3 and 4 exist. Per-Vizlet mode-based
   visibility is in 0.01 (Alan, 2026-12-04): its checkboxes belong in slice 3's Vizlet Window tab; hiding by mode
   needs game modes from the Elite Intel plugin.
-- Capture windows as a separate kind, Static-layer texture caching (D21), Line/Arc/Grid/Bitmap/Parametric, live mini
+- Capture windows as a separate kind, Static-layer texture caching (D21), Grid, Bitmap and formula-drawn shapes, live mini
   previews on Library cards, the Visual view inside a Synapse, plugin tabs in the Signals panel: later slices.
 - Packaging: its own section (D6).

@@ -1,11 +1,11 @@
 //! A Synapse: StarCalc that shapes Signals and, through its slots, moves and changes the Engrams
-//! wired into it (`docs/signals-and-synapses.md`, Synapses and Engrams and slots; D26, D29).
+//! wired into it (`docs/signals-and-synapses.md`, Synapses and Engrams and slots; D26, D29, D33).
 //!
 //! Everything StarCalc is stored as source text and is compiled by the app, never here.
 
 use serde::{Deserialize, Serialize};
 
-use crate::SynapseId;
+use crate::{Engram, SynapseId};
 
 /// One Synapse, as stored in its own file and shared by every Vizlet that uses it.
 ///
@@ -75,17 +75,79 @@ pub struct ValueOutput {
     pub expression: String,
 }
 
-/// What a Synapse changes on each Engram wired into it: one StarCalc formula per property, `None`
-/// (blank) keeping the Engram's own value (D26). `fill` acts on Bars only (D29).
+/// What a Synapse changes on each Engram wired into it: one StarCalc formula per slot, `None`
+/// (blank) keeping the Engram's own value (D33). All Engrams on its Object pins get the same
+/// changes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Slots {
-    pub position: Option<String>,
-    pub size: Option<String>,
+    /// Places the Engram's size anchor across, from the centre.
+    pub x: Option<String>,
+    pub x_units: Units,
+    /// Places the Engram's size anchor down, from the centre.
+    pub y: Option<String>,
+    pub y_units: Units,
+    /// Degrees, clockwise from right, around the Engram's rotation pivot.
+    pub rotation: Option<String>,
     pub color: Option<String>,
     pub glow: Option<String>,
     pub opacity: Option<String>,
-    pub rotation: Option<String>,
-    pub fill: Option<String>,
+    /// A Text Engram's words, such as `Chat` from a text Signal.
+    pub text: Option<String>,
+    /// Shape settings driven by name, such as `Width`: each reaches the Engrams whose shape has a
+    /// setting of that name ([`Engram::has_setting`]). Only filled ones are kept.
+    pub settings: Vec<SettingSlot>,
+}
+
+/// What 1 means in an X or Y slot (D33).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Units {
+    /// 1 is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge.
+    #[default]
+    Normalised,
+    /// 1 is one logical pixel from the centre.
+    Pixels,
+}
+
+/// A formula driving one shape setting by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SettingSlot {
+    /// The setting's name, one word with capitals: `OuterRadius`.
+    pub name: String,
+    pub formula: String,
+}
+
+impl Slots {
+    /// The setting slots that reach `engram`: those naming a setting its shape has, and Fill.
+    pub fn settings_for<'a>(&'a self, engram: &Engram) -> impl Iterator<Item = &'a SettingSlot> {
+        self.settings
+            .iter()
+            .filter(|slot| engram.has_setting(&slot.name))
+    }
+
+    /// The formula driving the setting called `name`, if one does.
+    pub fn setting(&self, name: &str) -> Option<&str> {
+        self.settings
+            .iter()
+            .find(|slot| slot.name == name)
+            .map(|slot| slot.formula.as_str())
+    }
+
+    /// Fills the setting slot called `name` with `formula`, or empties it when `formula` is
+    /// blank.
+    pub fn set_setting(&mut self, name: &str, formula: &str) {
+        if formula.trim().is_empty() {
+            self.settings.retain(|slot| slot.name != name);
+            return;
+        }
+        match self.settings.iter_mut().find(|slot| slot.name == name) {
+            Some(slot) => formula.clone_into(&mut slot.formula),
+            None => self.settings.push(SettingSlot {
+                name: name.to_owned(),
+                formula: formula.to_owned(),
+            }),
+        }
+    }
 }
 
 /// What one of a Synapse's pins is.
@@ -351,6 +413,44 @@ mod tests {
         assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Boolean)));
         assert_eq!(synapse.inputs()[0].name, "Stick X");
         assert_eq!(synapse.outputs()[0].name, "Pressed");
+    }
+
+    #[test]
+    fn a_setting_slot_reaches_only_the_engrams_whose_shape_has_that_setting() {
+        use crate::{FILL_SETTING, Look, Preset, Rgba};
+
+        let mut slots = Slots::default();
+        slots.set_setting("Width", "Throttle * 200");
+        slots.set_setting("OuterRadius", "10 + Glow");
+        slots.set_setting(FILL_SETTING, "Pressed");
+        let engram = |preset| {
+            Engram::new(
+                "E",
+                Preset::named(preset).unwrap(),
+                Look::solid(Rgba::WHITE),
+            )
+        };
+        let reaching = |engram: &Engram| -> Vec<&str> {
+            slots
+                .settings_for(engram)
+                .map(|slot| slot.name.as_str())
+                .collect()
+        };
+
+        assert_eq!(reaching(&engram("Bar")), ["Width", FILL_SETTING]);
+        assert_eq!(reaching(&engram("Star")), ["OuterRadius", FILL_SETTING]);
+        assert_eq!(reaching(&engram("Text")), [FILL_SETTING]);
+    }
+
+    #[test]
+    fn a_blank_setting_slot_is_emptied_and_a_filled_one_replaced() {
+        let mut slots = Slots::default();
+        slots.set_setting("Width", "1");
+        slots.set_setting("Width", "2");
+        assert_eq!(slots.setting("Width"), Some("2"));
+        slots.set_setting("Width", "  ");
+        assert_eq!(slots.setting("Width"), None);
+        assert!(slots.settings.is_empty());
     }
 
     #[test]

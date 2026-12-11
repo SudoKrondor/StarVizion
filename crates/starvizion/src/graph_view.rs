@@ -476,29 +476,32 @@ fn synapse_pins(
     (inputs, outputs, slots_summary(&synapse.slots))
 }
 
-/// The filled slots, as `colour = …`.
+/// The filled slots, as `colour = …`, the shape settings by name after the rest.
 fn slots_summary(slots: &Slots) -> Option<String> {
-    let filled: Vec<String> = [
-        ("position", &slots.position),
-        ("size", &slots.size),
+    let common = [
+        ("x", &slots.x),
+        ("y", &slots.y),
+        ("rotation", &slots.rotation),
         ("colour", &slots.color),
         ("glow", &slots.glow),
         ("opacity", &slots.opacity),
-        ("rotation", &slots.rotation),
-        ("fill", &slots.fill),
+        ("text", &slots.text),
     ]
     .into_iter()
-    .filter_map(|(name, formula)| Some(format!("{name} = {}", formula.as_deref()?)))
-    .collect();
+    .filter_map(|(name, formula)| Some(format!("{name} = {}", formula.as_deref()?)));
+    let settings = slots
+        .settings
+        .iter()
+        .map(|slot| format!("{} = {}", slot.name, slot.formula));
+    let filled: Vec<String> = common.chain(settings).collect();
     (!filled.is_empty()).then(|| filled.join("; "))
 }
 
+/// The preset the Engram's shape was picked as, and a Text's words.
 fn engram_summary(engram: &Engram) -> String {
-    let size = engram.look.size;
-    match &engram.shape {
-        Shape::Circle => format!("Circle, size {size}"),
-        Shape::Bar(_) => format!("Bar, length {size}"),
-        Shape::Text(text) => format!("Text \"{}\", size {size}", text.content),
+    match engram.shape() {
+        Shape::Text(text) => format!("Text \"{}\"", text.content),
+        _ => engram.preset().to_owned(),
     }
 }
 
@@ -507,7 +510,7 @@ mod tests {
     use std::num::NonZeroU16;
 
     use starvizion_model::{
-        CaptureBackground, DeviceIdentity, Look, NeuroNode, PinId, Rgba, Signal, Synapse,
+        CaptureBackground, DeviceIdentity, Look, NeuroNode, PinId, Preset, Rgba, Signal, Synapse,
         WindowPosition, WindowSettings, WindowSize,
     };
 
@@ -530,8 +533,13 @@ mod tests {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("X", "X", ValueType::Number);
         let object = synapse.add_object();
-        synapse.slots.position = Some("(X, 0)".to_owned());
-        let engram = Engram::new("Orange Circle", Shape::Circle, look());
+        synapse.slots.x = Some("X".to_owned());
+        synapse.slots.set_setting("Width", "X * 20");
+        let engram = Engram::new(
+            "Orange Circle",
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
         let neuronode = NeuroNode::new("Stick Dot");
         let kinds = [
             NodeKind::Signal(Signal {
@@ -592,20 +600,6 @@ mod tests {
         }
     }
 
-    fn look() -> Look {
-        Look {
-            size: 10.0,
-            color: Rgba::WHITE,
-            opacity: 1.0,
-            shown: true,
-            glow: 0.0,
-            glow_color: Rgba::WHITE,
-            edge_fade: 0.0,
-            edge_line: 0.0,
-            edge_color: Rgba::WHITE,
-        }
-    }
-
     fn shown(chain: &Chain) -> Snarl<GraphNode> {
         let mut snarl = Snarl::new();
         sync(&mut snarl, &chain.vizlet, &chain.library);
@@ -629,7 +623,7 @@ mod tests {
         let xy = &snarl[snarl_id(&snarl, Source::Node(chain.xy))];
         assert_eq!(xy.title, "XY Position");
         assert_eq!(xy.badge, Some(Badge::Sensory));
-        assert_eq!(xy.summary.as_deref(), Some("position = (X, 0)"));
+        assert_eq!(xy.summary.as_deref(), Some("x = X; Width = X * 20"));
         let labels =
             |pins: &[GraphPin]| pins.iter().map(|pin| pin.label.clone()).collect::<Vec<_>>();
         assert_eq!(labels(&xy.inputs), ["X", "Object 1"]);

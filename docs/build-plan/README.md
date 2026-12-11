@@ -111,12 +111,13 @@ number of slices: a slice that does not fit one session is split.
 | 3 | Render and editor 3, Graph canvas | Render 2, StarCalc 2, Model 2 |
 | 4 | Render and editor 10, Selected Node panel | Render 3 |
 | 4 | Render and editor 4, Vizlet windows | Render 3 |
-| 5 | Render and editor 5, Live evaluation | Render 4, Render 10, StarCalc 5, Model 5 |
+| 4 | Render and editor 12, Native shapes (D37) | Render 4, Model 5 |
+| 5 | Render and editor 5, Live evaluation | Render 4, Render 10, Render 12, StarCalc 5, Model 5 |
 
 *2026-12-07 (D36):* 0.01's presets are drawn natively in Rust, as long as rounded corners, star points and polygon
 sides still work as settings, so StarCalc 6 (Parametric sweep) is not on this path. A preset that cannot be drawn
 natively is drawn through its formula, which would put StarCalc 6 on this path before Render 5; Alan is told before
-that happens.
+that happens. *2026-12-11 (D37):* Model 5 draws Ellipse, Rectangle and Text; Render 12 draws the other shapes.
 
 Slices with the same order number can run in separate sessions on the same day.
 

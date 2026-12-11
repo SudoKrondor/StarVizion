@@ -1,59 +1,107 @@
-//! An Engram: one stored drawing, a shape and its base look, with no pins. It reads nothing; a
-//! Synapse moves and changes it (`docs/vizlet-and-node-system.md`, Engrams; D26, D29).
+//! An Engram: one stored drawing, a shape with its named settings, its base look and two anchors,
+//! with no pins. It reads nothing; a Synapse moves and changes it (`docs/vizlet-and-node-system.md`,
+//! Engrams and Shape Presets; D26, D33).
+//!
+//! An Engram has no size and no position of its own: its shape's settings say how big it is, and
+//! a Synapse's X and Y place its size anchor.
+
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EngramId, Rgba};
+use crate::{EngramId, Preset, Rgba};
+
+/// The name of the one look value a Synapse can drive by name on every Engram, beside the shape's
+/// own settings (*D33's on/off settings; Krondor, 2026-12-11*).
+pub const FILL_SETTING: &str = "Fill";
 
 /// One Engram, as stored in its own file. Its values are plain values set in the editor, not
-/// StarCalc.
+/// StarCalc. Its settings always match its shape: they change only together, through a
+/// [`Preset`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "StoredEngram")]
 pub struct Engram {
     id: EngramId,
     pub name: String,
-    pub shape: Shape,
+    shape: Shape,
+    /// The preset the shape was picked as ("Hexagon"), shown in the picker. Editing a setting
+    /// keeps it.
+    preset: String,
+    settings: Vec<Setting>,
     pub look: Look,
+    pub anchors: Anchors,
 }
 
-/// What an Engram draws, with the values only that shape has. Its size (in [`Look`]) is the
-/// shape's main measure: a Circle's radius, a Bar's length, a Text's font size (D29).
+/// What an Engram draws, with the values a shape has that are not settings: points and text.
+/// The 15 shapes of D33 and the Text kind; Bitmap comes later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
-    Circle,
-    Bar(Bar),
+    Ellipse,
+    Rectangle,
+    Triangle,
+    Polygon,
+    Trapezoid,
+    Star,
+    Line(Line),
+    Path(Path),
+    Arc,
+    Cross,
+    Arrow,
+    Crosshair,
+    TickMarks,
+    BracketCorners,
+    Heart,
     Text(Text),
 }
 
-/// A Bar's own values (`docs/vizlet-and-node-system.md`, Bar and Bitmap Properties).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Bar {
-    pub thickness: f64,
-    /// 0.0 (empty) to 1.0 (full) from the low or high end, −1.0 to 1.0 from the midpoint.
-    pub fill: f64,
-    pub fill_origin: FillOrigin,
+/// The three kinds of shape (D33). Bitmap comes later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// Line and Path: drawn through their points.
+    Points,
+    /// Drawn by a formula with settings; natively in Rust first (D36).
+    Formula,
+    Text,
 }
 
-/// Where a Bar's fill starts (`docs/vizlet-and-node-system.md`, Bar Fill Options).
+/// A point of a Line or Path, in logical pixels from the shape's own origin.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A Line: strictly two points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    pub start: Point,
+    pub end: Point,
+    /// Set on the Engram only: no Synapse drives it (D33).
+    pub end_caps: EndCaps,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum FillOrigin {
-    /// From the low end, for values from zero to full, such as a throttle.
-    Low,
-    /// From the middle outwards, for an axis that rests at its centre.
-    Midpoint,
-    /// From the high end, so a full value looks empty: for countdowns.
-    High,
+pub enum EndCaps {
+    Flat,
+    Round,
+    Square,
 }
 
-/// A Text's own values (`docs/vizlet-and-node-system.md`, Text Properties).
+/// A Path: a line through any number of points, closed or not (its Closed setting).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Path {
+    pub points: Vec<Point>,
+}
+
+/// A Text Engram is the text's formatting; its words are fixed here or filled by a Synapse's Text
+/// slot (D33). Its font size, bold, italic and type-writer effect are settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Text {
     pub content: String,
     /// `None` uses the bundled font.
     pub font_family: Option<String>,
-    pub bold: bool,
-    pub italic: bool,
     pub alignment: TextAlignment,
 }
 
@@ -65,13 +113,37 @@ pub enum TextAlignment {
     Right,
 }
 
+/// One named setting of a shape, such as a Rectangle's `Width`. Its name and type never change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Setting {
+    name: String,
+    value: SettingValue,
+}
+
+/// A setting's value: a number (logical pixels, degrees or a count) or on/off.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SettingValue {
+    Number(f64),
+    OnOff(bool),
+}
+
+/// A setting's value to edit in place, keeping its type.
+#[derive(Debug, PartialEq)]
+pub enum SettingValueMut<'a> {
+    Number(&'a mut f64),
+    OnOff(&'a mut bool),
+}
+
 /// The base look every shape has.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Look {
-    /// The shape's main measure.
-    pub size: f64,
-    pub color: Rgba,
-    /// 0.0 (invisible) to 1.0.
+    /// Filled, or drawn as an outline only.
+    pub fill: bool,
+    /// In logical pixels.
+    pub outline_thickness: f64,
+    pub color: Paint,
+    /// 0.0 (invisible) to 1.0: the resting value a Synapse's Opacity slot changes.
     pub opacity: f64,
     pub shown: bool,
     pub glow: f64,
@@ -81,17 +153,518 @@ pub struct Look {
     pub edge_color: Rgba,
 }
 
+/// A single colour, or a gradient across the shape. A Synapse never changes a gradient, though
+/// its Colour slot can replace it with a plain colour (D33).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Paint {
+    Solid(Rgba),
+    Gradient(Gradient),
+}
+
+/// A gradient across the shape, left to right: a start stop at 0, an end stop at 1 and up to 3
+/// stops between, in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<GradientStop>", into = "Vec<GradientStop>")]
+pub struct Gradient {
+    stops: Vec<GradientStop>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct GradientStop {
+    /// 0.0 (left) to 1.0 (right).
+    pub position: f64,
+    pub color: Rgba,
+}
+
+/// Why a list of stops is not a [`Gradient`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradientError {
+    /// Fewer than 2 or more than [`Gradient::MAX_STOPS`].
+    StopCount(usize),
+    /// The first stop is not at 0 or the last not at 1.
+    Ends,
+    /// A stop lies before the one ahead of it.
+    OutOfOrder,
+}
+
+/// The size anchor (the point the shape grows from, which a Synapse's X and Y place) and the
+/// rotation pivot. The pivot follows the size anchor until it is moved (D33).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Anchors {
+    pub size: Anchor,
+    /// `None` while it follows the size anchor.
+    pub pivot: Option<Anchor>,
+}
+
+/// A point on the shape's box: X and Y from −1 to 1, 0, 0 being the centre and −1, −1 the top
+/// left corner.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "StoredAnchor")]
+pub struct Anchor {
+    x: f64,
+    y: f64,
+}
+
+/// An X or Y outside −1..1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnchorError {
+    pub x: f64,
+    pub y: f64,
+}
+
 impl Engram {
-    pub fn new(name: &str, shape: Shape, look: Look) -> Engram {
-        Engram {
+    /// A new Engram drawing `preset`'s shape with its starting settings and anchor.
+    pub fn new(name: &str, preset: &Preset, look: Look) -> Engram {
+        let mut engram = Engram {
             id: EngramId::generate(),
             name: name.to_owned(),
-            shape,
+            shape: Shape::Ellipse,
+            preset: String::new(),
+            settings: Vec::new(),
             look,
-        }
+            anchors: Anchors::centre(),
+        };
+        engram.apply_preset(preset);
+        engram
     }
 
     pub fn id(&self) -> EngramId {
         self.id
+    }
+
+    pub fn shape(&self) -> &Shape {
+        &self.shape
+    }
+
+    pub fn preset(&self) -> &str {
+        &self.preset
+    }
+
+    /// The shape's settings, in the order the preset table lists them.
+    pub fn settings(&self) -> &[Setting] {
+        &self.settings
+    }
+
+    pub fn settings_mut(&mut self) -> &mut [Setting] {
+        &mut self.settings
+    }
+
+    /// The value of the setting with this name, if the shape has one.
+    pub fn setting(&self, name: &str) -> Option<SettingValue> {
+        self.settings
+            .iter()
+            .find(|setting| setting.name == name)
+            .map(|setting| setting.value)
+    }
+
+    /// Whether a Synapse's setting slot called `name` reaches this Engram: [`FILL_SETTING`]
+    /// reaches every Engram, a shape setting only the shapes that have it (D33).
+    pub fn has_setting(&self, name: &str) -> bool {
+        name == FILL_SETTING || self.setting(name).is_some()
+    }
+
+    /// Switches to `preset`'s shape, settings and size anchor. The look stays (*Krondor,
+    /// 2026-12-05*); the pivot follows the new size anchor again.
+    pub fn apply_preset(&mut self, preset: &Preset) {
+        self.shape = preset.shape();
+        self.preset = preset.name().to_owned();
+        self.settings = preset.settings();
+        self.anchors = Anchors {
+            size: preset.size_anchor(),
+            pivot: None,
+        };
+    }
+
+    /// A Text Engram's words and formatting.
+    pub fn text_mut(&mut self) -> Option<&mut Text> {
+        match &mut self.shape {
+            Shape::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// A Line Engram's points and end caps.
+    pub fn line_mut(&mut self) -> Option<&mut Line> {
+        match &mut self.shape {
+            Shape::Line(line) => Some(line),
+            _ => None,
+        }
+    }
+}
+
+impl Shape {
+    pub fn kind(&self) -> ShapeKind {
+        match self {
+            Shape::Line(_) | Shape::Path(_) => ShapeKind::Points,
+            Shape::Text(_) => ShapeKind::Text,
+            Shape::Ellipse
+            | Shape::Rectangle
+            | Shape::Triangle
+            | Shape::Polygon
+            | Shape::Trapezoid
+            | Shape::Star
+            | Shape::Arc
+            | Shape::Cross
+            | Shape::Arrow
+            | Shape::Crosshair
+            | Shape::TickMarks
+            | Shape::BracketCorners
+            | Shape::Heart => ShapeKind::Formula,
+        }
+    }
+}
+
+impl Setting {
+    pub(crate) fn new(name: &str, value: SettingValue) -> Setting {
+        Setting {
+            name: name.to_owned(),
+            value,
+        }
+    }
+
+    /// The name a formula reads it by: one word with capitals, `OuterRadius` (D33).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn value(&self) -> SettingValue {
+        self.value
+    }
+
+    pub fn value_mut(&mut self) -> SettingValueMut<'_> {
+        match &mut self.value {
+            SettingValue::Number(number) => SettingValueMut::Number(number),
+            SettingValue::OnOff(on) => SettingValueMut::OnOff(on),
+        }
+    }
+}
+
+impl SettingValue {
+    fn same_type(self, other: SettingValue) -> bool {
+        matches!(
+            (self, other),
+            (SettingValue::Number(_), SettingValue::Number(_))
+                | (SettingValue::OnOff(_), SettingValue::OnOff(_))
+        )
+    }
+}
+
+impl Look {
+    /// A filled, fully opaque shape of one colour, shown, with no effects.
+    pub fn solid(color: Rgba) -> Look {
+        Look {
+            fill: true,
+            outline_thickness: 2.0,
+            color: Paint::Solid(color),
+            opacity: 1.0,
+            shown: true,
+            glow: 0.0,
+            glow_color: color,
+            edge_fade: 0.0,
+            edge_line: 0.0,
+            edge_color: Rgba::BLACK,
+        }
+    }
+}
+
+impl Gradient {
+    /// A start, an end and up to 3 stops between (D33).
+    pub const MAX_STOPS: usize = 5;
+
+    /// # Errors
+    ///
+    /// If there are fewer than 2 stops or more than [`Gradient::MAX_STOPS`], the ends are not at 0
+    /// and 1, or the stops are not in order.
+    pub fn new(stops: Vec<GradientStop>) -> Result<Gradient, GradientError> {
+        if !(2..=Gradient::MAX_STOPS).contains(&stops.len()) {
+            return Err(GradientError::StopCount(stops.len()));
+        }
+        let (first, last) = (stops[0].position, stops[stops.len() - 1].position);
+        if first != 0.0 || last != 1.0 {
+            return Err(GradientError::Ends);
+        }
+        if stops
+            .windows(2)
+            .any(|pair| pair[1].position < pair[0].position)
+        {
+            return Err(GradientError::OutOfOrder);
+        }
+        Ok(Gradient { stops })
+    }
+
+    pub fn stops(&self) -> &[GradientStop] {
+        &self.stops
+    }
+
+    /// The stops' colours to edit in place. Their positions stay.
+    pub fn colors_mut(&mut self) -> impl Iterator<Item = &mut Rgba> {
+        self.stops.iter_mut().map(|stop| &mut stop.color)
+    }
+}
+
+impl Anchors {
+    /// Both anchors at the centre of the shape's box.
+    pub fn centre() -> Anchors {
+        Anchors {
+            size: Anchor::CENTRE,
+            pivot: None,
+        }
+    }
+
+    /// The rotation pivot: the size anchor until it was moved.
+    pub fn pivot(&self) -> Anchor {
+        self.pivot.unwrap_or(self.size)
+    }
+}
+
+impl Anchor {
+    pub const CENTRE: Anchor = Anchor { x: 0.0, y: 0.0 };
+
+    /// # Errors
+    ///
+    /// If `x` or `y` lies outside −1..1.
+    pub fn new(x: f64, y: f64) -> Result<Anchor, AnchorError> {
+        let within = |value: f64| (-1.0..=1.0).contains(&value);
+        if !within(x) || !within(y) {
+            return Err(AnchorError { x, y });
+        }
+        Ok(Anchor { x, y })
+    }
+
+    /// For the preset table, whose anchors are known to be in range.
+    pub(crate) const fn known(x: f64, y: f64) -> Anchor {
+        Anchor { x, y }
+    }
+
+    pub fn x(&self) -> f64 {
+        self.x
+    }
+
+    pub fn y(&self) -> f64 {
+        self.y
+    }
+}
+
+/// An Engram as it is read from a file, checked before it becomes an [`Engram`].
+#[derive(Deserialize)]
+struct StoredEngram {
+    id: EngramId,
+    name: String,
+    shape: Shape,
+    preset: String,
+    settings: Vec<Setting>,
+    look: Look,
+    anchors: Anchors,
+}
+
+impl TryFrom<StoredEngram> for Engram {
+    type Error = String;
+
+    /// Refuses settings that are not exactly the shape's: a missing, extra or retyped one.
+    fn try_from(stored: StoredEngram) -> Result<Engram, String> {
+        let expected = Preset::shape_settings(&stored.shape);
+        let matches = stored.settings.len() == expected.len()
+            && expected.iter().all(|wanted| {
+                stored.settings.iter().any(|setting| {
+                    setting.name == wanted.name && setting.value.same_type(wanted.value)
+                })
+            });
+        if !matches {
+            let names: Vec<&str> = expected.iter().map(Setting::name).collect();
+            return Err(format!(
+                "the settings of a {:?} Engram must be {}",
+                stored.shape.kind(),
+                names.join(", ")
+            ));
+        }
+        Ok(Engram {
+            id: stored.id,
+            name: stored.name,
+            shape: stored.shape,
+            preset: stored.preset,
+            settings: stored.settings,
+            look: stored.look,
+            anchors: stored.anchors,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredAnchor {
+    x: f64,
+    y: f64,
+}
+
+impl TryFrom<StoredAnchor> for Anchor {
+    type Error = AnchorError;
+
+    fn try_from(stored: StoredAnchor) -> Result<Anchor, AnchorError> {
+        Anchor::new(stored.x, stored.y)
+    }
+}
+
+impl TryFrom<Vec<GradientStop>> for Gradient {
+    type Error = GradientError;
+
+    fn try_from(stops: Vec<GradientStop>) -> Result<Gradient, GradientError> {
+        Gradient::new(stops)
+    }
+}
+
+impl From<Gradient> for Vec<GradientStop> {
+    fn from(gradient: Gradient) -> Vec<GradientStop> {
+        gradient.stops
+    }
+}
+
+impl fmt::Display for GradientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GradientError::StopCount(count) => write!(
+                f,
+                "a gradient has 2 to {} stops, not {count}",
+                Gradient::MAX_STOPS
+            ),
+            GradientError::Ends => write!(f, "a gradient's first stop is at 0 and its last at 1"),
+            GradientError::OutOfOrder => {
+                write!(f, "a gradient's stops are in order, left to right")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GradientError {}
+
+impl fmt::Display for AnchorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "an anchor's X and Y are from -1 to 1, not {}, {}",
+            self.x, self.y
+        )
+    }
+}
+
+impl std::error::Error for AnchorError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stop(position: f64) -> GradientStop {
+        GradientStop {
+            position,
+            color: Rgba::WHITE,
+        }
+    }
+
+    #[test]
+    fn a_gradient_has_two_to_five_stops_from_0_to_1_in_order() {
+        assert!(Gradient::new(vec![stop(0.0), stop(1.0)]).is_ok());
+        let five = vec![stop(0.0), stop(0.2), stop(0.5), stop(0.5), stop(1.0)];
+        assert!(Gradient::new(five).is_ok());
+        assert_eq!(
+            Gradient::new(vec![stop(0.0)]),
+            Err(GradientError::StopCount(1))
+        );
+        assert_eq!(
+            Gradient::new(vec![stop(0.0); 6]),
+            Err(GradientError::StopCount(6))
+        );
+        assert_eq!(
+            Gradient::new(vec![stop(0.1), stop(1.0)]),
+            Err(GradientError::Ends)
+        );
+        assert_eq!(
+            Gradient::new(vec![stop(0.0), stop(0.6), stop(0.4), stop(1.0)]),
+            Err(GradientError::OutOfOrder)
+        );
+    }
+
+    #[test]
+    fn an_anchor_lies_on_the_shapes_box() {
+        assert!(Anchor::new(-1.0, 1.0).is_ok());
+        assert!(Anchor::new(1.5, 0.0).is_err());
+        assert!(Anchor::new(0.0, -1.01).is_err());
+    }
+
+    #[test]
+    fn the_pivot_follows_the_size_anchor_until_moved() {
+        let mut anchors = Anchors {
+            size: Anchor::new(-1.0, 0.0).unwrap(),
+            pivot: None,
+        };
+        assert_eq!(anchors.pivot(), anchors.size);
+        anchors.pivot = Some(Anchor::CENTRE);
+        assert_eq!(anchors.pivot(), Anchor::CENTRE);
+    }
+
+    #[test]
+    fn switching_preset_keeps_the_look_and_takes_the_new_settings_and_anchor() {
+        let mut engram = Engram::new(
+            "Dot",
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::BLACK),
+        );
+        engram.look.opacity = 0.5;
+        engram.anchors.pivot = Some(Anchor::new(1.0, 1.0).unwrap());
+
+        engram.apply_preset(Preset::named("Bar").unwrap());
+
+        assert_eq!(engram.shape(), &Shape::Rectangle);
+        assert_eq!(engram.preset(), "Bar");
+        assert_eq!(engram.setting("Width"), Some(SettingValue::Number(100.0)));
+        assert_eq!(engram.setting("Height"), Some(SettingValue::Number(10.0)));
+        assert_eq!(engram.look.opacity, 0.5);
+        assert_eq!(engram.anchors.size, Anchor::new(-1.0, 0.0).unwrap());
+        assert_eq!(engram.anchors.pivot, None);
+    }
+
+    #[test]
+    fn fill_reaches_every_engram_and_a_setting_only_the_shapes_that_have_it() {
+        let look = Look::solid(Rgba::WHITE);
+        let star = Engram::new("Star", Preset::named("Star").unwrap(), look.clone());
+        let text = Engram::new("Label", Preset::named("Text").unwrap(), look);
+        assert!(star.has_setting("OuterRadius"));
+        assert!(!text.has_setting("OuterRadius"));
+        assert!(star.has_setting(FILL_SETTING));
+        assert!(text.has_setting(FILL_SETTING));
+    }
+
+    #[test]
+    fn an_edited_setting_keeps_its_type() {
+        let mut engram = Engram::new(
+            "Box",
+            Preset::named("Rectangle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        for setting in engram.settings_mut() {
+            match setting.value_mut() {
+                SettingValueMut::Number(number) => *number = 7.0,
+                SettingValueMut::OnOff(on) => *on = true,
+            }
+        }
+        assert_eq!(engram.setting("Width"), Some(SettingValue::Number(7.0)));
+        assert_eq!(
+            engram.setting("RoundedCorners"),
+            Some(SettingValue::OnOff(true))
+        );
+    }
+
+    #[test]
+    fn a_stored_engram_whose_settings_do_not_match_its_shape_is_refused() {
+        let engram = Engram::new(
+            "Box",
+            Preset::named("Rectangle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut value = serde_json::to_value(&engram).unwrap();
+        value["settings"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|setting| setting["name"] != "Height");
+        let error = serde_json::from_value::<Engram>(value).unwrap_err();
+        assert!(error.to_string().contains("Height"), "{error}");
     }
 }

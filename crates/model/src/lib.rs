@@ -1,7 +1,8 @@
 //! The data model: what the user builds, as plain data, and what the design derives from it.
 //!
 //! - A [`Synapse`] shapes Signals in StarCalc and, through its [`Slots`], moves and changes the
-//!   [`Engram`]s (stored drawings) wired into it (D26).
+//!   [`Engram`]s (stored drawings) wired into it (D26). An Engram's shape comes from a [`Preset`]
+//!   and has named settings (D33).
 //! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws what its Draw pin gets.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
 //!   and group. [`Graph::analyse`] works out the evaluation order, Sensory or Motor, and Live or
@@ -26,6 +27,7 @@ mod graph;
 mod id;
 mod library;
 mod neuronode;
+mod preset;
 mod signal;
 mod synapse;
 mod vizlet;
@@ -34,7 +36,11 @@ pub use analysis::{Analysis, NeuroNodeMode, SynapseKind};
 pub use autosave::{Autosave, SaveFailure, SaveStatus};
 pub use color::{ColorParseError, Rgba};
 pub use device::DeviceIdentity;
-pub use engram::{Bar, Engram, FillOrigin, Look, Shape, Text, TextAlignment};
+pub use engram::{
+    Anchor, AnchorError, Anchors, EndCaps, Engram, FILL_SETTING, Gradient, GradientError,
+    GradientStop, Line, Look, Paint, Path, Point, Setting, SettingValue, SettingValueMut, Shape,
+    ShapeKind, Text, TextAlignment,
+};
 pub use files::{
     FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder, LoadProblem,
     OpenedLibrary,
@@ -46,8 +52,12 @@ pub use graph::{
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
 pub use library::Library;
 pub use neuronode::NeuroNode;
+pub use preset::{PRESETS, Preset};
 pub use signal::{Signal, SignalKind};
-pub use synapse::{Local, PinId, Slots, Synapse, SynapsePin, ValueInput, ValueOutput, ValueType};
+pub use synapse::{
+    Local, PinId, SettingSlot, Slots, Synapse, SynapsePin, Units, ValueInput, ValueOutput,
+    ValueType,
+};
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,
     WindowSize, WindowSizeError,

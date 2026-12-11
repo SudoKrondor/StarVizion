@@ -8,4 +8,4 @@
 
 mod layer;
 
-pub use layer::{BarOrigin, Layer, Primitive, paint, shapes};
+pub use layer::{Layer, Primitive, Style, paint, shapes};

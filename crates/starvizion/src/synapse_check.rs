@@ -110,15 +110,15 @@ pub fn check(synapse: &Synapse) -> SynapseCheck {
     }
 }
 
-/// A variable for a new input or local labelled `label`: the label in camel case ("Left Stick X"
-/// becomes `leftStickX`, "In 2" becomes `in2`), with a number added if the Synapse already uses
-/// the name or StarCalc reserves it.
+/// A variable for a new input or local labelled `label`: the label in one word with capitals
+/// ("Left Stick X" becomes `LeftStickX`, "In 2" becomes `In2`; D33), with a number added if the
+/// Synapse already uses the name or StarCalc reserves it.
 pub fn suggest_variable(label: &str, synapse: &Synapse) -> String {
-    let base = camel_case(label);
+    let base = capital_case(label);
     let base = if base.starts_with(|c: char| c.is_ascii_alphabetic()) {
         base
     } else {
-        format!("in{base}")
+        format!("In{base}")
     };
     (1..)
         .map(|n| {
@@ -144,20 +144,14 @@ fn is_free(name: &str, synapse: &Synapse) -> bool {
             .is_ok()
 }
 
-/// The ASCII letters and digits of `label`, each word after the first starting upper case.
-fn camel_case(label: &str) -> String {
+/// The ASCII letters and digits of `label`, each word starting upper case.
+fn capital_case(label: &str) -> String {
     label
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
-        .enumerate()
-        .map(|(index, word)| {
+        .map(|word| {
             let (first, rest) = word.split_at(1);
-            let first = if index == 0 {
-                first.to_ascii_lowercase()
-            } else {
-                first.to_ascii_uppercase()
-            };
-            first + rest
+            first.to_ascii_uppercase() + rest
         })
         .collect()
 }
@@ -179,31 +173,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_suggested_variable_is_the_label_in_camel_case() {
+    fn a_suggested_variable_is_the_label_in_one_word_with_capitals() {
         let synapse = Synapse::new("Empty");
         for (label, variable) in [
-            ("In 1", "in1"),
-            ("Left Stick X", "leftStickX"),
-            ("X", "x"),
-            ("2nd axis", "in2ndAxis"),
-            ("", "in"),
-            ("Ä", "in"),
+            ("In 1", "In1"),
+            ("Left Stick X", "LeftStickX"),
+            ("lateral thrust", "LateralThrust"),
+            ("X", "X"),
+            ("2nd axis", "In2ndAxis"),
+            ("", "In"),
+            ("Ä", "In"),
         ] {
             assert_eq!(suggest_variable(label, &synapse), variable, "{label}");
         }
     }
 
     #[test]
-    fn a_suggested_variable_avoids_names_in_use_and_reserved_names() {
+    fn a_suggested_variable_avoids_names_in_use() {
         let mut synapse = Synapse::new("Busy");
-        synapse.add_input("X", "x", ValueType::Number);
+        synapse.add_input("X", "X", ValueType::Number);
         synapse.locals.push(Local {
-            name: "x2".to_owned(),
-            expression: "x".to_owned(),
+            name: "X2".to_owned(),
+            expression: "X".to_owned(),
         });
-        assert_eq!(suggest_variable("X", &synapse), "x3");
-        assert_eq!(suggest_variable("Time", &synapse), "time2");
-        assert_eq!(suggest_variable("Sin", &synapse), "sin2");
+        assert_eq!(suggest_variable("X", &synapse), "X3");
+        assert_eq!(suggest_variable("Time", &synapse), "Time");
     }
 
     #[test]

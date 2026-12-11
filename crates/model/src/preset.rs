@@ -1,0 +1,366 @@
+//! The shape picker's library of presets: the 15 shapes, Text, and the familiar names that set a
+//! shape's values, such as Circle (an Ellipse with equal sides) and Hexagon (a Polygon with 6
+//! sides) (`docs/vizlet-and-node-system.md`, Shape Presets; D33).
+//!
+//! The starting values are Krondor's (2026-12-11), so a user starts from something visible and
+//! adjusts it. Lengths are logical pixels, angles degrees (0 right, 90 down).
+
+use crate::engram::{
+    Anchor, EndCaps, Line, Path, Point, Setting, SettingValue, Shape, Text, TextAlignment,
+};
+
+use SettingValue::{Number, OnOff};
+
+/// One entry of the shape picker.
+#[derive(Debug)]
+pub struct Preset {
+    name: &'static str,
+    shape: fn() -> Shape,
+    /// Starting values that differ from the shape's own.
+    changes: &'static [(&'static str, SettingValue)],
+    size_anchor: Anchor,
+}
+
+/// The shapes first, in the order of the design doc's table, then the familiar names.
+pub const PRESETS: &[Preset] = &[
+    shape("Ellipse", || Shape::Ellipse),
+    shape("Rectangle", || Shape::Rectangle),
+    shape("Triangle", || Shape::Triangle),
+    shape("Polygon", || Shape::Polygon),
+    shape("Trapezoid", || Shape::Trapezoid),
+    shape("Star", || Shape::Star),
+    shape("Line", line),
+    shape("Path", path),
+    shape("Arc", || Shape::Arc),
+    shape("Cross", || Shape::Cross),
+    shape("Arrow", || Shape::Arrow),
+    shape("Crosshair", || Shape::Crosshair),
+    shape("Tick marks", || Shape::TickMarks),
+    shape("Bracket corners", || Shape::BracketCorners),
+    shape("Heart", || Shape::Heart),
+    shape("Text", text),
+    familiar("Circle", || Shape::Ellipse, &[]),
+    familiar("Square", || Shape::Rectangle, &[]),
+    familiar(
+        "Rounded rectangle",
+        || Shape::Rectangle,
+        &[
+            ("Width", Number(60.0)),
+            ("Height", Number(30.0)),
+            ("RoundedCorners", OnOff(true)),
+            ("CornerRadius", Number(8.0)),
+        ],
+    ),
+    familiar(
+        "Capsule",
+        || Shape::Rectangle,
+        &[
+            ("Width", Number(60.0)),
+            ("Height", Number(20.0)),
+            ("RoundedCorners", OnOff(true)),
+            ("CornerRadius", Number(10.0)),
+        ],
+    ),
+    Preset {
+        name: "Bar",
+        shape: || Shape::Rectangle,
+        changes: &[("Width", Number(100.0)), ("Height", Number(10.0))],
+        // WHY: a bar grows from its left end as a Synapse drives its Width (D33).
+        size_anchor: Anchor::known(-1.0, 0.0),
+    },
+    familiar(
+        "Equal-sided triangle",
+        || Shape::Triangle,
+        &[("Height", Number(35.0))],
+    ),
+    familiar(
+        "Right triangle",
+        || Shape::Triangle,
+        &[("TopPointPosition", Number(-1.0))],
+    ),
+    familiar(
+        "Diamond",
+        || Shape::Polygon,
+        &[("Sides", Number(4.0)), ("Width", Number(30.0))],
+    ),
+    familiar("Hexagon", || Shape::Polygon, &[]),
+    familiar(
+        "Parallelogram",
+        || Shape::Trapezoid,
+        &[
+            ("BottomWidth", Number(50.0)),
+            ("TopWidth", Number(50.0)),
+            ("TopOffset", Number(15.0)),
+        ],
+    ),
+    familiar("Curve", line, &[("BendAmount", Number(20.0))]),
+    familiar("Dashed line", line, &[("Dashed", OnOff(true))]),
+    familiar("Polyline", path, &[]),
+    familiar("Closed outline", path, &[("Closed", OnOff(true))]),
+    familiar(
+        "Half circle",
+        || Shape::Arc,
+        &[("StartAngle", Number(180.0)), ("Sweep", Number(180.0))],
+    ),
+    familiar("Ring", || Shape::Arc, &[("Sweep", Number(360.0))]),
+    familiar(
+        "Pie wedge",
+        || Shape::Arc,
+        &[
+            ("StartAngle", Number(270.0)),
+            ("Sweep", Number(90.0)),
+            ("Thickness", Number(20.0)),
+        ],
+    ),
+    familiar(
+        "Arc band",
+        || Shape::Arc,
+        &[("Sweep", Number(120.0)), ("Thickness", Number(10.0))],
+    ),
+    familiar("X", || Shape::Cross, &[("Angle", Number(45.0))]),
+    familiar("Chevron", || Shape::Arrow, &[("Shaft", OnOff(false))]),
+];
+
+/// Each shape's own settings with their starting values, in the design doc's order. Names are the
+/// labels in one word with capitals (D33).
+fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
+    match shape {
+        Shape::Ellipse => &[("Width", Number(20.0)), ("Height", Number(20.0))],
+        Shape::Rectangle => &[
+            ("Width", Number(40.0)),
+            ("Height", Number(40.0)),
+            ("RoundedCorners", OnOff(false)),
+            ("CornerRadius", Number(6.0)),
+        ],
+        // WHY: −1 puts the top point over the left edge, 0 over the centre, 1 over the right
+        // edge, like an anchor's X (Krondor, 2026-12-11).
+        Shape::Triangle => &[
+            ("Width", Number(40.0)),
+            ("Height", Number(40.0)),
+            ("TopPointPosition", Number(0.0)),
+        ],
+        Shape::Polygon => &[
+            ("Sides", Number(6.0)),
+            ("Width", Number(40.0)),
+            ("Height", Number(40.0)),
+            ("StartAngle", Number(270.0)),
+            ("CornerRadius", Number(0.0)),
+        ],
+        Shape::Trapezoid => &[
+            ("BottomWidth", Number(60.0)),
+            ("TopWidth", Number(30.0)),
+            ("Height", Number(30.0)),
+            ("TopOffset", Number(0.0)),
+        ],
+        Shape::Star => &[
+            ("PointCount", Number(5.0)),
+            ("OuterRadius", Number(20.0)),
+            ("InnerRadius", Number(8.0)),
+            ("StartAngle", Number(270.0)),
+        ],
+        Shape::Line(_) => &[
+            ("Thickness", Number(2.0)),
+            ("BendAmount", Number(0.0)),
+            ("Dashed", OnOff(false)),
+            ("DashLength", Number(6.0)),
+            ("GapLength", Number(4.0)),
+        ],
+        Shape::Path(_) => &[
+            ("Thickness", Number(2.0)),
+            ("Closed", OnOff(false)),
+            ("Dashed", OnOff(false)),
+            ("DashLength", Number(6.0)),
+            ("GapLength", Number(4.0)),
+        ],
+        Shape::Arc => &[
+            ("Radius", Number(20.0)),
+            ("StartAngle", Number(0.0)),
+            ("Sweep", Number(270.0)),
+            ("Thickness", Number(4.0)),
+        ],
+        Shape::Cross => &[
+            ("ArmLength", Number(20.0)),
+            ("ArmThickness", Number(4.0)),
+            ("Angle", Number(0.0)),
+        ],
+        Shape::Arrow => &[
+            ("Length", Number(40.0)),
+            ("HeadWidth", Number(16.0)),
+            ("HeadLength", Number(12.0)),
+            ("Shaft", OnOff(true)),
+            ("ShaftThickness", Number(4.0)),
+        ],
+        Shape::Crosshair => &[
+            ("ArmLength", Number(12.0)),
+            ("Thickness", Number(2.0)),
+            ("CentreGap", Number(4.0)),
+            ("CentreDot", OnOff(false)),
+        ],
+        Shape::TickMarks => &[
+            ("Count", Number(9.0)),
+            ("Radius", Number(40.0)),
+            ("TickLength", Number(6.0)),
+            ("Thickness", Number(2.0)),
+            ("StartAngle", Number(135.0)),
+            ("Sweep", Number(270.0)),
+        ],
+        Shape::BracketCorners => &[
+            ("Width", Number(60.0)),
+            ("Height", Number(40.0)),
+            ("CornerArmLength", Number(10.0)),
+            ("Thickness", Number(2.0)),
+        ],
+        Shape::Heart => &[("Size", Number(30.0)), ("WidthToHeightRatio", Number(1.0))],
+        // WHY: the type-writer speed is in characters a second.
+        Shape::Text(_) => &[
+            ("FontSize", Number(16.0)),
+            ("Bold", OnOff(false)),
+            ("Italic", OnOff(false)),
+            ("TypeWriter", OnOff(false)),
+            ("TypeWriterSpeed", Number(20.0)),
+        ],
+    }
+}
+
+const fn shape(name: &'static str, shape: fn() -> Shape) -> Preset {
+    familiar(name, shape, &[])
+}
+
+const fn familiar(
+    name: &'static str,
+    shape: fn() -> Shape,
+    changes: &'static [(&'static str, SettingValue)],
+) -> Preset {
+    Preset {
+        name,
+        shape,
+        changes,
+        size_anchor: Anchor::CENTRE,
+    }
+}
+
+fn line() -> Shape {
+    Shape::Line(Line {
+        start: Point { x: -30.0, y: 0.0 },
+        end: Point { x: 30.0, y: 0.0 },
+        end_caps: EndCaps::Round,
+    })
+}
+
+fn path() -> Shape {
+    Shape::Path(Path {
+        points: vec![
+            Point { x: -30.0, y: 10.0 },
+            Point { x: 0.0, y: -10.0 },
+            Point { x: 30.0, y: 10.0 },
+        ],
+    })
+}
+
+fn text() -> Shape {
+    Shape::Text(Text {
+        content: "Text".to_owned(),
+        font_family: None,
+        alignment: TextAlignment::Center,
+    })
+}
+
+impl Preset {
+    /// The preset with this name, as the picker lists it.
+    pub fn named(name: &str) -> Option<&'static Preset> {
+        PRESETS.iter().find(|preset| preset.name == name)
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub(crate) fn shape(&self) -> Shape {
+        (self.shape)()
+    }
+
+    pub(crate) fn size_anchor(&self) -> Anchor {
+        self.size_anchor
+    }
+
+    /// The shape's settings with this preset's starting values.
+    pub(crate) fn settings(&self) -> Vec<Setting> {
+        let mut settings = Preset::shape_settings(&self.shape());
+        for &(name, value) in self.changes {
+            let setting = settings
+                .iter_mut()
+                .find(|setting| setting.name() == name)
+                .expect("every preset changes only settings its shape has (tested)");
+            *setting = Setting::new(name, value);
+        }
+        settings
+    }
+
+    /// The settings a shape has, with its own starting values.
+    pub(crate) fn shape_settings(shape: &Shape) -> Vec<Setting> {
+        own_settings(shape)
+            .iter()
+            .map(|&(name, value)| Setting::new(name, value))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn every_preset_has_its_own_name_and_changes_only_settings_its_shape_has() {
+        let mut names = HashSet::new();
+        for preset in PRESETS {
+            assert!(names.insert(preset.name), "{} twice", preset.name);
+            let own = Preset::shape_settings(&preset.shape());
+            for (name, value) in preset.changes {
+                let setting = own.iter().find(|setting| setting.name() == *name);
+                let same_type = setting.is_some_and(|setting| {
+                    std::mem::discriminant(&setting.value()) == std::mem::discriminant(value)
+                });
+                assert!(same_type, "{}: {name}", preset.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_picker_has_the_15_shapes_and_text() {
+        let shapes: HashSet<_> = PRESETS
+            .iter()
+            .map(|preset| std::mem::discriminant(&preset.shape()))
+            .collect();
+        assert_eq!(shapes.len(), 16);
+    }
+
+    #[test]
+    fn setting_names_are_one_word_with_capitals() {
+        for preset in PRESETS {
+            for setting in preset.settings() {
+                let name = setting.name();
+                assert!(
+                    name.starts_with(|c: char| c.is_ascii_uppercase())
+                        && name.chars().all(|c| c.is_ascii_alphanumeric()),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn familiar_names_set_the_shapes_values() {
+        let hexagon = Preset::named("Hexagon").unwrap();
+        assert_eq!(hexagon.shape(), Shape::Polygon);
+        let sides = hexagon
+            .settings()
+            .into_iter()
+            .find(|setting| setting.name() == "Sides")
+            .unwrap();
+        assert_eq!(sides.value(), Number(6.0));
+        let chevron = Preset::named("Chevron").unwrap().settings();
+        assert!(chevron.contains(&Setting::new("Shaft", OnOff(false))));
+    }
+}

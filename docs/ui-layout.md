@@ -54,7 +54,7 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet" creates one, and its window appears on the desktop at once.
 
-Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's shape and size. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
+Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
 *Built 2026-12-05 (Render and editor slice 3, decided by Krondor):*
 
@@ -68,8 +68,8 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
 - **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input "In 1" (variable
-  `in1`, *Render 10*), one Object pin (so a Draw output) and an output "Out 1" = `in1`; **+ Motor Synapse** has only an output "Out 1" = `sin(time)`;
-  **+ Engram** is an orange Circle of size 10 with glow 0.5; **+ NeuroNode** is a shown, blank NeuroNode. Sensory or
+  `In1`, *Render 10; capitals since Model 5*), one Object pin (so a Draw output) and an output "Out 1" = `In1`; **+ Motor Synapse** has only an output "Out 1" = `sin(time)`;
+  **+ Engram** is an orange Circle preset (20 across) with glow 0.5; **+ NeuroNode** is a shown, blank NeuroNode. Sensory or
   Motor is still worked out from the wiring: the two buttons only differ in the pins they start with. A node is
   added in the middle of the visible graph; a Signal where it is dropped.
 - **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
@@ -88,8 +88,8 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   nodes into view at 100% at most. *Changed by Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* 20% to 150%, up to 200% on 4K-class
   screens if easy (check first whether egui's OS display scaling already covers them), with a visible readout of the
   current percentage that also picks a level.
-- Each Synapse shows its filled slots underneath (`colour = …`), an Engram its shape and size, a hidden NeuroNode
-  "hidden".
+- Each Synapse shows its filled slots underneath (`colour = …`, then its setting slots, `Width = …`), an Engram the
+  preset its shape was picked as (a Text its words), a hidden NeuroNode "hidden".
 
 **Every Vizlet has a live window.** There is no separate preview in the app: the Vizlet's own window on the desktop updates live as the user edits ("every change is reflected immediately; no OK, no Apply"). The mockup's "Vizlet Preview" view only simulates those windows, because a browser has no desktop.
 
@@ -108,7 +108,7 @@ Edits whatever is selected on the graph:
 - **An input has a label and a variable.** The label is any text and is what the node shows; the variable is the
   StarCalc name the Synapse's formulas read it by ([Synapses](signals-and-synapses.md#synapses)). A new input's
   variable is made from its label as one word with capitals ("Left Stick X" → `LeftStickX`; *Alan, 2026-12-06,
-  D33 and his build Pick 2*; Render 10 built camel case, `leftStickX`, which is to change), with a number added if the name
+  D33 and his build Pick 2*; Render 10 built camel case, `leftStickX`, and Model slice 5 changed it on 2026-12-11), with a number added if the name
   is taken or reserved. *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* wiring a Signal onto the Synapse creates the input with
   the Signal's label, and renaming the label renames the variable until a formula uses it; slice 10 built the
   variable as fixed from the start, which is to change. Outputs have a label only: nothing reads an
@@ -125,6 +125,17 @@ Edits whatever is selected on the graph:
   Synapses' Draw outputs), and also while it holds a formula, so a stored formula never disappears.
 - **Colours** use egui's own colour button (wheel, RGB, HSV and hex) until the [Colour Picker](#colour-picker) is
   built.
+
+*Built 2026-12-11 (Model slice 5, Krondor), until the Engram editor (a Render slice):*
+
+- **A Synapse's slots:** X and Y, each with its Units dropdown, Rotation, Colour, Glow, Opacity and Text, then
+  **Shape settings**: `Fill` and every setting of the Engrams reaching its Object pins (straight or through other
+  Synapses' Draw outputs), each name once, plus any setting slot that holds a formula, so a stored formula never
+  disappears.
+- **An Engram's What it draws:** a list of every preset; picking one switches the shape. Below it, one row per
+  setting by its formula name (a number or an on/off box), a Text's words, font and alignment, a Line's end caps. A
+  shape not drawn yet says so. **Look:** Fill, outline thickness, colour (or a gradient's stop colours, whose
+  positions wait for the gradient editor), opacity and shown. **Anchors** are shown read-only until the 9-dot grid.
 
 ### Vizlet Window Panel
 

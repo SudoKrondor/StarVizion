@@ -25,31 +25,57 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/id.rs` | `SynapseId`, `EngramId`, `NeuroNodeId`, `VizletId`: v4 UUIDs | 1 |
 | `crates/model/src/signal.rs` | `SignalKind` (moved from `input`, which re-exports it) and `Signal`: a graph's Signal node | 1 |
 | `crates/model/src/color.rs` | `Rgba`, stored as `"#RRGGBBAA"` | 1 |
-| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs (a label, a StarCalc variable, a literal default), Object pins, locals (the Script view), outputs, `Slots` (seven, `fill` for Bars); `input_mut`, `output_mut`, `remove_pin` | 1, Render 10 |
-| `crates/model/src/engram.rs` | `Engram`: `Shape` (Circle, `Bar`, `Text`) and `Look` | 1 |
+| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs (a label, a StarCalc variable, a literal default), Object pins, locals (the Script view), outputs, `Slots` (X and Y with `Units`, Rotation, Colour, Glow, Opacity, Text, `SettingSlot`s by name; `settings_for`, `set_setting`); `input_mut`, `output_mut`, `remove_pin` | 1, Render 10, 5 |
+| `crates/model/src/engram.rs` | `Engram`: `Shape` (the 15 shapes and Text; `ShapeKind`), the preset name, `Setting`s (always the shape's own, checked on load), `Look` with `Paint` (solid or a `Gradient` of 2 to 5 stops), `Anchors` (size anchor, pivot following it until moved); `apply_preset`, `has_setting`, `FILL_SETTING` | 1, 5 |
+| `crates/model/src/preset.rs` | `Preset`, `PRESETS`: the shape picker's library, each shape's settings with starting values and the familiar names | 5 |
 | `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
 | `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
 | `crates/model/src/library.rs` | `Library`: Synapses, Engrams, NeuroNodes and Vizlets in memory by id | 1, 2 |
 | `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
 | `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order, `SynapseKind`, `NeuroNodeMode` | 1 |
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
-| `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.<kind>.json` file per item, `"format": 1`, atomic writes, rename with the item | 2 |
+| `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.<kind>.json` file per item, `"format": 2` (format 1 upgraded: old Engrams dropped, old slots dropped and reported), atomic writes, rename with the item | 2, 5 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
 | `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
 | `Graph::remove_pin_wires` | Take every wire off one pin of a Synapse, after the pin was removed or retyped | Render 10 |
 | `Graph::repair`, `Synapse::repair` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones; an input without a variable takes its label | 2, Render 10 |
-| `crates/model/tests/files.rs`, `tests/autosave.rs`, `tests/common/mod.rs` | Round trip, file names, rename, missing and malformed entries, format version, duplicates; autosave writes and failures | 2 |
+| `crates/model/tests/files.rs`, `tests/autosave.rs`, `tests/common/mod.rs` | Round trip (an Engram with an edited setting, a gradient and both anchors; slots with units and a setting slot), file names, rename, missing and malformed entries, format version and the format-1 upgrade, duplicates; autosave writes and failures | 2, 5 |
 | `crates/starvizion/src/user_library.rs` | Opens the default folder at start, logs what loaded and every problem, starts `Autosave`; the top bar shows its status, the Library view lists Vizlet names | 2 |
 
 ## Open questions
 
-None at the moment. The three questions for slice 5 were answered by Alan on 2026-12-07 (D36).
+None at the moment.
 
 The device identity type lives here (`DeviceIdentity`, D25), added by Input slice 1.
 
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-11, slice 5 done.
+  - Decided (Krondor, approving the plan; [D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots), for Alan to try): the format goes to **2**; format-1 Engrams
+    are dropped (D36) and a format-1 Synapse loses its Position, Size and Fill slots, each reported
+    (`LoadProblem::OldEngram`, `DroppedSlot`). A `Fill` setting slot reaches every Engram. Preset formulas wait for
+    StarCalc 6. Native drawing of the other 12 shapes is split off into **Render 12**, now before Render 5 on the
+    Path to 0.01. The starting values of every shape and preset, the size anchor at the window's centre when drawn
+    as stored, End caps (Flat, Round, Square, on the Line itself, not a setting) and counts rounded when drawn are in
+    `vizlet-and-node-system.md`, Shape Presets.
+  - Built that way: an `Engram` holds its `Shape` (data only where a shape has values that are not settings: a
+    Line's two points and end caps, a Path's points, a Text's words, font and alignment), the preset name, and its
+    settings as `Setting { name, value }` with `SettingValue` Number or OnOff (written untagged: `"value": 20.0`).
+    The settings change only with the shape (`apply_preset`) and are edited in place through `SettingValueMut`, so
+    their names and types never drift; a stored Engram whose settings are not exactly its shape's is malformed.
+    `Anchor` and `Gradient` are checked on construction and on load. `Slots::settings` keeps only filled setting
+    slots, in the order added.
+  - In the app: `vizlet_picture` draws Ellipse, Rectangle (rounded corners, cut to half the shorter side) and Text,
+    filled or as an outline; the Selected Node panel lists every preset, the settings by name, the setting slots of
+    the shapes that reach a Synapse (`node_panel::settings_reaching`, which replaced `bar_reaches`) and the Units
+    dropdowns. New input variables are suggested with capitals (`LeftStickX`, render.md's hand-off).
+  - Not built: the formula field, gradient stop positions, editing anchors and Path points (the Engram editor),
+    the type-writer effect. Krondor's own User Library loses its format-1 Engrams on the first start: the Vizlets
+    that used them report the missing Engram and keep their nodes.
+  - For slice 6: `LoadProblem` is where a fresh-id duplicate is reported; the `"starvizion"` stamp goes beside
+    `"format"` in `files.rs`'s `Envelope` and in `settings_file.rs`.
 
 - 2026-12-07 (docs, not a slice): Alan answered slice 5's three open questions,
   [D36](../DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped).
@@ -179,7 +205,7 @@ Done when: tests for save/load round trip across the four kinds, rename renames 
 Synapse is reported, a malformed node entry is skipped. In the app, a change survives a restart (checked with Render
 and editor slice 3). New dependencies to approve: `serde_json`, `directories`, `tracing`. Depends on slice 1.
 
-### 5. Engram shapes and Synapse slots: **next**
+### 5. Engram shapes and Synapse slots: **done** 2026-12-11
 
 *Added 2026-12-06 for D33.* Produces: an `Engram` with a shape kind (Points/Line, Formula, Text; Bitmap later), the
 preset it came from, its formula source and its named settings; the look every shape has (fill on/off, outline
@@ -192,13 +218,14 @@ angles in degrees). The 15 shapes and the familiar-name presets, as data: each o
 their starting values (`vizlet-and-node-system.md`, Shape Presets). The app keeps building: the Selected Node panel and the window
 drawing move to the new types, and presets are drawn natively in Rust while their settings still work as settings
 (rounded corners, star points, polygon sides), through their formula otherwise (D36). The full Engram editor (preset
-picker, settings, 9-dot anchor) is Render's.
+picker, settings, 9-dot anchor) is Render's. *Changed by D37 (2026-12-11):* no formula source yet (StarCalc 6
+adds it), and only Ellipse, Rectangle and Text are drawn here; the other shapes are Render 12's.
 
 Done when: tests for a round trip of an Engram with settings and both anchors, slots with units, a setting slot reaching
 only the Engrams whose shape has that setting, and an Engram saved as `"format": 1` dropped and reported as a load
 problem while the rest loads (D36).
 
-### 6. Ids, names and version stamps: todo
+### 6. Ids, names and version stamps: **next**
 
 *Added 2026-12-06 for D35.* Produces: on load, an item whose id another file already holds gets a fresh id (and the
 graphs that named it keep the one they loaded first), reported as a load problem; a name check per kind that naming,

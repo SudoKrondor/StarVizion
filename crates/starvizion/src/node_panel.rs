@@ -11,9 +11,9 @@ use std::collections::HashSet;
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Bar, Engram, FillOrigin, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
-    PinId, Port, Rgba, Shape, Signal, SignalKind, Slots, Synapse, Text, TextAlignment, ValueType,
-    Vizlet,
+    EndCaps, Engram, FILL_SETTING, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId,
+    NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValueMut, Shape, ShapeKind, Signal,
+    SignalKind, Slots, Synapse, Text, TextAlignment, Units, ValueType, Vizlet,
 };
 
 use crate::signal_table::SignalTable;
@@ -64,9 +64,9 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable) {
 }
 
 /// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.
-/// `check` holds the errors of the Synapse as it was before this frame's edit. `bar_wired` says
-/// whether a Bar reaches one of its Object pins, which shows the fill slot.
-pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, bar_wired: bool) {
+/// `check` holds the errors of the Synapse as it was before this frame's edit. `settings` names
+/// the shape settings of the Engrams reaching its Object pins ([`settings_reaching`]).
+pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, settings: &[String]) {
     kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
     section(ui, "INPUT PINS", |ui| input_pins(ui, synapse, check));
     section(ui, "OBJECT PINS", |ui| object_pins(ui, synapse));
@@ -74,7 +74,7 @@ pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, bar_wir
     section(ui, "OUTPUT PINS", |ui| output_pins(ui, synapse, check));
     if synapse.draws() {
         section(ui, "WHAT IT CHANGES", |ui| {
-            slots(ui, &mut synapse.slots, bar_wired)
+            slots(ui, &mut synapse.slots, settings)
         });
     }
 }
@@ -92,12 +92,9 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String]) {
         read_only_rows(ui, "engram_used_by", &[("Feeds", feeds)]);
         ui.weak("One Engram can feed several Synapses. Each changes its own copy.");
     });
+    section(ui, "LOOK", |ui| look(ui, engram));
+    section(ui, "ANCHORS", |ui| anchors(ui, engram));
     let look = &mut engram.look;
-    section(ui, "LOOK", |ui| {
-        colour_row(ui, "Colour", &mut look.color);
-        fraction_row(ui, "Opacity", &mut look.opacity);
-        ui.checkbox(&mut look.shown, "Shown");
-    });
     section(ui, "EFFECTS", |ui| {
         fraction_row(ui, "Glow", &mut look.glow);
         colour_row(ui, "Glow colour", &mut look.glow_color);
@@ -177,9 +174,23 @@ pub fn removed_ports(before: &Synapse, after: &Synapse) -> Vec<Port> {
     ports
 }
 
-/// Whether a Bar Engram reaches one of this Synapse's Object pins, straight or through other
-/// Synapses' Draw outputs.
-pub fn bar_reaches(graph: &Graph, synapse: NodeId, library: &Library) -> bool {
+/// The shape settings a Synapse's setting slots can drive: Fill, then the settings of every
+/// Engram reaching its Object pins, straight or through other Synapses' Draw outputs, each name
+/// once, in the order met.
+pub fn settings_reaching(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<String> {
+    let mut names = vec![FILL_SETTING.to_owned()];
+    for engram in engrams_reaching(graph, synapse, library) {
+        for setting in engram.settings() {
+            if !names.iter().any(|name| name == setting.name()) {
+                names.push(setting.name().to_owned());
+            }
+        }
+    }
+    names
+}
+
+fn engrams_reaching<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> Vec<&'a Engram> {
+    let mut engrams = Vec::new();
     let mut seen = HashSet::new();
     let mut waiting = vec![synapse];
     while let Some(id) = waiting.pop() {
@@ -192,20 +203,13 @@ pub fn bar_reaches(graph: &Graph, synapse: NodeId, library: &Library) -> bool {
                 continue;
             };
             match from.kind {
-                NodeKind::Engram(item) => {
-                    let bar = library
-                        .engram(item)
-                        .is_some_and(|engram| matches!(engram.shape, Shape::Bar(_)));
-                    if bar {
-                        return true;
-                    }
-                }
+                NodeKind::Engram(item) => engrams.extend(library.engram(item)),
                 NodeKind::Synapse(_) if wire.from.port == Port::Fixed => waiting.push(from.id),
                 _ => {}
             }
         }
     }
-    false
+    engrams
 }
 
 /// What a node's fixed output feeds in this graph, by name: the Synapses an Engram feeds.
@@ -356,92 +360,143 @@ fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
     }
 }
 
-/// One formula field per slot, blank keeping the Engram's value. Fill shows only while a Bar is
-/// wired in, or while it holds a formula, so a stored formula never disappears.
-fn slots(ui: &mut Ui, slots: &mut Slots, bar_wired: bool) {
-    let show_fill = bar_wired || slots.fill.is_some();
-    let mut rows = vec![
-        ("Position", &mut slots.position),
-        ("Size", &mut slots.size),
-        ("Colour", &mut slots.color),
-        ("Glow", &mut slots.glow),
-        ("Opacity", &mut slots.opacity),
-        ("Rotation", &mut slots.rotation),
-    ];
-    if show_fill {
-        rows.push(("Fill (Bars)", &mut slots.fill));
-    }
-    egui::Grid::new("slots").num_columns(2).show(ui, |ui| {
-        for (label, slot) in rows {
+/// One formula field per slot, blank keeping the Engram's value; X and Y with their Units. Then
+/// a field per shape setting in `settings`, and for any other setting slot that holds a formula,
+/// so a stored formula never disappears.
+fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String]) {
+    egui::Grid::new("slots").num_columns(3).show(ui, |ui| {
+        position_row(ui, "X", &mut slots.x, &mut slots.x_units);
+        position_row(ui, "Y", &mut slots.y, &mut slots.y_units);
+        for (label, slot) in [
+            ("Rotation", &mut slots.rotation),
+            ("Colour", &mut slots.color),
+            ("Glow", &mut slots.glow),
+            ("Opacity", &mut slots.opacity),
+            ("Text", &mut slots.text),
+        ] {
             ui.label(label);
-            let mut text = slot.clone().unwrap_or_default();
-            let field = TextEdit::singleline(&mut text)
-                .code_editor()
-                .hint_text("keeps Engram value")
-                .desired_width(f32::INFINITY);
-            if ui.add(field).changed() {
-                *slot = (!text.trim().is_empty()).then_some(text);
-            }
+            formula_field(ui, slot);
             ui.end_row();
         }
     });
+    ui.weak("SHAPE SETTINGS");
+    let stored = slots
+        .settings
+        .iter()
+        .map(|slot| slot.name.clone())
+        .filter(|name| !settings.contains(name));
+    let names: Vec<String> = settings.iter().cloned().chain(stored).collect();
+    egui::Grid::new("setting_slots")
+        .num_columns(2)
+        .show(ui, |ui| {
+            for name in names {
+                ui.monospace(&name);
+                let mut formula = slots.setting(&name).map(str::to_owned);
+                if formula_field(ui, &mut formula) {
+                    slots.set_setting(&name, formula.as_deref().unwrap_or_default());
+                }
+                ui.end_row();
+            }
+        });
     ui.weak(
         "Each slot is a StarCalc formula, checked once Synapses run. Blank keeps the Engram's own \
-         value.",
+         value. A setting reaches only the Engrams whose shape has it.",
     );
 }
 
-/// The shape, its size and the values only that shape has.
+fn position_row(ui: &mut Ui, label: &str, slot: &mut Option<String>, units: &mut Units) {
+    ui.label(label);
+    formula_field(ui, slot);
+    egui::ComboBox::from_id_salt(label)
+        .width(90.0)
+        .selected_text(units_label(*units))
+        .show_ui(ui, |ui| {
+            for choice in [Units::Normalised, Units::Pixels] {
+                ui.selectable_value(units, choice, units_label(choice));
+            }
+        });
+    ui.end_row();
+}
+
+fn units_label(units: Units) -> &'static str {
+    match units {
+        Units::Normalised => "Normalised",
+        Units::Pixels => "Pixels",
+    }
+}
+
+/// A slot's formula field; blank stores `None`. Returns whether it changed.
+fn formula_field(ui: &mut Ui, slot: &mut Option<String>) -> bool {
+    let mut text = slot.clone().unwrap_or_default();
+    let field = TextEdit::singleline(&mut text)
+        .code_editor()
+        .hint_text("keeps Engram value")
+        .desired_width(f32::INFINITY);
+    let changed = ui.add(field).changed();
+    if changed {
+        *slot = (!text.trim().is_empty()).then_some(text);
+    }
+    changed
+}
+
+/// The preset picked, the shape's settings and the values only that shape has.
 fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
-    let mut kind = ShapeKind::of(&engram.shape);
+    let mut picked = None;
     ui.horizontal(|ui| {
         ui.label("Shape");
         egui::ComboBox::from_id_salt("shape")
-            .selected_text(kind.label())
+            .selected_text(engram.preset())
+            .height(400.0)
             .show_ui(ui, |ui| {
-                for choice in ShapeKind::ALL {
-                    ui.selectable_value(&mut kind, choice, choice.label());
+                for preset in PRESETS {
+                    let selected = preset.name() == engram.preset();
+                    if ui.selectable_label(selected, preset.name()).clicked() {
+                        picked = Some(preset);
+                    }
                 }
             });
     });
-    if kind != ShapeKind::of(&engram.shape) {
-        engram.shape = kind.new_shape();
+    if let Some(preset) = picked {
+        engram.apply_preset(preset);
     }
-    let size_label = match engram.shape {
-        Shape::Circle => "Size (radius)",
-        Shape::Bar(_) => "Length",
-        Shape::Text(_) => "Font size",
-    };
-    number_row(ui, size_label, &mut engram.look.size);
-    match &mut engram.shape {
-        Shape::Circle => {}
-        Shape::Bar(bar) => bar_values(ui, bar),
-        Shape::Text(text) => text_values(ui, text),
+    setting_rows(ui, engram);
+    if let Some(text) = engram.text_mut() {
+        text_values(ui, text);
     }
-    ui.weak("Sizes scale with the window's shorter side, so a circle stays a circle.");
+    if let Some(line) = engram.line_mut() {
+        end_caps(ui, &mut line.end_caps);
+    }
+    let drawn = matches!(
+        engram.shape(),
+        Shape::Ellipse | Shape::Rectangle | Shape::Text(_)
+    );
+    if !drawn {
+        ui.weak("This shape is not drawn in Vizlet windows yet.");
+    }
+    if engram.shape().kind() == ShapeKind::Points {
+        ui.weak("Its points are placed in the Engram editor, which comes later.");
+    }
+    ui.weak("Settings are in logical pixels and degrees (0 right, 90 down).");
 }
 
-fn bar_values(ui: &mut Ui, bar: &mut Bar) {
-    number_row(ui, "Thickness", &mut bar.thickness);
-    ui.horizontal(|ui| {
-        ui.label("Fill from");
-        for (origin, label) in [
-            (FillOrigin::Low, "low end"),
-            (FillOrigin::Midpoint, "middle"),
-            (FillOrigin::High, "high end"),
-        ] {
-            ui.radio_value(&mut bar.fill_origin, origin, label);
-        }
-    });
-    let range = match bar.fill_origin {
-        FillOrigin::Midpoint => -1.0..=1.0,
-        FillOrigin::Low | FillOrigin::High => 0.0..=1.0,
-    };
-    bar.fill = bar.fill.clamp(*range.start(), *range.end());
-    ui.horizontal(|ui| {
-        ui.label("Fill");
-        ui.add(egui::Slider::new(&mut bar.fill, range));
-    });
+/// One row per setting, by the name formulas read it by.
+fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
+    egui::Grid::new("engram_settings")
+        .num_columns(2)
+        .show(ui, |ui| {
+            for setting in engram.settings_mut() {
+                ui.monospace(setting.name());
+                match setting.value_mut() {
+                    SettingValueMut::Number(value) => {
+                        ui.add(egui::DragValue::new(value).speed(0.5));
+                    }
+                    SettingValueMut::OnOff(on) => {
+                        ui.checkbox(on, "");
+                    }
+                }
+                ui.end_row();
+            }
+        });
 }
 
 fn text_values(ui: &mut Ui, text: &mut Text) {
@@ -460,10 +515,6 @@ fn text_values(ui: &mut Ui, text: &mut Text) {
         }
     });
     ui.horizontal(|ui| {
-        ui.checkbox(&mut text.bold, "Bold");
-        ui.checkbox(&mut text.italic, "Italic");
-    });
-    ui.horizontal(|ui| {
         ui.label("Align");
         for (alignment, label) in [
             (TextAlignment::Left, "left"),
@@ -475,52 +526,55 @@ fn text_values(ui: &mut Ui, text: &mut Text) {
     });
 }
 
-/// The shapes an Engram can have today, for the shape list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ShapeKind {
-    Circle,
-    Bar,
-    Text,
+fn end_caps(ui: &mut Ui, caps: &mut EndCaps) {
+    ui.horizontal(|ui| {
+        ui.label("End caps");
+        for (choice, label) in [
+            (EndCaps::Flat, "flat"),
+            (EndCaps::Round, "round"),
+            (EndCaps::Square, "square"),
+        ] {
+            ui.radio_value(caps, choice, label);
+        }
+    });
 }
 
-impl ShapeKind {
-    const ALL: [ShapeKind; 3] = [Self::Circle, Self::Bar, Self::Text];
-
-    fn of(shape: &Shape) -> ShapeKind {
-        match shape {
-            Shape::Circle => Self::Circle,
-            Shape::Bar(_) => Self::Bar,
-            Shape::Text(_) => Self::Text,
+/// Fill, outline, colour (or a gradient's stop colours), opacity and shown.
+fn look(ui: &mut Ui, engram: &mut Engram) {
+    let look = &mut engram.look;
+    ui.checkbox(&mut look.fill, "Fill");
+    number_row(ui, "Outline thickness", &mut look.outline_thickness);
+    match &mut look.color {
+        Paint::Solid(color) => colour_row(ui, "Colour", color),
+        Paint::Gradient(gradient) => {
+            for (index, color) in gradient.colors_mut().enumerate() {
+                ui.push_id(("stop", index), |ui| {
+                    colour_row(ui, &format!("Stop {}", index + 1), color);
+                });
+            }
+            ui.weak("A gradient's stops are moved in the Engram editor, which comes later.");
         }
     }
+    fraction_row(ui, "Opacity", &mut look.opacity);
+    ui.checkbox(&mut look.shown, "Shown");
+}
 
-    fn label(self) -> &'static str {
-        match self {
-            Self::Circle => "Circle",
-            Self::Bar => "Bar",
-            Self::Text => "Text",
-        }
-    }
-
-    /// The values a shape starts with when an Engram is switched to it
-    /// (`docs/vizlet-and-node-system.md`, Engrams).
-    fn new_shape(self) -> Shape {
-        match self {
-            Self::Circle => Shape::Circle,
-            Self::Bar => Shape::Bar(Bar {
-                thickness: 2.0,
-                fill: 0.5,
-                fill_origin: FillOrigin::Low,
-            }),
-            Self::Text => Shape::Text(Text {
-                content: "Text".to_owned(),
-                font_family: None,
-                bold: false,
-                italic: false,
-                alignment: TextAlignment::Center,
-            }),
-        }
-    }
+/// Where the shape grows from and turns around, as X and Y on its box (−1..1).
+fn anchors(ui: &mut Ui, engram: &Engram) {
+    let at = |anchor: starvizion_model::Anchor| format!("{}, {}", anchor.x(), anchor.y());
+    let pivot = match engram.anchors.pivot {
+        Some(pivot) => at(pivot),
+        None => "follows the size anchor".to_owned(),
+    };
+    read_only_rows(
+        ui,
+        "engram_anchors",
+        &[
+            ("Size anchor", at(engram.anchors.size)),
+            ("Rotation pivot", pivot),
+        ],
+    );
+    ui.weak("Anchors are picked on a 9-dot grid in the Engram editor, which comes later.");
 }
 
 /// The header of the panel: what kind of node it is, then its name.
@@ -629,23 +683,9 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 
 #[cfg(test)]
 mod tests {
-    use starvizion_model::{Endpoint, GraphPosition, Look};
+    use starvizion_model::{Endpoint, GraphPosition, Look, Preset};
 
     use super::*;
-
-    fn look() -> Look {
-        Look {
-            size: 10.0,
-            color: Rgba::WHITE,
-            opacity: 1.0,
-            shown: true,
-            glow: 0.0,
-            glow_color: Rgba::WHITE,
-            edge_fade: 0.0,
-            edge_line: 0.0,
-            edge_color: Rgba::BLACK,
-        }
-    }
 
     #[test]
     fn removed_and_retyped_pins_lose_their_wires_and_renamed_ones_keep_them() {
@@ -672,7 +712,7 @@ mod tests {
 
     /// A Bar into one Synapse whose Draw goes into a second; a Circle into a third.
     #[test]
-    fn a_bar_reaches_a_synapse_straight_or_through_a_draw_chain() {
+    fn an_engrams_settings_reach_a_synapse_straight_or_through_a_draw_chain() {
         let mut library = Library::default();
         let mut graph = Graph::default();
         let mut add = |kind, library: &Library| {
@@ -680,8 +720,14 @@ mod tests {
                 .add_node(kind, GraphPosition::default(), library)
                 .unwrap()
         };
-        let bar = Engram::new("Bar", ShapeKind::Bar.new_shape(), look());
-        let circle = Engram::new("Circle", Shape::Circle, look());
+        let engram = |preset| {
+            Engram::new(
+                preset,
+                Preset::named(preset).unwrap(),
+                Look::solid(Rgba::WHITE),
+            )
+        };
+        let (bar, circle) = (engram("Bar"), engram("Star"));
         let synapses: Vec<Synapse> = (0..3)
             .map(|n| {
                 let mut synapse = Synapse::new(&format!("S{n}"));
@@ -717,9 +763,19 @@ mod tests {
             graph.connect(from, to, &library).unwrap();
         }
 
-        assert!(bar_reaches(&graph, nodes[0], &library));
-        assert!(bar_reaches(&graph, nodes[1], &library));
-        assert!(!bar_reaches(&graph, nodes[2], &library));
+        let rectangle = ["Fill", "Width", "Height", "RoundedCorners", "CornerRadius"];
+        assert_eq!(settings_reaching(&graph, nodes[0], &library), rectangle);
+        assert_eq!(settings_reaching(&graph, nodes[1], &library), rectangle);
+        assert_eq!(
+            settings_reaching(&graph, nodes[2], &library),
+            [
+                "Fill",
+                "PointCount",
+                "OuterRadius",
+                "InnerRadius",
+                "StartAngle"
+            ]
+        );
         assert_eq!(fed_by(&graph, bar_node, &library), ["S0"]);
         assert_eq!(feeding(&graph, nodes[2], &library), None);
     }

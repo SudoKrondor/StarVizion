@@ -706,3 +706,24 @@ go straight into a NeuroNode's Draw pin, as D26 had it.
 [Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md)) is reversed and D26's rule stands. The Model
 brief's open question on how 0.01 draws its presets is settled: StarCalc slice 6 stays off the Path to 0.01 unless a
 preset needs its formula. D28's and D35's "an older format is upgraded on load" does not cover these Engram files.
+
+## D37. File format 2: D33's Engram shapes and Synapse slots
+
+*Krondor, 2026-12-11, Model slice 5. To show Alan; he may change it after trying it.*
+
+- **The shared format version goes to 2** (D28). Engrams and Synapse slots changed shape with D33, so files with the
+  new layout carry a new number instead of sharing format 1 with the old one, which could cause strange problems
+  later.
+- **Upgrading format 1:** Engrams are dropped and reported (D36). A Synapse keeps everything except its Position,
+  Size and Fill slots, which format 2 does not have: each one that held a formula is reported as a load problem,
+  since X and Y cannot be read out of `(X, 0)`. NeuroNodes, Vizlets and the app's own settings files read as they
+  are.
+- **Fill can be driven by name.** A Synapse's setting slot called `Fill` reaches every Engram (every shape has
+  Fill), beside the settings of the shapes on its Object pins (Shape-Answers 5).
+- **Preset formulas wait for StarCalc slice 6.** Presets are drawn natively (D36); the formula field an advanced user
+  edits is added when the sweep can evaluate and test it.
+- **Native drawing is split off** into Render and editor slice 12, before Render 5 on the Path to 0.01. Model slice
+  5 draws Ellipse, Rectangle and Text, which were already drawn before the rework.
+
+**What it changes:** D28's "format 1 is the first, so nothing is upgraded yet"; the Model brief's slice 5, which
+listed each preset's formula as data.
