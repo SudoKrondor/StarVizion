@@ -727,3 +727,16 @@ preset needs its formula. D28's and D35's "an older format is upgraded on load" 
 
 **What it changes:** D28's "format 1 is the first, so nothing is upgraded yet"; the Model brief's slice 5, which
 listed each preset's formula as data.
+
+*Krondor and Alan, 2026-12-11.*
+
+StarVizion is licensed under the GNU General Public License, version 3 or (at your option) any later version
+(SPDX `GPL-3.0-or-later`), replacing MIT. No release was made under MIT.
+
+**Why:** Krondor and Alan agreed to move all their projects to GPL-3; Elite Intel moved on 2026-12-10.
+
+**Plugins are not bound by the GPL** *(Krondor, 2026-12-11)*. StarVizion is an application, not a library. Plugin
+authors ship their plugins, not StarVizion, and license them as they choose. Because a `.svplugin` contains the plugin
+interface it was built against (the WIT bindings and `starvizion-provider-api`, D8, D15), this is granted explicitly
+as an additional permission under GPL-3 section 7, in [LICENSE-PLUGIN-EXCEPTION](../LICENSE-PLUGIN-EXCEPTION). It
+covers plugins only: StarVizion and modified versions of it stay under the GPL.

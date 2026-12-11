@@ -110,4 +110,15 @@ repository's `docs/02-features/starvizion/` copy is historical.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+Copyright (C) 2026 SudoKrondor, DawnTreader.
+
+StarVizion is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Plugins are not bound by the GPL. Plugin authors ship their own plugins, not StarVizion, and may license them however
+they choose, even though a plugin contains the StarVizion plugin interface it was built against. See
+[LICENSE-PLUGIN-EXCEPTION](LICENSE-PLUGIN-EXCEPTION).
+
+Third-party components keep their own licences.
