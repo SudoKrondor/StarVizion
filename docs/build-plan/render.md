@@ -294,7 +294,10 @@ Done when: a new Vizlet's window appears at once; editing a Dot updates it at on
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: blocked (needs slices 4, 10 and 12, and StarCalc slices 5a and 5b)
+### 5. Live evaluation: blocked (needs slice 12; slice 4's checks are pending; StarCalc 5a and 5b are done)
+
+*2026-12-12:* how to hand a Synapse its Engrams and read its slots (`add_engram_field`, `add_slot`,
+`EngramValue`, `SynapseState::slot`) is in the StarCalc brief's hand-off note for slice 5b.
 
 Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
 each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not

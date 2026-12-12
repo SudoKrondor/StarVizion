@@ -54,6 +54,8 @@ pub(crate) enum ExprKind {
     Text(String),
     /// A binding, local, constant, or window or time variable. Which one is resolved later.
     Name(String),
+    /// `engram.<name>` in a Synapse slot, holding the name after the dot.
+    EngramField(String),
     Unary {
         op: UnaryOp,
         operand: Box<Expr>,
@@ -240,6 +242,7 @@ impl Parser {
                 return self.call(name, token.span);
             }
             TokenKind::Name(name) => ExprKind::Name(name),
+            TokenKind::EngramField(field) => ExprKind::EngramField(field),
             TokenKind::LeftParen => return self.parenthesized(token.span),
             _ => return Err(unexpected(&token, "a value")),
         };
@@ -361,6 +364,7 @@ mod tests {
             ExprKind::Color(c) => format!("#{:02X}{:02X}{:02X}{:02X}", c.r, c.g, c.b, c.a),
             ExprKind::Text(text) => format!("{text:?}"),
             ExprKind::Name(name) => name.clone(),
+            ExprKind::EngramField(field) => format!("engram.{field}"),
             ExprKind::Unary { op, operand } => format!("({} {})", unary_symbol(*op), show(operand)),
             ExprKind::Binary { op, left, right } => {
                 format!("({} {} {})", binary_symbol(*op), show(left), show(right))
@@ -508,6 +512,14 @@ mod tests {
                 r#""Speed: " + format(speed, 1)"#,
                 r#"(+ "Speed: " (format speed 1))"#,
             ),
+        ]);
+    }
+
+    #[test]
+    fn engram_fields_are_values() {
+        assert_parses(&[
+            ("-engram.Width * 2", "(* (neg engram.Width) 2)"),
+            ("dark(engram.Colour, 0.3)", "(dark engram.Colour 0.3)"),
         ]);
     }
 

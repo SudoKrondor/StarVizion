@@ -197,7 +197,12 @@ no input pins. A Synapse is where it is moved and changed:
   Signal wired to them. `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`,
   `engram.Radius`). Examples: `X = Axis1`, `Y = Axis2`; `Width = Throttle * 200`;
   `Colour = (Axis + 1) / 2 > 0.9 ? #FF0000 : engram.Colour`. Names are one word with capitals, like input
-  variables (`engram.OuterRadius`). Angles in slots are degrees, clockwise from right (D33).
+  variables (`engram.OuterRadius`). Angles in slots are degrees, clockwise from right (D33). `engram` exists only
+  in slots: locals and outputs run once per Synapse, not once per Engram.
+- **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A slot runs once for every Engram on the Object pins, and its
+  `smooth()` and `rising()` calls remember separately for each. A slot that reads a setting an Engram does not
+  have fails for that Engram only, with a warning in Problems. Reading a gradient Engram's `engram.Colour` keeps
+  that Engram's own value, gradient included, without a warning.
 - **X and Y units.** X and Y each have a **Units** dropdown, saved with the Synapse. **Normalised** (the default): 1
   is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a non-square NeuroNode
   turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`X = Axis1 * 200`).
@@ -254,6 +259,8 @@ chosen ([StarCalc — Helper Functions](starcalc-expression-engine.md#helper-fun
 A Synapse output that fails keeps its last good value, or its type's default if it never succeeded (0, off, white or
 empty text, as for an unwired input; *Alan, 2026-12-11*), by the rules in [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)). Everything downstream
 keeps working with that value. The Synapse is listed in the Editor's Problems panel with a jump to it in the graph.
+A slot that fails keeps its last good value for that Engram, or else the Engram's own value, and is listed the same
+way ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling), D41).
 
 ## Performance
 

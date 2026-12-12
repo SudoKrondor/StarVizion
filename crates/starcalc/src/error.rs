@@ -80,6 +80,10 @@ pub enum ParseErrorKind {
     UnexpectedEnd { expected: &'static str },
     /// Nesting deeper than StarCalc allows.
     TooDeep,
+    /// A `.` after a name other than `engram`, or after `engram.<name>`.
+    DotAfterName,
+    /// `engram.` with no name after it.
+    MissingEngramField,
 }
 
 impl fmt::Display for ParseErrorKind {
@@ -116,6 +120,12 @@ impl fmt::Display for ParseErrorKind {
                 write!(f, "expected {expected}, found the end of the expression")
             }
             Self::TooDeep => write!(f, "the expression is nested too deeply"),
+            Self::DotAfterName => {
+                write!(f, "only `engram` takes a `.`, as in `engram.Width`")
+            }
+            Self::MissingEngramField => {
+                write!(f, "`engram.` needs a name after it, like `engram.Width`")
+            }
         }
     }
 }
@@ -211,6 +221,13 @@ pub enum CompileErrorKind {
         expected: ValueType,
         found: ValueType,
     },
+    /// `engram` on its own, without `.<name>`.
+    EngramWithoutField,
+    /// `engram.<name>` outside a Synapse slot: locals and outputs run once per Synapse, not once
+    /// per Engram.
+    EngramOutsideSlot,
+    /// `engram.<name>` naming something no Engram on the Synapse has.
+    UnknownEngramField(String),
 }
 
 impl fmt::Display for CompileErrorKind {
@@ -266,6 +283,16 @@ impl fmt::Display for CompileErrorKind {
             Self::ResultType { expected, found } => {
                 write!(f, "this must give {expected}, found {found}")
             }
+            Self::EngramWithoutField => {
+                write!(f, "`engram` needs a name after it, like `engram.Width`")
+            }
+            Self::EngramOutsideSlot => write!(
+                f,
+                "`engram` is only available in a slot, which runs once for each Engram"
+            ),
+            Self::UnknownEngramField(name) => {
+                write!(f, "no Engram on this Synapse has `{name}`")
+            }
         }
     }
 }
@@ -315,6 +342,9 @@ pub enum EvalError {
     ClampRangeInverted,
     /// A local the expression reads failed this time, so the expression fails too.
     LocalFailed,
+    /// A slot read `engram.<name>` for an Engram whose shape has no setting of that name. The slot
+    /// fails for that Engram only (Alan, 2026-12-11, D41).
+    MissingEngramSetting,
     /// Something StarCalc compiles but does not evaluate yet: `format()` and joining text (slice 7).
     NotYetSupported(&'static str),
 }
@@ -333,6 +363,7 @@ impl fmt::Display for EvalError {
                 )
             }
             Self::LocalFailed => write!(f, "a local it reads failed"),
+            Self::MissingEngramSetting => write!(f, "this Engram has no setting it reads"),
             Self::NotYetSupported(what) => write!(f, "{what} is not supported yet"),
         }
     }
@@ -358,3 +389,23 @@ impl fmt::Display for LocalError {
 }
 
 impl std::error::Error for LocalError {}
+
+/// Why a Synapse slot was left out: no Engram on the Synapse has what it drives, or its formula
+/// does not compile. The slot then keeps each Engram's own value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotError {
+    /// The slot drives a setting no Engram on the Synapse has.
+    UnknownField(String),
+    Compile(CompileError),
+}
+
+impl fmt::Display for SlotError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownField(name) => write!(f, "no Engram on this Synapse has `{name}`"),
+            Self::Compile(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SlotError {}

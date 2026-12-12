@@ -17,6 +17,8 @@ pub(crate) enum TokenKind {
     Color(Color),
     Text(String),
     Name(String),
+    /// `engram.<name>`, holding the name after the dot.
+    EngramField(String),
     Plus,
     Minus,
     Star,
@@ -48,6 +50,7 @@ impl TokenKind {
             Self::Color(_) => "a color",
             Self::Text(_) => "text",
             Self::Name(_) => "a name",
+            Self::EngramField(_) => "an Engram's value",
             Self::Plus => "`+`",
             Self::Minus => "`-`",
             Self::Star => "`*`",
@@ -97,7 +100,7 @@ impl Lexer<'_> {
             || (c == '.' && self.peek_second().is_some_and(|d| d.is_ascii_digit()));
         let kind = match c {
             _ if starts_number => self.number()?,
-            _ if is_name_start(c) => self.name(),
+            _ if is_name_start(c) => self.name()?,
             '#' => self.color()?,
             '"' => self.text()?,
             _ => self.operator(c)?,
@@ -156,14 +159,37 @@ impl Lexer<'_> {
         self.error(ParseErrorKind::MalformedNumber, start)
     }
 
-    fn name(&mut self) -> TokenKind {
+    fn name(&mut self) -> Result<TokenKind, ParseError> {
         let start = self.pos;
         self.eat_name_chars();
-        match &self.source[start..self.pos] {
+        let name = &self.source[start..self.pos];
+        if self.peek() == Some('.') {
+            return self.engram_field(name, start);
+        }
+        Ok(match name {
             "true" => TokenKind::Bool(true),
             "false" => TokenKind::Bool(false),
             name => TokenKind::Name(name.to_owned()),
+        })
+    }
+
+    /// `engram.<name>`, the only name a `.` may follow (D33). The lexer is at the `.`.
+    fn engram_field(&mut self, name: &str, start: usize) -> Result<TokenKind, ParseError> {
+        self.pos += 1;
+        if name != ENGRAM {
+            return Err(self.error(ParseErrorKind::DotAfterName, start));
         }
+        let field_start = self.pos;
+        if !self.peek().is_some_and(is_name_start) {
+            return Err(self.error(ParseErrorKind::MissingEngramField, start));
+        }
+        self.eat_name_chars();
+        if self.peek() == Some('.') {
+            self.pos += 1;
+            return Err(self.error(ParseErrorKind::DotAfterName, start));
+        }
+        let field = self.source[field_start..self.pos].to_owned();
+        Ok(TokenKind::EngramField(field))
     }
 
     fn color(&mut self) -> Result<TokenKind, ParseError> {
@@ -279,6 +305,9 @@ impl Lexer<'_> {
         self.pos += c.len_utf8();
     }
 }
+
+/// The name that starts `engram.<name>`: the value a slot's Engram came in with.
+pub(crate) const ENGRAM: &str = "engram";
 
 /// Whether `text` is one whole StarCalc name, as the lexer would read it.
 pub(crate) fn is_name(text: &str) -> bool {
@@ -535,6 +564,41 @@ mod tests {
             lex_error("é"),
             (ParseErrorKind::UnexpectedCharacter('é'), Span::new(0, 2))
         );
+    }
+
+    #[test]
+    fn engram_fields() {
+        assert_eq!(
+            kinds("engram.Width*engram._x2 engram"),
+            [
+                TokenKind::EngramField("Width".to_owned()),
+                TokenKind::Star,
+                TokenKind::EngramField("_x2".to_owned()),
+                name("engram"),
+            ]
+        );
+        let spans: Vec<Span> = tokenize("1 + engram.Length")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.span)
+            .collect();
+        assert_eq!(spans[2], Span::new(4, 17));
+    }
+
+    #[test]
+    fn a_dot_follows_only_engram() {
+        let cases = [
+            ("a.b", ParseErrorKind::DotAfterName, 0, 2),
+            ("1 + Axis1.x", ParseErrorKind::DotAfterName, 4, 10),
+            ("a.5", ParseErrorKind::DotAfterName, 0, 2),
+            ("engram.Width.x", ParseErrorKind::DotAfterName, 0, 13),
+            ("engram.", ParseErrorKind::MissingEngramField, 0, 7),
+            ("engram. Width", ParseErrorKind::MissingEngramField, 0, 7),
+            ("engram.2", ParseErrorKind::MissingEngramField, 0, 7),
+        ];
+        for (source, kind, start, end) in cases {
+            assert_eq!(lex_error(source), (kind, Span::new(start, end)), "{source}");
+        }
     }
 
     #[test]

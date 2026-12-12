@@ -1,11 +1,13 @@
 //! StarCalc: compile a Synapse's expressions once, then evaluate them when what they read changes
-//! (every frame while they tick, D22), against its inputs, its locals and `time`.
+//! (every frame while they tick, D22), against its inputs, its locals, `time` and, in its slots,
+//! the Engrams on its Object pins.
 //!
-//! [`SynapseBuilder`] takes a Synapse's inputs, locals and outputs in order and builds a
-//! [`CompiledSynapse`], reporting each part that does not compile with a [`Span`] marking the text
-//! the editor should flag. [`CompiledSynapse::evaluate`] runs it into a [`SynapseState`] the caller
-//! keeps, without allocating; a failed output keeps its last good value, so the caller always
-//! reads a plain [`Value`]. [`compile`] checks one expression against a [`Context`] on its own, for
+//! [`SynapseBuilder`] takes a Synapse's inputs, locals, outputs, Engram fields and slots in order
+//! and builds a [`CompiledSynapse`], reporting each part that does not compile with a [`Span`]
+//! marking the text the editor should flag. [`CompiledSynapse::evaluate`] runs it into a
+//! [`SynapseState`] the caller keeps, without allocating; a failed output keeps its last good
+//! value, so the caller always reads a plain [`Value`], and a slot gives one for each Engram or
+//! leaves it its own. [`compile`] checks one expression against a [`Context`] on its own, for
 //! an editor that shows errors as the user types.
 
 #![forbid(unsafe_code)]
@@ -25,8 +27,9 @@ pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
 pub use context::{Context, ValueType};
 pub use error::{
-    CompileError, CompileErrorKind, EvalError, LocalError, NameError, ParseErrorKind, Span,
+    CompileError, CompileErrorKind, EvalError, LocalError, NameError, ParseErrorKind, SlotError,
+    Span,
 };
-pub use evaluate::Value;
+pub use evaluate::{EngramValue, Value};
 pub use functions::Arity;
 pub use synapse::{Clock, CompiledSynapse, SynapseBuilder, SynapseState};

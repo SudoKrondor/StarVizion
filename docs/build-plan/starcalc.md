@@ -26,36 +26,29 @@ StarCalc knows nothing about windows, devices, files or any game.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starcalc/Cargo.toml` | Crate manifest; `tracing` its one dependency, `allocation-counter` as a dev-dependency | scaffold, 3, 5a |
-| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4, 5a |
+| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4, 5a, 5b |
 | `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels, color `lerp` and `dark()` | 1, 3, 5a |
-| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError`, `LocalError` and `EvalError` with editor messages | 1, 2, 3, 4, 5a |
-| `crates/starcalc/src/lexer.rs` | Tokens, `tokenize` and `is_name` (crate-private) | 1, 2 |
-| `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1 |
-| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a |
+| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError`, `LocalError`, `SlotError` and `EvalError` with editor messages | 1, 2, 3, 4, 5a, 5b |
+| `crates/starcalc/src/lexer.rs` | Tokens (`engram.<name>` one token), `tokenize`, `is_name` and `ENGRAM` (crate-private) | 1, 2, 5b |
+| `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1, 5b |
+| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs, locals and Engram fields with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a, 5b |
 | `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function`; `smooth`, `rising` and `dark` have signatures of their own | 2, 4, 5a |
-| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (public `result_type` and `ticks`; crate-private `memory` and `evaluate`) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, 5a, Render 9 |
-| `crates/starcalc/src/evaluate.rs` | `Value`, crate-private `Frame` and `Memory`, and the evaluator: every operator and function but `format()`, runtime failures, a failed local failing what reads it | 3, 4, 5a |
-| `crates/starcalc/src/kept.rs` | Crate-private `OwnedValue` (a value owning its text, the type defaults) and `Kept` (a local's or output's kept value and failure) | 5a |
-| `crates/starcalc/src/synapse.rs` | `SynapseBuilder`, `CompiledSynapse` (`state`, `ticks`, `evaluate`), `Clock`, `SynapseState` (outputs, failures); fallback and logging | 5a |
-| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation of a Synapse, succeeding or failing, with `smooth()`, `rising()` and text, allocates nothing | 3, 4, 5a |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect` (`Slot` reads `engram.<name>`), `CompiledExpr` (public `result_type` and `ticks`; crate-private `memory` and `evaluate`) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, 5a, 5b, Render 9 |
+| `crates/starcalc/src/evaluate.rs` | `Value`, `EngramValue`, crate-private `Frame`, `Memory` and `Halt`, and the evaluator: every operator and function but `format()`, runtime failures, a failed local failing what reads it, a missing Engram setting failing and a gradient keeping the Engram's value | 3, 4, 5a, 5b |
+| `crates/starcalc/src/kept.rs` | Crate-private `OwnedValue` (a value owning its text, the type defaults), `Kept` (a local's or output's kept value and failure) and `KeptSlot` (a slot's result for one Engram, or the Engram's own) | 5a, 5b |
+| `crates/starcalc/src/synapse.rs` | `SynapseBuilder` (inputs, locals, outputs, Engram fields, slots), `CompiledSynapse` (`state`, `ticks`, `evaluate`), `Clock`, `SynapseState` (outputs, slots per Engram, failures); fallback and logging | 5a, 5b |
+| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation of a Synapse, succeeding or failing, with `smooth()`, `rising()`, text and slots for two Engrams, allocates nothing | 3, 4, 5a, 5b |
 
 ## Open questions
 
 Gaps the design doc still leaves. Each is settled in the slice named, and the answer goes into
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
-For slice 5b (Engram slots), to put to Alan:
+To confirm with Alan in his next questions: whether answer 3 of slice 5b (a slot reading a gradient's
+`engram.Colour` keeps the Engram's own value) holds for every slot, as built, or only for Colour (D41).
 
-1. **`smooth()` and `rising()` in a slot.** A slot runs once per Engram on the Object pins, so a call in it would move
-   once per Engram each frame. Does each Engram get its own memory for the slot's calls, or is a call in a slot an
-   error, as in a Parametric `x`/`y`, with the call moved into a local? Krondor's lean: a memory per Engram, since
-   `X = smooth(Axis1, 3)` is the formula a user writes first.
-2. **A setting an Engram does not have.** What does `engram.Width` do in a slot that runs for an Engram whose shape
-   has no Width (a common slot such as X reading it, with an Ellipse and an Arc on the Object pins)? A compile error
-   for the Synapse, a failure for that Engram only (it keeps its value), or a refusal to wire the Engram?
-3. **`engram.Colour` on a gradient.** A gradient lives on the Engram only (D33). What does a slot read as
-   `engram.Colour` for an Engram whose colour is a gradient: its start colour, or is reading it an error?
-
+The three slice 5b questions were answered by Alan on 2026-12-11 (D41,
+[answers](../StarCalc-5b-Answers-2026-12-11.md)) and are in the design doc.
 `rising()`'s first frame and branch rule, and `dark()`'s formula and range, were settled by Alan on 2026-12-11 (D39)
 and are in the design doc.
 
@@ -71,6 +64,37 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-12, slice 5b done.
+  - Decided (Alan, 1A 2A 3B; recorded in D41, `docs/starcalc-expression-engine.md` Error Handling and Helper
+    Functions, `docs/signals-and-synapses.md` Engrams and slots and Failures): each Engram has its own `smooth()` and
+    `rising()` memory in a slot; reading a setting the Engram lacks fails that slot for that Engram only
+    (`EvalError::MissingEngramSetting`); reading a gradient's `engram.Colour` keeps the Engram's own value without
+    a failure. Built for every slot, not only Colour: Alan confirms that in his next questions.
+  - Decided (Krondor, approving the plan; recorded in the design doc's Lexical rules and Names are strict): `.`
+    only after `engram` (`ParseErrorKind::DotAfterName`, `MissingEngramField`); `engram` alone, `engram.<name>`
+    outside a slot and a field no Engram has are compile errors (`EngramWithoutField`, `EngramOutsideSlot`,
+    `UnknownEngramField`). A field may share a function's name.
+  - API: `SynapseBuilder::add_engram_field(name, type)` for every name any Engram on the Object pins has, before
+    the first slot (it panics otherwise); a refused one keeps its place. `add_slot(field, source)` returns a
+    `SlotError` (`UnknownField`, `Compile`) and the slot keeps its place. `state(engram_count)`;
+    `evaluate(inputs, engrams, clock, state)`, where `engrams` is flat: each Engram's `EngramValue`s
+    (`Value`, `Missing`, `Gradient`) in field order, Engram after Engram. Read `state.slot(engram, slot)`, which is
+    `None` where the Engram keeps its own value (blank, never succeeded, gradient read, or a setting the Engram
+    lacks), and `slot_failure(engram, slot)` for Problems. `evaluate`'s "changed" and `ticks()` cover slots too.
+    `compile` with `Expect::Slot(type)` checks one slot for the editor, against a Synapse `Context` with
+    `add_engram_field`.
+  - Inside: `CompiledExpr::evaluate` returns a crate-private `Halt` (`Failed(EvalError)` or `KeepEngramValue`), so
+    `EvalError` stays real failures only; locals and outputs never read `engram`, so they see only `Failed`.
+  - For Render 5: build the fields from the Engrams on the Object pins (the common slots X, Y, Rotation, Colour,
+    Glow, Opacity, Text and Fill, plus `Engram::settings` by name), give `Missing` for one an Engram lacks and
+    `Gradient` for a gradient colour, and add a slot for each filled one in `starvizion_model::Slots`. A stored
+    setting slot no Engram has is `SlotError::UnknownField`: Problems can list it. Rebuild the Synapse when its
+    Engrams change. `crates/starvizion/src/synapse_check.rs` could take its errors from `SynapseBuilder` instead.
+  - Next: slice 6 (Parametric sweep) is not on the Path to 0.01 unless a preset needs its formula (D36); slice 7
+    (text values) is not either. Neither blocks Render 5.
+  - Not this section: the unused-dependency warnings in `crates/starvizion/Cargo.toml` and
+    `plugins/elite-intel/Cargo.toml` are still there.
 
 - 2026-12-11, slice 5a done (slice 5 split into 5a and 5b; Alan, D40).
   - Decided (Alan, recommendations 1 to 5; recorded in D40, `docs/starcalc-expression-engine.md` Local Expressions
@@ -292,7 +316,7 @@ Done when: tests cover ordering, a local referring to a later local, a failing l
 last-good-value and default fallback, failure isolation, the "ticks" report, `dark()` at 0, 0.5, 1 and outside that
 range, logging when a failure starts, and no allocation on repeated evaluation.
 
-### 5b. Engram slots: **next** (build once Alan has answered the open questions above)
+### 5b. Engram slots: **done** 2026-12-12
 
 Produces: Synapse slots (D33): `engram` reserved, `engram.<name>` (the lexer allows `.` after `engram` only), the
 Engram's slot and setting values as typed fields in the context, and each slot run once per Engram on the Object
@@ -300,10 +324,10 @@ pins, after the locals and outputs, reading the inputs, locals and that Engram's
 last good value, else the Engram's own value.
 
 Done when: tests cover `engram.<name>` parsing and its errors (`engram` alone, `.` after another name), a slot reading
-an input, a local and `engram.<name>`, two Engrams getting their own results, slot fallback, and the answers to the open questions above; and no allocation on
+an input, a local and `engram.<name>`, two Engrams getting their own results, slot fallback, and D41's three answers; and no allocation on
 repeated evaluation.
 
-### 6. Parametric sweep: todo
+### 6. Parametric sweep: **next** (not on the Path to 0.01 unless a preset needs its formula, D36)
 
 Produces: evaluating a Parametric primitive's `x(t)` and `y(t)` across a start value, an end value and a number
 of evenly spaced steps, with all other variables held constant within the frame. Output goes into a caller-owned

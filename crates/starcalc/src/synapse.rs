@@ -1,31 +1,33 @@
-//! A Synapse's expressions as one set: its inputs, its locals in order and its typed outputs,
-//! compiled once and evaluated together, following the design doc's Local Expressions and Error
-//! Handling.
+//! A Synapse's expressions as one set: its inputs, its locals in order, its typed outputs and the
+//! slots that change the Engrams on its Object pins, compiled once and evaluated together,
+//! following the design doc's Local Expressions and Error Handling.
 //!
 //! [`SynapseBuilder`] compiles the parts one by one, as the editor lists them, and reports each
 //! part's error without dropping the others. [`CompiledSynapse::evaluate`] runs the locals top to
-//! bottom, then the outputs, into a [`SynapseState`] the caller owns, so evaluating again
-//! allocates nothing. The caller always reads plain values: a failed output keeps its last good
-//! value, or its type's default if it never succeeded. When to evaluate (which inputs changed,
-//! which Synapse first) is the app's job, not StarCalc's.
+//! bottom, then the outputs, then each slot once for every Engram, into a [`SynapseState`] the
+//! caller owns, so evaluating again allocates nothing. The caller always reads plain values: a
+//! failed output keeps its last good value, or its type's default if it never succeeded; a slot
+//! gives a value or leaves the Engram its own. When to evaluate (which inputs changed, which
+//! Synapse first) is the app's job, not StarCalc's.
 
 use tracing::warn;
 
 use crate::compile::{CompiledExpr, Expect, compile};
 use crate::context::{Context, ValueType};
-use crate::error::{CompileError, EvalError, LocalError, NameError};
-use crate::evaluate::{Frame, Memory, Value};
-use crate::kept::{Kept, OwnedValue};
+use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
+use crate::evaluate::{EngramValue, Frame, Halt, Memory, Value};
+use crate::kept::{Kept, KeptSlot, OwnedValue};
 
-/// Builds a [`CompiledSynapse`] from a Synapse's inputs, locals and outputs, added in the order
-/// the Synapse lists them. A part that is refused keeps its place, so every part is found again
-/// at the position the caller gave it.
+/// Builds a [`CompiledSynapse`] from a Synapse's inputs, locals, outputs, Engram fields and
+/// slots, added in the order the Synapse lists them. A part that is refused keeps its place, so
+/// every part is found again at the position the caller gave it.
 #[derive(Debug)]
 pub struct SynapseBuilder {
     context: Context,
     /// `None` where a local was left out.
     locals: Vec<Option<Local>>,
     outputs: Vec<Output>,
+    slots: Vec<Slot>,
 }
 
 /// A compiled local, named so a failure can be logged by its name.
@@ -42,6 +44,21 @@ struct Output {
     expression: Option<CompiledExpr>,
 }
 
+/// A slot, named after what it drives so a failure can be logged by that name.
+#[derive(Debug, Clone)]
+struct Slot {
+    name: String,
+    /// `None` when it was left out: every Engram keeps its own value.
+    compiled: Option<CompiledSlot>,
+}
+
+#[derive(Debug, Clone)]
+struct CompiledSlot {
+    /// The Engram field the slot drives: where an Engram without it is left alone (D33).
+    field: usize,
+    expression: CompiledExpr,
+}
+
 impl Default for SynapseBuilder {
     fn default() -> Self {
         Self::new()
@@ -54,6 +71,7 @@ impl SynapseBuilder {
             context: Context::synapse(),
             locals: Vec::new(),
             outputs: Vec::new(),
+            slots: Vec::new(),
         }
     }
 
@@ -122,11 +140,72 @@ impl SynapseBuilder {
         result
     }
 
+    /// Adds a value the Engrams on the Object pins come in with, which slots read as
+    /// `engram.<name>` and may drive: a common slot's (`X`, `Colour`, `Fill`) or a shape
+    /// setting's (`Width`), one for each name any of those Engrams has. Each Engram's values are
+    /// handed to every [`CompiledSynapse::evaluate`], in the order the fields were added.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`NameError`] if the name is not a valid name or is already a field here. The
+    /// field still keeps its position; no slot can read or drive it.
+    ///
+    /// # Panics
+    ///
+    /// If a slot has already been added: add every field first.
+    pub fn add_engram_field(&mut self, name: &str, value_type: ValueType) -> Result<(), NameError> {
+        assert!(
+            self.slots.is_empty(),
+            "every Engram field comes before the slots"
+        );
+        let added = self.context.add_engram_field(name, value_type);
+        if added.is_err() {
+            self.context.hold_engram_field_place(value_type);
+        }
+        added
+    }
+
+    /// Adds the slot driving the Engram field `field`, computed by `source` once for each Engram.
+    /// It produces the field's type and may read every input and local, `engram.<name>` for the
+    /// Engram it runs for, `time` and `deltaTime`. Its `smooth()` and `rising()` calls remember
+    /// separately for each Engram (D41).
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`SlotError`] if no field is called `field` or `source` does not compile. The
+    /// slot still keeps its position, and every Engram keeps its own value.
+    pub fn add_slot(&mut self, field: &str, source: &str) -> Result<(), SlotError> {
+        let (compiled, result) = match self.compile_slot(field, source) {
+            Ok(compiled) => (Some(compiled), Ok(())),
+            Err(error) => (None, Err(error)),
+        };
+        self.slots.push(Slot {
+            name: field.to_owned(),
+            compiled,
+        });
+        result
+    }
+
+    fn compile_slot(&self, field: &str, source: &str) -> Result<CompiledSlot, SlotError> {
+        let (field_index, value_type) = self
+            .context
+            .find_engram_field(field)
+            .ok_or_else(|| SlotError::UnknownField(field.to_owned()))?;
+        let expression =
+            compile(source, &self.context, Expect::Slot(value_type)).map_err(SlotError::Compile)?;
+        Ok(CompiledSlot {
+            field: field_index,
+            expression,
+        })
+    }
+
     pub fn build(self) -> CompiledSynapse {
         CompiledSynapse {
             input_count: self.context.input_count(),
+            engram_field_count: self.context.engram_field_count(),
             locals: self.locals,
             outputs: self.outputs,
+            slots: self.slots,
         }
     }
 }
@@ -136,8 +215,10 @@ impl SynapseBuilder {
 #[derive(Debug, Clone)]
 pub struct CompiledSynapse {
     input_count: usize,
+    engram_field_count: usize,
     locals: Vec<Option<Local>>,
     outputs: Vec<Output>,
+    slots: Vec<Slot>,
 }
 
 /// `time` and `deltaTime` for one evaluation.
@@ -150,9 +231,10 @@ pub struct Clock {
 }
 
 impl CompiledSynapse {
-    /// A fresh state, as before the first evaluation: every output at its type's default, every
-    /// `smooth()` and `rising()` on its first frame. This allocates, so make it once.
-    pub fn state(&self) -> SynapseState {
+    /// A fresh state for `engram_count` Engrams on the Object pins, as before the first
+    /// evaluation: every output at its type's default, every slot leaving each Engram its own
+    /// value, every `smooth()` and `rising()` on its first frame. This allocates, so make it once.
+    pub fn state(&self, engram_count: usize) -> SynapseState {
         let memory = |expression: Option<&CompiledExpr>| {
             expression.map_or_else(|| Memory::new(0, 0), CompiledExpr::memory)
         };
@@ -183,44 +265,84 @@ impl CompiledSynapse {
                 .iter()
                 .map(|output| memory(output.expression.as_ref()))
                 .collect(),
+            engram_count,
+            slots_per_engram: self.slots.len(),
+            slots: (0..engram_count)
+                .flat_map(|_| self.slots.iter().map(Slot::kept))
+                .collect(),
+            slot_memories: (0..engram_count)
+                .flat_map(|_| {
+                    self.slots.iter().map(|slot| {
+                        memory(slot.compiled.as_ref().map(|compiled| &compiled.expression))
+                    })
+                })
+                .collect(),
         }
     }
 
     /// Whether the Synapse is evaluated every frame, not only when an input changes (D22): one of
-    /// its locals or outputs reads `time` or `deltaTime`, or calls `smooth()` or `rising()`.
+    /// its locals, outputs or slots reads `time` or `deltaTime`, or calls `smooth()` or
+    /// `rising()`.
     pub fn ticks(&self) -> bool {
         let locals = self.locals.iter().flatten().map(|local| &local.expression);
         let outputs = self
             .outputs
             .iter()
             .filter_map(|output| output.expression.as_ref());
-        locals.chain(outputs).any(CompiledExpr::ticks)
+        let slots = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.compiled.as_ref())
+            .map(|compiled| &compiled.expression);
+        locals.chain(outputs).chain(slots).any(CompiledExpr::ticks)
     }
 
-    /// Evaluates the locals top to bottom, each seeing the ones above it, then every output, and
-    /// says whether any output's value changed. Allocates nothing, unless a text value grows
-    /// longer than any before it.
+    /// Evaluates the locals top to bottom, each seeing the ones above it, then every output, then
+    /// every slot once for each Engram, and says whether any output's value or slot's result
+    /// changed. Allocates nothing, unless a text value grows longer than any before it.
     ///
-    /// A local or output that fails is logged when it starts failing, not again while it keeps
-    /// failing. A failed local fails each expression that reads it this time; a failed output
-    /// keeps its last good value.
+    /// `engrams` holds, for each Engram on the Object pins in turn, one value per Engram field in
+    /// the order the fields were added: `[field 0 of Engram 0, field 1 of Engram 0, ..., field 0
+    /// of Engram 1, ...]`.
+    ///
+    /// A local, output or slot that fails is logged when it starts failing, not again while it
+    /// keeps failing. A failed local fails each expression that reads it this time; a failed
+    /// output keeps its last good value, and so does a failed slot for that Engram, or else the
+    /// Engram keeps its own. A slot whose field the Engram does not have leaves that Engram alone
+    /// (D33).
     ///
     /// # Panics
     ///
-    /// If `inputs` does not hold one value of the declared type per input, or `state` was not
-    /// made by this Synapse's [`CompiledSynapse::state`].
-    pub fn evaluate(&self, inputs: &[Value<'_>], clock: Clock, state: &mut SynapseState) -> bool {
+    /// If `inputs` does not hold one value of the declared type per input, `engrams` does not hold
+    /// one value of the declared type per field for each Engram the state was made for, or `state`
+    /// was not made by this Synapse's [`CompiledSynapse::state`].
+    pub fn evaluate(
+        &self,
+        inputs: &[Value<'_>],
+        engrams: &[EngramValue<'_>],
+        clock: Clock,
+        state: &mut SynapseState,
+    ) -> bool {
         assert_eq!(
             inputs.len(),
             self.input_count,
             "one value per declared input"
         );
         assert!(
-            state.locals.len() == self.locals.len() && state.outputs.len() == self.outputs.len(),
+            state.locals.len() == self.locals.len()
+                && state.outputs.len() == self.outputs.len()
+                && state.slots_per_engram == self.slots.len(),
             "the state was made by this Synapse's `state()`"
         );
+        assert_eq!(
+            engrams.len(),
+            state.engram_count * self.engram_field_count,
+            "one value per Engram field for each Engram"
+        );
         self.evaluate_locals(inputs, clock, state);
-        self.evaluate_outputs(inputs, clock, state)
+        let outputs_changed = self.evaluate_outputs(inputs, clock, state);
+        let slots_changed = self.evaluate_slots(inputs, engrams, clock, state);
+        outputs_changed || slots_changed
     }
 
     fn evaluate_locals(&self, inputs: &[Value<'_>], clock: Clock, state: &mut SynapseState) {
@@ -230,7 +352,8 @@ impl CompiledSynapse {
             let (above, from_here) = state.locals.split_at_mut(index);
             let result = local
                 .expression
-                .evaluate(&frame(inputs, above, clock), memory);
+                .evaluate(&frame(inputs, above, clock), memory)
+                .map_err(failure);
             let kept = &mut from_here[0];
             match result {
                 Ok(value) => {
@@ -266,7 +389,7 @@ impl CompiledSynapse {
             let Some(expression) = &output.expression else {
                 continue;
             };
-            match expression.evaluate(&frame, memory) {
+            match expression.evaluate(&frame, memory).map_err(failure) {
                 Ok(value) => {
                     changed |= kept.value.store(value);
                     kept.failure = None;
@@ -285,12 +408,101 @@ impl CompiledSynapse {
         }
         changed
     }
+
+    fn evaluate_slots(
+        &self,
+        inputs: &[Value<'_>],
+        engrams: &[EngramValue<'_>],
+        clock: Clock,
+        state: &mut SynapseState,
+    ) -> bool {
+        let SynapseState {
+            locals,
+            slots,
+            slot_memories,
+            engram_count,
+            ..
+        } = state;
+        let field_count = self.engram_field_count;
+        let slot_count = self.slots.len();
+        let mut changed = false;
+        for engram in 0..*engram_count {
+            let frame = Frame {
+                engram: &engrams[engram * field_count..(engram + 1) * field_count],
+                ..frame(inputs, locals, clock)
+            };
+            let this_engram = engram * slot_count..(engram + 1) * slot_count;
+            let kept = slots[this_engram.clone()].iter_mut();
+            let memories = slot_memories[this_engram].iter_mut();
+            for ((slot, kept), memory) in self.slots.iter().zip(kept).zip(memories) {
+                changed |= slot.run(engram, &frame, kept, memory);
+            }
+        }
+        changed
+    }
+}
+
+impl Slot {
+    /// How the slot starts for each Engram: leaving it its own value.
+    fn kept(&self) -> KeptSlot {
+        match &self.compiled {
+            Some(compiled) => KeptSlot::new(compiled.expression.result_type()),
+            // WHY: a left-out slot never stores a value; its type is never looked at.
+            None => KeptSlot::new(ValueType::Number),
+        }
+    }
+
+    /// Runs the slot for the Engram at `engram`, whose fields `frame` holds, and says whether its
+    /// result changed.
+    fn run(
+        &self,
+        engram: usize,
+        frame: &Frame<'_>,
+        kept: &mut KeptSlot,
+        memory: &mut Memory,
+    ) -> bool {
+        let Some(compiled) = &self.compiled else {
+            return false;
+        };
+        // WHY: a slot driving a setting reaches only the Engrams whose shape has that setting;
+        // the others ignore it (D33).
+        if frame.engram[compiled.field] == EngramValue::Missing {
+            return kept.keep_engram_value();
+        }
+        match compiled.expression.evaluate(frame, memory) {
+            Ok(value) => kept.store(value),
+            // WHY: a gradient never turns flat by being read; the slot leaves the Engram its own
+            // value and nothing failed (Alan, 2026-12-11, D41).
+            Err(Halt::KeepEngramValue) => kept.keep_engram_value(),
+            Err(Halt::Failed(error)) => {
+                if kept.failure.is_none() {
+                    warn!(
+                        slot = %self.name,
+                        engram,
+                        %error,
+                        "a Synapse slot failed for one Engram; it keeps its last good value"
+                    );
+                }
+                kept.failure = Some(error);
+                false
+            }
+        }
+    }
+}
+
+/// Why a local or an output failed. Only a slot reads `engram`, so nothing else stops them.
+fn failure(halt: Halt) -> EvalError {
+    match halt {
+        Halt::Failed(error) => error,
+        Halt::KeepEngramValue => unreachable!("only a slot reads `engram`"),
+    }
 }
 
 fn frame<'a>(inputs: &'a [Value<'a>], locals: &'a [Kept], clock: Clock) -> Frame<'a> {
     Frame {
         inputs,
         locals,
+        engram: &[],
         // WHY: a Synapse has no window variables, so nothing compiled for one reads these.
         width: 0.0,
         height: 0.0,
@@ -300,15 +512,21 @@ fn frame<'a>(inputs: &'a [Value<'a>], locals: &'a [Kept], clock: Clock) -> Frame
     }
 }
 
-/// What a [`CompiledSynapse`] keeps between evaluations: its outputs' values, its locals and what
-/// its `smooth()` and `rising()` calls remember. Owned by the caller, made once by
-/// [`CompiledSynapse::state`].
+/// What a [`CompiledSynapse`] keeps between evaluations: its outputs' values, its locals, its
+/// slots' results for each Engram and what its `smooth()` and `rising()` calls remember. Owned by
+/// the caller, made once by [`CompiledSynapse::state`].
 #[derive(Debug, Clone)]
 pub struct SynapseState {
     locals: Vec<Kept>,
     local_memories: Vec<Memory>,
     outputs: Vec<Kept>,
     output_memories: Vec<Memory>,
+    engram_count: usize,
+    slots_per_engram: usize,
+    /// Engram 0's slots in order, then Engram 1's, and so on.
+    slots: Vec<KeptSlot>,
+    /// Laid out as `slots`: each Engram's slots remember separately (D41).
+    slot_memories: Vec<Memory>,
 }
 
 impl SynapseState {
@@ -342,6 +560,37 @@ impl SynapseState {
     pub fn local_failure(&self, index: usize) -> Option<EvalError> {
         self.locals[index].failure
     }
+
+    /// The slot at `slot`, in the order slots were added, for the Engram at `engram`: its latest
+    /// value, its last good value while it fails, or `None` where the Engram keeps its own value,
+    /// as a blank slot leaves it. That is until the slot first succeeds for that Engram, while it
+    /// reads a gradient colour, when the Engram has no field the slot drives, and always for a
+    /// slot that was left out.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such Engram or slot.
+    pub fn slot(&self, engram: usize, slot: usize) -> Option<Value<'_>> {
+        self.kept_slot(engram, slot).result()
+    }
+
+    /// Why the slot at `slot` failed its latest evaluation for the Engram at `engram`, if it did:
+    /// for the app's Problems panel. Reading a gradient colour is not a failure.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such Engram or slot.
+    pub fn slot_failure(&self, engram: usize, slot: usize) -> Option<EvalError> {
+        self.kept_slot(engram, slot).failure
+    }
+
+    fn kept_slot(&self, engram: usize, slot: usize) -> &KeptSlot {
+        assert!(
+            engram < self.engram_count && slot < self.slots_per_engram,
+            "no slot {slot} for Engram {engram}"
+        );
+        &self.slots[engram * self.slots_per_engram + slot]
+    }
 }
 
 #[cfg(test)]
@@ -354,6 +603,7 @@ mod tests {
     use super::*;
     use crate::color::Color;
     use crate::error::CompileErrorKind;
+    use crate::error::SlotError;
     use ValueType::{Boolean, Number, Text};
 
     const STILL: Clock = Clock {
@@ -382,9 +632,9 @@ mod tests {
         synapse.add_output("twice + sum", Number).unwrap();
         synapse.add_output("twice > 5", Boolean).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
 
-        assert!(synapse.evaluate(&inputs(1.0, 2.0, false), STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(1.0, 2.0, false), &[], STILL, &mut state));
 
         assert_eq!(state.output(0), Value::Number(9.0));
         assert_eq!(state.output(1), Value::Boolean(true));
@@ -404,9 +654,9 @@ mod tests {
         synapse.add_local("later", "a").unwrap();
         synapse.add_output("later", Number).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
 
-        synapse.evaluate(&inputs(3.0, 0.0, false), STILL, &mut state);
+        synapse.evaluate(&inputs(3.0, 0.0, false), &[], STILL, &mut state);
 
         assert_eq!(
             state.output(0),
@@ -429,9 +679,14 @@ mod tests {
         assert!(synapse.add_output("b +", Number).is_err());
         synapse.add_output("c", Number).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
 
-        synapse.evaluate(&[Value::Number(1.0), Value::Number(2.0)], STILL, &mut state);
+        synapse.evaluate(
+            &[Value::Number(1.0), Value::Number(2.0)],
+            &[],
+            STILL,
+            &mut state,
+        );
 
         assert_eq!(
             state.output(0),
@@ -450,10 +705,10 @@ mod tests {
         synapse.add_output("fire ? ratio : a", Number).unwrap();
         synapse.add_output("a + 1", Number).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
 
-        synapse.evaluate(&inputs(4.0, 2.0, false), STILL, &mut state);
-        synapse.evaluate(&inputs(5.0, 0.0, false), STILL, &mut state);
+        synapse.evaluate(&inputs(4.0, 2.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(5.0, 0.0, false), &[], STILL, &mut state);
 
         assert_eq!(state.local_failure(0), Some(EvalError::DivisionByZero));
         assert_eq!(state.local_failure(1), Some(EvalError::LocalFailed));
@@ -472,21 +727,21 @@ mod tests {
             .add_output("b != 0 ? #FF0000 : rgba(a / b, 0, 0, 1)", ValueType::Color)
             .unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
         let red = Value::Color(Color::from_hex("FF0000").unwrap());
         let white = Value::Color(Color::from_hex("FFFFFF").unwrap());
 
-        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), STILL, &mut state));
+        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state));
         assert_eq!(state.output(0), Value::Number(0.0));
         assert_eq!(state.output(1), white);
         assert_eq!(state.output_failure(1), Some(EvalError::DivisionByZero));
 
-        assert!(synapse.evaluate(&inputs(1.0, 4.0, false), STILL, &mut state));
-        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(1.0, 4.0, false), &[], STILL, &mut state));
+        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state));
         assert_eq!(state.output(0), Value::Number(0.25));
         assert_eq!(state.output(1), red);
 
-        synapse.evaluate(&inputs(1.0, 2.0, false), STILL, &mut state);
+        synapse.evaluate(&inputs(1.0, 2.0, false), &[], STILL, &mut state);
         assert_eq!(state.output(0), Value::Number(0.5));
         assert_eq!(state.output_failure(0), None);
     }
@@ -496,11 +751,11 @@ mod tests {
         let mut synapse = builder();
         synapse.add_output("a > 0", Boolean).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
 
-        assert!(synapse.evaluate(&inputs(1.0, 0.0, false), STILL, &mut state));
-        assert!(!synapse.evaluate(&inputs(2.0, 0.0, false), STILL, &mut state));
-        assert!(synapse.evaluate(&inputs(-1.0, 0.0, false), STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state));
+        assert!(!synapse.evaluate(&inputs(2.0, 0.0, false), &[], STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(-1.0, 0.0, false), &[], STILL, &mut state));
     }
 
     #[test]
@@ -512,11 +767,11 @@ mod tests {
             .add_output("line == \"\" ? \"(quiet)\" : line", Text)
             .unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
         assert_eq!(state.output(0), Value::Text(""));
 
         let message = String::from("o7");
-        synapse.evaluate(&[Value::Text(&message)], STILL, &mut state);
+        synapse.evaluate(&[Value::Text(&message)], &[], STILL, &mut state);
         drop(message);
 
         assert_eq!(state.output(0), Value::Text("o7"));
@@ -529,14 +784,14 @@ mod tests {
         synapse.add_output("pressed", Boolean).unwrap();
         synapse.add_output("smooth(a, 10)", Number).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
         let tick = Clock {
             time: 0.1,
             delta_time: 0.1,
         };
 
-        synapse.evaluate(&inputs(0.0, 0.0, false), STILL, &mut state);
-        synapse.evaluate(&inputs(1.0, 0.0, true), tick, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(1.0, 0.0, true), &[], tick, &mut state);
 
         assert_eq!(state.output(0), Value::Boolean(true));
         let Value::Number(smoothed) = state.output(1) else {
@@ -559,19 +814,254 @@ mod tests {
         assert!(ticks("rising(fire) ? 1 : 0", "l"));
     }
 
+    const RED: Color = Color {
+        r: 0xFF,
+        g: 0,
+        b: 0,
+        a: 0xFF,
+    };
+
+    /// The inputs `a`, `b` and `fire`, the local `half`, and the Engram fields `X`, `Width` and
+    /// `Colour`, in that order.
+    fn with_engram_fields() -> SynapseBuilder {
+        let mut synapse = builder();
+        synapse.add_local("half", "a / 2").unwrap();
+        synapse.add_engram_field("X", Number).unwrap();
+        synapse.add_engram_field("Width", Number).unwrap();
+        synapse
+            .add_engram_field("Colour", ValueType::Color)
+            .unwrap();
+        synapse
+    }
+
+    /// An Engram's `X`, `Width` (`None` for a shape without one) and solid `Colour`.
+    fn engram(x: f64, width: Option<f64>, colour: Color) -> [EngramValue<'static>; 3] {
+        [
+            EngramValue::Value(Value::Number(x)),
+            width.map_or(EngramValue::Missing, |width| {
+                EngramValue::Value(Value::Number(width))
+            }),
+            EngramValue::Value(Value::Color(colour)),
+        ]
+    }
+
+    #[test]
+    fn a_slot_runs_once_for_each_engram_after_the_outputs() {
+        let mut synapse = with_engram_fields();
+        synapse.add_output("half + 1", Number).unwrap();
+        synapse.add_slot("X", "engram.X + half + b").unwrap();
+        synapse.add_slot("Width", "engram.Width * 2").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(2);
+        let engrams = [engram(1.0, Some(10.0), RED), engram(5.0, Some(20.0), RED)].concat();
+
+        assert!(synapse.evaluate(&inputs(4.0, 0.5, false), &engrams, STILL, &mut state));
+
+        assert_eq!(state.output(0), Value::Number(3.0));
+        assert_eq!(state.slot(0, 0), Some(Value::Number(3.5)));
+        assert_eq!(state.slot(1, 0), Some(Value::Number(7.5)));
+        assert_eq!(state.slot(0, 1), Some(Value::Number(20.0)));
+        assert_eq!(state.slot(1, 1), Some(Value::Number(40.0)));
+        assert!(
+            !synapse.evaluate(&inputs(4.0, 0.5, false), &engrams, STILL, &mut state),
+            "nothing changed"
+        );
+    }
+
+    #[test]
+    fn each_engram_has_its_own_smooth_and_rising_memory() {
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("X", "smooth(engram.X, 10)").unwrap();
+        synapse
+            .add_slot("Width", "rising(engram.Width > 0) ? 1 : 0")
+            .unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(2);
+        let tick = Clock {
+            time: 0.1,
+            delta_time: 0.1,
+        };
+        let first = [engram(0.0, Some(0.0), RED), engram(0.0, Some(0.0), RED)].concat();
+        let second = [engram(1.0, Some(1.0), RED), engram(1.0, Some(1.0), RED)].concat();
+
+        synapse.evaluate(&inputs(0.0, 0.0, false), &first, STILL, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, false), &second, tick, &mut state);
+
+        let once = 1.0 - (-0.1_f64).exp();
+        for engram in 0..2 {
+            let Some(Value::Number(x)) = state.slot(engram, 0) else {
+                panic!("{:?}", state.slot(engram, 0))
+            };
+            assert!(
+                (x - once).abs() < 1e-12,
+                "Engram {engram} moved once, not twice: {x}"
+            );
+            assert_eq!(state.slot(engram, 1), Some(Value::Number(1.0)), "fired");
+        }
+    }
+
+    #[test]
+    fn a_slot_driving_a_setting_leaves_an_engram_without_it_alone() {
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("Width", "a * 100").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(2);
+        let engrams = [engram(0.0, Some(10.0), RED), engram(0.0, None, RED)].concat();
+
+        synapse.evaluate(&inputs(0.5, 0.0, false), &engrams, STILL, &mut state);
+
+        assert_eq!(state.slot(0, 0), Some(Value::Number(50.0)));
+        assert_eq!(state.slot(1, 0), None);
+        assert_eq!(state.slot_failure(1, 0), None, "not a failure");
+    }
+
+    #[test]
+    fn reading_a_setting_the_engram_lacks_fails_that_slot_for_that_engram_only() {
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("X", "fire ? engram.Width : a").unwrap();
+        synapse.add_slot("Colour", "#FF0000").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(2);
+        let engrams = [engram(0.0, Some(10.0), RED), engram(0.0, None, RED)].concat();
+
+        synapse.evaluate(&inputs(3.0, 0.0, false), &engrams, STILL, &mut state);
+        synapse.evaluate(&inputs(3.0, 0.0, true), &engrams, STILL, &mut state);
+
+        assert_eq!(state.slot(0, 0), Some(Value::Number(10.0)));
+        assert_eq!(state.slot_failure(0, 0), None);
+        assert_eq!(
+            state.slot(1, 0),
+            Some(Value::Number(3.0)),
+            "its last good value"
+        );
+        assert_eq!(
+            state.slot_failure(1, 0),
+            Some(EvalError::MissingEngramSetting)
+        );
+        assert_eq!(state.slot(1, 1), Some(Value::Color(RED)), "other slots run");
+
+        let mut fresh = synapse.state(2);
+        synapse.evaluate(&inputs(3.0, 0.0, true), &engrams, STILL, &mut fresh);
+        assert_eq!(fresh.slot(1, 0), None, "never succeeded: its own value");
+        assert_eq!(
+            fresh.slot_failure(1, 0),
+            Some(EvalError::MissingEngramSetting)
+        );
+    }
+
+    #[test]
+    fn reading_a_gradient_colour_keeps_the_engrams_own_without_failing() {
+        let mut synapse = with_engram_fields();
+        synapse
+            .add_slot("Colour", "fire ? #FF0000 : engram.Colour")
+            .unwrap();
+        synapse
+            .add_slot("X", "engram.Colour == #FF0000 ? 1 : 0")
+            .unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(1);
+        let gradient = [
+            EngramValue::Value(Value::Number(0.0)),
+            EngramValue::Missing,
+            EngramValue::Gradient,
+        ];
+
+        synapse.evaluate(&inputs(0.0, 0.0, true), &gradient, STILL, &mut state);
+        assert_eq!(state.slot(0, 0), Some(Value::Color(RED)), "firing");
+
+        assert!(synapse.evaluate(&inputs(0.0, 0.0, false), &gradient, STILL, &mut state));
+        assert_eq!(state.slot(0, 0), None, "the gradient, not its last red");
+        assert_eq!(state.slot_failure(0, 0), None);
+        assert_eq!(state.slot(0, 1), None, "any slot reading it keeps its own");
+        assert_eq!(state.slot_failure(0, 1), None);
+    }
+
+    #[test]
+    fn a_slot_that_is_left_out_keeps_its_place() {
+        let mut synapse = with_engram_fields();
+        assert_eq!(
+            synapse.add_slot("Radius", "1"),
+            Err(SlotError::UnknownField("Radius".to_owned()))
+        );
+        assert!(matches!(
+            synapse.add_slot("X", "engram.Radius"),
+            Err(SlotError::Compile(_))
+        ));
+        synapse.add_slot("Width", "a").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(1);
+
+        synapse.evaluate(
+            &inputs(2.0, 0.0, false),
+            &engram(0.0, Some(1.0), RED),
+            STILL,
+            &mut state,
+        );
+
+        assert_eq!(state.slot(0, 0), None);
+        assert_eq!(state.slot(0, 1), None);
+        assert_eq!(state.slot(0, 2), Some(Value::Number(2.0)));
+    }
+
+    #[test]
+    fn a_refused_engram_field_keeps_its_place() {
+        let mut synapse = builder();
+        synapse.add_engram_field("X", Number).unwrap();
+        assert!(synapse.add_engram_field("X", Number).is_err());
+        synapse.add_engram_field("Width", Number).unwrap();
+        synapse.add_slot("Width", "engram.Width + 1").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(1);
+        let fields = [1.0, 2.0, 3.0].map(|n| EngramValue::Value(Value::Number(n)));
+
+        synapse.evaluate(&inputs(0.0, 0.0, false), &fields, STILL, &mut state);
+
+        assert_eq!(state.slot(0, 0), Some(Value::Number(4.0)));
+    }
+
+    #[test]
+    fn a_slot_makes_the_synapse_tick() {
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("X", "a").unwrap();
+        assert!(!synapse.build().ticks());
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("X", "sin(time)").unwrap();
+        assert!(synapse.build().ticks());
+    }
+
+    #[test]
+    fn a_slot_failure_is_logged_when_it_starts_for_each_engram() {
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("X", "engram.Width / b").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(2);
+        let engrams = [engram(0.0, Some(1.0), RED), engram(0.0, None, RED)].concat();
+        let warnings = Arc::new(AtomicUsize::new(0));
+        let subscriber = CountWarnings(Arc::clone(&warnings));
+
+        tracing::subscriber::with_default(subscriber, || {
+            for b in [0.0, 0.0, 1.0] {
+                synapse.evaluate(&inputs(0.0, b, false), &engrams, STILL, &mut state);
+            }
+        });
+
+        // Engram 0 starts failing once (division by zero); Engram 1 once, for its missing Width.
+        assert_eq!(warnings.load(Ordering::SeqCst), 2);
+    }
+
     #[test]
     fn a_failure_is_logged_when_it_starts_not_every_frame() {
         let mut synapse = builder();
         synapse.add_local("ratio", "a / b").unwrap();
         synapse.add_output("ratio", Number).unwrap();
         let synapse = synapse.build();
-        let mut state = synapse.state();
+        let mut state = synapse.state(0);
         let warnings = Arc::new(AtomicUsize::new(0));
         let subscriber = CountWarnings(Arc::clone(&warnings));
 
         tracing::subscriber::with_default(subscriber, || {
             for b in [0.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
-                synapse.evaluate(&inputs(1.0, b, false), STILL, &mut state);
+                synapse.evaluate(&inputs(1.0, b, false), &[], STILL, &mut state);
             }
         });
 

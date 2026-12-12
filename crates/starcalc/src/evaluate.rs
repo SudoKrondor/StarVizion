@@ -23,6 +23,33 @@ pub enum Value<'a> {
     Text(&'a str),
 }
 
+/// What an Engram came in with for one field a Synapse slot may read as `engram.<name>`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EngramValue<'a> {
+    Value(Value<'a>),
+    /// The Engram's shape has no setting of this name. A slot driving it leaves the Engram alone
+    /// (D33); a slot reading it fails for this Engram (D41).
+    Missing,
+    /// The Engram's colour is a gradient, which StarCalc has no value for. A slot that reads it
+    /// keeps the Engram's own value, gradient included, without failing (D41).
+    Gradient,
+}
+
+/// Why an evaluation stopped without a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Halt {
+    /// A runtime failure.
+    Failed(EvalError),
+    /// A slot read a gradient colour: the slot keeps the Engram's own value, and nothing failed.
+    KeepEngramValue,
+}
+
+impl From<EvalError> for Halt {
+    fn from(error: EvalError) -> Halt {
+        Halt::Failed(error)
+    }
+}
+
 /// The values one evaluation reads.
 ///
 /// `inputs` and `locals` are in the order they were added to the [`Context`](crate::Context) the
@@ -34,6 +61,8 @@ pub(crate) struct Frame<'a> {
     pub(crate) inputs: &'a [Value<'a>],
     /// Each local the expression may read, at least the locals above it, and whether it failed.
     pub(crate) locals: &'a [Kept],
+    /// The fields of the Engram a slot runs for, in the context's order; empty outside a slot.
+    pub(crate) engram: &'a [EngramValue<'a>],
     /// The Vizlet window's width, from which `centerX` and `aspectRatio` follow. Unused in a Synapse.
     pub(crate) width: f64,
     /// The Vizlet window's height, from which `centerY` and `aspectRatio` follow. Unused in a Synapse.
@@ -73,7 +102,7 @@ impl Memory {
     }
 }
 
-type Evaluated<'a> = Result<Value<'a>, EvalError>;
+type Evaluated<'a> = Result<Value<'a>, Halt>;
 
 /// Evaluates a compiled expression's tree.
 pub(crate) fn evaluate<'a>(
@@ -143,6 +172,14 @@ impl<'a> Evaluation<'_, 'a> {
                 .get(index)
                 .expect("the frame has a value for every local above the expression")
                 .read()?,
+            Variable::EngramField(index) => match frame.engram.get(index) {
+                Some(EngramValue::Value(value)) => *value,
+                Some(EngramValue::Missing) => {
+                    return Err(EvalError::MissingEngramSetting.into());
+                }
+                Some(EngramValue::Gradient) => return Err(Halt::KeepEngramValue),
+                None => panic!("the frame has a value for every Engram field in the context"),
+            },
             Variable::Width => Value::Number(frame.width),
             Variable::Height => Value::Number(frame.height),
             Variable::CenterX => Value::Number(frame.width / 2.0),
@@ -185,7 +222,7 @@ impl<'a> Evaluation<'_, 'a> {
             BinaryOp::Equal => self.value(left)? == self.value(right)?,
             BinaryOp::NotEqual => self.value(left)? != self.value(right)?,
             BinaryOp::Add if operand_type == ValueType::Text => {
-                return Err(EvalError::NotYetSupported("joining text"));
+                return Err(EvalError::NotYetSupported("joining text").into());
             }
             _ => return arithmetic(op, self.number(left)?, self.number(right)?),
         };
@@ -213,13 +250,13 @@ impl<'a> Evaluation<'_, 'a> {
                 let colour = self.color(colour)?;
                 Ok(Value::Color(colour.darken(self.number(amount)?)))
             }
-            Function::Format => Err(EvalError::NotYetSupported("`format()`")),
+            Function::Format => Err(EvalError::NotYetSupported("`format()`").into()),
             _ => Ok(Value::Number(finite(self.math(function, args)?)?)),
         }
     }
 
     /// The functions that take numbers and return a number. The caller checks the result is finite.
-    fn math(&mut self, function: Function, args: &'a [Node]) -> Result<f64, EvalError> {
+    fn math(&mut self, function: Function, args: &'a [Node]) -> Result<f64, Halt> {
         // WHY: one arm per function reads as the function table; splitting it would scatter that table.
         let result = match function {
             Function::Sin => self.one(args)?.sin(),
@@ -250,7 +287,7 @@ impl<'a> Evaluation<'_, 'a> {
             Function::Clamp => {
                 let [x, min, max] = self.numbers(args)?;
                 if min > max {
-                    return Err(EvalError::ClampRangeInverted);
+                    return Err(EvalError::ClampRangeInverted.into());
                 }
                 x.clamp(min, max)
             }
@@ -303,17 +340,17 @@ impl<'a> Evaluation<'_, 'a> {
         args: &'a [Node],
         start: f64,
         pick: fn(f64, f64) -> f64,
-    ) -> Result<f64, EvalError> {
+    ) -> Result<f64, Halt> {
         args.iter()
             .try_fold(start, |picked, arg| Ok(pick(picked, self.number(arg)?)))
     }
 
-    fn one(&mut self, args: &'a [Node]) -> Result<f64, EvalError> {
+    fn one(&mut self, args: &'a [Node]) -> Result<f64, Halt> {
         self.numbers::<1>(args).map(|[x]| x)
     }
 
     /// Evaluates a fixed number of number arguments, on the stack.
-    fn numbers<const N: usize>(&mut self, args: &'a [Node]) -> Result<[f64; N], EvalError> {
+    fn numbers<const N: usize>(&mut self, args: &'a [Node]) -> Result<[f64; N], Halt> {
         assert_eq!(args.len(), N, "the call was compiled with {N} arguments");
         let mut values = [0.0; N];
         for (value, arg) in values.iter_mut().zip(args) {
@@ -322,21 +359,21 @@ impl<'a> Evaluation<'_, 'a> {
         Ok(values)
     }
 
-    fn number(&mut self, node: &'a Node) -> Result<f64, EvalError> {
+    fn number(&mut self, node: &'a Node) -> Result<f64, Halt> {
         match self.value(node)? {
             Value::Number(number) => Ok(number),
             other => panic!("compiled as a number, evaluated to {other:?}"),
         }
     }
 
-    fn boolean(&mut self, node: &'a Node) -> Result<bool, EvalError> {
+    fn boolean(&mut self, node: &'a Node) -> Result<bool, Halt> {
         match self.value(node)? {
             Value::Boolean(value) => Ok(value),
             other => panic!("compiled as a boolean, evaluated to {other:?}"),
         }
     }
 
-    fn color(&mut self, node: &'a Node) -> Result<Color, EvalError> {
+    fn color(&mut self, node: &'a Node) -> Result<Color, Halt> {
         match self.value(node)? {
             Value::Color(color) => Ok(color),
             other => panic!("compiled as a color, evaluated to {other:?}"),
@@ -351,7 +388,7 @@ fn arithmetic<'a>(op: BinaryOp, left: f64, right: f64) -> Evaluated<'a> {
         BinaryOp::Multiply => left * right,
         BinaryOp::Divide => divide(left, right)?,
         // WHY: Rust's `%` on floats keeps the sign of the left operand, as the C family does.
-        BinaryOp::Remainder if right == 0.0 => return Err(EvalError::RemainderByZero),
+        BinaryOp::Remainder if right == 0.0 => return Err(EvalError::RemainderByZero.into()),
         BinaryOp::Remainder => left % right,
         BinaryOp::Add => left + right,
         BinaryOp::Subtract => left - right,
@@ -430,6 +467,7 @@ mod tests {
         Frame {
             inputs: &INPUTS,
             locals: &LOCALS,
+            engram: &[],
             width: 800.0,
             height: 600.0,
             time: 2.0,
@@ -447,7 +485,11 @@ mod tests {
     ) -> R {
         let compiled = compile(source, &context(), expect)
             .unwrap_or_else(|error| panic!("{source:?}: {error}"));
-        check(compiled.evaluate(frame, &mut compiled.memory()))
+        let result = compiled.evaluate(frame, &mut compiled.memory());
+        check(result.map_err(|halt| match halt {
+            Halt::Failed(error) => error,
+            Halt::KeepEngramValue => panic!("{source:?} reads no Engram"),
+        }))
     }
 
     /// One frame of a run: the inputs `a` and `fire`, and `deltaTime`.
@@ -473,7 +515,7 @@ mod tests {
                 ..frame()
             };
             let value = compiled.evaluate(&frame, &mut memory);
-            read(value.unwrap_or_else(|error| panic!("{source:?}: {error}")))
+            read(value.unwrap_or_else(|halt| panic!("{source:?}: {halt:?}")))
         };
         steps.iter().map(evaluate_step).collect()
     }

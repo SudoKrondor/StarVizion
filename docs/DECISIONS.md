@@ -779,3 +779,22 @@ covers plugins only: StarVizion and modified versions of it stay under the GPL.
 
 **What it changes:** the StarCalc brief's "NeuroNode set" (locals, properties and window variables), and the open
 question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Synapses.
+
+## D41. Engram slots: memory per Engram, a missing setting fails one Engram, a gradient is kept
+
+*Alan, 2026-12-11, answering the questions for StarCalc slice 5b
+([StarCalc-5b-Answers-2026-12-11.md](StarCalc-5b-Answers-2026-12-11.md), 1A 2A 3B).*
+
+- **Each Engram has its own memory** for the `smooth()` and `rising()` calls in a slot. A slot runs once per Engram
+  on the Object pins, so a shared memory would move once per Engram each frame.
+- **A slot reading a setting its Engram does not have fails for that Engram only** (`X = engram.Width` with an
+  Ellipse and an Arc on the Object pins). That Engram keeps the slot's last good value, else its own; the other
+  Engrams are changed, and Problems shows a warning. A slot *driving* a setting an Engram lacks still leaves that
+  Engram alone without a warning (D33).
+- **Reading `engram.Colour` on a gradient Engram keeps the Engram's own value**, gradient included, for that
+  evaluation, and is not an error. So `Colour = fire ? #FF0000 : engram.Colour` shows red while firing and the
+  gradient otherwise, and `dark(engram.Colour, 0.3)` leaves a gradient unchanged until StarCalc can work on
+  gradients. *Krondor, 2026-12-12, to confirm with Alan:* this holds for any slot that reads it, not only Colour.
+
+**What it changes:** closes the three open questions in the StarCalc brief for slice 5b.
+

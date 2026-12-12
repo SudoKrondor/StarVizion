@@ -1,5 +1,5 @@
-//! Values kept between evaluations: a Synapse's locals, read by the expressions below them, and
-//! its outputs' last good values.
+//! Values kept between evaluations: a Synapse's locals, read by the expressions below them, its
+//! outputs' last good values and its slots' results for each Engram.
 //!
 //! [`Value`] borrows its text from the expression or the input it came from, which do not outlive
 //! one evaluation, so what is kept owns its text. Storing reuses the text's buffer, so keeping a
@@ -98,6 +98,51 @@ impl Kept {
     }
 }
 
+/// A slot's result for one Engram: its latest value, its last good one while it fails, or the
+/// Engram's own value (as a blank slot gives) until it succeeds.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct KeptSlot {
+    /// The slot's value; ignored while `engram_value` is set, its buffer kept for reuse.
+    value: OwnedValue,
+    /// The Engram keeps its own value.
+    engram_value: bool,
+    /// Why the latest evaluation failed, if it did.
+    pub(crate) failure: Option<EvalError>,
+}
+
+impl KeptSlot {
+    /// A slot of `value_type` that has not run yet: the Engram keeps its own value.
+    pub(crate) fn new(value_type: ValueType) -> KeptSlot {
+        KeptSlot {
+            value: OwnedValue::default_of(value_type),
+            engram_value: true,
+            failure: None,
+        }
+    }
+
+    /// The slot's value, or `None` where the Engram keeps its own.
+    pub(crate) fn result(&self) -> Option<Value<'_>> {
+        (!self.engram_value).then(|| self.value.as_value())
+    }
+
+    /// Keeps `value`, reusing the text's buffer, and says whether the result changed.
+    pub(crate) fn store(&mut self, value: Value<'_>) -> bool {
+        let stored = self.value.store(value);
+        let changed = stored || self.engram_value;
+        self.engram_value = false;
+        self.failure = None;
+        changed
+    }
+
+    /// Leaves the Engram its own value, without a failure, and says whether the result changed.
+    pub(crate) fn keep_engram_value(&mut self) -> bool {
+        let changed = !self.engram_value;
+        self.engram_value = true;
+        self.failure = None;
+        changed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +157,21 @@ mod tests {
             panic!("{kept:?}")
         };
         assert_eq!((text.as_str(), text.capacity()), ("Gear", 16));
+    }
+
+    #[test]
+    fn a_slot_reports_a_change_between_its_value_and_the_engrams() {
+        let mut slot = KeptSlot::new(ValueType::Number);
+        assert_eq!(slot.result(), None);
+        assert!(
+            slot.store(Value::Number(0.0)),
+            "the placeholder is not a result"
+        );
+        assert!(!slot.store(Value::Number(0.0)));
+        assert!(slot.keep_engram_value());
+        assert!(!slot.keep_engram_value());
+        assert!(slot.store(Value::Number(0.0)));
+        assert_eq!(slot.result(), Some(Value::Number(0.0)));
     }
 
     #[test]

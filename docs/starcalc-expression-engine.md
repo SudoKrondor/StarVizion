@@ -29,7 +29,9 @@ and `throttle` are different variables.
 - **Numbers:** `1`, `1.5`, `.5`, `1e3`, `1.5e-3`. Not `1.`, `1_000`, `1.5.2` or a number run into a name
   (`2pi`). A minus sign is an operator, not part of the number. A number too large to represent is an error.
 - **Names:** an ASCII letter or `_`, then letters, digits or `_`. `true` and `false` are the boolean literals.
-  `True` is just a name.
+  `True` is just a name. A `.` may follow only `engram`, with a name straight after it and no spaces:
+  `engram.Width`. `a.b`, `engram.` and `engram.Width.x` are errors (*D33; settled by Krondor, 2026-12-12,
+  StarCalc slice 5b*).
 - **Colors:** `#` and exactly 6 or 8 hex digits, in either case.
 - **Text:** double quotes, with the escapes `\"`, `\\` and `\n`. A raw line break inside quotes is an error that
   says to use `\n` instead, so a Windows `\r\n` pasted into text never hides in it.
@@ -85,6 +87,11 @@ Type errors are found as the expression is typed, not while it runs.
   variable name as a plain name (`Axis1`), with no `in.` or other prefix, and never by the Signal wired to it, so
   rewiring a pin never breaks a formula. The only dotted name is `engram.<name>`: that slot's or shape setting's
   value as it came in on the Engram the Synapse is changing (`engram.Colour`, `engram.Radius`). Names are one word with capitals, like input variables: a setting labelled "Outer radius" is `engram.OuterRadius` (*Alan, 2026-12-06*).
+- *Settled by Krondor, 2026-12-12, StarCalc slice 5b:* `engram.<name>` exists only in a slot; in a local or an
+  output it is an error, since those run once per Synapse. `engram` on its own is an error that asks for a name.
+  `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as `X` or
+  `Colour`, or a shape setting); otherwise it is an error. It may share a name with a function: `engram.Length`
+  is not `length()`.
 
 These rules are the strict starting point and may be relaxed before 1.0 (see
 [Decisions — D9](DECISIONS.md#d9-no-compatibility-obligations-before-10)).
@@ -165,6 +172,17 @@ An invalid expression is flagged in the editor with a visual indicator on the no
 - **A local or output that does not compile** never runs. The editor flags it; an output that does not compile holds its default, and an expression that names a local that does not compile fails to compile as an unknown name.
 - A failure is logged again only if it stops and later starts again.
 
+*Settled by Alan, 2026-12-11, StarCalc slice 5b ([D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)), for a Synapse's slots, each run once for every Engram
+on the Object pins:*
+- **A slot that fails keeps its last good value for that Engram**, or else the Engram's own value, as a blank slot
+  leaves it. Other Engrams and other slots are not affected.
+- **Reading a setting the Engram does not have** (`engram.Width` on an Ellipse) fails the slot for that Engram
+  only, and Problems shows a warning. A slot *driving* a setting the Engram does not have leaves it alone, with no
+  warning (D33).
+- **Reading `engram.Colour` on a gradient Engram** keeps the Engram's own value, gradient included, and is not a
+  failure. StarCalc has no gradient value, so `dark(engram.Colour, 0.3)` leaves a gradient unchanged for now.
+  *Krondor, 2026-12-12, to confirm with Alan:* this holds for any slot that reads it, not only Colour.
+
 ## Program Data
 
 Fields announced by providers and plugins arrive as [Signals](signals-and-synapses.md#plugin-signals) and are used the same way as a controller axis — for example ship status, cargo load or current game mode from the Elite Intel plugin, or any field a third-party provider offers for another game. Which fields exist depends entirely on which providers are running; StarCalc itself knows no game.
@@ -244,6 +262,9 @@ can neither read nor set that memory. It is true for exactly one frame, the fram
   covers 63% of a sudden change in about 1 second. Each frame the output moves toward the input by
   `1 - e^(-deltaTime / τ)` of the remaining gap. `speed` below 0 counts as 0 and above 10 as 10.
 - On the first frame `deltaTime` is `0`, which fits: the first frame returns the input unchanged anyway.
+- **In a slot, each Engram remembers separately** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*): a slot runs once per Engram on the
+  Object pins, so `X = smooth(Axis1, 3)` keeps one memory per Engram and moves each the same, once a frame.
+  `rising()` follows the same rule.
 
 **Evaluated every frame** (*settled by Krondor, 2026-12-11, StarCalc slice 4*). An expression that calls `smooth()`
 or `rising()` is ticking, like one that reads `time`, for as long as it holds the call (D22 asks only "while a

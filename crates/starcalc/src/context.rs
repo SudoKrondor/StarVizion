@@ -35,7 +35,7 @@ impl ValueType {
 }
 
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 12] = [
+const RESERVED_NAMES: [&str; 13] = [
     "width",
     "height",
     "centerX",
@@ -48,10 +48,11 @@ const RESERVED_NAMES: [&str; 12] = [
     "e",
     "true",
     "false",
+    lexer::ENGRAM,
 ];
 
 /// The inputs and locals one NeuroNode or Synapse defines, in order, which its expressions are
-/// compiled against.
+/// compiled against, and for a Synapse the Engram fields its slots read as `engram.<name>`.
 ///
 /// Locals are added one by one, each after its own expression compiles, so a local sees only the
 /// locals above it.
@@ -60,6 +61,7 @@ pub struct Context {
     owner: Owner,
     inputs: Vec<(String, ValueType)>,
     locals: Vec<(String, ValueType)>,
+    engram_fields: Vec<(String, ValueType)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,8 @@ pub(crate) enum Variable {
     Input(usize),
     /// The local at this position in the context.
     Local(usize),
+    /// `engram.<name>`: the Engram field at this position in the context.
+    EngramField(usize),
     Width,
     Height,
     CenterX,
@@ -103,6 +107,7 @@ impl Context {
             owner,
             inputs: Vec::new(),
             locals: Vec::new(),
+            engram_fields: Vec::new(),
         }
     }
 
@@ -129,6 +134,32 @@ impl Context {
         Ok(())
     }
 
+    /// Adds a value the Engrams on a Synapse's Object pins come in with, which its slots read as
+    /// `engram.<name>`: a common slot's (`X`, `Colour`) or a shape setting's (`Width`), as one
+    /// word with capitals (D33). It may share a name with a function or an input: `engram.Length`
+    /// is not `length()`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`NameError`] if `name` is not a valid name or is already an Engram field here.
+    pub fn add_engram_field(&mut self, name: &str, value_type: ValueType) -> Result<(), NameError> {
+        if !lexer::is_name(name) {
+            return Err(NameError::NotAName(name.to_owned()));
+        }
+        if self.find_engram_field(name).is_some() {
+            return Err(NameError::Duplicate(name.to_owned()));
+        }
+        self.engram_fields.push((name.to_owned(), value_type));
+        Ok(())
+    }
+
+    /// Keeps the place of an Engram field whose name was refused, so the fields after it keep
+    /// their positions. No slot can read or drive it.
+    pub(crate) fn hold_engram_field_place(&mut self, value_type: ValueType) {
+        // WHY: an empty name is never a StarCalc name, so `find_engram_field` never matches it.
+        self.engram_fields.push((String::new(), value_type));
+    }
+
     /// Keeps the place of an input whose name was refused, so the inputs after it keep their
     /// positions. No expression can read it.
     pub(crate) fn hold_input_place(&mut self, value_type: ValueType) {
@@ -146,6 +177,18 @@ impl Context {
 
     pub(crate) fn input_count(&self) -> usize {
         self.inputs.len()
+    }
+
+    pub(crate) fn engram_field_count(&self) -> usize {
+        self.engram_fields.len()
+    }
+
+    /// The Engram field with this name: its position and type.
+    pub(crate) fn find_engram_field(&self, name: &str) -> Option<(usize, ValueType)> {
+        self.engram_fields
+            .iter()
+            .position(|(existing, _)| existing == name)
+            .map(|index| (index, self.engram_fields[index].1))
     }
 
     pub(crate) fn is_synapse(&self) -> bool {
@@ -227,6 +270,27 @@ mod tests {
             assert_eq!(context.add_input(name, ValueType::Boolean), expected);
             assert_eq!(context.add_local(name, ValueType::Boolean), expected);
         }
+    }
+
+    #[test]
+    fn engram_fields_are_names_used_once_and_may_match_functions_and_inputs() {
+        let mut context = Context::synapse();
+        context.add_input("Width", ValueType::Number).unwrap();
+        for name in ["Width", "Length", "X", "Fill"] {
+            assert_eq!(context.add_engram_field(name, ValueType::Number), Ok(()));
+        }
+        assert_eq!(
+            context.add_engram_field("Width", ValueType::Boolean),
+            Err(NameError::Duplicate("Width".to_owned()))
+        );
+        assert_eq!(
+            context.add_engram_field("Outer radius", ValueType::Number),
+            Err(NameError::NotAName("Outer radius".to_owned()))
+        );
+        assert_eq!(
+            context.find_engram_field("Fill"),
+            Some((3, ValueType::Number))
+        );
     }
 
     #[test]

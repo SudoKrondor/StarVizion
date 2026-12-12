@@ -3,19 +3,23 @@
 
 use crate::color::Color;
 use crate::context::{self, Context, ValueType, Variable};
-use crate::error::{CompileError, CompileErrorKind, EvalError, Span};
-use crate::evaluate::{self, Frame, Memory, Value};
+use crate::error::{CompileError, CompileErrorKind, Span};
+use crate::evaluate::{self, Frame, Halt, Memory, Value};
 use crate::functions::{self, Function, Signature};
+use crate::lexer;
 use crate::parser::{self, BinaryOp, Expr, ExprKind, UnaryOp};
 
 /// What an expression is written for, which decides the type it must produce and whether `t`,
-/// `smooth()` and `rising()` are available.
+/// `engram.<name>`, `smooth()` and `rising()` are available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expect {
     /// A local: any type, which [`CompiledExpr::result_type`] reports.
     Any,
     /// A NeuroNode property or a Synapse output of this type.
     Type(ValueType),
+    /// A Synapse slot of this type, run once for each Engram on the Object pins, which may read
+    /// that Engram's fields as `engram.<name>` (D33). Only with a Synapse's [`Context`].
+    Slot(ValueType),
     /// A Parametric primitive's `x` or `y`: a number, with `t` available and `smooth()` and
     /// `rising()` not.
     SweepPoint,
@@ -52,9 +56,10 @@ impl CompiledExpr {
     ///
     /// # Errors
     ///
-    /// Returns an [`EvalError`] for a runtime failure: division or `%` by zero, an infinite or NaN
-    /// result, `clamp` with its minimum above its maximum, a failed local it reads, or something
-    /// not evaluated yet.
+    /// Returns [`Halt::Failed`] with an [`EvalError`](crate::EvalError) for a runtime failure: division or `%` by
+    /// zero, an infinite or NaN result, `clamp` with its minimum above its maximum, a failed local
+    /// it reads, an Engram setting the Engram does not have, or something not evaluated yet.
+    /// Returns [`Halt::KeepEngramValue`] when a slot reads a gradient colour.
     ///
     /// # Panics
     ///
@@ -65,7 +70,7 @@ impl CompiledExpr {
         &'a self,
         frame: &Frame<'a>,
         memory: &mut Memory,
-    ) -> Result<Value<'a>, EvalError> {
+    ) -> Result<Value<'a>, Halt> {
         assert!(
             memory.fits(self.smooth_calls, self.rising_calls),
             "the memory was made by this expression's `memory()`"
@@ -89,23 +94,30 @@ impl CompiledExpr {
 /// Returns a [`CompileError`] whose span marks the offending text when `source` does not parse,
 /// names something the context does not have, breaks a type rule, calls a function wrongly or does
 /// not produce the type `expect` asks for.
+///
+/// # Panics
+///
+/// If `expect` is [`Expect::Slot`] and `context` is not a Synapse's: only Synapses have slots.
 pub fn compile(
     source: &str,
     context: &Context,
     expect: Expect,
 ) -> Result<CompiledExpr, CompileError> {
+    let in_slot = matches!(expect, Expect::Slot(_));
+    assert!(!in_slot || context.is_synapse(), "only a Synapse has slots");
     let expr = parser::parse(source)?;
     let span = expr.span;
     let mut checker = Checker {
         context,
         in_sweep: expect == Expect::SweepPoint,
+        in_slot,
         smooth_calls: 0,
         rising_calls: 0,
     };
     let (root, result_type) = checker.check(expr)?;
     let expected = match expect {
         Expect::Any => result_type,
-        Expect::Type(expected) => expected,
+        Expect::Type(expected) | Expect::Slot(expected) => expected,
         Expect::SweepPoint => ValueType::Number,
     };
     if result_type != expected {
@@ -189,6 +201,8 @@ struct Checker<'a> {
     context: &'a Context,
     /// Compiling a Parametric `x` or `y`.
     in_sweep: bool,
+    /// Compiling a Synapse slot, which may read `engram.<name>`.
+    in_slot: bool,
     /// The `smooth()` calls checked so far, which number their memory slots.
     smooth_calls: usize,
     /// The `rising()` calls checked so far, which number their memory slots.
@@ -204,6 +218,7 @@ impl Checker<'_> {
             ExprKind::Color(color) => Ok((Node::Color(color), ValueType::Color)),
             ExprKind::Text(text) => Ok((Node::Text(text), ValueType::Text)),
             ExprKind::Name(name) => self.name(name, span),
+            ExprKind::EngramField(field) => self.engram_field(field, span),
             ExprKind::Unary { op, operand } => self.unary(op, *operand, span),
             ExprKind::Binary { op, left, right } => self.binary(op, *left, *right, span),
             ExprKind::Conditional {
@@ -227,6 +242,12 @@ impl Checker<'_> {
             "time" => return number(Variable::Time),
             "deltaTime" => return number(Variable::DeltaTime),
             "t" => return self.sweep_parameter(span),
+            lexer::ENGRAM => {
+                return Err(CompileError::new(
+                    CompileErrorKind::EngramWithoutField,
+                    span,
+                ));
+            }
             _ => {}
         }
         if let Some(variable) = context::window_variable(&name) {
@@ -247,6 +268,18 @@ impl Checker<'_> {
             CompileErrorKind::UnknownName(name)
         };
         Err(CompileError::new(kind, span))
+    }
+
+    /// `engram.<name>`: a value the slot's Engram came in with.
+    fn engram_field(&self, field: String, span: Span) -> Checked {
+        if !self.in_slot {
+            return Err(CompileError::new(CompileErrorKind::EngramOutsideSlot, span));
+        }
+        let Some((index, value_type)) = self.context.find_engram_field(&field) else {
+            let kind = CompileErrorKind::UnknownEngramField(field);
+            return Err(CompileError::new(kind, span));
+        };
+        Ok((Node::Variable(Variable::EngramField(index)), value_type))
     }
 
     fn sweep_parameter(&self, span: Span) -> Checked {
@@ -872,6 +905,74 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A Synapse with the input `Axis1`, the local `Speed` and the Engram fields `Width` and
+    /// `Colour`.
+    fn synapse_with_engram_fields() -> Context {
+        let mut context = Context::synapse();
+        context.add_input("Axis1", Number).unwrap();
+        context.add_local("Speed", Number).unwrap();
+        context.add_engram_field("Width", Number).unwrap();
+        context.add_engram_field("Colour", Color).unwrap();
+        context
+    }
+
+    #[test]
+    fn a_slot_reads_inputs_locals_and_its_engrams_fields() {
+        let context = synapse_with_engram_fields();
+        for (source, expect) in [
+            ("Axis1 * Speed + engram.Width", Expect::Slot(Number)),
+            ("dark(engram.Colour, 0.3)", Expect::Slot(Color)),
+        ] {
+            let compiled = compile(source, &context, expect);
+            assert!(compiled.is_ok(), "{source}: {compiled:?}");
+        }
+        assert_eq!(
+            error_in("engram.Colour", &context, Expect::Slot(Number)),
+            (
+                K::ResultType {
+                    expected: Number,
+                    found: Color
+                },
+                span(0, 13)
+            )
+        );
+    }
+
+    #[test]
+    fn engram_is_read_only_in_a_slot_and_only_with_a_field() {
+        let context = synapse_with_engram_fields();
+        for expect in [Expect::Any, Expect::Type(Number)] {
+            assert_eq!(
+                error_in("1 + engram.Width", &context, expect),
+                (K::EngramOutsideSlot, span(4, 16))
+            );
+        }
+        assert_eq!(
+            error_in("engram.Radius * 2", &context, Expect::Slot(Number)),
+            (K::UnknownEngramField("Radius".to_owned()), span(0, 13))
+        );
+        assert_eq!(
+            error_in("engram.width", &context, Expect::Slot(Number)),
+            (K::UnknownEngramField("width".to_owned()), span(0, 12)),
+            "names are case-sensitive"
+        );
+        assert_eq!(
+            error_in("engram + 1", &context, Expect::Slot(Number)),
+            (K::EngramWithoutField, span(0, 6))
+        );
+        assert_eq!(
+            error_in("Axis1.x", &context, Expect::Slot(Number)),
+            (K::Parse(ParseErrorKind::DotAfterName), span(0, 6))
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "only a Synapse has slots")]
+    fn a_neuronode_has_no_slots() {
+        // WHY: `compile` panics before it returns anything to look at.
+        let _ = compile("1", &neuronode(), Expect::Slot(Number));
     }
 
     #[test]
