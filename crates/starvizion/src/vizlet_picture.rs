@@ -6,15 +6,19 @@
 //! Synapse: the Synapse's slots are not applied yet. Settings are in egui points, which are
 //! logical pixels (D33).
 //!
-//! Ellipse, Rectangle and Text are drawn; the other shapes, a gradient and the effects are not
-//! yet (Render slice 12).
+//! Every shape and a gradient are drawn natively (Render slice 12); the effects are not yet.
 
-use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2};
+use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, Endpoint, Engram, Graph, Library, NodeId, NodeKind, Paint, Port, Rgba,
-    SettingValue, Shape, TextAlignment, Vizlet,
+    CaptureBackground, EndCaps, Endpoint, Engram, Graph, Library, NodeId, NodeKind, Paint, Point,
+    Port, Rgba, SettingValue, Shape, TextAlignment, Vizlet,
 };
-use starvizion_render::{Layer, Primitive, Style};
+use starvizion_render::{Caps, Dashes, Form, GradientStop, Layer, Primitive, Style};
+
+/// The most sides, points or ticks a shape is drawn with.
+// WHY: a count driven by a Synapse could run away to millions and stall the window's drawing;
+// a thousand is past what can be told apart at any size (Krondor, 2026-12-12).
+const MAX_COUNT: f32 = 1000.0;
 
 /// One Vizlet window's contents.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,8 +105,7 @@ fn collect_engrams<'a>(
     }
 }
 
-/// How `engram` is drawn with its size anchor at `center`; `None` if it is not shown or its shape
-/// is not drawn yet.
+/// How `engram` is drawn with its size anchor at `center`; `None` if it is not shown.
 fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
     let look = &engram.look;
     if !look.shown {
@@ -145,13 +148,129 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
             content: text.content.clone(),
             size: number(engram, "FontSize"),
         },
-        _ => return None,
+        shape => {
+            let form = form(engram, shape);
+            Primitive::Figure {
+                figure: form.figure(origin_for(engram, center, form.bounds())),
+                style,
+            }
+        }
     };
     Some(Layer {
         primitive,
-        color: color32(base_color(&look.color)),
+        paint: paint(&look.color),
         opacity: to_f32(look.opacity),
     })
+}
+
+/// A native shape other than Ellipse, Rectangle and Text, from its settings.
+// WHY: one arm per shape, each reading that shape's settings by name; split up it would only
+// scatter the list of shapes.
+fn form(engram: &Engram, shape: &Shape) -> Form {
+    let n = |name| number(engram, name);
+    match shape {
+        Shape::Triangle => Form::Triangle {
+            width: n("Width"),
+            height: n("Height"),
+            top_point: n("TopPointPosition"),
+        },
+        Shape::Polygon => Form::Polygon {
+            sides: count(engram, "Sides"),
+            width: n("Width"),
+            height: n("Height"),
+            start_angle: n("StartAngle"),
+            corner_radius: n("CornerRadius"),
+        },
+        Shape::Trapezoid => Form::Trapezoid {
+            bottom_width: n("BottomWidth"),
+            top_width: n("TopWidth"),
+            height: n("Height"),
+            top_offset: n("TopOffset"),
+        },
+        Shape::Star => Form::Star {
+            points: count(engram, "PointCount"),
+            outer_radius: n("OuterRadius"),
+            inner_radius: n("InnerRadius"),
+            start_angle: n("StartAngle"),
+        },
+        Shape::Line(line) => Form::Line {
+            start: pos(line.start),
+            end: pos(line.end),
+            thickness: n("Thickness"),
+            bend: n("BendAmount"),
+            caps: caps(line.end_caps),
+            dashes: dashes(engram),
+        },
+        Shape::Path(path) => Form::Path {
+            points: path.points.iter().copied().map(pos).collect(),
+            thickness: n("Thickness"),
+            closed: on_off(engram, "Closed"),
+            dashes: dashes(engram),
+        },
+        Shape::Arc => Form::Arc {
+            radius: n("Radius"),
+            start_angle: n("StartAngle"),
+            sweep: n("Sweep"),
+            thickness: n("Thickness"),
+        },
+        Shape::Cross => Form::Cross {
+            arm_length: n("ArmLength"),
+            arm_thickness: n("ArmThickness"),
+            angle: n("Angle"),
+        },
+        Shape::Arrow => Form::Arrow {
+            length: n("Length"),
+            head_width: n("HeadWidth"),
+            head_length: n("HeadLength"),
+            shaft_thickness: on_off(engram, "Shaft").then(|| n("ShaftThickness")),
+        },
+        Shape::Crosshair => Form::Crosshair {
+            arm_length: n("ArmLength"),
+            thickness: n("Thickness"),
+            centre_gap: n("CentreGap"),
+            centre_dot: on_off(engram, "CentreDot"),
+        },
+        Shape::TickMarks => Form::TickMarks {
+            count: count(engram, "Count"),
+            radius: n("Radius"),
+            tick_length: n("TickLength"),
+            thickness: n("Thickness"),
+            start_angle: n("StartAngle"),
+            sweep: n("Sweep"),
+        },
+        Shape::BracketCorners => Form::BracketCorners {
+            width: n("Width"),
+            height: n("Height"),
+            arm_length: n("CornerArmLength"),
+            thickness: n("Thickness"),
+        },
+        Shape::Heart => Form::Heart {
+            size: n("Size"),
+            width_to_height: n("WidthToHeightRatio"),
+        },
+        Shape::Ellipse | Shape::Rectangle | Shape::Text(_) => {
+            unreachable!("Ellipse, Rectangle and Text are drawn as egui's own shapes")
+        }
+    }
+}
+
+fn dashes(engram: &Engram) -> Option<Dashes> {
+    on_off(engram, "Dashed").then(|| Dashes {
+        dash: number(engram, "DashLength"),
+        gap: number(engram, "GapLength"),
+    })
+}
+
+fn caps(caps: EndCaps) -> Caps {
+    match caps {
+        EndCaps::Flat => Caps::Flat,
+        EndCaps::Round => Caps::Round,
+        EndCaps::Square => Caps::Square,
+    }
+}
+
+fn pos(point: Point) -> Pos2 {
+    pos2(to_f32(point.x), to_f32(point.y))
 }
 
 /// The shape's box, from its Width and Height.
@@ -162,16 +281,32 @@ fn box_size(engram: &Engram) -> Vec2 {
 /// The box of `size` whose size anchor is at `anchor_at`: an anchor of −1, 0 (the left edge's
 /// middle) puts the box to the right of it.
 fn box_around(engram: &Engram, anchor_at: Pos2, size: Vec2) -> Rect {
-    let anchor = engram.anchors.size;
-    let offset = Vec2::new(to_f32(anchor.x()), to_f32(anchor.y())) * size / 2.0;
-    Rect::from_center_size(anchor_at - offset, size)
+    let centred = Rect::from_center_size(Pos2::ZERO, size);
+    Rect::from_center_size(origin_for(engram, anchor_at, centred), size)
 }
 
-// WHY: a gradient is drawn with its start colour until gradients are drawn (Render slice 12).
-fn base_color(paint: &Paint) -> Rgba {
-    match paint {
-        Paint::Solid(color) => *color,
-        Paint::Gradient(gradient) => gradient.stops()[0].color,
+/// Where a shape's own origin goes so that its size anchor, on `bounds` (its box around that
+/// origin), lands at `anchor_at`.
+fn origin_for(engram: &Engram, anchor_at: Pos2, bounds: Rect) -> Pos2 {
+    let anchor = engram.anchors.size;
+    let on_box =
+        bounds.center() + Vec2::new(to_f32(anchor.x()), to_f32(anchor.y())) * bounds.size() / 2.0;
+    anchor_at - on_box.to_vec2()
+}
+
+fn paint(color: &Paint) -> starvizion_render::Paint {
+    match color {
+        Paint::Solid(color) => starvizion_render::Paint::Solid(color32(*color)),
+        Paint::Gradient(gradient) => starvizion_render::Paint::Gradient(
+            gradient
+                .stops()
+                .iter()
+                .map(|stop| GradientStop {
+                    position: to_f32(stop.position),
+                    color: color32(stop.color),
+                })
+                .collect(),
+        ),
     }
 }
 
@@ -180,6 +315,17 @@ fn number(engram: &Engram, name: &str) -> f32 {
         Some(SettingValue::Number(value)) => to_f32(value),
         other => panic!("an Engram's settings always match its shape, but {name} is {other:?}"),
     }
+}
+
+/// A count setting, rounded, from 0 to [`MAX_COUNT`]. Shapes that need at least 3 raise it.
+fn count(engram: &Engram, name: &str) -> u32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=MAX_COUNT first"
+    )]
+    let count = number(engram, name).round().clamp(0.0, MAX_COUNT) as u32;
+    count
 }
 
 fn on_off(engram: &Engram, name: &str) -> bool {
@@ -221,8 +367,8 @@ fn text_alignment(alignment: TextAlignment) -> Align2 {
 #[cfg(test)]
 mod tests {
     use starvizion_model::{
-        Anchor, GraphPosition, Look, NeuroNode, Preset, SettingValueMut, Synapse, WindowPosition,
-        WindowSettings, WindowSize,
+        Anchor, GraphPosition, Look, NeuroNode, PRESETS, Preset, SettingValueMut, Synapse,
+        WindowPosition, WindowSettings, WindowSize,
     };
 
     use super::*;
@@ -368,7 +514,7 @@ mod tests {
                     radius: Vec2::splat(10.0),
                     style: Style::Filled,
                 },
-                color: Color32::WHITE,
+                paint: starvizion_render::Paint::Solid(Color32::WHITE),
                 opacity: 1.0,
             }]
         );
@@ -429,7 +575,10 @@ mod tests {
                 style: Style::Filled,
             }
         );
-        assert_eq!(layer.color, Color32::from_rgb(0, 255, 0));
+        assert_eq!(
+            layer.paint,
+            starvizion_render::Paint::Solid(Color32::from_rgb(0, 255, 0))
+        );
     }
 
     #[test]
@@ -465,8 +614,103 @@ mod tests {
     }
 
     #[test]
-    fn a_shape_not_drawn_yet_draws_nothing() {
-        assert_eq!(layer(&engram("Star", Rgba::WHITE), CENTER), None);
+    fn every_preset_draws_something() {
+        for preset in PRESETS {
+            let engram = engram(preset.name(), Rgba::WHITE);
+            let layer =
+                layer(&engram, CENTER).unwrap_or_else(|| panic!("{} is not drawn", preset.name()));
+            if let Primitive::Figure { figure, .. } = &layer.primitive {
+                let drawn = figure.areas.len() + figure.strokes.len();
+                assert!(drawn > 0, "{} draws nothing", preset.name());
+            }
+        }
+    }
+
+    #[test]
+    fn a_shape_is_placed_by_its_size_anchor_on_its_box() {
+        let mut triangle = engram("Triangle", Rgba::WHITE);
+        triangle.anchors.size = Anchor::new(-1.0, -1.0).unwrap();
+        let layer = layer(&triangle, CENTER).unwrap();
+        let expected = Form::Triangle {
+            width: 40.0,
+            height: 40.0,
+            top_point: 0.0,
+        }
+        .figure(CENTER + Vec2::splat(20.0));
+        assert_eq!(
+            layer.primitive,
+            Primitive::Figure {
+                figure: expected,
+                style: Style::Filled,
+            }
+        );
+    }
+
+    #[test]
+    fn a_star_is_centred_on_its_full_circle() {
+        let star = engram("Star", Rgba::WHITE);
+        let layer = layer(&star, CENTER).unwrap();
+        let expected = Form::Star {
+            points: 5,
+            outer_radius: 20.0,
+            inner_radius: 8.0,
+            start_angle: 270.0,
+        }
+        .figure(CENTER);
+        assert_eq!(
+            layer.primitive,
+            Primitive::Figure {
+                figure: expected,
+                style: Style::Filled,
+            }
+        );
+    }
+
+    #[test]
+    fn counts_are_rounded_and_capped() {
+        let mut polygon = engram("Polygon", Rgba::WHITE);
+        set(&mut polygon, "Sides", 4.6);
+        assert_eq!(count(&polygon, "Sides"), 5);
+        set(&mut polygon, "Sides", -3.0);
+        assert_eq!(count(&polygon, "Sides"), 0);
+        set(&mut polygon, "Sides", 1e12);
+        assert_eq!(count(&polygon, "Sides"), 1000);
+    }
+
+    #[test]
+    fn a_gradient_keeps_its_stops() {
+        let stops = vec![
+            starvizion_model::GradientStop {
+                position: 0.0,
+                color: Rgba::opaque(255, 0, 0),
+            },
+            starvizion_model::GradientStop {
+                position: 0.5,
+                color: Rgba::WHITE,
+            },
+            starvizion_model::GradientStop {
+                position: 1.0,
+                color: Rgba::opaque(0, 0, 255),
+            },
+        ];
+        let gradient = Paint::Gradient(starvizion_model::Gradient::new(stops).unwrap());
+        assert_eq!(
+            paint(&gradient),
+            starvizion_render::Paint::Gradient(vec![
+                GradientStop {
+                    position: 0.0,
+                    color: Color32::RED,
+                },
+                GradientStop {
+                    position: 0.5,
+                    color: Color32::WHITE,
+                },
+                GradientStop {
+                    position: 1.0,
+                    color: Color32::BLUE,
+                },
+            ])
+        );
     }
 
     #[test]

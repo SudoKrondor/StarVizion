@@ -6,6 +6,12 @@
 
 #![forbid(unsafe_code)]
 
+mod figure;
+mod form;
+mod gradient;
 mod layer;
 
-pub use layer::{Layer, Primitive, Style, paint, shapes};
+pub use figure::{Caps, Dashes, Figure};
+pub use form::Form;
+pub use gradient::GradientStop;
+pub use layer::{Layer, Paint, Primitive, Style, paint};

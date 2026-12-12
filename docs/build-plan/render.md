@@ -37,11 +37,14 @@ only when something it shows changed.
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
-| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored with the size anchor at the centre until slice 5 (Ellipse, Rectangle, Text; a gradient in its start colour); the capture background | 4, Model 5 |
+| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored with the size anchor at the centre until slice 5; every shape's settings read into a `Form` (counts rounded, at most 1000), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
-| `crates/render/src/layer.rs` | `Layer` (primitive, colour, opacity), `Primitive` (Ellipse, Rectangle, Text), `Style` (filled or outlined); `shapes` turns an Ellipse or Rectangle into egui shapes, `paint` draws any layer (a Text with the painter's fonts) | 9, 4, Model 5 |
+| `crates/render/src/layer.rs` | `Layer` (primitive, `Paint`, opacity), `Primitive` (Ellipse, Rectangle, Text, Figure), `Style` (filled or outlined), `Paint` (solid or gradient); `paint` draws any layer (a Text with the painter's fonts, in a gradient's start colour; a gradient by tessellating in white and recolouring) | 9, 4, Model 5, 12 |
+| `crates/render/src/form.rs` | `Form`: the 13 shapes beyond Ellipse, Rectangle and Text from their settings; `figure` (what it draws, moved to an origin) and `bounds` (the box its anchors sit on) | 12 |
+| `crates/render/src/figure.rs` | `Figure` (areas, a closed Path's inside, strokes), `Caps`, `Dashes`; areas cut into triangles by ear clipping with a feathered rim; dashes and end caps | 12 |
+| `crates/render/src/gradient.rs` | `GradientStop`; a mesh recoloured left to right, each triangle cut at the stops so every stop is exact | 12 |
 
 ## Open questions
 
@@ -54,6 +57,29 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-12, slice 12 built (checks pending: Alan looks at each preset in a Vizlet window).
+  - Decided (Alan, answering Krondor's plan, all recommendations): the shape's box for each shape, Polygon corners
+    on the ellipse filling its box, which shapes are areas and which are strokes (a closed Path also filled with
+    Fill on), BendAmount to the left of Start → End, the small conventions (Arrow points right, Cross arms,
+    Crosshair gap and dot, Tick marks spacing, Trapezoid offset, Heart box, caps on every dash), our own ear
+    clipping (no new dependency), Text gradients and effects left out. All in `vizlet-and-node-system.md`, Shape
+    Presets, "Drawn natively". **Every preset is drawn natively, so StarCalc 6 stays off the Path to 0.01** (D36).
+  - Added while building, **to confirm with Alan** (same section): counts capped at 1000; a dash and gap under 1
+    pixel together draw solid; a self-crossing closed Path fills only what ear clipping can cut.
+  - Built that way: `render::Form` builds each shape around its own origin; `vizlet_picture` reads settings into
+    it and places its origin so the size anchor on `Form::bounds` lands at the centre. `render::shapes` is private
+    now: `paint` is the one way to draw a layer. A gradient tessellates the layer's shapes in white with egui's
+    `Tessellator`, then cuts every triangle at the stops' x and multiplies in the colour, so stops are exact and
+    the anti-aliased edges keep their fade. Areas egui cannot fill (anything not convex) are triangulated here
+    with a 1-point feathered rim outside the edge.
+  - Found: a Chevron is an Arrow with no shaft, which as specified is a filled triangle head, not a stroked "›"
+    (Alan may want a stroked chevron; that would be a setting or a preset change in `crates/model`). Round caps
+    are filled circles over the line's ends, so a translucent line shows slightly darker ends.
+  - Not built: glow, edge fade, edge line; a Text drawn in a gradient; rotation (slice 5 turns shapes around
+    `Anchors::pivot()`: rotate the figure's points about the pivot on `Form::bounds` before drawing).
+  - For slice 5: slot values change an Engram's settings; build the `Form` from the changed values exactly as
+    `vizlet_picture::form` does now, and place it with `origin_for` at the evaluated X and Y instead of the centre.
 
 - 2026-12-11 (from Model slice 5, not a Render slice): Engrams are D33's presets with settings and anchors, and
   slots are X/Y with Units, Rotation, Colour, Glow, Opacity, Text and setting slots by name (Model brief, slice 5
@@ -294,7 +320,7 @@ Done when: a new Vizlet's window appears at once; editing a Dot updates it at on
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: blocked (needs slice 12; slice 4's checks are pending; StarCalc 5a and 5b are done)
+### 5. Live evaluation: **next** (slice 4's checks are pending; slices 10 and 12, StarCalc 5a and 5b and Model 5 are done)
 
 *2026-12-12:* how to hand a Synapse its Engrams and read its slots (`add_engram_field`, `add_slot`,
 `EngramValue`, `SynapseState::slot`) is in the StarCalc brief's hand-off note for slice 5b.
@@ -367,7 +393,7 @@ Done when: the user renames a Synapse and adds a pin, and the node changes in th
 inline and clears when fixed; edits survive a restart; tests for adding, renaming and removing pins (a wire to a
 removed pin goes too).
 
-### 11. Vizlet Window tab, Problems and Ctrl+F: **next**
+### 11. Vizlet Window tab, Problems and Ctrl+F: todo
 
 *Split from slice 3, 2026-12-05.* Produces: the Vizlet Window tab for the open Vizlet (`docs/ui-layout.md`, Vizlet
 Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background;
@@ -378,7 +404,7 @@ Ctrl+F jumps to a node by name. Depends on slice 10.
 Done when: settings survive a restart; a StarCalc error appears in Problems and "Show in graph" selects its node;
 tests for the Problems list.
 
-### 12. Native shapes: todo
+### 12. Native shapes: **done** 2026-12-12 (checks pending)
 
 *Added 2026-12-11 by Model slice 5 ([D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)).* Produces: the shapes Model slice 5 left undrawn, drawn natively in
 `render` from their settings (`vizlet-and-node-system.md`, Shape Presets, with its starting values): Triangle,

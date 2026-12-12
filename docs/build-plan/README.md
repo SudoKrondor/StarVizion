@@ -119,6 +119,7 @@ number of slices: a slice that does not fit one session is split.
 sides still work as settings, so StarCalc 6 (Parametric sweep) is not on this path. A preset that cannot be drawn
 natively is drawn through its formula, which would put StarCalc 6 on this path before Render 5; Alan is told before
 that happens. *2026-12-11 (D37):* Model 5 draws Ellipse, Rectangle and Text; Render 12 draws the other shapes.
+*2026-12-12:* Render 12 drew every preset natively, so StarCalc 6 stays off this path.
 
 Slices with the same order number can run in separate sessions on the same day.
 

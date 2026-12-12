@@ -5,15 +5,18 @@
 //! settings (D36).
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
+    Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind,
+    Vec2, epaint::Tessellator,
 };
+
+use crate::{Figure, GradientStop, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
 /// coordinates (egui points). An Engram that is not shown is not given to `render` at all.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
     pub primitive: Primitive,
-    pub color: Color32,
+    pub paint: Paint,
     /// 0.0 (invisible) to 1.0; anything outside is clamped.
     pub opacity: f32,
 }
@@ -41,6 +44,17 @@ pub enum Primitive {
         content: String,
         size: f32,
     },
+    /// Any other native shape ([`Form`](crate::Form)): its areas by `style`, its lines at their
+    /// own thickness.
+    Figure { figure: Figure, style: Style },
+}
+
+/// A layer's colour: one colour, or a gradient across what is drawn, left to right (D33).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Paint {
+    Solid(Color32),
+    /// At least two stops, in order, the first at 0 and the last at 1.
+    Gradient(Vec<GradientStop>),
 }
 
 /// Whether a shape is filled or drawn as its outline (an Engram's Fill, D33).
@@ -55,34 +69,66 @@ pub enum Style {
 
 /// Draws `layer` with `painter`.
 pub fn paint(painter: &Painter, layer: &Layer) {
-    let Primitive::Text {
+    let opacity = layer.opacity;
+    if let Primitive::Text {
         anchor,
         alignment,
         content,
         size,
     } = &layer.primitive
-    else {
-        painter.extend(shapes(layer));
-        return;
-    };
-    // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
-    if *size <= 0.0 {
+    {
+        // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
+        if *size <= 0.0 {
+            return;
+        }
+        // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
+        // coloured (Alan, 2026-12-12).
+        let color = faded(layer.paint.start_color(), opacity);
+        painter.text(
+            *anchor,
+            *alignment,
+            content,
+            FontId::proportional(*size),
+            color,
+        );
         return;
     }
-    painter.text(
-        *anchor,
-        *alignment,
-        content,
-        FontId::proportional(*size),
-        faded(layer),
-    );
+    match &layer.paint {
+        Paint::Solid(color) => painter.extend(shapes(&layer.primitive, faded(*color, opacity))),
+        Paint::Gradient(stops) => {
+            let white = shapes(&layer.primitive, faded(Color32::WHITE, opacity));
+            let mesh = tessellate(painter, white);
+            painter.add(Shape::mesh(gradient::apply(&mesh, stops)));
+        }
+    }
 }
 
-/// The shapes that draw an Ellipse or a Rectangle. A Text needs the painter's fonts to be laid
-/// out, so it has none here: [`paint`] draws it.
-pub fn shapes(layer: &Layer) -> Vec<Shape> {
-    let color = faded(layer);
-    match &layer.primitive {
+impl Paint {
+    /// The colour, or a gradient's first.
+    pub fn start_color(&self) -> Color32 {
+        match self {
+            Paint::Solid(color) => *color,
+            Paint::Gradient(stops) => stops[0].color,
+        }
+    }
+}
+
+/// `shapes` as one mesh, anti-aliased as egui would draw them.
+fn tessellate(painter: &Painter, shapes: Vec<Shape>) -> Mesh {
+    let options = painter.ctx().tessellation_options(|options| *options);
+    // WHY: the font texture's size is only read for text, and these shapes hold none.
+    let mut tessellator = Tessellator::new(painter.pixels_per_point(), options, [1, 1], Vec::new());
+    let mut mesh = Mesh::default();
+    for shape in shapes {
+        tessellator.tessellate_shape(shape, &mut mesh);
+    }
+    mesh
+}
+
+/// The shapes that draw any primitive but a Text in `color`. A Text needs the painter's fonts
+/// to be laid out, so it has none here: [`paint`] draws it.
+fn shapes(primitive: &Primitive, color: Color32) -> Vec<Shape> {
+    match primitive {
         Primitive::Ellipse {
             center,
             radius,
@@ -113,12 +159,13 @@ pub fn shapes(layer: &Layer) -> Vec<Shape> {
                 ),
             }]
         }
+        Primitive::Figure { figure, style } => figure.shapes(*style, color),
         Primitive::Text { .. } => Vec::new(),
     }
 }
 
-fn faded(layer: &Layer) -> Color32 {
-    layer.color.gamma_multiply(layer.opacity.clamp(0.0, 1.0))
+fn faded(color: Color32, opacity: f32) -> Color32 {
+    color.gamma_multiply(opacity.clamp(0.0, 1.0))
 }
 
 fn stroke(thickness: f32, color: Color32) -> Stroke {
@@ -134,9 +181,17 @@ mod tests {
     fn layer(primitive: Primitive, opacity: f32) -> Layer {
         Layer {
             primitive,
-            color: GREEN,
+            paint: Paint::Solid(GREEN),
             opacity,
         }
+    }
+
+    /// What `layer` draws with a solid colour.
+    fn drawn(layer: &Layer) -> Vec<Shape> {
+        shapes(
+            &layer.primitive,
+            faded(layer.paint.start_color(), layer.opacity),
+        )
     }
 
     #[test]
@@ -149,7 +204,7 @@ mod tests {
             },
             0.5,
         );
-        let drawn = shapes(&dot);
+        let drawn = drawn(&dot);
         let [Shape::Ellipse(ellipse)] = drawn.as_slice() else {
             panic!("not one ellipse: {drawn:?}");
         };
@@ -168,7 +223,7 @@ mod tests {
             },
             3.0,
         );
-        let drawn = shapes(&dot);
+        let drawn = drawn(&dot);
         let [Shape::Ellipse(ellipse)] = drawn.as_slice() else {
             panic!("not one ellipse: {drawn:?}");
         };
@@ -186,7 +241,7 @@ mod tests {
             },
             1.0,
         );
-        let drawn = shapes(&ring);
+        let drawn = drawn(&ring);
         let [Shape::Ellipse(ellipse)] = drawn.as_slice() else {
             panic!("not one ellipse: {drawn:?}");
         };
@@ -204,7 +259,7 @@ mod tests {
             },
             1.0,
         );
-        let drawn = shapes(&capsule);
+        let drawn = drawn(&capsule);
         let [Shape::Rect(rect)] = drawn.as_slice() else {
             panic!("not one rectangle: {drawn:?}");
         };
