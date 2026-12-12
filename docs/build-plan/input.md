@@ -38,6 +38,10 @@ note).
 
 Hand-off notes, newest first:
 
+- 2026-12-12 (code-integrity review of 94e7102, not a slice). For the slice that next touches these:
+  `crates/input/src/sdl.rs:224-245` needs one `// SAFETY:` per `unsafe` block, not one for several; the README
+  says the `sdl3` crate where the build uses `sdl3-sys`.
+
 - 2026-12-06 (docs, not a slice): Alan confirmed `sdl3-sys` over the `sdl3` wrapper (build Pick 1); D20 now says so.
 
 - 2026-12-04, slice 1 done (checked by Krondor with a Thrustmaster T.16000M, VKB Gladiator EVO R and VKB S-TECS on

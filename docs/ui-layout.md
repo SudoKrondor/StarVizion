@@ -133,8 +133,10 @@ Edits whatever is selected on the graph:
   Synapses' Draw outputs), each name once, plus any setting slot that holds a formula, so a stored formula never
   disappears.
 - **An Engram's What it draws:** a list of every preset; picking one switches the shape. Below it, one row per
-  setting by its formula name (a number or an on/off box), a Text's words, font and alignment, a Line's end caps. A
-  shape not drawn yet says so. **Look:** Fill, outline thickness, colour (or a gradient's stop colours, whose
+  setting by its formula name (a number or an on/off box), a Text's words, font and alignment, a Line's end caps.
+  Each number field has a range (*code-integrity review, 2026-12-12*): counts 3 to 100 (Tick marks 0 to 100),
+  angles −360 to 360, Top point position −1 to 1, Width-to-height ratio 0.05 to 20, Top offset and Bend amount
+  −10,000 to 10,000, every other length 0 to 10,000; a value that is not finite is refused. **Look:** Fill, outline thickness, colour (or a gradient's stop colours, whose
   positions wait for the gradient editor), opacity and shown. **Anchors** are shown read-only until the 9-dot grid.
 
 ### Vizlet Window Panel

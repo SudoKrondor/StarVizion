@@ -78,7 +78,7 @@ pub enum ParseErrorKind {
     },
     /// The expression ended where something else was expected.
     UnexpectedEnd { expected: &'static str },
-    /// Nesting deeper than StarCalc allows.
+    /// Nesting deeper than StarCalc allows, or a chain of too many operators.
     TooDeep,
     /// A `.` after a name other than `engram`, or after `engram.<name>`.
     DotAfterName,
@@ -119,7 +119,10 @@ impl fmt::Display for ParseErrorKind {
             Self::UnexpectedEnd { expected } => {
                 write!(f, "expected {expected}, found the end of the expression")
             }
-            Self::TooDeep => write!(f, "the expression is nested too deeply"),
+            Self::TooDeep => write!(
+                f,
+                "the expression is nested too deeply or chains too many operators"
+            ),
             Self::DotAfterName => {
                 write!(f, "only `engram` takes a `.`, as in `engram.Width`")
             }

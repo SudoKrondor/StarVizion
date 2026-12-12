@@ -135,6 +135,14 @@ Slices with the same order number can run in separate sessions on the same day.
 
 When a brief is written, set its status here to "in progress". When its last slice is done, set it to "done".
 
+*For the Packaging brief (code-integrity review, 2026-12-12):* the setup `.exe`, `.deb` and `.rpm` must ship the
+licence notices of third-party components, among them the bundled fonts (SIL Open Font License and the Ubuntu Font
+Licence), `option-ext` (MPL-2.0) and `aws-lc-sys`. See the README's Licence section.
+
+*For the Plugins and Elite Intel plugin briefs (code-integrity review, 2026-12-12):* `crates/provider-api` gets
+`#![forbid(unsafe_code)]`; `plugins/elite-intel/Cargo.toml` drops its unused `starvizion-provider-api` dependency
+until it uses it.
+
 ## Writing a new brief
 
 Writing a brief is a slice of its own: read the section's design doc end to end, write the brief and stop. Create

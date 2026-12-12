@@ -37,7 +37,7 @@ only when something it shows changed.
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
-| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored with the size anchor at the centre until slice 5; every shape's settings read into a `Form` (counts rounded, at most 1000), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12 |
+| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored with the size anchor at the centre until slice 5; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
@@ -58,6 +58,24 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-12 (code-integrity review of 94e7102, not a slice). **Fixed now:** a Rectangle of negative size no
+  longer panics (`render::layer`); a dashed line that is not finite or would take more than 10,000 dashes is drawn
+  solid (`render::figure`); the Selected Node panel keeps each setting in a range and goes through
+  `Setting::set`, which refuses infinity and not-a-number (`ui-layout.md`, Right Panel); the "not drawn yet" line
+  is gone; counts are capped at 100 (Alan). **Left for the slice that next touches each file:**
+  - `crates/starvizion/src/settings_file.rs:74`: `save_in_background` saves can race; use one saver thread and the
+    model's `write_atomically` shared, not a second copy.
+  - `crates/youtube/build.rs`: drop its `unsafe` environment write for `prost_build::Config::protoc_executable`.
+  - Vizlet names: the blank and trim rule lives in more than one place; see the Model brief, slice 6.
+  - `crates/render/src/figure.rs`: `Figure`'s fields `pub(crate)`, built only by `Form`.
+  - Long functions need a `// WHY:` on their cohesion or a split; split `graph_editor.rs`'s document tabs and
+    `selected_node`.
+  - Stale text: the README's "Status: scaffold", the `Cargo.toml` comment at line 55 (the egui-snarl comment sits
+    under the eframe one), `synapse_check.rs`'s module doc (slots are checked since StarCalc 5b). The README's
+    `sdl3` versus `sdl3-sys` is in the Input brief.
+  - Remove the unused `starvizion-plugin-elite-intel` dependency from `crates/starvizion/Cargo.toml` (the plugin's
+    own unused `starvizion-provider-api` waits for the Elite Intel plugin's brief; see the build plan's README).
+
 - 2026-12-12, slice 12 built (checks pending: Alan looks at each preset in a Vizlet window).
   - Decided (Alan, answering Krondor's plan, all recommendations): the shape's box for each shape, Polygon corners
     on the ellipse filling its box, which shapes are areas and which are strokes (a closed Path also filled with
@@ -65,7 +83,7 @@ Hand-off notes, newest first:
     Crosshair gap and dot, Tick marks spacing, Trapezoid offset, Heart box, caps on every dash), our own ear
     clipping (no new dependency), Text gradients and effects left out. All in `vizlet-and-node-system.md`, Shape
     Presets, "Drawn natively". **Every preset is drawn natively, so StarCalc 6 stays off the Path to 0.01** (D36).
-  - Added while building, **to confirm with Alan** (same section): counts capped at 1000; a dash and gap under 1
+  - Added while building, **to confirm with Alan** (same section): counts capped at 1000 (Alan: 100, done 2026-12-12); a dash and gap under 1
     pixel together draw solid; a self-crossing closed Path fills only what ear clipping can cut.
   - Built that way: `render::Form` builds each shape around its own origin; `vizlet_picture` reads settings into
     it and places its origin so the size anchor on `Form::bounds` lands at the centre. `render::shapes` is private

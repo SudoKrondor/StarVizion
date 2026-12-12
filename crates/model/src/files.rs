@@ -6,7 +6,7 @@
 //! StarVizion is refused, never half-read; one from format 1 is upgraded, except an Engram, which
 //! is dropped (D36). One bad file, or one bad node in a Vizlet, is reported and the rest loads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -52,6 +52,9 @@ pub enum ItemId {
 pub struct LibraryFolder {
     path: PathBuf,
     files: HashMap<ItemId, PathBuf>,
+    /// Items whose file loaded only in part (a node skipped, a reference or an old slot
+    /// dropped): their file is copied to a `.bak` before it is first overwritten.
+    back_up: HashSet<ItemId>,
 }
 
 /// What [`LibraryFolder::open`] read: the folder, ready to save into, everything that loaded, and
@@ -143,12 +146,16 @@ impl LibraryFolder {
         let mut folder = LibraryFolder {
             path: path.to_owned(),
             files: HashMap::new(),
+            back_up: HashSet::new(),
         };
         let mut library = Library::default();
         let mut problems = Vec::new();
         for (file, kind) in item_files(path)? {
             match read_item(&file, kind) {
                 Ok((item, item_problems)) => {
+                    if !item_problems.is_empty() {
+                        folder.back_up.insert(item.id());
+                    }
                     problems.extend(item_problems);
                     problems.extend(folder.add_loaded(item, file, &mut library));
                 }
@@ -169,12 +176,21 @@ impl LibraryFolder {
     }
 
     /// Writes `item` to its file, atomically: a crash leaves the old file or the new one, never
-    /// half of one. If the item was renamed, its file is renamed first.
+    /// half of one. If the item was renamed, its file is renamed first. A file that loaded only
+    /// in part is first copied to `<file name>.bak` (or `.2.bak` and on, if that is taken), so
+    /// what was left out of it is not lost (*Alan, 2026-12-12*).
     ///
     /// # Errors
     ///
-    /// If the file cannot be renamed or written. The item stays as it was on disk.
+    /// If the backup cannot be made, or the file cannot be renamed or written. The item stays as
+    /// it was on disk.
     pub fn save(&mut self, item: &Item) -> Result<(), FileError> {
+        if self.back_up.contains(&item.id())
+            && let Some(old) = self.files.get(&item.id())
+        {
+            back_up(old)?;
+            self.back_up.remove(&item.id());
+        }
         let target = self.path.join(file_name(item));
         if let Some(old) = self.files.get(&item.id()).filter(|old| **old != target) {
             match fs::rename(old, &target) {
@@ -528,6 +544,28 @@ fn file_safe_name(name: &str) -> String {
 }
 
 /// Writes to a temporary file beside `target`, then renames it over `target`.
+/// Copies `file` to the first free name of `<file name>.bak`, `<file name>.2.bak` and on. A
+/// backup already there, from an earlier run, is never overwritten.
+fn back_up(file: &Path) -> Result<(), FileError> {
+    let free = (1..)
+        .map(|number: u32| {
+            let mut name = file.as_os_str().to_owned();
+            if number > 1 {
+                name.push(format!(".{number}"));
+            }
+            name.push(".bak");
+            PathBuf::from(name)
+        })
+        .find(|candidate| !candidate.exists())
+        .expect("some backup number is free");
+    match fs::copy(file, &free) {
+        Ok(_) => Ok(()),
+        // WHY: the file was removed outside StarVizion; there is nothing left to keep.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(FileError::io(&free, error)),
+    }
+}
+
 fn write_atomically(target: &Path, contents: &str) -> Result<(), FileError> {
     let mut temporary = target.as_os_str().to_owned();
     temporary.push(".tmp");

@@ -63,6 +63,13 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 
 Hand-off notes, newest first:
 
+- 2026-12-12 (code-integrity review of 94e7102, not a slice). **Fixed now:** each further operator in a chain
+  (`1 + 1 + 1`) counts toward the nesting limit of 64, so a long chain is an error, not a stack overflow in
+  compiling or evaluating (`starcalc-expression-engine.md`, Language Rules). **Found:**
+  `synapse::tests::a_failure_is_logged_when_it_starts_not_every_frame` failed once in a full run and passed in
+  five more; it counts warnings through a thread-local `tracing` subscriber, whose callsite cache other tests
+  running in parallel can change. Make it independent of that in the next StarCalc slice.
+
 - 2026-12-12, slice 5b done.
   - Decided (Alan, 1A 2A 3B; recorded in D41, `docs/starcalc-expression-engine.md` Error Handling and Helper
     Functions, `docs/signals-and-synapses.md` Engrams and slots and Failures): each Engram has its own `smooth()` and

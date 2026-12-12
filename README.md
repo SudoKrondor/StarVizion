@@ -121,4 +121,6 @@ Plugins are not bound by the GPL. Plugin authors ship their own plugins, not Sta
 they choose, even though a plugin contains the StarVizion plugin interface it was built against. See
 [LICENSE-PLUGIN-EXCEPTION](LICENSE-PLUGIN-EXCEPTION).
 
-Third-party components keep their own licences.
+Third-party components keep their own licences. The installers must ship their licence notices with StarVizion, among them the bundled fonts
+(SIL Open Font License and the Ubuntu Font Licence), `option-ext` (MPL-2.0, the licence it is used under) and
+`aws-lc-sys` (code-integrity review, 2026-12-12).

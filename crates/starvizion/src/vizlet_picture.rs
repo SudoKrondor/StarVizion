@@ -16,9 +16,9 @@ use starvizion_model::{
 use starvizion_render::{Caps, Dashes, Form, GradientStop, Layer, Primitive, Style};
 
 /// The most sides, points or ticks a shape is drawn with.
-// WHY: a count driven by a Synapse could run away to millions and stall the window's drawing;
-// a thousand is past what can be told apart at any size (Krondor, 2026-12-12).
-const MAX_COUNT: f32 = 1000.0;
+// WHY: a count driven by a Synapse could run away to millions and stall the window's drawing
+// (Krondor, 2026-12-12; Alan set it to 100 the same day).
+const MAX_COUNT: f32 = 100.0;
 
 /// One Vizlet window's contents.
 #[derive(Debug, Clone, PartialEq)]
@@ -367,8 +367,8 @@ fn text_alignment(alignment: TextAlignment) -> Align2 {
 #[cfg(test)]
 mod tests {
     use starvizion_model::{
-        Anchor, GraphPosition, Look, NeuroNode, PRESETS, Preset, SettingValueMut, Synapse,
-        WindowPosition, WindowSettings, WindowSize,
+        Anchor, GraphPosition, Look, NeuroNode, PRESETS, Preset, Synapse, WindowPosition,
+        WindowSettings, WindowSize,
     };
 
     use super::*;
@@ -386,10 +386,7 @@ mod tests {
             .iter_mut()
             .find(|setting| setting.name() == name)
             .unwrap();
-        let SettingValueMut::Number(number) = setting.value_mut() else {
-            panic!("{name} is not a number");
-        };
-        *number = value;
+        setting.set(SettingValue::Number(value)).unwrap();
     }
 
     fn circle(radius: f64) -> Engram {
@@ -674,7 +671,7 @@ mod tests {
         set(&mut polygon, "Sides", -3.0);
         assert_eq!(count(&polygon, "Sides"), 0);
         set(&mut polygon, "Sides", 1e12);
-        assert_eq!(count(&polygon, "Sides"), 1000);
+        assert_eq!(count(&polygon, "Sides"), 100);
     }
 
     #[test]

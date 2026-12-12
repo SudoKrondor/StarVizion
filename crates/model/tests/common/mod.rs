@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use starvizion_model::{
     Anchor, CaptureBackground, DeviceIdentity, Endpoint, Engram, Gradient, GradientStop,
     GraphPosition, Item, Library, Look, NeuroNode, NodeKind, Paint, Port, Preset, Rgba,
-    SettingValueMut, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WindowPosition,
+    SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WindowPosition,
     WindowSettings, WindowSize,
 };
 
@@ -149,10 +149,7 @@ fn orange_bar() -> Engram {
         .iter_mut()
         .find(|setting| setting.name() == "Height")
         .unwrap();
-    let SettingValueMut::Number(height) = height.value_mut() else {
-        panic!("a Rectangle's Height is a number");
-    };
-    *height = 4.0;
+    height.set(SettingValue::Number(4.0)).unwrap();
     engram.anchors.pivot = Some(Anchor::new(0.5, -1.0).unwrap());
     engram
 }

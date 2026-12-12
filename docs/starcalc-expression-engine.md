@@ -40,8 +40,9 @@ and `throttle` are different variables.
 - **Comments:** none yet. `//` and `/*` give a "comments are not supported" error, which keeps that syntax free
   for C-style comments if they are added.
 - **Nesting:** expressions nest at most 64 levels deep (parentheses, calls, conditionals, unary operators and
-  exponents each add one). Deeper nesting is an error, not a crash, because Vizlet files can be imported from
-  other people.
+  exponents each add one, and so does each further operator in a chain such as `1 + 1 + 1`). Deeper nesting is an
+  error, not a crash, because Vizlet files can be imported from other people. *Chains counted since 2026-12-12
+  (code-integrity review): a chain of about 500 operators overflowed the stack in a debug build.*
 - Lone `&`, `|` and `=` are errors that suggest `&&`, `||` and `==`.
 
 **Precedence**, tightest first:

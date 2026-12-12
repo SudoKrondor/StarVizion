@@ -128,11 +128,13 @@ pub enum SettingValue {
     OnOff(bool),
 }
 
-/// A setting's value to edit in place, keeping its type.
-#[derive(Debug, PartialEq)]
-pub enum SettingValueMut<'a> {
-    Number(&'a mut f64),
-    OnOff(&'a mut bool),
+/// Why a value cannot go into a setting.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingError {
+    /// A number for an on/off setting, or on/off for a number.
+    WrongType { name: String },
+    /// Infinity or not a number, which no shape can draw and a file cannot hold.
+    NotFinite { name: String },
 }
 
 /// The base look every shape has.
@@ -332,15 +334,37 @@ impl Setting {
         self.value
     }
 
-    pub fn value_mut(&mut self) -> SettingValueMut<'_> {
-        match &mut self.value {
-            SettingValue::Number(number) => SettingValueMut::Number(number),
-            SettingValue::OnOff(on) => SettingValueMut::OnOff(on),
+    /// Changes the value, keeping its type.
+    ///
+    /// # Errors
+    ///
+    /// If `value` is not the setting's type, or is a number that is not finite. The setting keeps
+    /// its value.
+    pub fn set(&mut self, value: SettingValue) -> Result<(), SettingError> {
+        if !value.same_type(self.value) {
+            return Err(SettingError::WrongType {
+                name: self.name.clone(),
+            });
         }
+        if !value.is_finite() {
+            return Err(SettingError::NotFinite {
+                name: self.name.clone(),
+            });
+        }
+        self.value = value;
+        Ok(())
     }
 }
 
 impl SettingValue {
+    /// On/off, or a number that is neither infinite nor not a number.
+    fn is_finite(self) -> bool {
+        match self {
+            SettingValue::Number(number) => number.is_finite(),
+            SettingValue::OnOff(_) => true,
+        }
+    }
+
     fn same_type(self, other: SettingValue) -> bool {
         matches!(
             (self, other),
@@ -461,8 +485,19 @@ struct StoredEngram {
 impl TryFrom<StoredEngram> for Engram {
     type Error = String;
 
-    /// Refuses settings that are not exactly the shape's: a missing, extra or retyped one.
+    /// Refuses settings that are not exactly the shape's (a missing, extra or retyped one) and
+    /// numbers that are not finite.
     fn try_from(stored: StoredEngram) -> Result<Engram, String> {
+        if let Some(setting) = stored
+            .settings
+            .iter()
+            .find(|setting| !setting.value.is_finite())
+        {
+            return Err(SettingError::NotFinite {
+                name: setting.name.clone(),
+            }
+            .to_string());
+        }
         let expected = Preset::shape_settings(&stored.shape);
         let matches = stored.settings.len() == expected.len()
             && expected.iter().all(|wanted| {
@@ -547,6 +582,24 @@ impl fmt::Display for AnchorError {
 }
 
 impl std::error::Error for AnchorError {}
+
+impl fmt::Display for SettingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SettingError::WrongType { name } => {
+                write!(
+                    f,
+                    "the setting {name} cannot change between a number and on/off"
+                )
+            }
+            SettingError::NotFinite { name } => {
+                write!(f, "the setting {name} must be a finite number")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SettingError {}
 
 #[cfg(test)]
 mod tests {
@@ -639,17 +692,56 @@ mod tests {
             Preset::named("Rectangle").unwrap(),
             Look::solid(Rgba::WHITE),
         );
-        for setting in engram.settings_mut() {
-            match setting.value_mut() {
-                SettingValueMut::Number(number) => *number = 7.0,
-                SettingValueMut::OnOff(on) => *on = true,
-            }
-        }
+        let settings = engram.settings_mut();
+        assert_eq!(settings[0].set(SettingValue::Number(7.0)), Ok(()));
+        assert_eq!(settings[2].set(SettingValue::OnOff(true)), Ok(()));
+        assert!(matches!(
+            settings[0].set(SettingValue::OnOff(true)),
+            Err(SettingError::WrongType { .. })
+        ));
         assert_eq!(engram.setting("Width"), Some(SettingValue::Number(7.0)));
         assert_eq!(
             engram.setting("RoundedCorners"),
             Some(SettingValue::OnOff(true))
         );
+    }
+
+    #[test]
+    fn a_setting_refuses_a_number_that_is_not_finite() {
+        let mut engram = Engram::new(
+            "Box",
+            Preset::named("Rectangle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let width = &mut engram.settings_mut()[0];
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert!(matches!(
+                width.set(SettingValue::Number(value)),
+                Err(SettingError::NotFinite { .. })
+            ));
+        }
+        assert_eq!(width.value(), SettingValue::Number(40.0));
+    }
+
+    #[test]
+    fn a_stored_engram_with_a_setting_that_is_not_finite_is_refused() {
+        let engram = Engram::new(
+            "Box",
+            Preset::named("Rectangle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut stored = StoredEngram {
+            id: engram.id,
+            name: engram.name.clone(),
+            shape: engram.shape.clone(),
+            preset: engram.preset.clone(),
+            settings: engram.settings.clone(),
+            look: engram.look.clone(),
+            anchors: engram.anchors,
+        };
+        stored.settings[0].value = SettingValue::Number(f64::INFINITY);
+        let error = Engram::try_from(stored).unwrap_err();
+        assert!(error.contains("Width"), "{error}");
     }
 
     #[test]

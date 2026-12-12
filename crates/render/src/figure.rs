@@ -13,6 +13,10 @@ const FEATHER: f32 = 1.0;
 /// and a long line would be cut into a great many pieces.
 const MIN_DASH_PERIOD: f32 = 1.0;
 
+/// A line that would be cut into more dashes than this is drawn solid: so many cannot be told
+/// apart, and cutting a line far longer than its period loses f32 precision and never ends.
+const MAX_DASHES: f32 = 10_000.0;
+
 /// What a native shape draws.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Figure {
@@ -227,13 +231,7 @@ impl Polyline {
             return;
         }
         let stroke = Stroke::new(self.thickness.max(0.0), color);
-        let period = self
-            .dashes
-            .map(|dashes| dashes.dash.max(0.0) + dashes.gap.max(0.0));
-        let dashes = self
-            .dashes
-            .filter(|_| period.is_some_and(|period| period >= MIN_DASH_PERIOD));
-        let Some(dashes) = dashes else {
+        let Some(dashes) = self.drawable_dashes() else {
             if self.closed {
                 shapes.push(Shape::closed_line(self.points.clone(), stroke));
                 return;
@@ -248,6 +246,26 @@ impl Polyline {
         for piece in dash(&points, dashes) {
             piece_shapes(piece, self.caps, stroke, shapes);
         }
+    }
+
+    /// The dashes, unless the line is drawn solid: none were asked for, their period is under
+    /// [`MIN_DASH_PERIOD`], or the line is not finite or would take more than [`MAX_DASHES`].
+    fn drawable_dashes(&self) -> Option<Dashes> {
+        let dashes = self.dashes?;
+        let period = dashes.dash.max(0.0) + dashes.gap.max(0.0);
+        let mut length: f32 = self
+            .points
+            .windows(2)
+            .map(|pair| pair[0].distance(pair[1]))
+            .sum();
+        if self.closed {
+            length += self.points[self.points.len() - 1].distance(self.points[0]);
+        }
+        let drawable = period.is_finite()
+            && period >= MIN_DASH_PERIOD
+            && length.is_finite()
+            && length / period <= MAX_DASHES;
+        drawable.then_some(dashes)
     }
 }
 
@@ -289,8 +307,9 @@ fn dash(points: &[Pos2], dashes: Dashes) -> Vec<Vec<Pos2>> {
     for pair in points.windows(2) {
         let (mut from, to) = (pair[0], pair[1]);
         let mut length = from.distance(to);
-        // WHY: this ends, because a dash and a gap together are at least `MIN_DASH_PERIOD`
-        // long, so two turns never both take nothing.
+        // WHY: this ends. `drawable_dashes` lets only a finite line through whose period is at
+        // least 1/`MAX_DASHES` of its length, so every dash and gap but a 0-long one takes a
+        // part of `length` that f32 can still subtract, and two turns never both take nothing.
         while left <= length {
             let at = if length > 0.0 {
                 from.lerp(to, left / length)
@@ -313,7 +332,8 @@ fn dash(points: &[Pos2], dashes: Dashes) -> Vec<Vec<Pos2>> {
             piece.push(to);
         }
     }
-    if drawing && piece.len() >= 2 {
+    // WHY: a dash that starts exactly at the line's end has no room; it is not a dot.
+    if drawing && piece.len() >= 2 && piece.first() != piece.last() {
         pieces.push(piece);
     }
     pieces
@@ -562,6 +582,28 @@ mod tests {
         let mut shapes = Vec::new();
         line.shapes(Color32::WHITE, &mut shapes);
         assert_eq!(shapes.len(), 1);
+    }
+
+    #[test]
+    fn a_line_too_long_or_not_finite_for_its_dashes_draws_solid() {
+        let line = |end: f32| Polyline {
+            points: vec![pos2(0.0, 0.0), pos2(end, 0.0)],
+            closed: false,
+            thickness: 2.0,
+            caps: Caps::Flat,
+            dashes: Some(Dashes {
+                dash: 6.0,
+                gap: 4.0,
+            }),
+        };
+        for end in [1e9, f32::INFINITY, f32::NAN] {
+            let mut shapes = Vec::new();
+            line(end).shapes(Color32::WHITE, &mut shapes);
+            assert_eq!(shapes.len(), 1, "a line to {end}");
+        }
+        let mut shapes = Vec::new();
+        line(100.0).shapes(Color32::WHITE, &mut shapes);
+        assert_eq!(shapes.len(), 10);
     }
 
     #[test]

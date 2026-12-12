@@ -7,13 +7,14 @@
 //! here from the model as plain data, so it is tested without a window.
 
 use std::collections::HashSet;
+use std::ops::RangeInclusive;
 
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
     EndCaps, Engram, FILL_SETTING, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId,
-    NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValueMut, Shape, ShapeKind, Signal,
-    SignalKind, Slots, Synapse, Text, TextAlignment, Units, ValueType, Vizlet,
+    NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind,
+    Slots, Synapse, Text, TextAlignment, Units, ValueType, Vizlet,
 };
 
 use crate::signal_table::SignalTable;
@@ -466,13 +467,6 @@ fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
     if let Some(line) = engram.line_mut() {
         end_caps(ui, &mut line.end_caps);
     }
-    let drawn = matches!(
-        engram.shape(),
-        Shape::Ellipse | Shape::Rectangle | Shape::Text(_)
-    );
-    if !drawn {
-        ui.weak("This shape is not drawn in Vizlet windows yet.");
-    }
     if engram.shape().kind() == ShapeKind::Points {
         ui.weak("Its points are placed in the Engram editor, which comes later.");
     }
@@ -486,17 +480,46 @@ fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
         .show(ui, |ui| {
             for setting in engram.settings_mut() {
                 ui.monospace(setting.name());
-                match setting.value_mut() {
-                    SettingValueMut::Number(value) => {
-                        ui.add(egui::DragValue::new(value).speed(0.5));
+                let edited = match setting.value() {
+                    SettingValue::Number(mut value) => {
+                        let range = setting_range(setting.name());
+                        ui.add(egui::DragValue::new(&mut value).speed(0.5).range(range));
+                        SettingValue::Number(value)
                     }
-                    SettingValueMut::OnOff(on) => {
-                        ui.checkbox(on, "");
+                    SettingValue::OnOff(mut on) => {
+                        ui.checkbox(&mut on, "");
+                        SettingValue::OnOff(on)
                     }
+                };
+                if edited != setting.value()
+                    && let Err(error) = setting.set(edited)
+                {
+                    // WHY: only "nan" typed into the field gets past its range; the setting
+                    // keeps its value and the field shows it again next frame.
+                    tracing::info!("{error}; the value typed was not taken");
                 }
                 ui.end_row();
             }
         });
+}
+
+/// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
+/// to 100, angles up to a turn either way, a Triangle's top point and the Heart's ratio in their
+/// own ranges, lengths that may run either way (an offset, a bend) signed, every other length
+/// from 0. Each ends well inside what a window can draw.
+// WHY: a field without a range takes "inf" or 1e300, which no shape can draw (code-integrity
+// review, 2026-12-12).
+fn setting_range(name: &str) -> RangeInclusive<f64> {
+    const LONGEST: f64 = 10_000.0;
+    match name {
+        "Sides" | "PointCount" => 3.0..=100.0,
+        "Count" => 0.0..=100.0,
+        "StartAngle" | "Angle" | "Sweep" => -360.0..=360.0,
+        "TopPointPosition" => -1.0..=1.0,
+        "WidthToHeightRatio" => 0.05..=20.0,
+        "TopOffset" | "BendAmount" => -LONGEST..=LONGEST,
+        _ => 0.0..=LONGEST,
+    }
 }
 
 fn text_values(ui: &mut Ui, text: &mut Text) {
@@ -778,5 +801,23 @@ mod tests {
         );
         assert_eq!(fed_by(&graph, bar_node, &library), ["S0"]);
         assert_eq!(feeding(&graph, nodes[2], &library), None);
+    }
+
+    #[test]
+    fn every_presets_starting_values_lie_inside_their_fields_ranges() {
+        for preset in PRESETS {
+            let engram = Engram::new(preset.name(), preset, Look::solid(Rgba::WHITE));
+            for setting in engram.settings() {
+                if let SettingValue::Number(value) = setting.value() {
+                    let range = setting_range(setting.name());
+                    assert!(
+                        range.contains(&value),
+                        "{} {} = {value} is outside {range:?}",
+                        preset.name(),
+                        setting.name()
+                    );
+                }
+            }
+        }
     }
 }

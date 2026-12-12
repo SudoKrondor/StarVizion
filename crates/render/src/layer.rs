@@ -147,8 +147,9 @@ fn shapes(primitive: &Primitive, color: Color32) -> Vec<Shape> {
             corner_radius,
             style,
         } => {
-            let corners =
-                CornerRadius::from(corner_radius.clamp(0.0, rect.size().min_elem() / 2.0));
+            // WHY: a Rectangle a Synapse sizes below 0 is drawn as nothing, not a panic in clamp.
+            let shortest = rect.size().min_elem().max(0.0);
+            let corners = CornerRadius::from(corner_radius.clamp(0.0, shortest / 2.0));
             vec![match style {
                 Style::Filled => Shape::rect_filled(*rect, corners, color),
                 Style::Outlined { thickness } => Shape::rect_stroke(
@@ -247,6 +248,23 @@ mod tests {
         };
         assert_eq!(ellipse.fill, Color32::TRANSPARENT);
         assert_eq!(ellipse.stroke, Stroke::new(2.0, GREEN));
+    }
+
+    #[test]
+    fn a_rectangle_of_negative_size_does_not_panic() {
+        let inside_out = layer(
+            Primitive::Rectangle {
+                rect: Rect::from_min_max(Pos2::new(10.0, 10.0), Pos2::ZERO),
+                corner_radius: 6.0,
+                style: Style::Filled,
+            },
+            1.0,
+        );
+        let drawn = drawn(&inside_out);
+        let [Shape::Rect(rect)] = drawn.as_slice() else {
+            panic!("not one rectangle: {drawn:?}");
+        };
+        assert_eq!(rect.corner_radius, CornerRadius::ZERO);
     }
 
     #[test]

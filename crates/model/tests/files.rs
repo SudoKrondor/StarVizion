@@ -161,6 +161,62 @@ fn a_malformed_node_is_skipped_with_its_wire_and_the_rest_of_the_vizlet_loads() 
 }
 
 #[test]
+fn a_file_that_loaded_in_part_is_backed_up_before_it_is_first_overwritten() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+    let path = file_ending(&folder, ".vizlet.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    json["graph"]["nodes"][0]["kind"]["signal"]["number"] = 0.into();
+    let broken = json.to_string();
+    fs::write(&path, &broken).unwrap();
+    let mut opened = open(&folder);
+    let vizlet = Item::Vizlet(opened.library.vizlet(stick.vizlet.id()).unwrap().clone());
+    let synapse = Item::Synapse(stick.synapse.clone());
+
+    opened.folder.save(&synapse).unwrap();
+    assert!(file_names_ending(&folder, ".bak").is_empty());
+    opened.folder.save(&vizlet).unwrap();
+    opened.folder.save(&vizlet).unwrap();
+
+    let backup = file_ending(&folder, ".vizlet.json.bak");
+    assert_eq!(fs::read_to_string(backup).unwrap(), broken);
+    assert_eq!(file_names_ending(&folder, ".bak").len(), 1);
+    assert!(open(&folder).problems.is_empty());
+}
+
+#[test]
+fn an_earlier_backup_is_never_overwritten() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+    let path = file_ending(&folder, ".vizlet.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    json["graph"]["nodes"][0]["kind"]["signal"]["number"] = 0.into();
+    fs::write(&path, json.to_string()).unwrap();
+    let mut earlier = path.as_os_str().to_owned();
+    earlier.push(".bak");
+    fs::write(&earlier, "earlier").unwrap();
+    let mut opened = open(&folder);
+    let vizlet = Item::Vizlet(opened.library.vizlet(stick.vizlet.id()).unwrap().clone());
+
+    opened.folder.save(&vizlet).unwrap();
+
+    assert_eq!(fs::read_to_string(&earlier).unwrap(), "earlier");
+    assert!(file_ending(&folder, ".vizlet.json.2.bak").exists());
+}
+
+fn file_names_ending(folder: &TempFolder, ending: &str) -> Vec<String> {
+    folder
+        .file_names()
+        .into_iter()
+        .filter(|name| name.ends_with(ending))
+        .collect()
+}
+
+#[test]
 fn a_file_from_a_newer_starvizion_is_refused_and_the_rest_loads() {
     let folder = TempFolder::new();
     let stick = StickDot::new();

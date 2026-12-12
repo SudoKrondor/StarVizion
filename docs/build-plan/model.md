@@ -52,6 +52,12 @@ The device identity type lives here (`DeviceIdentity`, D25), added by Input slic
 
 Hand-off notes, newest first:
 
+- 2026-12-12 (code-integrity review of 94e7102, not a slice). **Fixed now:** `Setting::set` replaces
+  `SettingValueMut` and refuses a changed type or a number that is not finite, and a stored Engram with one is
+  malformed; a file that loaded only in part is copied to `<file name>.bak` before it is first overwritten (Alan;
+  `holoframes-and-persistence.md`). **For slice 6:** put the Vizlet name rule (blank refused, trimmed) in one
+  place in `crates/model`; today the app checks it in more than one.
+
 - 2026-12-11, slice 5 done.
   - Decided (Krondor, approving the plan; [D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots), confirmed by Alan 2026-12-11): the format goes to **2**; format-1 Engrams
     are dropped (D36) and a format-1 Synapse loses its Position, Size and Fill slots, each reported
@@ -63,7 +69,7 @@ Hand-off notes, newest first:
   - Built that way: an `Engram` holds its `Shape` (data only where a shape has values that are not settings: a
     Line's two points and end caps, a Path's points, a Text's words, font and alignment), the preset name, and its
     settings as `Setting { name, value }` with `SettingValue` Number or OnOff (written untagged: `"value": 20.0`).
-    The settings change only with the shape (`apply_preset`) and are edited in place through `SettingValueMut`, so
+    The settings change only with the shape (`apply_preset`) and are edited in place through `SettingValueMut` (`Setting::set` since 2026-12-12), so
     their names and types never drift; a stored Engram whose settings are not exactly its shape's is malformed.
     `Anchor` and `Gradient` are checked on construction and on load. `Slots::settings` keeps only filled setting
     slots, in the order added.

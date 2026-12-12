@@ -5,10 +5,12 @@ use crate::color::Color;
 use crate::error::{ParseError, ParseErrorKind, Span};
 use crate::lexer::{self, Token, TokenKind};
 
-/// How deep the parser may recurse: each parenthesis, call argument, conditional branch, unary
-/// operator and exponent counts as one level.
-// WHY: Vizlet files can be imported from other people, and unbounded nesting such as `((((...` would
-// overflow the stack and take StarVizion down. No hand-written expression comes near this limit.
+/// How deep an expression may nest: each parenthesis, call argument, conditional branch, unary
+/// operator and exponent counts as one level, and so does each further operator in a chain such
+/// as `1 + 1 + 1`, which builds a tree one level deeper per operator.
+// WHY: Vizlet files can be imported from other people, and unbounded nesting such as `((((...`, or
+// a chain of hundreds of operators, would overflow the stack in parsing, compiling or evaluating
+// the tree and take StarVizion down. No hand-written expression comes near this limit.
 const MAX_DEPTH: usize = 64;
 
 /// Parses one StarCalc expression into its syntax tree. Names are not resolved here.
@@ -190,8 +192,22 @@ impl Parser {
         operand: fn(&mut Self) -> ParseResult,
         operator: fn(&TokenKind) -> Option<BinaryOp>,
     ) -> ParseResult {
+        let start = self.depth;
+        let result = self.chain(operand, operator);
+        self.depth = start;
+        result
+    }
+
+    /// The loop of [`Self::left_associative`]: each operator makes the tree one level deeper,
+    /// so each one counts toward [`MAX_DEPTH`] until the chain ends.
+    fn chain(
+        &mut self,
+        operand: fn(&mut Self) -> ParseResult,
+        operator: fn(&TokenKind) -> Option<BinaryOp>,
+    ) -> ParseResult {
         let mut left = operand(self)?;
         while let Some(op) = self.peek().and_then(|token| operator(&token.kind)) {
+            self.deeper()?;
             self.pos += 1;
             let right = operand(self)?;
             left = binary(op, left, right);
@@ -285,16 +301,23 @@ impl Parser {
 
     /// Runs `parse` one nesting level deeper, failing instead once the limit is reached.
     fn nested(&mut self, parse: fn(&mut Self) -> ParseResult) -> ParseResult {
-        if self.depth == MAX_DEPTH {
+        let start = self.depth;
+        self.deeper()?;
+        let result = parse(self);
+        self.depth = start;
+        result
+    }
+
+    /// Goes one level deeper, failing once the limit is reached.
+    fn deeper(&mut self) -> Result<(), ParseError> {
+        if self.depth >= MAX_DEPTH {
             let span = self
                 .peek()
                 .map_or(Span::new(self.end, self.end), |token| token.span);
             return Err(ParseError::new(ParseErrorKind::TooDeep, span));
         }
         self.depth += 1;
-        let result = parse(self);
-        self.depth -= 1;
-        result
+        Ok(())
     }
 
     fn expect(&mut self, kind: &TokenKind, expected: &'static str) -> Result<Span, ParseError> {
@@ -619,9 +642,18 @@ mod tests {
             format!("{}x", "(".repeat(10_000)),
             format!("{}x", "-".repeat(10_000)),
             "2^".repeat(10_000) + "2",
+            "1+".repeat(10_000) + "1",
+            "1*2+".repeat(5_000) + "1",
+            "a && ".repeat(10_000) + "a",
         ] {
             assert_eq!(parse_error(&source).0, ParseErrorKind::TooDeep);
         }
+    }
+
+    #[test]
+    fn a_chain_within_the_limit_parses() {
+        let source = "1+".repeat(40) + "1";
+        assert!(parse(&source).is_ok());
     }
 
     #[test]
