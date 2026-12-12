@@ -709,7 +709,9 @@ preset needs its formula. D28's and D35's "an older format is upgraded on load" 
 
 ## D37. File format 2: D33's Engram shapes and Synapse slots
 
-*Krondor, 2026-12-11, Model slice 5. To show Alan; he may change it after trying it.*
+*Krondor, 2026-12-11, Model slice 5. Confirmed by Alan the same day, every point as built, and the preset starting
+values in `vizlet-and-node-system.md` with them
+([Model5-StarCalc-Answers-2026-12-11.md](Model5-StarCalc-Answers-2026-12-11.md), answers 1 to 6).*
 
 - **The shared format version goes to 2** (D28). Engrams and Synapse slots changed shape with D33, so files with the
   new layout carry a new number instead of sharing format 1 with the old one, which could cause strange problems
@@ -728,7 +730,10 @@ preset needs its formula. D28's and D35's "an older format is upgraded on load" 
 **What it changes:** D28's "format 1 is the first, so nothing is upgraded yet"; the Model brief's slice 5, which
 listed each preset's formula as data.
 
-*Krondor and Alan, 2026-12-11.*
+## D38. Licence: GPL-3.0-or-later
+
+*Krondor and Alan, 2026-12-11. Numbered D25 on `main`, where this branch's D25 (the device identity type) did not
+exist yet.*
 
 StarVizion is licensed under the GNU General Public License, version 3 or (at your option) any later version
 (SPDX `GPL-3.0-or-later`), replacing MIT. No release was made under MIT.
@@ -740,3 +745,19 @@ authors ship their plugins, not StarVizion, and license them as they choose. Bec
 interface it was built against (the WIT bindings and `starvizion-provider-api`, D8, D15), this is granted explicitly
 as an additional permission under GPL-3 section 7, in [LICENSE-PLUGIN-EXCEPTION](../LICENSE-PLUGIN-EXCEPTION). It
 covers plugins only: StarVizion and modified versions of it stay under the GPL.
+
+## D39. `rising()` and `dark()`: the details StarCalc slices 4 and 5 needed
+
+*Alan, 2026-12-11, answers 7 to 10 in [Model5-StarCalc-Answers-2026-12-11.md](Model5-StarCalc-Answers-2026-12-11.md).*
+
+- **`rising()` is false on its first frame,** even if the value is already on. It fires only when it has seen the
+  value go from off to on, so opening a Vizlet with a button held is not a press.
+- **`rising()` in a branch not taken stops watching,** the same rule as `smooth()`: the unused half of `a ? b : c`
+  is never run, so its memory does not move. If the value turned on meanwhile and is still on when the branch is
+  taken again, it fires then.
+- **`dark(colour, amount)` blends toward black:** red, green and blue are each multiplied by `1 - amount`; alpha is
+  unchanged. Half is exactly halfway to black.
+- **`amount` is clamped to 0 to 1:** below 0 leaves the colour unchanged, above 1 is black. It is never an error,
+  as with `smooth()`'s speed, so a driven value that overshoots never breaks the drawing.
+
+**What it changes:** closes the StarCalc brief's two open questions.

@@ -4,19 +4,20 @@
 use crate::color::Color;
 use crate::context::{self, Context, ValueType, Variable};
 use crate::error::{CompileError, CompileErrorKind, EvalError, Span};
-use crate::evaluate::{self, Frame, Value};
+use crate::evaluate::{self, Frame, Memory, Value};
 use crate::functions::{self, Function, Signature};
 use crate::parser::{self, BinaryOp, Expr, ExprKind, UnaryOp};
 
-/// What an expression is written for, which decides the type it must produce and whether `t` and
-/// `smooth()` are available.
+/// What an expression is written for, which decides the type it must produce and whether `t`,
+/// `smooth()` and `rising()` are available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expect {
     /// A local: any type, which [`CompiledExpr::result_type`] reports.
     Any,
     /// A NeuroNode property or a Synapse output of this type.
     Type(ValueType),
-    /// A Parametric primitive's `x` or `y`: a number, with `t` available and `smooth()` not.
+    /// A Parametric primitive's `x` or `y`: a number, with `t` available and `smooth()` and
+    /// `rising()` not.
     SweepPoint,
 }
 
@@ -26,6 +27,10 @@ pub enum Expect {
 pub struct CompiledExpr {
     root: Node,
     result_type: ValueType,
+    /// How many `smooth()` calls the expression makes, each with its own memory slot.
+    smooth_calls: usize,
+    /// How many `rising()` calls the expression makes, each with its own memory slot.
+    rising_calls: usize,
 }
 
 impl CompiledExpr {
@@ -34,8 +39,16 @@ impl CompiledExpr {
         self.result_type
     }
 
+    /// A fresh [`Memory`] for this expression's `smooth()` and `rising()` calls, as on their first
+    /// frame. Make it once and hand it to every [`CompiledExpr::evaluate`]; this allocates, so it
+    /// does not belong on the per-frame path.
+    pub fn memory(&self) -> Memory {
+        Memory::new(self.smooth_calls, self.rising_calls)
+    }
+
     /// Evaluates the expression against `frame`, without allocating. The value has
-    /// [`CompiledExpr::result_type`]'s type.
+    /// [`CompiledExpr::result_type`]'s type. Its `smooth()` and `rising()` calls read and update
+    /// `memory`; a call in a branch that is not taken leaves its slot as it was.
     ///
     /// # Errors
     ///
@@ -44,16 +57,27 @@ impl CompiledExpr {
     ///
     /// # Panics
     ///
-    /// If `frame` does not match the context the expression was compiled against: a missing or
-    /// wrongly typed input or local, or no `t` for a Parametric `x` or `y`.
-    pub fn evaluate<'a>(&'a self, frame: &Frame<'a>) -> Result<Value<'a>, EvalError> {
-        evaluate::evaluate(&self.root, frame)
+    /// If `frame` does not match the context the expression was compiled against (a missing or
+    /// wrongly typed input or local, or no `t` for a Parametric `x` or `y`), or if `memory` was not
+    /// made by this expression's [`CompiledExpr::memory`].
+    pub fn evaluate<'a>(
+        &'a self,
+        frame: &Frame<'a>,
+        memory: &mut Memory,
+    ) -> Result<Value<'a>, EvalError> {
+        assert!(
+            memory.fits(self.smooth_calls, self.rising_calls),
+            "the memory was made by this expression's `memory()`"
+        );
+        evaluate::evaluate(&self.root, frame, memory)
     }
 
-    /// Whether the expression reads `time` or `deltaTime`, so it is evaluated every frame, not
-    /// only when an input changes (D22). A branch that is not taken still counts.
-    pub fn reads_time(&self) -> bool {
-        self.root.reads_time()
+    /// Whether the expression is evaluated every frame, not only when an input changes (D22): it
+    /// reads `time` or `deltaTime`, or calls `smooth()` (which moves on every frame) or `rising()`
+    /// (which must turn false again the frame after it fires). A branch that is not taken still
+    /// counts.
+    pub fn ticks(&self) -> bool {
+        self.root.ticks()
     }
 }
 
@@ -71,9 +95,11 @@ pub fn compile(
 ) -> Result<CompiledExpr, CompileError> {
     let expr = parser::parse(source)?;
     let span = expr.span;
-    let checker = Checker {
+    let mut checker = Checker {
         context,
         in_sweep: expect == Expect::SweepPoint,
+        smooth_calls: 0,
+        rising_calls: 0,
     };
     let (root, result_type) = checker.check(expr)?;
     let expected = match expect {
@@ -88,7 +114,12 @@ pub fn compile(
         };
         return Err(CompileError::new(kind, span));
     }
-    Ok(CompiledExpr { root, result_type })
+    Ok(CompiledExpr {
+        root,
+        result_type,
+        smooth_calls: checker.smooth_calls,
+        rising_calls: checker.rising_calls,
+    })
 }
 
 /// A compiled expression's tree. Operators and functions are resolved to what their operand types
@@ -120,21 +151,33 @@ pub(crate) enum Node {
         function: Function,
         args: Vec<Node>,
     },
+    /// `smooth(value, speed)`, remembering its last output in its memory slot.
+    Smooth {
+        slot: usize,
+        value: Box<Node>,
+        speed: Box<Node>,
+    },
+    /// `rising(onoff)`, remembering its last value in its memory slot.
+    Rising {
+        slot: usize,
+        value: Box<Node>,
+    },
 }
 
 impl Node {
-    fn reads_time(&self) -> bool {
+    fn ticks(&self) -> bool {
         match self {
             Node::Variable(variable) => matches!(variable, Variable::Time | Variable::DeltaTime),
             Node::Number(_) | Node::Boolean(_) | Node::Color(_) | Node::Text(_) => false,
-            Node::Unary { operand, .. } => operand.reads_time(),
-            Node::Binary { left, right, .. } => left.reads_time() || right.reads_time(),
+            Node::Smooth { .. } | Node::Rising { .. } => true,
+            Node::Unary { operand, .. } => operand.ticks(),
+            Node::Binary { left, right, .. } => left.ticks() || right.ticks(),
             Node::Conditional {
                 condition,
                 if_true,
                 if_false,
-            } => condition.reads_time() || if_true.reads_time() || if_false.reads_time(),
-            Node::Call { args, .. } => args.iter().any(Node::reads_time),
+            } => condition.ticks() || if_true.ticks() || if_false.ticks(),
+            Node::Call { args, .. } => args.iter().any(Node::ticks),
         }
     }
 }
@@ -145,10 +188,14 @@ struct Checker<'a> {
     context: &'a Context,
     /// Compiling a Parametric `x` or `y`.
     in_sweep: bool,
+    /// The `smooth()` calls checked so far, which number their memory slots.
+    smooth_calls: usize,
+    /// The `rising()` calls checked so far, which number their memory slots.
+    rising_calls: usize,
 }
 
 impl Checker<'_> {
-    fn check(&self, expr: Expr) -> Checked {
+    fn check(&mut self, expr: Expr) -> Checked {
         let span = expr.span;
         match expr.kind {
             ExprKind::Number(value) => Ok((Node::Number(value), ValueType::Number)),
@@ -213,7 +260,7 @@ impl Checker<'_> {
         Ok((Node::Variable(Variable::SweepParameter), ValueType::Number))
     }
 
-    fn unary(&self, op: UnaryOp, operand: Expr, span: Span) -> Checked {
+    fn unary(&mut self, op: UnaryOp, operand: Expr, span: Span) -> Checked {
         let (operand, found) = self.check(operand)?;
         let (operator, expected) = match op {
             UnaryOp::Negate => ("-", ValueType::Number),
@@ -234,7 +281,7 @@ impl Checker<'_> {
         Ok((node, expected))
     }
 
-    fn binary(&self, op: BinaryOp, left: Expr, right: Expr, span: Span) -> Checked {
+    fn binary(&mut self, op: BinaryOp, left: Expr, right: Expr, span: Span) -> Checked {
         let (left, left_type) = self.check(left)?;
         let (right, right_type) = self.check(right)?;
         let Some(result_type) = binary_result(op, left_type, right_type) else {
@@ -255,7 +302,13 @@ impl Checker<'_> {
         Ok((node, result_type))
     }
 
-    fn conditional(&self, condition: Expr, if_true: Expr, if_false: Expr, span: Span) -> Checked {
+    fn conditional(
+        &mut self,
+        condition: Expr,
+        if_true: Expr,
+        if_false: Expr,
+        span: Span,
+    ) -> Checked {
         let condition_span = condition.span;
         let (condition, condition_type) = self.check(condition)?;
         if condition_type != ValueType::Boolean {
@@ -279,7 +332,7 @@ impl Checker<'_> {
         Ok((node, true_type))
     }
 
-    fn call(&self, name: String, name_span: Span, args: Vec<Expr>) -> Checked {
+    fn call(&mut self, name: String, name_span: Span, args: Vec<Expr>) -> Checked {
         let Some(builtin) = functions::find(&name) else {
             let kind = CompileErrorKind::UnknownFunction(name);
             return Err(CompileError::new(kind, name_span));
@@ -294,14 +347,14 @@ impl Checker<'_> {
         }
         let (function, result_type) = match builtin.signature {
             Signature::Lerp => return self.lerp(args),
+            Signature::Smooth | Signature::Rising if self.in_sweep => {
+                let kind = CompileErrorKind::RemembersInSweep(builtin.name);
+                return Err(CompileError::new(kind, name_span));
+            }
+            Signature::Smooth => return self.smooth(args),
+            Signature::Rising => return self.rising(args),
             Signature::Numbers { function, result } => (function, result),
         };
-        if function == Function::Smooth && self.in_sweep {
-            return Err(CompileError::new(
-                CompileErrorKind::SmoothInSweep,
-                name_span,
-            ));
-        }
         let args = args
             .into_iter()
             .map(|arg| self.argument(builtin.name, arg, ValueType::Number))
@@ -310,7 +363,7 @@ impl Checker<'_> {
     }
 
     /// `lerp(a, b, factor)` blends two numbers or two colors.
-    fn lerp(&self, args: Vec<Expr>) -> Checked {
+    fn lerp(&mut self, args: Vec<Expr>) -> Checked {
         let [a, b, factor] =
             <[Expr; 3]>::try_from(args).expect("the caller checked that lerp has 3 arguments");
         let a_span = a.span;
@@ -336,8 +389,36 @@ impl Checker<'_> {
         Ok((node, a_type))
     }
 
+    /// `smooth(value, speed)` takes the next `smooth()` memory slot.
+    fn smooth(&mut self, args: Vec<Expr>) -> Checked {
+        let [value, speed] =
+            <[Expr; 2]>::try_from(args).expect("the caller checked that smooth has 2 arguments");
+        let value = self.argument("smooth", value, ValueType::Number)?;
+        let speed = self.argument("smooth", speed, ValueType::Number)?;
+        let node = Node::Smooth {
+            slot: self.smooth_calls,
+            value: Box::new(value),
+            speed: Box::new(speed),
+        };
+        self.smooth_calls += 1;
+        Ok((node, ValueType::Number))
+    }
+
+    /// `rising(onoff)` takes the next `rising()` memory slot.
+    fn rising(&mut self, args: Vec<Expr>) -> Checked {
+        let [value] =
+            <[Expr; 1]>::try_from(args).expect("the caller checked that rising has 1 argument");
+        let value = self.argument("rising", value, ValueType::Boolean)?;
+        let node = Node::Rising {
+            slot: self.rising_calls,
+            value: Box::new(value),
+        };
+        self.rising_calls += 1;
+        Ok((node, ValueType::Boolean))
+    }
+
     fn argument(
-        &self,
+        &mut self,
         function: &'static str,
         arg: Expr,
         expected: ValueType,
@@ -613,10 +694,14 @@ mod tests {
             ("map", Arity::Exactly(5)),
             ("lerp", Arity::Exactly(3)),
             ("smooth", Arity::Exactly(2)),
+            ("rising", Arity::Exactly(1)),
             ("format", Arity::Exactly(2)),
             ("rgba", Arity::Exactly(4)),
         ];
-        let call = |name: &str, count: usize| format!("{name}({})", vec!["1"; count].join(", "));
+        let call = |name: &str, count: usize| {
+            let argument = if name == "rising" { "true" } else { "1" };
+            format!("{name}({})", vec![argument; count].join(", "))
+        };
         for (name, arity) in functions {
             let (fewest, too_many) = match arity {
                 Arity::Exactly(n) => (n, Some(n + 1)),
@@ -643,6 +728,30 @@ mod tests {
         assert_eq!(type_of("format(wheel, 1)"), Text);
         assert_eq!(type_of("rgba(wheel, 0, 0, 1)"), Color);
         assert_eq!(type_of("\"Speed: \" + format(wheel, 1)"), Text);
+        assert_eq!(type_of("smooth(wheel, 2)"), Number);
+        assert_eq!(type_of("rising(fire)"), Boolean);
+        assert_eq!(
+            error("rising(wheel)"),
+            (
+                K::ArgumentType {
+                    function: "rising",
+                    expected: "a boolean",
+                    found: Number
+                },
+                span(7, 12)
+            )
+        );
+        assert_eq!(
+            error("smooth(wheel, fire)"),
+            (
+                K::ArgumentType {
+                    function: "smooth",
+                    expected: "a number",
+                    found: Boolean
+                },
+                span(14, 18)
+            )
+        );
         assert_eq!(
             error("clamp(wheel, fire, 1)"),
             (
@@ -680,7 +789,7 @@ mod tests {
     }
 
     #[test]
-    fn t_and_smooth_follow_the_parametric_rules() {
+    fn t_smooth_and_rising_follow_the_parametric_rules() {
         let context = neuronode();
         let sweep = compile(
             "cos(t) * centerX + smooth(wheel, 2) * 0",
@@ -692,7 +801,11 @@ mod tests {
         assert!(compile("smooth(wheel, 2)", &context, Expect::Any).is_ok());
         assert_eq!(
             error_in("1 + smooth(wheel, 2)", &context, Expect::SweepPoint),
-            (K::SmoothInSweep, span(4, 10))
+            (K::RemembersInSweep("smooth"), span(4, 10))
+        );
+        assert_eq!(
+            error_in("rising(fire) ? t : 0", &context, Expect::SweepPoint),
+            (K::RemembersInSweep("rising"), span(0, 6))
         );
         assert_eq!(
             error_in("t > 1", &context, Expect::SweepPoint),
@@ -744,17 +857,46 @@ mod tests {
     }
 
     #[test]
-    fn reports_whether_it_reads_time() {
+    fn reports_whether_it_ticks() {
         for (source, expected) in [
             ("wheel * width", false),
             ("sin(time)", true),
             ("wheel + deltaTime", true),
             ("fire ? 1 : -time", true),
             ("max(1, 2, abs(time))", true),
+            ("smooth(wheel, 2)", true),
+            ("fire ? 0 : smooth(wheel, 2)", true),
+            ("rising(fire)", true),
         ] {
             let compiled = compile(source, &neuronode(), Expect::Any).unwrap();
-            assert_eq!(compiled.reads_time(), expected, "{source}");
+            assert_eq!(compiled.ticks(), expected, "{source}");
         }
+    }
+
+    #[test]
+    fn each_smooth_and_rising_call_has_its_own_slot() {
+        let compiled = compile(
+            "smooth(wheel, 1) + (rising(fire) ? smooth(smooth(wheel, 2), 3) : 0)",
+            &neuronode(),
+            Expect::Any,
+        )
+        .unwrap();
+        assert_eq!((compiled.smooth_calls, compiled.rising_calls), (3, 1));
+        let Node::Binary { left, right, .. } = &compiled.root else {
+            panic!("{:?}", compiled.root)
+        };
+        assert!(matches!(**left, Node::Smooth { slot: 0, .. }));
+        let Node::Conditional {
+            condition, if_true, ..
+        } = &**right
+        else {
+            panic!("{right:?}")
+        };
+        assert!(matches!(**condition, Node::Rising { slot: 0, .. }));
+        let Node::Smooth { slot: 2, value, .. } = &**if_true else {
+            panic!("{if_true:?}")
+        };
+        assert!(matches!(**value, Node::Smooth { slot: 1, .. }));
     }
 
     #[test]
@@ -790,6 +932,13 @@ mod tests {
         assert_eq!(
             message("t"),
             "`t` is only available in a Parametric x and y"
+        );
+        let in_sweep = compile("smooth(t, 1)", &neuronode(), Expect::SweepPoint)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            in_sweep,
+            "`smooth()` cannot be used in a Parametric x or y; use it in a local"
         );
     }
 }

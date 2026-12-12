@@ -25,25 +25,24 @@ StarCalc knows nothing about windows, devices, files or any game.
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starcalc/Cargo.toml` | Crate manifest; no dependencies, `allocation-counter` as a dev-dependency | scaffold, 3 |
-| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3 |
+| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4 |
 | `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels and color `lerp` | 1, 3 |
-| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError` and `EvalError` with editor messages | 1, 2, 3 |
+| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError` and `EvalError` with editor messages | 1, 2, 3, 4 |
 | `crates/starcalc/src/lexer.rs` | Tokens, `tokenize` and `is_name` (crate-private) | 1, 2 |
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1 |
 | `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules), the reserved names, resolved `Variable` slots | 2 |
-| `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function` | 2 |
-| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (with `evaluate` and `reads_time`) and its typed, name-resolved `Node` tree | 2, 3, Render 9 |
-| `crates/starcalc/src/evaluate.rs` | `Value`, `Frame` and the evaluator: every operator and function but `smooth()` and `format()`, runtime failures | 3 |
-| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation, succeeding or failing, allocates nothing | 3 |
+| `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function`; `smooth` and `rising` have signatures of their own | 2, 4 |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (with `memory`, `evaluate` and `ticks`) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, Render 9 |
+| `crates/starcalc/src/evaluate.rs` | `Value`, `Frame`, `Memory` and the evaluator: every operator and function but `format()`, runtime failures | 3, 4 |
+| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation, succeeding or failing, with or without `smooth()` and `rising()`, allocates nothing | 3, 4 |
 
 ## Open questions
 
 Gaps the design doc still leaves. Each is settled in the slice named, and the answer goes into
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
-- **`rising()`'s first frame, and whether a branch not taken updates its memory.** Settled in slice 4.
-- **`dark(colour, amount)`'s exact formula** (for example, a blend toward black keeping the alpha) and what an
-  `amount` outside 0 to 1 does. Settled in the slice that adds it, slice 5.
+None at the moment. `rising()`'s first frame and branch rule, and `dark()`'s formula and range, were settled by Alan
+on 2026-12-11 (D39) and are in the design doc.
 
 Settled 2026-11-24 and recorded in the design doc: lexical rules and the nesting limit, precedence and associativity, case sensitivity, bare color
 literals, strict typing, strict name rules, runtime failures, `%` and `round`, `smooth()` state, the fallback for
@@ -57,6 +56,27 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-11, slice 4 done.
+  - Decided (Krondor, approving the plan; recorded in `docs/starcalc-expression-engine.md`, Parametric Evaluation and
+    Helper Functions, and in `docs/signals-and-synapses.md`, When things run): `rising()` in a Parametric `x`/`y` is
+    a compile error, like `smooth()` (`CompileErrorKind::SmoothInSweep` became `RemembersInSweep(function)`). An
+    expression that calls `smooth()` or `rising()` ticks for as long as it holds the call: `rising()` must run again
+    the frame after it fires to turn false, and "settled" for `smooth()` needs a threshold nobody has chosen yet.
+    `CompiledExpr::reads_time()` is renamed `ticks()` and counts both calls.
+  - API: `CompiledExpr::memory()` makes a `Memory` (allocates once); `evaluate(&frame, &mut memory)` reads and
+    updates it, and panics on a memory made by an expression with a different number of calls. `Memory` keeps
+    `smooth()` outputs and `rising()` last values in two lists, numbered by the `Checker` as calls are checked
+    (`Node::Smooth { slot, .. }`, `Node::Rising { slot, .. }`). The evaluator is now an `Evaluation { frame, memory
+    }` with methods. `Function::Smooth` is gone; `EvalError::NotYetSupported` covers only `format()` and joining
+    text.
+  - Found: short-circuiting reaches memory too. In `rising(fire) && rising(fire)` the second call does not see the
+    frames where the first is false, so it can miss a press: D39's rule, as intended, and shown in the tests.
+  - For slice 5: a Synapse or NeuroNode set keeps one `Memory` per compiled expression (or slice 5 merges them into
+    one buffer per set); recompiling an expression means a fresh memory. The set's "ticks" report is the `ticks()`
+    of its expressions. If the "until settled" refinement is wanted, `Memory` is where to look for it.
+  - Not this slice: `engram` is reserved (D33) but is not in `RESERVED_NAMES` (`crates/starcalc/src/context.rs`);
+    slice 5 adds it with `engram.<name>`.
 
 - 2026-12-06 (docs, not a slice): **the slot questions are settled** in [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan; his answers and the Matrix
   follow-ups are in `docs/StarCalc-Slot-Answers-2026-12-06.md` and `docs/StarCalc-Slot-Followups-2026-12-06.md`).
@@ -92,7 +112,7 @@ Hand-off notes, newest first:
     locals (`Synapse::locals`), and input defaults as literals (`ValueInput::default`).
   - 2026-12-06: Alan answered all five ([answers](../StarCalc-Slot-Answers-2026-12-06.md)).
 
-- 2026-12-04 (Render and editor slice 9, not a StarCalc slice): `CompiledExpr::reads_time()` was added for the
+- 2026-12-04 (Render and editor slice 9, not a StarCalc slice): `CompiledExpr::reads_time()` (now `ticks()`) was added for the
   proof-of-concept Vizlet: whether an expression reads `time` or `deltaTime`, counting branches not taken. Slice 5's
   "reads time" report can build on it.
 
@@ -203,7 +223,7 @@ Done when: tests cover every function and operator against known values, includi
 `round` on halves, `rgba` and color `lerp` clamping, short-circuiting (`b != 0 ? a / b : 0` with `b` = 0), and each
 runtime failure case. A test or benchmark shows repeated evaluation does not allocate.
 
-### 4. `smooth()` and `rising()`: **next**
+### 4. `smooth()` and `rising()`: **done** 2026-12-11
 
 Produces: `smooth(value, speed)` as the design doc's Helper Functions describe it: one state slot per call site,
 fixed at compile time, driven by `deltaTime`. `rising(onoff)` (D33, 2026-12-06) uses the same state slots: true for
@@ -211,10 +231,11 @@ exactly the frame its value turns on.
 
 Done when: tests feed known values over simulated frames and check speed 0.0 (no smoothing), a middle value and
 10.0, the first-frame value, that 90 Hz and 144 Hz converge alike, that call sites are independent, and that a
-branch not taken does not advance its state. For `rising()`: true on the off-to-on frame only, false while held and on
-release, and its first frame as the open question settles it.
+branch not taken does not advance its state. For `rising()` (D39): true on the off-to-on frame only, false while held
+and on release, false on its first frame even when the value is already on, and a branch not taken leaves its memory
+as it was.
 
-### 5. Synapse and NeuroNode evaluation: todo
+### 5. Synapse and NeuroNode evaluation: **next**
 
 *Reshaped 2026-12-04 (Alan's proposal, D22; to agree with Krondor): one evaluator for any expression set, so a
 Synapse and a NeuroNode share it. Deciding when to evaluate (changed inputs, order between Synapses) is the app's job
@@ -223,15 +244,17 @@ Synapse and a NeuroNode share it. Deciding when to evaluate (changed inputs, ord
 Produces: evaluating one expression set, a Synapse's (named inputs, locals, typed outputs) or a NeuroNode's (input
 pins, locals, properties, window variables), compiled once, in the documented order: locals top to bottom (each sees
 the ones above it), then outputs or property expressions. The caller owns the output buffer, so repeated evaluation
-does not allocate, and the set reports whether it reads `time`/`deltaTime` (it ticks). Synapse slots (D33): inputs
+does not allocate, and the set reports whether it ticks (`CompiledExpr::ticks()`: it reads `time`/`deltaTime` or
+calls `smooth()` or `rising()`). Synapse slots (D33): inputs
 as plain names, `engram.<name>` (the lexer allows `.` after `engram` only), each slot run once per Engram on the
-Object pins; and the functions `length(x, y)` and `dark(colour, amount)`. Failures follow Error Handling: last good value, else the fixed
+Object pins; and the functions `length(x, y)` and `dark(colour, amount)` (D39: a blend toward black keeping alpha,
+`amount` clamped to 0 to 1). Failures follow Error Handling: last good value, else the fixed
 default, dependents of a failed local fail too, the node is flagged, and the error is logged when it starts, not
 on every frame. The caller always receives plain values.
 
 Done when: tests cover ordering, a local referring to a later local (an error), a failing local and its
 dependents, last-good-value and default fallback, failure isolation, a Synapse set and a NeuroNode set, the
-"reads time" report, and no allocation on repeated evaluation. Logs through `tracing` (D19), which this slice adds to `crates/starcalc` as its first
+"ticks" report, `dark()` at 0, 0.5, 1 and outside that range, and no allocation on repeated evaluation. Logs through `tracing` (D19), which this slice adds to `crates/starcalc` as its first
 dependency.
 
 ### 6. Parametric sweep: todo

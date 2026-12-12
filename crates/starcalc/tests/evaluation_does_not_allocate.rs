@@ -1,5 +1,6 @@
 //! Evaluating a compiled expression again and again allocates nothing, whether it succeeds or
-//! fails (`docs/CODING_STANDARD.md`, Concurrency and the Render Loop).
+//! fails, and whether or not it remembers through `smooth()` and `rising()`
+//! (`docs/CODING_STANDARD.md`, Concurrency and the Render Loop).
 
 use starvizion_starcalc::{
     Color, CompiledExpr, Context, EvalError, Expect, Frame, Value, ValueType, compile,
@@ -40,7 +41,12 @@ fn repeated_evaluation_does_not_allocate() {
         compiled("fire ? label : \"off\"", Expect::Type(ValueType::Text)),
         compiled("cos(t) * centerX", Expect::SweepPoint),
         compiled("throttle / zero", Expect::Any),
+        compiled(
+            "smooth(throttle, 5) + (rising(fire) ? smooth(angle, 2) : 0)",
+            Expect::Type(ValueType::Number),
+        ),
     ];
+    let mut memories: Vec<_> = expressions.iter().map(CompiledExpr::memory).collect();
     let locals = [Value::Number(90.0)];
     let frame = Frame {
         inputs: &INPUTS,
@@ -56,7 +62,8 @@ fn repeated_evaluation_does_not_allocate() {
     let allocations = allocation_counter::measure(|| {
         for _ in 0..1_000 {
             results.clear();
-            results.extend(expressions.iter().map(|expr| expr.evaluate(&frame)));
+            let evaluations = expressions.iter().zip(&mut memories);
+            results.extend(evaluations.map(|(expr, memory)| expr.evaluate(&frame, memory)));
         }
     });
 

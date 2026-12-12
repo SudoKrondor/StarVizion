@@ -145,7 +145,7 @@ A NeuroNode can define **local expressions** — named computed values evaluated
 
 For Parametric primitives, StarCalc is evaluated in a loop — the sweep parameter is injected at each step alongside all standard variables, while all input, window, and time variables remain constant across the steps within a single frame. This means a Parametric node's shape can be both mathematically defined and reactive to input simultaneously.
 
-`smooth()` cannot be used in a Parametric primitive's `x` and `y` expressions (*settled by Krondor, 2026-11-27*). They run once per step, so its state would advance many times a frame. That is an error found as the expression is typed. To smooth an input a Parametric shape uses, smooth it in a local: locals are evaluated once per frame, before the sweep.
+`smooth()` cannot be used in a Parametric primitive's `x` and `y` expressions (*settled by Krondor, 2026-11-27*). They run once per step, so its state would advance many times a frame. That is an error found as the expression is typed. To smooth an input a Parametric shape uses, smooth it in a local: locals are evaluated once per frame, before the sweep. `rising()` follows the same rule for the same reason (*settled by Krondor, 2026-12-11, StarCalc slice 4*): in `x` or `y` it would compare one step with the step before, so it is an error there too, and belongs in a local.
 
 ## Error Handling
 
@@ -217,9 +217,15 @@ In addition to the standard math functions above, StarCalc provides:
 
 *`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
 `rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula
-can neither read nor set that memory. It is true for exactly one frame, the frame the value turns on. Still to settle
-in StarCalc slice 4: its first frame, and whether a branch not taken updates it. `dark()`'s exact formula (for
-example, a blend toward black that keeps the alpha) and the range of `amount` are settled in the slice that adds it.
+can neither read nor set that memory. It is true for exactly one frame, the frame the value turns on.
+
+*Settled by Alan, 2026-12-11 ([D39](DECISIONS.md#d39-rising-and-dark-the-details-starcalc-slices-4-and-5-needed)):*
+- `rising()` is false on its first frame, even if the value is already on: opening a Vizlet with a button held is
+  not a press.
+- In a branch not taken, `rising()` stops watching, as `smooth()` does. If the value turned on meanwhile and is still
+  on when the branch is taken again, it fires then.
+- `dark(colour, amount)` multiplies red, green and blue by `1 - amount` and keeps alpha. `amount` is clamped to 0
+  to 1, never an error.
 
 **`smooth()` behaviour** (*settled by Krondor, 2026-11-24, leaning to performance*):
 - Each `smooth()` call in an expression keeps its own state, in a slot fixed when the expression is compiled. Two calls in one expression never share it, and a frame costs no lookup.
@@ -230,6 +236,13 @@ example, a blend toward black that keeps the alpha) and the range of `amount` ar
   covers 63% of a sudden change in about 1 second. Each frame the output moves toward the input by
   `1 - e^(-deltaTime / τ)` of the remaining gap. `speed` below 0 counts as 0 and above 10 as 10.
 - On the first frame `deltaTime` is `0`, which fits: the first frame returns the input unchanged anyway.
+
+**Evaluated every frame** (*settled by Krondor, 2026-12-11, StarCalc slice 4*). An expression that calls `smooth()`
+or `rising()` is ticking, like one that reads `time`, for as long as it holds the call (D22 asks only "while a
+`smooth()` has not settled"). `rising()` needs this to be true for one frame only: evaluated only when its value
+changes, it would stay true until the button is released. Stopping once every `smooth()` has settled needs a
+threshold for "settled" and is left for later; evaluating a few expressions a frame costs little, and only a value
+that changed is redrawn (D21).
 
 ### Reserved Names
 

@@ -108,7 +108,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 **How presets are drawn** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*): natively in Rust first, but only if their settings still work as settings (rounded corners, star points, polygon sides). A preset that cannot support its settings natively is drawn through its StarCalc formula instead.
 
-**Starting values** (*Krondor, 2026-12-11, Model slice 5; for Alan to try and change*). A user starts from something visible and adjusts it. Settings are named as formulas read them; lengths are logical pixels, angles degrees.
+**Starting values** (*Krondor, 2026-12-11, Model slice 5; confirmed by Alan the same day, [D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)*). A user starts from something visible and adjusts it. Settings are named as formulas read them; lengths are logical pixels, angles degrees.
 
 | Shape | Settings and starting values |
 |---|---|

@@ -30,7 +30,6 @@ pub(crate) enum Function {
     Map,
     LerpNumber,
     LerpColor,
-    Smooth,
     Format,
     Rgba,
 }
@@ -71,6 +70,10 @@ pub(crate) enum Signature {
     },
     /// `lerp(a, b, factor)`: `a` and `b` are two numbers or two colors, `factor` a number.
     Lerp,
+    /// `smooth(value, speed)`: two numbers, returning a number. It remembers its last output.
+    Smooth,
+    /// `rising(onoff)`: a boolean, returning a boolean. It remembers its value last time.
+    Rising,
 }
 
 /// A built-in function as an expression names it.
@@ -136,7 +139,16 @@ const BUILTINS: &[Builtin] = &[
     numbers("max", Arity::AtLeast(2), Function::Max),
     numbers("clamp", Arity::Exactly(3), Function::Clamp),
     numbers("map", Arity::Exactly(5), Function::Map),
-    numbers("smooth", Arity::Exactly(2), Function::Smooth),
+    Builtin {
+        name: "smooth",
+        arity: Arity::Exactly(2),
+        signature: Signature::Smooth,
+    },
+    Builtin {
+        name: "rising",
+        arity: ONE,
+        signature: Signature::Rising,
+    },
     returning(
         "format",
         Arity::Exactly(2),

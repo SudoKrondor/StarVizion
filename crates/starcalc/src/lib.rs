@@ -5,7 +5,9 @@
 //! [`compile`] checks one expression against a [`Context`] (the inputs and locals it may read) and
 //! returns a [`CompiledExpr`] with a known [`ValueType`], or a [`CompileError`] whose [`Span`]
 //! marks the text the editor should flag. [`CompiledExpr::evaluate`] then turns a [`Frame`] of
-//! variable values into a [`Value`] without allocating, or reports a runtime [`EvalError`].
+//! variable values into a [`Value`] without allocating, or reports a runtime [`EvalError`]. What
+//! the expression's `smooth()` and `rising()` calls remember between frames is a [`Memory`] the
+//! caller keeps, made once by [`CompiledExpr::memory`].
 
 #![forbid(unsafe_code)]
 
@@ -22,5 +24,5 @@ pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
 pub use context::{Context, ValueType};
 pub use error::{CompileError, CompileErrorKind, EvalError, NameError, ParseErrorKind, Span};
-pub use evaluate::{Frame, Value};
+pub use evaluate::{Frame, Memory, Value};
 pub use functions::Arity;

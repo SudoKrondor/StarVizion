@@ -244,7 +244,10 @@ StarVizion does not recalculate everything every frame:
 5. Everything else keeps its last result and is not redrawn.
 
 Anything that reads `time` or `deltaTime`, and a `smooth()` that has not settled, is **ticking** and is evaluated
-every frame while it ticks.
+every frame while it ticks. *Settled by Krondor, 2026-12-11, StarCalc slice 4:* for now an expression that calls
+`smooth()` or `rising()` ticks for as long as it holds the call, settled or not: `rising()` has to be evaluated
+again the frame after it fires to turn false, and telling when a `smooth()` has settled needs a threshold not yet
+chosen ([StarCalc — Helper Functions](starcalc-expression-engine.md#helper-functions)).
 
 ## Failures
 

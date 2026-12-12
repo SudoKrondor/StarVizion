@@ -53,7 +53,7 @@ The device identity type lives here (`DeviceIdentity`, D25), added by Input slic
 Hand-off notes, newest first:
 
 - 2026-12-11, slice 5 done.
-  - Decided (Krondor, approving the plan; [D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots), for Alan to try): the format goes to **2**; format-1 Engrams
+  - Decided (Krondor, approving the plan; [D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots), confirmed by Alan 2026-12-11): the format goes to **2**; format-1 Engrams
     are dropped (D36) and a format-1 Synapse loses its Position, Size and Fill slots, each reported
     (`LoadProblem::OldEngram`, `DroppedSlot`). A `Fill` setting slot reaches every Engram. Preset formulas wait for
     StarCalc 6. Native drawing of the other 12 shapes is split off into **Render 12**, now before Render 5 on the

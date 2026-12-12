@@ -202,7 +202,8 @@ Hand-off notes, newest first:
     created transparent and `clear_color` is fully transparent. `App::logic` runs even while the main window is
     minimised, so evaluation lives there, not in `ui`. A deferred viewport (`show_viewport_deferred` plus
     `request_repaint_of`) redraws on its own, so the Vizlet window repaints only when its layer changed. StarCalc
-    gained `CompiledExpr::reads_time()`: while a shown field reads time, the main window repaints every frame too.
+    gained `CompiledExpr::reads_time()` (renamed `ticks()` by StarCalc slice 4, 2026-12-11): while a shown field reads
+    time, the main window repaints every frame too.
   - Not built: click-through, the live window's right-click menu, Lock, saving anything. Desktop+ and OBS capture
     and covered windows are untested.
   - For slice 4: `VizletWindow`, `starvizion_render::Layer` and `paint` are the starting point; slice 4 takes one

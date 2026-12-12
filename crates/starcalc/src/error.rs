@@ -171,8 +171,9 @@ pub enum CompileErrorKind {
     NotInSynapse(String),
     /// `t` used outside a Parametric primitive's `x` and `y`.
     SweepParameterOutsideSweep,
-    /// `smooth()` in a Parametric primitive's `x` or `y`, which run once per step.
-    SmoothInSweep,
+    /// `smooth()` or `rising()`, named here, in a Parametric primitive's `x` or `y`. Those run once
+    /// per step, so the call's memory would move many times a frame.
+    RemembersInSweep(&'static str),
     /// A call with the wrong number of arguments.
     WrongArgumentCount {
         function: &'static str,
@@ -227,9 +228,9 @@ impl fmt::Display for CompileErrorKind {
             Self::SweepParameterOutsideSweep => {
                 write!(f, "`t` is only available in a Parametric x and y")
             }
-            Self::SmoothInSweep => write!(
+            Self::RemembersInSweep(function) => write!(
                 f,
-                "`smooth()` cannot be used in a Parametric x or y; smooth the value in a local"
+                "`{function}()` cannot be used in a Parametric x or y; use it in a local"
             ),
             Self::WrongArgumentCount {
                 function,
@@ -312,8 +313,7 @@ pub enum EvalError {
     NotANumber,
     /// `clamp(x, min, max)` with `min` greater than `max`.
     ClampRangeInverted,
-    /// Something StarCalc compiles but does not evaluate yet: `smooth()` (slice 4), and `format()`
-    /// and joining text (slice 7).
+    /// Something StarCalc compiles but does not evaluate yet: `format()` and joining text (slice 7).
     NotYetSupported(&'static str),
 }
 
