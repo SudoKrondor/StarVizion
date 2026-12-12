@@ -761,3 +761,21 @@ covers plugins only: StarVizion and modified versions of it stay under the GPL.
   as with `smooth()`'s speed, so a driven value that overshoots never breaks the drawing.
 
 **What it changes:** closes the StarCalc brief's two open questions.
+
+## D40. NeuroNodes run no StarCalc; Synapse outputs fall back to their type's default
+
+*Alan, 2026-12-11, answering the plan for StarCalc slice 5 (recommendations 1 to 5, all A).*
+
+- **StarCalc runs Synapses, not NeuroNodes.** Since D26 a NeuroNode is a blank pane with no property expressions, no
+  locals and no pin defaults, so StarCalc's evaluator is built for a Synapse's inputs, locals and outputs only. The
+  NeuroNode context stays for a Parametric primitive's `x` and `y` (StarCalc slice 6). StarCalc slice 5 is split: 5a
+  evaluates a Synapse's locals and outputs, 5b adds Engram slots.
+- **An output that has never succeeded holds its type's default**, the same as an unwired input's (D29): 0, off,
+  white or empty text.
+- **A failed local fails only what reads it** on that evaluation, so a branch not taken that names it does not fail.
+- **Kept values own their text,** reusing one buffer, so a Synapse still evaluates without allocating.
+- **Evaluation goes through the Synapse set** (`CompiledSynapse`); evaluating one expression on its own is internal to
+  `crates/starcalc` (D9).
+
+**What it changes:** the StarCalc brief's "NeuroNode set" (locals, properties and window variables), and the open
+question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Synapses.

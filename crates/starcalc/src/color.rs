@@ -56,6 +56,19 @@ impl Color {
             a: blend(self.a, other.a),
         }
     }
+
+    /// `dark(colour, amount)`: red, green and blue multiplied by `1 - amount`, alpha kept, with
+    /// `amount` clamped to 0.0 to 1.0 (D39).
+    pub(crate) fn darken(self, amount: f64) -> Color {
+        let kept = 1.0 - amount.clamp(0.0, 1.0);
+        let scale = |channel: u8| to_byte(f64::from(channel) * kept);
+        Color {
+            r: scale(self.r),
+            g: scale(self.g),
+            b: scale(self.b),
+            a: self.a,
+        }
+    }
 }
 
 /// Rounds a channel already within 0.0 to 255.0 to the nearest byte.

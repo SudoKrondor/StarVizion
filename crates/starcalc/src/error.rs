@@ -313,6 +313,8 @@ pub enum EvalError {
     NotANumber,
     /// `clamp(x, min, max)` with `min` greater than `max`.
     ClampRangeInverted,
+    /// A local the expression reads failed this time, so the expression fails too.
+    LocalFailed,
     /// Something StarCalc compiles but does not evaluate yet: `format()` and joining text (slice 7).
     NotYetSupported(&'static str),
 }
@@ -330,9 +332,29 @@ impl fmt::Display for EvalError {
                     "`clamp` needs its minimum to be no greater than its maximum"
                 )
             }
+            Self::LocalFailed => write!(f, "a local it reads failed"),
             Self::NotYetSupported(what) => write!(f, "{what} is not supported yet"),
         }
     }
 }
 
 impl std::error::Error for EvalError {}
+
+/// Why a Synapse local was left out: its name is refused or its expression does not compile.
+/// Expressions below it that name it then fail to compile as an unknown name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalError {
+    Name(NameError),
+    Compile(CompileError),
+}
+
+impl fmt::Display for LocalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name(error) => error.fmt(f),
+            Self::Compile(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for LocalError {}

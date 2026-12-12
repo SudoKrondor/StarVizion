@@ -24,6 +24,7 @@ pub(crate) enum Function {
     Deg,
     Rad,
     Atan2,
+    Length,
     Min,
     Max,
     Clamp,
@@ -32,6 +33,7 @@ pub(crate) enum Function {
     LerpColor,
     Format,
     Rgba,
+    Dark,
 }
 
 /// How many arguments a function takes.
@@ -74,6 +76,8 @@ pub(crate) enum Signature {
     Smooth,
     /// `rising(onoff)`: a boolean, returning a boolean. It remembers its value last time.
     Rising,
+    /// `dark(colour, amount)`: a color and a number, returning a color.
+    Dark,
 }
 
 /// A built-in function as an expression names it.
@@ -135,6 +139,7 @@ const BUILTINS: &[Builtin] = &[
     numbers("deg", ONE, Function::Deg),
     numbers("rad", ONE, Function::Rad),
     numbers("atan2", Arity::Exactly(2), Function::Atan2),
+    numbers("length", Arity::Exactly(2), Function::Length),
     numbers("min", Arity::AtLeast(2), Function::Min),
     numbers("max", Arity::AtLeast(2), Function::Max),
     numbers("clamp", Arity::Exactly(3), Function::Clamp),
@@ -160,5 +165,10 @@ const BUILTINS: &[Builtin] = &[
         name: "lerp",
         arity: Arity::Exactly(3),
         signature: Signature::Lerp,
+    },
+    Builtin {
+        name: "dark",
+        arity: Arity::Exactly(2),
+        signature: Signature::Dark,
     },
 ];

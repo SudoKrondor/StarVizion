@@ -106,13 +106,14 @@ number of slices: a slice that does not fit one session is split.
 | 2 | Render and editor 2, Signals panel | Render 1, Input 1 |
 | 2 | StarCalc 3, Evaluation | StarCalc 2 |
 | 2 | Model 2, Files and autosave | Model 1 |
-| 3 | StarCalc 5, Synapse and NeuroNode evaluation | StarCalc 3 (slice 4, `smooth()`, can wait) |
+| 3 | StarCalc 5a, Synapse evaluation | StarCalc 3 (slice 4, `smooth()`, can wait) |
+| 4 | StarCalc 5b, Engram slots | StarCalc 5a, and its open questions |
 | 3 | Model 5, Engram shapes and Synapse slots (D33) | Model 2, and the Shape Presets questions |
 | 3 | Render and editor 3, Graph canvas | Render 2, StarCalc 2, Model 2 |
 | 4 | Render and editor 10, Selected Node panel | Render 3 |
 | 4 | Render and editor 4, Vizlet windows | Render 3 |
 | 4 | Render and editor 12, Native shapes (D37) | Render 4, Model 5 |
-| 5 | Render and editor 5, Live evaluation | Render 4, Render 10, Render 12, StarCalc 5, Model 5 |
+| 5 | Render and editor 5, Live evaluation | Render 4, Render 10, Render 12, StarCalc 5b, Model 5 |
 
 *2026-12-07 (D36):* 0.01's presets are drawn natively in Rust, as long as rounded corners, star points and polygon
 sides still work as settings, so StarCalc 6 (Parametric sweep) is not on this path. A preset that cannot be drawn

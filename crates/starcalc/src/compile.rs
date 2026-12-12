@@ -42,7 +42,7 @@ impl CompiledExpr {
     /// A fresh [`Memory`] for this expression's `smooth()` and `rising()` calls, as on their first
     /// frame. Make it once and hand it to every [`CompiledExpr::evaluate`]; this allocates, so it
     /// does not belong on the per-frame path.
-    pub fn memory(&self) -> Memory {
+    pub(crate) fn memory(&self) -> Memory {
         Memory::new(self.smooth_calls, self.rising_calls)
     }
 
@@ -53,14 +53,15 @@ impl CompiledExpr {
     /// # Errors
     ///
     /// Returns an [`EvalError`] for a runtime failure: division or `%` by zero, an infinite or NaN
-    /// result, `clamp` with its minimum above its maximum, or something not evaluated yet.
+    /// result, `clamp` with its minimum above its maximum, a failed local it reads, or something
+    /// not evaluated yet.
     ///
     /// # Panics
     ///
     /// If `frame` does not match the context the expression was compiled against (a missing or
     /// wrongly typed input or local, or no `t` for a Parametric `x` or `y`), or if `memory` was not
     /// made by this expression's [`CompiledExpr::memory`].
-    pub fn evaluate<'a>(
+    pub(crate) fn evaluate<'a>(
         &'a self,
         frame: &Frame<'a>,
         memory: &mut Memory,
@@ -347,6 +348,7 @@ impl Checker<'_> {
         }
         let (function, result_type) = match builtin.signature {
             Signature::Lerp => return self.lerp(args),
+            Signature::Dark => return self.dark(args),
             Signature::Smooth | Signature::Rising if self.in_sweep => {
                 let kind = CompileErrorKind::RemembersInSweep(builtin.name);
                 return Err(CompileError::new(kind, name_span));
@@ -387,6 +389,19 @@ impl Checker<'_> {
             args: vec![a, b, factor],
         };
         Ok((node, a_type))
+    }
+
+    /// `dark(colour, amount)` darkens a color.
+    fn dark(&mut self, args: Vec<Expr>) -> Checked {
+        let [colour, amount] =
+            <[Expr; 2]>::try_from(args).expect("the caller checked that dark has 2 arguments");
+        let colour = self.argument("dark", colour, ValueType::Color)?;
+        let amount = self.argument("dark", amount, ValueType::Number)?;
+        let node = Node::Call {
+            function: Function::Dark,
+            args: vec![colour, amount],
+        };
+        Ok((node, ValueType::Color))
     }
 
     /// `smooth(value, speed)` takes the next `smooth()` memory slot.
@@ -688,6 +703,7 @@ mod tests {
             ("deg", Arity::Exactly(1)),
             ("rad", Arity::Exactly(1)),
             ("atan2", Arity::Exactly(2)),
+            ("length", Arity::Exactly(2)),
             ("min", Arity::AtLeast(2)),
             ("max", Arity::AtLeast(2)),
             ("clamp", Arity::Exactly(3)),
@@ -697,10 +713,16 @@ mod tests {
             ("rising", Arity::Exactly(1)),
             ("format", Arity::Exactly(2)),
             ("rgba", Arity::Exactly(4)),
+            ("dark", Arity::Exactly(2)),
         ];
         let call = |name: &str, count: usize| {
-            let argument = if name == "rising" { "true" } else { "1" };
-            format!("{name}({})", vec![argument; count].join(", "))
+            let argument = |position| match (name, position) {
+                ("rising", _) => "true",
+                ("dark", 0) => "#FF8800",
+                _ => "1",
+            };
+            let arguments: Vec<_> = (0..count).map(argument).collect();
+            format!("{name}({})", arguments.join(", "))
         };
         for (name, arity) in functions {
             let (fewest, too_many) = match arity {
@@ -730,6 +752,19 @@ mod tests {
         assert_eq!(type_of("\"Speed: \" + format(wheel, 1)"), Text);
         assert_eq!(type_of("smooth(wheel, 2)"), Number);
         assert_eq!(type_of("rising(fire)"), Boolean);
+        assert_eq!(type_of("length(wheel, 1)"), Number);
+        assert_eq!(type_of("dark(tint, wheel)"), Color);
+        assert_eq!(
+            error("dark(wheel, 0.5)"),
+            (
+                K::ArgumentType {
+                    function: "dark",
+                    expected: "a color",
+                    found: Number
+                },
+                span(5, 10)
+            )
+        );
         assert_eq!(
             error("rising(wheel)"),
             (

@@ -3316,6 +3316,7 @@ name = "starvizion-starcalc"
 version = "0.1.0"
 dependencies = [
  "allocation-counter",
+ "tracing",
 ]
 
 [[package]]

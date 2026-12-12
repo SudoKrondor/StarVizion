@@ -129,6 +129,25 @@ impl Context {
         Ok(())
     }
 
+    /// Keeps the place of an input whose name was refused, so the inputs after it keep their
+    /// positions. No expression can read it.
+    pub(crate) fn hold_input_place(&mut self, value_type: ValueType) {
+        // WHY: an empty name is never a StarCalc name, so `find` never matches it.
+        self.inputs.push((String::new(), value_type));
+    }
+
+    /// Keeps the place of a local that was left out (its name refused or its expression broken),
+    /// so the locals after it keep their positions. No expression can read it.
+    pub(crate) fn hold_local_place(&mut self) {
+        // WHY: an empty name is never a StarCalc name, so `find` never matches it; the type is
+        // never looked at.
+        self.locals.push((String::new(), ValueType::Number));
+    }
+
+    pub(crate) fn input_count(&self) -> usize {
+        self.inputs.len()
+    }
+
     pub(crate) fn is_synapse(&self) -> bool {
         self.owner == Owner::Synapse
     }

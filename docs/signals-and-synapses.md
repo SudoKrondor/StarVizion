@@ -251,8 +251,8 @@ chosen ([StarCalc — Helper Functions](starcalc-expression-engine.md#helper-fun
 
 ## Failures
 
-A Synapse output that fails keeps its last good value, or its type's default if it never succeeded, like a
-NeuroNode property ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)). Everything downstream
+A Synapse output that fails keeps its last good value, or its type's default if it never succeeded (0, off, white or
+empty text, as for an unwired input; *Alan, 2026-12-11*), by the rules in [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)). Everything downstream
 keeps working with that value. The Synapse is listed in the Editor's Problems panel with a jump to it in the graph.
 
 ## Performance
@@ -281,7 +281,6 @@ soft warnings when something is expensive. The thresholds are open.
 
 ## Open
 
-- Whether NeuroNode locals stay beside Synapses, or all reusable maths moves into Synapses.
 - Whether an expression may name a Synapse output directly (`StabilizedPitch.value`); that needs `.` in names, which
   the lexer does not allow.
 - Which further stateful helpers ship (`deadband`, `hysteresis`, `falling`, `hold`, `rate`, `average`). `rising` is

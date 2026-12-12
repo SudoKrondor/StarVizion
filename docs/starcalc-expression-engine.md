@@ -135,6 +135,8 @@ A NeuroNode can define **local expressions** — named computed values evaluated
 3. Locals are evaluated top to bottom — each local can reference locals defined above it
 4. Property expressions are evaluated using all variables and locals
 
+*Alan, 2026-12-11 ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)):* since D26 a NeuroNode is a blank pane with no property expressions and no locals, so the locals and properties this section describes are a **Synapse's** locals and outputs; the order and rules are unchanged. StarCalc's NeuroNode context remains only for a Parametric primitive's `x` and `y` (window variables and `t`).
+
 **Scope:** locals are per-NeuroNode. A local defined in one node is not visible to other nodes in the same Vizlet. A calculation that more than one NeuroNode needs, or that cleans up an input, belongs in a [Synapse](signals-and-synapses.md#synapses) instead, which every NeuroNode and Vizlet can use (this replaces the roadmap's Vizlet-wide shared locals). Synapses have locals too, with the same rules, and evaluate the same way without window variables.
 
 **Locals do not remember** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*). A local is a pure calculation: it cannot read its own last value, so there is no user-written toggle (`on = rising(Press) ? !on : on` is not allowed). Controller buttons are momentary, and StarVizion shows the input rather than toggling things. Memory lives in the source (a chat Signal that keeps its last lines) or inside built-in functions (`smooth()`, `rising()`).
@@ -156,6 +158,12 @@ An invalid expression is flagged in the editor with a visual indicator on the no
 - If the expression has never succeeded, the property takes its fixed default value. For a text property that is `""`.
 - A local that fails fails every expression that uses it, and each of those falls back the same way.
 - The NeuroNode is flagged for the editor, and the error is logged when it starts, not on every frame.
+
+*Settled by Alan, 2026-12-11, StarCalc slice 5a ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)), for a Synapse's locals and outputs:*
+- **"Uses" means reads.** An expression fails because of a failed local only when it reads that local on that evaluation, so `fire ? ratio : 0` with `fire` off does not fail while `ratio` does. This is the short-circuiting rule, and D39's branch rule, applied to locals.
+- **An output's fixed default is its type's**, the same as an unwired input's (D29): `0`, off, white (`#FFFFFF`) or `""`.
+- **A local or output that does not compile** never runs. The editor flags it; an output that does not compile holds its default, and an expression that names a local that does not compile fails to compile as an unknown name.
+- A failure is logged again only if it stops and later starts again.
 
 ## Program Data
 

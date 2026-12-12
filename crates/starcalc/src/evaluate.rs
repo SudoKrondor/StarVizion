@@ -10,6 +10,7 @@ use crate::compile::Node;
 use crate::context::{ValueType, Variable};
 use crate::error::EvalError;
 use crate::functions::Function;
+use crate::kept::Kept;
 use crate::parser::{BinaryOp, UnaryOp};
 
 /// A value an expression reads or produces. Text borrows from the expression or the frame, so
@@ -28,21 +29,21 @@ pub enum Value<'a> {
 /// expression was compiled against, each of the type given there. A frame that does not match its
 /// expression's context is a bug in the caller, and evaluation panics on it.
 #[derive(Debug, Clone, Copy)]
-pub struct Frame<'a> {
+pub(crate) struct Frame<'a> {
     /// The value of each input.
-    pub inputs: &'a [Value<'a>],
-    /// The value of each local the expression may read: at least the locals above it.
-    pub locals: &'a [Value<'a>],
+    pub(crate) inputs: &'a [Value<'a>],
+    /// Each local the expression may read, at least the locals above it, and whether it failed.
+    pub(crate) locals: &'a [Kept],
     /// The Vizlet window's width, from which `centerX` and `aspectRatio` follow. Unused in a Synapse.
-    pub width: f64,
+    pub(crate) width: f64,
     /// The Vizlet window's height, from which `centerY` and `aspectRatio` follow. Unused in a Synapse.
-    pub height: f64,
+    pub(crate) height: f64,
     /// Seconds since the Vizlet started: `time`.
-    pub time: f64,
+    pub(crate) time: f64,
     /// Seconds since the previous frame: `deltaTime`.
-    pub delta_time: f64,
+    pub(crate) delta_time: f64,
     /// `t`, set while a Parametric primitive's `x` or `y` is swept and `None` otherwise.
-    pub sweep_parameter: Option<f64>,
+    pub(crate) sweep_parameter: Option<f64>,
 }
 
 /// What one expression's `smooth()` and `rising()` calls remember between evaluations: a slot for
@@ -51,7 +52,7 @@ pub struct Frame<'a> {
 /// Made by [`CompiledExpr::memory`](crate::CompiledExpr::memory), owned by the caller and handed
 /// to every evaluation of that expression. A fresh memory is each call's first frame.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Memory {
+pub(crate) struct Memory {
     /// Each `smooth()` call's last output, `None` before its first frame.
     smoothed: Vec<Option<f64>>,
     /// Whether each `rising()` call's value was on last time, `None` before its first frame.
@@ -137,10 +138,11 @@ impl<'a> Evaluation<'_, 'a> {
                 .inputs
                 .get(index)
                 .expect("the frame has a value for every input in the context"),
-            Variable::Local(index) => *frame
+            Variable::Local(index) => frame
                 .locals
                 .get(index)
-                .expect("the frame has a value for every local above the expression"),
+                .expect("the frame has a value for every local above the expression")
+                .read()?,
             Variable::Width => Value::Number(frame.width),
             Variable::Height => Value::Number(frame.height),
             Variable::CenterX => Value::Number(frame.width / 2.0),
@@ -204,6 +206,13 @@ impl<'a> Evaluation<'_, 'a> {
                 let blended = from.lerp(self.color(to)?, self.number(factor)?);
                 Ok(Value::Color(blended))
             }
+            Function::Dark => {
+                let [colour, amount] = args else {
+                    unreachable!("dark was compiled with 2 arguments")
+                };
+                let colour = self.color(colour)?;
+                Ok(Value::Color(colour.darken(self.number(amount)?)))
+            }
             Function::Format => Err(EvalError::NotYetSupported("`format()`")),
             _ => Ok(Value::Number(finite(self.math(function, args)?)?)),
         }
@@ -232,6 +241,10 @@ impl<'a> Evaluation<'_, 'a> {
                 let [y, x] = self.numbers(args)?;
                 y.atan2(x)
             }
+            Function::Length => {
+                let [x, y] = self.numbers(args)?;
+                x.hypot(y)
+            }
             Function::Min => self.fold(args, f64::INFINITY, f64::min)?,
             Function::Max => self.fold(args, f64::NEG_INFINITY, f64::max)?,
             Function::Clamp => {
@@ -249,7 +262,7 @@ impl<'a> Evaluation<'_, 'a> {
                 let [from, to, factor] = self.numbers(args)?;
                 from + (to - from) * factor
             }
-            Function::Rgba | Function::LerpColor | Function::Format => {
+            Function::Rgba | Function::LerpColor | Function::Dark | Function::Format => {
                 unreachable!("`call` handles {function:?} itself")
             }
         };
@@ -380,6 +393,7 @@ mod tests {
     use super::*;
     use crate::compile::{Expect, compile};
     use crate::context::Context;
+    use crate::kept::OwnedValue;
     use EvalError as E;
 
     const GREEN: Color = Color {
@@ -399,7 +413,7 @@ mod tests {
     ];
 
     /// The local `twice`.
-    const LOCALS: [Value<'static>; 1] = [Value::Number(4.0)];
+    static LOCALS: [Kept; 1] = [Kept::new(OwnedValue::Number(4.0))];
 
     fn context() -> Context {
         let mut context = Context::neuronode();
@@ -632,6 +646,9 @@ mod tests {
             ("rad(180)", PI),
             ("atan2(1, 0)", FRAC_PI_2),
             ("atan2(0, -1)", PI),
+            ("length(3, 4)", 5.0),
+            ("length(-3, 0)", 3.0),
+            ("length(0, 0)", 0.0),
             ("min(3, 1, 2)", 1.0),
             ("max(3, 1, 5, 2)", 5.0),
             ("min(a, b)", 0.0),
@@ -669,6 +686,36 @@ mod tests {
         assert_value("lerp(#00000000, #FFFFFFFF, 2)", grey(255));
         assert_value("lerp(#00000000, #FFFFFFFF, -1)", grey(0));
         assert_value("lerp(#FFFFFFFF, #00000000, 0.25)", grey(191));
+    }
+
+    #[test]
+    fn dark_blends_towards_black_and_keeps_alpha() {
+        let color = |r, g, b| Value::Color(Color { r, g, b, a: 0x80 });
+        for (amount, expected) in [
+            ("0", color(0xFF, 0x80, 0x40)),
+            ("0.5", color(0x80, 0x40, 0x20)),
+            ("1", color(0, 0, 0)),
+            ("-1", color(0xFF, 0x80, 0x40)),
+            ("2", color(0, 0, 0)),
+        ] {
+            assert_value(&format!("dark(#FF804080, {amount})"), expected);
+        }
+    }
+
+    #[test]
+    fn a_failed_local_fails_only_what_reads_it() {
+        let failed = [Kept {
+            value: OwnedValue::Number(4.0),
+            failure: Some(E::DivisionByZero),
+        }];
+        let frame = Frame {
+            locals: &failed,
+            ..frame()
+        };
+        assert_eq!(failure_in("twice * a", &frame), E::LocalFailed);
+        outcome("fire ? 1 : twice", Expect::Any, &frame, |result| {
+            assert_eq!(result, Ok(Value::Number(1.0)));
+        });
     }
 
     #[test]

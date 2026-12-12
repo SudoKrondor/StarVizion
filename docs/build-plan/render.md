@@ -294,7 +294,7 @@ Done when: a new Vizlet's window appears at once; editing a Dot updates it at on
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: blocked (needs slices 4, 10 and 12, and StarCalc slice 5)
+### 5. Live evaluation: blocked (needs slices 4, 10 and 12, and StarCalc slices 5a and 5b)
 
 Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
 each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not

@@ -2,8 +2,9 @@
 
 ## Goal
 
-`crates/starcalc` parses a NeuroNode's or Synapse's expressions once and evaluates them when what they read changes (every frame while they read time; D22) against input bindings, window
-variables, time variables, locals and, for a Parametric primitive, the sweep parameter `t`. It reports invalid
+`crates/starcalc` parses a Synapse's expressions once and evaluates them when what they read changes (every frame
+while they tick; D22) against its inputs, time variables and locals; a Parametric primitive's `x` and `y` also read
+window variables and the sweep parameter `t`. NeuroNodes run no StarCalc since D26 (D40). It reports invalid
 expressions precisely enough for the editor to flag them inline. A failure in one expression never affects another.
 StarCalc knows nothing about windows, devices, files or any game.
 
@@ -24,25 +25,39 @@ StarCalc knows nothing about windows, devices, files or any game.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/starcalc/Cargo.toml` | Crate manifest; no dependencies, `allocation-counter` as a dev-dependency | scaffold, 3 |
-| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4 |
-| `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels and color `lerp` | 1, 3 |
-| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError` and `EvalError` with editor messages | 1, 2, 3, 4 |
+| `crates/starcalc/Cargo.toml` | Crate manifest; `tracing` its one dependency, `allocation-counter` as a dev-dependency | scaffold, 3, 5a |
+| `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4, 5a |
+| `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels, color `lerp` and `dark()` | 1, 3, 5a |
+| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError`, `LocalError` and `EvalError` with editor messages | 1, 2, 3, 4, 5a |
 | `crates/starcalc/src/lexer.rs` | Tokens, `tokenize` and `is_name` (crate-private) | 1, 2 |
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1 |
-| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules), the reserved names, resolved `Variable` slots | 2 |
-| `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function`; `smooth` and `rising` have signatures of their own | 2, 4 |
-| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (with `memory`, `evaluate` and `ticks`) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, Render 9 |
-| `crates/starcalc/src/evaluate.rs` | `Value`, `Frame`, `Memory` and the evaluator: every operator and function but `format()`, runtime failures | 3, 4 |
-| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation, succeeding or failing, with or without `smooth()` and `rising()`, allocates nothing | 3, 4 |
+| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs and locals with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a |
+| `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function`; `smooth`, `rising` and `dark` have signatures of their own | 2, 4, 5a |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect`, `CompiledExpr` (public `result_type` and `ticks`; crate-private `memory` and `evaluate`) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, 5a, Render 9 |
+| `crates/starcalc/src/evaluate.rs` | `Value`, crate-private `Frame` and `Memory`, and the evaluator: every operator and function but `format()`, runtime failures, a failed local failing what reads it | 3, 4, 5a |
+| `crates/starcalc/src/kept.rs` | Crate-private `OwnedValue` (a value owning its text, the type defaults) and `Kept` (a local's or output's kept value and failure) | 5a |
+| `crates/starcalc/src/synapse.rs` | `SynapseBuilder`, `CompiledSynapse` (`state`, `ticks`, `evaluate`), `Clock`, `SynapseState` (outputs, failures); fallback and logging | 5a |
+| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation of a Synapse, succeeding or failing, with `smooth()`, `rising()` and text, allocates nothing | 3, 4, 5a |
 
 ## Open questions
 
 Gaps the design doc still leaves. Each is settled in the slice named, and the answer goes into
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
-None at the moment. `rising()`'s first frame and branch rule, and `dark()`'s formula and range, were settled by Alan
-on 2026-12-11 (D39) and are in the design doc.
+For slice 5b (Engram slots), to put to Alan:
+
+1. **`smooth()` and `rising()` in a slot.** A slot runs once per Engram on the Object pins, so a call in it would move
+   once per Engram each frame. Does each Engram get its own memory for the slot's calls, or is a call in a slot an
+   error, as in a Parametric `x`/`y`, with the call moved into a local? Krondor's lean: a memory per Engram, since
+   `X = smooth(Axis1, 3)` is the formula a user writes first.
+2. **A setting an Engram does not have.** What does `engram.Width` do in a slot that runs for an Engram whose shape
+   has no Width (a common slot such as X reading it, with an Ellipse and an Arc on the Object pins)? A compile error
+   for the Synapse, a failure for that Engram only (it keeps its value), or a refusal to wire the Engram?
+3. **`engram.Colour` on a gradient.** A gradient lives on the Engram only (D33). What does a slot read as
+   `engram.Colour` for an Engram whose colour is a gradient: its start colour, or is reading it an error?
+
+`rising()`'s first frame and branch rule, and `dark()`'s formula and range, were settled by Alan on 2026-12-11 (D39)
+and are in the design doc.
 
 Settled 2026-11-24 and recorded in the design doc: lexical rules and the nesting limit, precedence and associativity, case sensitivity, bare color
 literals, strict typing, strict name rules, runtime failures, `%` and `round`, `smooth()` state, the fallback for
@@ -56,6 +71,32 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-11, slice 5a done (slice 5 split into 5a and 5b; Alan, D40).
+  - Decided (Alan, recommendations 1 to 5; recorded in D40, `docs/starcalc-expression-engine.md` Local Expressions
+    and Error Handling, `docs/signals-and-synapses.md` Failures): StarCalc evaluates Synapses only, since NeuroNodes
+    have no expressions (D26); an output that never succeeded holds its type's default (0, off, white, `""`); a failed
+    local fails only an expression that reads it on that evaluation (`EvalError::LocalFailed`); kept values own their
+    text; `Frame`, `Memory`, `CompiledExpr::memory` and `CompiledExpr::evaluate` are crate-private.
+  - API: `SynapseBuilder::new()`, then `add_input(name, type)`, `add_local(name, source)` and `add_output(source,
+    type)` in the Synapse's order, each returning its error (`NameError`, `LocalError`, `CompileError`) while the part
+    keeps its position; `build()` gives a `CompiledSynapse`. `state()` makes a `SynapseState` (allocates once);
+    `evaluate(&inputs, Clock { time, delta_time }, &mut state) -> bool` runs locals then outputs and says whether an
+    output's value changed, for Render 5's stop-on-unchanged. Read `state.output(i)`, `output_failure(i)` and
+    `local_failure(i)`. `ticks()` covers every part. A refused input keeps its place through
+    `Context::hold_input_place`, so the caller's input positions hold.
+  - Logging: `tracing::warn!` when a local or output starts failing, with `local = name` or `output = index`; the app
+    wraps evaluation in a span naming the Synapse (D19). Compile errors are returned, not logged.
+  - Found: `length` is now a function name, so it is refused as an input or local name (D33 only promised that
+    `engram.Length` does not clash). `crates/starvizion/src/synapse_check.rs` still compiles each part itself; it
+    could use `SynapseBuilder`'s errors instead, which Render 5 may want so the editor and the runtime cannot disagree.
+  - For slice 5b: `engram` into `RESERVED_NAMES`, the lexer's `.` after `engram` only, engram fields in `Context`
+    (name and type, given by the caller from `starvizion_model::Slots` and the Engram's settings), and slots in
+    `SynapseBuilder` run once per Engram after the outputs. Locals and outputs run once per Synapse and cannot read
+    `engram`. A slot's fallback when it never succeeded is the Engram's own value (a blank slot's), not a type
+    default. The three open questions above must be answered first.
+  - Not this section: the unused-dependency warnings in `crates/starvizion/Cargo.toml` and
+    `plugins/elite-intel/Cargo.toml` are still there.
 
 - 2026-12-11, slice 4 done.
   - Decided (Krondor, approving the plan; recorded in `docs/starcalc-expression-engine.md`, Parametric Evaluation and
@@ -235,27 +276,32 @@ branch not taken does not advance its state. For `rising()` (D39): true on the o
 and on release, false on its first frame even when the value is already on, and a branch not taken leaves its memory
 as it was.
 
-### 5. Synapse and NeuroNode evaluation: **next**
+### 5a. Synapse evaluation: **done** 2026-12-11
 
-*Reshaped 2026-12-04 (Alan's proposal, D22; to agree with Krondor): one evaluator for any expression set, so a
-Synapse and a NeuroNode share it. Deciding when to evaluate (changed inputs, order between Synapses) is the app's job
-(Render and editor, slice 5), not StarCalc's.*
+*Split from slice 5 on 2026-12-11 (Alan, D40). Reshaped 2026-12-04 (D22): deciding when to evaluate (changed inputs,
+order between Synapses) is the app's job (Render and editor, slice 5), not StarCalc's.*
 
-Produces: evaluating one expression set, a Synapse's (named inputs, locals, typed outputs) or a NeuroNode's (input
-pins, locals, properties, window variables), compiled once, in the documented order: locals top to bottom (each sees
-the ones above it), then outputs or property expressions. The caller owns the output buffer, so repeated evaluation
-does not allocate, and the set reports whether it ticks (`CompiledExpr::ticks()`: it reads `time`/`deltaTime` or
-calls `smooth()` or `rising()`). Synapse slots (D33): inputs
-as plain names, `engram.<name>` (the lexer allows `.` after `engram` only), each slot run once per Engram on the
-Object pins; and the functions `length(x, y)` and `dark(colour, amount)` (D39: a blend toward black keeping alpha,
-`amount` clamped to 0 to 1). Failures follow Error Handling: last good value, else the fixed
-default, dependents of a failed local fail too, the node is flagged, and the error is logged when it starts, not
-on every frame. The caller always receives plain values.
+Produces: evaluating a Synapse's expression set (named inputs, locals, typed outputs), compiled once, in the
+documented order: locals top to bottom (each sees the ones above it), then outputs. The caller owns the state, so
+repeated evaluation does not allocate, and the set reports whether it ticks and whether an output changed. The
+functions `length(x, y)` and `dark(colour, amount)` (D39). Failures follow Error Handling: last good value, else the
+type's default, a failed local fails what reads it, failures are flagged and logged when they start. Logs through
+`tracing` (D19), the crate's first dependency.
 
-Done when: tests cover ordering, a local referring to a later local (an error), a failing local and its
-dependents, last-good-value and default fallback, failure isolation, a Synapse set and a NeuroNode set, the
-"ticks" report, `dark()` at 0, 0.5, 1 and outside that range, and no allocation on repeated evaluation. Logs through `tracing` (D19), which this slice adds to `crates/starcalc` as its first
-dependency.
+Done when: tests cover ordering, a local referring to a later local, a failing local and its dependents,
+last-good-value and default fallback, failure isolation, the "ticks" report, `dark()` at 0, 0.5, 1 and outside that
+range, logging when a failure starts, and no allocation on repeated evaluation.
+
+### 5b. Engram slots: **next** (build once Alan has answered the open questions above)
+
+Produces: Synapse slots (D33): `engram` reserved, `engram.<name>` (the lexer allows `.` after `engram` only), the
+Engram's slot and setting values as typed fields in the context, and each slot run once per Engram on the Object
+pins, after the locals and outputs, reading the inputs, locals and that Engram's fields. A slot that fails keeps its
+last good value, else the Engram's own value.
+
+Done when: tests cover `engram.<name>` parsing and its errors (`engram` alone, `.` after another name), a slot reading
+an input, a local and `engram.<name>`, two Engrams getting their own results, slot fallback, and the answers to the open questions above; and no allocation on
+repeated evaluation.
 
 ### 6. Parametric sweep: todo
 
