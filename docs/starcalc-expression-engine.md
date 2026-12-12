@@ -181,7 +181,7 @@ on the Object pins:*
   warning (D33).
 - **Reading `engram.Colour` on a gradient Engram** keeps the Engram's own value, gradient included, and is not a
   failure. StarCalc has no gradient value, so `dark(engram.Colour, 0.3)` leaves a gradient unchanged for now.
-  *Krondor, 2026-12-12, to confirm with Alan:* this holds for any slot that reads it, not only Colour.
+  *Alan, 2026-12-12:* this holds for any slot that reads it, not only Colour.
 
 ## Program Data
 

@@ -44,11 +44,9 @@ StarCalc knows nothing about windows, devices, files or any game.
 Gaps the design doc still leaves. Each is settled in the slice named, and the answer goes into
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
-To confirm with Alan in his next questions: whether answer 3 of slice 5b (a slot reading a gradient's
-`engram.Colour` keeps the Engram's own value) holds for every slot, as built, or only for Colour (D41).
-
-The three slice 5b questions were answered by Alan on 2026-12-11 (D41,
-[answers](../StarCalc-5b-Answers-2026-12-11.md)) and are in the design doc.
+None at the moment. The three slice 5b questions were answered by Alan on 2026-12-11 (D41,
+[answers](../StarCalc-5b-Answers-2026-12-11.md)) and are in the design doc; on 2026-12-12 he confirmed that answer 3
+holds for every slot, as built.
 `rising()`'s first frame and branch rule, and `dark()`'s formula and range, were settled by Alan on 2026-12-11 (D39)
 and are in the design doc.
 
@@ -70,7 +68,7 @@ Hand-off notes, newest first:
     Functions, `docs/signals-and-synapses.md` Engrams and slots and Failures): each Engram has its own `smooth()` and
     `rising()` memory in a slot; reading a setting the Engram lacks fails that slot for that Engram only
     (`EvalError::MissingEngramSetting`); reading a gradient's `engram.Colour` keeps the Engram's own value without
-    a failure. Built for every slot, not only Colour: Alan confirms that in his next questions.
+    a failure. Built for every slot, not only Colour; Alan confirmed that on 2026-12-12.
   - Decided (Krondor, approving the plan; recorded in the design doc's Lexical rules and Names are strict): `.`
     only after `engram` (`ParseErrorKind::DotAfterName`, `MissingEngramField`); `engram` alone, `engram.<name>`
     outside a slot and a field no Engram has are compile errors (`EngramWithoutField`, `EngramOutsideSlot`,

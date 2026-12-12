@@ -12,6 +12,6 @@ Alan's reply on Matrix: `1A 2A 3B`. Recorded in
    while firing and the gradient otherwise. The catch: `dark(engram.Colour, 0.3)` leaves a gradient unchanged until
    StarCalc can work on gradients.
 
-**To confirm with Alan (Krondor, 2026-12-12, approving the slice 5b plan):** answer 3 is built for every slot, not
-only Colour. Any slot that reads `engram.Colour` on a gradient Engram keeps that slot's own value: `Glow =
-engram.Colour == #FF0000 ? 1 : 0` leaves the Glow alone. It is in Alan's next questions.
+**Every slot, not only Colour (Alan, 2026-12-12, `1A`):** answer 3 was built for every slot, and Alan confirmed it
+in his next questions. Any slot that reads `engram.Colour` on a gradient Engram keeps that slot's own value for that
+Engram, with no warning: `Glow = engram.Colour == #FF0000 ? 1 : 0` leaves the Glow alone.

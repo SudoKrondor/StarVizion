@@ -794,7 +794,7 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 - **Reading `engram.Colour` on a gradient Engram keeps the Engram's own value**, gradient included, for that
   evaluation, and is not an error. So `Colour = fire ? #FF0000 : engram.Colour` shows red while firing and the
   gradient otherwise, and `dark(engram.Colour, 0.3)` leaves a gradient unchanged until StarCalc can work on
-  gradients. *Krondor, 2026-12-12, to confirm with Alan:* this holds for any slot that reads it, not only Colour.
+  gradients. *Alan, 2026-12-12 (confirming Krondor's build):* this holds for any slot that reads it, not only Colour.
 
 **What it changes:** closes the three open questions in the StarCalc brief for slice 5b.
 
