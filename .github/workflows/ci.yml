@@ -1,0 +1,53 @@
+# CI: the checks CLAUDE.md and docs/CODING_STANDARD.md describe "as CI runs it", on Linux (wgpu) and
+# Windows (OpenGL Vizlet windows). Only GitHub-owned actions, so the repo's "selected actions" policy needs no change.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fmt:
+    # WHY: a pull request from this repo's own branches is already checked by its push run.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup component add rustfmt
+      - run: cargo fmt --all -- --check
+
+  check:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # WHY: keep the repo's LF line endings on Windows, so tests read the same bytes on both systems.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      # WHY: CMake and a C compiler (sdl3-sys builds SDL from source) are already on both runner images.
+      - run: rustup update stable --no-self-update && rustup component add clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ${{ runner.os }}-cargo-
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
