@@ -24,10 +24,9 @@ pub use message::{ChatMessage, Membership, MembershipKind, SuperChat};
 pub use video_id::video_id;
 
 /// The client generated from `proto/stream_list.proto`.
-#[expect(
-    dead_code,
-    reason = "generated: the proto has wrapper types for its enums that nothing constructs"
-)]
+// WHY: generated code: the proto has wrapper types for its enums that nothing constructs. `allow`, not `expect`,
+// because Rust 1.95 (our MSRV, which CI uses) does not warn about them here, so an `expect` would be unfulfilled.
+#[allow(dead_code)]
 mod proto {
     tonic::include_proto!("youtube.api.v3");
 }
