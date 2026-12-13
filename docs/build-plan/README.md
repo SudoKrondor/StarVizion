@@ -143,6 +143,11 @@ Licence), `option-ext` (MPL-2.0) and `aws-lc-sys`. See the README's Licence sect
 `#![forbid(unsafe_code)]`; `plugins/elite-intel/Cargo.toml` drops its unused `starvizion-provider-api` dependency
 until it uses it.
 
+*For the Render and editor brief (Alan, 2026-12-12; near release, after 0.01, not on the Path to 0.01):* an
+Excel-style formula helper in the Synapse editor: autocomplete with argument hints, click a pin or Signal to insert
+its name, an fx-style function wizard and friendly error hints; plus user documentation for StarCalc. Alan gives the
+design details later; no slice is written or built yet.
+
 ## Writing a new brief
 
 Writing a brief is a slice of its own: read the section's design doc end to end, write the brief and stop. Create
