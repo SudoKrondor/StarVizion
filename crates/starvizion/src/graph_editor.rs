@@ -20,10 +20,10 @@ use starvizion_model::{
 };
 
 use crate::graph_view::{self, Badge, GraphNode, PinKind, Source, Tint, Unwire, WireEdit};
-use crate::node_panel;
 use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
 use crate::synapse_check::CheckCache;
+use crate::{node_panel, window_panel};
 
 /// The open documents and what the graph area shows above them.
 #[derive(Default)]
@@ -194,6 +194,19 @@ impl GraphEditor {
         // on the next pass.
         ui.ctx().request_repaint();
         edits
+    }
+
+    /// The right panel's Vizlet Window tab for the open Vizlet. Returns the Vizlet if its window
+    /// settings changed, already in the library, to be saved.
+    pub fn vizlet_window(&mut self, ui: &mut Ui, library: &mut Library) -> Option<Item> {
+        let Some(index) = self.active.and_then(|id| self.document_index(id)) else {
+            ui.weak("Open a Vizlet to edit its window.");
+            return None;
+        };
+        let vizlet = &mut self.documents[index].vizlet;
+        vizlet.window = window_panel::show(ui, vizlet)?;
+        library.insert_vizlet(vizlet.clone());
+        Some(Item::Vizlet(vizlet.clone()))
     }
 
     /// Takes the wires off one pin of a Synapse in every Vizlet that uses it, open or not, and
@@ -462,8 +475,10 @@ fn edit_node(
                 return missing_item(ui, graph, node, library);
             };
             let mut synapse = before.clone();
-            let settings = node_panel::settings_reaching(graph, node, library);
-            node_panel::synapse(ui, &mut synapse, synapse_check.check(before), &settings);
+            let fields = node_panel::fields_reaching(graph, node, library);
+            let settings = node_panel::settings_of(&fields);
+            let check = synapse_check.check(before, fields);
+            node_panel::synapse(ui, &mut synapse, check, &settings);
             (synapse != *before).then_some(Item::Synapse(synapse))
         }
         NodeKind::Engram(item) => {
@@ -1250,7 +1265,7 @@ mod tests {
     #[test]
     fn the_sensory_starting_point_compiles() {
         let synapse = new_synapse(true);
-        let check = crate::synapse_check::check(&synapse);
+        let (_, check) = crate::synapse_check::build(&synapse, &[]);
         assert_eq!(check.inputs[0], crate::synapse_check::InputCheck::default());
         assert_eq!(check.outputs, [None]);
     }

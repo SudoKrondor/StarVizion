@@ -66,8 +66,8 @@ the background. Streaming 180° or 360° VR video is not supported: few viewers 
 
 Built on egui (eframe) and wgpu ([D21](DECISIONS.md#d21-ui-and-rendering-egui-on-wgpu-egui-snarl-for-the-graph-redraw-only-on-change)). Each Vizlet window is its own native window (an egui viewport). Nothing is drawn while nothing changes:
 
-1. A Signal changes, or something that reads time ticks. StarCalc re-evaluates only the Synapses and NeuroNodes that change reaches, once ([When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)).
-2. Each affected Vizlet is drawn, whole, into each of its open windows: the overlay, the capture window, or both. Static layers come from cached textures.
+1. A Signal changes, or something that reads time ticks. StarCalc re-evaluates only the Synapses that change reaches, once ([When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)).
+2. Each affected Vizlet is drawn, whole, into each of its open windows: the overlay, the capture window, or both. Caching Static layers as textures comes later.
 3. Each window presents its frame.
 
 A Vizlet that works as an overlay works the same as a capture window, with no extra authoring. Showing both costs a
@@ -88,7 +88,8 @@ second draw, not a second evaluation.
   made it opaque in capture too and left a stale frame, because eframe does not create the window without its
   redirection bitmap. With eframe's OpenGL renderer (glow) it is transparent on the desktop, in OBS and in VR through
   Desktop+ and SteamVR, so Windows uses glow. On KDE Plasma (wgpu) the same kind of window is transparent on the
-  desktop and in OBS (Krondor's YouTubeVocalizer chat window). Still to prove: click-through, and covered windows.
+  desktop and in OBS (Krondor's YouTubeVocalizer chat window). Still to prove: click-through, and covered windows;
+  since Render and editor slice 5a (2026-12-12) the Click-through switch and a moving dot are there to check both with.
 - **Covered windows.** A capture window sits behind the game. Some compositors stop redrawing a window that is fully
   covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not. To be
   tested in the window prototype.

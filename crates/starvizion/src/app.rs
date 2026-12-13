@@ -7,6 +7,8 @@
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+use std::time::{Duration, Instant};
+
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
 use starvizion_input::InputThread;
 use starvizion_model::{Autosave, Item, Library, SaveStatus, VizletId};
@@ -16,6 +18,8 @@ use crate::editor_view::EditorPart;
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
+use crate::per_second::PerSecond;
+use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
@@ -39,6 +43,12 @@ pub struct StarVizionApp {
     graph_editor: GraphEditor,
     /// The windows of the Vizlets switched on.
     windows: VizletWindows,
+    /// Evaluates the shown Vizlets.
+    runtime: Runtime,
+    started: Instant,
+    /// Synapses evaluated and Vizlet windows redrawn, for the bottom bar.
+    evaluations: PerSecond,
+    redraws: PerSecond,
 }
 
 impl StarVizionApp {
@@ -73,6 +83,10 @@ impl StarVizionApp {
             autosave,
             graph_editor: GraphEditor::default(),
             windows,
+            runtime: Runtime::default(),
+            started: Instant::now(),
+            evaluations: PerSecond::default(),
+            redraws: PerSecond::default(),
         }
     }
 
@@ -86,14 +100,37 @@ impl StarVizionApp {
         }
     }
 
-    /// Hands every changed item to autosave. Without a User Library nothing is saved; the top bar
-    /// says so.
-    fn save(&self, changed: Vec<Item>) {
+    /// Takes in items changed in the library: the runtime picks them up and autosave writes them.
+    /// Without a User Library nothing is saved; the top bar says so.
+    fn library_changed(&mut self, changed: Vec<Item>) {
+        if changed.is_empty() {
+            return;
+        }
+        self.runtime.library_changed();
         let Ok(autosave) = &self.autosave else {
             return;
         };
         for item in changed {
             autosave.mark_dirty(item);
+        }
+    }
+
+    /// Evaluates what changed in the shown Vizlets and hands their windows what to draw. `tick`
+    /// is true once per frame.
+    fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
+        let now = self.started.elapsed().as_secs_f64();
+        let shown = self.windows.shown();
+        let evaluated = self
+            .runtime
+            .update(shown, &self.library, &self.signals, now, tick);
+        let redrawn = self.windows.update(context, &self.library, &self.runtime);
+        self.evaluations.add(evaluated, now);
+        self.redraws.add(redrawn, now);
+        if self.runtime.ticks() {
+            context.request_repaint();
+        } else if self.evaluations.is_settling() || self.redraws.is_settling() {
+            // WHY: with nothing left to do no frame would come to show the counts fall to 0.
+            context.request_repaint_after(Duration::from_secs(1));
         }
     }
 
@@ -130,7 +167,7 @@ impl StarVizionApp {
         }
         self.graph_editor.window_changed(&vizlet);
         self.library.insert_vizlet(vizlet.clone());
-        self.save(vec![Item::Vizlet(vizlet)]);
+        self.library_changed(vec![Item::Vizlet(vizlet)]);
     }
 
     /// The Editor view. Its right panel edits the node selected in the open Vizlet.
@@ -157,10 +194,10 @@ impl StarVizionApp {
                 open_window_tab |= edits.open_window_tab;
             }
             EditorPart::VizletWindow => {
-                ui.weak("The Vizlet's window settings are edited here in a later slice.");
+                changed.extend(self.graph_editor.vizlet_window(ui, &mut self.library));
             }
         });
-        self.save(changed);
+        self.library_changed(changed);
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
         }
@@ -175,14 +212,18 @@ impl eframe::App for StarVizionApp {
         self.drain_input();
         self.youtube.drain();
         self.window_actions(context);
-        self.windows.update(context, &self.library);
+        self.run_vizlets(context, true);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell, &self.autosave));
-        egui::Panel::bottom("bottom_bar").show(ui, |ui| bottom_bar(ui, &mut self.shell));
+        let problems = self.runtime.problems(&self.library);
+        let rates = (self.evaluations.rate(), self.redraws.rate());
+        egui::Panel::bottom("bottom_bar").show(ui, |ui| {
+            bottom_bar(ui, &mut self.shell, problems.len(), rates)
+        });
         if let Some(drawer) = self.shell.drawer() {
-            drawer_panel(ui, drawer, &self.output_log);
+            drawer_panel(ui, drawer, &self.output_log, &problems);
         }
         match self.shell.view {
             View::Library => match library_view::show(ui, &self.library, &self.windows) {
@@ -197,7 +238,7 @@ impl eframe::App for StarVizionApp {
         }
         // WHY: a window switched on or an item edited this pass is drawn in its window now, not
         // on the next input.
-        self.windows.update(ui.ctx(), &self.library);
+        self.run_vizlets(ui.ctx(), false);
         self.windows.show(ui.ctx(), &self.library);
     }
 
@@ -253,12 +294,18 @@ fn save_status(ui: &mut Ui, autosave: &Result<Autosave, String>) {
     }
 }
 
-fn bottom_bar(ui: &mut Ui, shell: &mut Shell) {
+/// The drawers' buttons, and on the right how many Synapses were evaluated and Vizlet windows
+/// redrawn in the last second.
+fn bottom_bar(ui: &mut Ui, shell: &mut Shell, problems: usize, (evaluated, redrawn): (u32, u32)) {
+    let problems = match problems {
+        0 => "Problems".to_owned(),
+        count => format!("Problems ({count})"),
+    };
     ui.horizontal(|ui| {
         for (drawer, label) in [
             (Drawer::Library, "Library"),
             (Drawer::OutputLog, "Output Log"),
-            (Drawer::Problems, "Problems"),
+            (Drawer::Problems, problems.as_str()),
         ] {
             if ui
                 .selectable_label(shell.drawer() == Some(drawer), label)
@@ -267,11 +314,20 @@ fn bottom_bar(ui: &mut Ui, shell: &mut Shell) {
                 shell.toggle_drawer(drawer);
             }
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.weak(format!("{evaluated} evaluations/s · {redrawn} redraws/s"))
+                .on_hover_text("Both are 0 while nothing changes");
+        });
     });
 }
 
 /// The drawer above the bottom bar; returns where it was drawn.
-fn drawer_panel(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog) -> egui::Rect {
+fn drawer_panel(
+    ui: &mut Ui,
+    drawer: Drawer,
+    output_log: &OutputLog,
+    problems: &[Problem],
+) -> egui::Rect {
     egui::Panel::bottom("drawer")
         .resizable(true)
         .default_size(180.0)
@@ -280,13 +336,13 @@ fn drawer_panel(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog) -> egui::Re
             // transparent (for Vizlet windows), so a short drawer showed the desktop through
             // the rest and then shrank.
             ui.take_available_height();
-            drawer_contents(ui, drawer, output_log);
+            drawer_contents(ui, drawer, output_log, problems);
         })
         .response
         .rect
 }
 
-fn drawer_contents(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog) {
+fn drawer_contents(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog, problems: &[Problem]) {
     match drawer {
         Drawer::Library => {
             ui.heading("Library");
@@ -298,9 +354,31 @@ fn drawer_contents(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog) {
         }
         Drawer::Problems => {
             ui.heading("Problems");
-            ui.weak("Nothing needs fixing.");
+            problem_lines(ui, problems);
         }
     }
+}
+
+/// What needs fixing in the Vizlets switched on.
+fn problem_lines(ui: &mut Ui, problems: &[Problem]) {
+    if problems.is_empty() {
+        ui.weak("Nothing needs fixing in the Vizlets that are on.");
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            for problem in problems {
+                let place = match &problem.synapse {
+                    Some(synapse) => format!("{} ▶ {synapse}", problem.vizlet),
+                    None => problem.vizlet.clone(),
+                };
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(place);
+                    ui.colored_label(ui.visuals().error_fg_color, &problem.message);
+                });
+            }
+        });
 }
 
 fn output_log_lines(ui: &mut Ui, output_log: &OutputLog) {
@@ -349,7 +427,7 @@ mod tests {
             Drawer::OutputLog,
         ] {
             let mut output = context.run_ui(RawInput::default(), |ui| {
-                heights.push((drawer, drawer_panel(ui, drawer, &output_log).height()));
+                heights.push((drawer, drawer_panel(ui, drawer, &output_log, &[]).height()));
             });
             output.textures_delta.clear();
         }

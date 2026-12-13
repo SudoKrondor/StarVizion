@@ -12,13 +12,15 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    EndCaps, Engram, FILL_SETTING, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId,
-    NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind,
-    Slots, Synapse, Text, TextAlignment, Units, ValueType, Vizlet,
+    EndCaps, Engram, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PRESETS,
+    Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind, Slots, Synapse, Text,
+    TextAlignment, Units, ValueType, Vizlet,
 };
 
 use crate::signal_table::SignalTable;
-use crate::synapse_check::{SynapseCheck, suggest_variable};
+use crate::synapse_check::{
+    EngramField, FieldKind, SynapseCheck, engram_fields, filled_slots, suggest_variable,
+};
 
 /// A Signal: where it comes from and its live value. Nothing to edit.
 pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable) {
@@ -66,7 +68,7 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable) {
 
 /// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.
 /// `check` holds the errors of the Synapse as it was before this frame's edit. `settings` names
-/// the shape settings of the Engrams reaching its Object pins ([`settings_reaching`]).
+/// the shape settings its slots can drive ([`settings_of`]).
 pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, settings: &[String]) {
     kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
     section(ui, "INPUT PINS", |ui| input_pins(ui, synapse, check));
@@ -75,7 +77,7 @@ pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, setting
     section(ui, "OUTPUT PINS", |ui| output_pins(ui, synapse, check));
     if synapse.draws() {
         section(ui, "WHAT IT CHANGES", |ui| {
-            slots(ui, &mut synapse.slots, settings)
+            slots(ui, &mut synapse.slots, settings, check)
         });
     }
 }
@@ -175,19 +177,19 @@ pub fn removed_ports(before: &Synapse, after: &Synapse) -> Vec<Port> {
     ports
 }
 
-/// The shape settings a Synapse's setting slots can drive: Fill, then the settings of every
-/// Engram reaching its Object pins, straight or through other Synapses' Draw outputs, each name
-/// once, in the order met.
-pub fn settings_reaching(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<String> {
-    let mut names = vec![FILL_SETTING.to_owned()];
-    for engram in engrams_reaching(graph, synapse, library) {
-        for setting in engram.settings() {
-            if !names.iter().any(|name| name == setting.name()) {
-                names.push(setting.name().to_owned());
-            }
-        }
-    }
-    names
+/// What a Synapse's slots can read and drive on the Engrams reaching its Object pins, straight
+/// or through other Synapses' Draw outputs.
+pub fn fields_reaching(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<EngramField> {
+    engram_fields(engrams_reaching(graph, synapse, library))
+}
+
+/// The fields driven by a setting slot: Fill, then each shape setting, by name.
+pub fn settings_of(fields: &[EngramField]) -> Vec<String> {
+    fields
+        .iter()
+        .filter(|field| matches!(field.kind, FieldKind::Fill | FieldKind::Setting(_)))
+        .map(|field| field.kind.name().to_owned())
+        .collect()
 }
 
 fn engrams_reaching<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> Vec<&'a Engram> {
@@ -301,7 +303,7 @@ fn object_pins(ui: &mut Ui, synapse: &mut Synapse) {
 fn locals(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
     let mut removed = None;
     for (index, local) in synapse.locals.iter_mut().enumerate() {
-        let errors = check.locals.get(index);
+        let error = check.locals.get(index).and_then(Option::as_ref);
         ui.push_id(("local", index), |ui| {
             ui.horizontal(|ui| {
                 code_field(ui, &mut local.name, 70.0);
@@ -312,10 +314,7 @@ fn locals(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
                     removed = Some(index);
                 }
             });
-            if let Some(errors) = errors {
-                error_line(ui, errors.name.as_ref());
-                error_line(ui, errors.expression.as_ref());
-            }
+            error_line(ui, error);
         });
     }
     if let Some(index) = removed {
@@ -363,11 +362,25 @@ fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
 
 /// One formula field per slot, blank keeping the Engram's value; X and Y with their Units. Then
 /// a field per shape setting in `settings`, and for any other setting slot that holds a formula,
-/// so a stored formula never disappears.
-fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String]) {
+/// so a stored formula never disappears. A slot's error shows on the row below it.
+fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseCheck) {
+    let errors: Vec<(String, String)> = filled_slots(slots)
+        .into_iter()
+        .zip(&check.slots)
+        .filter_map(|((name, _), error)| Some((name.to_owned(), error.as_ref()?.to_string())))
+        .collect();
+    let error_row = |ui: &mut Ui, slot: &str| {
+        for (_, error) in errors.iter().filter(|(name, _)| name == slot) {
+            ui.label("");
+            error_line(ui, Some(error));
+            ui.end_row();
+        }
+    };
     egui::Grid::new("slots").num_columns(3).show(ui, |ui| {
         position_row(ui, "X", &mut slots.x, &mut slots.x_units);
+        error_row(ui, "X");
         position_row(ui, "Y", &mut slots.y, &mut slots.y_units);
+        error_row(ui, "Y");
         for (label, slot) in [
             ("Rotation", &mut slots.rotation),
             ("Colour", &mut slots.color),
@@ -378,6 +391,7 @@ fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String]) {
             ui.label(label);
             formula_field(ui, slot);
             ui.end_row();
+            error_row(ui, label);
         }
     });
     ui.weak("SHAPE SETTINGS");
@@ -397,11 +411,12 @@ fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String]) {
                     slots.set_setting(&name, formula.as_deref().unwrap_or_default());
                 }
                 ui.end_row();
+                error_row(ui, &name);
             }
         });
     ui.weak(
-        "Each slot is a StarCalc formula, checked once Synapses run. Blank keeps the Engram's own \
-         value. A setting reaches only the Engrams whose shape has it.",
+        "Each slot is a StarCalc formula. Blank keeps the Engram's own value. X goes right and Y \
+         goes down from the centre, and both stop at the window's edge. A setting reaches only the Engrams whose shape has it.",
     );
 }
 
@@ -787,10 +802,11 @@ mod tests {
         }
 
         let rectangle = ["Fill", "Width", "Height", "RoundedCorners", "CornerRadius"];
-        assert_eq!(settings_reaching(&graph, nodes[0], &library), rectangle);
-        assert_eq!(settings_reaching(&graph, nodes[1], &library), rectangle);
+        let settings = |node| settings_of(&fields_reaching(&graph, node, &library));
+        assert_eq!(settings(nodes[0]), rectangle);
+        assert_eq!(settings(nodes[1]), rectangle);
         assert_eq!(
-            settings_reaching(&graph, nodes[2], &library),
+            settings(nodes[2]),
             [
                 "Fill",
                 "PointCount",

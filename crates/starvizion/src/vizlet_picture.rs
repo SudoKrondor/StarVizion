@@ -1,24 +1,26 @@
-//! What a Vizlet's window shows: the Engrams that reach each of its NeuroNodes, bottom layer first,
-//! as `render` draws them (`docs/vizlet-and-node-system.md`, Engrams; D26).
+//! How a Vizlet's window draws the Engrams that reach its layers, as `render` takes them
+//! (`docs/vizlet-and-node-system.md`, Engrams; D26). Which Engrams those are, and what the
+//! Synapses changed on them, is the runtime's work (`runtime.rs`).
 //!
-//! Until Synapse evaluation (Render slice 5), every Engram is drawn as stored, its size anchor at
-//! the window's centre (where X = 0, Y = 0 puts it), also when it reaches its NeuroNode through a
-//! Synapse: the Synapse's slots are not applied yet. Settings are in egui points, which are
-//! logical pixels (D33).
-//!
-//! Every shape and a gradient are drawn natively (Render slice 12); the effects are not yet.
+//! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
+//! drawn natively (Render slice 12); the effects are not yet.
 
 use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, EndCaps, Endpoint, Engram, Graph, Library, NodeId, NodeKind, Paint, Point,
-    Port, Rgba, SettingValue, Shape, TextAlignment, Vizlet,
+    CaptureBackground, EndCaps, Engram, Paint, Point, Rgba, SettingValue, Shape, TextAlignment,
+    Vizlet,
 };
-use starvizion_render::{Caps, Dashes, Form, GradientStop, Layer, Primitive, Style};
+use starvizion_render::{Caps, Dashes, Form, GradientStop, Layer, Primitive, Style, Turn};
 
 /// The most sides, points or ticks a shape is drawn with.
 // WHY: a count driven by a Synapse could run away to millions and stall the window's drawing
 // (Krondor, 2026-12-12; Alan set it to 100 the same day).
 const MAX_COUNT: f32 = 100.0;
+
+/// The longest length a shape is drawn with, either way, as the Selected Node panel's fields allow.
+// WHY: a Synapse can drive a length to any number, and one too large for f32 becomes infinite,
+// which egui cannot tessellate.
+const LONGEST: f64 = 10_000.0;
 
 /// One Vizlet window's contents.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,80 +31,71 @@ pub struct Picture {
     pub background: Color32,
 }
 
-pub fn picture(vizlet: &Vizlet, library: &Library) -> Picture {
-    let size = vizlet.window.size;
-    let center = Pos2::new(size.width() / 2.0, size.height() / 2.0);
-    let graph = &vizlet.graph;
-    let mut layers = Vec::new();
-    // WHY: the layer order is stored top first; drawing goes bottom first.
-    for &node in graph.layers().iter().rev() {
-        if !is_shown_neuronode(graph, node, library) {
-            continue;
+/// An Engram on its way to a window, as the Synapses before it left it: its stored values with
+/// the driven ones replaced, and where its size anchor sits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnEngram {
+    pub engram: Engram,
+    /// Logical pixels right of the window's centre. May lie past the edge between Synapses; only
+    /// drawing stops it there.
+    pub x: f64,
+    /// Logical pixels below the window's centre.
+    pub y: f64,
+    /// Degrees, clockwise, around the Engram's pivot.
+    pub rotation: f64,
+}
+
+impl DrawnEngram {
+    /// As stored: centred, not turned.
+    pub fn stored(engram: Engram) -> DrawnEngram {
+        DrawnEngram {
+            engram,
+            x: 0.0,
+            y: 0.0,
+            rotation: 0.0,
         }
-        let mut engrams = Vec::new();
-        let draw_pin = Endpoint {
-            node,
-            port: Port::Fixed,
-        };
-        collect_engrams(graph, draw_pin, library, &mut Vec::new(), &mut engrams);
-        layers.extend(
-            engrams
-                .iter()
-                .rev()
-                .filter_map(|engram| layer(engram, center)),
-        );
     }
+}
+
+/// `engrams` in `vizlet`'s window, given back to front.
+pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngram>) -> Picture {
+    let size = vizlet.window.size;
+    let half = Vec2::new(size.width(), size.height()) / 2.0;
     Picture {
-        layers,
+        layers: engrams
+            .filter_map(|drawn| drawn_layer(drawn, half))
+            .collect(),
         background: background(vizlet),
     }
 }
 
-fn is_shown_neuronode(graph: &Graph, node: NodeId, library: &Library) -> bool {
-    let Some(NodeKind::NeuroNode(id)) = graph.node(node).map(|node| &node.kind) else {
-        return false;
-    };
-    library
-        .neuronode(*id)
-        .is_some_and(|neuronode| neuronode.shown)
+/// `drawn` in a window whose centre is `half` from its top left corner. Its size anchor stops at
+/// the window's edge, whatever its Synapses said (Alan, 2026-12-12).
+fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
+    let from_centre = Vec2::new(to_f32(drawn.x), to_f32(drawn.y)).clamp(-half, half);
+    let anchor_at = half.to_pos2() + from_centre;
+    let mut layer = layer(&drawn.engram, anchor_at)?;
+    let degrees = drawn.rotation.rem_euclid(360.0);
+    if degrees != 0.0 {
+        layer.turn = Some(Turn {
+            radians: to_f32(degrees).to_radians(),
+            pivot: pivot_at(&drawn.engram, anchor_at),
+        });
+    }
+    Some(layer)
 }
 
-/// The Engrams wired into `input`, directly or through Synapses' Object pins, top first: with
-/// two Object pins, the first is drawn on top. `path` holds the Synapse nodes being followed.
-fn collect_engrams<'a>(
-    graph: &Graph,
-    input: Endpoint,
-    library: &'a Library,
-    path: &mut Vec<NodeId>,
-    engrams: &mut Vec<&'a Engram>,
-) {
-    let Some(wire) = graph.wires().iter().find(|wire| wire.to == input) else {
-        return;
+/// Where the rotation pivot of `engram` is with its size anchor at `anchor_at`.
+fn pivot_at(engram: &Engram, anchor_at: Pos2) -> Pos2 {
+    let bounds = match engram.shape() {
+        Shape::Ellipse | Shape::Rectangle => Rect::from_center_size(Pos2::ZERO, box_size(engram)),
+        // WHY: a text's box is known only once egui lays it out, so it turns where it is placed.
+        Shape::Text(_) => return anchor_at,
+        shape => form(engram, shape).bounds(),
     };
-    let from = wire.from.node;
-    match graph.node(from).map(|node| &node.kind) {
-        Some(NodeKind::Engram(id)) => engrams.extend(library.engram(*id)),
-        Some(NodeKind::Synapse(id)) => {
-            // WHY: the graph refuses a wire that closes a loop, but a hand-edited file could
-            // hold one; following it would never end.
-            if path.contains(&from) {
-                return;
-            }
-            let Some(synapse) = library.synapse(*id) else {
-                return;
-            };
-            path.push(from);
-            for &pin in synapse.objects() {
-                let object = Endpoint {
-                    node: from,
-                    port: Port::Pin(pin),
-                };
-                collect_engrams(graph, object, library, path, engrams);
-            }
-            path.pop();
-        }
-        Some(NodeKind::Signal(_) | NodeKind::NeuroNode(_)) | None => {}
-    }
+    let (size, pivot) = (engram.anchors.size, engram.anchors.pivot());
+    let apart = Vec2::new(to_f32(pivot.x() - size.x()), to_f32(pivot.y() - size.y()));
+    anchor_at + apart * bounds.size() / 2.0
 }
 
 /// How `engram` is drawn with its size anchor at `center`; `None` if it is not shown.
@@ -160,6 +153,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         primitive,
         paint: paint(&look.color),
         opacity: to_f32(look.opacity),
+        turn: None,
     })
 }
 
@@ -310,9 +304,14 @@ fn paint(color: &Paint) -> starvizion_render::Paint {
     }
 }
 
+/// A number setting: an angle within one turn either way, so an ever-growing one keeps its
+/// precision in f32; anything else within [`LONGEST`].
 fn number(engram: &Engram, name: &str) -> f32 {
     match engram.setting(name) {
-        Some(SettingValue::Number(value)) => to_f32(value),
+        Some(SettingValue::Number(value)) => to_f32(match name {
+            "StartAngle" | "Angle" => value % 360.0,
+            _ => value.clamp(-LONGEST, LONGEST),
+        }),
         other => panic!("an Engram's settings always match its shape, but {name} is {other:?}"),
     }
 }
@@ -367,8 +366,7 @@ fn text_alignment(alignment: TextAlignment) -> Align2 {
 #[cfg(test)]
 mod tests {
     use starvizion_model::{
-        Anchor, GraphPosition, Look, NeuroNode, PRESETS, Preset, Synapse, WindowPosition,
-        WindowSettings, WindowSize,
+        Anchor, Look, PRESETS, Preset, WindowPosition, WindowSettings, WindowSize,
     };
 
     use super::*;
@@ -409,155 +407,60 @@ mod tests {
         }
     }
 
-    /// A Vizlet being built, and the library holding what its graph refers to.
-    struct Build {
-        vizlet: Vizlet,
-        library: Library,
+    /// A circle of radius 10 in the 300 × 200 window.
+    fn drawn(x: f64, y: f64) -> Layer {
+        let drawn = DrawnEngram {
+            x,
+            y,
+            ..DrawnEngram::stored(circle(10.0))
+        };
+        let vizlet = Vizlet::new("Test", "", window());
+        picture(&vizlet, std::iter::once(&drawn)).layers.remove(0)
     }
 
-    impl Build {
-        fn new() -> Build {
-            Build {
-                vizlet: Vizlet::new("Test", "", window()),
-                library: Library::default(),
-            }
-        }
-
-        fn add(&mut self, kind: NodeKind) -> NodeId {
-            self.vizlet
-                .graph
-                .add_node(kind, GraphPosition::default(), &self.library)
-                .unwrap()
-        }
-
-        fn engram(&mut self, engram: Engram) -> NodeId {
-            let id = engram.id();
-            self.library.insert_engram(engram);
-            self.add(NodeKind::Engram(id))
-        }
-
-        fn neuronode(&mut self, shown: bool) -> NodeId {
-            let mut neuronode = NeuroNode::new("Layer");
-            neuronode.shown = shown;
-            let id = neuronode.id();
-            self.library.insert_neuronode(neuronode);
-            self.add(NodeKind::NeuroNode(id))
-        }
-
-        /// A Synapse with `objects` Object pins; returns its node and those pins' endpoints.
-        fn synapse(&mut self, objects: usize) -> (NodeId, Vec<Endpoint>) {
-            let mut synapse = Synapse::new("Synapse");
-            let pins: Vec<_> = (0..objects).map(|_| synapse.add_object()).collect();
-            let id = synapse.id();
-            self.library.insert_synapse(synapse);
-            let node = self.add(NodeKind::Synapse(id));
-            let endpoints = pins
-                .into_iter()
-                .map(|pin| Endpoint {
-                    node,
-                    port: Port::Pin(pin),
-                })
-                .collect();
-            (node, endpoints)
-        }
-
-        fn wire(&mut self, from: NodeId, to: Endpoint) {
-            let from = Endpoint {
-                node: from,
-                port: Port::Fixed,
-            };
-            self.vizlet.graph.connect(from, to, &self.library).unwrap();
-        }
-
-        fn layers(&mut self, top_first: Vec<NodeId>) {
-            self.vizlet
-                .graph
-                .set_layers(top_first, &self.library)
-                .unwrap();
-        }
-
-        fn radii(&self) -> Vec<f32> {
-            picture(&self.vizlet, &self.library)
-                .layers
-                .iter()
-                .map(|layer| match layer.primitive {
-                    Primitive::Ellipse { radius, .. } => radius.x,
-                    _ => panic!("not an ellipse"),
-                })
-                .collect()
-        }
-    }
-
-    fn draw_pin(node: NodeId) -> Endpoint {
-        Endpoint {
-            node,
-            port: Port::Fixed,
+    fn center_of(layer: &Layer) -> Pos2 {
+        match layer.primitive {
+            Primitive::Ellipse { center, .. } => center,
+            _ => panic!("not an ellipse"),
         }
     }
 
     #[test]
-    fn an_engram_wired_straight_in_is_drawn_centred_as_stored() {
-        let mut build = Build::new();
-        let engram = build.engram(circle(10.0));
-        let layer = build.neuronode(true);
-        build.wire(engram, draw_pin(layer));
-        build.layers(vec![layer]);
-        let picture = picture(&build.vizlet, &build.library);
-        assert_eq!(
-            picture.layers,
-            [Layer {
-                primitive: Primitive::Ellipse {
-                    center: CENTER,
-                    radius: Vec2::splat(10.0),
-                    style: Style::Filled,
-                },
-                paint: starvizion_render::Paint::Solid(Color32::WHITE),
-                opacity: 1.0,
-            }]
-        );
-        assert_eq!(picture.background, Color32::TRANSPARENT);
+    fn x_goes_right_and_y_down_from_the_centre() {
+        assert_eq!(center_of(&drawn(0.0, 0.0)), CENTER);
+        assert_eq!(center_of(&drawn(30.0, 40.0)), Pos2::new(180.0, 140.0));
     }
 
     #[test]
-    fn layers_are_drawn_bottom_first() {
-        let mut build = Build::new();
-        let (small, large) = (build.engram(circle(5.0)), build.engram(circle(50.0)));
-        let (top, bottom) = (build.neuronode(true), build.neuronode(true));
-        build.wire(small, draw_pin(top));
-        build.wire(large, draw_pin(bottom));
-        build.layers(vec![top, bottom]);
-        assert_eq!(build.radii(), [50.0, 5.0]);
+    fn a_position_past_the_edge_stops_at_the_edge() {
+        assert_eq!(center_of(&drawn(150.0, 100.0)), Pos2::new(300.0, 200.0));
+        assert_eq!(center_of(&drawn(151.0, -500.0)), Pos2::new(300.0, 0.0));
+        assert_eq!(center_of(&drawn(-1e300, 20.0)), Pos2::new(0.0, 120.0));
     }
 
     #[test]
-    fn engrams_through_chained_synapses_are_found_first_object_on_top() {
-        let mut build = Build::new();
-        let (first, second) = (build.engram(circle(1.0)), build.engram(circle(2.0)));
-        let (inner, inner_objects) = build.synapse(2);
-        let (outer, outer_objects) = build.synapse(1);
-        let layer = build.neuronode(true);
-        build.wire(first, inner_objects[0]);
-        build.wire(second, inner_objects[1]);
-        build.wire(inner, outer_objects[0]);
-        build.wire(outer, draw_pin(layer));
-        build.layers(vec![layer]);
-        assert_eq!(build.radii(), [2.0, 1.0]);
+    fn an_engram_turns_around_its_pivot() {
+        let mut bar = DrawnEngram::stored(engram("Bar", Rgba::WHITE));
+        let half = CENTER.to_vec2();
+        assert_eq!(drawn_layer(&bar, half).unwrap().turn, None);
+
+        bar.rotation = 450.0;
+        let turn = drawn_layer(&bar, half).unwrap().turn.unwrap();
+        assert_eq!(turn.radians, std::f32::consts::FRAC_PI_2);
+        assert_eq!(turn.pivot, CENTER, "the pivot follows the size anchor");
+
+        bar.engram.anchors.pivot = Some(Anchor::new(1.0, 0.0).unwrap());
+        let turn = drawn_layer(&bar, half).unwrap().turn.unwrap();
+        assert_eq!(turn.pivot, CENTER + Vec2::new(100.0, 0.0), "its right end");
     }
 
     #[test]
-    fn hidden_neuronodes_and_engrams_and_unlayered_neuronodes_draw_nothing() {
-        let mut build = Build::new();
-        let mut hidden = circle(3.0);
-        hidden.look.shown = false;
-        let (hidden, shown) = (build.engram(hidden), build.engram(circle(4.0)));
-        let (hidden_layer, shown_layer) = (build.neuronode(false), build.neuronode(true));
-        let unlayered = build.neuronode(true);
-        let extra = build.engram(circle(9.0));
-        build.wire(shown, draw_pin(hidden_layer));
-        build.wire(hidden, draw_pin(shown_layer));
-        build.wire(extra, draw_pin(unlayered));
-        build.layers(vec![hidden_layer, shown_layer]);
-        assert_eq!(build.radii(), Vec::<f32>::new());
+    fn a_setting_driven_out_of_range_stays_drawable() {
+        let mut arc = engram("Arc", Rgba::WHITE);
+        set(&mut arc, "Radius", 1e300);
+        set(&mut arc, "StartAngle", 3690.0);
+        assert_eq!(number(&arc, "Radius"), 10_000.0);
+        assert_eq!(number(&arc, "StartAngle"), 90.0);
     }
 
     #[test]

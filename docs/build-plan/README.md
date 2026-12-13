@@ -113,7 +113,8 @@ number of slices: a slice that does not fit one session is split.
 | 4 | Render and editor 10, Selected Node panel | Render 3 |
 | 4 | Render and editor 4, Vizlet windows | Render 3 |
 | 4 | Render and editor 12, Native shapes (D37) | Render 4, Model 5 |
-| 5 | Render and editor 5, Live evaluation | Render 4, Render 10, Render 12, StarCalc 5b, Model 5 |
+| 5 | Render and editor 5a, Live evaluation | Render 4, Render 10, Render 12, StarCalc 5b, Model 5 |
+| 6 | Render and editor 5b, Unplugged devices (D42) | Render 5a |
 
 *2026-12-07 (D36):* 0.01's presets are drawn natively in Rust, as long as rounded corners, star points and polygon
 sides still work as settings, so StarCalc 6 (Parametric sweep) is not on this path. A preset that cannot be drawn

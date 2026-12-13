@@ -1,66 +1,160 @@
-//! A Synapse's variables, defaults, locals and outputs checked the way StarCalc will run them, so
-//! the Selected Node panel can show each error under its field as the user types
-//! (`docs/ui-layout.md`, Expression Editing Design). Slots are stored, not checked, until Synapse
-//! evaluation settles their syntax.
+//! A Synapse compiled as it runs, with what is wrong with each of its parts. The Selected Node
+//! panel shows the errors under their fields as the user types (`docs/ui-layout.md`, Expression
+//! Editing Design) and the runtime runs the result, so the two cannot disagree.
 //!
-//! Plain data, tested without a window. What is compiled here is thrown away: running Synapses is
-//! live evaluation's job.
+//! Plain data, tested without a window.
 
-use starvizion_model::{Synapse, ValueType};
-use starvizion_starcalc::{self as starcalc, CompileError, Context, Expect, NameError, compile};
+use starvizion_model::{Engram, FILL_SETTING, SettingValue, Slots, Synapse, ValueType};
+use starvizion_starcalc::{
+    self as starcalc, CompileError, CompiledSynapse, Context, Expect, LocalError, NameError,
+    SlotError, SynapseBuilder, compile,
+};
 
 /// What is wrong with each part of one Synapse, in the order the Synapse lists them; `None` where
 /// nothing is.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SynapseCheck {
     pub inputs: Vec<InputCheck>,
-    pub locals: Vec<LocalCheck>,
+    pub locals: Vec<Option<LocalError>>,
     pub outputs: Vec<Option<CompileError>>,
+    /// The filled slots, in the order of [`filled_slots`].
+    pub slots: Vec<Option<SlotError>>,
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct InputCheck {
     pub variable: Option<NameError>,
     pub default: Option<CompileError>,
 }
 
-#[derive(Debug, Default, PartialEq)]
-pub struct LocalCheck {
-    pub name: Option<NameError>,
-    pub expression: Option<CompileError>,
+/// A value an Engram comes into a Synapse with, which slots read as `engram.<name>` and drive.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngramField {
+    pub kind: FieldKind,
+    pub value_type: starcalc::ValueType,
 }
 
-/// The check of the Synapse last shown, kept until that Synapse changes, so nothing is compiled
-/// on a frame where nothing was typed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldKind {
+    X,
+    Y,
+    Rotation,
+    Colour,
+    Glow,
+    Opacity,
+    /// A Text Engram's words; no other shape has it.
+    Text,
+    Fill,
+    /// A shape's own setting, by name.
+    Setting(String),
+}
+
+/// The check of the Synapse last shown, kept until that Synapse or what reaches it changes, so
+/// nothing is compiled on a frame where nothing was typed.
 #[derive(Debug, Default)]
 pub struct CheckCache {
-    checked: Option<(Synapse, SynapseCheck)>,
+    checked: Option<(Synapse, Vec<EngramField>, SynapseCheck)>,
 }
 
 impl CheckCache {
-    pub fn check(&mut self, synapse: &Synapse) -> &SynapseCheck {
+    pub fn check(&mut self, synapse: &Synapse, fields: Vec<EngramField>) -> &SynapseCheck {
         let stale = self
             .checked
             .as_ref()
-            .is_none_or(|(checked, _)| checked != synapse);
+            .is_none_or(|(checked, with, _)| checked != synapse || *with != fields);
         if stale {
-            self.checked = Some((synapse.clone(), check(synapse)));
+            let (_, check) = build(synapse, &fields);
+            self.checked = Some((synapse.clone(), fields, check));
         }
-        &self.checked.as_ref().expect("filled just above").1
+        &self.checked.as_ref().expect("filled just above").2
     }
 }
 
-/// Checks every input's variable and default, then each local in order (each sees the inputs and
-/// the locals above it), then each output against all of them.
-pub fn check(synapse: &Synapse) -> SynapseCheck {
-    let mut context = Context::synapse();
+impl FieldKind {
+    /// The name a formula reads it by.
+    pub fn name(&self) -> &str {
+        match self {
+            FieldKind::X => "X",
+            FieldKind::Y => "Y",
+            FieldKind::Rotation => "Rotation",
+            FieldKind::Colour => "Colour",
+            FieldKind::Glow => "Glow",
+            FieldKind::Opacity => "Opacity",
+            FieldKind::Text => "Text",
+            FieldKind::Fill => FILL_SETTING,
+            FieldKind::Setting(name) => name,
+        }
+    }
+}
+
+/// The fields of the Engrams reaching a Synapse: what every Synapse can drive, then each shape
+/// setting any of them has, once, in the order met.
+pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<EngramField> {
+    use starcalc::ValueType::{Boolean, Color, Number, Text};
+    let mut fields: Vec<EngramField> = [
+        (FieldKind::X, Number),
+        (FieldKind::Y, Number),
+        (FieldKind::Rotation, Number),
+        (FieldKind::Colour, Color),
+        (FieldKind::Glow, Number),
+        (FieldKind::Opacity, Number),
+        (FieldKind::Text, Text),
+        (FieldKind::Fill, Boolean),
+    ]
+    .map(|(kind, value_type)| EngramField { kind, value_type })
+    .into();
+    for setting in engrams.into_iter().flat_map(Engram::settings) {
+        if fields
+            .iter()
+            .any(|field| field.kind.name() == setting.name())
+        {
+            continue;
+        }
+        fields.push(EngramField {
+            kind: FieldKind::Setting(setting.name().to_owned()),
+            value_type: match setting.value() {
+                SettingValue::Number(_) => Number,
+                SettingValue::OnOff(_) => Boolean,
+            },
+        });
+    }
+    fields
+}
+
+/// The slots that hold a formula, each with the name of the field it drives.
+pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
+    let common = [
+        ("X", &slots.x),
+        ("Y", &slots.y),
+        ("Rotation", &slots.rotation),
+        ("Colour", &slots.color),
+        ("Glow", &slots.glow),
+        ("Opacity", &slots.opacity),
+        ("Text", &slots.text),
+    ]
+    .into_iter()
+    .filter_map(|(name, formula)| Some((name, formula.as_deref()?)));
+    let settings = slots
+        .settings
+        .iter()
+        .map(|slot| (slot.name.as_str(), slot.formula.as_str()));
+    common
+        .chain(settings)
+        .filter(|(_, formula)| !formula.trim().is_empty())
+        .collect()
+}
+
+/// Compiles a Synapse whose Object pins take Engrams with `fields`. A part that is refused is
+/// left out and its error reported; the rest still runs.
+pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, SynapseCheck) {
+    let mut builder = SynapseBuilder::new();
     let inputs = synapse
         .inputs()
         .iter()
         .map(|input| {
             let value_type = starcalc_type(input.value_type);
             InputCheck {
-                variable: context.add_input(&input.variable, value_type).err(),
+                variable: builder.add_input(&input.variable, value_type).err(),
                 // WHY: a default is read before anything else, so it may name nothing.
                 default: compile(
                     &input.default,
@@ -74,40 +168,32 @@ pub fn check(synapse: &Synapse) -> SynapseCheck {
     let locals = synapse
         .locals
         .iter()
-        .map(|local| {
-            let compiled = compile(&local.expression, &context, Expect::Any);
-            match compiled {
-                Ok(expression) => LocalCheck {
-                    name: context
-                        .add_local(&local.name, expression.result_type())
-                        .err(),
-                    expression: None,
-                },
-                // WHY: a local that does not compile is left out of the context, so the rows
-                // below report it as unknown; its name is still checked on a copy.
-                Err(error) => LocalCheck {
-                    name: context
-                        .clone()
-                        .add_local(&local.name, starcalc::ValueType::Number)
-                        .err(),
-                    expression: Some(error),
-                },
-            }
-        })
+        .map(|local| builder.add_local(&local.name, &local.expression).err())
         .collect();
     let outputs = synapse
         .outputs()
         .iter()
         .map(|output| {
-            let expect = Expect::Type(starcalc_type(output.value_type));
-            compile(&output.expression, &context, expect).err()
+            let value_type = starcalc_type(output.value_type);
+            builder.add_output(&output.expression, value_type).err()
         })
         .collect();
-    SynapseCheck {
+    for field in fields {
+        builder
+            .add_engram_field(field.kind.name(), field.value_type)
+            .expect("shape settings are valid names, each listed once");
+    }
+    let slots = filled_slots(&synapse.slots)
+        .into_iter()
+        .map(|(field, formula)| builder.add_slot(field, formula).err())
+        .collect();
+    let check = SynapseCheck {
         inputs,
         locals,
         outputs,
-    }
+        slots,
+    };
+    (builder.build(), check)
 }
 
 /// A variable for a new input or local labelled `label`: the label in one word with capitals
@@ -168,7 +254,7 @@ pub fn starcalc_type(value_type: ValueType) -> starcalc::ValueType {
 
 #[cfg(test)]
 mod tests {
-    use starvizion_model::Local;
+    use starvizion_model::{Local, Look, PRESETS, Preset, Rgba};
 
     use super::*;
 
@@ -210,10 +296,10 @@ mod tests {
         });
         synapse.add_output("Out", ValueType::Number, "outside ? x : 0");
 
-        let check = check(&synapse);
+        let (_, check) = build(&synapse, &[]);
 
         assert_eq!(check.inputs, [InputCheck::default()]);
-        assert_eq!(check.locals, [LocalCheck::default()]);
+        assert_eq!(check.locals, [None]);
         assert_eq!(check.outputs, [None]);
     }
 
@@ -234,7 +320,7 @@ mod tests {
         synapse.add_output("Out", ValueType::Number, "half");
         synapse.add_output("Ok", ValueType::Number, "y");
 
-        let check = check(&synapse);
+        let (_, check) = build(&synapse, &[]);
 
         assert!(matches!(
             check.inputs[0].variable,
@@ -243,12 +329,49 @@ mod tests {
         assert!(check.inputs[0].default.is_some(), "a boolean default");
         assert_eq!(check.inputs[1], InputCheck::default());
         assert!(matches!(
-            check.locals[0].name,
-            Some(NameError::Duplicate(_))
+            check.locals[0],
+            Some(LocalError::Name(NameError::Duplicate(_)))
         ));
-        assert!(check.locals[1].expression.is_some());
+        assert!(matches!(check.locals[1], Some(LocalError::Compile(_))));
         assert!(check.outputs[0].is_some(), "`half` did not compile");
         assert_eq!(check.outputs[1], None);
+    }
+
+    #[test]
+    fn slots_are_checked_against_the_engrams_that_reach_the_synapse() {
+        let circle = Engram::new(
+            "Circle",
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut synapse = Synapse::new("Slots");
+        synapse.add_input("Axis 1", "Axis1", ValueType::Number);
+        synapse.slots.x = Some("Axis1".to_owned());
+        synapse.slots.y = Some("Axis2".to_owned());
+        synapse.slots.set_setting("Width", "engram.Width * 2");
+        synapse.slots.set_setting("Radius", "5");
+
+        let fields = engram_fields([&circle]);
+        let (_, check) = build(&synapse, &fields);
+
+        let names: Vec<&str> = filled_slots(&synapse.slots)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["X", "Y", "Width", "Radius"]);
+        assert_eq!(check.slots[0], None);
+        assert!(matches!(check.slots[1], Some(SlotError::Compile(_))));
+        assert_eq!(check.slots[2], None);
+        assert!(matches!(check.slots[3], Some(SlotError::UnknownField(_))));
+    }
+
+    #[test]
+    fn starcalc_accepts_the_settings_of_every_preset() {
+        let engrams: Vec<Engram> = PRESETS
+            .iter()
+            .map(|preset| Engram::new(preset.name(), preset, Look::solid(Rgba::WHITE)))
+            .collect();
+        build(&Synapse::new("Any"), &engram_fields(&engrams));
     }
 
     #[test]
@@ -256,11 +379,11 @@ mod tests {
         let mut synapse = Synapse::new("Cached");
         synapse.add_output("Out", ValueType::Number, "1");
         let mut cache = CheckCache::default();
-        assert_eq!(cache.check(&synapse).outputs, [None]);
+        assert_eq!(cache.check(&synapse, Vec::new()).outputs, [None]);
 
         let out = synapse.outputs()[0].id();
         synapse.output_mut(out).unwrap().expression = "1 +".to_owned();
 
-        assert!(cache.check(&synapse).outputs[0].is_some());
+        assert!(cache.check(&synapse, Vec::new()).outputs[0].is_some());
     }
 }

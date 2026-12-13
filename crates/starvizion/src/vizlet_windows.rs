@@ -21,8 +21,9 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
 
+use crate::runtime::Runtime;
 use crate::settings_file;
-use crate::vizlet_picture::{self, Picture};
+use crate::vizlet_picture::Picture;
 
 const SHOWN_FILE: &str = "shown-vizlets.json";
 
@@ -110,6 +111,11 @@ impl VizletWindows {
         self.shown.contains(&id)
     }
 
+    /// The Vizlets switched on.
+    pub fn shown(&self) -> &[VizletId] {
+        &self.shown
+    }
+
     /// Switches a Vizlet's window on or off, and saves which are shown.
     pub fn set_shown(&mut self, id: VizletId, shown: bool) {
         if shown == self.is_shown(id) {
@@ -127,13 +133,15 @@ impl VizletWindows {
     }
 
     /// Hands each shown window what it should draw now, and asks it to redraw only if that
-    /// changed. Windows of Vizlets switched off or gone are forgotten.
-    pub fn update(&mut self, context: &egui::Context, library: &Library) {
+    /// changed. Windows of Vizlets switched off or gone are forgotten. Returns how many windows
+    /// were asked to redraw.
+    pub fn update(&mut self, context: &egui::Context, library: &Library, runtime: &Runtime) -> u32 {
+        let mut redrawn = 0;
         let shown = &self.shown;
         self.open
             .retain(|id, _| shown.contains(id) && library.vizlet(*id).is_some());
         for &id in shown {
-            let Some(vizlet) = library.vizlet(id) else {
+            let (Some(vizlet), Some(picture)) = (library.vizlet(id), runtime.picture(id)) else {
                 continue;
             };
             let window = self.open.entry(id).or_insert_with(|| OpenWindow {
@@ -141,17 +149,21 @@ impl VizletWindows {
                 published: None,
                 shared: Arc::default(),
             });
-            let frame = Frame {
-                picture: vizlet_picture::picture(vizlet, library),
-                locked: vizlet.window.locked,
-            };
-            if window.published.as_ref() == Some(&frame) {
+            let locked = vizlet.window.locked;
+            let same = |frame: &Frame| frame.picture == *picture && frame.locked == locked;
+            if window.published.as_ref().is_some_and(same) {
                 continue;
             }
+            let frame = Frame {
+                picture: picture.clone(),
+                locked,
+            };
             *lock(&window.shared.frame) = Some(frame.clone());
             window.published = Some(frame);
             context.request_repaint_of(viewport_id(id));
+            redrawn += 1;
         }
+        redrawn
     }
 
     /// Keeps every shown window open. Called on every pass of the main window, as egui closes a

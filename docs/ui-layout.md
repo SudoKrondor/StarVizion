@@ -115,7 +115,7 @@ Edits whatever is selected on the graph:
   output by name, a wire carries it. Locals have one name, which is their variable.
 - **Every field is checked as it is typed:** an input's variable (the StarCalc name rules), its default (a value of
   the input's type, which may name nothing), each local and each output, the error shown under the field. Slots are
-  stored but not checked until Synapses run.
+  checked the same way, against the Engrams that reach the Synapse (2026-12-12, Render slice 5a).
 - **Locals** are listed as rows, `name = expression`, each able to use the inputs and the locals above it. The
   Synapse editor comes later (D34: script only, no Visual switch).
 - **Removing a pin, or changing its type, takes its wires off in every Vizlet that uses the Synapse**, open or not,
@@ -148,6 +148,7 @@ The window itself (the same panel as in the Library):
 - **Window kinds:** two switches, **Overlay** and **Capture window**, either or both, per [Vizlet Windows](vr-overlay.md#two-kinds-of-vizlet-window) (D18). With Capture window on: its background, transparent (for Desktop+) or a solid colour (black by default, for keying in OBS).
 - **Behaviour:** always on top; **click-through**, a state (the mouse passes through to the game; turn it off here to drag or right-click the window); **locked**, a position property (the window cannot be moved). Two separate switches (*Alan, 2026-12-04*).
 - **HoloFrames ("Member of"):** a multi-select list of HoloFrames this Vizlet belongs to, with "+ New HoloFrame…". While the Vizlet is in a HoloFrame that switches by game mode, the group's rule replaces "When to show".
+- *Built 2026-12-12 (Render and editor slice 5a, Alan):* always on top, click-through and locked; the rest is slice 11.
 - **When to show:** always, visible in chosen game modes, or hidden in chosen game modes ([Mode-Based Visibility](#mode-based-visibility)), using modes reported by a plugin.
 
 ## Bottom Bar
@@ -156,7 +157,8 @@ The window itself (the same panel as in the Library):
 
 - **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, Engrams, Groups, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
 - **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19). *Built 2026-12-04:* every `tracing` event at INFO or above, the same lines the console shows, with the time of day in UTC; the last 1000 lines are kept, errors and warnings coloured.
-- **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged, a plugin failed to load, a [placeholder Signal](signals-and-synapses.md#placeholder-signals) needs one of the user's Signals, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count.
+- **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged, a plugin failed to load, a [placeholder Signal](signals-and-synapses.md#placeholder-signals) needs one of the user's Signals, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count. *Built 2026-12-12 (Render and editor slice 5a, Alan):* a plain list of the StarCalc errors in the Vizlets that are on, each with its Vizlet, Synapse and field, and the count; "Show in graph" and the other kinds come with slice 11.
+- **Readout.** On the right: Synapse evaluations and window redraws in the last second.
 
 ### Live Vizlet Context Menu
 
@@ -166,16 +168,16 @@ Right-clicking an active Vizlet's own overlay window — the floating window its
 
 ## Expression Editing Design
 
-This applies wherever StarCalc is typed: a Synapse's Script view and a NeuroNode's property expressions, both in the right panel's Selected Node tab.
+This applies wherever StarCalc is typed: a Synapse's locals, outputs and slots, in the right panel's Selected Node tab and the Synapse editor. NeuroNodes hold no expressions (D40).
 
 Expression editing in StarVizion is designed around two principles, both drawn from the graphing-calculator UX pattern popularized by Desmos:
 
 1. **Every field is live.** Typing in an expression field immediately evaluates and updates the Vizlet. There is no submit action. Invalid expressions are flagged inline (a visual error indicator) without disrupting other fields or closing anything.
-2. **Expressions build on each other.** A node's local expressions appear as a vertical list above the property expressions, matching a model where values are defined in one row and referenced in the next. The layout reads top to bottom — locals first, then property fields — and each row can reference anything defined above it.
+2. **Expressions build on each other.** A Synapse's local expressions appear as a vertical list above its outputs and slots, matching a model where values are defined in one row and referenced in the next. The layout reads top to bottom — locals first, then outputs and slots — and each row can reference anything defined above it.
 
 The expression editor is not a modal dialog — it is a persistent panel within the editor UI that does not block interaction with the rest of the editor and does not dismiss when the user clicks elsewhere. Whether it is docked, floating, or collapsible is an implementation detail; what is required is that it stays open without the user having to fight it.
 
-Each expression field has a control that expands the field into a larger editing surface with: the expression text in a larger input area; a clickable list of all available variables (input pins, locals, window variables for a NeuroNode, time variables); a clickable list of available functions; a live current-value readout; and a valid/invalid indicator. The specific layout of this expanded surface (inline expansion, side panel, or popover) is an implementation detail.
+Each expression field has a control that expands the field into a larger editing surface with: the expression text in a larger input area; a clickable list of all available variables (input pins, locals, time variables and, in a slot, `engram.` values); a clickable list of available functions; a live current-value readout; and a valid/invalid indicator. The specific layout of this expanded surface (inline expansion, side panel, or popover) is an implementation detail.
 
 ## Colour Picker
 

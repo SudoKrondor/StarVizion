@@ -6,7 +6,9 @@
 
 use eframe::egui::{
     Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind,
-    Vec2, epaint::Tessellator,
+    Vec2,
+    emath::Rot2,
+    epaint::{Tessellator, TextShape},
 };
 
 use crate::{Figure, GradientStop, gradient};
@@ -19,6 +21,15 @@ pub struct Layer {
     pub paint: Paint,
     /// 0.0 (invisible) to 1.0; anything outside is clamped.
     pub opacity: f32,
+    /// How far it is turned, and around which point; `None` as drawn.
+    pub turn: Option<Turn>,
+}
+
+/// A rotation around a point in window coordinates, clockwise.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turn {
+    pub radians: f32,
+    pub pivot: Pos2,
 }
 
 /// What a layer draws.
@@ -84,22 +95,42 @@ pub fn paint(painter: &Painter, layer: &Layer) {
         // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
         // coloured (Alan, 2026-12-12).
         let color = faded(layer.paint.start_color(), opacity);
-        painter.text(
-            *anchor,
-            *alignment,
-            content,
-            FontId::proportional(*size),
-            color,
-        );
+        let font = FontId::proportional(*size);
+        let galley = painter.layout_no_wrap(content.clone(), font, color);
+        let corner = alignment.anchor_size(*anchor, galley.size()).min;
+        let text = match layer.turn {
+            Some(turn) => {
+                TextShape::new(turn.point(corner), galley, color).with_angle(turn.radians)
+            }
+            None => TextShape::new(corner, galley, color),
+        };
+        painter.add(text);
         return;
     }
-    match &layer.paint {
-        Paint::Solid(color) => painter.extend(shapes(&layer.primitive, faded(*color, opacity))),
-        Paint::Gradient(stops) => {
-            let white = shapes(&layer.primitive, faded(Color32::WHITE, opacity));
-            let mesh = tessellate(painter, white);
-            painter.add(Shape::mesh(gradient::apply(&mesh, stops)));
+    let mut mesh = match (&layer.paint, layer.turn) {
+        (Paint::Solid(color), None) => {
+            painter.extend(shapes(&layer.primitive, faded(*color, opacity)));
+            return;
         }
+        (Paint::Solid(color), Some(_)) => {
+            tessellate(painter, shapes(&layer.primitive, faded(*color, opacity)))
+        }
+        (Paint::Gradient(stops), _) => {
+            let white = shapes(&layer.primitive, faded(Color32::WHITE, opacity));
+            gradient::apply(&tessellate(painter, white), stops)
+        }
+    };
+    // WHY: turned after it is coloured, so a gradient turns with its shape.
+    if let Some(turn) = layer.turn {
+        mesh.rotate(Rot2::from_angle(turn.radians), turn.pivot);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+impl Turn {
+    /// Where `point` ends up.
+    fn point(self, point: Pos2) -> Pos2 {
+        self.pivot + Rot2::from_angle(self.radians) * (point - self.pivot)
     }
 }
 
@@ -184,6 +215,7 @@ mod tests {
             primitive,
             paint: Paint::Solid(GREEN),
             opacity,
+            turn: None,
         }
     }
 
@@ -212,6 +244,16 @@ mod tests {
         assert_eq!(ellipse.center, Pos2::new(10.0, 20.0));
         assert_eq!(ellipse.radius, Vec2::new(5.0, 3.0));
         assert_eq!(ellipse.fill, GREEN.gamma_multiply(0.5));
+    }
+
+    #[test]
+    fn a_quarter_turn_is_clockwise_around_its_pivot() {
+        let turn = Turn {
+            radians: std::f32::consts::FRAC_PI_2,
+            pivot: Pos2::new(10.0, 10.0),
+        };
+        let turned = turn.point(Pos2::new(30.0, 10.0));
+        assert!(turned.distance(Pos2::new(10.0, 30.0)) < 1e-4, "{turned:?}");
     }
 
     #[test]

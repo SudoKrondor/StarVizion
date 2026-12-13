@@ -31,17 +31,21 @@ only when something it shows changed.
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (open Vizlets, "+ New Vizlet", reported by `take_created`), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `settings_reaching`, `fed_by`, `feeding` as plain data | 10, Model 5 |
-| `crates/starvizion/src/synapse_check.rs` | `check` → `SynapseCheck` (each input's variable and default, local and output compiled as StarCalc), `CheckCache`, `suggest_variable` (one word with capitals), `starcalc_type` | 10, Model 5 |
+| `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's variable and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `suggest_variable` (one word with capitals), `starcalc_type` | 10, Model 5, 5a |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal` | 2, D31 |
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
-| `crates/starvizion/src/vizlet_picture.rs` | `picture`: a Vizlet's layers bottom first, each NeuroNode's Engrams found through Synapses' Object pins (first on top), drawn as stored with the size anchor at the centre until slice 5; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12 |
+| `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12, 5a |
+| `crates/starvizion/src/runtime.rs` | `Runtime`: each shown Vizlet's graph as steps in evaluation order, run only where a change reaches or something ticks; its `Picture`; the `Problem`s in it | 5a |
+| `crates/starvizion/src/synapse_step.rs` | `Step`: one Synapse node running: its inputs, the Engrams coming in, its slots' values written to the Engrams going out, its errors | 5a |
+| `crates/starvizion/src/per_second.rs` | `PerSecond`: the bottom bar's evaluations and redraws per second | 5a |
+| `crates/starvizion/src/window_panel.rs` | The Vizlet Window tab: always on top, click-through, locked | 5a |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
-| `crates/render/src/layer.rs` | `Layer` (primitive, `Paint`, opacity), `Primitive` (Ellipse, Rectangle, Text, Figure), `Style` (filled or outlined), `Paint` (solid or gradient); `paint` draws any layer (a Text with the painter's fonts, in a gradient's start colour; a gradient by tessellating in white and recolouring) | 9, 4, Model 5, 12 |
+| `crates/render/src/layer.rs` | `Layer` (primitive, `Paint`, opacity, `Turn`: an angle around a pivot), `Primitive` (Ellipse, Rectangle, Text, Figure), `Style` (filled or outlined), `Paint` (solid or gradient); `paint` draws any layer (a Text with the painter's fonts, in a gradient's start colour; a gradient by tessellating in white and recolouring) | 9, 4, Model 5, 12 |
 | `crates/render/src/form.rs` | `Form`: the 13 shapes beyond Ellipse, Rectangle and Text from their settings; `figure` (what it draws, moved to an origin) and `bounds` (the box its anchors sit on) | 12 |
 | `crates/render/src/figure.rs` | `Figure` (areas, a closed Path's inside, strokes), `Caps`, `Dashes`; areas cut into triangles by ear clipping with a feathered rim; dashes and end caps | 12 |
 | `crates/render/src/gradient.rs` | `GradientStop`; a mesh recoloured left to right, each triangle cut at the stops so every stop is exact | 12 |
@@ -52,11 +56,28 @@ only when something it shows changed.
   its own crate is settled when a second user of it appears.
 - **egui viewports as Vizlet windows** (transparent, frameless, always on top, click-through, captured by Desktop+
   and OBS): transparency on Windows settled by D32 (OpenGL there); click-through and covered windows still to be
-  checked, findings in `vr-overlay.md`.
+  checked (possible since slice 5a), findings in `vr-overlay.md`.
 
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-12, slice 5a built (checks pending).
+  - Decided (Alan, [D42](../DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)): the final X and Y stop at the window's edge; `engram.X` and `engram.Y` are in the units
+    of the slot that reads them; slice 5 is split, 5b (unplugged devices) being low priority; the Always on top,
+    Click-through and Locked switches and a plain Problems list come forward from slice 11.
+  - Built that way: `synapse_check::build` compiles a Synapse once for both the editor's errors and the runtime, so
+    they cannot disagree. Each shown Vizlet is a `Program` of `Step`s, one per Synapse node, since the same Synapse is
+    wired differently in each Vizlet. An edit rebuilds only Vizlets whose graph or items changed, and a Synapse that
+    did not change keeps what `smooth()` and `rising()` remember. Evaluation runs in `App::logic`, so also while the
+    main window is minimised; ticking Synapses run once per frame. `time` starts when the window is switched on.
+  - Not built: glow (a slot runs but nothing shows it), edge fade and edge line; a Text turns around the point X and
+    Y place, not its own rotation pivot, as its box is only known once egui lays it out; Static-layer caching.
+  - To check (Alan, Windows): a stick moves a dot, also while a game has focus; both counters fall to 0 with the
+    stick still; click-through over a game; a covered window keeps moving in OBS and Desktop+ (slice 4's open checks;
+    findings into `vr-overlay.md`).
+  - For slice 11: `Runtime::problems` gives the text but not the node to jump to; `Step` would need its node id.
+    `window_panel.rs` is where the rest of the Vizlet Window tab goes.
 
 - 2026-12-12 (code-integrity review of 94e7102, not a slice). **Fixed now:** a Rectangle of negative size no
   longer panics (`render::layer`); a dashed line that is not finite or would take more than 10,000 dashes is drawn
@@ -71,7 +92,7 @@ Hand-off notes, newest first:
   - Long functions need a `// WHY:` on their cohesion or a split; split `graph_editor.rs`'s document tabs and
     `selected_node`.
   - Stale text: the README's "Status: scaffold", the `Cargo.toml` comment at line 55 (the egui-snarl comment sits
-    under the eframe one), `synapse_check.rs`'s module doc (slots are checked since StarCalc 5b). The README's
+    under the eframe one). The README's
     `sdl3` versus `sdl3-sys` is in the Input brief.
   - Remove the unused `starvizion-plugin-elite-intel` dependency from `crates/starvizion/Cargo.toml` (the plugin's
     own unused `starvizion-provider-api` waits for the Elite Intel plugin's brief; see the build plan's README).
@@ -338,21 +359,32 @@ Done when: a new Vizlet's window appears at once; editing a Dot updates it at on
 user confirms transparency, always-on-top and click-through on Windows, and Desktop+ capture with transparency
 (findings into `vr-overlay.md`); tests for the layer-to-shape mapping on plain data.
 
-### 5. Live evaluation: **next** (slice 4's checks are pending; slices 10 and 12, StarCalc 5a and 5b and Model 5 are done)
+### 5a. Live evaluation: **done** 2026-12-12 (checks pending)
+
+*Split from slice 5 (Alan, 2026-12-12, D42).*
 
 *2026-12-12:* how to hand a Synapse its Engrams and read its slots (`add_engram_field`, `add_slot`,
 `EngramValue`, `SynapseState::slot`) is in the StarCalc brief's hand-off note for slice 5b.
 
-Produces: a runtime that holds each open Vizlet's compiled Synapses and NeuroNodes and the graph's evaluation order;
+Produces: a runtime that holds each shown Vizlet's compiled Synapses and the graph's evaluation order;
 each frame it takes the changed Signals, re-evaluates only what they reach in order, stops where an output did not
 change, and repaints only the Vizlets that changed. Anything that reads time ticks every frame while its window is
-open. Window variables come from the window size. A missing device leaves its last values and closes the affected
-Vizlet windows as `vizlet-and-node-system.md` describes; failures keep the last good value and show in Problems. A
-tiny readout of evaluations and repaints per second in the bottom bar.
+open. A missing device leaves its last values; failures keep the last good value and show in Problems. A tiny
+readout of evaluations and redraws per second in the bottom bar. The Always on top, Click-through and Locked
+switches in the Vizlet Window tab.
 
 Done when: with a real stick, two axes through a Synapse move a Dot in its window, also while a game has focus (the
 user confirms); with the stick still and nothing ticking, both counters read 0; tests on plain data for propagation,
-stop-on-unchanged, ticking and failure fallback. **This slice completes 0.01.**
+stop-on-unchanged, ticking and failure fallback.
+
+### 5b. Unplugged devices: **next** (low priority for Alan)
+
+*Split from slice 5 (Alan, 2026-12-12, D42).* Produces: a missing device closes the Vizlet windows that use it, as
+`vizlet-and-node-system.md` describes (Device Disconnect Behaviour), and shows in Problems and as "Device missing".
+Depends on slice 5a.
+
+Done when: the user unplugs a stick and its Vizlet's window closes, and comes back as that section says; tests on
+plain data. **This slice completes 0.01.**
 
 ### 6. Library view: todo
 
@@ -414,8 +446,8 @@ removed pin goes too).
 ### 11. Vizlet Window tab, Problems and Ctrl+F: todo
 
 *Split from slice 3, 2026-12-05.* Produces: the Vizlet Window tab for the open Vizlet (`docs/ui-layout.md`, Vizlet
-Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background;
-always on top, click-through, locked; "When to show" with a checkbox per known game mode. Problems lists StarCalc
+Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background
+(always on top, click-through and locked are built, slice 5a); "When to show" with a checkbox per known game mode. Problems lists StarCalc
 errors and load problems with "Show in graph", which opens the tab and selects the node; the button shows a count.
 Ctrl+F jumps to a node by name. Depends on slice 10.
 

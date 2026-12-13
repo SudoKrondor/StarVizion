@@ -1,0 +1,805 @@
+//! Live evaluation: runs the graph of every shown Vizlet, from Signals through Synapses to the
+//! Engrams on its layers, and keeps what its window draws (`docs/signals-and-synapses.md`, When
+//! things run; D22).
+//!
+//! Only what a change reaches is evaluated, in the graph's order. A Synapse that ticks (it reads
+//! `time`, or calls `smooth()` or `rising()`) is evaluated once every frame. Plain data in and
+//! out, so it is tested without a window or a controller.
+
+use std::collections::HashMap;
+
+use starvizion_model::{
+    Analysis, CaptureBackground, Endpoint, Engram, Graph, Library, NodeId, NodeKind, PinId, Port,
+    Signal, Synapse, Vizlet, VizletId, WindowSize, Wire,
+};
+use starvizion_starcalc::Clock;
+
+use crate::signal_table::SignalTable;
+use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Step};
+use crate::vizlet_picture::{self, DrawnEngram, Picture};
+
+#[derive(Debug, Default)]
+pub struct Runtime {
+    programs: HashMap<VizletId, Program>,
+    /// The library changed since the programs were built.
+    stale: bool,
+}
+
+/// Something in a shown Vizlet that needs fixing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub vizlet: String,
+    /// The Synapse it is in; `None` if it is the whole graph.
+    pub synapse: Option<String>,
+    pub message: String,
+}
+
+/// One shown Vizlet, ready to run.
+#[derive(Debug)]
+struct Program {
+    built_from: Sources,
+    /// The Synapse nodes in evaluation order.
+    steps: Vec<Step>,
+    /// The node of each step.
+    nodes: Vec<NodeId>,
+    /// The Engrams on the shown layers, back to front.
+    layers: Vec<EngramSource>,
+    half: HalfWindow,
+    /// When the window was switched on, on the caller's clock: StarCalc's `time` counts from here.
+    started: f64,
+    last_tick: Option<f64>,
+    picture: Option<Picture>,
+    /// Why the graph cannot be run at all.
+    broken: Option<String>,
+}
+
+/// Everything a program was built from. A change to anything else, such as where a node sits or
+/// the window is, does not rebuild it.
+#[derive(Debug, PartialEq)]
+struct Sources {
+    nodes: Vec<(NodeId, Item)>,
+    wires: Vec<Wire>,
+    layers: Vec<NodeId>,
+    size: WindowSize,
+    capture: (bool, CaptureBackground),
+}
+
+/// What a node refers to, as it is in the library; `None` if it is not there.
+#[derive(Debug, PartialEq)]
+enum Item {
+    Signal(Signal),
+    Synapse(Option<Synapse>),
+    Engram(Option<Engram>),
+    NeuroNode { shown: bool },
+}
+
+impl Runtime {
+    /// Something in the library was edited: the next [`Runtime::update`] rebuilds what it touched.
+    pub fn library_changed(&mut self) {
+        self.stale = true;
+    }
+
+    /// Brings every Vizlet in `shown` up to date and forgets the others. `now` is in seconds.
+    /// Ticking Synapses run only on a `tick`, which is given once per frame: a `rising()` is true
+    /// for exactly one of them. Returns how many Synapses were evaluated.
+    pub fn update(
+        &mut self,
+        shown: &[VizletId],
+        library: &Library,
+        signals: &SignalTable,
+        now: f64,
+        tick: bool,
+    ) -> u32 {
+        self.programs
+            .retain(|id, _| shown.contains(id) && library.vizlet(*id).is_some());
+        let mut evaluations = 0;
+        for &id in shown {
+            let Some(vizlet) = library.vizlet(id) else {
+                continue;
+            };
+            if self.stale || !self.programs.contains_key(&id) {
+                let program = Program::rebuild(self.programs.remove(&id), vizlet, library, now);
+                self.programs.insert(id, program);
+            }
+            let program = self.programs.get_mut(&id).expect("built just above");
+            evaluations += program.run(vizlet, signals, now, tick);
+        }
+        self.stale = false;
+        evaluations
+    }
+
+    /// Whether a shown Vizlet needs evaluating every frame.
+    pub fn ticks(&self) -> bool {
+        self.programs
+            .values()
+            .any(|program| program.steps.iter().any(Step::ticks))
+    }
+
+    /// What a shown Vizlet's window draws, as of the last update.
+    pub fn picture(&self, id: VizletId) -> Option<&Picture> {
+        self.programs.get(&id)?.picture.as_ref()
+    }
+
+    /// What needs fixing in the shown Vizlets, by Vizlet name.
+    pub fn problems(&self, library: &Library) -> Vec<Problem> {
+        let mut programs: Vec<(&str, VizletId, &Program)> = self
+            .programs
+            .iter()
+            .filter_map(|(&id, program)| Some((library.vizlet(id)?.name.as_str(), id, program)))
+            .collect();
+        // WHY: the programs are in no particular order, which would shuffle the list every time;
+        // the id keeps two Vizlets of one name apart.
+        programs.sort_by_cached_key(|(name, id, _)| ((*name).to_owned(), id.to_string()));
+        let mut problems = Vec::new();
+        for (vizlet, _, program) in programs {
+            let problem = |synapse: Option<&Synapse>, message: String| Problem {
+                vizlet: vizlet.to_owned(),
+                synapse: synapse.map(|synapse| synapse.name.clone()),
+                message,
+            };
+            if let Some(message) = &program.broken {
+                problems.push(problem(None, message.clone()));
+            }
+            for step in &program.steps {
+                let messages = step.problems().into_iter();
+                problems.extend(messages.map(|message| problem(Some(step.synapse()), message)));
+            }
+        }
+        problems
+    }
+}
+
+impl Program {
+    /// The program for `vizlet` as it is now: `previous` if nothing it runs changed, else a new
+    /// one that keeps its clock and what its unchanged Synapses remember.
+    fn rebuild(previous: Option<Program>, vizlet: &Vizlet, library: &Library, now: f64) -> Program {
+        let sources = Sources::of(vizlet, library);
+        let mut old_steps = HashMap::new();
+        let (mut started, mut last_tick) = (now, None);
+        if let Some(previous) = previous {
+            if previous.built_from == sources {
+                return previous;
+            }
+            (started, last_tick) = (previous.started, previous.last_tick);
+            old_steps.extend(previous.nodes.into_iter().zip(previous.steps));
+        }
+        let size = vizlet.window.size;
+        let mut program = Program {
+            built_from: sources,
+            steps: Vec::new(),
+            nodes: Vec::new(),
+            layers: Vec::new(),
+            half: HalfWindow {
+                x: f64::from(size.width()) / 2.0,
+                y: f64::from(size.height()) / 2.0,
+            },
+            started,
+            last_tick,
+            picture: None,
+            broken: None,
+        };
+        match vizlet.graph.analyse(library) {
+            Ok(analysis) => program.build(&vizlet.graph, &analysis, library, old_steps),
+            // WHY: wires are checked as they are added, so only a hand-edited file gets here; the
+            // window stays open, empty, and Problems says why.
+            Err(error) => {
+                tracing::warn!(vizlet = %vizlet.name, %error, "this Vizlet cannot be run");
+                program.broken = Some(error.to_string());
+            }
+        }
+        program
+    }
+
+    fn build(
+        &mut self,
+        graph: &Graph,
+        analysis: &Analysis,
+        library: &Library,
+        mut old_steps: HashMap<NodeId, Step>,
+    ) {
+        for &node in analysis.evaluation_order() {
+            let Some(NodeKind::Synapse(id)) = graph.node(node).map(|node| &node.kind) else {
+                continue;
+            };
+            let Some(synapse) = library.synapse(*id) else {
+                continue;
+            };
+            let inputs = synapse
+                .inputs()
+                .iter()
+                .map(|input| self.input_source(graph, node, input.id(), library))
+                .collect();
+            let incoming = synapse
+                .objects()
+                .iter()
+                .flat_map(|&pin| self.engrams_into(graph, node, Port::Pin(pin), library))
+                .collect();
+            let old = old_steps.remove(&node);
+            let step = Step::new(synapse, inputs, incoming, &self.steps, old);
+            self.steps.push(step);
+            self.nodes.push(node);
+        }
+        // WHY: the layers, and the Engrams on each, are listed top first; drawing goes bottom
+        // first.
+        for &node in graph.layers().iter().rev() {
+            if !is_shown_neuronode(graph, node, library) {
+                continue;
+            }
+            let engrams = self.engrams_into(graph, node, Port::Fixed, library);
+            self.layers.extend(engrams.into_iter().rev());
+        }
+    }
+
+    /// What is wired into the value input `pin` of `node`.
+    fn input_source(
+        &self,
+        graph: &Graph,
+        node: NodeId,
+        pin: PinId,
+        library: &Library,
+    ) -> InputSource {
+        let Some(from) = wired_into(graph, node, Port::Pin(pin)) else {
+            return InputSource::Default;
+        };
+        match graph.node(from.node).map(|node| &node.kind) {
+            Some(NodeKind::Signal(signal)) => InputSource::Signal(signal.clone()),
+            Some(NodeKind::Synapse(id)) => {
+                let output = library.synapse(*id).and_then(|synapse| {
+                    let mut outputs = synapse.outputs().iter();
+                    outputs.position(|output| Port::Pin(output.id()) == from.port)
+                });
+                match (self.step_of(from.node), output) {
+                    (Some(step), Some(output)) => InputSource::Output { step, output },
+                    // WHY: a wire to an output the Synapse no longer has carries nothing.
+                    _ => InputSource::Default,
+                }
+            }
+            Some(NodeKind::Engram(_) | NodeKind::NeuroNode(_)) | None => InputSource::Default,
+        }
+    }
+
+    /// The Engrams wired into `port` of `node`, top first: one from an Engram node, or all those
+    /// a Synapse draws.
+    fn engrams_into(
+        &self,
+        graph: &Graph,
+        node: NodeId,
+        port: Port,
+        library: &Library,
+    ) -> Vec<EngramSource> {
+        let Some(from) = wired_into(graph, node, port) else {
+            return Vec::new();
+        };
+        match graph.node(from.node).map(|node| &node.kind) {
+            Some(NodeKind::Engram(id)) => library
+                .engram(*id)
+                .map(|engram| EngramSource::Stored(Box::new(DrawnEngram::stored(engram.clone()))))
+                .into_iter()
+                .collect(),
+            Some(NodeKind::Synapse(_)) if from.port == Port::Fixed => {
+                let Some(step) = self.step_of(from.node) else {
+                    return Vec::new();
+                };
+                (0..self.steps[step].engram_count())
+                    .map(|engram| EngramSource::Step { step, engram })
+                    .collect()
+            }
+            Some(_) | None => Vec::new(),
+        }
+    }
+
+    fn step_of(&self, node: NodeId) -> Option<usize> {
+        self.nodes.iter().position(|&step| step == node)
+    }
+
+    /// Evaluates what changed, and works the picture out again if that reached a layer. Returns
+    /// how many Synapses were evaluated.
+    fn run(&mut self, vizlet: &Vizlet, signals: &SignalTable, now: f64, tick: bool) -> u32 {
+        let clock = Clock {
+            time: now - self.started,
+            delta_time: self.last_tick.map_or(0.0, |last| now - last),
+        };
+        if tick {
+            self.last_tick = Some(now);
+        }
+        let mut evaluations = 0;
+        for index in 0..self.steps.len() {
+            let (done, rest) = self.steps.split_at_mut(index);
+            evaluations += u32::from(rest[0].run(done, signals, self.half, clock, tick));
+        }
+        let steps = &self.steps;
+        if self.picture.is_none() || self.layers.iter().any(|layer| layer.changed(steps)) {
+            let engrams = self.layers.iter().map(|layer| layer.engram(steps));
+            self.picture = Some(vizlet_picture::picture(vizlet, engrams));
+        }
+        evaluations
+    }
+}
+
+impl Sources {
+    fn of(vizlet: &Vizlet, library: &Library) -> Sources {
+        let graph = &vizlet.graph;
+        let item = |kind: &NodeKind| match kind {
+            NodeKind::Signal(signal) => Item::Signal(signal.clone()),
+            NodeKind::Synapse(id) => Item::Synapse(library.synapse(*id).cloned()),
+            NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
+            NodeKind::NeuroNode(id) => Item::NeuroNode {
+                shown: library.neuronode(*id).is_some_and(|layer| layer.shown),
+            },
+        };
+        let window = &vizlet.window;
+        Sources {
+            nodes: graph
+                .nodes()
+                .iter()
+                .map(|node| (node.id, item(&node.kind)))
+                .collect(),
+            wires: graph.wires().to_vec(),
+            layers: graph.layers().to_vec(),
+            size: window.size,
+            capture: (window.capture_window, window.capture_background),
+        }
+    }
+}
+
+fn wired_into(graph: &Graph, node: NodeId, port: Port) -> Option<Endpoint> {
+    let to = Endpoint { node, port };
+    let wire = graph.wires().iter().find(|wire| wire.to == to)?;
+    Some(wire.from)
+}
+
+fn is_shown_neuronode(graph: &Graph, node: NodeId, library: &Library) -> bool {
+    let Some(NodeKind::NeuroNode(id)) = graph.node(node).map(|node| &node.kind) else {
+        return false;
+    };
+    library
+        .neuronode(*id)
+        .is_some_and(|neuronode| neuronode.shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU16;
+
+    use eframe::egui::{Color32, Pos2};
+    use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
+    use starvizion_model::{
+        DeviceIdentity, GraphPosition, Look, NeuroNode, Preset, Rgba, SettingValue, Units,
+        ValueType, WindowPosition, WindowSettings,
+    };
+    use starvizion_render::{Paint, Primitive};
+
+    use super::*;
+
+    fn device() -> DeviceIdentity {
+        DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a")
+    }
+
+    /// A Vizlet with a 300 × 200 window being built and run, with a two-axis stick.
+    struct Bench {
+        vizlet: Vizlet,
+        library: Library,
+        signals: SignalTable,
+        runtime: Runtime,
+        now: f64,
+    }
+
+    impl Bench {
+        fn new() -> Bench {
+            let window = WindowSettings {
+                size: WindowSize::new(300.0, 200.0).unwrap(),
+                position: WindowPosition::default(),
+                always_on_top: true,
+                click_through: false,
+                locked: false,
+                overlay: true,
+                capture_window: false,
+                capture_background: CaptureBackground::Transparent,
+            };
+            let mut signals = SignalTable::default();
+            signals.apply(InputEvent::DeviceAdded(DeviceInfo {
+                key: DeviceKey::new(1),
+                name: "Stick".to_owned(),
+                identity: device(),
+                axes: vec![0.0, 0.0],
+                buttons: vec![false],
+            }));
+            Bench {
+                vizlet: Vizlet::new("Test", "", window),
+                library: Library::default(),
+                signals,
+                runtime: Runtime::default(),
+                now: 10.0,
+            }
+        }
+
+        fn add(&mut self, kind: NodeKind) -> NodeId {
+            let graph = &mut self.vizlet.graph;
+            graph
+                .add_node(kind, GraphPosition::default(), &self.library)
+                .unwrap()
+        }
+
+        fn circle(&mut self, radius: f64) -> NodeId {
+            let preset = Preset::named("Circle").unwrap();
+            let mut engram = Engram::new("Dot", preset, Look::solid(Rgba::WHITE));
+            for setting in engram.settings_mut() {
+                setting.set(SettingValue::Number(radius * 2.0)).unwrap();
+            }
+            let id = engram.id();
+            self.library.insert_engram(engram);
+            self.add(NodeKind::Engram(id))
+        }
+
+        fn neuronode(&mut self, shown: bool) -> NodeId {
+            let mut neuronode = NeuroNode::new("Layer");
+            neuronode.shown = shown;
+            let id = neuronode.id();
+            self.library.insert_neuronode(neuronode);
+            self.add(NodeKind::NeuroNode(id))
+        }
+
+        fn synapse(&mut self, synapse: &Synapse) -> NodeId {
+            self.library.insert_synapse(synapse.clone());
+            self.add(NodeKind::Synapse(synapse.id()))
+        }
+
+        fn axis(&mut self, number: u16) -> NodeId {
+            self.add(NodeKind::Signal(Signal {
+                device: device(),
+                kind: SignalKind::Axis,
+                number: NonZeroU16::new(number).unwrap(),
+            }))
+        }
+
+        fn wire(&mut self, from: (NodeId, Port), to: (NodeId, Port)) {
+            let end = |(node, port)| Endpoint { node, port };
+            let graph = &mut self.vizlet.graph;
+            graph.connect(end(from), end(to), &self.library).unwrap();
+        }
+
+        fn draw(&mut self, from: NodeId, to: NodeId) {
+            self.wire((from, Port::Fixed), (to, Port::Fixed));
+        }
+
+        fn layers(&mut self, top_first: Vec<NodeId>) {
+            let graph = &mut self.vizlet.graph;
+            graph.set_layers(top_first, &self.library).unwrap();
+        }
+
+        fn edit_synapse(&mut self, node: NodeId, edit: impl FnOnce(&mut Synapse)) {
+            let NodeKind::Synapse(id) = self.vizlet.graph.node(node).unwrap().kind else {
+                panic!("not a Synapse");
+            };
+            let mut synapse = self.library.synapse(id).unwrap().clone();
+            edit(&mut synapse);
+            self.library.insert_synapse(synapse);
+            self.runtime.library_changed();
+        }
+
+        fn move_axis(&mut self, number: u16, value: f64) {
+            self.signals.apply(InputEvent::SignalChanged {
+                signal: SignalId {
+                    device: DeviceKey::new(1),
+                    kind: SignalKind::Axis,
+                    number: NonZeroU16::new(number).unwrap(),
+                },
+                value: SignalValue::Axis(value),
+            });
+        }
+
+        /// One frame, a tenth of a second after the last. Returns how many Synapses ran.
+        fn frame(&mut self) -> u32 {
+            self.now += 0.1;
+            self.update(true)
+        }
+
+        fn update(&mut self, tick: bool) -> u32 {
+            self.library.insert_vizlet(self.vizlet.clone());
+            let shown = [self.vizlet.id()];
+            self.runtime
+                .update(&shown, &self.library, &self.signals, self.now, tick)
+        }
+
+        /// The centre and radius of every circle drawn, back to front.
+        fn circles(&self) -> Vec<(Pos2, f32)> {
+            let picture = self.runtime.picture(self.vizlet.id()).unwrap();
+            let circle = |primitive: &Primitive| match primitive {
+                Primitive::Ellipse { center, radius, .. } => (*center, radius.x),
+                other => panic!("not an ellipse: {other:?}"),
+            };
+            let layers = picture.layers.iter();
+            layers.map(|layer| circle(&layer.primitive)).collect()
+        }
+
+        fn dot(&self) -> Pos2 {
+            self.circles()[0].0
+        }
+
+        fn problems(&self) -> Vec<Problem> {
+            self.runtime.problems(&self.library)
+        }
+    }
+
+    /// A Synapse with inputs Axis1 and Axis2 and one Object pin, `X = Axis1`, `Y = Axis2`.
+    fn xy_position() -> Synapse {
+        let mut synapse = Synapse::new("XY Position");
+        synapse.add_input("Axis 1", "Axis1", ValueType::Number);
+        synapse.add_input("Axis 2", "Axis2", ValueType::Number);
+        synapse.add_object();
+        synapse.slots.x = Some("Axis1".to_owned());
+        synapse.slots.y = Some("Axis2".to_owned());
+        synapse
+    }
+
+    /// A Synapse that only changes an Engram.
+    fn changer(name: &str) -> Synapse {
+        let mut synapse = Synapse::new(name);
+        synapse.add_object();
+        synapse
+    }
+
+    /// Both axes and a circle into `first`, then through each of `others`, onto one layer.
+    /// Returns the Synapses' nodes.
+    fn chain(bench: &mut Bench, first: &Synapse, others: &[Synapse]) -> Vec<NodeId> {
+        let signals = [bench.axis(1), bench.axis(2)];
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(first);
+        for (signal, input) in signals.into_iter().zip(first.inputs()) {
+            bench.wire((signal, Port::Fixed), (node, Port::Pin(input.id())));
+        }
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(first.objects()[0])));
+        let mut nodes = vec![node];
+        let mut last = node;
+        for synapse in others {
+            let next = bench.synapse(synapse);
+            let object = Port::Pin(synapse.objects()[0]);
+            bench.wire((last, Port::Fixed), (next, object));
+            nodes.push(next);
+            last = next;
+        }
+        let layer = bench.neuronode(true);
+        bench.draw(last, layer);
+        bench.layers(vec![layer]);
+        nodes
+    }
+
+    #[test]
+    fn two_axes_through_a_synapse_move_a_dot() {
+        let mut bench = Bench::new();
+        chain(&mut bench, &xy_position(), &[]);
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(150.0, 100.0));
+
+        bench.move_axis(1, 0.5);
+        bench.move_axis(2, -1.0);
+        assert_eq!(bench.frame(), 1);
+        assert_eq!(bench.dot(), Pos2::new(225.0, 0.0));
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn nothing_runs_while_nothing_changes() {
+        let mut bench = Bench::new();
+        chain(&mut bench, &xy_position(), &[changer("Same")]);
+        assert_eq!(bench.frame(), 2);
+        assert_eq!(bench.frame(), 0);
+        assert!(!bench.runtime.ticks());
+
+        bench.vizlet.window.position.x = 50.0;
+        bench.runtime.library_changed();
+        assert_eq!(bench.frame(), 0, "a dragged window runs nothing");
+    }
+
+    #[test]
+    fn an_unchanged_output_stops_the_change() {
+        let mut bench = Bench::new();
+        let mut steady = Synapse::new("Steady");
+        let axis = steady.add_input("Axis 1", "Axis1", ValueType::Number);
+        let sign = steady.add_output("Sign", ValueType::Number, "sign(Axis1)");
+        let mut mover = changer("Mover");
+        let side = mover.add_input("Side", "Side", ValueType::Number);
+        mover.slots.x = Some("Side / 2".to_owned());
+        let signal = bench.axis(1);
+        let dot = bench.circle(10.0);
+        let (first, second) = (bench.synapse(&steady), bench.synapse(&mover));
+        let layer = bench.neuronode(true);
+        bench.wire((signal, Port::Fixed), (first, Port::Pin(axis)));
+        bench.wire((first, Port::Pin(sign)), (second, Port::Pin(side)));
+        bench.wire((dot, Port::Fixed), (second, Port::Pin(mover.objects()[0])));
+        bench.draw(second, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+
+        bench.move_axis(1, 0.2);
+        assert_eq!(bench.frame(), 2);
+        assert_eq!(bench.dot().x, 225.0);
+        bench.move_axis(1, 0.9);
+        assert_eq!(bench.frame(), 1, "the sign is the same");
+    }
+
+    #[test]
+    fn the_final_position_stops_at_the_edge_but_a_chain_sees_the_real_one() {
+        let mut first = xy_position();
+        first.slots.x = Some("Axis1 * 3".to_owned());
+        let mut bench = Bench::new();
+        chain(&mut bench, &first, &[]);
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(300.0, 100.0));
+
+        let mut halve = changer("Halve");
+        halve.slots.x = Some("engram.X / 6".to_owned());
+        let mut bench = Bench::new();
+        chain(&mut bench, &first, &[halve]);
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(225.0, 100.0));
+    }
+
+    #[test]
+    fn engram_x_is_in_the_units_of_the_synapse_that_reads_it() {
+        let mut pixels = changer("Pixels");
+        pixels.slots.x = Some("engram.X + 10".to_owned());
+        pixels.slots.x_units = Units::Pixels;
+        let mut same = changer("Same");
+        same.slots.x = Some("engram.X".to_owned());
+        let mut bench = Bench::new();
+        chain(&mut bench, &xy_position(), &[pixels, same]);
+        bench.move_axis(1, 0.2);
+        bench.frame();
+        let x = bench.dot().x;
+        assert!((x - 190.0).abs() < 1e-3, "150 + 0.2 × 150 + 10, not {x}");
+    }
+
+    #[test]
+    fn a_synapse_reading_time_runs_every_frame_and_counts_from_the_start() {
+        let mut clock = xy_position();
+        clock.slots.x = Some("time * 100".to_owned());
+        clock.slots.x_units = Units::Pixels;
+        let mut bench = Bench::new();
+        chain(&mut bench, &clock, &[]);
+        assert_eq!(bench.frame(), 1);
+        assert_eq!(bench.dot().x, 150.0, "time starts at 0");
+        assert!(bench.runtime.ticks());
+        assert_eq!(bench.frame(), 1);
+        assert!((bench.dot().x - 160.0).abs() < 1e-3);
+        assert_eq!(bench.update(false), 0, "only a tick runs it again");
+    }
+
+    #[test]
+    fn an_edit_elsewhere_keeps_what_smooth_remembers() {
+        let mut smooth = xy_position();
+        smooth.slots.x = Some("smooth(Axis1, 5)".to_owned());
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &smooth, &[changer("After")]);
+        bench.frame();
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        let before = bench.dot().x;
+        assert!(before > 150.0 && before < 300.0, "on its way: {before}");
+
+        bench.edit_synapse(nodes[1], |after| after.slots.y = Some("0.5".to_owned()));
+        bench.frame();
+        let after = bench.dot().x;
+        assert!(after > before && after < 300.0, "{before} then {after}");
+    }
+
+    #[test]
+    fn a_failing_slot_keeps_its_last_good_value_and_is_listed() {
+        let mut divide = xy_position();
+        divide.slots.x = Some("0.1 / Axis1".to_owned());
+        let mut bench = Bench::new();
+        chain(&mut bench, &divide, &[]);
+        bench.move_axis(1, 0.2);
+        bench.frame();
+        let good = bench.dot();
+        assert_eq!(good.x, 225.0);
+
+        bench.move_axis(1, 0.0);
+        bench.frame();
+        assert_eq!(bench.dot(), good);
+        assert_eq!(
+            bench.problems(),
+            [Problem {
+                vizlet: "Test".to_owned(),
+                synapse: Some("XY Position".to_owned()),
+                message: "X of Dot: division by zero".to_owned(),
+            }]
+        );
+
+        bench.move_axis(1, 0.1);
+        bench.frame();
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_formula_that_does_not_compile_is_listed_and_the_rest_runs() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[]);
+        bench.edit_synapse(nodes[0], |synapse| {
+            synapse.slots.x = Some("Axis1 +".to_owned());
+        });
+        bench.move_axis(1, 1.0);
+        bench.move_axis(2, 1.0);
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(150.0, 200.0));
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].message.starts_with("X: "), "{problems:?}");
+    }
+
+    #[test]
+    fn an_input_whose_device_was_never_seen_reads_its_default() {
+        let mut synapse = xy_position();
+        let pins: Vec<PinId> = synapse.inputs().iter().map(|input| input.id()).collect();
+        synapse.input_mut(pins[0]).unwrap().default = "0.5".to_owned();
+        synapse.input_mut(pins[1]).unwrap().default = "-1".to_owned();
+        let mut bench = Bench::new();
+        bench.signals = SignalTable::default();
+        chain(&mut bench, &synapse, &[]);
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(225.0, 0.0));
+    }
+
+    #[test]
+    fn slots_change_the_look_and_the_shapes_settings() {
+        let mut synapse = xy_position();
+        synapse.slots.color = Some("#FF0000".to_owned());
+        synapse.slots.opacity = Some("engram.Opacity / 2".to_owned());
+        synapse.slots.set_setting("Width", "engram.Width * 3");
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        bench.frame();
+        let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
+        assert_eq!(layer.paint, Paint::Solid(Color32::RED));
+        assert_eq!(layer.opacity, 0.5);
+        assert_eq!(bench.circles()[0].1, 30.0);
+    }
+
+    #[test]
+    fn an_engram_wired_straight_in_is_centred_and_layers_go_bottom_first() {
+        let mut bench = Bench::new();
+        let (small, large) = (bench.circle(5.0), bench.circle(50.0));
+        let (top, bottom) = (bench.neuronode(true), bench.neuronode(true));
+        bench.draw(small, top);
+        bench.draw(large, bottom);
+        bench.layers(vec![top, bottom]);
+        bench.frame();
+        let centre = Pos2::new(150.0, 100.0);
+        assert_eq!(bench.circles(), [(centre, 50.0), (centre, 5.0)]);
+    }
+
+    #[test]
+    fn the_first_object_pin_is_drawn_on_top() {
+        let mut bench = Bench::new();
+        let mut inner = changer("Inner");
+        inner.add_object();
+        let outer = changer("Outer");
+        let engrams = [bench.circle(1.0), bench.circle(2.0)];
+        let (inner_node, outer_node) = (bench.synapse(&inner), bench.synapse(&outer));
+        let layer = bench.neuronode(true);
+        for (engram, &pin) in engrams.into_iter().zip(inner.objects()) {
+            bench.wire((engram, Port::Fixed), (inner_node, Port::Pin(pin)));
+        }
+        let object = Port::Pin(outer.objects()[0]);
+        bench.wire((inner_node, Port::Fixed), (outer_node, object));
+        bench.draw(outer_node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        let radii: Vec<f32> = bench.circles().iter().map(|circle| circle.1).collect();
+        assert_eq!(radii, [2.0, 1.0]);
+    }
+
+    #[test]
+    fn hidden_and_unlayered_neuronodes_draw_nothing() {
+        let mut bench = Bench::new();
+        let (first, second) = (bench.circle(3.0), bench.circle(4.0));
+        let (hidden, unlayered) = (bench.neuronode(false), bench.neuronode(true));
+        bench.draw(first, hidden);
+        bench.draw(second, unlayered);
+        bench.layers(vec![hidden]);
+        bench.frame();
+        assert_eq!(bench.circles(), []);
+    }
+}

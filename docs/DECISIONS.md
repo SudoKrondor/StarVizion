@@ -798,3 +798,18 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 
 **What it changes:** closes the three open questions in the StarCalc brief for slice 5b.
 
+## D42. Live positions stop at the window edge, and `engram.X` is in the reader's units
+
+*Alan, 2026-12-12, approving the plan for Render and editor slice 5 (1A 2A 3A 4A, plus the edge rule).*
+
+- **The Vizlet's edge is the furthest an Engram goes.** Its final X and Y, after every chained Synapse, are limited
+  to the NeuroNode's edges, so it stops there. What is limited is the point X and Y place, the size anchor, so a
+  shape centred on it is still cut off by half at the edge. Between Synapses the value is not limited: a later
+  Synapse reads the real `engram.X`.
+- **`engram.X` and `engram.Y` are in the units of the slot that reads them,** whatever Units an earlier Synapse used,
+  so `X = engram.X` never moves an Engram.
+- **Slice 5 is split.** 5a is live evaluation; 5b, what happens to a Vizlet whose device is unplugged, is low
+  priority and completes 0.01. 5a also brings the Always on top, Click-through and Locked switches and a plain list
+  of StarCalc errors in Problems forward from slice 11.
+
+**What it changes:** `signals-and-synapses.md` (Engrams and slots), the Render and editor brief.

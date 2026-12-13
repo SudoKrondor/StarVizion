@@ -135,21 +135,21 @@ These rules are the strict starting point and may be relaxed before 1.0 (see
 
 ## Local (Intermediate) Expressions
 
-A NeuroNode can define **local expressions** — named computed values evaluated before the node's property expressions, and available within them exactly like variables. Locals let a complex calculation be written once and referenced multiple times across different properties, instead of repeating it in every property expression that needs it.
+A Synapse can define **local expressions** — named computed values evaluated before its outputs and slots, and available within them exactly like variables. Locals let a complex calculation be written once and referenced multiple times, instead of repeating it in every output and slot that needs it.
 
-**Evaluation order** (each time the node re-evaluates; see [When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)):
-1. Bound values are read from the Synapses and Signals the node uses
-2. Window and time variables are updated
+**Evaluation order** (each time the Synapse re-evaluates; see [When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)):
+1. Inputs are read from the Signals and Synapses wired into it
+2. Time variables are updated
 3. Locals are evaluated top to bottom — each local can reference locals defined above it
-4. Property expressions are evaluated using all variables and locals
+4. Outputs are evaluated, then each slot once per Engram, using all inputs and locals
 
-*Alan, 2026-12-11 ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)):* since D26 a NeuroNode is a blank pane with no property expressions and no locals, so the locals and properties this section describes are a **Synapse's** locals and outputs; the order and rules are unchanged. StarCalc's NeuroNode context remains only for a Parametric primitive's `x` and `y` (window variables and `t`).
+*Alan, 2026-12-11 ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)):* since D26 a NeuroNode is a blank pane with no property expressions and no locals, so StarCalc runs only in Synapses. Its NeuroNode context remains only for a Parametric primitive's `x` and `y` (window variables and `t`).
 
-**Scope:** locals are per-NeuroNode. A local defined in one node is not visible to other nodes in the same Vizlet. A calculation that more than one NeuroNode needs, or that cleans up an input, belongs in a [Synapse](signals-and-synapses.md#synapses) instead, which every NeuroNode and Vizlet can use (this replaces the roadmap's Vizlet-wide shared locals). Synapses have locals too, with the same rules, and evaluate the same way without window variables.
+**Scope:** locals are per [Synapse](signals-and-synapses.md#synapses). A local defined in one Synapse is not visible to others. A calculation that more than one needs belongs in a Synapse of its own, as an output wired to the others (this replaces the roadmap's Vizlet-wide shared locals). Window variables are not available in a Synapse.
 
 **Locals do not remember** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*). A local is a pure calculation: it cannot read its own last value, so there is no user-written toggle (`on = rising(Press) ? !on : on` is not allowed). Controller buttons are momentary, and StarVizion shows the input rather than toggling things. Memory lives in the source (a chat Signal that keeps its last lines) or inside built-in functions (`smooth()`, `rising()`).
 
-**In the editor:** locals appear as an editable list above the property expressions in the property panel. Each row is a name and an expression field; rows can be added, removed, and reordered.
+**In the editor:** locals appear as an editable list above the outputs in the Selected Node panel. Each row is a name and an expression field; rows can be added, removed, and reordered.
 
 ## Parametric Evaluation
 
@@ -161,11 +161,11 @@ For Parametric primitives, StarCalc is evaluated in a loop — the sweep paramet
 
 An invalid expression is flagged in the editor with a visual indicator on the node. A failed expression on one node does not affect other nodes.
 
-**At runtime** (*settled by Krondor, 2026-11-24*), a failure is handled once, where a NeuroNode's expressions are evaluated. Whatever draws a node always receives a plain value and never checks for failure itself:
+**At runtime** (*settled by Krondor, 2026-11-24*), a failure is handled once, where a Synapse is evaluated (since D40; the rules below first described NeuroNode properties). Whatever draws an Engram always receives a plain value and never checks for failure itself:
 - A property whose expression fails keeps its **last good value**, so the overlay does not flicker.
 - If the expression has never succeeded, the property takes its fixed default value. For a text property that is `""`.
 - A local that fails fails every expression that uses it, and each of those falls back the same way.
-- The NeuroNode is flagged for the editor, and the error is logged when it starts, not on every frame.
+- The Synapse is flagged for the editor, and the error is logged when it starts, not on every frame.
 
 *Settled by Alan, 2026-12-11, StarCalc slice 5a ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)), for a Synapse's locals and outputs:*
 - **"Uses" means reads.** An expression fails because of a failed local only when it reads that local on that evaluation, so `fire ? ratio : 0` with `fire` off does not fail while `ratio` does. This is the short-circuiting rule, and D39's branch rule, applied to locals.
@@ -220,7 +220,7 @@ If an expression references a variable that has not been bound, it fails validat
 
 ### Window Variables
 
-Always available to every NeuroNode with no setup required — they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
+Available only in a Parametric primitive's `x` and `y` (D40), never in a Synapse. With no setup required, they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
 
 ### Time Variables
 

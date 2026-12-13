@@ -1,0 +1,533 @@
+//! One Synapse node of a running Vizlet: gathers its inputs and the Engrams on its Object pins,
+//! runs its StarCalc when one of them changed or it ticks, and writes the changed Engrams for
+//! whatever its Draw output feeds (`docs/signals-and-synapses.md`, Engrams and slots; D22, D33).
+//!
+//! The same Synapse in two Vizlets is two steps, as each Vizlet wires it differently.
+
+use starvizion_input::SignalValue;
+use starvizion_model::{Paint, Rgba, SettingValue, Shape, Signal, Synapse, Units};
+use starvizion_starcalc::{
+    Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
+    ValueType,
+};
+
+use crate::signal_table::SignalTable;
+use crate::synapse_check::{self, EngramField, FieldKind, SynapseCheck, filled_slots};
+use crate::vizlet_picture::DrawnEngram;
+
+/// Half the window's width and height: what 1 means in a Normalised X or Y.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HalfWindow {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Where an Engram comes from.
+#[derive(Debug, Clone)]
+pub enum EngramSource {
+    /// Wired in straight from an Engram node.
+    Stored(Box<DrawnEngram>),
+    /// As an earlier step left it.
+    Step { step: usize, engram: usize },
+}
+
+/// Where a Synapse input's value comes from.
+#[derive(Debug, Clone)]
+pub enum InputSource {
+    /// Nothing is wired in.
+    Default,
+    Signal(Signal),
+    /// An earlier step's output.
+    Output {
+        step: usize,
+        output: usize,
+    },
+}
+
+#[derive(Debug)]
+pub struct Step {
+    synapse: Synapse,
+    fields: Vec<EngramField>,
+    check: SynapseCheck,
+    compiled: CompiledSynapse,
+    state: SynapseState,
+    inputs: Vec<Input>,
+    incoming: Vec<EngramSource>,
+    /// For each field, the slot that drives it.
+    slot_of_field: Vec<Option<usize>>,
+    /// The Engrams as this Synapse leaves them, the top one first.
+    outgoing: Vec<DrawnEngram>,
+    fresh: bool,
+    drawn_changed: bool,
+}
+
+#[derive(Debug)]
+struct Input {
+    source: InputSource,
+    default: HeldValue,
+    current: HeldValue,
+}
+
+/// A StarCalc value that owns its text, so it outlives what it was read from.
+#[derive(Debug, Clone, PartialEq)]
+enum HeldValue {
+    Number(f64),
+    Boolean(bool),
+    Color(Color),
+    Text(String),
+}
+
+impl EngramSource {
+    /// The Engram now. `done` holds every step before the one asking.
+    pub fn engram<'a>(&'a self, done: &'a [Step]) -> &'a DrawnEngram {
+        match self {
+            EngramSource::Stored(engram) => engram,
+            EngramSource::Step { step, engram } => &done[*step].outgoing[*engram],
+        }
+    }
+
+    /// Whether the latest run changed it.
+    pub fn changed(&self, done: &[Step]) -> bool {
+        match self {
+            EngramSource::Stored(_) => false,
+            EngramSource::Step { step, .. } => done[*step].drawn_changed,
+        }
+    }
+}
+
+impl Step {
+    /// A step that has not run. `sources` gives one source per input of `synapse`, `done` the
+    /// steps before it. `previous` is the same node's step before an edit: if nothing it runs
+    /// changed, what its formulas remember is kept.
+    pub fn new(
+        synapse: &Synapse,
+        sources: Vec<InputSource>,
+        incoming: Vec<EngramSource>,
+        done: &[Step],
+        previous: Option<Step>,
+    ) -> Step {
+        let outgoing: Vec<DrawnEngram> = incoming
+            .iter()
+            .map(|source| source.engram(done).clone())
+            .collect();
+        let fields = synapse_check::engram_fields(outgoing.iter().map(|drawn| &drawn.engram));
+        let inputs = synapse
+            .inputs()
+            .iter()
+            .zip(sources)
+            .map(|(input, source)| {
+                let default = default_value(
+                    &input.default,
+                    synapse_check::starcalc_type(input.value_type),
+                );
+                Input {
+                    source,
+                    current: default.clone(),
+                    default,
+                }
+            })
+            .collect();
+        let reusable = previous.filter(|previous| {
+            previous.synapse == *synapse
+                && previous.fields == fields
+                && same_engrams(&previous.outgoing, &outgoing)
+        });
+        let (compiled, check, state) = match reusable {
+            Some(step) => (step.compiled, step.check, step.state),
+            None => {
+                let (compiled, check) = synapse_check::build(synapse, &fields);
+                let state = compiled.state(outgoing.len());
+                (compiled, check, state)
+            }
+        };
+        let slots = filled_slots(&synapse.slots);
+        let slot_of_field = fields
+            .iter()
+            .map(|field| {
+                slots
+                    .iter()
+                    .position(|(name, _)| *name == field.kind.name())
+            })
+            .collect();
+        Step {
+            synapse: synapse.clone(),
+            fields,
+            check,
+            compiled,
+            state,
+            inputs,
+            incoming,
+            slot_of_field,
+            outgoing,
+            fresh: true,
+            drawn_changed: false,
+        }
+    }
+
+    pub fn synapse(&self) -> &Synapse {
+        &self.synapse
+    }
+
+    pub fn engram_count(&self) -> usize {
+        self.outgoing.len()
+    }
+
+    pub fn ticks(&self) -> bool {
+        self.compiled.ticks()
+    }
+
+    /// Runs the Synapse if it is new, an input or an incoming Engram changed, or it ticks and
+    /// this is a `tick`. Returns whether it ran.
+    pub fn run(
+        &mut self,
+        done: &[Step],
+        signals: &SignalTable,
+        half: HalfWindow,
+        clock: Clock,
+        tick: bool,
+    ) -> bool {
+        self.drawn_changed = false;
+        let mut due = self.fresh || (tick && self.ticks());
+        for input in &mut self.inputs {
+            due |= input.refresh(done, signals);
+        }
+        due |= self.incoming.iter().any(|source| source.changed(done));
+        if !due {
+            return false;
+        }
+        self.evaluate(done, half, clock);
+        self.drawn_changed = self.write_outgoing(done, half) || self.fresh;
+        self.fresh = false;
+        true
+    }
+
+    // WHY: the two lists below are allocated on each run. They borrow from this step and the ones
+    // before it, so they cannot be kept, and a Synapse that has nothing to do never gets here.
+    fn evaluate(&mut self, done: &[Step], half: HalfWindow, clock: Clock) {
+        let inputs: Vec<Value<'_>> = self
+            .inputs
+            .iter()
+            .map(|input| input.current.as_value())
+            .collect();
+        let mut engrams = Vec::with_capacity(self.incoming.len() * self.fields.len());
+        for source in &self.incoming {
+            let drawn = source.engram(done);
+            engrams.extend(
+                self.fields
+                    .iter()
+                    .map(|field| incoming_value(field, drawn, &self.synapse, half)),
+            );
+        }
+        let _span = tracing::warn_span!("Synapse", name = %self.synapse.name).entered();
+        self.compiled
+            .evaluate(&inputs, &engrams, clock, &mut self.state);
+    }
+
+    /// Gives each outgoing Engram its slots' values, or the incoming Engram's where a slot leaves
+    /// it alone. Returns whether anything changed.
+    fn write_outgoing(&mut self, done: &[Step], half: HalfWindow) -> bool {
+        let mut changed = false;
+        for (index, (source, out)) in self.incoming.iter().zip(&mut self.outgoing).enumerate() {
+            let incoming = source.engram(done);
+            for (field, slot) in self.fields.iter().zip(&self.slot_of_field) {
+                let value = slot.and_then(|slot| self.state.slot(index, slot));
+                changed |= write_field(&field.kind, value, incoming, out, &self.synapse, half);
+            }
+        }
+        changed
+    }
+
+    /// The value of this Synapse's output at `index`.
+    fn output(&self, index: usize) -> Value<'_> {
+        self.state.output(index)
+    }
+
+    /// What is wrong with this Synapse now: the parts that do not compile and the ones that
+    /// failed when they last ran. Each says which part it is.
+    pub fn problems(&self) -> Vec<String> {
+        let synapse = &self.synapse;
+        let mut problems = Vec::new();
+        for (input, check) in synapse.inputs().iter().zip(&self.check.inputs) {
+            if let Some(error) = &check.variable {
+                problems.push(format!("input {}: {error}", input.name));
+            }
+            if let Some(error) = &check.default {
+                problems.push(format!("default of input {}: {error}", input.name));
+            }
+        }
+        for (index, (local, check)) in synapse.locals.iter().zip(&self.check.locals).enumerate() {
+            if let Some(error) = check {
+                problems.push(format!("local {}: {error}", local.name));
+            } else if let Some(error) = own_failure(self.state.local_failure(index)) {
+                problems.push(format!("local {}: {error}", local.name));
+            }
+        }
+        let outputs = synapse.outputs().iter().zip(&self.check.outputs);
+        for (index, (output, check)) in outputs.enumerate() {
+            if let Some(error) = check {
+                problems.push(format!("output {}: {error}", output.name));
+            } else if let Some(error) = own_failure(self.state.output_failure(index)) {
+                problems.push(format!("output {}: {error}", output.name));
+            }
+        }
+        problems.extend(self.slot_problems());
+        problems
+    }
+
+    fn slot_problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let slots = filled_slots(&self.synapse.slots);
+        for (slot, ((name, _), check)) in slots.into_iter().zip(&self.check.slots).enumerate() {
+            if let Some(error) = check {
+                problems.push(format!("{name}: {error}"));
+                continue;
+            }
+            for (engram, drawn) in self.outgoing.iter().enumerate() {
+                if let Some(error) = own_failure(self.state.slot_failure(engram, slot)) {
+                    problems.push(format!("{name} of {}: {error}", drawn.engram.name));
+                }
+            }
+        }
+        problems
+    }
+}
+
+/// A failure worth listing.
+// WHY: an expression that reads a failed local fails with it; the local itself is listed.
+fn own_failure(failure: Option<EvalError>) -> Option<EvalError> {
+    failure.filter(|&failure| failure != EvalError::LocalFailed)
+}
+
+fn same_engrams(before: &[DrawnEngram], after: &[DrawnEngram]) -> bool {
+    let ids = |engrams: &[DrawnEngram]| -> Vec<_> {
+        engrams.iter().map(|drawn| drawn.engram.id()).collect()
+    };
+    ids(before) == ids(after)
+}
+
+impl Input {
+    /// Reads the source again. Returns whether the value changed.
+    fn refresh(&mut self, done: &[Step], signals: &SignalTable) -> bool {
+        let value = match &self.source {
+            InputSource::Default => None,
+            InputSource::Signal(signal) => signals
+                .value(&signal.device, signal.kind, signal.number)
+                .map(|value| match value {
+                    SignalValue::Axis(value) => Value::Number(value),
+                    SignalValue::Button(pressed) => Value::Boolean(pressed),
+                }),
+            InputSource::Output { step, output } => Some(done[*step].output(*output)),
+        };
+        // WHY: the graph refuses a wire of the wrong type, but a hand-edited file may hold one;
+        // that input reads its default, as does one whose device was never seen.
+        match value.filter(|value| self.default.same_type(*value)) {
+            Some(value) => self.current.store(value),
+            None => {
+                let changed = self.current != self.default;
+                if changed {
+                    self.current.clone_from(&self.default);
+                }
+                changed
+            }
+        }
+    }
+}
+
+impl HeldValue {
+    fn of(value: Value<'_>) -> HeldValue {
+        match value {
+            Value::Number(number) => HeldValue::Number(number),
+            Value::Boolean(on) => HeldValue::Boolean(on),
+            Value::Color(color) => HeldValue::Color(color),
+            Value::Text(text) => HeldValue::Text(text.to_owned()),
+        }
+    }
+
+    fn as_value(&self) -> Value<'_> {
+        match self {
+            HeldValue::Number(number) => Value::Number(*number),
+            HeldValue::Boolean(on) => Value::Boolean(*on),
+            HeldValue::Color(color) => Value::Color(*color),
+            HeldValue::Text(text) => Value::Text(text),
+        }
+    }
+
+    fn same_type(&self, value: Value<'_>) -> bool {
+        matches!(
+            (self, value),
+            (HeldValue::Number(_), Value::Number(_))
+                | (HeldValue::Boolean(_), Value::Boolean(_))
+                | (HeldValue::Color(_), Value::Color(_))
+                | (HeldValue::Text(_), Value::Text(_))
+        )
+    }
+
+    fn store(&mut self, value: Value<'_>) -> bool {
+        if self.as_value() == value {
+            return false;
+        }
+        *self = HeldValue::of(value);
+        true
+    }
+}
+
+/// An input's default, worked out once; its type's own default if it does not compile or fails.
+fn default_value(source: &str, value_type: ValueType) -> HeldValue {
+    let mut builder = SynapseBuilder::new();
+    // WHY: the error shows under the field and in Problems; the output then holds its type's
+    // default, which is what the input should read.
+    let _ = builder.add_output(source, value_type);
+    let compiled = builder.build();
+    let mut state = compiled.state(0);
+    let start = Clock {
+        time: 0.0,
+        delta_time: 0.0,
+    };
+    compiled.evaluate(&[], &[], start, &mut state);
+    HeldValue::of(state.output(0))
+}
+
+/// What 1 in the X (or Y) slot is, in logical pixels.
+fn pixels_per_unit(units: Units, half: f64) -> f64 {
+    match units {
+        Units::Normalised => half,
+        Units::Pixels => 1.0,
+    }
+}
+
+/// The value `drawn` comes in with, as a formula reads it. X and Y are in the units of the slot
+/// that reads them, whatever units an earlier Synapse used, so `X = engram.X` never moves the
+/// Engram (Alan, 2026-12-12).
+fn incoming_value<'a>(
+    field: &EngramField,
+    drawn: &'a DrawnEngram,
+    synapse: &Synapse,
+    half: HalfWindow,
+) -> EngramValue<'a> {
+    let engram = &drawn.engram;
+    let look = &engram.look;
+    let slots = &synapse.slots;
+    let value = match &field.kind {
+        FieldKind::X => Value::Number(drawn.x / pixels_per_unit(slots.x_units, half.x)),
+        FieldKind::Y => Value::Number(drawn.y / pixels_per_unit(slots.y_units, half.y)),
+        FieldKind::Rotation => Value::Number(drawn.rotation),
+        FieldKind::Colour => match &look.color {
+            Paint::Solid(color) => Value::Color(Color {
+                r: color.r,
+                g: color.g,
+                b: color.b,
+                a: color.a,
+            }),
+            Paint::Gradient(_) => return EngramValue::Gradient,
+        },
+        FieldKind::Glow => Value::Number(look.glow),
+        FieldKind::Opacity => Value::Number(look.opacity),
+        FieldKind::Text => match engram.shape() {
+            Shape::Text(text) => Value::Text(&text.content),
+            _ => return EngramValue::Missing,
+        },
+        FieldKind::Fill => Value::Boolean(look.fill),
+        FieldKind::Setting(name) => match (engram.setting(name), field.value_type) {
+            (Some(SettingValue::Number(number)), ValueType::Number) => Value::Number(number),
+            (Some(SettingValue::OnOff(on)), ValueType::Boolean) => Value::Boolean(on),
+            _ => return EngramValue::Missing,
+        },
+    };
+    EngramValue::Value(value)
+}
+
+/// Sets one field of `out` to the slot's `value`, or to the incoming Engram's where there is
+/// none. Returns whether it changed.
+fn write_field(
+    field: &FieldKind,
+    value: Option<Value<'_>>,
+    incoming: &DrawnEngram,
+    out: &mut DrawnEngram,
+    synapse: &Synapse,
+    half: HalfWindow,
+) -> bool {
+    let number = match value {
+        Some(Value::Number(number)) => Some(number),
+        _ => None,
+    };
+    let slots = &synapse.slots;
+    let (look, stored) = (&mut out.engram.look, &incoming.engram.look);
+    match field {
+        FieldKind::X => {
+            let scale = pixels_per_unit(slots.x_units, half.x);
+            assign(&mut out.x, number.map_or(incoming.x, |x| x * scale))
+        }
+        FieldKind::Y => {
+            let scale = pixels_per_unit(slots.y_units, half.y);
+            assign(&mut out.y, number.map_or(incoming.y, |y| y * scale))
+        }
+        FieldKind::Rotation => assign(&mut out.rotation, number.unwrap_or(incoming.rotation)),
+        FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
+        FieldKind::Opacity => assign(&mut look.opacity, number.unwrap_or(stored.opacity)),
+        FieldKind::Colour => match value {
+            Some(Value::Color(Color { r, g, b, a })) => {
+                assign(&mut look.color, Paint::Solid(Rgba { r, g, b, a }))
+            }
+            _ if look.color == stored.color => false,
+            _ => assign(&mut look.color, stored.color.clone()),
+        },
+        FieldKind::Fill => match value {
+            Some(Value::Boolean(on)) => assign(&mut look.fill, on),
+            _ => assign(&mut look.fill, stored.fill),
+        },
+        FieldKind::Text => write_text(value, incoming, out),
+        FieldKind::Setting(name) => write_setting(name, value, incoming, out),
+    }
+}
+
+fn write_text(value: Option<Value<'_>>, incoming: &DrawnEngram, out: &mut DrawnEngram) -> bool {
+    let (Some(text), Shape::Text(stored)) = (out.engram.text_mut(), incoming.engram.shape()) else {
+        return false;
+    };
+    let words = match value {
+        Some(Value::Text(words)) => words,
+        _ => &stored.content,
+    };
+    let changed = text.content != words;
+    if changed {
+        words.clone_into(&mut text.content);
+    }
+    changed
+}
+
+fn write_setting(
+    name: &str,
+    value: Option<Value<'_>>,
+    incoming: &DrawnEngram,
+    out: &mut DrawnEngram,
+) -> bool {
+    let Some(stored) = incoming.engram.setting(name) else {
+        return false;
+    };
+    let value = match value {
+        Some(Value::Number(number)) => SettingValue::Number(number),
+        Some(Value::Boolean(on)) => SettingValue::OnOff(on),
+        _ => stored,
+    };
+    let setting = out
+        .engram
+        .settings_mut()
+        .iter_mut()
+        .find(|setting| setting.name() == name)
+        .expect("an outgoing Engram has the incoming one's shape");
+    let changed = setting.value() != value;
+    if changed {
+        setting
+            .set(value)
+            .expect("StarCalc gives a finite value of the field's type");
+    }
+    changed
+}
+
+fn assign<T: PartialEq>(place: &mut T, value: T) -> bool {
+    let changed = *place != value;
+    if changed {
+        *place = value;
+    }
+    changed
+}

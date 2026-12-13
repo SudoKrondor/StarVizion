@@ -206,7 +206,12 @@ no input pins. A Synapse is where it is moved and changed:
 - **X and Y units.** X and Y each have a **Units** dropdown, saved with the Synapse. **Normalised** (the default): 1
   is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a non-square NeuroNode
   turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`X = Axis1 * 200`).
-  Filling only X, or only Y, locks movement to one direction. Shape settings are in logical pixels.
+  Filling only X, or only Y, locks movement to one direction. Positive X is right, positive Y is down. Shape settings
+  are in logical pixels.
+- **The edge is the limit** (*Alan, 2026-12-12, [D42](DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)).
+  After the last Synapse, the point X and Y place stops at the NeuroNode's edge. Between chained Synapses it is not
+  limited. `engram.X` and `engram.Y` are in the Units of the slot that reads them, so `X = engram.X` never moves an
+  Engram.
 - **Script.** When one formula per slot is not enough, the Synapse holds a longer StarCalc script, run before the
   slots: its pins feed variables and its results fill the slots (script only, [D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)). *D29:* the
   script **is the Synapse's locals** shown as text (named values in order, each able to use the ones above it).
@@ -244,8 +249,10 @@ StarVizion does not recalculate everything every frame:
 1. The input layer publishes the Signals that changed.
 2. Synapses that read a changed Signal or a changed Synapse output re-evaluate, in dependency order. A Synapse whose
    output comes out the same as before does not pass the change on.
-3. NeuroNodes whose inputs changed re-evaluate their property expressions.
-4. Each Vizlet with a changed NeuroNode is redrawn, whole. Static layers come from cache.
+3. A Vizlet is redrawn, whole, when an Engram on one of its shown NeuroNodes changed. NeuroNodes evaluate nothing
+   ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)). Caching
+   Static layers comes later.
+4. Only Vizlets whose window is on are evaluated.
 5. Everything else keeps its last result and is not redrawn.
 
 Anything that reads `time` or `deltaTime`, and a `smooth()` that has not settled, is **ticking** and is evaluated
@@ -260,12 +267,14 @@ A Synapse output that fails keeps its last good value, or its type's default if 
 empty text, as for an unwired input; *Alan, 2026-12-11*), by the rules in [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)). Everything downstream
 keeps working with that value. The Synapse is listed in the Editor's Problems panel with a jump to it in the graph.
 A slot that fails keeps its last good value for that Engram, or else the Engram's own value, and is listed the same
-way ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling), D41).
+way ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling), D41). A Signal whose device was never
+seen since StarVizion started reads the input's default.
 
 ## Performance
 
 No hard limits on Synapses, chain depth, NeuroNodes or Vizlets. The editor shows a performance readout and gives
-soft warnings when something is expensive. The thresholds are open.
+soft warnings when something is expensive. The thresholds are open. *Built 2026-12-12 (Render and editor slice 5a):*
+the bottom bar shows Synapse evaluations and window redraws per second; both are 0 while nothing changes.
 
 ## Libraries and templates
 
