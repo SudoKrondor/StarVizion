@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Engram, SynapseId};
 
-/// One Synapse, as stored in its own file and shared by every Vizlet that uses it.
+/// One Synapse, as stored in its own file. At most one Vizlet uses it: using it in another makes
+/// a copy (D44).
 ///
 /// Its pins are added through it, so each gets an id no other pin of this Synapse has had; wires
 /// refer to that id, so renaming or reordering a pin never breaks a wire (D29).
@@ -199,6 +200,14 @@ impl Synapse {
 
     pub fn id(&self) -> SynapseId {
         self.id
+    }
+
+    /// An independent copy, with an id of its own. Pin ids stay, so a graph's wires fit the copy.
+    pub fn duplicate(&self) -> Synapse {
+        Synapse {
+            id: SynapseId::generate(),
+            ..self.clone()
+        }
     }
 
     pub fn inputs(&self) -> &[ValueInput] {

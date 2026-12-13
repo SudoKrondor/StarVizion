@@ -62,7 +62,7 @@ A Vizlet is authored **layer-first**, not input-first. The user creates a Vizlet
 
 This deliberately generalizes "input source" beyond just a physical controller — see [Binding a NeuroNode](#binding-a-neuronode) below for the full set of source types a Live NeuroNode can call out to.
 
-When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel and the Engram into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse's Draw output into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers and Vizlets can share one cleaned-up value instead of repeating the same maths. See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
+When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel and the Engram into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse's Draw output into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers of a Vizlet can share one cleaned-up value instead of repeating the same maths; another Vizlet gets its own copy ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)). See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
 
 ### Engrams
 
@@ -205,7 +205,7 @@ When a user adds a Bitmap node and selects an image file, StarVizion copies that
 
 The sources a Synapse can read are listed in [Signals and Synapses](signals-and-synapses.md): controller axes and buttons (hat directions are buttons), keyboard keys, mouse axes and buttons, simulator and placeholder Signals, and fields from a provider or plugin through `starvizion-provider-api`.
 
-Whether one NeuroNode can take several Draw inputs, or each drawn thing gets its own layer, is open. The mockup draws two Engrams on one pane through one Synapse with two Object pins.
+One NeuroNode takes exactly one drawing, from a Synapse or a static Engram; to stack drawings, add layers (*Alan, 2026-12-13, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)*). The mockup draws two Engrams on one pane through one Synapse with two Object pins.
 
 ### Redraw and Performance
 

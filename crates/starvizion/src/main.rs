@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod device_names;
 mod editor_view;
 mod graph_editor;
 mod graph_view;

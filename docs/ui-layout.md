@@ -48,6 +48,8 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 
 *Built 2026-12-04 (Render and editor slice 2):* device tabs are numbered in the order devices first appear in the session and never move. An unplugged device keeps its tab, greyed, with its last values; a device that comes back takes the missing tab whose identity matches it (the exact identity first, else the first missing tab with the same vendor, product and serial), otherwise it gets a new tab. A dragged Signal carries the device's identity, kind and number, never the short-lived key of this run, so a graph built from it finds the device again after a replug or restart. Signals of a missing device can still be dragged. The search box matches the row label ("Axis 3", "Button 12"), case ignored.
 
+*Built 2026-12-13 (Render and editor slice 13a, Alan, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)):* a device and each of its Signals can be named. The device's name is a field under its model; a Signal's row is renamed with a double-click (Enter keeps it, Escape puts the old name back, blank takes the name away), or in the Selected Node panel of its node. The device's tab, the row and the Signal's node ("Throttle (Left Stick)") show the names, and the search matches both the name and the number.
+
 *Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** tab follows the device tabs, green while connected. It holds the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. The fields cannot be dragged onto the graph yet.
 
 ### Document Tabs and the Graph (centre)
@@ -55,6 +57,8 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet" creates one, and its window appears on the desktop at once.
 
 Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
+
+*Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), not built yet (Render and editor slices 13a to 13d):* connections become puzzle pieces: outputs are named jigsaw pieces with a nib shaped and coloured by what they carry, inputs slots with the matching hole, receivers end in a dashed drop socket, a pin has one name, the one formulas read, and one "+ Synapse" button adds an empty Synapse. The text below describes what is built now.
 
 *Built 2026-12-05 (Render and editor slice 3, decided by Krondor):*
 
@@ -81,7 +85,7 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 - **Selecting.** A click selects a node and outlines it in orange; a click on empty graph space clears it.
   Shift+click or a Shift+drag box selects several.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
-  NeuroNode stays in the User Library, because another Vizlet may use it. The Vizlet node cannot be deleted.
+  NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final; the
   Template Library can never be deleted or changed.
 - **Zoom** goes from 20% to 100%, never larger: opening a graph, or double-clicking empty graph space, fits the
@@ -118,8 +122,8 @@ Edits whatever is selected on the graph:
   checked the same way, against the Engrams that reach the Synapse (2026-12-12, Render slice 5a).
 - **Locals** are listed as rows, `name = expression`, each able to use the inputs and the locals above it. The
   Synapse editor comes later (D34: script only, no Visual switch).
-- **Removing a pin, or changing its type, takes its wires off in every Vizlet that uses the Synapse**, open or not,
-  and those Vizlets are saved. Removing the last Object pin also takes off the Draw output's wires. A new type resets
+- **Removing a pin, or changing its type, takes its wires off.** Only this Vizlet uses the Synapse
+  ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)). Removing the last Object pin also takes off the Draw output's wires. A new type resets
   an input's default to that type's unset default.
 - *Replaced by [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (no Bar type, no fill slot): shape settings show for the shapes that reach the Synapse.* **The fill slot** shows while a Bar Engram reaches one of the Synapse's Object pins (straight, or through other
   Synapses' Draw outputs), and also while it holds a formula, so a stored formula never disappears.

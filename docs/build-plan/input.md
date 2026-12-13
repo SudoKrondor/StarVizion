@@ -25,7 +25,8 @@ StarVizion only reads: it never opens a device exclusively and never sends anyth
 | `crates/input/src/lib.rs` | `InputThread` (start with a wake callback, `events()`, stop on drop), `InputError` | 1 |
 | `crates/input/src/signal.rs` | `DeviceKey`, `SignalId`, `SignalValue`, `DeviceInfo`, `InputEvent`; `SignalKind` moved to `model` in Model slice 1 and is re-exported from `input` | 1, Model 1 |
 | `crates/input/src/device_state.rs` | Axis normalization, hat expansion, change-only publishing (plain data, tested) | 1 |
-| `crates/input/src/sdl.rs` | The SDL3 backend: the only module with `unsafe`; the input thread's loop | 1 |
+| `crates/input/src/sdl.rs` | The SDL3 backend; the input thread's loop. With `hid_serial.rs`, the only `unsafe` | 1 |
+| `crates/input/src/hid_serial.rs` | On Windows, a device's serial from SDL's HID list, matched by path | Render 13a |
 | `crates/input/examples/signals.rs` | Prints every device and change, for checking real hardware | 1 |
 | `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25) | 1 |
 
@@ -37,6 +38,10 @@ note).
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-13 (Render slice 13a). Windows serials: `SDL_GetJoystickSerial` is null there for sticks read through
+  DirectInput, so `hid_serial.rs` asks SDL's HID list. Both VIRPIL sticks report theirs through the `signals`
+  example; the T-Rudder has none. No `hidapi` crate was needed.
 
 - 2026-12-12 (code-integrity review of 94e7102, not a slice). For the slice that next touches these:
   `crates/input/src/sdl.rs:224-245` needs one `// SAFETY:` per `unsafe` block, not one for several; the README

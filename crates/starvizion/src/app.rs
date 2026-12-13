@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
 use starvizion_input::InputThread;
-use starvizion_model::{Autosave, Item, Library, SaveStatus, VizletId};
+use starvizion_model::{Autosave, Item, Library, SaveStatus, Vizlet, VizletId};
 use tracing::Level;
 
+use crate::device_names::DeviceNames;
 use crate::editor_view::EditorPart;
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
@@ -32,6 +33,8 @@ pub struct StarVizionApp {
     /// The input thread, or why it did not start. The editor works without controllers.
     input: Result<InputThread, String>,
     signals: SignalTable,
+    /// The user's names for devices and Signals.
+    names: DeviceNames,
     signals_panel: SignalsPanelState,
     /// The YouTube chat data source; connected only when the pilot asks.
     youtube: YouTubeChat,
@@ -76,6 +79,7 @@ impl StarVizionApp {
             shell: Shell::default(),
             input,
             signals: SignalTable::default(),
+            names: DeviceNames::load(),
             signals_panel: SignalsPanelState::default(),
             youtube: YouTubeChat::load(),
             output_log,
@@ -165,9 +169,36 @@ impl StarVizionApp {
             }
             WindowAction::Moved(_) | WindowAction::Edit | WindowAction::Close => return,
         }
-        self.graph_editor.window_changed(&vizlet);
+        self.vizlet_changed(vizlet);
+    }
+
+    /// A Vizlet was changed outside the editor: the library, the open document and the file take
+    /// the change.
+    fn vizlet_changed(&mut self, vizlet: Vizlet) {
+        self.graph_editor.vizlet_changed(&vizlet);
         self.library.insert_vizlet(vizlet.clone());
         self.library_changed(vec![Item::Vizlet(vizlet)]);
+    }
+
+    /// Saves the serials of connected devices in the loaded Vizlets (a window or a tab) that were
+    /// made before serials were read (D43). Other Vizlets are left until they load.
+    fn save_serials(&mut self) {
+        let devices = self.signals.devices().iter().map(|device| &device.identity);
+        let shown = self.windows.shown().iter().copied();
+        let loaded = shown.chain(self.graph_editor.open_vizlets());
+        let changed: Vec<Vizlet> = loaded
+            .filter_map(|id| {
+                let vizlet = self.library.vizlet(id)?;
+                let graph = vizlet.graph.with_serials(devices.clone())?;
+                let mut vizlet = vizlet.clone();
+                vizlet.graph = graph;
+                Some(vizlet)
+            })
+            .collect();
+        for vizlet in changed {
+            tracing::info!(name = %vizlet.name, "device serials saved in the Vizlet");
+            self.vizlet_changed(vizlet);
+        }
     }
 
     /// The Editor view. Its right panel edits the node selected in the open Vizlet.
@@ -180,16 +211,23 @@ impl StarVizionApp {
                 signals_panel::show(
                     ui,
                     &mut self.signals_panel,
-                    &self.signals,
+                    (&self.signals, &mut self.names),
                     input_error,
                     &mut self.youtube,
                 );
             }
-            EditorPart::Graph => changed.extend(self.graph_editor.show(ui, &mut self.library)),
+            EditorPart::Graph => {
+                let (signals, names) = (&self.signals, &self.names);
+                let library = &mut self.library;
+                changed.extend(self.graph_editor.show(ui, library, signals, names));
+            }
             EditorPart::SelectedNode => {
-                let edits = self
-                    .graph_editor
-                    .selected_node(ui, &mut self.library, &self.signals);
+                let edits = self.graph_editor.selected_node(
+                    ui,
+                    &mut self.library,
+                    &self.signals,
+                    &mut self.names,
+                );
                 changed.extend(edits.items);
                 open_window_tab |= edits.open_window_tab;
             }
@@ -210,6 +248,8 @@ impl StarVizionApp {
 impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_input();
+        self.save_serials();
+        self.names.save_when_due(context);
         self.youtube.drain();
         self.window_actions(context);
         self.run_vizlets(context, true);

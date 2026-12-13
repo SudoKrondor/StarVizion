@@ -1,5 +1,6 @@
 //! The app's own small settings files, in `StarVizion/` in the per-user config folder
-//! (`~/.config` on Linux, `%APPDATA%` on Windows): `youtube.json` and `shown-vizlets.json`.
+//! (`~/.config` on Linux, `%APPDATA%` on Windows): `youtube.json`, `shown-vizlets.json` and
+//! `device-names.json`.
 //! Each is JSON with the shared format version first (D28), written whole to a temporary file
 //! and renamed into place, so a crash never leaves half a file. Only their owner can read them,
 //! as one holds the YouTube API key.
@@ -7,7 +8,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::thread;
+use std::thread::{self, JoinHandle};
 
 use directories::BaseDirs;
 use serde::Serialize;
@@ -70,17 +71,18 @@ pub fn save<T: Serialize>(path: &Path, settings: &T) -> Result<(), String> {
 }
 
 /// Writes `settings` on a thread of its own, as file I/O never runs on the render thread. A
-/// failure is logged; `what` names the settings in the message.
+/// failure is logged; `what` names the settings in the message. Returns the thread, if one
+/// started, for a caller that saves often to wait for.
 pub fn save_in_background<T: Serialize + Send + 'static>(
     path: &Result<PathBuf, String>,
     settings: T,
     what: &'static str,
-) {
+) -> Option<JoinHandle<()>> {
     let path = match path {
         Ok(path) => path.clone(),
         Err(error) => {
             tracing::warn!("the {what} were not saved: {error}");
-            return;
+            return None;
         }
     };
     let spawned = thread::Builder::new()
@@ -90,9 +92,9 @@ pub fn save_in_background<T: Serialize + Send + 'static>(
                 tracing::error!("the {what} were not saved: {error}");
             }
         });
-    if let Err(error) = spawned {
-        tracing::error!("the {what} were not saved: {error}");
-    }
+    spawned
+        .inspect_err(|error| tracing::error!("the {what} were not saved: {error}"))
+        .ok()
 }
 
 fn write_owner_only(path: &Path, contents: &str) -> io::Result<()> {
@@ -122,14 +124,14 @@ fn owner_only(options: &mut OpenOptions) {
 fn owner_only(_options: &mut OpenOptions) {}
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A folder of its own under the system temp folder, removed when the test ends.
-    struct Folder(PathBuf);
+    pub(crate) struct Folder(PathBuf);
 
     impl Folder {
-        fn new(test: &str) -> Folder {
+        pub(crate) fn new(test: &str) -> Folder {
             let path =
                 std::env::temp_dir().join(format!("starvizion-{test}-{}", std::process::id()));
             // WHY: a folder left by an earlier run that was stopped would make the test unreliable.
@@ -137,7 +139,7 @@ mod tests {
             Folder(path)
         }
 
-        fn file(&self) -> PathBuf {
+        pub(crate) fn file(&self) -> PathBuf {
             self.0.join("settings.json")
         }
     }

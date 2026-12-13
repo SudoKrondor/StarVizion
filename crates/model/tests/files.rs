@@ -1,13 +1,17 @@
 //! The User Library folder: every item in its own file, read back as it was written, renamed with
-//! the item, and loading what it can when a file or a node is broken.
+//! the item, and loading what it can when a file or a node is broken. Also what a loaded Vizlet
+//! takes over: copies of its own of what another Vizlet's file uses too (D44), and the serials of
+//! its sticks (D43).
 
 mod common;
 
 use std::fs;
+use std::num::NonZeroU16;
 
 use common::{StickDot, TempFolder};
 use starvizion_model::{
-    DanglingReference, FileErrorKind, Item, LibraryFolder, LoadProblem, NodeKind, OpenedLibrary,
+    DanglingReference, DeviceIdentity, FileErrorKind, Graph, GraphPosition, Item, Library,
+    LibraryFolder, LoadProblem, NodeKind, OpenedLibrary, Signal, SignalKind,
 };
 
 fn save_all(folder: &TempFolder, items: &[Item]) {
@@ -361,4 +365,96 @@ fn a_format_1_synapse_loads_without_its_old_slots_each_reported() {
         })
         .collect();
     assert_eq!(dropped, [("position", "(X, 0)"), ("fill", "X")]);
+}
+
+fn library_of(dot: &StickDot) -> Library {
+    let mut library = Library::default();
+    library.insert_synapse(dot.synapse.clone());
+    library.insert_engram(dot.engram.clone());
+    library.insert_neuronode(dot.neuronode.clone());
+    library.insert_vizlet(dot.vizlet.clone());
+    library
+}
+
+#[test]
+fn vizlets_that_shared_items_get_copies_wired_the_same() {
+    let dot = StickDot::new();
+    let mut library = library_of(&dot);
+    let mut second = StickDot::new().vizlet;
+    second.graph = dot.vizlet.graph.clone();
+    library.insert_vizlet(second.clone());
+
+    let changed = library.separate_vizlets();
+
+    assert_eq!(changed.len(), 4, "three copies and the Vizlet using them");
+    let graph_of = |id| &library.vizlet(id).unwrap().graph;
+    let (first, second) = (graph_of(dot.vizlet.id()), graph_of(second.id()));
+    assert_eq!(first.wires(), second.wires());
+    for (a, b) in first.nodes().iter().zip(second.nodes()) {
+        match (&a.kind, &b.kind) {
+            (NodeKind::Signal(a), NodeKind::Signal(b)) => assert_eq!(a, b),
+            (a, b) => assert_ne!(a, b),
+        }
+    }
+    for graph in [first, second] {
+        assert!(graph.analyse(&library).is_ok());
+    }
+    assert!(library.separate_vizlets().is_empty(), "nothing left shared");
+}
+
+#[test]
+fn changing_a_copy_leaves_the_original() {
+    let dot = StickDot::new();
+    let mut library = library_of(&dot);
+    let mut second = StickDot::new().vizlet;
+    second.graph = dot.vizlet.graph.clone();
+    library.insert_vizlet(second);
+
+    for item in library.separate_vizlets() {
+        if let Item::Synapse(mut copy) = item {
+            copy.slots.x = Some("0".to_owned());
+            library.insert_synapse(copy);
+        }
+    }
+
+    assert_eq!(library.synapse(dot.synapse.id()), Some(&dot.synapse));
+}
+
+#[test]
+fn a_vizlet_with_items_of_its_own_is_left_alone() {
+    let dot = StickDot::new();
+    let mut library = library_of(&dot);
+    assert!(library.separate_vizlets().is_empty());
+    assert_eq!(library.vizlet(dot.vizlet.id()), Some(&dot.vizlet));
+}
+
+fn graph_reading(device: &DeviceIdentity) -> Graph {
+    let mut graph = Graph::default();
+    let signal = Signal {
+        device: device.clone(),
+        kind: SignalKind::Axis,
+        number: NonZeroU16::MIN,
+    };
+    graph
+        .add_node(
+            NodeKind::Signal(signal),
+            GraphPosition::default(),
+            &Library::default(),
+        )
+        .unwrap();
+    graph
+}
+
+#[test]
+fn a_signal_stored_without_a_serial_takes_it_from_the_stick_on_its_path_only() {
+    let stored = DeviceIdentity::new(0x3344, 0x83f4, None, "left");
+    let left = DeviceIdentity::new(0x3344, 0x83f4, Some("A1"), "left");
+    let right = DeviceIdentity::new(0x3344, 0x83f4, Some("B2"), "right");
+    let graph = graph_reading(&stored);
+
+    assert_eq!(graph.with_serials([&right].into_iter()), None);
+    let updated = graph.with_serials([&right, &left].into_iter()).unwrap();
+
+    assert_eq!(updated, graph_reading(&left));
+    assert_eq!(updated.with_serials([&right, &left].into_iter()), None);
 }

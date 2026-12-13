@@ -12,7 +12,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind, SynapseId, SynapsePin, ValueType,
+    DeviceIdentity, EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind, SynapseId,
+    SynapsePin, ValueType,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -48,7 +49,7 @@ pub struct Node {
 
 /// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal is stored in
 /// the graph itself.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     Signal(Signal),
@@ -211,7 +212,7 @@ impl Graph {
     }
 
     /// Takes a node out of this graph with its wires, its layer and its group membership. A
-    /// Synapse, Engram or NeuroNode stays in the library: other Vizlets may use it.
+    /// Synapse, Engram or NeuroNode stays in the library, to be used again.
     ///
     /// # Errors
     ///
@@ -300,6 +301,37 @@ impl Graph {
             collapsed_position,
         });
         Ok(())
+    }
+
+    /// This graph with the serials of `devices` saved in the Signals stored without one
+    /// ([`DeviceIdentity::lacks_serial_of`]); `None` if there is nothing to save.
+    pub fn with_serials<'a>(
+        &self,
+        devices: impl Iterator<Item = &'a DeviceIdentity> + Clone,
+    ) -> Option<Graph> {
+        let found = |kind: &NodeKind| match kind {
+            NodeKind::Signal(signal) => devices
+                .clone()
+                .find(|device| signal.device.lacks_serial_of(device)),
+            _ => None,
+        };
+        // WHY: asked every frame, so the graph is copied only when something changes.
+        if !self.nodes.iter().any(|node| found(&node.kind).is_some()) {
+            return None;
+        }
+        let mut graph = self.clone();
+        for node in &mut graph.nodes {
+            let device = found(&node.kind);
+            if let (NodeKind::Signal(signal), Some(device)) = (&mut node.kind, device) {
+                signal.device = device.clone();
+            }
+        }
+        Some(graph)
+    }
+
+    /// What each node is, for the library to point it at a copy.
+    pub(crate) fn kinds_mut(&mut self) -> impl Iterator<Item = &mut NodeKind> {
+        self.nodes.iter_mut().map(|node| &mut node.kind)
     }
 
     /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a Signal as

@@ -192,8 +192,8 @@ replaces Krondor's Device Input Monitor in [UI Layout](ui-layout.md).
 - **Many inputs, even from different devices.** Two axes make an XY position, three make a 3D position. A stick on
   one device and a twist rudder on another can feed the same Synapse.
 - **Synapses can feed Synapses**, so processing is built up in steps. A loop is an error caught in the editor.
-- **Where they live:** in StarVizion-wide libraries, not inside one Vizlet, so one cleaned-up value can feed many
-  NeuroNodes and Vizlets (section 8).
+- **Where they live:** in StarVizion-wide libraries, to be reused: one cleaned-up value can feed many NeuroNodes of a
+  Vizlet, and another Vizlet uses a copy ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets); section 8).
 
 **Where StarCalc is today.** On `main`, only slice 1 of 7 is built: the lexer and parser
 ([build-plan/starcalc.md](build-plan/starcalc.md)). Slices 2 to 4 don't depend on any decision
@@ -420,7 +420,7 @@ edited for a game mode it is normally hidden in.
 |---|---|---|---|
 | C1 | Expressions evaluated per frame; Live nodes update every frame | Change-driven: re-evaluate and redraw only when an input changes | StarCalc doc, NeuroNode Modes, CODING_STANDARD |
 | C2 | Bindings go straight from a device input or provider field to a NeuroNode | Inputs publish Signals; NeuroNodes take Synapse outputs (direct binding stays as a shortcut) | Binding a NeuroNode, Input Variables |
-| C3 | Locals are the only reusable maths, scoped to one NeuroNode; "Vizlet-wide shared locals" on the roadmap | Synapses are the reusable unit, shared across nodes and Vizlets | Local Expressions, roadmap |
+| C3 | Locals are the only reusable maths, scoped to one NeuroNode; "Vizlet-wide shared locals" on the roadmap | Synapses are the reusable unit, shared across the nodes of a Vizlet and copied into others ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)) | Local Expressions, roadmap |
 | C4 | Provider fields are a "future" telemetry feature | App data is just another Signal | Telemetry Expressions (Future) |
 | C5 | Hat expansion and inputs bound per NeuroNode | Same expansion, done once in the input layer and published as Signals | Input Variables |
 | C6 | Any binding makes a node Live | Only data (a Sensory Synapse up the chain) makes it Live | NeuroNode Modes |

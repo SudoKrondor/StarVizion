@@ -35,20 +35,16 @@ impl SignalTable {
         &self.devices
     }
 
-    /// The tab of the device a Signal was taken from: the one with exactly this identity, else the
-    /// first whose identity this one finds (same vendor, product and serial; the path may differ).
+    /// The tab of the device a Signal was taken from: of the devices this identity matches (same
+    /// vendor, product and serial), the one on the same path, else the first.
     pub fn tab_of(&self, identity: &DeviceIdentity) -> Option<usize> {
-        let exact = self
+        let matches = |device: &&DeviceEntry| identity.matches(&device.identity);
+        let on_path = |device: &&DeviceEntry| device.identity.path() == identity.path();
+        let same_path = self
             .devices
             .iter()
-            .position(|device| device.identity == *identity);
-        exact.or_else(|| {
-            self.devices.iter().position(|device| {
-                identity
-                    .find_in(std::slice::from_ref(&device.identity))
-                    .is_some()
-            })
-        })
+            .position(|device| matches(&device) && on_path(&device));
+        same_path.or_else(|| self.devices.iter().position(|device| matches(&device)))
     }
 
     /// A Signal's current value: the last one known while its device is missing, `None` if the
@@ -274,6 +270,23 @@ mod tests {
         );
         let unknown = DeviceIdentity::new(0x044f, 0xb10a, None, "/dev/input/event5");
         assert_eq!(table.value(&unknown, SignalKind::Axis, number(1)), None);
+    }
+
+    #[test]
+    fn a_signal_stored_without_a_serial_finds_its_stick_among_two_alike() {
+        let (a, b, _) = keys();
+        let mut table = SignalTable::default();
+        for (key, serial, path) in [(a, "B2", "right"), (b, "A1", "left")] {
+            table.apply(InputEvent::DeviceAdded(DeviceInfo {
+                key,
+                name: "Stick".to_owned(),
+                identity: DeviceIdentity::new(0x231d, 0x0200, Some(serial), path),
+                axes: vec![0.0],
+                buttons: Vec::new(),
+            }));
+        }
+        assert_eq!(table.tab_of(&identity("left")), Some(1));
+        assert_eq!(table.tab_of(&identity("right")), Some(0));
     }
 
     #[test]

@@ -33,7 +33,8 @@ only when something it shows changed.
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `settings_reaching`, `fed_by`, `feeding` as plain data | 10, Model 5 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's variable and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `suggest_variable` (one word with capitals), `starcalc_type` | 10, Model 5, 5a |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
-| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal` | 2, D31 |
+| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal`, renamed with a double-click | 2, D31, 13a |
+| `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, in `device-names.json`; `signal_title`, a Signal node's title | 13a |
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
@@ -61,6 +62,25 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-13, slice 13a built (checks pending).
+  - Decided (Alan): nothing is shared live between Vizlets
+    ([D44](../DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)), so a pin follows its own source; renaming a
+    filled slot renames the piece plugged in (13b, 13d). The defaults for clashes, hats and "loaded" are in D43.
+  - Built that way: names are looked up live by device, never stored in a Vizlet. For 13b, `DeviceNames::signal_name`
+    is the source's name. `Library::separate_vizlets` runs once at start, before any window opens.
+  - Found: egui's `dnd_drag_source` makes every press a drag, so nothing in it can be clicked. `signals_panel.rs`
+    senses both and waits for the pointer to move; the pieces of 13c and 13d need the same.
+  - A Vizlet saved with serials does not find its stick in a build from before this slice.
+  - Not done: the model's refusal messages still name a Signal by number ("Axis 3 (3344:83f4)").
+
+- 2026-12-12 (design only, not a slice): Alan's puzzle-piece connections ([D43](../DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name))
+  are planned as slices 13a to 13d, after 5a and before 5b. Alan answered the open questions on 2026-12-13, which
+  added 13a (serials and device names) and moved the others down one letter. Found
+  in egui-snarl 0.13: a `SnarlPin` gives its own grab area (`pin_rect`) and draws itself, so tabs, dents and sockets
+  need no fork and no new dependency. Checked on Windows with both VIRPIL sticks: `SDL_GetJoystickSerial` is null,
+  `SDL_hid_enumerate` gives 080E2000 (83F4) and 080E2100 (03F5), with paths equal to the joysticks' but for case. It
+  took 79 ms, so it runs on the input thread. The T-Rudder has no serial; vJoy reports "2.1.9", its version.
 
 - 2026-12-12, slice 5a built (checks pending).
   - Decided (Alan, [D42](../DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)): the final X and Y stop at the window's edge; `engram.X` and `engram.Y` are in the units
@@ -377,7 +397,7 @@ Done when: with a real stick, two axes through a Synapse move a Dot in its windo
 user confirms); with the stick still and nothing ticking, both counters read 0; tests on plain data for propagation,
 stop-on-unchanged, ticking and failure fallback.
 
-### 5b. Unplugged devices: **next** (low priority for Alan)
+### 5b. Unplugged devices: todo (low priority for Alan; after 13a to 13d)
 
 *Split from slice 5 (Alan, 2026-12-12, D42).* Produces: a missing device closes the Vizlet windows that use it, as
 `vizlet-and-node-system.md` describes (Device Disconnect Behaviour), and shows in Problems and as "Device missing".
@@ -466,6 +486,45 @@ Alan before it is drawn through its formula, which would put StarCalc 6 on the P
 Done when: each preset at its starting values appears in a Vizlet window as its name says (the user checks);
 tests on plain data for each shape's outline points at a known size, a non-convex Star filled correctly and a
 gradient's stops. Depends on Model slice 5.
+
+### 13a. Serials and device names: **done** 2026-12-13 (checks pending)
+
+*Added 2026-12-13 (Alan, [D43](../DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)).* Produces: devices read with their USB serial on Windows, through
+SDL's own HID list matched by path; a Vizlet saved while its stick had "no serial" still finds that stick, and is
+saved with the serial once loaded; the device name database, one file in the per-user config folder; a name field for
+a device and for each of its Signals, shown in the Signals panel and on Signal nodes.
+
+Done when: both VIRPIL sticks show their serials, the saved two-axis dot still moves and a name survives a restart
+(the user checks); tests for matching an identity stored without a serial (one device, two alike, another model), for
+a shared serial, and for the database's round trip and a damaged file.
+
+### 13b. One name per pin: **next**
+
+Produces: an input has one name, which formulas read, and the "variable" box goes; the name comes from what is wired
+in and follows it when the source is renamed, updating the Synapse's locals, outputs and slots; clashes get the
+device ID in front; a Vizlet that loads with an old name is updated and saved once; files with a label and a variable
+are upgraded. Depends on 13a.
+
+Done when: renaming an axis used in X keeps the dot moving and changes the formula (the user checks); tests for
+renaming in formulas (whole names only, never `engram.<name>`, a formula with an error in it, two names swapped), for
+clashes coming and going, and for loading older files.
+
+### 13c. Puzzle pieces and drop sockets: todo
+
+Produces: the jigsaw outlines, nibs and colours of D43 on pieces and slots; the dashed sockets; dropping a piece, or a
+Signal straight from the Signals panel, on a socket (adds), an empty slot (fills and renames) or a filled slot
+(replaces); pulling a piece off leaves the slot, × removes it; one drawing per NeuroNode; one "+ Synapse" button, an
+empty new Synapse, and the plain, Motor and Sensory kinds. Depends on 13b.
+
+Done when: the user builds the two-axis dot by dropping pieces only and likes the look; tests, on the headless graph
+bench, for each piece on each socket, accepted and refused, for replace and pull-off, and for the three kinds.
+
+### 13d. Rename on the piece, drag a pin into a formula: todo
+
+Produces: clicking a piece's name renames it in place, and on a filled slot the piece plugged into it; a pin dragged onto a slot box inserts its name. Depends on 13c.
+
+Done when: the user fills X and Y by dragging; tests for a click (rename) against a drag (pull off) and for where the
+name is inserted.
 
 ## Out of scope
 

@@ -231,6 +231,14 @@ impl Engram {
         engram
     }
 
+    /// An independent copy, with an id of its own.
+    pub fn duplicate(&self) -> Engram {
+        Engram {
+            id: EngramId::generate(),
+            ..self.clone()
+        }
+    }
+
     pub fn id(&self) -> EngramId {
         self.id
     }

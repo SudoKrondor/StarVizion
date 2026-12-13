@@ -70,6 +70,15 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
   decide; two identical devices without a serial that both moved to new ports are not guessed at.
 - **Serials are often missing.** None of the three test devices (Thrustmaster T.16000M, VKB Gladiator EVO R, VKB
   S-TECS) reports a serial through SDL3 on Linux (*2026-12-04*), so for them identity comes down to the device path.
+  On Windows `SDL_GetJoystickSerial` finds none either, but SDL's own HID list has the serial of both VIRPIL sticks
+  (*2026-12-13*), and StarVizion reads it there when the joystick has none (Render slice 13a).
+- **Stored without a serial** (*2026-12-13*). An identity saved before its serial could be read still matches the
+  stick: the one on the same path, or the only one of its model. When the path is the same too, the serial is saved
+  in the Vizlet once it loads (its window or tab opens). On another path it may be a second stick of that model, so
+  the Vizlet works but is not changed.
+- **Names** (*Alan, 2026-12-13, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)*). The user's names for devices and
+  their Signals are kept by device identity in `device-names.json` in the per-user config folder. A Vizlet stores
+  none, so a new name shows everywhere at once. A hat's four directions are named as the buttons they are.
 - **While a device is connected**, Signals carry a short-lived device key instead of the full identity. A replugged
   device gets a new key and is found again by its identity.
 
@@ -149,7 +158,9 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   name, what formulas read). *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* wiring a Signal onto a Synapse, or onto its
   "+ add input", creates the input, its label taken from the Signal ("Axis 1", or the Signal's user-given name) and
   its variable from the label (`Axis1`). Editing the label updates the variable until the variable is used in a
-  formula; from then on it stays fixed, so formulas keep working. Outputs have a label only. Inputs can come
+  formula; from then on it stays fixed, so formulas keep working. *Alan, 2026-12-12
+  ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), not built yet):* label and
+  variable become one name, and renaming it updates the formulas. Outputs have a label only. Inputs can come
   from different devices: a stick on one device and a twist rudder on another can feed one Synapse.
 - **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
   (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal
@@ -169,7 +180,9 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
 
 ### Sensory and Motor
 
-The kind is worked out from what the Synapse reads, never set by hand:
+The kind is worked out from what the Synapse reads, never set by hand. *Alan, 2026-12-13
+([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), not built yet):* three
+kinds, a Synapse with neither a Signal nor an Engram being **plain**; a **Motor** Synapse has an Engram and no Signal.
 
 | Kind | Reads | Makes a NeuroNode Live? |
 |---|---|---|

@@ -24,6 +24,14 @@ impl NeuroNode {
         }
     }
 
+    /// An independent copy, with an id of its own.
+    pub fn duplicate(&self) -> NeuroNode {
+        NeuroNode {
+            id: NeuroNodeId::generate(),
+            ..self.clone()
+        }
+    }
+
     pub fn id(&self) -> NeuroNodeId {
         self.id
     }

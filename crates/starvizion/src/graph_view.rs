@@ -13,7 +13,7 @@ use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, NeuroNodeMode, Node,
-    NodeId, NodeKind, Port, Shape, SignalKind, Slots, SynapseKind, ValueType, Vizlet,
+    NodeId, NodeKind, Port, Shape, Signal, SignalKind, Slots, SynapseKind, ValueType, Vizlet,
 };
 
 /// One node as the graph shows it.
@@ -109,8 +109,14 @@ pub enum Unwire {
 }
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates
-/// the rest and their positions, adds new ones, and lays every wire again.
-pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library) {
+/// the rest and their positions, adds new ones, and lays every wire again. `signal_title` is
+/// how a Signal is shown, with the user's names.
+pub fn sync(
+    snarl: &mut Snarl<GraphNode>,
+    vizlet: &Vizlet,
+    library: &Library,
+    signal_title: &dyn Fn(&Signal) -> String,
+) {
     let graph = &vizlet.graph;
     // WHY: a hand-edited graph with a loop cannot be analysed; it is still shown, without badges.
     let analysis = graph.analyse(library).ok();
@@ -132,7 +138,7 @@ pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library) {
     let vizlet_node = describe_vizlet(vizlet);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
     for node in graph.nodes() {
-        let described = describe(node, graph, library, analysis.as_ref());
+        let described = describe(node, graph, library, analysis.as_ref(), signal_title);
         put(snarl, &mut shown, node.position, described);
     }
     lay_wires(snarl, graph, &shown);
@@ -354,6 +360,7 @@ fn describe(
     graph: &Graph,
     library: &Library,
     analysis: Option<&Analysis>,
+    signal_title: &dyn Fn(&Signal) -> String,
 ) -> GraphNode {
     let title = graph.label(node.id, library);
     let source = Source::Node(node.id);
@@ -370,7 +377,7 @@ fn describe(
             };
             GraphNode {
                 source,
-                title,
+                title: signal_title(signal),
                 tint: Tint::Signal,
                 badge: None,
                 summary: None,
@@ -510,7 +517,7 @@ mod tests {
     use std::num::NonZeroU16;
 
     use starvizion_model::{
-        CaptureBackground, DeviceIdentity, Look, NeuroNode, PinId, Preset, Rgba, Signal, Synapse,
+        CaptureBackground, DeviceIdentity, Look, NeuroNode, PinId, Preset, Rgba, Synapse,
         WindowPosition, WindowSettings, WindowSize,
     };
 
@@ -602,7 +609,9 @@ mod tests {
 
     fn shown(chain: &Chain) -> Snarl<GraphNode> {
         let mut snarl = Snarl::new();
-        sync(&mut snarl, &chain.vizlet, &chain.library);
+        sync(&mut snarl, &chain.vizlet, &chain.library, &|_| {
+            "Roll (Left)".to_owned()
+        });
         snarl
     }
 
@@ -739,7 +748,9 @@ mod tests {
         let vizlet_before = snarl_id(&snarl, Source::Vizlet);
 
         chain.vizlet.graph.remove_node(chain.xy).unwrap();
-        sync(&mut snarl, &chain.vizlet, &chain.library);
+        sync(&mut snarl, &chain.vizlet, &chain.library, &|_| {
+            "Roll (Left)".to_owned()
+        });
 
         assert_eq!(snarl.nodes().count(), 4);
         assert_eq!(snarl_id(&snarl, Source::Node(chain.circle)), circle_before);

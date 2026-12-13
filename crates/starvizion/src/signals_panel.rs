@@ -1,13 +1,14 @@
 //! The Editor's Signals panel: one tab per device, its source and every Signal live, then the
 //! YouTube chat tab (`docs/ui-layout.md`, Signals Panel). Each device Signal row can be dragged
-//! onto the graph.
+//! onto the graph, and renamed with a double-click; the device's name is a field above them.
 
 use std::num::NonZeroU16;
 
-use eframe::egui::{self, Color32, RichText, Sense, Ui, Vec2};
+use eframe::egui::{self, Color32, CursorIcon, Id, Key, Response, RichText, Sense, Ui, Vec2};
 use starvizion_input::SignalKind;
 use starvizion_model::DeviceIdentity;
 
+use crate::device_names::{DeviceNames, numbered};
 use crate::signal_table::{DeviceEntry, SignalTable};
 use crate::youtube_chat::YouTubeChat;
 use crate::youtube_tab;
@@ -26,6 +27,19 @@ pub struct DraggedSignal {
 pub struct SignalsPanelState {
     selected: Tab,
     search: String,
+    renaming: Option<Renaming>,
+}
+
+/// A Signal being renamed in its row. The name changes as it is typed.
+#[derive(Debug)]
+struct Renaming {
+    device: DeviceIdentity,
+    kind: SignalKind,
+    number: NonZeroU16,
+    /// What Escape puts back.
+    before: String,
+    /// The text field has been given the keyboard focus.
+    focused: bool,
 }
 
 /// The tab shown.
@@ -50,7 +64,7 @@ const BAR_SIZE: Vec2 = Vec2::new(90.0, 8.0);
 pub fn show(
     ui: &mut Ui,
     state: &mut SignalsPanelState,
-    table: &SignalTable,
+    (table, names): (&SignalTable, &mut DeviceNames),
     input_error: Option<&str>,
     youtube: &mut YouTubeChat,
 ) {
@@ -63,11 +77,15 @@ pub fn show(
     if let Some(error) = input_error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
+    if let Some(error) = names.error() {
+        let message = format!("Names are not saved: {error}");
+        ui.colored_label(ui.visuals().error_fg_color, message);
+    }
     ui.label(RichText::new("DEVICES").small().weak());
     if devices.is_empty() {
         ui.weak("No devices yet.");
     }
-    tabs(ui, &mut state.selected, devices, youtube);
+    tabs(ui, &mut state.selected, (table, names), youtube);
     ui.separator();
     let search = state.search.to_lowercase();
     match state.selected {
@@ -76,12 +94,21 @@ pub fn show(
             let Some(device) = devices.get(index) else {
                 return;
             };
-            device_header(ui, device);
+            device_header(ui, device, table, names);
             ui.separator();
             // WHY: full width, so the scroll bar sits at the panel edge, clear of the values.
             egui::ScrollArea::vertical()
                 .auto_shrink([false, true])
-                .show(ui, |ui| signal_rows(ui, device, &search));
+                .show(ui, |ui| {
+                    let mut rows = Rows {
+                        device,
+                        table,
+                        names,
+                        renaming: &mut state.renaming,
+                        search: &search,
+                    };
+                    rows.show(ui);
+                });
         }
     }
 }
@@ -94,11 +121,18 @@ fn device_count(count: usize) -> String {
 }
 
 /// The device tabs, then the YouTube tab.
-fn tabs(ui: &mut Ui, selected: &mut Tab, devices: &[DeviceEntry], youtube: &YouTubeChat) {
+fn tabs(
+    ui: &mut Ui,
+    selected: &mut Tab,
+    (table, names): (&SignalTable, &DeviceNames),
+    youtube: &YouTubeChat,
+) {
     ui.horizontal_wrapped(|ui| {
-        for (index, device) in devices.iter().enumerate() {
-            let label =
-                RichText::new(format!("⏺ Device {}", index + 1)).color(status_colour(device));
+        for (index, device) in table.devices().iter().enumerate() {
+            let name = names
+                .device_name(&device.identity, table)
+                .map_or_else(|| format!("Device {}", index + 1), str::to_owned);
+            let label = RichText::new(format!("⏺ {name}")).color(status_colour(device));
             ui.selectable_value(selected, Tab::Device(index), label)
                 .on_hover_text(&device.name);
         }
@@ -108,9 +142,17 @@ fn tabs(ui: &mut Ui, selected: &mut Tab, devices: &[DeviceEntry], youtube: &YouT
     });
 }
 
-fn device_header(ui: &mut Ui, device: &DeviceEntry) {
+fn device_header(ui: &mut Ui, device: &DeviceEntry, table: &SignalTable, names: &mut DeviceNames) {
     let identity = &device.identity;
     ui.strong(&device.name);
+    let name = names.device_name(identity, table).unwrap_or_default();
+    let mut name = name.to_owned();
+    let field = egui::TextEdit::singleline(&mut name)
+        .id_salt(("device_name", identity))
+        .hint_text("Your name for this device");
+    if ui.add(field).changed() {
+        names.set_device_name(identity, table, name);
+    }
     ui.weak(format!(
         "VID {:04x} · PID {:04x} · {}",
         identity.vendor_id(),
@@ -135,61 +177,117 @@ fn status_colour(device: &DeviceEntry) -> Color32 {
     }
 }
 
-fn signal_rows(ui: &mut Ui, device: &DeviceEntry, search: &str) {
-    if !device.is_connected() {
-        // WHY: a missing device's last values are shown greyed, and its Signals can still be
-        // dragged, so a graph can be built while it is unplugged.
-        ui.multiply_opacity(0.5);
-    }
-    for (index, &value) in device.axes.iter().enumerate() {
-        draggable_row(
-            ui,
-            device,
-            SignalKind::Axis,
-            index,
-            Value::Axis(value),
-            search,
-        );
-    }
-    for (index, &on) in device.buttons.iter().enumerate() {
-        draggable_row(
-            ui,
-            device,
-            SignalKind::Button,
-            index,
-            Value::Button(on),
-            search,
-        );
-    }
+/// One device's Signal rows, and what drawing them needs.
+struct Rows<'a> {
+    device: &'a DeviceEntry,
+    table: &'a SignalTable,
+    names: &'a mut DeviceNames,
+    renaming: &'a mut Option<Renaming>,
+    /// Lower case.
+    search: &'a str,
 }
 
-/// One Signal row, skipped when its label does not contain `search` (already lower case).
-fn draggable_row(
-    ui: &mut Ui,
-    device: &DeviceEntry,
-    kind: SignalKind,
-    index: usize,
-    value: Value,
-    search: &str,
-) {
-    let number = signal_number(index);
-    let label = signal_label(kind, number);
-    if !label.to_lowercase().contains(search) {
-        return;
+impl Rows<'_> {
+    fn show(&mut self, ui: &mut Ui) {
+        let device = self.device;
+        if !device.is_connected() {
+            // WHY: a missing device's last values are shown greyed, and its Signals can still be
+            // dragged, so a graph can be built while it is unplugged.
+            ui.multiply_opacity(0.5);
+        }
+        for (index, &value) in device.axes.iter().enumerate() {
+            self.row(ui, SignalKind::Axis, index, Value::Axis(value));
+        }
+        for (index, &on) in device.buttons.iter().enumerate() {
+            self.row(ui, SignalKind::Button, index, Value::Button(on));
+        }
     }
-    let dragged = DraggedSignal {
-        device: device.identity.clone(),
-        kind,
-        number,
-    };
-    let id = ui.make_persistent_id(("signal", &device.identity, label.as_str()));
-    ui.dnd_drag_source(id, dragged, |ui| signal_row(ui, &label, value));
+
+    /// One Signal row, skipped when neither its name nor its number contains the search.
+    fn row(&mut self, ui: &mut Ui, kind: SignalKind, index: usize, value: Value) {
+        let device = &self.device.identity;
+        let number = signal_number(index);
+        let numbered = numbered(kind, number);
+        let name = self.names.signal_name(device, kind, number, self.table);
+        let name = name.unwrap_or_default().to_owned();
+        let being_renamed = self.renaming.as_ref().is_some_and(|renaming| {
+            renaming.device == *device && (renaming.kind, renaming.number) == (kind, number)
+        });
+        if being_renamed {
+            self.rename_row(ui, &numbered, name);
+            return;
+        }
+        let found = |text: &str| text.to_lowercase().contains(self.search);
+        if !found(&name) && !found(&numbered) {
+            return;
+        }
+        let label = if name.is_empty() { &numbered } else { &name };
+        let dragged = DraggedSignal {
+            device: device.clone(),
+            kind,
+            number,
+        };
+        let id = ui.make_persistent_id(("signal", device, kind, number));
+        let row = draggable(ui, id, dragged, |ui| signal_row(ui, label, value));
+        let hover = format!("{numbered}. Drag it onto the graph, or double-click to rename it.");
+        if row.on_hover_text(hover).double_clicked() {
+            *self.renaming = Some(Renaming {
+                device: device.clone(),
+                kind,
+                number,
+                before: name,
+                focused: false,
+            });
+        }
+    }
+
+    /// The text field in place of the row being renamed. Enter or a click elsewhere ends it;
+    /// Escape also puts the old name back.
+    fn rename_row(&mut self, ui: &mut Ui, numbered: &str, mut name: String) {
+        let renaming = self.renaming.as_mut().expect("this row is being renamed");
+        let field = ui.add(egui::TextEdit::singleline(&mut name).hint_text(numbered));
+        if !renaming.focused {
+            field.request_focus();
+            renaming.focused = true;
+            return;
+        }
+        let ended = !field.has_focus();
+        let dropped = ended && ui.input(|input| input.key_pressed(Key::Escape));
+        if dropped {
+            name.clone_from(&renaming.before);
+        }
+        if field.changed() || dropped {
+            let (kind, number) = (renaming.kind, renaming.number);
+            self.names
+                .set_signal_name(&self.device.identity, kind, number, self.table, name);
+        }
+        if ended {
+            *self.renaming = None;
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 enum Value {
     Axis(f64),
     Button(bool),
+}
+
+/// `contents`, which can be dragged with `payload` and clicked.
+fn draggable(
+    ui: &mut Ui,
+    id: Id,
+    payload: DraggedSignal,
+    contents: impl FnOnce(&mut Ui),
+) -> Response {
+    if ui.ctx().is_being_dragged(id) {
+        return ui.dnd_drag_source(id, payload, contents).response;
+    }
+    // WHY: `dnd_drag_source` senses drags only, which makes every press a drag at once and a
+    // click impossible. Sensing both, egui waits for the pointer to move.
+    let rect = ui.scope(contents).response.rect;
+    ui.interact(rect, id, Sense::click_and_drag())
+        .on_hover_cursor(CursorIcon::Grab)
 }
 
 fn signal_row(ui: &mut Ui, label: &str, value: Value) {
@@ -221,16 +319,137 @@ fn axis_bar(ui: &mut Ui, value: f64) {
     painter.rect_filled(filled, 2.0, ui.visuals().selection.bg_fill);
 }
 
-fn signal_label(kind: SignalKind, number: NonZeroU16) -> String {
-    match kind {
-        SignalKind::Axis => format!("Axis {number}"),
-        SignalKind::Button => format!("Button {number}"),
-    }
-}
-
 fn signal_number(index: usize) -> NonZeroU16 {
     u16::try_from(index + 1)
         .ok()
         .and_then(NonZeroU16::new)
         .expect("the input layer numbers at most u8::MAX axes and buttons plus four per hat")
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+    use starvizion_input::{DeviceInfo, DeviceKey, InputEvent};
+
+    use super::*;
+
+    /// One stick with one axis, its row drawn alone in a window.
+    struct Bench {
+        context: egui::Context,
+        table: SignalTable,
+        names: DeviceNames,
+        renaming: Option<Renaming>,
+        time: f64,
+    }
+
+    impl Bench {
+        fn new() -> Bench {
+            let mut table = SignalTable::default();
+            table.apply(InputEvent::DeviceAdded(DeviceInfo {
+                key: DeviceKey::new(1),
+                name: "Stick".to_owned(),
+                identity: DeviceIdentity::new(0x3344, 0x83f4, Some("A1"), "a"),
+                axes: vec![0.0],
+                buttons: Vec::new(),
+            }));
+            let mut bench = Bench {
+                context: egui::Context::default(),
+                table,
+                names: DeviceNames::unsaved(),
+                renaming: None,
+                time: 0.0,
+            };
+            bench.frame(Vec::new());
+            bench
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.05;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let mut output = self.context.run_ui(input, |ui| {
+                let mut rows = Rows {
+                    device: &self.table.devices()[0],
+                    table: &self.table,
+                    names: &mut self.names,
+                    renaming: &mut self.renaming,
+                    search: "",
+                };
+                rows.show(ui);
+            });
+            output.textures_delta.clear();
+        }
+
+        fn pointer(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+
+        fn double_click_the_row(&mut self) {
+            let pos = Pos2::new(20.0, 10.0);
+            self.frame(vec![Event::PointerMoved(pos)]);
+            for pressed in [true, false, true, false] {
+                self.pointer(pos, pressed);
+            }
+            self.frame(Vec::new());
+        }
+
+        fn press(&mut self, key: Key) {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+
+        fn name(&self) -> Option<&str> {
+            let device = &self.table.devices()[0].identity;
+            self.names
+                .signal_name(device, SignalKind::Axis, NonZeroU16::MIN, &self.table)
+        }
+    }
+
+    #[test]
+    fn a_double_click_renames_and_escape_puts_the_old_name_back() {
+        let mut bench = Bench::new();
+        bench.double_click_the_row();
+        bench.frame(vec![Event::Text("Roll".to_owned())]);
+        assert_eq!(bench.name(), Some("Roll"));
+        bench.press(Key::Enter);
+        assert!(bench.renaming.is_none());
+
+        bench.double_click_the_row();
+        bench.frame(vec![Event::Text("x".to_owned())]);
+        assert_ne!(bench.name(), Some("Roll"));
+        bench.press(Key::Escape);
+
+        assert!(bench.renaming.is_none());
+        assert_eq!(bench.name(), Some("Roll"));
+    }
+
+    #[test]
+    fn a_row_dragged_away_carries_its_signal() {
+        let mut bench = Bench::new();
+        let from = Pos2::new(20.0, 10.0);
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.pointer(from, true);
+        for x in [60.0, 120.0, 200.0] {
+            bench.frame(vec![Event::PointerMoved(Pos2::new(x, 150.0))]);
+        }
+
+        let dragged = egui::DragAndDrop::payload::<DraggedSignal>(&bench.context).unwrap();
+
+        assert_eq!(dragged.device, bench.table.devices()[0].identity);
+        assert!(bench.renaming.is_none());
+    }
 }

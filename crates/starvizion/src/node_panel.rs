@@ -17,16 +17,20 @@ use starvizion_model::{
     TextAlignment, Units, ValueType, Vizlet,
 };
 
+use crate::device_names::{DeviceNames, numbered};
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
     EngramField, FieldKind, SynapseCheck, engram_fields, filled_slots, suggest_variable,
 };
 
-/// A Signal: where it comes from and its live value. Nothing to edit.
-pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable) {
+/// A Signal: its name, which is the user's to give, where it comes from and its live value.
+pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable, names: &mut DeviceNames) {
     let device = &signal.device;
     let tab = match signals.tab_of(device) {
-        Some(tab) => format!("Device {}", tab + 1),
+        Some(tab) => match names.device_name(device, signals) {
+            Some(name) => format!("{name} (Device {})", tab + 1),
+            None => format!("Device {}", tab + 1),
+        },
         None => "A device not seen this session".to_owned(),
     };
     let serial = device.serial().unwrap_or("no serial");
@@ -40,7 +44,14 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable) {
         None => "—".to_owned(),
     };
     kind_card(ui, "SIGNAL", |ui| {
-        ui.strong(format!("{kind} {}", signal.number));
+        let name = names.signal_name(device, signal.kind, signal.number, signals);
+        let mut name = name.unwrap_or_default().to_owned();
+        let field = TextEdit::singleline(&mut name)
+            .hint_text(numbered(signal.kind, signal.number))
+            .desired_width(f32::INFINITY);
+        if ui.add(field).changed() {
+            names.set_signal_name(device, signal.kind, signal.number, signals, name);
+        }
     });
     section(ui, "SOURCE", |ui| {
         read_only_rows(

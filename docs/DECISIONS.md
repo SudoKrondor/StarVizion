@@ -657,7 +657,9 @@ SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
 - **Synapse inputs name themselves (Pick 2).** Wiring a Signal onto a Synapse, or onto its "+ add input", creates the
   input: its label comes from the Signal ("Axis 1", or the Signal's user-given name once Signals can be renamed) and
   its variable from the label (`Axis1`). Editing the label updates the variable ("Lateral thrust" → `LateralThrust`)
-  **until the variable is used in a formula**; from then on the variable stays fixed, so formulas never break. Bind
+  **until the variable is used in a formula**; from then on the variable stays fixed, so formulas never break.
+  *Changed by [D43](#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name):* one name, and
+  renaming it updates the formulas. Bind
   names exported from BindForge are a future idea for Alan and Krondor.
 - **One node per item per graph (Pick 4).** An Engram appears once in a graph and is wired to as many Synapses as
   needed; a separate Engram with its own shape and look is the user's choice, made by duplicating. *Changed by
@@ -813,3 +815,91 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
   of StarCalc errors in Problems forward from slice 11.
 
 **What it changes:** `signals-and-synapses.md` (Engrams and slots), the Render and editor brief.
+
+## D43. Graph connections are puzzle pieces; a pin's name is its formula name
+
+*Alan, 2026-12-12, completed with Alan's answers of 2026-12-13. Built so far: serials and device names (Render and
+editor slice 13a). The rest is slices 13b to 13d.*
+
+**Look**
+
+- **Wires stay; every connection is a jigsaw piece that pulls off.** Smooth and rounded: a narrow neck, a rounded
+  head, clean curves, no sharp corners or thin slivers. Outputs bump out on the right; inputs have the matching hole
+  on the left. A piece shows its name, and clicking the name renames it.
+- **The nib is what a connection carries**, on the piece and on its slot:
+
+  | Carries | Nib | Colour |
+  |---|---|---|
+  | Axis Signal, or a number from a Synapse | round head | blue |
+  | Button Signal (on/off) | round head | amber |
+  | Text or chat Signal (the piece only; no text Signals exist yet) | round head | pink |
+  | Colour value | teardrop | coral |
+  | Engram | rounded square head | green |
+  | Synapse drawing | rounded arrow head | purple |
+  | NeuroNode layer | its own nib, for the Vizlet only | its own |
+
+**Sockets**
+
+- **Every receiver ends in a dashed drop socket.** Synapse: one for a Signal or a value, and "drop an Engram or
+  Synapse here". NeuroNode: "drop an Engram or Synapse here". Vizlet: "drop a layer here", the list order being the
+  stack, first on top. Dropping a piece creates the input and draws the wire.
+- **A Synapse's socket always adds a pin**, with no limit for now. Dropping on a filled slot replaces what is there.
+- **One piece can feed many Synapses.** Engrams and Synapse drawings can also go to a NeuroNode; a Signal never can.
+- **A Synapse's value outputs are pieces too**, shaped by what they carry; dropping one on another Synapse makes a
+  named input there.
+- **A NeuroNode takes exactly one drawing**, from a Synapse or a static Engram (D36), and its socket disappears once
+  filled. Stacking is done with more layers. This answers whether a NeuroNode takes several Draw inputs.
+- **Pulling a piece off** leaves the empty slot, which formulas read as its default; × removes the slot.
+
+**Three kinds of Synapse**, still worked out from what is plugged in, never set by hand. One "+ Synapse" button
+replaces the Sensory and Motor buttons, and a new Synapse is empty: drop sockets only, no starting pins.
+
+- **Plain:** no Signal and no Engram. It can still have locals and outputs that feed other Synapses.
+- **Motor:** at least one Engram, no Signal.
+- **Sensory:** a Signal, with or without Engrams.
+
+**Names**
+
+- **A pin has one name, the one formulas read.** The separate variable is gone. Spaces are removed ("Left stick" →
+  `LeftStick`).
+- **Renames flow through.** Renaming a source renames the pins it feeds and every formula that reads them. A Vizlet
+  that loads with an old name is updated and saved, once. Dropping a new piece into an empty slot does the same:
+  pull off Axis1, drop Axis2, and the formulas say `Axis2`.
+- **Renaming a filled slot renames the piece plugged into it**, a Signal's new name going to the device names: one
+  name everywhere.
+- **Clashes.** A pin normally has the plain name (`Axis1`). When two clash, both get the device ID in front:
+  VID_serial, or VID_PID without a serial. A StarCalc name cannot start with a digit, so a fixed letter goes first:
+  `D3344_080E2000_Axis1`. The plain names come back once the clash is gone. Two Synapse outputs that clash get their
+  Synapse's name in front; what is still tied gets `_2`.
+- **Device names** live in one database keyed by device ID (VID, PID and USB serial), holding the user's names for
+  each device and its axes, buttons and hats. Renaming a Signal's piece writes there. Vizlets pick the names up when
+  they load, which is when a Vizlet's tab or window opens; other files are never rewritten for a rename. A hat's four
+  directions are named like buttons. Alike devices without a serial are told apart by their path. Later: "name your devices" at
+  first run, and importing names from BindForge and Elite Intel.
+- **Serials come from SDL3** (*checked on Windows, 2026-12-13*). `SDL_GetJoystickSerial` returns nothing for a stick
+  SDL reads through DirectInput, but `SDL_hid_enumerate`, in the SDL already built in, lists the serial under the
+  same device path (ignoring case). No hidapi crate, no guessing per brand, nothing written to the Windows registry.
+- **A pin can be dragged onto a slot box** (X, Y and the rest of "What it changes") to insert its name. Typing still
+  works.
+
+**What it changes:** D35's Pick 2 (a label and a variable, the variable fixed once a formula uses it) and Render
+slice 10's two fields; D22's two kinds of Synapse, a time-only one without an Engram now being plain, not Motor; the
+toolbar's starting pins; the pin shapes in `ui-layout.md`. Those describe the app until slices 13b to 13d are built.
+
+## D44. Nothing is shared live between Vizlets
+
+*Alan, 2026-12-13.*
+
+- **Reuse always copies.** Using a Synapse or a group from the Library, copying and pasting between Vizlets, and
+  duplicating a Vizlet each make an independent copy. Changing one never touches another, and each pin follows its own
+  source. The same holds for Engrams and NeuroNodes.
+- **Within one Vizlet nothing changes:** one Synapse, Engram or Signal can still feed many others in the same graph.
+- **Files that share are separated when they are loaded.** The app never made two Vizlets use one item, but a file
+  could say so. The oldest Vizlet keeps the item, the others get copies, wired the same.
+
+**What it changes:** "Synapses are shared across Vizlets" (D22 and `StarVizion-Data-Flow.md`), and taking a removed
+pin's wires off in every Vizlet (Render slice 10).
+
+**Open:** D35 makes names unique per kind across the whole Library, so a copy of "XY Position" in a second Vizlet would
+have to be "XY Position 2". The app does not enforce unique names yet. To settle before copying from the Library is
+built: unique in the Library only, or everywhere.

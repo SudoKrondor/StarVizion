@@ -1,6 +1,6 @@
 //! The SDL3 backend: reads every controller through SDL's joystick API (never its gamepad API, D20)
 //! on the input thread, and publishes changes. Every SDL call and pointer stays in this module and
-//! on that thread.
+//! `hid_serial`, and on that thread.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int};
@@ -27,9 +27,9 @@ use sdl3_sys::joystick::{
 use starvizion_model::DeviceIdentity;
 use tracing::{debug, info, warn};
 
-use crate::InputError;
 use crate::device_state::{DeviceState, RawState};
 use crate::signal::{DeviceInfo, DeviceKey, InputEvent};
+use crate::{InputError, hid_serial};
 
 /// How long the thread waits for an SDL event before checking whether it was asked to stop.
 const WAIT_TIMEOUT_MS: i32 = 100;
@@ -327,12 +327,9 @@ impl Joystick {
                 sdl_string(SDL_GetJoystickPath(joystick)),
             )
         };
-        DeviceIdentity::new(
-            vendor,
-            product,
-            serial.as_deref(),
-            path.as_deref().unwrap_or_default(),
-        )
+        let path = path.unwrap_or_default();
+        let serial = serial.or_else(|| hid_serial::serial(vendor, product, &path));
+        DeviceIdentity::new(vendor, product, serial.as_deref(), &path)
     }
 
     fn raw_state(&self) -> RawState {

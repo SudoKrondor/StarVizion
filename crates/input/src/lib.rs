@@ -9,7 +9,8 @@
 #![deny(unsafe_code)]
 
 mod device_state;
-#[expect(unsafe_code, reason = "the SDL3 FFI calls live in this module only")]
+mod hid_serial;
+#[expect(unsafe_code, reason = "the SDL3 FFI calls live here and in hid_serial")]
 mod sdl;
 mod signal;
 

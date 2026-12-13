@@ -30,7 +30,7 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/preset.rs` | `Preset`, `PRESETS`: the shape picker's library, each shape's settings with starting values and the familiar names | 5 |
 | `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
 | `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
-| `crates/model/src/library.rs` | `Library`: Synapses, Engrams, NeuroNodes and Vizlets in memory by id | 1, 2 |
+| `crates/model/src/library.rs` | `Library`: Synapses, Engrams, NeuroNodes and Vizlets in memory by id; `separate_vizlets` gives each Vizlet its own copies (D44) | 1, 2, Render 13a |
 | `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
 | `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order, `SynapseKind`, `NeuroNodeMode` | 1 |
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |

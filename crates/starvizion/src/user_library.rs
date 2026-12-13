@@ -20,14 +20,15 @@ pub fn default_folder() -> Result<PathBuf, String> {
 }
 
 /// Reads the folder and starts saving into it. Every problem found while reading is logged; a
-/// failed save is logged and repaints `context`, so the top bar shows it.
+/// failed save is logged and repaints `context`, so the top bar shows it. Vizlets whose files
+/// share a Synapse, Engram or NeuroNode get their own copies, saved at once (D44).
 ///
 /// # Errors
 ///
 /// If the folder cannot be found, created or listed, or the saver thread cannot start.
 pub fn open(context: &egui::Context) -> Result<(Library, Autosave), String> {
     let path = default_folder()?;
-    let opened = LibraryFolder::open(&path).map_err(|error| error.to_string())?;
+    let mut opened = LibraryFolder::open(&path).map_err(|error| error.to_string())?;
     tracing::info!(
         folder = %path.display(),
         vizlets = opened.library.vizlets().count(),
@@ -47,5 +48,8 @@ pub fn open(context: &egui::Context) -> Result<(Library, Autosave), String> {
         repaint.request_repaint();
     })
     .map_err(|error| format!("autosave could not start: {error}"))?;
+    for item in opened.library.separate_vizlets() {
+        autosave.mark_dirty(item);
+    }
     Ok((opened.library, autosave))
 }

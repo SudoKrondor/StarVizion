@@ -51,20 +51,40 @@ impl DeviceIdentity {
 
     /// The index of the connected device this stored identity refers to, if any.
     ///
-    /// Vendor, product and serial must match. A serial keeps a device recognised on another USB
-    /// port. Only when that leaves more than one device (identical devices with no serial, or the
-    /// same serial) does the path decide.
+    /// It must be one this identity [`matches`](DeviceIdentity::matches). A serial keeps a device
+    /// recognised on another USB port. Only when that leaves more than one device (identical
+    /// devices with no serial, or the same serial) does the path decide.
     pub fn find_in(&self, connected: &[DeviceIdentity]) -> Option<usize> {
-        let mut same_device = connected.iter().enumerate().filter(|(_, candidate)| {
-            candidate.vendor_id == self.vendor_id
-                && candidate.product_id == self.product_id
-                && candidate.serial == self.serial
-        });
+        let mut same_device = connected
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| self.matches(candidate));
         let first = same_device.next()?;
         if same_device.next().is_none() {
             return Some(first.0);
         }
-        connected.iter().position(|candidate| candidate == self)
+        connected
+            .iter()
+            .position(|candidate| self.matches(candidate) && candidate.path == self.path)
+    }
+
+    /// Whether `device` can be the one this stored identity refers to: the same vendor, product
+    /// and serial. An identity stored without a serial also matches a device with one, since
+    /// serials were not read on Windows before 2026-12-13 (D43).
+    pub fn matches(&self, device: &DeviceIdentity) -> bool {
+        device.vendor_id == self.vendor_id
+            && device.product_id == self.product_id
+            && (self.serial.is_none() || device.serial == self.serial)
+    }
+
+    /// Whether this identity was stored without the serial `device` has, and is surely that very
+    /// device: it also sits on the same path. On another path it may be a second stick of the
+    /// same model, so nothing is taken over for good.
+    pub fn lacks_serial_of(&self, device: &DeviceIdentity) -> bool {
+        self.serial.is_none()
+            && device.serial.is_some()
+            && self.matches(device)
+            && device.path == self.path
     }
 }
 
@@ -158,6 +178,19 @@ mod tests {
             stick(None, "/dev/input/event9"),
         ];
         assert_eq!(stored.find_in(&connected), None);
+    }
+
+    #[test]
+    fn an_identity_stored_without_a_serial_finds_the_device_that_now_has_one() {
+        let stored = stick(None, "/dev/input/event5");
+        let left = stick(Some("A1"), "/dev/input/event5");
+        let right = stick(Some("B2"), "/dev/input/event6");
+        assert_eq!(stored.find_in(std::slice::from_ref(&right)), Some(0));
+        assert_eq!(stored.find_in(&[right.clone(), left.clone()]), Some(1));
+        assert_eq!(left.find_in(std::slice::from_ref(&stored)), None);
+        assert!(stored.lacks_serial_of(&left));
+        assert!(!stored.lacks_serial_of(&right), "it may be another stick");
+        assert!(!left.lacks_serial_of(&left));
     }
 
     #[test]
