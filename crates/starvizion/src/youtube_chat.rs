@@ -1,7 +1,7 @@
 //! The YouTube chat data source (D31): its settings, its connection while one is open, and the
 //! fields it feeds. The Signals panel's YouTube tab shows and edits it.
 
-use std::path::PathBuf;
+use crate::settings_file::LatestSave;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -28,8 +28,8 @@ pub struct YouTubeChat {
     pub settings: Settings,
     /// Whether the tab shows the key instead of dots.
     pub show_key: bool,
-    /// Where the settings are saved, or why there is nowhere to save them.
-    settings_path: Result<PathBuf, String>,
+    /// Saves the settings, or says why there is nowhere to save them.
+    settings_save: LatestSave<StoredSettings>,
     connection: Option<ChatConnection>,
     feed: ChatFeed,
 }
@@ -59,7 +59,7 @@ impl YouTubeChat {
         YouTubeChat {
             settings,
             show_key: false,
-            settings_path,
+            settings_save: LatestSave::new(settings_path, "YouTube chat settings"),
             connection: None,
             feed: ChatFeed::default(),
         }
@@ -132,12 +132,12 @@ impl YouTubeChat {
         }));
     }
 
-    fn save_settings(&self) {
+    fn save_settings(&mut self) {
         let stored = StoredSettings {
             api_key: self.settings.api_key.clone(),
             stream: self.settings.stream.clone(),
         };
-        settings_file::save_in_background(&self.settings_path, stored, "YouTube chat settings");
+        self.settings_save.save(stored);
     }
 }
 

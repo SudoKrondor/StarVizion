@@ -23,12 +23,27 @@ mod windows {
     /// The serial of the device at `path`; `None` if it has none or is not listed. Only lists
     /// devices: it neither reads from nor writes to one. Takes tens of milliseconds, so it is
     /// called on the input thread, once per added device.
+    ///
+    /// A device missing from the list is looked up once more, then logged: since Vizlets and
+    /// device names hold serials, a stick read without its serial is not found by them.
     pub(crate) fn serial(vendor_id: u16, product_id: u16, path: &str) -> Option<String> {
-        let devices = HidList::of(vendor_id, product_id);
-        devices
-            .iter()
-            .find(|device| is_at(device, path))
-            .and_then(serial_of)
+        let mut missing = String::new();
+        for _ in 0..2 {
+            let devices = HidList::of(vendor_id, product_id);
+            if let Some(device) = devices.iter().find(|device| is_at(device, path)) {
+                return serial_of(device);
+            }
+            missing = if devices.iter().next().is_none() {
+                "SDL's HID list was empty".to_owned()
+            } else {
+                "the device is not in SDL's HID list".to_owned()
+            };
+        }
+        tracing::warn!(
+            "no serial read for device {vendor_id:04x}:{product_id:04x}: {missing}; Vizlets \
+             saved with its serial will not find it"
+        );
+        None
     }
 
     /// SDL's list of HID devices, freed when dropped.

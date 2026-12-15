@@ -8,6 +8,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use directories::BaseDirs;
@@ -70,31 +71,100 @@ pub fn save<T: Serialize>(path: &Path, settings: &T) -> Result<(), String> {
         .map_err(failed)
 }
 
-/// Writes `settings` on a thread of its own, as file I/O never runs on the render thread. A
-/// failure is logged; `what` names the settings in the message. Returns the thread, if one
-/// started, for a caller that saves often to wait for.
-pub fn save_in_background<T: Serialize + Send + 'static>(
-    path: &Result<PathBuf, String>,
-    settings: T,
+/// Saves one settings file off the render thread, always ending with the latest value: two quick
+/// saves never run at once, and one that comes while a save runs is written after it. Waits for
+/// the last save when dropped, so closing the app loses nothing.
+pub struct LatestSave<T> {
+    path: Result<PathBuf, String>,
+    /// Names the settings in log messages.
     what: &'static str,
-) -> Option<JoinHandle<()>> {
-    let path = match path {
-        Ok(path) => path.clone(),
-        Err(error) => {
-            tracing::warn!("the {what} were not saved: {error}");
-            return None;
+    pending: Arc<Mutex<Pending<T>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// What the saving thread is to write next, and whether one is running to write it.
+struct Pending<T> {
+    next: Option<T>,
+    running: bool,
+}
+
+impl<T: Serialize + Send + 'static> LatestSave<T> {
+    pub fn new(path: Result<PathBuf, String>, what: &'static str) -> LatestSave<T> {
+        LatestSave {
+            path,
+            what,
+            pending: Arc::new(Mutex::new(Pending {
+                next: None,
+                running: false,
+            })),
+            thread: None,
         }
-    };
-    let spawned = thread::Builder::new()
-        .name("settings-save".to_owned())
-        .spawn(move || {
-            if let Err(error) = save(&path, &settings) {
-                tracing::error!("the {what} were not saved: {error}");
+    }
+
+    /// Saves `settings`, replacing any value not yet written. A failure is logged.
+    pub fn save(&mut self, settings: T) {
+        let what = self.what;
+        let path = match &self.path {
+            Ok(path) => path.clone(),
+            Err(error) => {
+                tracing::warn!("the {what} were not saved: {error}");
+                return;
             }
-        });
-    spawned
-        .inspect_err(|error| tracing::error!("the {what} were not saved: {error}"))
-        .ok()
+        };
+        let start = {
+            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+            pending.next = Some(settings);
+            !std::mem::replace(&mut pending.running, true)
+        };
+        if !start {
+            return;
+        }
+        // WHY: not running any more, so this only collects a finished thread.
+        if let Some(finished) = self.thread.take() {
+            let _ = finished.join();
+        }
+        let pending = Arc::clone(&self.pending);
+        let spawned = thread::Builder::new()
+            .name("settings-save".to_owned())
+            .spawn(move || write_latest(&path, &pending, what));
+        match spawned {
+            Ok(thread) => self.thread = Some(thread),
+            Err(error) => {
+                tracing::error!("the {what} were not saved: {error}");
+                let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+                pending.running = false;
+            }
+        }
+    }
+}
+
+impl<T> Drop for LatestSave<T> {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            tracing::error!("saving the {} stopped unexpectedly", self.what);
+        }
+    }
+}
+
+/// Writes the latest value until there is none left.
+fn write_latest<T: Serialize>(path: &Path, pending: &Mutex<Pending<T>>, what: &str) {
+    loop {
+        let next = {
+            let mut pending = pending.lock().unwrap_or_else(PoisonError::into_inner);
+            match pending.next.take() {
+                Some(next) => next,
+                None => {
+                    pending.running = false;
+                    return;
+                }
+            }
+        };
+        if let Err(error) = save(path, &next) {
+            tracing::error!("the {what} were not saved: {error}");
+        }
+    }
 }
 
 fn write_owner_only(path: &Path, contents: &str) -> io::Result<()> {
@@ -160,6 +230,20 @@ pub(crate) mod tests {
         Example {
             name: "value".to_owned(),
         }
+    }
+
+    #[test]
+    fn quick_saves_end_with_the_latest_value() {
+        let folder = Folder::new("settings-latest");
+        let mut saver = LatestSave::new(Ok(folder.file()), "test settings");
+        for number in 0..50 {
+            saver.save(Example {
+                name: number.to_string(),
+            });
+        }
+        drop(saver);
+        let saved = load::<Example>(&folder.file()).unwrap().unwrap();
+        assert_eq!(saved.name, "49");
     }
 
     #[test]

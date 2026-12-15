@@ -565,6 +565,36 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_in_a_hand_edited_file_is_a_problem_not_a_crash() {
+        let mut bench = Bench::new();
+        let mut first = changer("First");
+        first.add_object();
+        let nodes = chain(&mut bench, &first, &[changer("Second")]);
+        // WHY: `connect` refuses a loop, so only a file edited by hand can hold one.
+        let back = Wire {
+            from: Endpoint {
+                node: nodes[1],
+                port: Port::Fixed,
+            },
+            to: Endpoint {
+                node: nodes[0],
+                port: Port::Pin(first.objects()[1]),
+            },
+        };
+        let mut graph = serde_json::to_value(&bench.vizlet.graph).unwrap();
+        let wires = graph["wires"].as_array_mut().unwrap();
+        wires.push(serde_json::to_value(back).unwrap());
+        bench.vizlet.graph = serde_json::from_value(graph).unwrap();
+
+        assert_eq!(bench.frame(), 0);
+
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].synapse, None);
+        assert!(bench.circles().is_empty());
+    }
+
+    #[test]
     fn two_axes_through_a_synapse_move_a_dot() {
         let mut bench = Bench::new();
         chain(&mut bench, &xy_position(), &[]);

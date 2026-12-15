@@ -252,7 +252,9 @@ impl eframe::App for StarVizionApp {
         self.names.save_when_due(context);
         self.youtube.drain();
         self.window_actions(context);
-        self.run_vizlets(context, true);
+        // WHY: egui runs the pass again when a layout asks for it; ticking the clock twice in one
+        // frame would let the second run hide a `rising()` the first one saw.
+        self.run_vizlets(context, context.current_pass_index() == 0);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

@@ -10,8 +10,8 @@
 //! Each window draws on its own schedule (a deferred viewport), so the main window hands it what
 //! to draw through shared state, and the window hands back what the pilot did there.
 
+use crate::settings_file::LatestSave;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use eframe::egui::{
@@ -42,7 +42,7 @@ pub enum WindowAction {
 pub struct VizletWindows {
     /// The Vizlets switched on, in the order they were switched on.
     shown: Vec<VizletId>,
-    shown_path: Result<PathBuf, String>,
+    shown_save: LatestSave<StoredShown>,
     open: HashMap<VizletId, OpenWindow>,
 }
 
@@ -102,7 +102,7 @@ impl VizletWindows {
         };
         VizletWindows {
             shown,
-            shown_path,
+            shown_save: LatestSave::new(shown_path, "shown Vizlets"),
             open: HashMap::new(),
         }
     }
@@ -129,7 +129,7 @@ impl VizletWindows {
         let stored = StoredShown {
             shown: self.shown.clone(),
         };
-        settings_file::save_in_background(&self.shown_path, stored, "shown Vizlets");
+        self.shown_save.save(stored);
     }
 
     /// Hands each shown window what it should draw now, and asks it to redraw only if that

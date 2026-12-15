@@ -426,6 +426,15 @@ mod tests {
     }
 
     #[test]
+    fn an_engram_switched_off_is_not_drawn() {
+        let mut hidden = circle(10.0);
+        hidden.look.shown = false;
+        let drawn = DrawnEngram::stored(hidden);
+        let vizlet = Vizlet::new("Test", "", window());
+        assert!(picture(&vizlet, std::iter::once(&drawn)).layers.is_empty());
+    }
+
+    #[test]
     fn x_goes_right_and_y_down_from_the_centre() {
         assert_eq!(center_of(&drawn(0.0, 0.0)), CENTER);
         assert_eq!(center_of(&drawn(30.0, 40.0)), Pos2::new(180.0, 140.0));

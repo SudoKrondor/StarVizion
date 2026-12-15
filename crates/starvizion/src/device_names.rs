@@ -25,6 +25,9 @@ const EXTENSION: &str = "svdevice";
 /// How long after the first unsaved change the names are written, so typing a name is one save.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
+/// How long after a failed save it is tried again.
+const RETRY_DELAY: Duration = Duration::from_secs(5);
+
 pub struct DeviceNames {
     devices: Vec<NamedDevice>,
     /// The folder the names are saved in, or why they cannot be.
@@ -33,10 +36,10 @@ pub struct DeviceNames {
     unreadable: HashSet<PathBuf>,
     /// Why each of them could not be read.
     problems: Vec<String>,
-    /// When the first change not yet saved was made.
-    unsaved_since: Option<Instant>,
+    /// When the changes not yet saved are to be written.
+    save_due: Option<Instant>,
     /// The last save, which the next one waits for: two at once would write the same file.
-    saving: Option<JoinHandle<()>>,
+    saving: Option<JoinHandle<Saved>>,
 }
 
 /// One device's names, and its file's contents. A blank name is no name.
@@ -50,11 +53,28 @@ struct NamedDevice {
     file: Option<PathBuf>,
 }
 
-/// One save: the files to write, then the files to remove.
+/// One save: the files to write, then the files to remove. A device is named by its place in
+/// [`DeviceNames::devices`], which only ever grows.
 #[derive(Debug, Default)]
 struct Save {
-    writes: Vec<(PathBuf, NamedDevice)>,
-    removes: Vec<PathBuf>,
+    writes: Vec<Write>,
+    removes: Vec<(usize, PathBuf)>,
+}
+
+/// One device's names written to `file`, its `old` file first renamed to it.
+#[derive(Debug)]
+struct Write {
+    device: usize,
+    old: Option<PathBuf>,
+    file: PathBuf,
+    names: NamedDevice,
+}
+
+/// What a save did: each device's file now, and whether anything failed and is to be tried again.
+#[derive(Debug, Default)]
+struct Saved {
+    files: Vec<(usize, Option<PathBuf>)>,
+    failed: bool,
 }
 
 /// A hat's four directions are buttons, as everywhere else.
@@ -77,7 +97,7 @@ impl DeviceNames {
             folder,
             unreadable: HashSet::new(),
             problems: Vec::new(),
-            unsaved_since: None,
+            save_due: None,
             saving: None,
         };
         match names.folder.clone() {
@@ -210,73 +230,111 @@ impl DeviceNames {
     /// Saves changes once they are [`SAVE_DELAY`] old, on a thread of its own. Called each frame;
     /// asks `context` for the frame the save is due in.
     pub fn save_when_due(&mut self, context: &egui::Context) {
-        let Some(since) = self.unsaved_since else {
+        if self.saving.as_ref().is_some_and(JoinHandle::is_finished)
+            && let Some(saving) = self.saving.take()
+        {
+            self.finished(saving);
+        }
+        let Some(due) = self.save_due else {
             return;
         };
-        let waiting = SAVE_DELAY.saturating_sub(since.elapsed());
-        let still_saving = self
-            .saving
-            .as_ref()
-            .is_some_and(|saving| !saving.is_finished());
-        if !waiting.is_zero() || still_saving {
+        let waiting = due.saturating_duration_since(Instant::now());
+        if !waiting.is_zero() || self.saving.is_some() {
             context.request_repaint_after(waiting.max(Duration::from_millis(50)));
             return;
         }
-        self.unsaved_since = None;
+        self.save_due = None;
         let save = self.plan_save();
         let spawned = thread::Builder::new()
             .name("device-names-save".to_owned())
             .spawn(move || save.run());
-        self.saving = spawned
-            .inspect_err(|error| tracing::error!("the device names were not saved: {error}"))
-            .ok();
+        match spawned {
+            Ok(saving) => self.saving = Some(saving),
+            Err(error) => {
+                tracing::error!("the device names were not saved: {error}");
+                self.retry();
+            }
+        }
     }
 
     fn changed(&mut self) {
-        self.unsaved_since.get_or_insert_with(Instant::now);
+        self.save_due
+            .get_or_insert_with(|| Instant::now() + SAVE_DELAY);
     }
 
-    /// What saving writes and removes: names trimmed, blank ones dropped, the file of a device
-    /// left with none removed, and each other device's file named after the device. Each device
-    /// is from now on kept under the file planned for it.
-    fn plan_save(&mut self) -> Save {
-        let Ok(folder) = self.folder.clone() else {
+    /// Asks for another save after a failed one, unless a change already asked for one.
+    fn retry(&mut self) {
+        self.save_due
+            .get_or_insert_with(|| Instant::now() + RETRY_DELAY);
+    }
+
+    /// Takes in a save that has ended.
+    fn finished(&mut self, saving: JoinHandle<Saved>) {
+        match saving.join() {
+            Ok(saved) => self.apply(saved),
+            Err(_) => {
+                tracing::error!("saving the device names stopped unexpectedly");
+                self.retry();
+            }
+        }
+    }
+
+    /// Saves now, on this thread.
+    fn save_now(&mut self) {
+        let saved = self.plan_save().run();
+        self.apply(saved);
+    }
+
+    /// Keeps each device's file as the save left it, and asks for another save if one failed.
+    fn apply(&mut self, saved: Saved) {
+        for (device, file) in saved.files {
+            if let Some(device) = self.devices.get_mut(device) {
+                device.file = file;
+            }
+        }
+        if saved.failed {
+            self.retry();
+        }
+    }
+
+    /// What saving writes and removes: each device's names trimmed and without blank ones, in a
+    /// file named after the device, its old file renamed to that; and the file of a device left
+    /// with no names removed. The names in memory stay as typed, as a field may still be
+    /// editing them.
+    fn plan_save(&self) -> Save {
+        let Ok(folder) = &self.folder else {
             return Save::default();
         };
+        let all: Vec<NamedDevice> = self.devices.iter().map(trimmed).collect();
         let mut save = Save::default();
-        for device in &mut self.devices {
-            device.name = device.name.trim().to_owned();
-            for signal in &mut device.signals {
-                signal.name = signal.name.trim().to_owned();
-            }
-            device.signals.retain(|signal| !signal.name.is_empty());
-        }
-        self.devices.retain(|device| {
-            let named = !device.name.is_empty() || !device.signals.is_empty();
-            if !named && let Some(file) = &device.file {
-                save.removes.push(file.clone());
-            }
-            named
-        });
-        let mut taken: HashSet<PathBuf> = self.unreadable.clone();
-        for index in 0..self.devices.len() {
-            // WHY: a device not yet planned still has its file, which no other may take.
-            let still_held = self.devices[index + 1..]
+        // WHY: a file stays held until it is renamed or removed, so no other device may take
+        // its name. Case is ignored, as Windows does.
+        let mut held: HashSet<String> = self.unreadable.iter().map(|file| key(file)).collect();
+        held.extend(
+            self.devices
                 .iter()
-                .filter_map(|device| device.file.clone());
-            let held: HashSet<PathBuf> = taken.iter().cloned().chain(still_held).collect();
-            let device = &mut self.devices[index];
-            let target = free_file(&folder, device, &held);
-            taken.insert(target.clone());
-            if let Some(old) = device.file.replace(target.clone())
-                && old != target
-            {
-                save.removes.push(old);
+                .filter_map(|device| device.file.as_deref().map(key)),
+        );
+        for (index, (device, names)) in self.devices.iter().zip(all).enumerate() {
+            let named = !names.name.is_empty() || !names.signals.is_empty();
+            match (&device.file, named) {
+                (Some(file), false) => save.removes.push((index, file.clone())),
+                (None, false) => {}
+                (old, true) => {
+                    if let Some(old) = old {
+                        held.remove(&key(old));
+                    }
+                    let file = free_file(folder, &names, &held);
+                    held.insert(key(&file));
+                    save.writes.push(Write {
+                        device: index,
+                        old: old.clone(),
+                        file,
+                        names,
+                    });
+                }
             }
-            save.writes.push((target, device.clone()));
         }
-        // WHY: an old file name another device now takes is written, not removed.
-        save.removes.retain(|file| !taken.contains(file));
         save
     }
 
@@ -323,44 +381,92 @@ impl DeviceNames {
 impl Drop for DeviceNames {
     /// Saves what closing the app would lose.
     fn drop(&mut self) {
-        if let Some(saving) = self.saving.take()
-            && saving.join().is_err()
-        {
-            tracing::error!("saving the device names stopped unexpectedly");
+        if let Some(saving) = self.saving.take() {
+            self.finished(saving);
         }
-        if self.unsaved_since.is_none() {
+        if self.save_due.is_none() {
             return;
         }
         if let Err(error) = &self.folder {
             tracing::error!("the device names were not saved: {error}");
             return;
         }
-        self.plan_save().run();
+        self.save_now();
     }
 }
 
 impl Save {
-    /// Writes first, then removes, so a crash between the two leaves a name twice, never lost.
-    fn run(self) {
-        for (file, device) in self.writes {
-            if let Err(error) = settings_file::save(&file, &device) {
+    /// Renames each device's old file to its new name, then writes it, so a case-only rename
+    /// works on Windows and a failed write leaves the old names in place. Removes last.
+    fn run(self) -> Saved {
+        let mut saved = Saved::default();
+        for write in self.writes {
+            let moved = match &write.old {
+                Some(old) if *old != write.file => match fs::rename(old, &write.file) {
+                    Ok(()) => Ok(()),
+                    // WHY: removed outside StarVizion; writing the new file is all that is left.
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(format!("{} could not be renamed: {error}", old.display())),
+                },
+                Some(_) | None => Ok(()),
+            };
+            let written = moved
+                .clone()
+                .and_then(|()| settings_file::save(&write.file, &write.names));
+            if let Err(error) = written {
                 tracing::error!("device names not saved: {error}");
+                saved.failed = true;
             }
+            let file = match moved {
+                Ok(()) => Some(write.file),
+                Err(_) => write.old,
+            };
+            saved.files.push((write.device, file));
         }
-        for file in self.removes {
+        for (device, file) in self.removes {
             match fs::remove_file(&file) {
-                Ok(()) => {}
+                Ok(()) => saved.files.push((device, None)),
                 // WHY: removed outside StarVizion already.
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => tracing::error!("{} could not be removed: {error}", file.display()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    saved.files.push((device, None));
+                }
+                Err(error) => {
+                    tracing::error!("{} could not be removed: {error}", file.display());
+                    saved.failed = true;
+                }
             }
         }
+        saved
     }
+}
+
+/// A device's names as its file holds them: trimmed, without blank Signal names.
+fn trimmed(device: &NamedDevice) -> NamedDevice {
+    let signals = device
+        .signals
+        .iter()
+        .filter(|signal| !signal.name.trim().is_empty())
+        .map(|signal| NamedSignal {
+            name: signal.name.trim().to_owned(),
+            ..signal.clone()
+        })
+        .collect();
+    NamedDevice {
+        device: device.device.clone(),
+        name: device.name.trim().to_owned(),
+        signals,
+        file: None,
+    }
+}
+
+/// A file as Windows compares names: case ignored.
+fn key(file: &Path) -> String {
+    file.to_string_lossy().to_lowercase()
 }
 
 /// `{Name}-{VID}_{PID}_{serial}.svdevice`, without the serial when there is none, with `-2` and
 /// on when that file is `held` by another device or could not be read.
-fn free_file(folder: &Path, device: &NamedDevice, held: &HashSet<PathBuf>) -> PathBuf {
+fn free_file(folder: &Path, device: &NamedDevice, held: &HashSet<String>) -> PathBuf {
     let base = format!(
         "{}-{}",
         file_safe_name(&device.name),
@@ -371,7 +477,7 @@ fn free_file(folder: &Path, device: &NamedDevice, held: &HashSet<PathBuf>) -> Pa
             1 => folder.join(format!("{base}.{EXTENSION}")),
             _ => folder.join(format!("{base}-{number}.{EXTENSION}")),
         })
-        .find(|file| !held.contains(file))
+        .find(|file| !held.contains(&key(file)))
         .expect("some number is free")
 }
 
@@ -522,7 +628,7 @@ mod tests {
         let mut names = names_in(&folder);
         names.set_device_name(&left, &table, "Left".to_owned());
         names.set_signal_name(&plain, AXIS, ONE, &table, "Rudder".to_owned());
-        names.plan_save().run();
+        names.save_now();
         assert_eq!(
             files_in(&folder),
             ["Left-3344_83F4_A1.svdevice", "Unnamed-3344_83F4.svdevice"]
@@ -530,13 +636,83 @@ mod tests {
 
         names.set_device_name(&left, &table, "Left Stick".to_owned());
         names.set_signal_name(&plain, AXIS, ONE, &table, String::new());
-        names.plan_save().run();
+        names.save_now();
 
         assert_eq!(files_in(&folder), ["Left Stick-3344_83F4_A1.svdevice"]);
         assert_eq!(
             names_in(&folder).device_name(&left, &table),
             Some("Left Stick")
         );
+    }
+
+    #[test]
+    fn changing_only_the_case_of_a_name_keeps_the_file() {
+        let folder = Folder::new("names-case");
+        let left = stick(Some("A1"), "a");
+        let table = table_of(&[&left]);
+        let mut names = names_in(&folder);
+        names.set_device_name(&left, &table, "left".to_owned());
+        names.save_now();
+        names.set_device_name(&left, &table, "Left".to_owned());
+        names.save_now();
+        assert_eq!(files_in(&folder), ["Left-3344_83F4_A1.svdevice"]);
+        assert_eq!(names_in(&folder).device_name(&left, &table), Some("Left"));
+    }
+
+    #[test]
+    fn names_differing_only_in_case_get_a_file_each() {
+        let folder = Folder::new("names-case-twins");
+        let (a, b) = (stick(None, "a"), stick(None, "b"));
+        let table = table_of(&[&a, &b]);
+        let mut names = names_in(&folder);
+        names.set_device_name(&a, &table, "Twin".to_owned());
+        names.set_device_name(&b, &table, "twin".to_owned());
+        drop(names);
+        let names = names_in(&folder);
+        assert_eq!(names.device_name(&a, &table), Some("Twin"));
+        assert_eq!(names.device_name(&b, &table), Some("twin"));
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_old_file_and_is_tried_again() {
+        let folder = Folder::new("names-failed");
+        let left = stick(Some("A1"), "a");
+        let table = table_of(&[&left]);
+        let mut names = names_in(&folder);
+        names.set_device_name(&left, &table, "Left".to_owned());
+        names.save_now();
+        // WHY: a folder where the file should go makes the write fail on every system.
+        let blocked = devices_folder(&folder).join("Right-3344_83F4_A1.svdevice");
+        fs::create_dir(&blocked).unwrap();
+        names.set_device_name(&left, &table, "Right".to_owned());
+        names.save_due = None;
+        names.save_now();
+
+        assert!(names.save_due.is_some(), "a retry is asked for");
+        let reloaded = names_in(&folder);
+        assert_eq!(reloaded.device_name(&left, &table), Some("Left"));
+        drop(reloaded);
+
+        fs::remove_dir(&blocked).unwrap();
+        names.save_now();
+        assert_eq!(files_in(&folder), ["Right-3344_83F4_A1.svdevice"]);
+        assert_eq!(names_in(&folder).device_name(&left, &table), Some("Right"));
+    }
+
+    #[test]
+    fn a_save_while_typing_keeps_the_name_as_typed() {
+        let folder = Folder::new("names-typing");
+        let left = stick(Some("A1"), "a");
+        let table = table_of(&[&left]);
+        let mut names = names_in(&folder);
+        names.set_device_name(&left, &table, "Left ".to_owned());
+        names.set_signal_name(&left, AXIS, ONE, &table, "Roll ".to_owned());
+        names.save_now();
+        assert_eq!(names.device_name(&left, &table), Some("Left "));
+        assert_eq!(names.signal_name(&left, AXIS, ONE, &table), Some("Roll "));
+        let reloaded = names_in(&folder);
+        assert_eq!(reloaded.device_name(&left, &table), Some("Left"));
+        assert_eq!(files_in(&folder), ["Left-3344_83F4_A1.svdevice"]);
     }
 
     #[test]

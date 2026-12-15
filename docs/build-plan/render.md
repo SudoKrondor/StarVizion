@@ -36,7 +36,7 @@ only when something it shows changed.
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal`, renamed with a double-click | 2, D31, 13a |
 | `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, one `.svdevice` file per device in `Devices` (D45); `signal_title`, a Signal node's title | 13a |
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
-| `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
+| `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `LatestSave`, which writes off the render thread and always ends with the latest value | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
 | `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12, 5a |
 | `crates/starvizion/src/runtime.rs` | `Runtime`: each shown Vizlet's graph as steps in evaluation order, run only where a change reaches or something ticks; its `Picture`; the `Problem`s in it | 5a |
@@ -62,6 +62,22 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-14 (code-integrity review of 465cc6f, not a slice). **Fixed now** (Alan's picks 1 to 7):
+  - `device_names.rs`: a device's old file is renamed to its new name, then written, so changing only the case of a
+    name no longer deletes the file on Windows; free file names are compared ignoring case. A failed write keeps the
+    old file, and the save is tried again 5 s later. A save trims a copy, so a name being typed keeps its spaces.
+  - `hid_serial.rs`: a device missing from SDL's HID list is looked up once more, then logged as a warning.
+  - `app.rs`: only egui's first pass ticks the clock, so a repeated pass cannot hide a `rising()`.
+  - `settings_file.rs`: `LatestSave` replaces `save_in_background`, so two quick saves of the shown Vizlets or the
+    YouTube settings no longer race.
+  - Tests added for each, and for an Engram switched off and a loop in a hand-edited graph.
+  - Not done (Alan): a Problems warning for old-style files. Only Alan and Krondor have used StarVizion, so no
+    compatibility handling of any kind is needed before the first release.
+  - **Left for slices 13b to 13d:** the review's items 8 to 16 (one `SAFETY` per `unsafe` arm in `sdl.rs`, `WHY`s
+    on long functions, stale names in the docs and `.claude/skills-context`, the Problems list built every pass,
+    serials saved twice for a Vizlet shown and open, the `youtube` build script's `unsafe`, two unused dependencies,
+    `provider-api`'s `forbid(unsafe_code)`, the README and `Cargo.toml` comments).
 
 - 2026-12-14 (not a slice): device names moved from `device-names.json` to one
   `{Name}-{VID}_{PID}_{serial}.svdevice` file per device in `StarVizion/Devices`
@@ -111,7 +127,7 @@ Hand-off notes, newest first:
   solid (`render::figure`); the Selected Node panel keeps each setting in a range and goes through
   `Setting::set`, which refuses infinity and not-a-number (`ui-layout.md`, Right Panel); the "not drawn yet" line
   is gone; counts are capped at 100 (Alan). **Left for the slice that next touches each file:**
-  - `crates/starvizion/src/settings_file.rs:74`: `save_in_background` saves can race; use one saver thread and the
+  - *Fixed 2026-12-14 (`LatestSave`):* `crates/starvizion/src/settings_file.rs:74`: `save_in_background` saves can race; use one saver thread and the
     model's `write_atomically` shared, not a second copy.
   - `crates/youtube/build.rs`: drop its `unsafe` environment write for `prost_build::Config::protoc_executable`.
   - Vizlet names: the blank and trim rule lives in more than one place; see the Model brief, slice 6.
