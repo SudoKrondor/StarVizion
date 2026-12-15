@@ -248,7 +248,7 @@ impl Step {
         let synapse = &self.synapse;
         let mut problems = Vec::new();
         for (input, check) in synapse.inputs().iter().zip(&self.check.inputs) {
-            if let Some(error) = &check.variable {
+            if let Some(error) = &check.name {
                 problems.push(format!("input {}: {error}", input.name));
             }
             if let Some(error) = &check.default {

@@ -524,8 +524,8 @@ mod tests {
     /// A Synapse with inputs Axis1 and Axis2 and one Object pin, `X = Axis1`, `Y = Axis2`.
     fn xy_position() -> Synapse {
         let mut synapse = Synapse::new("XY Position");
-        synapse.add_input("Axis 1", "Axis1", ValueType::Number);
-        synapse.add_input("Axis 2", "Axis2", ValueType::Number);
+        synapse.add_input("Axis1", ValueType::Number);
+        synapse.add_input("Axis2", ValueType::Number);
         synapse.add_object();
         synapse.slots.x = Some("Axis1".to_owned());
         synapse.slots.y = Some("Axis2".to_owned());
@@ -625,10 +625,10 @@ mod tests {
     fn an_unchanged_output_stops_the_change() {
         let mut bench = Bench::new();
         let mut steady = Synapse::new("Steady");
-        let axis = steady.add_input("Axis 1", "Axis1", ValueType::Number);
+        let axis = steady.add_input("Axis1", ValueType::Number);
         let sign = steady.add_output("Sign", ValueType::Number, "sign(Axis1)");
         let mut mover = changer("Mover");
-        let side = mover.add_input("Side", "Side", ValueType::Number);
+        let side = mover.add_input("Side", ValueType::Number);
         mover.slots.x = Some("Side / 2".to_owned());
         let signal = bench.axis(1);
         let dot = bench.circle(10.0);

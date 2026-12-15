@@ -5,6 +5,8 @@
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
+use std::collections::HashSet;
+
 use eframe::egui::{
     self, Color32, Id, Key, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, Style, Ui,
     emath::TSTransform, epaint::PathShape, vec2,
@@ -15,8 +17,8 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, Snarl};
 use starvizion_model::{
     CaptureBackground, Engram, Graph, GraphError, GraphPosition, Item, Library, Look, NeuroNode,
-    NodeId, NodeKind, Port, Preset, Rgba, Signal, Synapse, SynapseId, ValueType, Vizlet, VizletId,
-    WindowPosition, WindowSettings, WindowSize,
+    NodeId, NodeKind, PinId, Port, Preset, Rgba, Signal, Synapse, SynapseId, ValueType, Vizlet,
+    VizletId, WindowPosition, WindowSettings, WindowSize,
 };
 
 use crate::device_names::DeviceNames;
@@ -475,7 +477,16 @@ fn edit_node(
             let fields = node_panel::fields_reaching(graph, node, library);
             let settings = node_panel::settings_of(&fields);
             let check = synapse_check.check(before, fields);
-            node_panel::synapse(ui, &mut synapse, check, &settings);
+            let wired: HashSet<PinId> = graph
+                .wires()
+                .iter()
+                .filter(|wire| wire.to.node == node)
+                .filter_map(|wire| match wire.to.port {
+                    Port::Pin(pin) => Some(pin),
+                    Port::Fixed => None,
+                })
+                .collect();
+            node_panel::synapse(ui, &mut synapse, check, &settings, &wired);
             (synapse != *before).then_some(Item::Synapse(synapse))
         }
         NodeKind::Engram(item) => {
@@ -642,13 +653,13 @@ fn add_node(graph: &mut Graph, new: NewNode, at: GraphPosition, library: &mut Li
 fn new_synapse(sensory: bool) -> Synapse {
     if !sensory {
         let mut synapse = Synapse::new("New Motor Synapse");
-        synapse.add_output("Out 1", ValueType::Number, "sin(time)");
+        synapse.add_output("Out1", ValueType::Number, "sin(time)");
         return synapse;
     }
     let mut synapse = Synapse::new("New Sensory Synapse");
-    synapse.add_input("In 1", "In1", ValueType::Number);
+    synapse.add_input("In1", ValueType::Number);
     synapse.add_object();
-    synapse.add_output("Out 1", ValueType::Number, "In1");
+    synapse.add_output("Out1", ValueType::Number, "In1");
     synapse
 }
 

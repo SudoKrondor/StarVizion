@@ -160,8 +160,12 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   "+ add input", creates the input, its label taken from the Signal ("Axis 1", or the Signal's user-given name) and
   its variable from the label (`Axis1`). Editing the label updates the variable until the variable is used in a
   formula; from then on it stays fixed, so formulas keep working. *Alan, 2026-12-12
-  ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), not built yet):* label and
-  variable become one name, and renaming it updates the formulas. Outputs have a label only. Inputs can come
+  ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), built in Render slice
+  13b, 2026-12-14):* label and variable become one name, the one formulas read. A wired input is named by its source
+  (a Signal by its user-given name, else `Axis1`; a Synapse output by its name) and follows it, its Synapse's
+  formulas with it; an unwired input is named by hand, and renaming it updates the formulas. Two wired inputs that
+  want one name get the device ID (`D3344_080E2000_Axis1`) or the source Synapse's name in front; a name still taken,
+  by a local too, gets `_2`. Output names are StarCalc names as well. Inputs can come
   from different devices: a stick on one device and a twist rudder on another can feed one Synapse.
 - **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
   (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal

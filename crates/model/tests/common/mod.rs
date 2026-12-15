@@ -56,7 +56,7 @@ pub struct StickDot {
 impl StickDot {
     pub fn new() -> StickDot {
         let mut synapse = Synapse::new("XY Position");
-        let x = synapse.add_input("X", "X", ValueType::Number);
+        let x = synapse.add_input("X", ValueType::Number);
         let object = synapse.add_object();
         synapse.add_output("Distance", ValueType::Number, "abs(X)");
         synapse.slots.x = Some("X".to_owned());

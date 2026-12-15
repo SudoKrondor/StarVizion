@@ -18,9 +18,10 @@ use starvizion_model::{
 };
 
 use crate::device_names::{DeviceNames, numbered};
+use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
-    EngramField, FieldKind, SynapseCheck, engram_fields, filled_slots, suggest_variable,
+    EngramField, FieldKind, SynapseCheck, engram_fields, filled_slots, formula_name, suggest_name,
 };
 
 /// A Signal: its name, which is the user's to give, where it comes from and its live value.
@@ -80,9 +81,18 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable, names: &mut D
 /// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.
 /// `check` holds the errors of the Synapse as it was before this frame's edit. `settings` names
 /// the shape settings its slots can drive ([`settings_of`]).
-pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, settings: &[String]) {
+///
+/// `wired` holds the inputs something is wired into: those are named by their source
+/// (`pin_names.rs`), so their name cannot be typed here.
+pub fn synapse(
+    ui: &mut Ui,
+    synapse: &mut Synapse,
+    check: &SynapseCheck,
+    settings: &[String],
+    wired: &HashSet<PinId>,
+) {
     kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
-    section(ui, "INPUT PINS", |ui| input_pins(ui, synapse, check));
+    section(ui, "INPUT PINS", |ui| input_pins(ui, synapse, check, wired));
     section(ui, "OBJECT PINS", |ui| object_pins(ui, synapse));
     section(ui, "LOCALS (SCRIPT)", |ui| locals(ui, synapse, check));
     section(ui, "OUTPUT PINS", |ui| output_pins(ui, synapse, check));
@@ -245,15 +255,27 @@ pub fn feeding(graph: &Graph, node: NodeId, library: &Library) -> Option<String>
         .map(|wire| graph.label(wire.from.node, library))
 }
 
-fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
+fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, wired: &HashSet<PinId>) {
     let ids: Vec<PinId> = synapse.inputs().iter().map(|input| input.id()).collect();
     let mut removed = None;
+    let mut rename = None;
     for (index, id) in ids.into_iter().enumerate() {
         let errors = check.inputs.get(index);
         let input = synapse.input_mut(id).expect("listed from this Synapse");
         ui.push_id(("input", id), |ui| {
             ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut input.name).desired_width(110.0));
+                if wired.contains(&id) {
+                    ui.add_sized(
+                        [110.0, 18.0],
+                        egui::Label::new(RichText::new(&input.name).monospace()),
+                    )
+                    .on_hover_text(
+                        "Named by what is wired in. Rename that (a Signal in the Signals \
+                             panel, or the other Synapse's output) and this name follows.",
+                    );
+                } else if let Some(typed) = committed_name(ui, &input.name, 110.0) {
+                    rename = Some((id, typed));
+                }
                 let before = input.value_type;
                 type_choice(ui, &mut input.value_type);
                 if input.value_type != before {
@@ -264,25 +286,65 @@ fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
                 }
             });
             ui.horizontal(|ui| {
-                ui.weak("variable");
-                code_field(ui, &mut input.variable, 70.0);
                 ui.weak("default");
                 code_field(ui, &mut input.default, f32::INFINITY);
             });
             if let Some(errors) = errors {
-                error_line(ui, errors.variable.as_ref());
+                error_line(ui, errors.name.as_ref());
                 error_line(ui, errors.default.as_ref());
             }
         });
+    }
+    if let Some((id, typed)) = rename {
+        rename_input(synapse, id, &typed);
     }
     if let Some(id) = removed {
         synapse.remove_pin(id);
     }
     if ui.button("+ add input").clicked() {
         let label = format!("In {}", synapse.inputs().len() + 1);
-        let variable = suggest_variable(&label, synapse);
-        synapse.add_input(&label, &variable, ValueType::Number);
+        let variable = suggest_name(&label, synapse);
+        synapse.add_input(&variable, ValueType::Number);
     }
+}
+
+/// Renames an unwired input to `typed`, as a StarCalc name, and every formula that reads it. A
+/// name in use gets a number (`suggest_name`); one with nothing usable in it is ignored.
+fn rename_input(synapse: &mut Synapse, id: PinId, typed: &str) {
+    let Some(old) = synapse.inputs().iter().find(|input| input.id() == id) else {
+        return;
+    };
+    let old = old.name.clone();
+    if formula_name(typed).is_empty() || formula_name(typed) == old {
+        return;
+    }
+    let new = suggest_name(typed, synapse);
+    if let Some(input) = synapse.input_mut(id) {
+        input.name.clone_from(&new);
+    }
+    pin_names::rename_in_formulas(synapse, &[(old.as_str(), new.as_str())]);
+}
+
+/// A name field that hands back what was typed only when the user is done: Enter or a click
+/// elsewhere. Escape puts the name back. Renaming on every keystroke would rename formulas
+/// through every half-typed name on the way.
+fn committed_name(ui: &mut Ui, current: &str, width: f32) -> Option<String> {
+    let id = ui.make_persistent_id("name_being_typed");
+    let mut text = ui
+        .data_mut(|data| data.get_temp::<String>(id))
+        .unwrap_or_else(|| current.to_owned());
+    let response = ui.add(
+        TextEdit::singleline(&mut text)
+            .code_editor()
+            .desired_width(width),
+    );
+    if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(id, text));
+        return None;
+    }
+    ui.data_mut(|data| data.remove::<String>(id));
+    let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    (response.lost_focus() && !escaped && text != current).then_some(text)
 }
 
 fn object_pins(ui: &mut Ui, synapse: &mut Synapse) {
@@ -319,11 +381,15 @@ fn locals(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
             ui.horizontal(|ui| {
                 code_field(ui, &mut local.name, 70.0);
                 ui.label("=");
-                let width = ui.available_width() - 24.0;
-                code_field(ui, &mut local.expression, width);
-                if remove_button(ui) {
-                    removed = Some(index);
-                }
+                // WHY: the × first, from the right, so the formula takes exactly the width left.
+                // Guessing the ×'s width made the row a little wider than the panel, and a
+                // resizable panel widens to fit what it holds, so it grew every frame.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if remove_button(ui) {
+                        removed = Some(index);
+                    }
+                    code_field(ui, &mut local.expression, ui.available_width());
+                });
             });
             error_line(ui, error);
         });
@@ -332,7 +398,7 @@ fn locals(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
         synapse.locals.remove(index);
     }
     if ui.button("+ add local").clicked() {
-        let name = suggest_variable("local", synapse);
+        let name = suggest_name("local", synapse);
         synapse.locals.push(Local {
             name,
             expression: "0".to_owned(),
@@ -349,7 +415,14 @@ fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
         let output = synapse.output_mut(id).expect("listed from this Synapse");
         ui.push_id(("output", id), |ui| {
             ui.horizontal(|ui| {
-                ui.add(TextEdit::singleline(&mut output.name).desired_width(110.0));
+                // WHY: an output's name is the name the next Synapse's input reads, so it is a
+                // StarCalc name too (Alan's 13b answer 3A).
+                if let Some(typed) = committed_name(ui, &output.name, 110.0) {
+                    let name = formula_name(&typed);
+                    if !name.is_empty() {
+                        output.name = name;
+                    }
+                }
                 type_choice(ui, &mut output.value_type);
                 if remove_button(ui) {
                     removed = Some(id);
@@ -366,7 +439,7 @@ fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
         synapse.remove_pin(id);
     }
     if ui.button("+ add output").clicked() {
-        let label = format!("Out {}", synapse.outputs().len() + 1);
+        let label = format!("Out{}", synapse.outputs().len() + 1);
         synapse.add_output(&label, ValueType::Number, "0");
     }
 }
@@ -732,15 +805,77 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::RawInput;
     use starvizion_model::{Endpoint, GraphPosition, Look, Preset};
 
     use super::*;
+    use crate::editor_view::{self, EditorPart};
+    use crate::shell::RightTab;
+
+    #[test]
+    fn renaming_an_unwired_input_renames_its_formulas() {
+        let mut synapse = Synapse::new("Hand named");
+        let x = synapse.add_input("In1", ValueType::Number);
+        synapse.add_input("Taken", ValueType::Number);
+        synapse.add_object();
+        synapse.slots.x = Some("In1 * 2".to_owned());
+
+        rename_input(&mut synapse, x, "stick x");
+        assert_eq!(synapse.inputs()[0].name, "StickX");
+        assert_eq!(synapse.slots.x.as_deref(), Some("StickX * 2"));
+
+        rename_input(&mut synapse, x, "Taken");
+        assert_eq!(synapse.inputs()[0].name, "Taken2");
+        assert_eq!(synapse.slots.x.as_deref(), Some("Taken2 * 2"));
+
+        rename_input(&mut synapse, x, "  ");
+        assert_eq!(
+            synapse.inputs()[0].name,
+            "Taken2",
+            "nothing usable is ignored"
+        );
+    }
+
+    /// Alan saw the Selected Node panel grow until it covered the graph once a Synapse had a
+    /// local: the row was wider than the panel, and the panel widened to fit it every frame.
+    #[test]
+    fn a_local_fits_the_panel_and_never_widens_it() {
+        let mut synapse = Synapse::new("Sensory");
+        synapse.add_input("Axis1", ValueType::Number);
+        synapse.locals.push(Local {
+            name: "local".to_owned(),
+            expression: "Axis1 * 2".to_owned(),
+        });
+        let (_, check) = crate::synapse_check::build(&synapse, &[]);
+        let context = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut widths = Vec::new();
+        for _ in 0..20 {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                ..RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                let mut tab = RightTab::SelectedNode;
+                editor_view::show(ui, &mut tab, |ui, part| {
+                    if part == EditorPart::SelectedNode {
+                        widths.push(ui.max_rect().width());
+                        locals(ui, &mut synapse, &check);
+                    }
+                });
+            });
+            output.textures_delta.clear();
+        }
+        let first = widths[0];
+        assert!(widths.iter().all(|&width| width == first), "{widths:?}");
+        assert!(first < 400.0, "{widths:?}");
+    }
 
     #[test]
     fn removed_and_retyped_pins_lose_their_wires_and_renamed_ones_keep_them() {
         let mut before = Synapse::new("Edited");
-        let x = before.add_input("X", "x", ValueType::Number);
-        let y = before.add_input("Y", "y", ValueType::Number);
+        let x = before.add_input("x", ValueType::Number);
+        let y = before.add_input("y", ValueType::Number);
         let object = before.add_object();
         let out = before.add_output("Out", ValueType::Number, "x");
         let mut after = before.clone();

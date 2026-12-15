@@ -31,7 +31,8 @@ only when something it shows changed.
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (open Vizlets, "+ New Vizlet", reported by `take_created`), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `settings_reaching`, `fed_by`, `feeding` as plain data | 10, Model 5 |
-| `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's variable and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `suggest_variable` (one word with capitals), `starcalc_type` | 10, Model 5, 5a |
+| `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
+| `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source, clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas` | 13b |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal`, renamed with a double-click | 2, D31, 13a |
 | `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, one `.svdevice` file per device in `Devices` (D45); `signal_title`, a Signal node's title | 13a |
@@ -62,6 +63,23 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-14, slice 13b built (checks pending).
+  - Decided (Alan, all A): characters StarCalc cannot read are dropped and a leading digit gets `_`; a wired input's
+    name is read-only until 13d; output names are StarCalc names; a name a local has gets `_2`; no conversion code.
+  - Built that way: `starcalc::rename_names` renames whole names in source text without the lexer, so a formula with
+    an error is still renamed; never `engram.<name>`, quoted text, numbers or colours; all renames at once.
+    `pin_names::sync` runs each frame in `App::logic` on the shown and open Vizlets, like `save_serials`; it changes
+    nothing when names are right. Names typed in the panel (`committed_name`) take effect on Enter or a click away,
+    not per keystroke, so formulas are never renamed through half-typed names. StarCalc's own words are lower case and
+    names from sources start with a capital, so they cannot clash; `is_allowed` still guards.
+  - Fixed (Alan's bug): adding a local let the Selected Node panel grow until it covered the graph. The row guessed
+    the × button's width and came out a few pixels wider than the panel; a resizable panel widens to fit what it holds,
+    so it grew every frame. The × is now laid out first from the right, and a test runs the Editor layout for 20 frames.
+  - Not done: refusal messages still name a Signal by number; a new Synapse still starts with `In1` (13c makes it
+    empty).
+  - To check (Alan): rename the axis that drives X in the Signals panel; the dot keeps moving and the X formula shows
+    the new name.
 
 - 2026-12-14 (code-integrity review of 465cc6f, not a slice). **Fixed now** (Alan's picks 1 to 7):
   - `device_names.rs`: a device's old file is renamed to its new name, then written, so changing only the case of a
@@ -521,18 +539,18 @@ Done when: both VIRPIL sticks show their serials, the saved two-axis dot still m
 (the user checks); tests for matching an identity stored without a serial (one device, two alike, another model), for
 a shared serial, and for the database's round trip and a damaged file.
 
-### 13b. One name per pin: **next**
+### 13b. One name per pin: **done** 2026-12-14 (checks pending)
 
 Produces: an input has one name, which formulas read, and the "variable" box goes; the name comes from what is wired
 in and follows it when the source is renamed, updating the Synapse's locals, outputs and slots; clashes get the
-device ID in front; a Vizlet that loads with an old name is updated and saved once; files with a label and a variable
-are upgraded. Depends on 13a.
+device ID in front; a Vizlet that loads with an old name is updated and saved once. *Changed (Alan, 2026-12-14):* no
+upgrade of files with a label and a variable; Alan's own files are converted by hand. Depends on 13a.
 
 Done when: renaming an axis used in X keeps the dot moving and changes the formula (the user checks); tests for
 renaming in formulas (whole names only, never `engram.<name>`, a formula with an error in it, two names swapped), for
 clashes coming and going, and for loading older files.
 
-### 13c. Puzzle pieces and drop sockets: todo
+### 13c. Puzzle pieces and drop sockets: **next**
 
 Produces: the jigsaw outlines, nibs and colours of D43 on pieces and slots; the dashed sockets; dropping a piece, or a
 Signal straight from the Signals panel, on a socket (adds), an empty slot (fills and renames) or a filled slot

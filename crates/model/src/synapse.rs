@@ -46,13 +46,9 @@ pub enum ValueType {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueInput {
     id: PinId,
-    /// The label on the node: any text.
+    /// Its one name (D43): shown on the pin and read by the Synapse's StarCalc, such as `Axis1`.
+    /// A wired input is named by what feeds it (`crates/starvizion/src/pin_names.rs`).
     pub name: String,
-    /// The name the Synapse's StarCalc reads the input by, such as `stickX`. Renaming the label
-    /// never changes it, so formulas keep working. Files written before it existed read it as
-    /// empty; see [`Synapse::repair`].
-    #[serde(default)]
-    pub variable: String,
     pub value_type: ValueType,
     /// What the input reads when nothing is wired into it, or a placeholder Signal feeds it: a
     /// StarCalc literal of the input's type, such as `0.5` or `#FF0000FF` (D28).
@@ -227,14 +223,13 @@ impl Synapse {
         !self.objects.is_empty()
     }
 
-    /// Adds a value input labelled `name`, read in StarCalc as `variable`, with its type's unset
+    /// Adds a value input called `name`, the name its StarCalc reads, with its type's unset
     /// default.
-    pub fn add_input(&mut self, name: &str, variable: &str, value_type: ValueType) -> PinId {
+    pub fn add_input(&mut self, name: &str, value_type: ValueType) -> PinId {
         let id = self.next_pin_id();
         self.inputs.push(ValueInput {
             id,
             name: name.to_owned(),
-            variable: variable.to_owned(),
             value_type,
             default: value_type.default_literal().to_owned(),
         });
@@ -295,18 +290,9 @@ impl Synapse {
             .map(|output| SynapsePin::Output(output.value_type))
     }
 
-    /// Makes a Synapse read from a file safe to use: see [`Synapse::repair_next_pin`], and an
-    /// input stored without a variable (a file written before inputs had one) takes its label as
-    /// its variable.
+    /// Makes a Synapse read from a file safe to use: see [`Synapse::repair_next_pin`].
     pub(crate) fn repair(&mut self) {
         self.repair_next_pin();
-        for input in &mut self.inputs {
-            if input.variable.is_empty() {
-                // WHY: a label that is not a valid StarCalc name shows as an error in the editor,
-                // where the user renames the variable; the file still loads.
-                input.variable = input.name.clone();
-            }
-        }
     }
 
     /// Moves the next pin id past every stored one, so a Synapse read from a hand-edited file
@@ -337,7 +323,7 @@ mod tests {
     #[test]
     fn every_pin_gets_its_own_id_and_is_found_by_it() {
         let mut synapse = Synapse::new("XY Position");
-        let x = synapse.add_input("X", "x", ValueType::Number);
+        let x = synapse.add_input("x", ValueType::Number);
         let object = synapse.add_object();
         let out = synapse.add_output("Distance", ValueType::Number, "sqrt(x^2)");
         assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Number)));
@@ -352,11 +338,11 @@ mod tests {
     #[test]
     fn repair_moves_the_next_pin_id_past_every_stored_one() {
         let mut synapse = Synapse::new("Edited by hand");
-        synapse.add_input("X", "x", ValueType::Number);
+        synapse.add_input("x", ValueType::Number);
         let object = synapse.add_object();
         synapse.next_pin = 0;
         synapse.repair();
-        let new = synapse.add_input("Y", "y", ValueType::Number);
+        let new = synapse.add_input("y", ValueType::Number);
         assert!(new.0 > object.0, "{new:?}");
     }
 
@@ -369,7 +355,7 @@ mod tests {
             ValueType::Color,
             ValueType::Text,
         ] {
-            synapse.add_input("In", "in", value_type);
+            synapse.add_input("in", value_type);
         }
         let defaults: Vec<&str> = synapse
             .inputs()
@@ -380,23 +366,9 @@ mod tests {
     }
 
     #[test]
-    fn repair_gives_an_input_stored_without_a_variable_its_label() {
-        let mut synapse = Synapse::new("Old file");
-        synapse.add_input("Stick X", "", ValueType::Number);
-        synapse.add_input("Y", "stickY", ValueType::Number);
-        synapse.repair();
-        let variables: Vec<&str> = synapse
-            .inputs()
-            .iter()
-            .map(|input| input.variable.as_str())
-            .collect();
-        assert_eq!(variables, ["Stick X", "stickY"]);
-    }
-
-    #[test]
     fn a_removed_pin_is_gone_and_its_id_is_not_given_again() {
         let mut synapse = Synapse::new("XY Position");
-        let x = synapse.add_input("X", "x", ValueType::Number);
+        let x = synapse.add_input("x", ValueType::Number);
         let object = synapse.add_object();
         let out = synapse.add_output("Out", ValueType::Number, "x");
 
@@ -405,7 +377,7 @@ mod tests {
             assert_eq!(synapse.pin(pin), None);
             assert!(!synapse.remove_pin(pin));
         }
-        let new = synapse.add_input("Y", "y", ValueType::Number);
+        let new = synapse.add_input("y", ValueType::Number);
         assert!(new.0 > out.0, "{new:?}");
         assert!(!synapse.draws());
     }
@@ -413,7 +385,7 @@ mod tests {
     #[test]
     fn a_pin_edited_in_place_keeps_its_id() {
         let mut synapse = Synapse::new("Edited");
-        let x = synapse.add_input("X", "x", ValueType::Number);
+        let x = synapse.add_input("x", ValueType::Number);
         let out = synapse.add_output("Out", ValueType::Number, "x");
         let input = synapse.input_mut(x).unwrap();
         input.name = "Stick X".to_owned();

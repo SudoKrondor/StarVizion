@@ -71,8 +71,8 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   (*Krondor, 2026-12-05*), with a 300 × 300 window at (200, 200), always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
-- **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input "In 1" (variable
-  `In1`, *Render 10; capitals since Model 5*), one Object pin (so a Draw output) and an output "Out 1" = `In1`; **+ Motor Synapse** has only an output "Out 1" = `sin(time)`;
+- **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input `In1` (*one name since
+  Render 13b*), one Object pin (so a Draw output) and an output `Out1` = `In1`; **+ Motor Synapse** has only an output `Out1` = `sin(time)`;
   **+ Engram** is an orange Circle preset (20 across) with glow 0.5; **+ NeuroNode** is a shown, blank NeuroNode. Sensory or
   Motor is still worked out from the wiring: the two buttons only differ in the pins they start with. A node is
   added in the middle of the visible graph; a Signal where it is dropped.

@@ -538,7 +538,7 @@ mod tests {
         let mut library = Library::default();
         let mut vizlet = Vizlet::new("Right Stick", "", window());
         let mut synapse = Synapse::new("XY Position");
-        let x = synapse.add_input("X", "X", ValueType::Number);
+        let x = synapse.add_input("X", ValueType::Number);
         let object = synapse.add_object();
         synapse.slots.x = Some("X".to_owned());
         synapse.slots.set_setting("Width", "X * 20");

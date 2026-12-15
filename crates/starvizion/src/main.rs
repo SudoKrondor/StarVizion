@@ -14,6 +14,7 @@ mod library_view;
 mod node_panel;
 mod output_log;
 mod per_second;
+mod pin_names;
 mod runtime;
 mod settings_file;
 mod shell;

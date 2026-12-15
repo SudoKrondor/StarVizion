@@ -26,7 +26,7 @@ use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
-use crate::{editor_view, library_view, theme, user_library};
+use crate::{editor_view, library_view, pin_names, theme, user_library};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -201,6 +201,27 @@ impl StarVizionApp {
         }
     }
 
+    /// Names each wired input of the loaded Vizlets (a window or a tab) after its source, and
+    /// renames what its formulas read to match (D43). Other Vizlets follow when they load.
+    fn sync_pin_names(&mut self) {
+        let shown = self.windows.shown().iter().copied();
+        let loaded: Vec<VizletId> = shown.chain(self.graph_editor.open_vizlets()).collect();
+        let mut changed = Vec::new();
+        for id in loaded {
+            let Some(vizlet) = self.library.vizlet(id) else {
+                continue;
+            };
+            for synapse in pin_names::sync(vizlet, &self.library, &self.names, &self.signals) {
+                tracing::info!(synapse = %synapse.name, "inputs renamed after their sources");
+                self.library.insert_synapse(synapse.clone());
+                changed.push(Item::Synapse(synapse));
+            }
+        }
+        if !changed.is_empty() {
+            self.library_changed(changed);
+        }
+    }
+
     /// The Editor view. Its right panel edits the node selected in the open Vizlet.
     fn editor(&mut self, ui: &mut Ui) {
         let input_error = self.input.as_ref().err().map(String::as_str);
@@ -249,6 +270,7 @@ impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_input();
         self.save_serials();
+        self.sync_pin_names();
         self.names.save_when_due(context);
         self.youtube.drain();
         self.window_actions(context);

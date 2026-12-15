@@ -821,7 +821,7 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 ## D43. Graph connections are puzzle pieces; a pin's name is its formula name
 
 *Alan, 2026-12-12, completed with Alan's answers of 2026-12-13. Built so far: serials and device names (Render and
-editor slice 13a). The rest is slices 13b to 13d.*
+editor slice 13a), one name per pin (13b). The rest is slices 13c and 13d.*
 
 **Look**
 
@@ -862,7 +862,10 @@ replaces the Sensory and Motor buttons, and a new Synapse is empty: drop sockets
 
 **Names**
 
-- **A pin has one name, the one formulas read.** The separate variable is gone. Spaces are removed ("Left stick" →
+- **A pin has one name, the one formulas read.** *Built in 13b; details from Alan's 13b answers (2026-12-14, all
+  A): characters StarCalc cannot read are dropped and a leading digit gets `_` ("Roll (L)" → `RollL`, "2nd" →
+  `_2nd`); a wired input's name is read-only until 13d; output names are StarCalc names too; a name a local already
+  has gets `_2`; no conversion code, files converted by hand.* The separate variable is gone. Spaces are removed ("Left stick" →
   `LeftStick`).
 - **Renames flow through.** Renaming a source renames the pins it feeds and every formula that reads them. A Vizlet
   that loads with an old name is updated and saved, once. Dropping a new piece into an empty slot does the same:

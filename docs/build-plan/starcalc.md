@@ -29,6 +29,7 @@ StarCalc knows nothing about windows, devices, files or any game.
 | `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4, 5a, 5b |
 | `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels, color `lerp` and `dark()` | 1, 3, 5a |
 | `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError`, `LocalError`, `SlotError` and `EvalError` with editor messages | 1, 2, 3, 4, 5a, 5b |
+| `crates/starcalc/src/rename.rs` | `rename_names`: whole names renamed in source text, read loosely so a formula with an error is renamed too (Render 13b) | Render 13b |
 | `crates/starcalc/src/lexer.rs` | Tokens (`engram.<name>` one token), `tokenize`, `is_name` and `ENGRAM` (crate-private) | 1, 2, 5b |
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1, 5b |
 | `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs, locals and Engram fields with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a, 5b |

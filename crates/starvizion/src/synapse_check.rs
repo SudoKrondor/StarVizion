@@ -23,7 +23,7 @@ pub struct SynapseCheck {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InputCheck {
-    pub variable: Option<NameError>,
+    pub name: Option<NameError>,
     pub default: Option<CompileError>,
 }
 
@@ -154,7 +154,7 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
         .map(|input| {
             let value_type = starcalc_type(input.value_type);
             InputCheck {
-                variable: builder.add_input(&input.variable, value_type).err(),
+                name: builder.add_input(&input.name, value_type).err(),
                 // WHY: a default is read before anything else, so it may name nothing.
                 default: compile(
                     &input.default,
@@ -196,15 +196,25 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
     (builder.build(), check)
 }
 
-/// A variable for a new input or local labelled `label`: the label in one word with capitals
-/// ("Left Stick X" becomes `LeftStickX`, "In 2" becomes `In2`; D33), with a number added if the
-/// Synapse already uses the name or StarCalc reserves it.
-pub fn suggest_variable(label: &str, synapse: &Synapse) -> String {
-    let base = capital_case(label);
-    let base = if base.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        base
+/// `text` as a StarCalc name (D43, Alan's 13b answer 1A): one word with capitals, without the
+/// characters StarCalc cannot read ("Left stick" becomes `LeftStick`, "Roll (L)" `RollL`), with
+/// `_` before a leading digit ("2nd" becomes `_2nd`). Empty if nothing is left.
+pub fn formula_name(text: &str) -> String {
+    let name = capital_case(text);
+    if name.starts_with(|c: char| c.is_ascii_digit()) {
+        return format!("_{name}");
+    }
+    name
+}
+
+/// A name for a new input or local called `text`: [`formula_name`], `In` if that is empty, with
+/// a number added if the Synapse already uses the name or StarCalc reserves it.
+pub fn suggest_name(text: &str, synapse: &Synapse) -> String {
+    let base = formula_name(text);
+    let base = if base.is_empty() {
+        "In".to_owned()
     } else {
-        format!("In{base}")
+        base
     };
     (1..)
         .map(|n| {
@@ -222,7 +232,7 @@ fn is_free(name: &str, synapse: &Synapse) -> bool {
     let used = synapse
         .inputs()
         .iter()
-        .map(|input| input.variable.as_str())
+        .map(|input| input.name.as_str())
         .chain(synapse.locals.iter().map(|local| local.name.as_str()));
     !used.into_iter().any(|used| used == name)
         && Context::synapse()
@@ -259,37 +269,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_suggested_variable_is_the_label_in_one_word_with_capitals() {
+    fn a_suggested_name_is_the_text_in_one_word_with_capitals() {
         let synapse = Synapse::new("Empty");
         for (label, variable) in [
             ("In 1", "In1"),
             ("Left Stick X", "LeftStickX"),
             ("lateral thrust", "LateralThrust"),
             ("X", "X"),
-            ("2nd axis", "In2ndAxis"),
+            ("2nd axis", "_2ndAxis"),
+            ("Roll (L)", "RollL"),
             ("", "In"),
             ("Ä", "In"),
         ] {
-            assert_eq!(suggest_variable(label, &synapse), variable, "{label}");
+            assert_eq!(suggest_name(label, &synapse), variable, "{label}");
         }
     }
 
     #[test]
-    fn a_suggested_variable_avoids_names_in_use() {
+    fn a_suggested_name_avoids_names_in_use() {
         let mut synapse = Synapse::new("Busy");
-        synapse.add_input("X", "X", ValueType::Number);
+        synapse.add_input("X", ValueType::Number);
         synapse.locals.push(Local {
             name: "X2".to_owned(),
             expression: "X".to_owned(),
         });
-        assert_eq!(suggest_variable("X", &synapse), "X3");
-        assert_eq!(suggest_variable("Time", &synapse), "Time");
+        assert_eq!(suggest_name("X", &synapse), "X3");
+        assert_eq!(suggest_name("Time", &synapse), "Time");
     }
 
     #[test]
     fn a_valid_synapse_has_no_errors() {
         let mut synapse = Synapse::new("Deadband");
-        synapse.add_input("Stick X", "x", ValueType::Number);
+        synapse.add_input("x", ValueType::Number);
         synapse.locals.push(Local {
             name: "outside".to_owned(),
             expression: "abs(x) > 0.05".to_owned(),
@@ -306,9 +317,9 @@ mod tests {
     #[test]
     fn each_error_shows_under_its_own_field() {
         let mut synapse = Synapse::new("Broken");
-        let x = synapse.add_input("In 1", "In 1", ValueType::Number);
+        let x = synapse.add_input("In 1", ValueType::Number);
         synapse.input_mut(x).unwrap().default = "true".to_owned();
-        synapse.add_input("Y", "y", ValueType::Number);
+        synapse.add_input("y", ValueType::Number);
         synapse.locals.push(Local {
             name: "y".to_owned(),
             expression: "y * 2".to_owned(),
@@ -322,10 +333,7 @@ mod tests {
 
         let (_, check) = build(&synapse, &[]);
 
-        assert!(matches!(
-            check.inputs[0].variable,
-            Some(NameError::NotAName(_))
-        ));
+        assert!(matches!(check.inputs[0].name, Some(NameError::NotAName(_))));
         assert!(check.inputs[0].default.is_some(), "a boolean default");
         assert_eq!(check.inputs[1], InputCheck::default());
         assert!(matches!(
@@ -345,7 +353,7 @@ mod tests {
             Look::solid(Rgba::WHITE),
         );
         let mut synapse = Synapse::new("Slots");
-        synapse.add_input("Axis 1", "Axis1", ValueType::Number);
+        synapse.add_input("Axis1", ValueType::Number);
         synapse.slots.x = Some("Axis1".to_owned());
         synapse.slots.y = Some("Axis2".to_owned());
         synapse.slots.set_setting("Width", "engram.Width * 2");

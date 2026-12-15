@@ -21,6 +21,7 @@ mod functions;
 mod kept;
 mod lexer;
 mod parser;
+mod rename;
 mod synapse;
 
 pub use color::Color;
@@ -32,4 +33,5 @@ pub use error::{
 };
 pub use evaluate::{EngramValue, Value};
 pub use functions::Arity;
+pub use rename::rename_names;
 pub use synapse::{Clock, CompiledSynapse, SynapseBuilder, SynapseState};
