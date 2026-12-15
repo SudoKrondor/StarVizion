@@ -3,12 +3,11 @@
 
 // WHY: a release build on Windows is a GUI app; without this, a console window opens beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// WHY: TEMPORARY `deny`, not `forbid`, so the click-through experiment (click_through.rs) may
-// allow it for its Win32 calls alone. Back to `forbid` when the experiment is deleted.
+// WHY: `deny`, not `forbid`, so own_window.rs alone may make the unsafe calls OpenGL needs:
+// glutin's context and surface creation and glow's function loading (D47). Waiting on Alan.
 #![deny(unsafe_code)]
 
 mod app;
-mod click_through;
 mod device_names;
 mod editor_view;
 mod graph_editor;
@@ -79,9 +78,9 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
-    // WHY: TEMPORARY, click-through Method 6 (own_window.rs). winit allows one event loop per
-    // process, so StarVizion owns it and runs eframe inside it, drawing Method 6 windows between
-    // eframe's events (docs/click-through-method-6.md). Otherwise the same as `run_native`.
+    // WHY: Vizlet windows are drawn outside eframe's repaint cycle (D47, own_window.rs). winit
+    // allows one event loop per process, so StarVizion owns it and runs eframe inside it, drawing
+    // the Vizlet windows between eframe's events. Otherwise the same as `run_native`.
     let event_loop = EventLoop::<eframe::UserEvent>::with_user_event().build()?;
     let link = OwnWindowsLink::default();
     let app_link = Arc::clone(&link);

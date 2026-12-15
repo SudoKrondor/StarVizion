@@ -1,4 +1,4 @@
-//! Every shown Vizlet's window (D18, D32): one egui viewport per Vizlet, frameless, transparent,
+//! Every shown Vizlet's window (D18, D32, D47): one window per Vizlet, frameless, transparent,
 //! without OS resize handles, at its saved size and position, always on top and click-through as
 //! its settings say (`docs/vizlet-and-node-system.md`, The Vizlet). Left-drag moves it unless it
 //! is locked; right-click gives Edit, Lock/Unlock and Close (`docs/ui-layout.md`, Live Vizlet
@@ -7,21 +7,23 @@
 //! Which Vizlets are shown is kept in `shown-vizlets.json` in the per-user config folder, not in
 //! the Vizlet's own file, so a shared Vizlet does not arrive switched on.
 //!
-//! Each window draws on its own schedule (a deferred viewport), so the main window hands it what
-//! to draw through shared state, and the window hands back what the pilot did there.
+//! The windows are not eframe's (D47): `own_window.rs` draws them on StarVizion's own event loop
+//! and timer. This module decides which windows there are and what each draws: the main window
+//! hands each one what to draw through shared state, and the window hands back what the pilot
+//! did there.
 
-use crate::click_through;
-use crate::own_window::{OwnWindowsLink, Wanted};
-use crate::settings_file::LatestSave;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, PointerButton, Pos2, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
     WindowLevel,
 };
+
+use crate::own_window::{OwnWindowsLink, Wanted};
+use crate::settings_file::LatestSave;
 use serde::{Deserialize, Serialize};
 use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
 
@@ -48,7 +50,7 @@ pub struct VizletWindows {
     shown: Vec<VizletId>,
     shown_save: LatestSave<StoredShown>,
     open: HashMap<VizletId, OpenWindow>,
-    /// The windows drawn outside eframe (click-through Method 6, TEMPORARY).
+    /// The windows `own_window.rs` should have open, and what each draws.
     own: OwnWindowsLink,
 }
 
@@ -65,8 +67,6 @@ struct OpenWindow {
     /// What the window was last handed, which the next frame is compared against.
     published: Option<Frame>,
     shared: Arc<Shared>,
-    /// How the window lets clicks through (TEMPORARY, the click-through experiment).
-    method: click_through::Method,
 }
 
 /// What a window draws, and whether it may be dragged.
@@ -83,17 +83,62 @@ pub(crate) struct Shared {
     actions: Mutex<Vec<WindowAction>>,
     /// The position last reported, so a window that did not move reports nothing.
     reported: Mutex<Option<Pos2>>,
-    /// A new frame was handed over that a window drawn outside eframe has not drawn yet.
+    /// A new frame was handed over that the window has not drawn yet.
     pub(crate) changed: AtomicBool,
-    /// The main window's context, woken when the pilot does something in the window. A window
-    /// drawn outside eframe has an egui context of its own, which would not reach the main one.
+    /// The main window's context, woken when the pilot does something in the window. The window
+    /// has an egui context of its own, which would not reach the main one.
     main: OnceLock<egui::Context>,
+    /// When the window drew its recent frames, and how long each took.
+    frames: Mutex<VecDeque<(Instant, Duration)>>,
+}
+
+/// How far back the Vizlet Window tab's frames-per-second readout looks.
+const READOUT_SPAN: Duration = Duration::from_secs(1);
+
+/// What a Vizlet's window drew lately, for the Vizlet Window tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Readout {
+    /// Frames drawn in the last second.
+    pub frames: usize,
+    /// Their average time, from reading input to showing the frame.
+    pub milliseconds: f64,
 }
 
 impl Shared {
     /// The OS asked the window to close (Alt+F4).
     pub(crate) fn close_requested(&self) {
         self.push(WindowAction::Close);
+    }
+
+    /// The window drew a frame, which took `took`.
+    pub(crate) fn record_frame(&self, took: Duration) {
+        let now = Instant::now();
+        let mut frames = lock(&self.frames);
+        frames.push_back((now, took));
+        while frames
+            .front()
+            .is_some_and(|(at, _)| now.duration_since(*at) > READOUT_SPAN)
+        {
+            frames.pop_front();
+        }
+    }
+
+    fn readout(&self) -> Readout {
+        let now = Instant::now();
+        let frames = lock(&self.frames);
+        let recent: Vec<Duration> = frames
+            .iter()
+            .filter(|(at, _)| now.duration_since(*at) <= READOUT_SPAN)
+            .map(|(_, took)| *took)
+            .collect();
+        if recent.is_empty() {
+            return Readout::default();
+        }
+        let total: Duration = recent.iter().sum();
+        Readout {
+            frames: recent.len(),
+            milliseconds: total.as_secs_f64() * 1000.0 / recent.len() as f64,
+        }
     }
 
     fn push(&self, action: WindowAction) {
@@ -173,30 +218,19 @@ impl VizletWindows {
             let (Some(vizlet), Some(picture)) = (library.vizlet(id), runtime.picture(id)) else {
                 continue;
             };
-            let method = click_through::method(id);
             let window = self.open.entry(id).or_insert_with(|| OpenWindow {
                 opened_at: position(vizlet),
                 published: None,
                 shared: Arc::default(),
-                method,
             });
             window.shared.main.get_or_init(|| context.clone());
-            if window.method != method {
-                // WHY: the window that opens now (eframe's or our own) opens where the one before
-                // it was last, and draws the current frame at once.
-                window.method = method;
-                window.opened_at = position(vizlet);
-                window.published = None;
-            }
-            if method.own_window() {
-                own.insert(
-                    id,
-                    Wanted {
-                        builder: builder(vizlet, window.opened_at, method),
-                        shared: Arc::clone(&window.shared),
-                    },
-                );
-            }
+            own.insert(
+                id,
+                Wanted {
+                    builder: builder(vizlet, window.opened_at),
+                    shared: Arc::clone(&window.shared),
+                },
+            );
             let locked = vizlet.window.locked;
             let same = |frame: &Frame| frame.picture == *picture && frame.locked == locked;
             if window.published.as_ref().is_some_and(same) {
@@ -208,41 +242,16 @@ impl VizletWindows {
             };
             *lock(&window.shared.frame) = Some(frame.clone());
             window.published = Some(frame);
-            if method.own_window() {
-                window.shared.changed.store(true, Ordering::Release);
-            } else {
-                context.request_repaint_of(viewport_id(id));
-            }
+            window.shared.changed.store(true, Ordering::Release);
             redrawn += 1;
         }
         *lock(&self.own) = own;
         redrawn
     }
 
-    /// Keeps every shown window open. Called on every pass of the main window, as egui closes a
-    /// viewport that is not shown.
-    pub fn show(&self, context: &egui::Context, library: &Library) {
-        for (&id, window) in &self.open {
-            let Some(vizlet) = library.vizlet(id) else {
-                continue;
-            };
-            let method = click_through::method(id);
-            if method.own_window() {
-                // WHY: drawn outside eframe (own_window.rs); a viewport not shown here is closed.
-                continue;
-            }
-            let shared = Arc::clone(&window.shared);
-            click_through::apply(&vizlet.name, method, vizlet.window.click_through);
-            context.show_viewport_deferred(
-                viewport_id(id),
-                builder(vizlet, window.opened_at, method),
-                move |ui, _| {
-                    let started = Instant::now();
-                    draw(ui, &shared);
-                    click_through::record_frame(id, started.elapsed());
-                },
-            );
-        }
+    /// What the Vizlet's window drew lately, or `None` while it has no window.
+    pub fn readout(&self, id: VizletId) -> Option<Readout> {
+        self.open.get(&id).map(|window| window.shared.readout())
     }
 
     /// What the pilot did in the windows since the last call, oldest first.
@@ -259,18 +268,13 @@ impl VizletWindows {
     }
 }
 
-fn viewport_id(id: VizletId) -> ViewportId {
-    ViewportId::from_hash_of(("vizlet", id))
-}
-
 fn position(vizlet: &Vizlet) -> Pos2 {
     let position = vizlet.window.position;
     Pos2::new(position.x, position.y)
 }
 
-/// The window as the pilot set it up. eframe's viewports and the windows drawn outside eframe are
-/// both made from it, so they look and behave the same.
-fn builder(vizlet: &Vizlet, opened_at: Pos2, method: click_through::Method) -> ViewportBuilder {
+/// The window as the pilot set it up, which `own_window.rs` opens and keeps it as.
+fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
     let window = &vizlet.window;
     let level = if window.always_on_top {
         WindowLevel::AlwaysOnTop
@@ -284,13 +288,12 @@ fn builder(vizlet: &Vizlet, opened_at: Pos2, method: click_through::Method) -> V
         .with_transparent(true)
         .with_resizable(false)
         .with_window_level(level)
-        .with_mouse_passthrough(method.winit_passthrough(window.click_through))
+        .with_mouse_passthrough(window.click_through)
         .with_position(opened_at)
         .with_inner_size(Vec2::new(window.size.width(), window.size.height()))
 }
 
-/// The window's own pass: report what the pilot did, then draw. The same for eframe's viewports
-/// and the windows drawn outside eframe.
+/// The window's own pass: report what the pilot did, then draw.
 pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
     if ui.input(|input| input.viewport().close_requested()) {
         shared.push(WindowAction::Close);
@@ -349,4 +352,35 @@ fn report_position(ui: &Ui, shared: &Shared) {
 /// The lock, whether or not a thread panicked holding it: what it guards is replaced whole.
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_readout_counts_the_last_seconds_frames_and_their_average_time() {
+        let shared = Shared::default();
+        assert_eq!(shared.readout(), Readout::default());
+
+        shared.record_frame(Duration::from_millis(2));
+        shared.record_frame(Duration::from_millis(4));
+
+        let readout = shared.readout();
+        assert_eq!(readout.frames, 2);
+        assert!((readout.milliseconds - 3.0).abs() < 1e-9, "{readout:?}");
+    }
+
+    #[test]
+    fn frames_older_than_a_second_leave_the_readout() {
+        let shared = Shared::default();
+        let long_ago = Instant::now()
+            .checked_sub(Duration::from_secs(5))
+            .expect("the clock is past five seconds");
+        lock(&shared.frames).push_back((long_ago, Duration::from_millis(9)));
+        shared.record_frame(Duration::from_millis(1));
+
+        assert_eq!(shared.readout().frames, 1);
+        assert_eq!(lock(&shared.frames).len(), 1, "the old frame was dropped");
+    }
 }

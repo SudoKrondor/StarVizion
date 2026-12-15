@@ -30,6 +30,7 @@ use crate::graph_view::{self, Badge, GraphNode, PinKind, Source, Tint, Unwire, W
 use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
 use crate::synapse_check::CheckCache;
+use crate::vizlet_windows::Readout;
 use crate::{node_panel, window_panel};
 
 /// The open documents and what the graph area shows above them.
@@ -315,13 +316,18 @@ impl GraphEditor {
 
     /// The right panel's Vizlet Window tab for the open Vizlet. Returns the Vizlet if its window
     /// settings changed, already in the library, to be saved.
-    pub fn vizlet_window(&mut self, ui: &mut Ui, library: &mut Library) -> Option<Item> {
+    pub fn vizlet_window(
+        &mut self,
+        ui: &mut Ui,
+        library: &mut Library,
+        readout: &dyn Fn(VizletId) -> Option<Readout>,
+    ) -> Option<Item> {
         let Some(index) = self.focused().and_then(|id| self.document_index(id)) else {
             ui.weak("Open a Vizlet to edit its window.");
             return None;
         };
         let vizlet = &mut self.documents[index].vizlet;
-        vizlet.window = window_panel::show(ui, vizlet)?;
+        vizlet.window = window_panel::show(ui, vizlet, readout(vizlet.id()))?;
         library.insert_vizlet(vizlet.clone());
         Some(Item::Vizlet(vizlet.clone()))
     }

@@ -276,7 +276,10 @@ impl StarVizionApp {
                 open_window_tab |= edits.open_window_tab;
             }
             EditorPart::VizletWindow => {
-                changed.extend(self.graph_editor.vizlet_window(ui, &mut self.library));
+                let windows = &self.windows;
+                let readout = |id| windows.readout(id);
+                let library = &mut self.library;
+                changed.extend(self.graph_editor.vizlet_window(ui, library, &readout));
             }
         });
         self.library_changed(changed);
@@ -379,7 +382,6 @@ impl eframe::App for StarVizionApp {
         // WHY: a window switched on or an item edited this pass is drawn in its window now, not
         // on the next input.
         self.run_vizlets(ui.ctx(), false);
-        self.windows.show(ui.ctx(), &self.library);
     }
 
     /// Fully transparent, so the Vizlet window shows only its layer. The main window's panels

@@ -1,6 +1,8 @@
 # The click-through problem (Windows)
 
-*Written 2026-12-14 for discussion. Status: **open**, nothing decided. See also
+*Written 2026-12-14 for discussion. Status: **solved** 2026-12-15 by Method 6, now how every Vizlet window is
+drawn: [D47](DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop). Kept as the
+record of what was tried. See also
 [vr-overlay.md](vr-overlay.md) (Overlay mode, egui viewports as Vizlet windows) and
 [D32](DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet).*
 
@@ -44,7 +46,7 @@ window title.
 | 3 | No winit passthrough; StarVizion sets only `WS_EX_TRANSPARENT`, clears `WS_EX_LAYERED` | Frozen, a few fleeting frames |
 | 4 | 2, plus `RedrawWindow(hwnd, NULL, NULL, RDW_INTERNALPAINT \| RDW_UPDATENOW)` every frame | Frozen |
 | 5 | 3, plus the same forced repaint every frame | Frozen |
-| 6 | The window taken out of eframe: our own winit window and OpenGL context, drawn on our own timer, click-through by winit's cursor hit-test off ([how it works](#method-6-our-own-window-on-our-own-timer)) | To be tested by Alan |
+| 6 | The window taken out of eframe: our own winit window and OpenGL context, drawn on our own timer, click-through by winit's cursor hit-test off ([how it works](#method-6-our-own-window-on-our-own-timer)) | **Works** (Alan, 2026-12-15): keeps updating, clicks reach the game, with one or several Vizlets; OBS and Desktop+ in SteamVR capture it. Chosen: D47 |
 
 ### Method 6: our own window on our own timer
 
@@ -117,11 +119,7 @@ work on X11 ([winit issue 3509](https://github.com/rust-windowing/winit/issues/3
 
 ## State of the code
 
-- `crates/starvizion/src/click_through.rs` is committed, so the branch builds with the experiment in it.
-- `windows-sys` 0.61 (already in the lock file through winit) is a direct dependency of `starvizion` for the
-  experiment only.
-- Method 6 (`own_window.rs`, uncommitted) adds `egui-winit`, `glutin`, `glutin-winit` and `raw-window-handle` as
-  direct dependencies (all already in the lock file through eframe), turns on eframe's `glow` feature on Linux too,
-  and replaces `eframe::run_native` in `main.rs` with StarVizion's own event loop. Its `unsafe` (glutin's context
-  and surface creation, glow's function loading) is in that one module, with a `// SAFETY:` comment per call.
-- When a method is chosen, the experiment is to be deleted and `#![forbid(unsafe_code)]` restored.
+*2026-12-15, D47:* methods 1-5, the "Test: click-through method" switch, `click_through.rs` and the direct
+`windows-sys` dependency are removed. Every Vizlet window is drawn the Method 6 way (`own_window.rs`); its `unsafe`
+calls (glutin's context and surface creation, glow's function loading) are kept in that one module, each with a
+`// SAFETY:` comment.

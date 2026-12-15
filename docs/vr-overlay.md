@@ -94,10 +94,13 @@ second draw, not a second evaluation.
   freezes the window** (the game borderless): the window stops updating once Click-through is ticked. Cause, from
   winit 0.30.13's source: `set_cursor_hittest(false)` gives the window `WS_EX_TRANSPARENT | WS_EX_LAYERED`, and
   Windows does not show new OpenGL frames in a layered window drawn this way, so StarVizion keeps drawing and the
-  screen keeps the last picture. Not fixed yet. *Being tested:* a temporary "Test: click-through method" choice in the
-  Vizlet Window tab (`crates/starvizion/src/click_through.rs`, not saved): 1. winit's passthrough as now; 2. the same,
-  then `SetLayeredWindowAttributes` at full opacity; 3. only `WS_EX_TRANSPARENT`, no layered window. The one that
-  both draws and lets clicks through is kept; the rest is deleted.
+  screen keeps the last picture. *Solved 2026-12-15
+  ([D47](DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop),
+  [click-through-problem.md](click-through-problem.md)):* the real cause was that Windows holds back `WM_PAINT` from a
+  click-through window and eframe skips painting a window whose redraw does not come. Vizlet windows are now drawn
+  outside eframe, on StarVizion's own event loop and timer. Alan's tests, Windows: click-through works with one or
+  several Vizlets, and OBS and Desktop+ in SteamVR capture them. Linux not tested yet; winit's click-through is
+  reported not to work on X11 (winit issue 3509).
 - **Covered windows.** A capture window sits behind the game. Some compositors stop redrawing a window that is fully
   covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not.
   *Windows: settled, 2026-12-14 (Alan):* a fully covered window keeps moving in OBS and in Desktop+ in SteamVR. KDE on

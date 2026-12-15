@@ -23,7 +23,8 @@ only when something it shows changed.
 
 | Path | What it is | Slice |
 |---|---|---|
-| `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe, on wgpu on Linux and OpenGL (glow) on Windows (D32); no console window in Windows release builds | 1, 4 |
+| `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr), builds the winit event loop and runs eframe inside it with `eframe::create_native` (D47), the main window on wgpu on Linux and OpenGL (glow) on Windows (D32); no console window in Windows release builds | 1, 4, D47 |
+| `crates/starvizion/src/own_window.rs` | `Host`: the winit application, eframe for the main window and the Vizlet windows between its events; `OwnWindow`: a Vizlet's winit window with its own OpenGL context and egui context, drawn on StarVizion's timer (at most 120 frames a second, nothing when idle), never waiting for `WM_PAINT`; the only `unsafe` in the app (OpenGL setup) | D47 |
 | `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains input and YouTube chat, carries out what was done in Vizlet windows (Edit, Lock, Close, moved) and updates them; top bar, bottom bar, the drawer, the current view; fills each part of the Editor; hands every edited item to autosave | 1, 2, 9, 3, 10, 4 |
 | `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data; saved with the layout | 1, D46 |
 | `crates/starvizion/src/ui_layout.rs` | `Layout`, `LayoutFile`: the main window's place and size, panel sizes, view and the Vizlet tabs' dock layout in `ui-layout.json`, saved when something moves | D46 |
@@ -39,12 +40,12 @@ only when something it shows changed.
 | `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, one `.svdevice` file per device in `Devices` (D45); `signal_title`, a Signal node's title | 13a |
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `LatestSave`, which writes off the render thread and always ends with the latest value | D31, 4 |
-| `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
+| `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), the window each should have (title, size, position, always on top, click-through) handed to `own_window.rs` (D47), each window's frames-per-second readout, redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
 | `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12, 5a |
 | `crates/starvizion/src/runtime.rs` | `Runtime`: each shown Vizlet's graph as steps in evaluation order, run only where a change reaches or something ticks; its `Picture`; the `Problem`s in it | 5a |
 | `crates/starvizion/src/synapse_step.rs` | `Step`: one Synapse node running: its inputs, the Engrams coming in, its slots' values written to the Engrams going out, its errors | 5a |
 | `crates/starvizion/src/per_second.rs` | `PerSecond`: the bottom bar's evaluations and redraws per second | 5a |
-| `crates/starvizion/src/window_panel.rs` | The Vizlet Window tab: always on top, click-through, locked | 5a |
+| `crates/starvizion/src/window_panel.rs` | The Vizlet Window tab: always on top, click-through, locked; the window's frames per second and ms per frame | 5a, D47 |
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |

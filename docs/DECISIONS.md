@@ -563,6 +563,9 @@ windows to manage, now that capture keeps transparency.
 **What it changes:** D21 (egui on wgpu) holds on Linux only; on Windows egui draws through OpenGL. D18's two kinds of
 window become two uses of one window. Whether a click-through window can still be captured is not tested yet.
 
+*Amended by [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop) (2026-12-15):* Vizlet
+windows are no longer eframe viewports; they are StarVizion's own windows, drawn with OpenGL on every platform.
+
 ## D33. Engram shapes are formulas; Synapses drive their settings
 
 *Alan, 2026-12-06, answering Krondor's slot questions and build picks:
@@ -957,3 +960,35 @@ only, so a copy of "XY Position" in a second Vizlet keeps its name.
 **What it changes:** D34's docking is begun for the graph tabs only. The Signals panel and the right panel stay fixed
 panels; letting every panel dock, and tearing a tab off into its own OS window on another monitor, stay with D34's
 docking slice. "+ New Vizlet" moves above the tabs, and a tab is renamed in a field there after a double-click.
+
+## D47. Vizlet windows are drawn outside eframe, on StarVizion's own event loop
+
+*Alan, 2026-12-15, after testing click-through Method 6 on Windows. Amends
+[D32](#d32-opengl-on-windows-one-window-per-vizlet).*
+
+- **StarVizion owns the one winit event loop** and runs eframe inside it with `eframe::create_native`. eframe draws
+  only the main editor window and gets every event for it unchanged.
+- **Every Vizlet window is StarVizion's own:** a winit window with its own OpenGL context (glutin) and egui context,
+  painted with egui's glow painter (`crates/starvizion/src/own_window.rs`). After each batch of events StarVizion
+  draws the windows that have something new and swaps their buffers at once, at most 120 frames a second and
+  nothing while nothing changes. It never waits for `RedrawRequested` / `WM_PAINT`.
+- **Same window as before:** frameless, transparent, always on top as set, same title, size and position, drawn with
+  the same code. Click-through (winit's cursor hit-test off), Locked and Always on top stay separate per-Vizlet
+  switches.
+- **The Vizlet Window tab shows each window's frames per second and milliseconds per frame.**
+
+**Why:** with Click-through on, a Vizlet window froze, and one frozen window froze them all. Windows holds back
+`WM_PAINT` from a `WS_EX_TRANSPARENT` window, and eframe skips painting a window whose redraw does not arrive within
+250 ms (`MISSED_REDRAW_TIMEOUT`), for all its windows in one cycle. Five ways of setting the window's styles did not
+help ([click-through-problem.md](click-through-problem.md)). Drawing on StarVizion's own timer did: Alan's tests,
+Windows, 2026-12-15: click-through works with one or several Vizlets, the windows keep updating, and OBS and
+Desktop+ in SteamVR capture them.
+
+**What it changes:** `main.rs` builds the event loop instead of calling `eframe::run_native`. eframe is built with
+`glow` on every platform; the main window keeps wgpu on Linux (D32). OpenGL needs three `unsafe` calls (context and
+surface creation, function loading), kept in `own_window.rs`. Linux is written for (EGL under Wayland) but **not yet
+tested**; winit's click-through is reported not to work on X11
+([winit issue 3509](https://github.com/rust-windowing/winit/issues/3509)), and Wayland is what matters. The
+click-through experiment (methods 1-5, `click_through.rs`, the direct `windows-sys` dependency) is removed. The
+design and the tests: [click-through-method-6.md](click-through-method-6.md),
+[click-through-problem.md](click-through-problem.md).

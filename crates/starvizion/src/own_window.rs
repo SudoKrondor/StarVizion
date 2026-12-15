@@ -1,17 +1,13 @@
-//! TEMPORARY: click-through Method 6 (`docs/click-through-method-6.md`, `docs/click-through-problem.md`).
+//! The Vizlet windows (D47). StarVizion owns the one winit event loop and runs eframe inside it
+//! ([`Host`]); eframe draws only the main window and gets every event for it. Each shown Vizlet
+//! has a window of its own here ([`OwnWindow`]) with its own OpenGL context and egui context,
+//! drawn with egui's glow painter on StarVizion's own timer. It never waits for
+//! `RedrawRequested` / `WM_PAINT`: Windows holds that back from a click-through
+//! (`WS_EX_TRANSPARENT`) window, and eframe skips painting a window whose redraw does not come
+//! (`docs/click-through-problem.md`).
 //!
-//! StarVizion owns the one winit event loop and runs eframe inside it ([`Host`]). Every event for
-//! eframe's windows goes to eframe. A Vizlet switched to Method 6 is not an eframe viewport: it is
-//! a window of our own ([`OwnWindow`]) with its own OpenGL context and egui context, drawn with
-//! egui's glow painter on our own timer. It never waits for `RedrawRequested` / `WM_PAINT`, which
-//! Windows holds back from a click-through (`WS_EX_TRANSPARENT`) window, and which eframe waits
-//! on for all its windows at once.
-//!
-//! What such a window draws, and what the pilot does in it, goes through the same [`Shared`] and
-//! [`vizlet_windows::draw`] as eframe's Vizlet windows; its window attributes come from the same
-//! `ViewportBuilder`.
-//!
-//! Delete with the rest of the experiment once a method is chosen, or keep and tidy if this is it.
+//! What a window draws, and what the pilot does in it, goes through `vizlet_windows`' [`Shared`]
+//! and [`vizlet_windows::draw`]; its attributes come from the `ViewportBuilder` made there.
 
 #![expect(
     unsafe_code,
@@ -29,7 +25,7 @@ use eframe::{EframeWinitApplication, UserEvent, egui_glow, glow};
 use egui_winit::winit::application::ApplicationHandler;
 use egui_winit::winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use egui_winit::winit::event_loop::{ActiveEventLoop, ControlFlow};
-use egui_winit::winit::window::{Window, WindowId, WindowLevel};
+use egui_winit::winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 use glutin::config::{Config, ConfigTemplateBuilder, GlConfig as _};
 use glutin::context::{
     ContextApi, ContextAttributesBuilder, NotCurrentContext, NotCurrentGlContext as _,
@@ -41,21 +37,20 @@ use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
 use starvizion_model::VizletId;
 
-use crate::click_through;
 use crate::vizlet_windows::{self, Shared};
 
 /// The fastest a window drawn here redraws: 120 frames a second. A window with nothing new draws
 /// nothing at all.
 const MIN_FRAME_TIME: Duration = Duration::from_micros(8_333);
 
-/// What a Vizlet switched to Method 6 should look like, published by `VizletWindows` on every
-/// update and read by the [`Host`] between events.
+/// What a shown Vizlet's window should look like, published by `VizletWindows` on every update
+/// and read by the [`Host`] between events.
 pub struct Wanted {
     pub builder: ViewportBuilder,
     pub shared: Arc<Shared>,
 }
 
-/// The Method 6 windows the app wants now, by Vizlet.
+/// The Vizlet windows the app wants now, by Vizlet.
 pub type OwnWindowsLink = Arc<Mutex<HashMap<VizletId, Wanted>>>;
 
 /// The winit application: eframe, and between its events our own windows.
@@ -91,12 +86,12 @@ impl<'app> Host<'app> {
                 Some(own) => own.apply(wanted),
                 None => match OwnWindow::open(event_loop, wanted) {
                     Ok(own) => {
-                        tracing::info!(title = ?wanted.builder.title, "Method 6 window opened");
+                        tracing::info!(title = ?wanted.builder.title, "Vizlet window opened");
                         self.windows.insert(id, own);
                     }
                     Err(error) => {
-                        // WHY: a test switch; the log says why, and the Vizlet shows nothing.
-                        tracing::error!(%error, "a Method 6 window could not be opened");
+                        // WHY: the log says why, and the Vizlet shows nothing; the editor goes on.
+                        tracing::error!(%error, "a Vizlet window could not be opened");
                     }
                 },
             }
@@ -107,7 +102,7 @@ impl<'app> Host<'app> {
     fn draw_due(&mut self) -> Option<Instant> {
         let now = Instant::now();
         let mut next = None;
-        for (&id, own) in &mut self.windows {
+        for own in self.windows.values_mut() {
             if own.shared.changed.swap(false, Ordering::AcqRel) {
                 own.due = Some(now);
             }
@@ -121,8 +116,8 @@ impl<'app> Host<'app> {
                 own.due = None;
                 own.last_drawn = Some(now);
                 match own.draw() {
-                    Ok(took) => click_through::record_frame(id, took),
-                    Err(error) => tracing::warn!(%error, "a Method 6 window did not draw"),
+                    Ok(took) => own.shared.record_frame(took),
+                    Err(error) => tracing::warn!(%error, "a Vizlet window did not draw"),
                 }
                 if let Some(again) = own.due {
                     next = earliest(next, again.max(now + MIN_FRAME_TIME));
@@ -198,7 +193,7 @@ impl ApplicationHandler<UserEvent> for Host<'_> {
     }
 }
 
-/// One Vizlet window drawn outside eframe.
+/// One Vizlet's window.
 struct OwnWindow {
     /// Dropped after `gl`: the surface and context belong to the window.
     gl: Gl,
@@ -221,11 +216,32 @@ struct Gl {
     painter: egui_glow::Painter,
 }
 
+/// Takes away what Windows draws around a frameless window: egui-winit asks for the drop shadow on
+/// every undecorated window, and Windows 11 adds a 1-pixel border and rounds the corners. A Vizlet
+/// window shows only what it draws, as on Linux.
+#[cfg(windows)]
+fn without_frame_effects(attributes: WindowAttributes) -> WindowAttributes {
+    use egui_winit::winit::platform::windows::{CornerPreference, WindowAttributesExtWindows as _};
+    attributes
+        .with_undecorated_shadow(false)
+        // WHY: `None` is winit's "no border" (DWMWA_COLOR_NONE), not "default".
+        .with_border_color(None)
+        .with_corner_preference(CornerPreference::DoNotRound)
+}
+
+#[cfg(not(windows))]
+fn without_frame_effects(attributes: WindowAttributes) -> WindowAttributes {
+    attributes
+}
+
 impl OwnWindow {
     fn open(event_loop: &ActiveEventLoop, wanted: &Wanted) -> Result<OwnWindow, String> {
         let egui = egui::Context::default();
         crate::theme::apply(&egui);
-        let attributes = egui_winit::create_winit_window_attributes(&egui, wanted.builder.clone());
+        let attributes = without_frame_effects(egui_winit::create_winit_window_attributes(
+            &egui,
+            wanted.builder.clone(),
+        ));
         let template = ConfigTemplateBuilder::new()
             .with_alpha_size(8)
             .with_transparency(true);

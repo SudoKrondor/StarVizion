@@ -50,12 +50,8 @@ uuid = { version = "1.29", features = ["v4", "serde"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
 # WHY: every file in the User Library is JSON (docs/holoframes-and-persistence.md, Vizlet Persistence).
 serde_json = "1.0"
-# WHY: TEMPORARY, the click-through experiment (crates/starvizion/src/click_through.rs). Already in the build
-# through winit, so nothing new is downloaded.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
-# WHY: TEMPORARY, click-through Method 6 (crates/starvizion/src/own_window.rs): a Vizlet window drawn outside
-# eframe, on StarVizion's own winit event loop with its own OpenGL context (docs/click-through-method-6.md). All are
-# the versions eframe 0.37 already builds with; the x11, glx and wayland features are for Linux, where eframe itself
+# WHY: Vizlet windows are drawn outside eframe, on StarVizion's own winit event loop with their own OpenGL
+# contexts (D47, crates/starvizion/src/own_window.rs). All are the versions eframe 0.37 already builds with; the x11, glx and wayland features are for Linux, where eframe itself
 # runs on wgpu and so does not turn them on.
 egui-winit = { version = "0.37", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["egl", "wgl", "glx", "x11", "wayland"] }

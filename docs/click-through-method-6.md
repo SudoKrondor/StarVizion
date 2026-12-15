@@ -1,6 +1,8 @@
 # Click-through Method 6: how to draw outside eframe's repaint cycle
 
-*Written 2026-12-14 for discussion. Status: Option A **built** 2026-12-15 as Method 6, to be tested by Alan.
+*Written 2026-12-14 for discussion. Status: **solved**. Option A was built 2026-12-15 as Method 6, worked in Alan's
+tests, and is now how every Vizlet window is drawn:
+[D47](DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop).
 How it works: [click-through-problem.md](click-through-problem.md#method-6-our-own-window-on-our-own-timer). Follows
 [click-through-problem.md](click-through-problem.md). Versions checked: eframe 0.37.0, winit 0.30.13.*
 
