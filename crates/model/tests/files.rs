@@ -62,10 +62,10 @@ fn each_item_has_its_own_named_file_starting_with_the_format_version() {
     save_all(&folder, &stick.items());
 
     let expected = [
-        format!("Orange Bar-{}.engram.json", stick.engram.id()),
-        format!("Stick Dot-{}.neuronode.json", stick.neuronode.id()),
-        format!("Stick-{}.vizlet.json", stick.vizlet.id()),
-        format!("XY Position-{}.synapse.json", stick.synapse.id()),
+        format!("Orange Bar-{}.svengram", stick.engram.id()),
+        format!("Stick Dot-{}.svneuronode", stick.neuronode.id()),
+        format!("Stick-{}.svvizlet", stick.vizlet.id()),
+        format!("XY Position-{}.svsynapse", stick.synapse.id()),
     ];
     assert_eq!(folder.file_names(), expected);
     for name in expected {
@@ -86,7 +86,7 @@ fn renaming_an_item_renames_its_file() {
 
     assert_eq!(
         folder.file_names(),
-        [format!("Left Stick-{}.vizlet.json", stick.vizlet.id())]
+        [format!("Left Stick-{}.svvizlet", stick.vizlet.id())]
     );
     let reopened = open(&folder);
     assert_eq!(
@@ -107,7 +107,7 @@ fn a_renamed_item_from_an_earlier_run_still_has_one_file() {
 
     assert_eq!(
         folder.file_names(),
-        [format!("XY Pos-{}.synapse.json", stick.synapse.id())]
+        [format!("XY Pos-{}.svsynapse", stick.synapse.id())]
     );
 }
 
@@ -133,7 +133,7 @@ fn a_malformed_node_is_skipped_with_its_wire_and_the_rest_of_the_vizlet_loads() 
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &stick.items());
-    let path = file_ending(&folder, ".vizlet.json");
+    let path = file_ending(&folder, ".svvizlet");
     let mut json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     // The axis Signal, node 0: Signal numbers start at 1.
@@ -169,7 +169,7 @@ fn a_file_that_loaded_in_part_is_backed_up_before_it_is_first_overwritten() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &stick.items());
-    let path = file_ending(&folder, ".vizlet.json");
+    let path = file_ending(&folder, ".svvizlet");
     let mut json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     json["graph"]["nodes"][0]["kind"]["signal"]["number"] = 0.into();
@@ -184,7 +184,7 @@ fn a_file_that_loaded_in_part_is_backed_up_before_it_is_first_overwritten() {
     opened.folder.save(&vizlet).unwrap();
     opened.folder.save(&vizlet).unwrap();
 
-    let backup = file_ending(&folder, ".vizlet.json.bak");
+    let backup = file_ending(&folder, ".svvizlet.bak");
     assert_eq!(fs::read_to_string(backup).unwrap(), broken);
     assert_eq!(file_names_ending(&folder, ".bak").len(), 1);
     assert!(open(&folder).problems.is_empty());
@@ -195,7 +195,7 @@ fn an_earlier_backup_is_never_overwritten() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &stick.items());
-    let path = file_ending(&folder, ".vizlet.json");
+    let path = file_ending(&folder, ".svvizlet");
     let mut json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     json["graph"]["nodes"][0]["kind"]["signal"]["number"] = 0.into();
@@ -209,7 +209,7 @@ fn an_earlier_backup_is_never_overwritten() {
     opened.folder.save(&vizlet).unwrap();
 
     assert_eq!(fs::read_to_string(&earlier).unwrap(), "earlier");
-    assert!(file_ending(&folder, ".vizlet.json.2.bak").exists());
+    assert!(file_ending(&folder, ".svvizlet.2.bak").exists());
 }
 
 fn file_names_ending(folder: &TempFolder, ending: &str) -> Vec<String> {
@@ -225,7 +225,7 @@ fn a_file_from_a_newer_starvizion_is_refused_and_the_rest_loads() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &stick.items());
-    let path = file_ending(&folder, ".engram.json");
+    let path = file_ending(&folder, ".svengram");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, text.replace("\"format\": 2,", "\"format\": 3,")).unwrap();
 
@@ -247,8 +247,8 @@ fn a_file_from_a_newer_starvizion_is_refused_and_the_rest_loads() {
 #[test]
 fn a_file_without_a_format_version_or_not_json_is_reported() {
     let folder = TempFolder::new();
-    fs::write(folder.path().join("a.synapse.json"), "{\"name\": \"A\"}").unwrap();
-    fs::write(folder.path().join("b.neuronode.json"), "not json").unwrap();
+    fs::write(folder.path().join("a.svsynapse"), "{\"name\": \"A\"}").unwrap();
+    fs::write(folder.path().join("b.svneuronode"), "not json").unwrap();
 
     let opened = open(&folder);
 
@@ -269,8 +269,8 @@ fn two_files_holding_one_item_keep_the_first_and_report_the_second() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &[Item::NeuroNode(stick.neuronode.clone())]);
-    let original = file_ending(&folder, ".neuronode.json");
-    let copy = folder.path().join("Z copy.neuronode.json");
+    let original = file_ending(&folder, ".svneuronode");
+    let copy = folder.path().join("Z copy.svneuronode");
     fs::copy(&original, &copy).unwrap();
 
     let opened = open(&folder);
@@ -285,7 +285,7 @@ fn two_files_holding_one_item_keep_the_first_and_report_the_second() {
 fn other_files_in_the_folder_are_left_alone() {
     let folder = TempFolder::new();
     fs::write(folder.path().join("notes.txt"), "mine").unwrap();
-    fs::write(folder.path().join("A-1.vizlet.json.tmp"), "half").unwrap();
+    fs::write(folder.path().join("A-1.svvizlet.tmp"), "half").unwrap();
 
     let opened = open(&folder);
 
@@ -320,7 +320,7 @@ fn a_format_1_engram_is_dropped_and_reported_while_the_rest_loads() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &stick.items());
-    let old = folder.path().join("Old Bar-1.engram.json");
+    let old = folder.path().join("Old Bar-1.svengram");
     fs::write(&old, FORMAT_1_ENGRAM).unwrap();
 
     let opened = open(&folder);
@@ -341,7 +341,7 @@ fn a_format_1_synapse_loads_without_its_old_slots_each_reported() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
     save_all(&folder, &[Item::Synapse(stick.synapse.clone())]);
-    let path = file_ending(&folder, ".synapse.json");
+    let path = file_ending(&folder, ".svsynapse");
     let mut value: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     value["format"] = 1.into();

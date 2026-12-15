@@ -77,7 +77,8 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
   in the Vizlet once it loads (its window or tab opens). On another path it may be a second stick of that model, so
   the Vizlet works but is not changed.
 - **Names** (*Alan, 2026-12-13, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)*). The user's names for devices and
-  their Signals are kept by device identity in `device-names.json` in the per-user config folder. A Vizlet stores
+  their Signals are kept by device identity, one `.svdevice` file per device in `StarVizion/Devices` in the
+  per-user config folder (D45). A Vizlet stores
   none, so a new name shows everywhere at once. A hat's four directions are named as the buttons they are.
 - **While a device is connected**, Signals carry a short-lived device key instead of the full identity. A replugged
   device gets a new key and is found again by its identity.

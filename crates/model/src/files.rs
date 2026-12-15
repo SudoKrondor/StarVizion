@@ -1,5 +1,6 @@
 //! The User Library folder: one JSON file per Synapse, Engram, NeuroNode and Vizlet, named
-//! `{Name}-{ID}.<kind>.json`, read once at start and written as things change
+//! `{Name}-{ID}.svsynapse`, `.svengram`, `.svneuronode` or `.svvizlet` (D45), read once at start
+//! and written as things change
 //! (`docs/holoframes-and-persistence.md`, Vizlet Persistence; D24, D28).
 //!
 //! Every file starts with the shared format version, `"format": 2`. A file from a newer
@@ -273,10 +274,10 @@ impl Kind {
 
     fn extension(self) -> &'static str {
         match self {
-            Kind::Synapse => ".synapse.json",
-            Kind::Engram => ".engram.json",
-            Kind::NeuroNode => ".neuronode.json",
-            Kind::Vizlet => ".vizlet.json",
+            Kind::Synapse => ".svsynapse",
+            Kind::Engram => ".svengram",
+            Kind::NeuroNode => ".svneuronode",
+            Kind::Vizlet => ".svvizlet",
         }
     }
 
@@ -506,7 +507,7 @@ fn enveloped<T: Serialize>(item: &T) -> String {
     json
 }
 
-/// `{Name}-{ID}.<kind>.json`. The name part is only there so a person browsing the folder knows
+/// `{Name}-{ID}.sv<kind>`. The name part is only there so a person browsing the folder knows
 /// the file; StarVizion finds items by the id stored inside.
 fn file_name(item: &Item) -> String {
     let id = match item.id() {
@@ -524,7 +525,7 @@ fn file_name(item: &Item) -> String {
 
 /// The name with every character Windows or Linux refuses in a file name replaced by `_`, cut to
 /// [`MAX_NAME_CHARS`]; "Unnamed" if nothing is left.
-fn file_safe_name(name: &str) -> String {
+pub fn file_safe_name(name: &str) -> String {
     let safe: String = name
         .trim()
         .chars()
@@ -695,11 +696,9 @@ mod tests {
 
     #[test]
     fn the_kind_is_read_from_the_end_of_the_file_name() {
-        assert_eq!(
-            Kind::of_file_name("Stick-1.vizlet.json"),
-            Some(Kind::Vizlet)
-        );
-        assert_eq!(Kind::of_file_name("Stick-1.vizlet.json.tmp"), None);
+        assert_eq!(Kind::of_file_name("Stick-1.svvizlet"), Some(Kind::Vizlet));
+        assert_eq!(Kind::of_file_name("Stick-1.svvizlet.tmp"), None);
         assert_eq!(Kind::of_file_name("notes.json"), None);
+        assert_eq!(Kind::of_file_name("Stick-1.vizlet.json"), None);
     }
 }

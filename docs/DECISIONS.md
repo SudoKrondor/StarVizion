@@ -676,7 +676,9 @@ SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
 - **Ids and names (Pick 8).** Every saved item (Vizlet, Synapse, Engram, NeuroNode, template, group) has a generated
   UUID. A duplicate id can only come from outside StarVizion (a file copied by hand, an item imported twice), and the
   newcomer gets a fresh id instead of one being silently dropped. **Names are unique per kind:** a Synapse, an Engram,
-  a NeuroNode, a Vizlet and a Signal may all be called "Throttle", but never two Synapses or two Vizlets. Naming,
+  a NeuroNode, a Vizlet and a Signal may all be called "Throttle", but never two Synapses or two Vizlets. *Changed
+  by [D45](#d45-our-own-file-extensions-one-file-per-device-names-unique-in-the-library-only):* unique in the
+  Library only; a copy inside a Vizlet keeps its name. Naming,
   renaming and saving refuse a taken name, and new items number themselves ("New Synapse 2"). Autosave 500 ms after
   the first change is confirmed (D30).
 - **File versions.** Every file carries the StarVizion version that saved it (`"starvizion": "0.01"`) and its format
@@ -871,7 +873,8 @@ replaces the Sensory and Motor buttons, and a new Synapse is empty: drop sockets
   VID_serial, or VID_PID without a serial. A StarCalc name cannot start with a digit, so a fixed letter goes first:
   `D3344_080E2000_Axis1`. The plain names come back once the clash is gone. Two Synapse outputs that clash get their
   Synapse's name in front; what is still tied gets `_2`.
-- **Device names** live in one database keyed by device ID (VID, PID and USB serial), holding the user's names for
+- **Device names** live in one database keyed by device ID (VID, PID and USB serial; *one `.svdevice` file per
+  device since [D45](#d45-our-own-file-extensions-one-file-per-device-names-unique-in-the-library-only)*), holding the user's names for
   each device and its axes, buttons and hats. Renaming a Signal's piece writes there. Vizlets pick the names up when
   they load, which is when a Vizlet's tab or window opens; other files are never rewritten for a rename. A hat's four
   directions are named like buttons. Alike devices without a serial are told apart by their path. Later: "name your devices" at
@@ -900,6 +903,33 @@ toolbar's starting pins; the pin shapes in `ui-layout.md`. Those describe the ap
 **What it changes:** "Synapses are shared across Vizlets" (D22 and `StarVizion-Data-Flow.md`), and taking a removed
 pin's wires off in every Vizlet (Render slice 10).
 
-**Open:** D35 makes names unique per kind across the whole Library, so a copy of "XY Position" in a second Vizlet would
-have to be "XY Position 2". The app does not enforce unique names yet. To settle before copying from the Library is
-built: unique in the Library only, or everywhere.
+**Settled (Alan, 2026-12-14, [D45](#d45-our-own-file-extensions-one-file-per-device-names-unique-in-the-library-only)):** names are unique per kind in the Library
+only, so a copy of "XY Position" in a second Vizlet keeps its name.
+
+## D45. Our own file extensions; one file per device; names unique in the Library only
+
+*Alan, 2026-12-14.*
+
+- **Each kind of file has its own extension, with JSON inside:** `.svvizlet`, `.svsynapse`, `.svengram` and
+  `.svneuronode`, and later `.svgroup` (a group saved to the Library) and `.svholoframe`. They replace
+  `.vizlet.json` and the like. The name stays `{Name}-{ID}`, the ID kept while every Vizlet's pieces share one
+  folder, where names can repeat. Older files are not read: before 1.0 nothing is kept compatible (D9), and Alan's
+  own files were renamed by hand once, after a backup.
+- **The app's own settings stay `.json`:** `youtube.json` and `shown-vizlets.json` are not things a user shares.
+- **One file per device:** `{Name}-{VID}_{PID}_{serial}.svdevice` (without `_{serial}` when the device has none), JSON
+  inside with the device's identity, its name and its axis, button and hat names, in `StarVizion/Devices` in the
+  per-user config folder. It replaces `device-names.json`. The identity inside is what matches the stick; the file
+  name is for people and follows the device's name, `Unnamed` until it has one. Two alike devices without a serial
+  get `-2` and on. A file that cannot be read is reported in the Signals panel and never written over or removed;
+  one that names a device another file already names is skipped the same way. A device left with no names loses its
+  file.
+- **Names are unique per kind in the Library only.** Two Synapses, two Engrams, two NeuroNodes, two groups or two
+  Vizlets in the Library never share a name; a Synapse and an Engram may. A copy inside a Vizlet keeps its name, so
+  using "XY Position" in two Vizlets needs no "XY Position 2". This settles D44's open point.
+- **Planned, not built: a Vizlet holds its own pieces.** Since D44 nothing is shared between Vizlets, so a Vizlet's
+  Synapses, Engrams and NeuroNodes can live inside its `.svvizlet`. One file is then a whole Vizlet to share, and the
+  Library holds only what the user saves to it, whose files can drop the ID. Model slice 7, before copying from the
+  Library is built.
+
+**What it changes:** the file names in `holoframes-and-persistence.md` and the Model brief; `device-names.json`
+(D43, Render slice 13a); D35's Pick 8, where names were unique across the whole Library, copies included.

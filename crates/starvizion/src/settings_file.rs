@@ -1,6 +1,6 @@
 //! The app's own small settings files, in `StarVizion/` in the per-user config folder
-//! (`~/.config` on Linux, `%APPDATA%` on Windows): `youtube.json`, `shown-vizlets.json` and
-//! `device-names.json`.
+//! (`~/.config` on Linux, `%APPDATA%` on Windows): `youtube.json`, `shown-vizlets.json`, and
+//! each device's `.svdevice` file in `Devices`.
 //! Each is JSON with the shared format version first (D28), written whole to a temporary file
 //! and renamed into place, so a crash never leaves half a file. Only their owner can read them,
 //! as one holds the YouTube API key.

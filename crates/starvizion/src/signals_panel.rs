@@ -78,8 +78,7 @@ pub fn show(
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
     if let Some(error) = names.error() {
-        let message = format!("Names are not saved: {error}");
-        ui.colored_label(ui.visuals().error_fg_color, message);
+        ui.colored_label(ui.visuals().error_fg_color, error);
     }
     ui.label(RichText::new("DEVICES").small().weak());
     if devices.is_empty() {

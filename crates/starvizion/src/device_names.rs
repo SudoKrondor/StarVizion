@@ -1,47 +1,60 @@
-//! The user's names for devices and their Signals, kept in one place and keyed by device (D43):
-//! `device-names.json` in the per-user config folder. A Vizlet stores no Signal name of its own,
-//! so a new name shows everywhere at once and no Vizlet file is touched.
+//! The user's names for devices and their Signals, keyed by device (D43): one file per device,
+//! `{Name}-{VID}_{PID}_{serial}.svdevice` in `Devices` in the per-user config folder (D45). The
+//! identity inside the file is what finds the device; the file name is for people, and follows
+//! the device's name. A Vizlet stores no Signal name of its own, so a new name shows everywhere at
+//! once and no Vizlet file is touched.
 
+use std::collections::HashSet;
+use std::fs;
+use std::io;
 use std::num::NonZeroU16;
-use std::path::PathBuf;
-use std::thread::JoinHandle;
+use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
-use starvizion_model::{DeviceIdentity, Signal, SignalKind};
+use starvizion_model::{DeviceIdentity, Signal, SignalKind, file_safe_name};
 
 use crate::settings_file;
 use crate::signal_table::SignalTable;
 
-const FILE: &str = "device-names.json";
+const FOLDER: &str = "Devices";
+const EXTENSION: &str = "svdevice";
 
 /// How long after the first unsaved change the names are written, so typing a name is one save.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 pub struct DeviceNames {
     devices: Vec<NamedDevice>,
-    /// Where the names are saved, or why they cannot be. A file that could not be read is left
-    /// alone, never written over.
-    path: Result<PathBuf, String>,
+    /// The folder the names are saved in, or why they cannot be.
+    folder: Result<PathBuf, String>,
+    /// Files that could not be read. They are left alone: never written over or removed.
+    unreadable: HashSet<PathBuf>,
+    /// Why each of them could not be read.
+    problems: Vec<String>,
     /// When the first change not yet saved was made.
     unsaved_since: Option<Instant>,
     /// The last save, which the next one waits for: two at once would write the same file.
     saving: Option<JoinHandle<()>>,
 }
 
-/// The file's contents.
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
-struct StoredNames {
-    devices: Vec<NamedDevice>,
-}
-
-/// One device's names. A blank name is no name.
+/// One device's names, and its file's contents. A blank name is no name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct NamedDevice {
     device: DeviceIdentity,
     name: String,
     signals: Vec<NamedSignal>,
+    /// The file the names were read from or last saved to.
+    #[serde(skip)]
+    file: Option<PathBuf>,
+}
+
+/// One save: the files to write, then the files to remove.
+#[derive(Debug, Default)]
+struct Save {
+    writes: Vec<(PathBuf, NamedDevice)>,
+    removes: Vec<PathBuf>,
 }
 
 /// A hat's four directions are buttons, as everywhere else.
@@ -55,28 +68,67 @@ struct NamedSignal {
 impl DeviceNames {
     /// Reads the saved names.
     pub fn load() -> DeviceNames {
-        DeviceNames::load_from(settings_file::path(FILE))
+        DeviceNames::load_from(settings_file::path(FOLDER))
     }
 
-    fn load_from(path: Result<PathBuf, String>) -> DeviceNames {
-        let read = path.and_then(|path| {
-            let stored = settings_file::load::<StoredNames>(&path)?;
-            Ok((path, stored.unwrap_or_default()))
-        });
-        let (path, stored) = match read {
-            Ok((path, stored)) => (Ok(path), stored),
-            Err(error) => {
-                // WHY: devices still work by their numbers; the Signals panel says why their
-                // names are gone.
-                tracing::error!("the device names are off: {error}");
-                (Err(error), StoredNames::default())
-            }
-        };
-        DeviceNames {
-            devices: stored.devices,
-            path,
+    fn load_from(folder: Result<PathBuf, String>) -> DeviceNames {
+        let mut names = DeviceNames {
+            devices: Vec::new(),
+            folder,
+            unreadable: HashSet::new(),
+            problems: Vec::new(),
             unsaved_since: None,
             saving: None,
+        };
+        match names.folder.clone() {
+            Ok(folder) => names.read(&folder),
+            // WHY: devices still work by their numbers; the Signals panel says why their names
+            // are gone.
+            Err(error) => tracing::error!("the device names are off: {error}"),
+        }
+        names
+    }
+
+    /// Reads every `.svdevice` file in `folder`. A file that cannot be read, or that names a
+    /// device another file already named, is reported and kept out of the way.
+    fn read(&mut self, folder: &Path) {
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            // WHY: no folder is the first run, not a fault.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+            Err(error) => {
+                let error = format!("{} could not be read: {error}", folder.display());
+                tracing::error!("the device names are off: {error}");
+                self.folder = Err(error);
+                return;
+            }
+        };
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|found| found == EXTENSION))
+            .collect();
+        // WHY: of two files for one device, the same one wins on every run.
+        files.sort();
+        for file in files {
+            let problem = match settings_file::load::<NamedDevice>(&file) {
+                Ok(Some(device)) if self.devices.iter().any(|d| d.device == device.device) => {
+                    format!(
+                        "{} names a device another file already names",
+                        file.display()
+                    )
+                }
+                Ok(Some(mut device)) => {
+                    device.file = Some(file);
+                    self.devices.push(device);
+                    continue;
+                }
+                // WHY: removed between listing and reading; nothing to load.
+                Ok(None) => continue,
+                Err(error) => error,
+            };
+            tracing::error!("device names skipped: {problem}");
+            self.problems.push(problem);
+            self.unreadable.insert(file);
         }
     }
 
@@ -86,9 +138,16 @@ impl DeviceNames {
         DeviceNames::load_from(Err("a test saves nothing".to_owned()))
     }
 
-    /// Why names are neither read nor saved, if they are not.
-    pub fn error(&self) -> Option<&str> {
-        self.path.as_ref().err().map(String::as_str)
+    /// What went wrong reading or saving names, if anything did, for the Signals panel.
+    pub fn error(&self) -> Option<String> {
+        if let Err(error) = &self.folder {
+            return Some(format!("Names are not saved: {error}"));
+        }
+        let first = self.problems.first()?;
+        Some(match self.problems.len() {
+            1 => format!("Some names were not read: {first}"),
+            count => format!("Some names were not read: {first} (and {} more)", count - 1),
+        })
     }
 
     /// The user's name for a device.
@@ -164,26 +223,61 @@ impl DeviceNames {
             return;
         }
         self.unsaved_since = None;
-        self.saving =
-            settings_file::save_in_background(&self.path, self.to_stored(), "device names");
+        let save = self.plan_save();
+        let spawned = thread::Builder::new()
+            .name("device-names-save".to_owned())
+            .spawn(move || save.run());
+        self.saving = spawned
+            .inspect_err(|error| tracing::error!("the device names were not saved: {error}"))
+            .ok();
     }
 
     fn changed(&mut self) {
         self.unsaved_since.get_or_insert_with(Instant::now);
     }
 
-    /// The names as saved: trimmed, without blank ones and devices left with none.
-    fn to_stored(&self) -> StoredNames {
-        let mut devices = self.devices.clone();
-        for device in &mut devices {
+    /// What saving writes and removes: names trimmed, blank ones dropped, the file of a device
+    /// left with none removed, and each other device's file named after the device. Each device
+    /// is from now on kept under the file planned for it.
+    fn plan_save(&mut self) -> Save {
+        let Ok(folder) = self.folder.clone() else {
+            return Save::default();
+        };
+        let mut save = Save::default();
+        for device in &mut self.devices {
             device.name = device.name.trim().to_owned();
             for signal in &mut device.signals {
                 signal.name = signal.name.trim().to_owned();
             }
             device.signals.retain(|signal| !signal.name.is_empty());
         }
-        devices.retain(|device| !device.name.is_empty() || !device.signals.is_empty());
-        StoredNames { devices }
+        self.devices.retain(|device| {
+            let named = !device.name.is_empty() || !device.signals.is_empty();
+            if !named && let Some(file) = &device.file {
+                save.removes.push(file.clone());
+            }
+            named
+        });
+        let mut taken: HashSet<PathBuf> = self.unreadable.clone();
+        for index in 0..self.devices.len() {
+            // WHY: a device not yet planned still has its file, which no other may take.
+            let still_held = self.devices[index + 1..]
+                .iter()
+                .filter_map(|device| device.file.clone());
+            let held: HashSet<PathBuf> = taken.iter().cloned().chain(still_held).collect();
+            let device = &mut self.devices[index];
+            let target = free_file(&folder, device, &held);
+            taken.insert(target.clone());
+            if let Some(old) = device.file.replace(target.clone())
+                && old != target
+            {
+                save.removes.push(old);
+            }
+            save.writes.push((target, device.clone()));
+        }
+        // WHY: an old file name another device now takes is written, not removed.
+        save.removes.retain(|file| !taken.contains(file));
+        save
     }
 
     /// The place of a device's names. A device seen this session is looked up as it is now, so
@@ -216,6 +310,7 @@ impl DeviceNames {
                 device: identity.clone(),
                 name: String::new(),
                 signals: Vec::new(),
+                file: None,
             });
             self.devices.len() - 1
         });
@@ -236,14 +331,56 @@ impl Drop for DeviceNames {
         if self.unsaved_since.is_none() {
             return;
         }
-        let saved = self
-            .path
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|path| settings_file::save(path, &self.to_stored()));
-        if let Err(error) = saved {
+        if let Err(error) = &self.folder {
             tracing::error!("the device names were not saved: {error}");
+            return;
         }
+        self.plan_save().run();
+    }
+}
+
+impl Save {
+    /// Writes first, then removes, so a crash between the two leaves a name twice, never lost.
+    fn run(self) {
+        for (file, device) in self.writes {
+            if let Err(error) = settings_file::save(&file, &device) {
+                tracing::error!("device names not saved: {error}");
+            }
+        }
+        for file in self.removes {
+            match fs::remove_file(&file) {
+                Ok(()) => {}
+                // WHY: removed outside StarVizion already.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => tracing::error!("{} could not be removed: {error}", file.display()),
+            }
+        }
+    }
+}
+
+/// `{Name}-{VID}_{PID}_{serial}.svdevice`, without the serial when there is none, with `-2` and
+/// on when that file is `held` by another device or could not be read.
+fn free_file(folder: &Path, device: &NamedDevice, held: &HashSet<PathBuf>) -> PathBuf {
+    let base = format!(
+        "{}-{}",
+        file_safe_name(&device.name),
+        device_id(&device.device)
+    );
+    (1..)
+        .map(|number: u32| match number {
+            1 => folder.join(format!("{base}.{EXTENSION}")),
+            _ => folder.join(format!("{base}-{number}.{EXTENSION}")),
+        })
+        .find(|file| !held.contains(file))
+        .expect("some number is free")
+}
+
+/// The device ID in a file name: `3344_83F4_080E2000`, or `3344_83F4` without a serial.
+fn device_id(device: &DeviceIdentity) -> String {
+    let ids = format!("{:04X}_{:04X}", device.vendor_id(), device.product_id());
+    match device.serial() {
+        Some(serial) => format!("{ids}_{}", file_safe_name(serial)),
+        None => ids,
     }
 }
 
@@ -289,8 +426,22 @@ mod tests {
         table
     }
 
+    fn devices_folder(folder: &Folder) -> PathBuf {
+        folder.file().with_file_name(FOLDER)
+    }
+
     fn names_in(folder: &Folder) -> DeviceNames {
-        DeviceNames::load_from(Ok(folder.file()))
+        DeviceNames::load_from(Ok(devices_folder(folder)))
+    }
+
+    /// The `.svdevice` files' names, sorted.
+    fn files_in(folder: &Folder) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(devices_folder(folder))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
@@ -364,15 +515,63 @@ mod tests {
     }
 
     #[test]
+    fn each_device_has_a_file_named_after_it_and_renamed_with_it() {
+        let folder = Folder::new("names-files");
+        let (left, plain) = (stick(Some("A1"), "a"), stick(None, "b"));
+        let table = table_of(&[&left, &plain]);
+        let mut names = names_in(&folder);
+        names.set_device_name(&left, &table, "Left".to_owned());
+        names.set_signal_name(&plain, AXIS, ONE, &table, "Rudder".to_owned());
+        names.plan_save().run();
+        assert_eq!(
+            files_in(&folder),
+            ["Left-3344_83F4_A1.svdevice", "Unnamed-3344_83F4.svdevice"]
+        );
+
+        names.set_device_name(&left, &table, "Left Stick".to_owned());
+        names.set_signal_name(&plain, AXIS, ONE, &table, String::new());
+        names.plan_save().run();
+
+        assert_eq!(files_in(&folder), ["Left Stick-3344_83F4_A1.svdevice"]);
+        assert_eq!(
+            names_in(&folder).device_name(&left, &table),
+            Some("Left Stick")
+        );
+    }
+
+    #[test]
+    fn two_alike_sticks_without_a_serial_get_a_file_each() {
+        let folder = Folder::new("names-alike");
+        let (a, b) = (stick(None, "a"), stick(None, "b"));
+        let table = table_of(&[&a, &b]);
+        let mut names = names_in(&folder);
+        names.set_device_name(&a, &table, "Twin".to_owned());
+        names.set_device_name(&b, &table, "Twin".to_owned());
+        drop(names);
+        assert_eq!(
+            files_in(&folder),
+            ["Twin-3344_83F4-2.svdevice", "Twin-3344_83F4.svdevice"]
+        );
+        let names = names_in(&folder);
+        assert_eq!(names.devices.len(), 2);
+    }
+
+    #[test]
     fn a_damaged_file_is_reported_and_never_written_over() {
         let folder = Folder::new("names-damaged");
-        fs::create_dir_all(folder.file().parent().unwrap()).unwrap();
-        fs::write(folder.file(), "{ broken").unwrap();
+        let damaged = devices_folder(&folder).join("Left-3344_83F4_A1.svdevice");
+        fs::create_dir_all(devices_folder(&folder)).unwrap();
+        fs::write(&damaged, "{ broken").unwrap();
         let device = stick(Some("A1"), "a");
         let mut names = names_in(&folder);
         assert!(names.error().is_some());
         names.set_device_name(&device, &table_of(&[&device]), "Left".to_owned());
         drop(names);
-        assert_eq!(fs::read_to_string(folder.file()).unwrap(), "{ broken");
+        assert_eq!(fs::read_to_string(&damaged).unwrap(), "{ broken");
+        assert!(
+            devices_folder(&folder)
+                .join("Left-3344_83F4_A1-2.svdevice")
+                .exists()
+        );
     }
 }

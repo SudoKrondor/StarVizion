@@ -32,7 +32,7 @@ fn the_latest_change_is_written_once_and_what_is_unsaved_is_written_when_it_stop
 
     let names = folder.file_names();
     assert_eq!(names.len(), 4, "{names:?}");
-    assert!(names.contains(&format!("XY Pos-{}.synapse.json", stick.synapse.id())));
+    assert!(names.contains(&format!("XY Pos-{}.svsynapse", stick.synapse.id())));
     let reopened = LibraryFolder::open(folder.path()).unwrap();
     assert!(reopened.problems.is_empty(), "{:?}", reopened.problems);
     assert_eq!(

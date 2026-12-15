@@ -34,7 +34,7 @@ only when something it shows changed.
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's variable and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `suggest_variable` (one word with capitals), `starcalc_type` | 10, Model 5, 5a |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal`, renamed with a double-click | 2, D31, 13a |
-| `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, in `device-names.json`; `signal_title`, a Signal node's title | 13a |
+| `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, one `.svdevice` file per device in `Devices` (D45); `signal_title`, a Signal node's title | 13a |
 | `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `save_in_background` | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`), one deferred egui viewport each (title, size, position, always on top, click-through), redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s | 4 |
@@ -62,6 +62,13 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-14 (not a slice): device names moved from `device-names.json` to one
+  `{Name}-{VID}_{PID}_{serial}.svdevice` file per device in `StarVizion/Devices`
+  ([D45](../DECISIONS.md#d45-our-own-file-extensions-one-file-per-device-names-unique-in-the-library-only)), and
+  the Library files to `.svvizlet` and the like. `DeviceNames::plan_save` names each file and works out what to
+  remove; `Save::run` writes before it removes. Alan's files were backed up to `StarVizion-backup-2026-12-14` in
+  `%APPDATA%` and renamed by hand. Checks still pending for 13a and 5a.
 
 - 2026-12-13, slice 13a built (checks pending).
   - Decided (Alan): nothing is shared live between Vizlets

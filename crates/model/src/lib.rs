@@ -43,7 +43,7 @@ pub use engram::{
 };
 pub use files::{
     FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder, LoadProblem,
-    OpenedLibrary,
+    OpenedLibrary, file_safe_name,
 };
 pub use graph::{
     DanglingReference, Endpoint, Graph, GraphError, GraphPosition, Group, Node, NodeId, NodeKind,

@@ -34,7 +34,7 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
 | `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order, `SynapseKind`, `NeuroNodeMode` | 1 |
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
-| `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.<kind>.json` file per item, `"format": 2` (format 1 upgraded: old Engrams dropped, old slots dropped and reported), atomic writes, rename with the item | 2, 5 |
+| `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.sv<kind>` file per item (D45), `"format": 2` (format 1 upgraded: old Engrams dropped, old slots dropped and reported), atomic writes, rename with the item | 2, 5 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
 | `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
 | `Graph::remove_pin_wires` | Take every wire off one pin of a Synapse, after the pin was removed or retyped | Render 10 |
@@ -51,6 +51,12 @@ The device identity type lives here (`DeviceIdentity`, D25), added by Input slic
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-14 (not a slice): Alan chose our own extensions
+  ([D45](../DECISIONS.md#d45-our-own-file-extensions-one-file-per-device-names-unique-in-the-library-only)):
+  `.svsynapse`, `.svengram`, `.svneuronode`, `.svvizlet`, JSON inside, ID still in the name; `.svgroup` and
+  `.svholoframe` come with the slices that save them. `file_safe_name` is now public, for the `.svdevice` files.
+  Names are unique per kind in the Library only (slice 6). Slice 7 added: a Vizlet holds its own pieces.
 
 - 2026-12-12 (code-integrity review of 94e7102, not a slice). **Fixed now:** `Setting::set` replaces
   `SettingValueMut` and refuses a changed type or a number that is not finite, and a stored Engram with one is
@@ -123,7 +129,7 @@ Hand-off notes, newest first:
     on the UI thread before the first frame (not the render loop), which is fine for now; a large library may want
     it moved to a thread later.
   - Changed from the plan: names are trimmed of spaces at both ends, but trailing dots are not removed, because
-    `-{ID}.<kind>.json` always follows the name, so the name part never ends a file name.
+    `-{ID}.<kind>.json` (`.sv<kind>` since D45) always follows the name, so the name part never ends a file name.
   - Not built: deleting an item's file (needed when the editor deletes a Synapse or Vizlet), choosing the folder in
     Global Settings, listing load problems in the Problems panel (Render 3 or the Problems slice), stale `.tmp` files
     are left alone. Duplicate node ids inside one graph, or one Synapse twice in a graph, are not checked on load.
@@ -238,12 +244,25 @@ graphs that named it keep the one they loaded first), reported as a load problem
 renaming, saving and import use, with new items numbered ("New Synapse 2"); and the `"starvizion"` version stamp
 written beside `"format"` in every file.
 
+*Changed by D45 (2026-12-14):* names are unique per kind in the Library only; a copy inside a Vizlet keeps its
+name. Groups saved to the Library (`.svgroup`) count as a kind.
+
 Done when: tests for two files with one id both loading, a taken name refused per kind but allowed across kinds,
 numbering of new items, and the stamp written and read.
 
+### 7. A Vizlet holds its own pieces: todo (before copying from the Library)
+
+*Added 2026-12-14 (Alan, D45). Planned, not to build yet.* Produces: a Vizlet's Synapses, Engrams and NeuroNodes
+stored inside its `.svvizlet`, so one file is a whole Vizlet to share; the User Library holds only what the user
+saves to it (Synapses, Engrams, groups as `.svgroup`), whose file names can then drop the ID; Vizlets of the old
+layout converted once. Depends on slice 6. Must come before using a Library item in a Vizlet (a copy, D44) is built.
+
+Done when: tests for a round trip of a Vizlet with its pieces inside, two Vizlets each with their own "XY Position",
+and a Library item copied into a Vizlet without changing the Library's file.
+
 ### 3. HoloFrames: todo
 
-Produces: HoloFrame data and `{Name}-{ID}.holoframe.json` files, membership by Vizlet id (a Vizlet in several),
+Produces: HoloFrame data and `{Name}-{ID}.svholoframe` files, membership by Vizlet id (a Vizlet in several),
 mode assignment and window kind override as plain data. Not needed for 0.01.
 
 ### 4. Export and import: todo
