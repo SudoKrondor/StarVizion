@@ -28,6 +28,16 @@ pub fn show(ui: &mut Ui, vizlet: &Vizlet) -> Option<WindowSettings> {
     }
     click_through::set_method(vizlet.id(), method);
     ui.weak("Pick one, tick Click-through, move the stick: does the dot move, and do clicks reach the game?");
+    let (frames, ms) = click_through::readout(vizlet.id());
+    ui.label(format!("Window: {frames} frames/s, {ms:.2} ms per frame"))
+        .on_hover_text(
+            "Frames this Vizlet's window drew in the last second, and the average time of each. \
+             Methods 1-5: StarVizion's part of eframe's pass only, without eframe's own painting. \
+             Method 6: the whole frame, from reading input to swapping the buffers.",
+        );
+    // WHY: the readout changes while nothing else in the main window does.
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs(1));
     ui.separator();
     ui.weak("Size, background and when to show come in a later slice.");
     (window != vizlet.window).then_some(window)

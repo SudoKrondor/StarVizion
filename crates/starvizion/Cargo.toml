@@ -16,7 +16,9 @@ starvizion-render.workspace = true
 starvizion-provider-api.workspace = true
 starvizion-plugin-elite-intel.workspace = true
 starvizion-youtube.workspace = true
-eframe.workspace = true
+# WHY: `glow` on every platform for click-through Method 6's own windows (own_window.rs, TEMPORARY); the main
+# window keeps wgpu on Linux (D32).
+eframe = { workspace = true, features = ["glow"] }
 egui.workspace = true
 egui-snarl.workspace = true
 egui_dock.workspace = true
@@ -25,6 +27,11 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# WHY: TEMPORARY, click-through Method 6 (own_window.rs).
+egui-winit.workspace = true
+glutin.workspace = true
+glutin-winit.workspace = true
+raw-window-handle.workspace = true
 
 # WHY: Vizlet windows are drawn with OpenGL on Windows, where wgpu cannot make a window transparent
 # on the desktop (D32).

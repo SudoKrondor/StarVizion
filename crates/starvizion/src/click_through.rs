@@ -6,8 +6,9 @@
 //! Windows it stops showing new frames. Each method here is a way to try, picked per Vizlet in
 //! the Vizlet Window tab while StarVizion runs. Nothing is saved.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use starvizion_model::VizletId;
 
@@ -29,15 +30,20 @@ pub enum Method {
     LayeredAlphaPaintNow,
     /// Method 3, made to paint now each frame.
     TransparentPaintNow,
+    /// The window is taken out of eframe: StarVizion's own winit window and OpenGL context, drawn
+    /// on StarVizion's own timer, never waiting for `WM_PAINT` (`own_window.rs`,
+    /// `docs/click-through-method-6.md`). Click-through is winit's cursor hit-test off.
+    OwnWindow,
 }
 
 impl Method {
-    pub const ALL: [Method; 5] = [
+    pub const ALL: [Method; 6] = [
         Method::Winit,
         Method::WinitLayeredAlpha,
         Method::TransparentOnly,
         Method::LayeredAlphaPaintNow,
         Method::TransparentPaintNow,
+        Method::OwnWindow,
     ];
 
     pub fn label(self) -> &'static str {
@@ -47,7 +53,13 @@ impl Method {
             Method::TransparentOnly => "3. transparent style only",
             Method::LayeredAlphaPaintNow => "4. method 2 + paint now",
             Method::TransparentPaintNow => "5. method 3 + paint now",
+            Method::OwnWindow => "6. own window, own timer",
         }
+    }
+
+    /// Whether the window is drawn outside eframe (`own_window.rs`).
+    pub fn own_window(self) -> bool {
+        self == Method::OwnWindow
     }
 
     /// Whether winit's own mouse passthrough is switched on.
@@ -68,6 +80,50 @@ pub fn method(id: VizletId) -> Method {
 pub fn set_method(id: VizletId, method: Method) {
     let mut methods = METHODS.lock().unwrap_or_else(PoisonError::into_inner);
     methods.insert(id, method);
+}
+
+/// The frames each Vizlet window drew in the last second, and how long each took.
+// WHY: as METHODS: written where a window draws, read by the Vizlet Window tab.
+static FRAMES: LazyLock<Mutex<HashMap<VizletId, Frames>>> = LazyLock::new(Mutex::default);
+
+/// When each recent frame was drawn, and how long it took.
+type Frames = VecDeque<(Instant, Duration)>;
+
+const READOUT_SPAN: Duration = Duration::from_secs(1);
+
+/// A Vizlet window drew a frame, which took `took`.
+pub fn record_frame(id: VizletId, took: Duration) {
+    let now = Instant::now();
+    let mut frames = FRAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let frames = frames.entry(id).or_default();
+    frames.push_back((now, took));
+    while frames
+        .front()
+        .is_some_and(|(at, _)| now.duration_since(*at) > READOUT_SPAN)
+    {
+        frames.pop_front();
+    }
+}
+
+/// Frames drawn in the last second, and their average time in milliseconds.
+pub fn readout(id: VizletId) -> (usize, f64) {
+    let now = Instant::now();
+    let frames = FRAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let recent: Vec<Duration> = frames
+        .get(&id)
+        .into_iter()
+        .flatten()
+        .filter(|(at, _)| now.duration_since(*at) <= READOUT_SPAN)
+        .map(|(_, took)| *took)
+        .collect();
+    if recent.is_empty() {
+        return (0, 0.0);
+    }
+    let total: Duration = recent.iter().sum();
+    (
+        recent.len(),
+        total.as_secs_f64() * 1000.0 / recent.len() as f64,
+    )
 }
 
 /// Puts the window titled `title` in the state `method` needs. Called every frame; changes
@@ -97,7 +153,7 @@ mod windows {
     use super::Method;
 
     pub(super) fn apply(title: &str, method: Method, click_through: bool) {
-        if method == Method::Winit {
+        if matches!(method, Method::Winit | Method::OwnWindow) {
             return;
         }
         let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
@@ -114,7 +170,7 @@ mod windows {
             Method::LayeredAlphaPaintNow | Method::TransparentPaintNow
         );
         match method {
-            Method::Winit => {}
+            Method::Winit | Method::OwnWindow => {}
             Method::WinitLayeredAlpha | Method::LayeredAlphaPaintNow => {
                 if !click_through || style & layered == 0 {
                     return;

@@ -44,6 +44,21 @@ window title.
 | 3 | No winit passthrough; StarVizion sets only `WS_EX_TRANSPARENT`, clears `WS_EX_LAYERED` | Frozen, a few fleeting frames |
 | 4 | 2, plus `RedrawWindow(hwnd, NULL, NULL, RDW_INTERNALPAINT \| RDW_UPDATENOW)` every frame | Frozen |
 | 5 | 3, plus the same forced repaint every frame | Frozen |
+| 6 | The window taken out of eframe: our own winit window and OpenGL context, drawn on our own timer, click-through by winit's cursor hit-test off ([how it works](#method-6-our-own-window-on-our-own-timer)) | To be tested by Alan |
+
+### Method 6: our own window on our own timer
+
+*Built 2026-12-15 ([click-through-method-6.md](click-through-method-6.md), Option A).* StarVizion now owns the one
+winit event loop and runs eframe inside it through `eframe::create_native` (`crates/starvizion/src/own_window.rs`,
+`Host`). Every event for eframe's windows goes to eframe unchanged. A Vizlet switched to Method 6 is no longer an
+eframe viewport: it gets a window of its own with its own OpenGL context (glutin) and its own egui context, painted
+by egui's glow painter. After each batch of events, the host draws every Method 6 window that has something new and
+swaps its buffers at once; it never waits for `RedrawRequested` / `WM_PAINT`. It draws at most 120 frames a second,
+and nothing while nothing changes. The window is made from the same `ViewportBuilder` (title, frameless,
+transparent, always on top, size, position) and draws with the same `vizlet_windows::draw` as the eframe windows,
+so dragging, the right-click menu, Lock and moving the window work as before. The Vizlet Window tab shows each
+window's frames per second and milliseconds per frame. Switching back to methods 1-5 closes the window and opens an
+eframe viewport where it was.
 
 ## What we think is going on
 
@@ -88,7 +103,9 @@ Earlier, rejected: DirectComposition (D32).
 ## Linux
 
 Not tested. On KDE Plasma (Wayland) winit's passthrough sets an empty input region, which does not involve
-`WM_PAINT`; it may simply work. To test before deciding anything that is Windows-only.
+`WM_PAINT`; it may simply work. To test before deciding anything that is Windows-only. Method 6 is written for
+Linux too (EGL under Wayland) but has not been built or run there yet. winit's click-through is reported not to
+work on X11 ([winit issue 3509](https://github.com/rust-windowing/winit/issues/3509)); Wayland is what matters.
 
 ## Constraints that apply
 
@@ -103,4 +120,8 @@ Not tested. On KDE Plasma (Wayland) winit's passthrough sets an empty input regi
 - `crates/starvizion/src/click_through.rs` is committed, so the branch builds with the experiment in it.
 - `windows-sys` 0.61 (already in the lock file through winit) is a direct dependency of `starvizion` for the
   experiment only.
+- Method 6 (`own_window.rs`, uncommitted) adds `egui-winit`, `glutin`, `glutin-winit` and `raw-window-handle` as
+  direct dependencies (all already in the lock file through eframe), turns on eframe's `glow` feature on Linux too,
+  and replaces `eframe::run_native` in `main.rs` with StarVizion's own event loop. Its `unsafe` (glutin's context
+  and surface creation, glow's function loading) is in that one module, with a `// SAFETY:` comment per call.
 - When a method is chosen, the experiment is to be deleted and `#![forbid(unsafe_code)]` restored.

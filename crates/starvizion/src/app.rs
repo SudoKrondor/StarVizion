@@ -19,6 +19,7 @@ use crate::editor_view::{EditorPart, PanelWidths};
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
+use crate::own_window::OwnWindowsLink;
 use crate::per_second::PerSecond;
 use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
@@ -68,6 +69,7 @@ impl StarVizionApp {
         context: &egui::Context,
         output_log: OutputLog,
         (layout_file, layout): (LayoutFile, UiLayout),
+        own_windows: OwnWindowsLink,
     ) -> StarVizionApp {
         theme::apply(context);
         let repaint = context.clone();
@@ -86,7 +88,7 @@ impl StarVizionApp {
                 (Library::default(), Err(error))
             }
         };
-        let windows = VizletWindows::load(&library);
+        let windows = VizletWindows::load(&library, own_windows);
         let graph_editor = GraphEditor::restore(layout.tabs.clone(), &library);
         StarVizionApp {
             shell: layout.shell.clone(),

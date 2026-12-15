@@ -11,9 +11,12 @@
 //! to draw through shared state, and the window hands back what the pilot did there.
 
 use crate::click_through;
+use crate::own_window::{OwnWindowsLink, Wanted};
 use crate::settings_file::LatestSave;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Instant;
 
 use eframe::egui::{
     self, PointerButton, Pos2, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
@@ -45,6 +48,8 @@ pub struct VizletWindows {
     shown: Vec<VizletId>,
     shown_save: LatestSave<StoredShown>,
     open: HashMap<VizletId, OpenWindow>,
+    /// The windows drawn outside eframe (click-through Method 6, TEMPORARY).
+    own: OwnWindowsLink,
 }
 
 /// The shown list as stored.
@@ -60,6 +65,8 @@ struct OpenWindow {
     /// What the window was last handed, which the next frame is compared against.
     published: Option<Frame>,
     shared: Arc<Shared>,
+    /// How the window lets clicks through (TEMPORARY, the click-through experiment).
+    method: click_through::Method,
 }
 
 /// What a window draws, and whether it may be dragged.
@@ -71,17 +78,36 @@ struct Frame {
 
 /// What a window and the main window share. Neither holds a lock while drawing.
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     frame: Mutex<Option<Frame>>,
     actions: Mutex<Vec<WindowAction>>,
     /// The position last reported, so a window that did not move reports nothing.
     reported: Mutex<Option<Pos2>>,
+    /// A new frame was handed over that a window drawn outside eframe has not drawn yet.
+    pub(crate) changed: AtomicBool,
+    /// The main window's context, woken when the pilot does something in the window. A window
+    /// drawn outside eframe has an egui context of its own, which would not reach the main one.
+    main: OnceLock<egui::Context>,
+}
+
+impl Shared {
+    /// The OS asked the window to close (Alt+F4).
+    pub(crate) fn close_requested(&self) {
+        self.push(WindowAction::Close);
+    }
+
+    fn push(&self, action: WindowAction) {
+        lock(&self.actions).push(action);
+        if let Some(main) = self.main.get() {
+            main.request_repaint_of(ViewportId::ROOT);
+        }
+    }
 }
 
 impl VizletWindows {
     /// Reads which Vizlets were shown when StarVizion last ran. Vizlets no longer in `library`
     /// are left out.
-    pub fn load(library: &Library) -> VizletWindows {
+    pub fn load(library: &Library, own: OwnWindowsLink) -> VizletWindows {
         let shown_path = settings_file::path(SHOWN_FILE);
         let stored = shown_path
             .as_ref()
@@ -105,6 +131,7 @@ impl VizletWindows {
             shown,
             shown_save: LatestSave::new(shown_path, "shown Vizlets"),
             open: HashMap::new(),
+            own,
         }
     }
 
@@ -141,15 +168,35 @@ impl VizletWindows {
         let shown = &self.shown;
         self.open
             .retain(|id, _| shown.contains(id) && library.vizlet(*id).is_some());
+        let mut own = HashMap::new();
         for &id in shown {
             let (Some(vizlet), Some(picture)) = (library.vizlet(id), runtime.picture(id)) else {
                 continue;
             };
+            let method = click_through::method(id);
             let window = self.open.entry(id).or_insert_with(|| OpenWindow {
                 opened_at: position(vizlet),
                 published: None,
                 shared: Arc::default(),
+                method,
             });
+            window.shared.main.get_or_init(|| context.clone());
+            if window.method != method {
+                // WHY: the window that opens now (eframe's or our own) opens where the one before
+                // it was last, and draws the current frame at once.
+                window.method = method;
+                window.opened_at = position(vizlet);
+                window.published = None;
+            }
+            if method.own_window() {
+                own.insert(
+                    id,
+                    Wanted {
+                        builder: builder(vizlet, window.opened_at, method),
+                        shared: Arc::clone(&window.shared),
+                    },
+                );
+            }
             let locked = vizlet.window.locked;
             let same = |frame: &Frame| frame.picture == *picture && frame.locked == locked;
             if window.published.as_ref().is_some_and(same) {
@@ -161,9 +208,14 @@ impl VizletWindows {
             };
             *lock(&window.shared.frame) = Some(frame.clone());
             window.published = Some(frame);
-            context.request_repaint_of(viewport_id(id));
+            if method.own_window() {
+                window.shared.changed.store(true, Ordering::Release);
+            } else {
+                context.request_repaint_of(viewport_id(id));
+            }
             redrawn += 1;
         }
+        *lock(&self.own) = own;
         redrawn
     }
 
@@ -174,13 +226,21 @@ impl VizletWindows {
             let Some(vizlet) = library.vizlet(id) else {
                 continue;
             };
-            let shared = Arc::clone(&window.shared);
             let method = click_through::method(id);
+            if method.own_window() {
+                // WHY: drawn outside eframe (own_window.rs); a viewport not shown here is closed.
+                continue;
+            }
+            let shared = Arc::clone(&window.shared);
             click_through::apply(&vizlet.name, method, vizlet.window.click_through);
             context.show_viewport_deferred(
                 viewport_id(id),
                 builder(vizlet, window.opened_at, method),
-                move |ui, _| draw(ui, &shared),
+                move |ui, _| {
+                    let started = Instant::now();
+                    draw(ui, &shared);
+                    click_through::record_frame(id, started.elapsed());
+                },
             );
         }
     }
@@ -208,6 +268,8 @@ fn position(vizlet: &Vizlet) -> Pos2 {
     Pos2::new(position.x, position.y)
 }
 
+/// The window as the pilot set it up. eframe's viewports and the windows drawn outside eframe are
+/// both made from it, so they look and behave the same.
 fn builder(vizlet: &Vizlet, opened_at: Pos2, method: click_through::Method) -> ViewportBuilder {
     let window = &vizlet.window;
     let level = if window.always_on_top {
@@ -227,10 +289,11 @@ fn builder(vizlet: &Vizlet, opened_at: Pos2, method: click_through::Method) -> V
         .with_inner_size(Vec2::new(window.size.width(), window.size.height()))
 }
 
-/// The window's own pass: report what the pilot did, then draw.
-fn draw(ui: &mut Ui, shared: &Shared) {
+/// The window's own pass: report what the pilot did, then draw. The same for eframe's viewports
+/// and the windows drawn outside eframe.
+pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
     if ui.input(|input| input.viewport().close_requested()) {
-        push(ui.ctx(), shared, WindowAction::Close);
+        shared.push(WindowAction::Close);
     }
     report_position(ui, shared);
     let Some(frame) = lock(&shared.frame).clone() else {
@@ -261,7 +324,7 @@ fn menu(ui: &mut Ui, shared: &Shared, locked: bool) {
         ("Close", WindowAction::Close),
     ] {
         if ui.button(label).clicked() {
-            push(ui.ctx(), shared, action);
+            shared.push(action);
         }
     }
 }
@@ -280,12 +343,7 @@ fn report_position(ui: &Ui, shared: &Shared) {
         x: outer.min.x,
         y: outer.min.y,
     };
-    push(ui.ctx(), shared, WindowAction::Moved(moved));
-}
-
-fn push(context: &egui::Context, shared: &Shared, action: WindowAction) {
-    lock(&shared.actions).push(action);
-    context.request_repaint_of(ViewportId::ROOT);
+    shared.push(WindowAction::Moved(moved));
 }
 
 /// The lock, whether or not a thread panicked holding it: what it guards is replaced whole.

@@ -16,6 +16,7 @@ mod graph_view;
 mod library_view;
 mod node_panel;
 mod output_log;
+mod own_window;
 mod per_second;
 mod pin_names;
 mod runtime;
@@ -38,10 +39,14 @@ use std::io::IsTerminal;
 
 use app::StarVizionApp;
 use output_log::OutputLog;
+use std::sync::Arc;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use ui_layout::LayoutFile;
+
+use egui_winit::winit::event_loop::EventLoop;
+use own_window::{Host, OwnWindowsLink};
 
 /// The renderer under egui (D32). On Windows, wgpu's surfaces are opaque on the desktop, so a
 /// Vizlet window would show a white background; OpenGL keeps it transparent there, in OBS and in
@@ -74,14 +79,24 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
-    eframe::run_native(
+    // WHY: TEMPORARY, click-through Method 6 (own_window.rs). winit allows one event loop per
+    // process, so StarVizion owns it and runs eframe inside it, drawing Method 6 windows between
+    // eframe's events (docs/click-through-method-6.md). Otherwise the same as `run_native`.
+    let event_loop = EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    let link = OwnWindowsLink::default();
+    let app_link = Arc::clone(&link);
+    let eframe = eframe::create_native(
         "StarVizion",
         options,
         Box::new(move |creation| {
-            let app = StarVizionApp::new(&creation.egui_ctx, output_log, (layout_file, layout));
+            let layout = (layout_file, layout);
+            let app = StarVizionApp::new(&creation.egui_ctx, output_log, layout, app_link);
             Ok(Box::new(app))
         }),
-    )
+        &event_loop,
+    );
+    event_loop.run_app(&mut Host::new(eframe, link))?;
+    Ok(())
 }
 
 /// Log lines go to the console and to the Output Log drawer (D19).
