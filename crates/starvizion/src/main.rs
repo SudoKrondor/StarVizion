@@ -3,9 +3,12 @@
 
 // WHY: a release build on Windows is a GUI app; without this, a console window opens beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-#![forbid(unsafe_code)]
+// WHY: TEMPORARY `deny`, not `forbid`, so the click-through experiment (click_through.rs) may
+// allow it for its Win32 calls alone. Back to `forbid` when the experiment is deleted.
+#![deny(unsafe_code)]
 
 mod app;
+mod click_through;
 mod device_names;
 mod editor_view;
 mod graph_editor;
@@ -23,6 +26,7 @@ mod signals_panel;
 mod synapse_check;
 mod synapse_step;
 mod theme;
+mod ui_layout;
 mod user_library;
 mod vizlet_picture;
 mod vizlet_windows;
@@ -37,6 +41,7 @@ use output_log::OutputLog;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
+use ui_layout::LayoutFile;
 
 /// The renderer under egui (D32). On Windows, wgpu's surfaces are opaque on the desktop, so a
 /// Vizlet window would show a white background; OpenGL keeps it transparent there, in OBS and in
@@ -50,21 +55,32 @@ fn main() -> eframe::Result {
     let output_log = OutputLog::default();
     install_logging(&output_log);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "StarVizion starting");
+    let (layout_file, layout) = LayoutFile::load();
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("StarVizion")
+        .with_inner_size([1400.0, 860.0])
+        .with_min_inner_size([960.0, 600.0])
+        // WHY: eframe gives every window a transparent surface only if the main window has
+        // one, and Vizlet windows need it. The main window's panels keep it opaque.
+        .with_transparent(true);
+    if let Some(window) = layout.window {
+        viewport = viewport
+            .with_position([window.x, window.y])
+            .with_inner_size([window.width, window.height])
+            .with_maximized(window.maximized);
+    }
     let options = eframe::NativeOptions {
         renderer: RENDERER,
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("StarVizion")
-            .with_inner_size([1400.0, 860.0])
-            .with_min_inner_size([960.0, 600.0])
-            // WHY: eframe gives every window a transparent surface only if the main window has
-            // one, and Vizlet windows need it. The main window's panels keep it opaque.
-            .with_transparent(true),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
         "StarVizion",
         options,
-        Box::new(move |creation| Ok(Box::new(StarVizionApp::new(&creation.egui_ctx, output_log)))),
+        Box::new(move |creation| {
+            let app = StarVizionApp::new(&creation.egui_ctx, output_log, (layout_file, layout));
+            Ok(Box::new(app))
+        }),
     )
 }
 

@@ -19,6 +19,7 @@ starvizion-youtube.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui-snarl.workspace = true
+egui_dock.workspace = true
 directories.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -29,3 +30,4 @@ tracing-subscriber.workspace = true
 # on the desktop (D32).
 [target.'cfg(windows)'.dependencies]
 eframe = { workspace = true, features = ["glow"] }
+windows-sys.workspace = true

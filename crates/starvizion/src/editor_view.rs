@@ -16,16 +16,31 @@ pub enum EditorPart {
     VizletWindow,
 }
 
+/// The widths of the Editor's side panels, as the user dragged them (D46). `None` is the
+/// built-in width.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PanelWidths {
+    pub signals: Option<f32>,
+    pub right: Option<f32>,
+}
+
 /// Lays out the Editor and has `part` draw each part into its place. The right panel is drawn
-/// before the graph, so an edit made there shows in the graph the same frame.
-pub fn show(ui: &mut Ui, right_tab: &mut RightTab, mut part: impl FnMut(&mut Ui, EditorPart)) {
-    egui::Panel::left("signals")
+/// before the graph, so an edit made there shows in the graph the same frame. `widths` sets the
+/// side panels' widths when they first show, and takes their widths back every frame.
+pub fn show(
+    ui: &mut Ui,
+    right_tab: &mut RightTab,
+    widths: &mut PanelWidths,
+    mut part: impl FnMut(&mut Ui, EditorPart),
+) {
+    let signals = egui::Panel::left("signals")
         .resizable(true)
-        .default_size(280.0)
+        .default_size(widths.signals.unwrap_or(280.0))
         .show(ui, |ui| part(ui, EditorPart::Signals));
-    egui::Panel::right("right_panel")
+    widths.signals = Some(signals.response.rect.width());
+    let right = egui::Panel::right("right_panel")
         .resizable(true)
-        .default_size(320.0)
+        .default_size(widths.right.unwrap_or(320.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(right_tab, RightTab::SelectedNode, "Selected Node");
@@ -37,5 +52,6 @@ pub fn show(ui: &mut Ui, right_tab: &mut RightTab, mut part: impl FnMut(&mut Ui,
                 RightTab::VizletWindow => part(ui, EditorPart::VizletWindow),
             }
         });
+    widths.right = Some(right.response.rect.width());
     egui::CentralPanel::default().show(ui, |ui| part(ui, EditorPart::Graph));
 }

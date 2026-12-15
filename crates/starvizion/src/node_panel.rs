@@ -809,7 +809,7 @@ mod tests {
     use starvizion_model::{Endpoint, GraphPosition, Look, Preset};
 
     use super::*;
-    use crate::editor_view::{self, EditorPart};
+    use crate::editor_view::{self, EditorPart, PanelWidths};
     use crate::shell::RightTab;
 
     #[test]
@@ -857,7 +857,7 @@ mod tests {
             };
             let mut output = context.run_ui(input, |ui| {
                 let mut tab = RightTab::SelectedNode;
-                editor_view::show(ui, &mut tab, |ui, part| {
+                editor_view::show(ui, &mut tab, &mut PanelWidths::default(), |ui, part| {
                     if part == EditorPart::SelectedNode {
                         widths.push(ui.max_rect().width());
                         locals(ui, &mut synapse, &check);

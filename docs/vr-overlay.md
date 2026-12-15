@@ -90,9 +90,18 @@ second draw, not a second evaluation.
   Desktop+ and SteamVR, so Windows uses glow. On KDE Plasma (wgpu) the same kind of window is transparent on the
   desktop and in OBS (Krondor's YouTubeVocalizer chat window). Still to prove: click-through, and covered windows;
   since Render and editor slice 5a (2026-12-12) the Click-through switch and a moving dot are there to check both with.
+  *Alan's tests, Windows, 2026-12-14:* a covered window keeps moving in OBS and in Desktop+ in SteamVR. **Click-through
+  freezes the window** (the game borderless): the window stops updating once Click-through is ticked. Cause, from
+  winit 0.30.13's source: `set_cursor_hittest(false)` gives the window `WS_EX_TRANSPARENT | WS_EX_LAYERED`, and
+  Windows does not show new OpenGL frames in a layered window drawn this way, so StarVizion keeps drawing and the
+  screen keeps the last picture. Not fixed yet. *Being tested:* a temporary "Test: click-through method" choice in the
+  Vizlet Window tab (`crates/starvizion/src/click_through.rs`, not saved): 1. winit's passthrough as now; 2. the same,
+  then `SetLayeredWindowAttributes` at full opacity; 3. only `WS_EX_TRANSPARENT`, no layered window. The one that
+  both draws and lets clicks through is kept; the rest is deleted.
 - **Covered windows.** A capture window sits behind the game. Some compositors stop redrawing a window that is fully
-  covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not. To be
-  tested in the window prototype.
+  covered, which would freeze it in Desktop+ and OBS. Windows usually keeps drawing; KDE on Wayland may not.
+  *Windows: settled, 2026-12-14 (Alan):* a fully covered window keeps moving in OBS and in Desktop+ in SteamVR. KDE on
+  Wayland is still to test.
 - **Arranging click-through overlays.** A click-through overlay cannot be dragged or right-clicked, so the
   [live Vizlet context menu](ui-layout.md#live-vizlet-context-menu) and left-click drag need another way in.
   *Settled (Alan, 2026-12-04):* **Locked** and **Click-through** stay two separate switches. Locked is about position

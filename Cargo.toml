@@ -50,11 +50,17 @@ uuid = { version = "1.29", features = ["v4", "serde"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
 # WHY: every file in the User Library is JSON (docs/holoframes-and-persistence.md, Vizlet Persistence).
 serde_json = "1.0"
+# WHY: TEMPORARY, the click-through experiment (crates/starvizion/src/click_through.rs). Already in the build
+# through winit, so nothing new is downloaded.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
 # WHY: the Editor's node graph (D21). No features: StarVizion stores graphs in its own files, not snarl's serde form.
 egui-snarl = { version = "0.13", default-features = false }
+# WHY: the Editor's Vizlet tabs split side by side or float (D34, Alan 2026-12-14). 0.22 is the one built on egui
+# 0.37; `serde` so the layout is saved between sessions.
+egui_dock = { version = "0.22", default-features = false, features = ["serde"] }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
 # WHY: eframe does not forward this feature. Without it egui 0.37 bundles only Ubuntu-Light and Hack, which have
 # none of the UI's symbols (⏺, ⚙, ⚠, ▶...), so they drew as empty boxes. Bundled rather than eframe's

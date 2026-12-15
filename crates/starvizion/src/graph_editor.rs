@@ -1,6 +1,8 @@
 //! The Editor's centre: one document tab per open Vizlet, the toolbar that adds nodes, and the
 //! Vizlet's graph drawn with egui-snarl (`docs/ui-layout.md`, Document Tabs and the Graph; D21,
-//! D24, D26).
+//! D24, D26). The tabs are an egui_dock area: dragged to an edge they split the area, dragged
+//! out they float, so two Vizlets can be seen at once (D46). The one last clicked is in focus:
+//! the toolbar and the right panel work on it.
 //!
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
@@ -11,6 +13,8 @@ use eframe::egui::{
     self, Color32, Id, Key, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, Style, Ui,
     emath::TSTransform, epaint::PathShape, vec2,
 };
+use egui_dock::tab_viewer::OnCloseResponse;
+use egui_dock::{DockArea, DockState, TabViewer};
 use egui_snarl::ui::{
     PinInfo, PinShape, PinWireInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget, WireStyle,
 };
@@ -29,11 +33,10 @@ use crate::synapse_check::CheckCache;
 use crate::{node_panel, window_panel};
 
 /// The open documents and what the graph area shows above them.
-#[derive(Default)]
 pub struct GraphEditor {
     documents: Vec<Document>,
-    /// The tab shown; `None` while no Vizlet is open.
-    active: Option<VizletId>,
+    /// Where each open Vizlet's tab sits: in which pane, split or floating. Saved with the layout.
+    dock: DockState<VizletId>,
     /// A Vizlet "+ New Vizlet" made, until the app takes it to show its window.
     created: Option<VizletId>,
     /// Why the last edit was refused, until the next edit or until dismissed.
@@ -69,6 +72,21 @@ struct Document {
     to_screen: TSTransform,
     /// The node a plain click selected. egui-snarl itself selects only with Shift held.
     selected: Option<Source>,
+    /// Where the graph was last drawn, on screen: the toolbar adds nodes in its middle.
+    area: Rect,
+}
+
+impl Default for GraphEditor {
+    fn default() -> GraphEditor {
+        GraphEditor {
+            documents: Vec::new(),
+            dock: DockState::new(Vec::new()),
+            created: None,
+            refused: None,
+            synapse_check: CheckCache::default(),
+            renaming: None,
+        }
+    }
 }
 
 /// What the toolbar adds.
@@ -81,21 +99,64 @@ enum NewNode {
 }
 
 impl GraphEditor {
-    /// Opens a Vizlet from the library as a document tab, or switches to it if it is open.
+    /// The editor as it was left: `layout` is the saved tab layout, its Vizlets opened again.
+    /// Tabs of Vizlets no longer in the library are dropped.
+    pub fn restore(layout: Option<DockState<VizletId>>, library: &Library) -> GraphEditor {
+        let mut editor = GraphEditor::default();
+        let Some(layout) = layout else {
+            return editor;
+        };
+        editor.dock = layout.filter_tabs(|id| library.vizlet(*id).is_some());
+        let tabs: Vec<VizletId> = editor.dock.iter_all_tabs().map(|(_, id)| *id).collect();
+        for id in tabs {
+            editor.add_document(id, library);
+        }
+        editor
+    }
+
+    /// The tab layout, to save.
+    pub fn layout(&self) -> &DockState<VizletId> {
+        &self.dock
+    }
+
+    /// Opens a Vizlet from the library as a document tab in the pane in focus, or brings its tab
+    /// forward and into focus if it is open.
     pub fn open(&mut self, id: VizletId, library: &Library) {
-        self.active = Some(id);
-        if self.document_index(id).is_some() {
+        if let Some(path) = self.dock.find_tab(&id) {
+            // WHY: a path just found is valid, so neither call can fail.
+            let _ = self.dock.set_active_tab(path);
+            self.dock.set_focused_node_and_surface(path.node_path());
             return;
         }
+        if self.add_document(id, library) {
+            self.dock.push_to_focused_leaf(id);
+        }
+    }
+
+    /// Adds the document of a Vizlet in the library. Returns whether it is there.
+    fn add_document(&mut self, id: VizletId, library: &Library) -> bool {
+        if self.document_index(id).is_some() {
+            return true;
+        }
         let Some(vizlet) = library.vizlet(id) else {
-            return;
+            return false;
         };
         self.documents.push(Document {
             vizlet: vizlet.clone(),
             snarl: Snarl::new(),
             to_screen: TSTransform::IDENTITY,
             selected: None,
+            area: Rect::NOTHING,
         });
+        true
+    }
+
+    /// The open Vizlet in focus: the tab shown in the pane last clicked, else the first tab.
+    fn focused(&mut self) -> Option<VizletId> {
+        if let Some((_, id)) = self.dock.find_active_focused() {
+            return Some(*id);
+        }
+        self.dock.iter_all_tabs().map(|(_, id)| *id).next()
     }
 
     /// The centre of the Editor: the tabs, then the active tab. Returns every item that changed,
@@ -107,38 +168,85 @@ impl GraphEditor {
         signals: &SignalTable,
         names: &DeviceNames,
     ) -> Vec<Item> {
-        let mut changed = self.tabs(ui, library);
+        let mut changed = self.top_row(ui, library);
+        let focused = self.focused();
+        let add = toolbar(ui, &mut self.refused, focused.is_some());
         ui.separator();
-        let Some(id) = self.active else {
+        let Some(focused) = focused else {
             ui.centered_and_justified(|ui| {
                 ui.weak("Open a Vizlet from the Library, or make one with + New Vizlet.")
             });
             return changed;
         };
-        let Some(index) = self.document_index(id) else {
-            self.active = None;
-            return changed;
-        };
-        let add = toolbar(ui, &mut self.refused);
-        let document = &mut self.documents[index];
-        let mut edits = Edits::default();
-        if let Some(new) = add {
-            let at = document.middle(ui);
-            edits.merge(add_node(&mut document.vizlet.graph, new, at, library));
+        let mut edits = Vec::new();
+        if let (Some(new), Some(index)) = (add, self.document_index(focused)) {
+            let document = &mut self.documents[index];
+            let at = document.middle();
+            edits.push((
+                focused,
+                add_node(&mut document.vizlet.graph, new, at, library),
+            ));
         }
-        edits.merge(document.show(ui, library, &|signal| names.signal_title(signal, signals)));
+        let title = |signal: &Signal| names.signal_title(signal, signals);
+        let mut viewer = Tabs {
+            documents: &mut self.documents,
+            library: &mut *library,
+            signal_title: &title,
+            focused,
+            edits: Vec::new(),
+            rename: None,
+        };
+        DockArea::new(&mut self.dock)
+            .id(Id::unique("vizlet_tabs"))
+            .style(egui_dock::Style::from_egui(ui.style()))
+            .show_add_buttons(false)
+            .show_leaf_close_all_buttons(false)
+            .show_leaf_collapse_buttons(false)
+            .show_inside(ui, &mut viewer);
+        edits.append(&mut viewer.edits);
+        if let Some(id) = viewer.rename.take() {
+            self.start_renaming(id);
+        }
+        // WHY: a tab closed with its × is gone from the dock; its document goes with it.
+        let open: HashSet<VizletId> = self.dock.iter_all_tabs().map(|(_, id)| *id).collect();
+        self.documents
+            .retain(|document| open.contains(&document.vizlet.id()));
+        self.renaming
+            .take_if(|renaming| !open.contains(&renaming.id));
+        for (id, edits) in edits {
+            changed.extend(self.take_edits(id, edits, library));
+        }
+        changed
+    }
+
+    /// Keeps what one document's graph did: a refused edit's reason, the items it changed, and
+    /// the Vizlet if its graph changed.
+    fn take_edits(&mut self, id: VizletId, edits: Edits, library: &mut Library) -> Vec<Item> {
         if let Some(message) = edits.refused {
             tracing::warn!("{message}");
             self.refused = Some(message);
         } else if edits.graph_changed {
             self.refused = None;
         }
-        changed.extend(edits.items);
-        if edits.graph_changed {
-            library.insert_vizlet(document.vizlet.clone());
-            changed.push(Item::Vizlet(document.vizlet.clone()));
+        let mut changed = edits.items;
+        if edits.graph_changed
+            && let Some(index) = self.document_index(id)
+        {
+            let vizlet = &self.documents[index].vizlet;
+            library.insert_vizlet(vizlet.clone());
+            changed.push(Item::Vizlet(vizlet.clone()));
         }
         changed
+    }
+
+    fn start_renaming(&mut self, id: VizletId) {
+        if let Some(index) = self.document_index(id) {
+            self.renaming = Some(Renaming {
+                id,
+                name: self.documents[index].vizlet.name.clone(),
+                focused: false,
+            });
+        }
     }
 
     /// The right panel's Selected Node tab for the node selected in the open Vizlet. An edited
@@ -152,7 +260,7 @@ impl GraphEditor {
         names: &mut DeviceNames,
     ) -> PanelEdits {
         let mut edits = PanelEdits::default();
-        let Some(id) = self.active else {
+        let Some(id) = self.focused() else {
             return edits;
         };
         let Some(index) = self.document_index(id) else {
@@ -208,7 +316,7 @@ impl GraphEditor {
     /// The right panel's Vizlet Window tab for the open Vizlet. Returns the Vizlet if its window
     /// settings changed, already in the library, to be saved.
     pub fn vizlet_window(&mut self, ui: &mut Ui, library: &mut Library) -> Option<Item> {
-        let Some(index) = self.active.and_then(|id| self.document_index(id)) else {
+        let Some(index) = self.focused().and_then(|id| self.document_index(id)) else {
             ui.weak("Open a Vizlet to edit its window.");
             return None;
         };
@@ -242,46 +350,21 @@ impl GraphEditor {
             .position(|document| document.vizlet.id() == id)
     }
 
-    /// The tab row: each open Vizlet (double-click renames it, × closes
-    /// it), and "+ New Vizlet". Returns the Vizlet it made or renamed.
-    fn tabs(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
-        let mut closed = None;
+    /// The row above the tabs: "+ New Vizlet", and the name field while a tab is renamed (after a
+    /// double-click on it). Returns the Vizlet it made or renamed.
+    fn top_row(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
         let mut created = None;
         let mut renamed = None;
         ui.horizontal(|ui| {
-            for document in &self.documents {
-                let id = document.vizlet.id();
-                match self.renaming.as_mut().filter(|renaming| renaming.id == id) {
-                    Some(renaming) => renamed = rename_field(ui, renaming),
-                    None => {
-                        let tab = ui
-                            .selectable_value(
-                                &mut self.active,
-                                Some(id),
-                                tab_label(&document.vizlet.name),
-                            )
-                            .on_hover_text("Double-click to rename");
-                        if tab.double_clicked() {
-                            self.renaming = Some(Renaming {
-                                id,
-                                name: document.vizlet.name.clone(),
-                                focused: false,
-                            });
-                        }
-                    }
-                }
-                if ui
-                    .small_button("×")
-                    .on_hover_text("Close the tab")
-                    .clicked()
-                {
-                    closed = Some(id);
-                }
-            }
             if ui.button("+ New Vizlet").clicked() {
                 let vizlet = new_vizlet(library);
                 library.insert_vizlet(vizlet.clone());
                 created = Some(vizlet);
+            }
+            if let Some(renaming) = self.renaming.as_mut() {
+                ui.separator();
+                ui.label("Rename:");
+                renamed = rename_field(ui, renaming);
             }
         });
         let mut changed = Vec::new();
@@ -289,13 +372,6 @@ impl GraphEditor {
             let renaming = self.renaming.take().expect("a tab was being renamed");
             if let Some(name) = done {
                 changed.extend(self.rename(renaming.id, &name, library));
-            }
-        }
-        if let Some(id) = closed {
-            self.documents.retain(|document| document.vizlet.id() != id);
-            self.renaming.take_if(|renaming| renaming.id == id);
-            if self.active == Some(id) {
-                self.active = self.documents.last().map(|document| document.vizlet.id());
             }
         }
         if let Some(vizlet) = created {
@@ -356,6 +432,68 @@ fn tab_label(name: &str) -> &str {
     }
 }
 
+/// Draws each tab of the dock area: the graph of its Vizlet.
+struct Tabs<'a> {
+    documents: &'a mut Vec<Document>,
+    library: &'a mut Library,
+    signal_title: &'a dyn Fn(&Signal) -> String,
+    /// The Vizlet in focus, which alone takes the Delete key.
+    focused: VizletId,
+    /// What each graph did this frame.
+    edits: Vec<(VizletId, Edits)>,
+    /// A tab double-clicked, to rename.
+    rename: Option<VizletId>,
+}
+
+impl TabViewer for Tabs<'_> {
+    type Tab = VizletId;
+
+    fn id(&mut self, tab: &mut VizletId) -> Id {
+        Id::unique(("vizlet_tab", *tab))
+    }
+
+    fn title(&mut self, tab: &mut VizletId) -> egui::WidgetText {
+        let name = self
+            .documents
+            .iter()
+            .find(|document| document.vizlet.id() == *tab)
+            .map_or("Unnamed", |document| tab_label(&document.vizlet.name));
+        name.to_owned().into()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, tab: &mut VizletId) {
+        let Some(document) = self
+            .documents
+            .iter_mut()
+            .find(|document| document.vizlet.id() == *tab)
+        else {
+            return;
+        };
+        let focused = *tab == self.focused;
+        let edits = document.show(ui, self.library, self.signal_title, focused);
+        self.edits.push((*tab, edits));
+    }
+
+    fn on_tab_button(&mut self, tab: &mut VizletId, response: &egui::Response) {
+        if response.double_clicked() {
+            self.rename = Some(*tab);
+        }
+        response.clone().on_hover_text(
+            "Double-click to rename. Drag to an edge of the graph area to see two side by side, or \
+             out of the tab bar to float it.",
+        );
+    }
+
+    fn on_close(&mut self, _tab: &mut VizletId) -> OnCloseResponse {
+        OnCloseResponse::Close
+    }
+
+    fn scroll_bars(&self, _tab: &VizletId) -> [bool; 2] {
+        // WHY: the graph pans and zooms itself.
+        [false, false]
+    }
+}
+
 impl Document {
     /// Takes the wires off pins a Synapse of this Vizlet no longer has. Returns whether any went.
     fn remove_pin_wires(&mut self, synapse: SynapseId, ports: &[Port]) -> bool {
@@ -367,11 +505,15 @@ impl Document {
     }
 
     /// The graph, a Signal dropped on it, selecting by a click, and the Delete key.
+    ///
+    /// Only the document in `focused` takes the Delete key: with two graphs shown, a key press
+    /// belongs to the one last clicked.
     fn show(
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
         signal_title: &dyn Fn(&Signal) -> String,
+        focused: bool,
     ) -> Edits {
         graph_view::sync(&mut self.snarl, &self.vizlet, library, signal_title);
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
@@ -391,6 +533,7 @@ impl Document {
         // does not count as under the pointer while a node is, and its rectangle is not always in
         // screen space. The area the graph is given is.
         let graph_area = ui.available_rect_before_wrap();
+        self.area = graph_area;
         widget.show(&mut self.snarl, &mut viewer, ui);
         self.to_screen = viewer.to_screen;
         let pointer = ui.input(|input| input.pointer.interact_pos());
@@ -411,8 +554,9 @@ impl Document {
             let at = self.to_graph(pos);
             edits.merge(add_signal(&mut self.vizlet.graph, &signal, at, library));
         }
-        let delete = ui
-            .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
+        let delete = focused
+            && ui
+                .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
             && ui.memory(|memory| memory.focused().is_none());
         if delete {
             edits.merge(self.delete_selected(id, ui));
@@ -441,9 +585,14 @@ impl Document {
         edits
     }
 
-    /// The middle of what the graph area shows, in graph space.
-    fn middle(&self, ui: &Ui) -> GraphPosition {
-        self.to_graph(ui.available_rect_before_wrap().center())
+    /// The middle of what the graph area last showed, in graph space.
+    fn middle(&self) -> GraphPosition {
+        let center = if self.area.is_positive() {
+            self.area.center()
+        } else {
+            Pos2::ZERO
+        };
+        self.to_graph(center)
     }
 
     fn to_graph(&self, screen: egui::Pos2) -> GraphPosition {
@@ -571,16 +720,19 @@ impl Edits {
 }
 
 /// The toolbar above the graph, with the last refusal beside it. Returns what to add.
-fn toolbar(ui: &mut Ui, refused: &mut Option<String>) -> Option<NewNode> {
+fn toolbar(ui: &mut Ui, refused: &mut Option<String>, enabled: bool) -> Option<NewNode> {
     let mut add = None;
     ui.horizontal(|ui| {
+        ui.add_enabled_ui(enabled, |ui| {
+            ui.weak("Add to the graph in focus:");
+        });
         for (new, label) in [
             (NewNode::SensorySynapse, "+ Sensory Synapse"),
             (NewNode::MotorSynapse, "+ Motor Synapse"),
             (NewNode::Engram, "+ Engram"),
             (NewNode::NeuroNode, "+ NeuroNode"),
         ] {
-            if ui.button(label).clicked() {
+            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                 add = Some(new);
             }
         }
@@ -1013,6 +1165,7 @@ mod tests {
                     snarl: Snarl::new(),
                     to_screen: TSTransform::IDENTITY,
                     selected: None,
+                    area: Rect::NOTHING,
                 },
                 library,
                 time: 0.0,
@@ -1034,7 +1187,7 @@ mod tests {
             let mut edits = Edits::default();
             let mut output = self.context.run_ui(input, |ui| {
                 let title = |_: &Signal| "Axis 1".to_owned();
-                edits = self.document.show(ui, &mut self.library, &title);
+                edits = self.document.show(ui, &mut self.library, &title, true);
             });
             output.textures_delta.clear();
             edits
@@ -1232,6 +1385,143 @@ mod tests {
         editor.vizlet_changed(&vizlet);
 
         assert_eq!(editor.documents[0].vizlet.window, vizlet.window);
+    }
+
+    /// Two Vizlets open, the second split off to the right of the first.
+    fn side_by_side() -> (GraphEditor, Library, [VizletId; 2]) {
+        let mut library = Library::default();
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let vizlet = new_vizlet(&library);
+            ids.push(vizlet.id());
+            library.insert_vizlet(vizlet);
+        }
+        let mut editor = GraphEditor::default();
+        editor.open(ids[0], &library);
+        editor.open(ids[1], &library);
+        let path = editor
+            .dock
+            .find_tab(&ids[1])
+            .expect("the second tab is open");
+        editor.dock.remove_tab(path);
+        editor
+            .dock
+            .main_surface_mut()
+            .split_right(egui_dock::NodeIndex::root(), 0.5, vec![ids[1]]);
+        (editor, library, [ids[0], ids[1]])
+    }
+
+    /// Draws the editor on a 1200 × 800 screen with `events`.
+    fn draw(
+        editor: &mut GraphEditor,
+        library: &mut Library,
+        context: &egui::Context,
+        events: Vec<Event>,
+    ) {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+            events,
+            ..RawInput::default()
+        };
+        let names = DeviceNames::unsaved();
+        let signals = SignalTable::default();
+        let mut output = context.run_ui(input, |ui| {
+            editor.show(ui, library, &signals, &names);
+        });
+        output.textures_delta.clear();
+    }
+
+    fn click_at(
+        editor: &mut GraphEditor,
+        library: &mut Library,
+        context: &egui::Context,
+        pos: Pos2,
+    ) {
+        draw(editor, library, context, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let event = Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(editor, library, context, vec![event]);
+        }
+    }
+
+    fn area(editor: &GraphEditor, id: VizletId) -> Rect {
+        editor.documents[editor.document_index(id).expect("the Vizlet is open")].area
+    }
+
+    #[test]
+    fn two_vizlets_side_by_side_both_draw_their_graphs() {
+        let (mut editor, mut library, [left, right]) = side_by_side();
+        let context = egui::Context::default();
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+
+        let (left, right) = (area(&editor, left), area(&editor, right));
+        assert!(
+            left.width() > 300.0 && right.width() > 300.0,
+            "{left:?} {right:?}"
+        );
+        assert!(
+            left.max.x <= right.min.x,
+            "the graphs sit side by side: {left:?} {right:?}"
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_graph_puts_it_in_focus() {
+        let (mut editor, mut library, [left, right]) = side_by_side();
+        let context = egui::Context::default();
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+
+        let at = area(&editor, right).center();
+        click_at(&mut editor, &mut library, &context, at);
+        assert_eq!(editor.focused(), Some(right));
+
+        let at = area(&editor, left).center();
+        click_at(&mut editor, &mut library, &context, at);
+        assert_eq!(editor.focused(), Some(left));
+    }
+
+    #[test]
+    fn a_closed_tab_takes_its_document_and_leaves_the_other() {
+        let (mut editor, mut library, [left, right]) = side_by_side();
+        let context = egui::Context::default();
+        draw(&mut editor, &mut library, &context, Vec::new());
+
+        let path = editor.dock.find_tab(&right).expect("the tab is open");
+        editor.dock.remove_tab(path);
+        draw(&mut editor, &mut library, &context, Vec::new());
+
+        assert_eq!(editor.open_vizlets().collect::<Vec<_>>(), [left]);
+        assert_eq!(editor.focused(), Some(left));
+    }
+
+    #[test]
+    fn the_saved_layout_opens_again_without_the_vizlets_that_are_gone() {
+        let (mut editor, mut library, [left, _]) = side_by_side();
+        draw(
+            &mut editor,
+            &mut library,
+            &egui::Context::default(),
+            Vec::new(),
+        );
+        let saved = serde_json::to_string(editor.layout()).expect("the layout saves");
+        let layout = serde_json::from_str(&saved).expect("and loads");
+        let mut without_right = Library::default();
+        without_right.insert_vizlet(library.vizlet(left).expect("in the library").clone());
+
+        let editor = GraphEditor::restore(Some(layout), &without_right);
+
+        assert_eq!(editor.open_vizlets().collect::<Vec<_>>(), [left]);
+        let tabs: Vec<VizletId> = editor.dock.iter_all_tabs().map(|(_, id)| *id).collect();
+        assert_eq!(tabs, [left]);
     }
 
     #[test]

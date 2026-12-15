@@ -1,8 +1,10 @@
 //! What the main window shows: which view, which right-panel tab, which drawer. Plain data, so
-//! the rules are tested without a window.
+//! the rules are tested without a window. Saved with the window layout (D46).
+
+use serde::{Deserialize, Serialize};
 
 /// The two views of the main window (D24).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum View {
     /// The landing page.
     #[default]
@@ -11,7 +13,7 @@ pub enum View {
 }
 
 /// The Editor's right panel tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RightTab {
     #[default]
     SelectedNode,
@@ -19,14 +21,15 @@ pub enum RightTab {
 }
 
 /// What the drawer above the bottom bar shows. One drawer, three buttons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Drawer {
     Library,
     OutputLog,
     Problems,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Shell {
     pub view: View,
     pub right_tab: RightTab,

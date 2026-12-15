@@ -25,11 +25,12 @@ only when something it shows changed.
 |---|---|---|
 | `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr) and eframe, on wgpu on Linux and OpenGL (glow) on Windows (D32); no console window in Windows release builds | 1, 4 |
 | `crates/starvizion/src/app.rs` | `StarVizionApp`: starts input (repaint on each batch); in `logic` drains input and YouTube chat, carries out what was done in Vizlet windows (Edit, Lock, Close, moved) and updates them; top bar, bottom bar, the drawer, the current view; fills each part of the Editor; hands every edited item to autosave | 1, 2, 9, 3, 10, 4 |
-| `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data | 1 |
+| `crates/starvizion/src/shell.rs` | `Shell`, `View`, `RightTab`, `Drawer`: what the main window shows, as tested plain data; saved with the layout | 1, D46 |
+| `crates/starvizion/src/ui_layout.rs` | `Layout`, `LayoutFile`: the main window's place and size, panel sizes, view and the Vizlet tabs' dock layout in `ui-layout.json`, saved when something moves | D46 |
 | `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane lists each Vizlet with a play button (window on/off) and ON/OFF, double-click opens it in the Editor (`LibraryAction`) | 1, 3, 4 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
-| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs (open Vizlets, "+ New Vizlet", reported by `take_created`), the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `settings_reaching`, `fed_by`, `feeding` as plain data | 10, Model 5 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
 | `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source, clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas` | 13b |
@@ -104,7 +105,7 @@ Hand-off notes, newest first:
   remove; `Save::run` writes before it removes. Alan's files were backed up to `StarVizion-backup-2026-12-14` in
   `%APPDATA%` and renamed by hand. Checks still pending for 13a and 5a.
 
-- 2026-12-13, slice 13a built (checks pending).
+- 2026-12-13, slice 13a built. *Checked by Alan, 2026-12-14: all four checks pass.*
   - Decided (Alan): nothing is shared live between Vizlets
     ([D44](../DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)), so a pin follows its own source; renaming a
     filled slot renames the piece plugged in (13b, 13d). The defaults for clashes, hats and "loaded" are in D43.
@@ -136,7 +137,8 @@ Hand-off notes, newest first:
     Y place, not its own rotation pivot, as its box is only known once egui lays it out; Static-layer caching.
   - To check (Alan, Windows): a stick moves a dot, also while a game has focus; both counters fall to 0 with the
     stick still; click-through over a game; a covered window keeps moving in OBS and Desktop+ (slice 4's open checks;
-    findings into `vr-overlay.md`).
+    findings into `vr-overlay.md`). *Checked 2026-12-14 (Alan): all pass but click-through, which freezes the window
+    (winit makes it a layered window; see `vr-overlay.md`).*
   - For slice 11: `Runtime::problems` gives the text but not the node to jump to; `Step` would need its node id.
     `window_panel.rs` is where the rest of the Vizlet Window tab goes.
 
@@ -549,6 +551,15 @@ upgrade of files with a label and a variable; Alan's own files are converted by 
 Done when: renaming an axis used in X keeps the dot moving and changes the formula (the user checks); tests for
 renaming in formulas (whole names only, never `engram.<name>`, a formula with an error in it, two names swapped), for
 clashes coming and going, and for loading older files.
+
+### Between 13b and 13c: Vizlet tabs side by side, layout saved (D46): **done** 2026-12-14 (checks pending)
+
+Asked for by Alan while testing click-through on two Vizlets. The graph tabs are an `egui_dock` area: split side by
+side or floating, the graph last clicked in focus for the toolbar and right panel. `ui-layout.json` keeps the main
+window, panel sizes, view and the tab layout between starts. Tests: two graphs drawn side by side, a click moving
+the focus, a closed tab taking its document, a saved layout reopening without a Vizlet that is gone, a layout with
+undrawn panes loading again, a maximised window keeping its earlier place. *Found while building:* egui_dock keeps
+infinite rectangles for panes not yet drawn, which JSON cannot hold, so they are saved as empty.
 
 ### 13c. Puzzle pieces and drop sockets: **next**
 

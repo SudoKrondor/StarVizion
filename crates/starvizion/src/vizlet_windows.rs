@@ -10,6 +10,7 @@
 //! Each window draws on its own schedule (a deferred viewport), so the main window hands it what
 //! to draw through shared state, and the window hands back what the pilot did there.
 
+use crate::click_through;
 use crate::settings_file::LatestSave;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -174,9 +175,11 @@ impl VizletWindows {
                 continue;
             };
             let shared = Arc::clone(&window.shared);
+            let method = click_through::method(id);
+            click_through::apply(&vizlet.name, method, vizlet.window.click_through);
             context.show_viewport_deferred(
                 viewport_id(id),
-                builder(vizlet, window.opened_at),
+                builder(vizlet, window.opened_at, method),
                 move |ui, _| draw(ui, &shared),
             );
         }
@@ -205,7 +208,7 @@ fn position(vizlet: &Vizlet) -> Pos2 {
     Pos2::new(position.x, position.y)
 }
 
-fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
+fn builder(vizlet: &Vizlet, opened_at: Pos2, method: click_through::Method) -> ViewportBuilder {
     let window = &vizlet.window;
     let level = if window.always_on_top {
         WindowLevel::AlwaysOnTop
@@ -219,7 +222,7 @@ fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
         .with_transparent(true)
         .with_resizable(false)
         .with_window_level(level)
-        .with_mouse_passthrough(window.click_through)
+        .with_mouse_passthrough(method.winit_passthrough(window.click_through))
         .with_position(opened_at)
         .with_inner_size(Vec2::new(window.size.width(), window.size.height()))
 }

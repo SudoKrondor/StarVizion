@@ -936,3 +936,24 @@ only, so a copy of "XY Position" in a second Vizlet keeps its name.
 
 **What it changes:** the file names in `holoframes-and-persistence.md` and the Model brief; `device-names.json`
 (D43, Render slice 13a); D35's Pick 8, where names were unique across the whole Library, copies included.
+
+## D46. Vizlet tabs split and float; the window layout is saved
+
+*Alan, 2026-12-14, in conversation, while testing click-through on two Vizlets.*
+
+- **Two Vizlets at once.** The Editor's Vizlet tabs are an `egui_dock` area (0.22, the one on egui 0.37). A tab
+  dragged to an edge of the graph area splits it, so two graphs show side by side, both live; a tab dragged out of
+  the tab bar floats inside the main window. Each graph keeps its own zoom, scroll and selection.
+- **The graph in focus** is the one last clicked: the toolbar adds to it, Delete removes from it, and the right panel
+  (Selected Node, Vizlet Window) shows it. A Signal dropped on a graph lands in that graph.
+- **The window layout is saved** in `ui-layout.json` in the per-user config folder, beside `shown-vizlets.json`: the
+  main window's place and size (and whether it is maximised), the Signals and right panel widths, the drawer's
+  height, the view, right-panel tab and drawer shown, and the open Vizlet tabs with where each sits. StarVizion opens
+  as it was closed. A tab whose Vizlet is gone is dropped; a file that cannot be read is logged and the built-in
+  layout used.
+
+**Why:** testing one Vizlet against another meant flipping between tabs; the UI should not reset on every start.
+
+**What it changes:** D34's docking is begun for the graph tabs only. The Signals panel and the right panel stay fixed
+panels; letting every panel dock, and tearing a tab off into its own OS window on another monitor, stay with D34's
+docking slice. "+ New Vizlet" moves above the tabs, and a tab is renamed in a field there after a double-click.

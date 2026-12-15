@@ -15,7 +15,7 @@ use starvizion_model::{Autosave, Item, Library, SaveStatus, Vizlet, VizletId};
 use tracing::Level;
 
 use crate::device_names::DeviceNames;
-use crate::editor_view::EditorPart;
+use crate::editor_view::{EditorPart, PanelWidths};
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
@@ -24,6 +24,7 @@ use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
+use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
 use crate::{editor_view, library_view, pin_names, theme, user_library};
@@ -52,11 +53,22 @@ pub struct StarVizionApp {
     /// Synapses evaluated and Vizlet windows redrawn, for the bottom bar.
     evaluations: PerSecond,
     redraws: PerSecond,
+    /// Where the window layout is saved (D46).
+    layout_file: LayoutFile,
+    /// The main window's place and size when not maximised; kept while it is maximised, so it
+    /// opens there again when un-maximised after a restart.
+    main_window: Option<MainWindow>,
+    panel_widths: PanelWidths,
+    drawer_height: Option<f32>,
 }
 
 impl StarVizionApp {
     /// Starts reading controllers; each batch of input events asks `context` for a repaint.
-    pub fn new(context: &egui::Context, output_log: OutputLog) -> StarVizionApp {
+    pub fn new(
+        context: &egui::Context,
+        output_log: OutputLog,
+        (layout_file, layout): (LayoutFile, UiLayout),
+    ) -> StarVizionApp {
         theme::apply(context);
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
@@ -75,8 +87,9 @@ impl StarVizionApp {
             }
         };
         let windows = VizletWindows::load(&library);
+        let graph_editor = GraphEditor::restore(layout.tabs.clone(), &library);
         StarVizionApp {
-            shell: Shell::default(),
+            shell: layout.shell.clone(),
             input,
             signals: SignalTable::default(),
             names: DeviceNames::load(),
@@ -85,12 +98,19 @@ impl StarVizionApp {
             output_log,
             library,
             autosave,
-            graph_editor: GraphEditor::default(),
+            graph_editor,
             windows,
             runtime: Runtime::default(),
             started: Instant::now(),
             evaluations: PerSecond::default(),
             redraws: PerSecond::default(),
+            main_window: layout.window,
+            panel_widths: PanelWidths {
+                signals: layout.signals_width,
+                right: layout.right_width,
+            },
+            drawer_height: layout.drawer_height,
+            layout_file,
         }
     }
 
@@ -227,7 +247,8 @@ impl StarVizionApp {
         let input_error = self.input.as_ref().err().map(String::as_str);
         let mut open_window_tab = false;
         let mut changed = Vec::new();
-        editor_view::show(ui, &mut self.shell.right_tab, |ui, part| match part {
+        let tab = &mut self.shell.right_tab;
+        editor_view::show(ui, tab, &mut self.panel_widths, |ui, part| match part {
             EditorPart::Signals => {
                 signals_panel::show(
                     ui,
@@ -266,6 +287,57 @@ impl StarVizionApp {
     }
 }
 
+impl StarVizionApp {
+    /// Saves the window layout if anything in it moved: the main window, a panel, the view, the
+    /// drawer, or a Vizlet tab (D46).
+    fn save_layout(&mut self, context: &egui::Context) {
+        let (outer, inner, maximized, minimized) = context.input(|input| {
+            let viewport = input.viewport();
+            (
+                viewport.outer_rect,
+                viewport.inner_rect,
+                viewport.maximized.unwrap_or(false),
+                viewport.minimized.unwrap_or(false),
+            )
+        });
+        if let (Some(outer), Some(inner)) = (outer, inner)
+            && !minimized
+        {
+            self.main_window = Some(main_window(self.main_window, outer, inner, maximized));
+        }
+        self.layout_file.save_if_changed(UiLayout {
+            window: self.main_window,
+            signals_width: self.panel_widths.signals,
+            right_width: self.panel_widths.right,
+            drawer_height: self.drawer_height,
+            shell: self.shell.clone(),
+            tabs: Some(self.graph_editor.layout().clone()),
+        });
+    }
+}
+
+/// The main window to save: where it is now, or, while maximised, where it was before.
+fn main_window(
+    before: Option<MainWindow>,
+    outer: egui::Rect,
+    inner: egui::Rect,
+    maximized: bool,
+) -> MainWindow {
+    match before {
+        Some(before) if maximized => MainWindow {
+            maximized: true,
+            ..before
+        },
+        _ => MainWindow {
+            x: outer.min.x,
+            y: outer.min.y,
+            width: inner.width(),
+            height: inner.height(),
+            maximized,
+        },
+    }
+}
+
 impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_input();
@@ -287,7 +359,8 @@ impl eframe::App for StarVizionApp {
             bottom_bar(ui, &mut self.shell, problems.len(), rates)
         });
         if let Some(drawer) = self.shell.drawer() {
-            drawer_panel(ui, drawer, &self.output_log, &problems);
+            let rect = drawer_panel(ui, drawer, self.drawer_height, &self.output_log, &problems);
+            self.drawer_height = Some(rect.height());
         }
         match self.shell.view {
             View::Library => match library_view::show(ui, &self.library, &self.windows) {
@@ -300,6 +373,7 @@ impl eframe::App for StarVizionApp {
             },
             View::Editor => self.editor(ui),
         }
+        self.save_layout(ui.ctx());
         // WHY: a window switched on or an item edited this pass is drawn in its window now, not
         // on the next input.
         self.run_vizlets(ui.ctx(), false);
@@ -389,12 +463,13 @@ fn bottom_bar(ui: &mut Ui, shell: &mut Shell, problems: usize, (evaluated, redra
 fn drawer_panel(
     ui: &mut Ui,
     drawer: Drawer,
+    height: Option<f32>,
     output_log: &OutputLog,
     problems: &[Problem],
 ) -> egui::Rect {
     egui::Panel::bottom("drawer")
         .resizable(true)
-        .default_size(180.0)
+        .default_size(height.unwrap_or(180.0))
         .show(ui, |ui| {
             // WHY: a panel is only painted as tall as its contents, and the main window is
             // transparent (for Vizlet windows), so a short drawer showed the desktop through
@@ -473,9 +548,23 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::RawInput;
+    use eframe::egui::{RawInput, Rect, pos2};
 
     use super::*;
+
+    #[test]
+    fn a_maximised_main_window_keeps_the_place_it_had_before() {
+        let outer = Rect::from_min_max(pos2(100.0, 50.0), pos2(1100.0, 850.0));
+        let inner = Rect::from_min_max(pos2(108.0, 80.0), pos2(1092.0, 842.0));
+        let before = main_window(None, outer, inner, false);
+        assert_eq!((before.x, before.y, before.width), (100.0, 50.0, 984.0));
+
+        let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(2560.0, 1400.0));
+        let maximized = main_window(Some(before), screen, screen, true);
+
+        assert!(maximized.maximized);
+        assert_eq!((maximized.x, maximized.width), (before.x, before.width));
+    }
 
     /// Alan saw the window through the drawer: a drawer shorter than its contents' panel leaves
     /// the transparent window bare below it.
@@ -491,7 +580,10 @@ mod tests {
             Drawer::OutputLog,
         ] {
             let mut output = context.run_ui(RawInput::default(), |ui| {
-                heights.push((drawer, drawer_panel(ui, drawer, &output_log, &[]).height()));
+                heights.push((
+                    drawer,
+                    drawer_panel(ui, drawer, None, &output_log, &[]).height(),
+                ));
             });
             output.textures_delta.clear();
         }
