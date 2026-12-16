@@ -13,7 +13,7 @@ The readers are pilots: people flying games with HOTAS, gamepads and VR headsets
 
 User-visible areas: overlays, the Vizlet editor, VR behaviour, devices, settings, installers, supported platforms.
 
-Changes that ask something of the user include: a new permission (for example evdev access on Linux), a settings or `.vizlet.json` / `.holoframe.json` migration, a dropped platform or VR runtime.
+Changes that ask something of the user include: a new permission (for example evdev access on Linux), a settings, Library file (`.svvizlet`, `.svsynapse`, `.svengram`, `.svneuronode`, later `.svholoframe`) or `.svdevice` migration, a dropped platform or VR runtime.
 
 ## Plugin developers
 

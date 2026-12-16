@@ -961,6 +961,10 @@ only, so a copy of "XY Position" in a second Vizlet keeps its name.
 panels; letting every panel dock, and tearing a tab off into its own OS window on another monitor, stay with D34's
 docking slice. "+ New Vizlet" moves above the tabs, and a tab is renamed in a field there after a double-click.
 
+*Alan, 2026-12-16:* a main window saved on a monitor that is no longer there (unplugged, or a laptop off its dock)
+opens on the primary monitor instead: StarVizion moves it there when less than 100 × 100 pixels of it would show on
+any monitor. A maximised window is left as it is.
+
 ## D47. Vizlet windows are drawn outside eframe, on StarVizion's own event loop
 
 *Alan, 2026-12-15, after testing click-through Method 6 on Windows. Amends
@@ -992,3 +996,9 @@ tested**; winit's click-through is reported not to work on X11
 click-through experiment (methods 1-5, `click_through.rs`, the direct `windows-sys` dependency) is removed. The
 design and the tests: [click-through-method-6.md](click-through-method-6.md),
 [click-through-problem.md](click-through-problem.md).
+
+*Alan, 2026-12-16 (code-integrity review of d3656a0):* the `unsafe` calls are in one function, `create_gl`, and
+`main.rs` keeps `deny(unsafe_code)`, not `forbid`, so that function alone may make them. On Linux a Vizlet window asks
+for a transparent OpenGL configuration without requiring one: a system without one shows the window with an opaque
+background and a warning in the Output Log, instead of stopping StarVizion. A window whose OpenGL fails is closed and
+logged once, and tried again when its window is switched off and on.

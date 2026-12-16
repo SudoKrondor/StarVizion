@@ -40,6 +40,8 @@ pub struct DeviceNames {
     save_due: Option<Instant>,
     /// The last save, which the next one waits for: two at once would write the same file.
     saving: Option<JoinHandle<Saved>>,
+    /// Counts the edits to the names, so a caller can tell they changed.
+    revision: u64,
 }
 
 /// One device's names, and its file's contents. A blank name is no name.
@@ -99,6 +101,7 @@ impl DeviceNames {
             problems: Vec::new(),
             save_due: None,
             saving: None,
+            revision: 0,
         };
         match names.folder.clone() {
             Ok(folder) => names.read(&folder),
@@ -257,7 +260,13 @@ impl DeviceNames {
         }
     }
 
+    /// Changes whenever a device or Signal name is edited.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn changed(&mut self) {
+        self.revision += 1;
         self.save_due
             .get_or_insert_with(|| Instant::now() + SAVE_DELAY);
     }

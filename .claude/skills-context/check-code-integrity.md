@@ -12,7 +12,7 @@ The workspace crates (`crates/`, `plugins/`) and their manifests (`Cargo.toml`, 
 - **Crate layering**: a dependency that runs against the layering in `README.md`; a domain crate (`model`, `starcalc`, `provider-api`) that gains platform, vendor or game-specific knowledge.
 - **Hard rules from `CLAUDE.md`**: anything that sends, intercepts or remaps input, writes a game file, reads game memory or touches a game process; anything a pilot needs for controller visualization that now depends on a plugin or on Elite Intel; sandboxed packaging (Flatpak, Snap).
 - **Public API**: any change to `starvizion-provider-api` that is not semver-compatible, a missing version bump, a new public type that should be `#[non_exhaustive]`, a public item without a doc comment.
-- **User data**: a change to the `.vizlet.json` / `.holoframe.json` format that breaks loading of files an earlier release wrote, or lacks a version and migration.
+- **User data**: a change to the format of a Library file (`.svvizlet`, `.svsynapse`, `.svengram`, `.svneuronode`, later `.svgroup` and `.svholoframe`) or a `.svdevice` file that breaks loading of files an earlier release wrote, or lacks a version and migration.
 - **Security**: keyboard capture not opt-in, key events reaching logs or providers, provider input trusted without validation or bounds.
 - **Unsafe code**: `unsafe` outside an FFI or platform module, a missing `// SAFETY:` comment or `# Safety` section, an unsafe block larger than the call that needs it, a domain crate without `#![forbid(unsafe_code)]`.
 - **Performance**: per-frame allocation or parsing on the render thread.

@@ -207,8 +207,8 @@ pub fn formula_name(text: &str) -> String {
     name
 }
 
-/// A name for a new input or local called `text`: [`formula_name`], `In` if that is empty, with
-/// a number added if the Synapse already uses the name or StarCalc reserves it.
+/// A name for a new input or local called `text`: [`formula_name`], `In` if that is empty, as
+/// [`numbered_name`] makes it (`_2` and on) if the Synapse already uses the name.
 pub fn suggest_name(text: &str, synapse: &Synapse) -> String {
     let base = formula_name(text);
     let base = if base.is_empty() {
@@ -217,15 +217,18 @@ pub fn suggest_name(text: &str, synapse: &Synapse) -> String {
         base
     };
     (1..)
-        .map(|n| {
-            if n == 1 {
-                base.clone()
-            } else {
-                format!("{base}{n}")
-            }
-        })
+        .map(|number| numbered_name(&base, number))
         .find(|name| is_free(name, synapse))
         .expect("an unbounded range always yields a free name")
+}
+
+/// `base` as the `number`th name tried for an input or local (D43): `base` itself, then
+/// `base_2`, `base_3`, so `Axis1` taken gives `Axis1_2`, never `Axis12`.
+pub fn numbered_name(base: &str, number: u32) -> String {
+    match number {
+        1 => base.to_owned(),
+        _ => format!("{base}_{number}"),
+    }
 }
 
 fn is_free(name: &str, synapse: &Synapse) -> bool {
@@ -290,10 +293,13 @@ mod tests {
         let mut synapse = Synapse::new("Busy");
         synapse.add_input("X", ValueType::Number);
         synapse.locals.push(Local {
-            name: "X2".to_owned(),
+            name: "X_2".to_owned(),
             expression: "X".to_owned(),
         });
-        assert_eq!(suggest_name("X", &synapse), "X3");
+        assert_eq!(suggest_name("X", &synapse), "X_3");
+        assert_eq!(suggest_name("Axis1", &synapse), "Axis1");
+        synapse.add_input("Axis1", ValueType::Number);
+        assert_eq!(suggest_name("Axis1", &synapse), "Axis1_2", "not Axis12");
         assert_eq!(suggest_name("Time", &synapse), "Time");
     }
 

@@ -3,8 +3,8 @@
 
 // WHY: a release build on Windows is a GUI app; without this, a console window opens beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// WHY: `deny`, not `forbid`, so own_window.rs alone may make the unsafe calls OpenGL needs:
-// glutin's context and surface creation and glow's function loading (D47). Waiting on Alan.
+// WHY: `deny`, not `forbid`, so `own_window::create_gl` alone may make the unsafe calls OpenGL
+// needs: glutin's context and surface creation and glow's function loading (D47).
 #![deny(unsafe_code)]
 
 mod app;
@@ -45,7 +45,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use ui_layout::LayoutFile;
 
 use egui_winit::winit::event_loop::EventLoop;
-use own_window::{Host, OwnWindowsLink};
+use own_window::{Host, MonitorsLink, OwnWindowsLink};
 
 /// The renderer under egui (D32). On Windows, wgpu's surfaces are opaque on the desktop, so a
 /// Vizlet window would show a white background; OpenGL keeps it transparent there, in OBS and in
@@ -67,7 +67,7 @@ fn main() -> eframe::Result {
         // WHY: eframe gives every window a transparent surface only if the main window has
         // one, and Vizlet windows need it. The main window's panels keep it opaque.
         .with_transparent(true);
-    if let Some(window) = layout.window {
+    if let Some(window) = layout.placement.window {
         viewport = viewport
             .with_position([window.x, window.y])
             .with_inner_size([window.width, window.height])
@@ -84,17 +84,20 @@ fn main() -> eframe::Result {
     let event_loop = EventLoop::<eframe::UserEvent>::with_user_event().build()?;
     let link = OwnWindowsLink::default();
     let app_link = Arc::clone(&link);
+    let monitors = MonitorsLink::default();
+    let app_monitors = Arc::clone(&monitors);
     let eframe = eframe::create_native(
         "StarVizion",
         options,
         Box::new(move |creation| {
             let layout = (layout_file, layout);
-            let app = StarVizionApp::new(&creation.egui_ctx, output_log, layout, app_link);
+            let links = (app_link, app_monitors);
+            let app = StarVizionApp::new(&creation.egui_ctx, output_log, layout, links);
             Ok(Box::new(app))
         }),
         &event_loop,
     );
-    event_loop.run_app(&mut Host::new(eframe, link))?;
+    event_loop.run_app(&mut Host::new(eframe, link, monitors))?;
     Ok(())
 }
 

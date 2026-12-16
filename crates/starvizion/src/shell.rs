@@ -28,7 +28,7 @@ pub enum Drawer {
     Problems,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shell {
     pub view: View,

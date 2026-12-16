@@ -31,8 +31,8 @@ only when something it shows changed.
 | `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane lists each Vizlet with a play button (window on/off) and ON/OFF, double-click opens it in the Editor (`LibraryAction`) | 1, 3, 4 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
-| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in every Vizlet; `window_changed` keeps an open document's window settings in step with its window | 3, 10, 4 |
-| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `settings_reaching`, `fed_by`, `feeding` as plain data | 10, Model 5 |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4 |
+| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `fields_reaching`, `settings_of`, `fed_by`, `feeding` as plain data | 10, Model 5 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
 | `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source, clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas` | 13b |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
@@ -82,6 +82,28 @@ Hand-off notes, newest first:
     empty).
   - To check (Alan): rename the axis that drives X in the Signals panel; the dot keeps moving and the X formula shows
     the new name.
+
+- 2026-12-16 (code-integrity review of d3656a0, not a slice). **Fixed now** (Alan: all of the review's items 1 to 15):
+  - `own_window.rs`: on Linux a transparent OpenGL configuration is preferred, not required, so a system without one
+    opens the Vizlet window opaque, with a warning, instead of panicking. Windows still asks WGL for one in its query
+    (it lists at most 256 formats). A failure to turn vsync off is logged. A failed frame is logged once until one
+    draws again; a window that loses its OpenGL context, or cannot open, is closed and logged once, and tried again
+    when switched off and on. The frame pacing is `draw_time`, with tests. The `unsafe` calls are all in `create_gl`
+    (`#[expect(unsafe_code)]` on it alone); `main.rs` keeps `deny(unsafe_code)`.
+  - A name already taken gets `_2` everywhere (D43), also when typed or suggested: `Axis1_2`, not `Axis12`
+    (`synapse_check::numbered_name`).
+  - `app.rs`: input names are synced only after the library, the device names, the connected devices or the loaded
+    Vizlets changed (`PinNameSources`). The layout's cheap fields are compared every frame, the tabs only after a
+    click or a drag ends or code opened a tab (`ui_layout::Placement`, `GraphEditor::take_dock_touched`).
+  - The main window is moved onto the primary monitor when it opens with less than 100 × 100 pixels on any
+    (`ui_layout::onto_a_screen`, monitors from `Host::resumed`).
+  - Also: the dead close check in `vizlet_windows::draw`, `rename.rs` using the lexer's name rules,
+    `pin_names::renamed` and `GraphEditor::show` split, an enum for the tab-rename field, and the stale doc names.
+  - Not done: the review's earlier and older items (one `SAFETY` per arm in `sdl.rs`, older long functions, the
+    Problems list built every pass, serials saved twice, the `youtube` build script, unused dependencies,
+    `provider-api`'s `forbid(unsafe_code)`, "scaffold" in the README).
+  - To check (Alan): on Windows, a Vizlet window is still transparent; unplug a second monitor with StarVizion on it,
+    restart, and the main window opens on the primary one.
 
 - 2026-12-14 (code-integrity review of 465cc6f, not a slice). **Fixed now** (Alan's picks 1 to 7):
   - `device_names.rs`: a device's old file is renamed to its new name, then written, so changing only the case of a

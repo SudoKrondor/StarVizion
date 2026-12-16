@@ -8,19 +8,16 @@
 //!
 //! What a window draws, and what the pilot does in it, goes through `vizlet_windows`' [`Shared`]
 //! and [`vizlet_windows::draw`]; its attributes come from the `ViewportBuilder` made there.
+//!
+//! The `unsafe` calls OpenGL needs are all in [`create_gl`].
 
-#![expect(
-    unsafe_code,
-    reason = "glutin's context and surface creation and glow's function loading are unsafe"
-)]
-
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo};
+use eframe::egui::{self, Rect, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo};
 use eframe::{EframeWinitApplication, UserEvent, egui_glow, glow};
 use egui_winit::winit::application::ApplicationHandler;
 use egui_winit::winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
@@ -53,19 +50,34 @@ pub struct Wanted {
 /// The Vizlet windows the app wants now, by Vizlet.
 pub type OwnWindowsLink = Arc<Mutex<HashMap<VizletId, Wanted>>>;
 
+/// The monitors' areas in physical pixels, the primary one first, as winit lists them when
+/// StarVizion starts. The app moves its main window onto one of them if it opens off screen.
+pub type MonitorsLink = Arc<OnceLock<Vec<Rect>>>;
+
 /// The winit application: eframe, and between its events our own windows.
 pub struct Host<'app> {
     eframe: EframeWinitApplication<'app>,
     link: OwnWindowsLink,
+    monitors: MonitorsLink,
     windows: HashMap<VizletId, OwnWindow>,
+    /// Vizlets whose window could not be opened or lost its OpenGL context. They are not tried
+    /// again until the pilot switches the window off, so the failure is logged once, not on
+    /// every pass of the event loop.
+    failed: HashSet<VizletId>,
 }
 
 impl<'app> Host<'app> {
-    pub fn new(eframe: EframeWinitApplication<'app>, link: OwnWindowsLink) -> Host<'app> {
+    pub fn new(
+        eframe: EframeWinitApplication<'app>,
+        link: OwnWindowsLink,
+        monitors: MonitorsLink,
+    ) -> Host<'app> {
         Host {
             eframe,
             link,
+            monitors,
             windows: HashMap::new(),
+            failed: HashSet::new(),
         }
     }
 
@@ -81,7 +93,11 @@ impl<'app> Host<'app> {
     fn sync(&mut self, event_loop: &ActiveEventLoop) {
         let link = self.link.lock().unwrap_or_else(PoisonError::into_inner);
         self.windows.retain(|id, _| link.contains_key(id));
+        self.failed.retain(|id| link.contains_key(id));
         for (&id, wanted) in link.iter() {
+            if self.failed.contains(&id) {
+                continue;
+            }
             match self.windows.get_mut(&id) {
                 Some(own) => own.apply(wanted),
                 None => match OwnWindow::open(event_loop, wanted) {
@@ -91,51 +107,93 @@ impl<'app> Host<'app> {
                     }
                     Err(error) => {
                         // WHY: the log says why, and the Vizlet shows nothing; the editor goes on.
-                        tracing::error!(%error, "a Vizlet window could not be opened");
+                        tracing::error!(
+                            title = ?wanted.builder.title,
+                            %error,
+                            "a Vizlet window could not be opened; switch it off and on to try again"
+                        );
+                        self.failed.insert(id);
                     }
                 },
             }
         }
     }
 
-    /// Draws every window that is due, and returns when the next one will be.
+    /// Draws every window that is due, and returns when the next one will be. A window whose
+    /// OpenGL context is lost is closed (see [`Host::failed`]).
     fn draw_due(&mut self) -> Option<Instant> {
         let now = Instant::now();
         let mut next = None;
-        for own in self.windows.values_mut() {
+        let mut lost = Vec::new();
+        for (&id, own) in &mut self.windows {
             if own.shared.changed.swap(false, Ordering::AcqRel) {
                 own.due = Some(now);
             }
-            let Some(due) = own.due else {
-                continue;
-            };
-            let allowed = own
-                .last_drawn
-                .map_or(now, |last| (last + MIN_FRAME_TIME).max(due));
-            if allowed <= now {
-                own.due = None;
-                own.last_drawn = Some(now);
-                match own.draw() {
-                    Ok(took) => own.shared.record_frame(took),
-                    Err(error) => tracing::warn!(%error, "a Vizlet window did not draw"),
+            match draw_time(own.due, own.last_drawn) {
+                None => continue,
+                Some(at) if at > now => {
+                    next = earliest(next, at);
+                    continue;
                 }
-                if let Some(again) = own.due {
-                    next = earliest(next, again.max(now + MIN_FRAME_TIME));
-                }
-            } else {
-                next = earliest(next, allowed);
+                Some(_) => {}
             }
+            own.due = None;
+            own.last_drawn = Some(now);
+            own.draw_and_report();
+            if own.gl.is_lost() {
+                lost.push(id);
+            } else if let Some(at) = draw_time(own.due, own.last_drawn) {
+                next = earliest(next, at);
+            }
+        }
+        for id in lost {
+            if let Some(own) = self.windows.remove(&id) {
+                tracing::error!(
+                    title = ?own.builder.title,
+                    "a Vizlet window lost its OpenGL context and was closed; switch it off and on \
+                     to try again"
+                );
+            }
+            self.failed.insert(id);
         }
         next
     }
+}
+
+/// When a window may draw next: not before something is due, and not sooner than
+/// [`MIN_FRAME_TIME`] after its last frame. `None` while nothing is due.
+fn draw_time(due: Option<Instant>, last_drawn: Option<Instant>) -> Option<Instant> {
+    let due = due?;
+    Some(last_drawn.map_or(due, |last| due.max(last + MIN_FRAME_TIME)))
 }
 
 fn earliest(a: Option<Instant>, b: Instant) -> Option<Instant> {
     Some(a.map_or(b, |a| a.min(b)))
 }
 
+/// The monitors' areas in physical pixels, the primary one first.
+fn monitor_areas(event_loop: &ActiveEventLoop) -> Vec<Rect> {
+    let area = |monitor: egui_winit::winit::monitor::MonitorHandle| {
+        let (at, size) = (monitor.position(), monitor.size());
+        Rect::from_min_size(
+            egui::pos2(at.x as f32, at.y as f32),
+            egui::vec2(size.width as f32, size.height as f32),
+        )
+    };
+    let primary = event_loop.primary_monitor().map(area);
+    let mut areas: Vec<Rect> = primary.into_iter().collect();
+    for other in event_loop.available_monitors().map(area) {
+        if !areas.contains(&other) {
+            areas.push(other);
+        }
+    }
+    areas
+}
+
 impl ApplicationHandler<UserEvent> for Host<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        // WHY: before eframe opens the main window, so the app's first frame can check it.
+        self.monitors.get_or_init(|| monitor_areas(event_loop));
         self.eframe.resumed(event_loop);
     }
 
@@ -207,6 +265,8 @@ struct OwnWindow {
     /// When the window should draw next; `None` while nothing changed.
     due: Option<Instant>,
     last_drawn: Option<Instant>,
+    /// The last frame failed. Further failures are not logged until a frame draws again.
+    failing: bool,
 }
 
 /// A window's OpenGL: its surface, its context (current only while drawing), and egui's painter.
@@ -242,16 +302,20 @@ impl OwnWindow {
             &egui,
             wanted.builder.clone(),
         ));
-        let template = ConfigTemplateBuilder::new()
-            .with_alpha_size(8)
-            .with_transparency(true);
         // WHY: as eframe: WGL on Windows, EGL elsewhere and as the fallback.
         let (window, config) = DisplayBuilder::new()
             .with_preference(ApiPreference::FallbackEgl)
             .with_window_attributes(Some(attributes))
-            .build(event_loop, template, pick_config)
+            .build(event_loop, config_template(), pick_config)
             .map_err(|error| format!("no OpenGL configuration: {error}"))?;
         let window = window.ok_or("glutin made no window")?;
+        if !is_transparent(&config) {
+            // WHY: an opaque window still shows the Vizlet, which beats no window at all.
+            tracing::warn!(
+                title = ?wanted.builder.title,
+                "no transparent OpenGL configuration: this Vizlet window has an opaque background"
+            );
+        }
         egui_winit::apply_viewport_builder_to_window(&egui, &window, &wanted.builder);
         let gl = Gl::new(&window, &config)?;
         let input = egui_winit::State::new(
@@ -274,7 +338,26 @@ impl OwnWindow {
             shared: Arc::clone(&wanted.shared),
             due: Some(Instant::now()),
             last_drawn: None,
+            failing: false,
         })
+    }
+
+    /// Draws a frame and records how long it took. A failed frame is logged once, and again
+    /// only after a frame has drawn.
+    fn draw_and_report(&mut self) {
+        match self.draw() {
+            Ok(took) => {
+                self.shared.record_frame(took);
+                if std::mem::take(&mut self.failing) {
+                    tracing::info!(title = ?self.builder.title, "a Vizlet window draws again");
+                }
+            }
+            Err(error) => {
+                if !std::mem::replace(&mut self.failing, true) {
+                    tracing::warn!(title = ?self.builder.title, %error, "a Vizlet window did not draw");
+                }
+            }
+        }
     }
 
     /// Gives the window settings the pilot changed since. The position is the window's own once
@@ -374,52 +457,64 @@ impl OwnWindow {
     }
 }
 
-/// The first configuration with an alpha channel and transparency, else the first at all.
+/// The OpenGL configurations to choose from.
+///
+/// WHY: on Windows, WGL lists at most 256 pixel formats, so transparency is asked for in the
+/// query, as eframe does for the main window there; asked for afterwards, the transparent formats
+/// could be cut off the list.
+#[cfg(windows)]
+fn config_template() -> ConfigTemplateBuilder {
+    ConfigTemplateBuilder::new()
+        .with_alpha_size(8)
+        .with_transparency(true)
+}
+
+/// The OpenGL configurations to choose from: all of them.
+///
+/// WHY: on Linux, EGL and GLX leave out every configuration that does not match the query, so
+/// asking for transparency there could leave none, and the window could not open at all.
+/// [`pick_config`] prefers a transparent one instead.
+#[cfg(not(windows))]
+fn config_template() -> ConfigTemplateBuilder {
+    ConfigTemplateBuilder::new()
+}
+
+/// The first transparent configuration with an alpha channel, else the first with an alpha
+/// channel, else the first at all.
 fn pick_config(configs: Box<dyn Iterator<Item = Config> + '_>) -> Config {
-    let mut first = None;
+    let (mut with_alpha, mut first) = (None, None);
     for config in configs {
-        if config.supports_transparency().unwrap_or(false) && config.alpha_size() >= 8 {
+        if is_transparent(&config) {
             return config;
         }
-        first.get_or_insert(config);
+        if with_alpha.is_none() && config.alpha_size() >= 8 {
+            with_alpha = Some(config);
+        } else if first.is_none() {
+            first = Some(config);
+        }
     }
-    first.expect("glutin offers at least one configuration")
+    // WHY: the query asks for nothing on Linux and on Windows for what eframe's main window
+    // already got, so an empty list means OpenGL itself cannot be used on this system.
+    with_alpha
+        .or(first)
+        .expect("OpenGL offers at least one configuration")
+}
+
+/// Whether windows drawn with `config` can be see-through.
+fn is_transparent(config: &Config) -> bool {
+    config.supports_transparency().unwrap_or(false) && config.alpha_size() >= 8
 }
 
 impl Gl {
     fn new(window: &Window, config: &Config) -> Result<Gl, String> {
-        let display = config.display();
-        let handle = window
-            .window_handle()
-            .map_err(|error| format!("no window handle: {error}"))?
-            .as_raw();
-        let desktop = ContextAttributesBuilder::new().build(Some(handle));
-        let gles = ContextAttributesBuilder::new()
-            .with_context_api(ContextApi::Gles(None))
-            .build(Some(handle));
-        // SAFETY: the handle is of `window`, which is alive and outlives the context (the
-        // context is dropped first, `OwnWindow` declares `gl` before `window`).
-        let context = unsafe { display.create_context(config, &desktop) }
-            // SAFETY: as above.
-            .or_else(|_| unsafe { display.create_context(config, &gles) })
-            .map_err(|error| format!("no OpenGL context: {error}"))?;
-        let attributes = window
-            .build_surface_attributes(Default::default())
-            .map_err(|error| format!("no surface attributes: {error}"))?;
-        // SAFETY: the surface is made for `window`, alive and outliving the surface, with the
-        // same config as the context.
-        let surface = unsafe { display.create_window_surface(config, &attributes) }
-            .map_err(|error| format!("no OpenGL surface: {error}"))?;
-        let current = context
-            .make_current(&surface)
-            .map_err(|error| format!("the context could not be made current: {error}"))?;
+        let (surface, current, gl) = create_gl(window, config)?;
         // WHY: a swap that waited for the screen would hold up eframe, which runs on this thread.
-        let _ = surface.set_swap_interval(&current, SwapInterval::DontWait);
-        // SAFETY: the context is current on this thread, so the functions glutin returns are
-        // the ones for it; `display` lives through the call.
-        let gl = unsafe {
-            glow::Context::from_loader_function_cstr(|name| display.get_proc_address(name))
-        };
+        if let Err(error) = surface.set_swap_interval(&current, SwapInterval::DontWait) {
+            tracing::warn!(
+                %error,
+                "vsync could not be turned off for a Vizlet window, so it may slow down the editor"
+            );
+        }
         let painter = egui_glow::Painter::new(Arc::new(gl), "", None, false)
             .map_err(|error| format!("egui's painter failed: {error}"))?;
         let context = Some(not_current(current)?);
@@ -428,6 +523,11 @@ impl Gl {
             context,
             painter,
         })
+    }
+
+    /// The context was lost in a failed frame: the window cannot draw again.
+    fn is_lost(&self) -> bool {
+        self.context.is_none()
     }
 
     /// Makes the context current, paints a transparent frame with egui's shapes, swaps, and
@@ -467,8 +567,96 @@ impl Drop for Gl {
     }
 }
 
+/// The three steps of setting up OpenGL that glutin and glow offer only as `unsafe` calls: a
+/// context and a surface for `window`, made current, and the functions of that context.
+///
+/// WHY: an OpenGL context and surface hold the window's raw handle, and loaded functions belong
+/// to one context, so Rust cannot check them; drawing outside eframe needs them (D47). They are
+/// kept in this one function, so the rest of StarVizion has no `unsafe`.
+#[expect(
+    unsafe_code,
+    reason = "glutin's context and surface creation and glow's function loading are unsafe"
+)]
+fn create_gl(
+    window: &Window,
+    config: &Config,
+) -> Result<
+    (
+        Surface<WindowSurface>,
+        PossiblyCurrentContext,
+        glow::Context,
+    ),
+    String,
+> {
+    let display = config.display();
+    let handle = window
+        .window_handle()
+        .map_err(|error| format!("no window handle: {error}"))?
+        .as_raw();
+    let desktop = ContextAttributesBuilder::new().build(Some(handle));
+    let gles = ContextAttributesBuilder::new()
+        .with_context_api(ContextApi::Gles(None))
+        .build(Some(handle));
+    // SAFETY: the handle is of `window`, which is alive and outlives the context (the context
+    // is dropped first, `OwnWindow` declares `gl` before `window`).
+    let context = unsafe { display.create_context(config, &desktop) }
+        // SAFETY: as above.
+        .or_else(|_| unsafe { display.create_context(config, &gles) })
+        .map_err(|error| format!("no OpenGL context: {error}"))?;
+    let attributes = window
+        .build_surface_attributes(Default::default())
+        .map_err(|error| format!("no surface attributes: {error}"))?;
+    // SAFETY: the surface is made for `window`, alive and outliving the surface, with the same
+    // config as the context.
+    let surface = unsafe { display.create_window_surface(config, &attributes) }
+        .map_err(|error| format!("no OpenGL surface: {error}"))?;
+    let current = context
+        .make_current(&surface)
+        .map_err(|error| format!("the context could not be made current: {error}"))?;
+    // SAFETY: the context is current on this thread, so the functions glutin returns are the
+    // ones for it; `display` lives through the call.
+    let gl =
+        unsafe { glow::Context::from_loader_function_cstr(|name| display.get_proc_address(name)) };
+    Ok((surface, current, gl))
+}
+
 fn not_current(context: PossiblyCurrentContext) -> Result<NotCurrentContext, String> {
     context
         .make_not_current()
         .map_err(|error| format!("the context could not be released: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_with_nothing_due_does_not_draw() {
+        let now = Instant::now();
+        assert_eq!(draw_time(None, None), None);
+        assert_eq!(draw_time(None, Some(now)), None);
+    }
+
+    #[test]
+    fn a_window_never_drawn_draws_when_due() {
+        let now = Instant::now();
+        assert_eq!(draw_time(Some(now), None), Some(now));
+    }
+
+    #[test]
+    fn a_window_draws_at_most_120_times_a_second() {
+        let drawn = Instant::now();
+        let due = drawn + Duration::from_millis(1);
+        assert_eq!(
+            draw_time(Some(due), Some(drawn)),
+            Some(drawn + MIN_FRAME_TIME)
+        );
+    }
+
+    #[test]
+    fn a_later_repaint_is_kept() {
+        let drawn = Instant::now();
+        let due = drawn + Duration::from_millis(500);
+        assert_eq!(draw_time(Some(due), Some(drawn)), Some(due));
+    }
 }

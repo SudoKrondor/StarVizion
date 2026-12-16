@@ -295,9 +295,6 @@ fn builder(vizlet: &Vizlet, opened_at: Pos2) -> ViewportBuilder {
 
 /// The window's own pass: report what the pilot did, then draw.
 pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
-    if ui.input(|input| input.viewport().close_requested()) {
-        shared.push(WindowAction::Close);
-    }
     report_position(ui, shared);
     let Some(frame) = lock(&shared.frame).clone() else {
         return;

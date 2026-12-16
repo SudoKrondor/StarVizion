@@ -86,7 +86,9 @@ Type errors are found as the expression is typed, not while it runs.
 - **In a Synapse slot** (*Alan, 2026-12-06,
   [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*), an input is read by its
   variable name as a plain name (`Axis1`), with no `in.` or other prefix, and never by the Signal wired to it, so
-  rewiring a pin never breaks a formula. The only dotted name is `engram.<name>`: that slot's or shape setting's
+  rewiring a pin never breaks a formula. *Since D43 (Render slice 13b, 2026-12-14):* that name is the input's one
+  name, and a wired input takes it from its source (a Signal's user-given name, else `Axis1`); when the source is
+  renamed or replaced, the input and the Synapse's formulas are renamed with it, so a formula still never breaks. The only dotted name is `engram.<name>`: that slot's or shape setting's
   value as it came in on the Engram the Synapse is changing (`engram.Colour`, `engram.Radius`). Names are one word with capitals, like input variables: a setting labelled "Outer radius" is `engram.OuterRadius` (*Alan, 2026-12-06*).
 - *Settled by Krondor, 2026-12-12, StarCalc slice 5b:* `engram.<name>` exists only in a slot; in a local or an
   output it is an error, since those run once per Synapse. `engram` on its own is an error that asks for a name.
@@ -199,7 +201,7 @@ Every StarCalc expression evaluates inside a context — a set of named variable
 
 ### Input Variables
 
-Input variables are user-named. In a Synapse, each named input is wired to a Signal or another Synapse's output. In a NeuroNode, each input pin is wired to a Synapse output, or to a Signal directly when no processing is needed. Controller Signals are numbered and carry no meaning ([Signals](signals-and-synapses.md#controller-signals)); the variable name is where the user gives one. The expression can then reference that chosen name; the naming is entirely up to the user, nothing is fixed.
+Inputs are named as [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name) says. In a Synapse, an unwired input is named by the user; a wired input is named by what feeds it (a Signal by its user-given name, else `Axis1`; another Synapse's output by that output's name) and follows it, the Synapse's formulas with it. A name already taken gets `_2` and on (`Axis1_2`). In a NeuroNode, each input pin is wired to a Synapse output, or to a Signal directly when no processing is needed. Controller Signals are numbered and carry no meaning ([Signals](signals-and-synapses.md#controller-signals)); naming a Signal in the Signals panel is where the user gives one, and the inputs it feeds take that name. The expression references the input by that name.
 
 | Input Kind | Value Type | Range |
 |---|---|---|

@@ -28,11 +28,18 @@ impl DeviceEntry {
 #[derive(Debug, Default)]
 pub struct SignalTable {
     devices: Vec<DeviceEntry>,
+    /// Counts the devices added and removed, so a caller can tell the device list changed.
+    revision: u64,
 }
 
 impl SignalTable {
     pub fn devices(&self) -> &[DeviceEntry] {
         &self.devices
+    }
+
+    /// Changes whenever a device is added or removed; Signal values do not change it.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The tab of the device a Signal was taken from: of the devices this identity matches (same
@@ -65,8 +72,12 @@ impl SignalTable {
 
     pub fn apply(&mut self, event: InputEvent) {
         match event {
-            InputEvent::DeviceAdded(info) => self.add(info),
+            InputEvent::DeviceAdded(info) => {
+                self.revision += 1;
+                self.add(info);
+            }
             InputEvent::DeviceRemoved(key) => {
+                self.revision += 1;
                 if let Some(device) = self.connected_mut(key) {
                     device.key = None;
                 }

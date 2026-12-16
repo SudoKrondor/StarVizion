@@ -303,8 +303,8 @@ fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, wired: &
     }
     if ui.button("+ add input").clicked() {
         let label = format!("In {}", synapse.inputs().len() + 1);
-        let variable = suggest_name(&label, synapse);
-        synapse.add_input(&variable, ValueType::Number);
+        let name = suggest_name(&label, synapse);
+        synapse.add_input(&name, ValueType::Number);
     }
 }
 
@@ -825,13 +825,13 @@ mod tests {
         assert_eq!(synapse.slots.x.as_deref(), Some("StickX * 2"));
 
         rename_input(&mut synapse, x, "Taken");
-        assert_eq!(synapse.inputs()[0].name, "Taken2");
-        assert_eq!(synapse.slots.x.as_deref(), Some("Taken2 * 2"));
+        assert_eq!(synapse.inputs()[0].name, "Taken_2");
+        assert_eq!(synapse.slots.x.as_deref(), Some("Taken_2 * 2"));
 
         rename_input(&mut synapse, x, "  ");
         assert_eq!(
             synapse.inputs()[0].name,
-            "Taken2",
+            "Taken_2",
             "nothing usable is ignored"
         );
     }

@@ -2,7 +2,7 @@
 //! and drawer shown, and where each open Vizlet's tab sits (side by side, floating). Kept in
 //! `ui-layout.json` in the per-user config folder, so StarVizion opens as it was closed.
 
-use eframe::egui::Rect;
+use eframe::egui::{Pos2, Rect, vec2};
 use egui_dock::{DockState, Node};
 use serde::{Deserialize, Serialize};
 use starvizion_model::VizletId;
@@ -12,17 +12,32 @@ use crate::shell::Shell;
 
 const FILE: &str = "ui-layout.json";
 
-/// Everything the main window is laid out by. A field never saved is `None`: the built-in size.
+/// How much of the main window, in physical pixels each way, must be on a monitor for it to
+/// count as on screen: enough to see it and drag it by its title bar.
+const MIN_VISIBLE: f32 = 100.0;
+
+/// How far from a monitor's corner a window moved onto it is put, in physical pixels.
+const MOVED_INSET: f32 = 50.0;
+
+/// Everything the main window is laid out by.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Layout {
+    #[serde(flatten)]
+    pub placement: Placement,
+    /// The Editor's open Vizlet tabs and where each sits.
+    pub tabs: Option<DockState<VizletId>>,
+}
+
+/// The layout but for the tabs: cheap to compare, so it is compared every frame. A field never
+/// saved is `None`: the built-in size.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Placement {
     pub window: Option<MainWindow>,
     pub signals_width: Option<f32>,
     pub right_width: Option<f32>,
     pub drawer_height: Option<f32>,
-    #[serde(default)]
     pub shell: Shell,
-    /// The Editor's open Vizlet tabs and where each sits.
-    pub tabs: Option<DockState<VizletId>>,
 }
 
 /// The main window's place and size on the desktop, in points.
@@ -38,7 +53,10 @@ pub struct MainWindow {
 /// Where the layout is saved, and what was saved last, so an unchanged layout is not written.
 pub struct LayoutFile {
     save: LatestSave<Layout>,
-    saved: Option<serde_json::Value>,
+    /// The layout saved last, or loaded.
+    saved: Layout,
+    /// `saved.tabs` as JSON. The dock has no `PartialEq`, so this is how a change in it is seen.
+    saved_tabs: Option<serde_json::Value>,
 }
 
 impl LayoutFile {
@@ -58,28 +76,63 @@ impl LayoutFile {
                 Layout::default()
             }
         };
+        // WHY: tabs that cannot be turned into JSON count as unsaved, so their first change is
+        // written.
+        let saved_tabs = layout
+            .tabs
+            .as_ref()
+            .and_then(|tabs| serde_json::to_value(tabs).ok());
         let file = LayoutFile {
             save: LatestSave::new(path, "window layout"),
-            saved: serde_json::to_value(&layout).ok(),
+            saved: layout.clone(),
+            saved_tabs,
         };
         (file, layout)
     }
 
-    /// Saves `layout` if it differs from what was saved last. Called every frame: comparing is
-    /// cheap, and a write happens off the render thread only when something moved.
-    pub fn save_if_changed(&mut self, mut layout: Layout) {
-        if let Some(tabs) = layout.tabs.as_mut() {
-            finite_rects(tabs);
-        }
-        let Ok(value) = serde_json::to_value(&layout) else {
-            return;
-        };
-        if self.saved.as_ref() == Some(&value) {
+    /// Saves the layout if it changed, off the render thread. `placement` is compared every
+    /// frame. `tabs` is given only on a frame the dock may have changed in, and is compared then.
+    pub fn save_if_changed(&mut self, placement: Placement, tabs: Option<&DockState<VizletId>>) {
+        let tabs = tabs.and_then(|tabs| self.changed_tabs(tabs));
+        if placement == self.saved.placement && tabs.is_none() {
             return;
         }
-        self.saved = Some(value);
-        self.save.save(layout);
+        self.saved.placement = placement;
+        if let Some(tabs) = tabs {
+            self.saved.tabs = Some(tabs);
+        }
+        self.save.save(self.saved.clone());
     }
+
+    /// `tabs`, made ready to save, if they differ from the tabs saved last.
+    fn changed_tabs(&mut self, tabs: &DockState<VizletId>) -> Option<DockState<VizletId>> {
+        let mut tabs = tabs.clone();
+        finite_rects(&mut tabs);
+        let value = match serde_json::to_value(&tabs) {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::error!("the Vizlet tab layout was not saved: {error}");
+                return None;
+            }
+        };
+        if self.saved_tabs.as_ref() == Some(&value) {
+            return None;
+        }
+        self.saved_tabs = Some(value);
+        Some(tabs)
+    }
+}
+
+/// Where to move a window at `window` so it shows on one of `monitors`, all in physical pixels:
+/// near the corner of the first monitor (the primary one), if less than [`MIN_VISIBLE`] of it is
+/// on any. `None` when it is on screen, or no monitor is known.
+pub fn onto_a_screen(window: Rect, monitors: &[Rect]) -> Option<Pos2> {
+    let first = monitors.first()?;
+    let shows = monitors.iter().any(|monitor| {
+        let shared = monitor.intersect(window);
+        shared.width() >= MIN_VISIBLE && shared.height() >= MIN_VISIBLE
+    });
+    (!shows).then(|| first.min + vec2(MOVED_INSET, MOVED_INSET))
 }
 
 /// Replaces the rectangles of panes not yet drawn, which are infinite, with empty ones.
@@ -102,6 +155,7 @@ fn finite_rects(tabs: &mut DockState<VizletId>) {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::pos2;
     use egui_dock::NodeIndex;
     use starvizion_model::VizletId;
 
@@ -120,5 +174,54 @@ mod tests {
 
         let open: Vec<VizletId> = loaded.iter_all_tabs().map(|(_, id)| *id).collect();
         assert_eq!(open, [left, right]);
+    }
+
+    #[test]
+    fn the_placement_is_saved_at_the_top_of_the_file() {
+        let layout = Layout {
+            placement: Placement {
+                drawer_height: Some(200.0),
+                ..Placement::default()
+            },
+            tabs: None,
+        };
+        let saved = serde_json::to_value(&layout).unwrap();
+        assert_eq!(saved["drawer_height"], 200.0);
+
+        let loaded: Layout = serde_json::from_str(r#"{"right_width": 300.0}"#).unwrap();
+        assert_eq!(loaded.placement.right_width, Some(300.0));
+        assert_eq!(loaded.placement.drawer_height, None);
+    }
+
+    fn monitors() -> [Rect; 2] {
+        [
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1080.0)),
+            Rect::from_min_size(pos2(1920.0, 0.0), vec2(2560.0, 1440.0)),
+        ]
+    }
+
+    #[test]
+    fn a_window_on_any_monitor_stays_where_it_is() {
+        let on_second = Rect::from_min_size(pos2(2000.0, 100.0), vec2(1400.0, 860.0));
+        assert_eq!(onto_a_screen(on_second, &monitors()), None);
+        let mostly_off = Rect::from_min_size(pos2(1700.0, 900.0), vec2(1400.0, 860.0));
+        assert_eq!(onto_a_screen(mostly_off, &monitors()), None);
+    }
+
+    #[test]
+    fn a_window_on_an_unplugged_monitor_moves_onto_the_primary_one() {
+        let on_unplugged = Rect::from_min_size(pos2(-2000.0, 100.0), vec2(1400.0, 860.0));
+        assert_eq!(
+            onto_a_screen(on_unplugged, &monitors()),
+            Some(pos2(MOVED_INSET, MOVED_INSET))
+        );
+        let a_sliver_showing = Rect::from_min_size(pos2(-1350.0, 100.0), vec2(1400.0, 860.0));
+        assert!(onto_a_screen(a_sliver_showing, &monitors()).is_some());
+    }
+
+    #[test]
+    fn with_no_monitor_known_the_window_stays() {
+        let anywhere = Rect::from_min_size(pos2(-5000.0, 0.0), vec2(100.0, 100.0));
+        assert_eq!(onto_a_screen(anywhere, &[]), None);
     }
 }

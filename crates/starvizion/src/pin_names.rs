@@ -12,7 +12,7 @@ use starvizion_starcalc::{self as starcalc, Context};
 
 use crate::device_names::{DeviceNames, numbered};
 use crate::signal_table::SignalTable;
-use crate::synapse_check::formula_name;
+use crate::synapse_check::{formula_name, numbered_name};
 
 /// The name a source gives an input, plainly and with something in front for a clash.
 #[derive(Debug, Clone, PartialEq)]
@@ -132,10 +132,38 @@ fn formula_part(serial: &str) -> String {
 
 /// `synapse` with each wired input named as `wanted` says, its formulas following; `None` if
 /// every input already has its name.
+fn renamed(synapse: &Synapse, wanted: &[Wanted]) -> Option<Synapse> {
+    let changes = name_changes(synapse, wanted);
+    if changes.is_empty() {
+        return None;
+    }
+    let mut synapse = synapse.clone();
+    for change in &changes {
+        if let Some(input) = synapse.input_mut(change.pin) {
+            input.name.clone_from(&change.new);
+        }
+    }
+    let renames: Vec<(&str, &str)> = changes
+        .iter()
+        .filter(|change| !change.old.is_empty())
+        .map(|change| (change.old.as_str(), change.new.as_str()))
+        .collect();
+    rename_in_formulas(&mut synapse, &renames);
+    Some(synapse)
+}
+
+/// One wired input whose name changes.
+struct NameChange {
+    pin: PinId,
+    old: String,
+    new: String,
+}
+
+/// The wired inputs of `synapse` whose name is not yet the one `wanted` gives them.
 ///
 /// A name two wired inputs want gets its prefix on both; one still tied, or taken by a local, an
 /// unwired input or a word StarCalc keeps, gets `_2` and on (Alan's 13b answer 4A).
-fn renamed(synapse: &Synapse, wanted: &[Wanted]) -> Option<Synapse> {
+fn name_changes(synapse: &Synapse, wanted: &[Wanted]) -> Vec<NameChange> {
     let wired: HashSet<PinId> = wanted.iter().map(|wanted| wanted.pin).collect();
     let mut taken: HashSet<String> = synapse
         .inputs()
@@ -144,8 +172,7 @@ fn renamed(synapse: &Synapse, wanted: &[Wanted]) -> Option<Synapse> {
         .map(|input| input.name.clone())
         .chain(synapse.locals.iter().map(|local| local.name.clone()))
         .collect();
-    let mut renames: Vec<(String, String)> = Vec::new();
-    let mut new_names: Vec<(PinId, String)> = Vec::new();
+    let mut changes = Vec::new();
     for want in wanted {
         let clashes = wanted
             .iter()
@@ -154,10 +181,7 @@ fn renamed(synapse: &Synapse, wanted: &[Wanted]) -> Option<Synapse> {
             > 1;
         let base = if clashes { &want.prefixed } else { &want.plain };
         let name = (1..)
-            .map(|number: u32| match number {
-                1 => base.clone(),
-                _ => format!("{base}_{number}"),
-            })
+            .map(|number| numbered_name(base, number))
             .find(|name| !taken.contains(name) && is_allowed(name))
             .expect("some number is free");
         taken.insert(name.clone());
@@ -168,26 +192,14 @@ fn renamed(synapse: &Synapse, wanted: &[Wanted]) -> Option<Synapse> {
             .map(|input| input.name.clone())
             .unwrap_or_default();
         if old != name {
-            renames.push((old, name.clone()));
-            new_names.push((want.pin, name));
+            changes.push(NameChange {
+                pin: want.pin,
+                old,
+                new: name,
+            });
         }
     }
-    if new_names.is_empty() {
-        return None;
-    }
-    let mut synapse = synapse.clone();
-    for (pin, name) in new_names {
-        if let Some(input) = synapse.input_mut(pin) {
-            input.name = name;
-        }
-    }
-    let renames: Vec<(&str, &str)> = renames
-        .iter()
-        .filter(|(old, _)| !old.is_empty())
-        .map(|(old, new)| (old.as_str(), new.as_str()))
-        .collect();
-    rename_in_formulas(&mut synapse, &renames);
-    Some(synapse)
+    changes
 }
 
 /// Whether StarCalc lets an input have this name: not `time`, `engram` or a function's name.

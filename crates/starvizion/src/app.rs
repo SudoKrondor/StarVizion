@@ -19,16 +19,16 @@ use crate::editor_view::{EditorPart, PanelWidths};
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
-use crate::own_window::OwnWindowsLink;
+use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
 use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
-use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow};
+use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
-use crate::{editor_view, library_view, pin_names, theme, user_library};
+use crate::{editor_view, library_view, pin_names, theme, ui_layout, user_library};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -61,6 +61,24 @@ pub struct StarVizionApp {
     main_window: Option<MainWindow>,
     panel_widths: PanelWidths,
     drawer_height: Option<f32>,
+    /// The monitors, to move the main window onto one if it opened off screen; `None` once that
+    /// was checked.
+    monitors: Option<MonitorsLink>,
+    /// Counts the changes to the library: every one goes through `library_changed`.
+    library_revision: u64,
+    /// What the input names were last synced against, so they are synced only after a change.
+    pin_names_synced: Option<PinNameSources>,
+}
+
+/// Everything a wired input's name comes from (D43): the library (the graph's wires and the
+/// Synapses' output names), the device and Signal names, the connected devices, and which
+/// Vizlets are loaded.
+#[derive(Debug, PartialEq)]
+struct PinNameSources {
+    library: u64,
+    names: u64,
+    devices: u64,
+    loaded: Vec<VizletId>,
 }
 
 impl StarVizionApp {
@@ -69,7 +87,7 @@ impl StarVizionApp {
         context: &egui::Context,
         output_log: OutputLog,
         (layout_file, layout): (LayoutFile, UiLayout),
-        own_windows: OwnWindowsLink,
+        (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
     ) -> StarVizionApp {
         theme::apply(context);
         let repaint = context.clone();
@@ -91,7 +109,7 @@ impl StarVizionApp {
         let windows = VizletWindows::load(&library, own_windows);
         let graph_editor = GraphEditor::restore(layout.tabs.clone(), &library);
         StarVizionApp {
-            shell: layout.shell.clone(),
+            shell: layout.placement.shell.clone(),
             input,
             signals: SignalTable::default(),
             names: DeviceNames::load(),
@@ -106,13 +124,16 @@ impl StarVizionApp {
             started: Instant::now(),
             evaluations: PerSecond::default(),
             redraws: PerSecond::default(),
-            main_window: layout.window,
+            main_window: layout.placement.window,
             panel_widths: PanelWidths {
-                signals: layout.signals_width,
-                right: layout.right_width,
+                signals: layout.placement.signals_width,
+                right: layout.placement.right_width,
             },
-            drawer_height: layout.drawer_height,
+            drawer_height: layout.placement.drawer_height,
             layout_file,
+            monitors: Some(monitors),
+            library_revision: 0,
+            pin_names_synced: None,
         }
     }
 
@@ -132,6 +153,7 @@ impl StarVizionApp {
         if changed.is_empty() {
             return;
         }
+        self.library_revision += 1;
         self.runtime.library_changed();
         let Ok(autosave) = &self.autosave else {
             return;
@@ -206,9 +228,8 @@ impl StarVizionApp {
     /// made before serials were read (D43). Other Vizlets are left until they load.
     fn save_serials(&mut self) {
         let devices = self.signals.devices().iter().map(|device| &device.identity);
-        let shown = self.windows.shown().iter().copied();
-        let loaded = shown.chain(self.graph_editor.open_vizlets());
-        let changed: Vec<Vizlet> = loaded
+        let changed: Vec<Vizlet> = self
+            .loaded_vizlets()
             .filter_map(|id| {
                 let vizlet = self.library.vizlet(id)?;
                 let graph = vizlet.graph.with_serials(devices.clone())?;
@@ -225,11 +246,20 @@ impl StarVizionApp {
 
     /// Names each wired input of the loaded Vizlets (a window or a tab) after its source, and
     /// renames what its formulas read to match (D43). Other Vizlets follow when they load.
+    /// Runs only after something a name comes from changed ([`PinNameSources`]).
     fn sync_pin_names(&mut self) {
-        let shown = self.windows.shown().iter().copied();
-        let loaded: Vec<VizletId> = shown.chain(self.graph_editor.open_vizlets()).collect();
+        let unchanged = self.pin_names_synced.as_ref().is_some_and(|synced| {
+            synced.library == self.library_revision
+                && synced.names == self.names.revision()
+                && synced.devices == self.signals.revision()
+                && self.loaded_vizlets().eq(synced.loaded.iter().copied())
+        });
+        if unchanged {
+            return;
+        }
+        let loaded: Vec<VizletId> = self.loaded_vizlets().collect();
         let mut changed = Vec::new();
-        for id in loaded {
+        for &id in &loaded {
             let Some(vizlet) = self.library.vizlet(id) else {
                 continue;
             };
@@ -242,6 +272,21 @@ impl StarVizionApp {
         if !changed.is_empty() {
             self.library_changed(changed);
         }
+        // WHY: after `library_changed`, so the renames just made do not trigger another sync;
+        // a second sync would find every name as it should be.
+        self.pin_names_synced = Some(PinNameSources {
+            library: self.library_revision,
+            names: self.names.revision(),
+            devices: self.signals.revision(),
+            loaded,
+        });
+    }
+
+    /// The Vizlets loaded: shown in a window or open in a tab. A Vizlet both shown and open
+    /// comes twice.
+    fn loaded_vizlets(&self) -> impl Iterator<Item = VizletId> + '_ {
+        let shown = self.windows.shown().iter().copied();
+        shown.chain(self.graph_editor.open_vizlets())
     }
 
     /// The Editor view. Its right panel edits the node selected in the open Vizlet.
@@ -310,14 +355,49 @@ impl StarVizionApp {
         {
             self.main_window = Some(main_window(self.main_window, outer, inner, maximized));
         }
-        self.layout_file.save_if_changed(UiLayout {
+        let placement = Placement {
             window: self.main_window,
             signals_width: self.panel_widths.signals,
             right_width: self.panel_widths.right,
             drawer_height: self.drawer_height,
             shell: self.shell.clone(),
-            tabs: Some(self.graph_editor.layout().clone()),
+        };
+        // WHY: the pilot changes the tabs only with the pointer: a click on a tab or its ×, or
+        // a drag that ends. Code that opens a tab says so. A drag that ends outside the window
+        // is saved with the next click.
+        let released = context.input(|input| input.pointer.any_released());
+        let dock_may_have_changed = self.graph_editor.take_dock_touched() || released;
+        let tabs = dock_may_have_changed.then(|| self.graph_editor.layout());
+        self.layout_file.save_if_changed(placement, tabs);
+    }
+
+    /// Moves the main window onto a monitor if it opened where none is: its saved place was on
+    /// a monitor since unplugged, or on a dock since left (D46). Checked once, on the first frame
+    /// that knows where the window is.
+    fn keep_on_screen(&mut self, context: &egui::Context) {
+        let Some(monitors) = self.monitors.as_ref().and_then(|link| link.get()) else {
+            return;
+        };
+        let (outer, maximized) = context.input(|input| {
+            let viewport = input.viewport();
+            (viewport.outer_rect, viewport.maximized.unwrap_or(false))
         });
+        // WHY: not known yet; on Wayland never, where the compositor places windows itself.
+        let Some(outer) = outer else {
+            return;
+        };
+        let scale = context.pixels_per_point();
+        let moved_to = ui_layout::onto_a_screen(outer * scale, monitors);
+        self.monitors = None;
+        // WHY: a maximised window fills a monitor that is there, whatever its saved place.
+        if maximized {
+            return;
+        }
+        if let Some(at) = moved_to {
+            tracing::info!("the main window opened off screen and was moved onto a monitor");
+            context
+                .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::OuterPosition(at / scale));
+        }
     }
 }
 
@@ -345,6 +425,7 @@ fn main_window(
 
 impl eframe::App for StarVizionApp {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.keep_on_screen(context);
         self.drain_input();
         self.save_serials();
         self.sync_pin_names();

@@ -38,6 +38,8 @@ pub struct GraphEditor {
     documents: Vec<Document>,
     /// Where each open Vizlet's tab sits: in which pane, split or floating. Saved with the layout.
     dock: DockState<VizletId>,
+    /// The dock was changed by code (a tab opened or brought forward) since the app last asked.
+    dock_touched: bool,
     /// A Vizlet "+ New Vizlet" made, until the app takes it to show its window.
     created: Option<VizletId>,
     /// Why the last edit was refused, until the next edit or until dismissed.
@@ -82,6 +84,7 @@ impl Default for GraphEditor {
         GraphEditor {
             documents: Vec::new(),
             dock: DockState::new(Vec::new()),
+            dock_touched: false,
             created: None,
             refused: None,
             synapse_check: CheckCache::default(),
@@ -108,6 +111,8 @@ impl GraphEditor {
             return editor;
         };
         editor.dock = layout.filter_tabs(|id| library.vizlet(*id).is_some());
+        // WHY: tabs of Vizlets that are gone were just dropped; the layout saved says so.
+        editor.dock_touched = true;
         let tabs: Vec<VizletId> = editor.dock.iter_all_tabs().map(|(_, id)| *id).collect();
         for id in tabs {
             editor.add_document(id, library);
@@ -120,9 +125,16 @@ impl GraphEditor {
         &self.dock
     }
 
+    /// Whether code changed the tab layout since the last call. The pilot changes it only with
+    /// the pointer, so the app checks it after a click or a drag, and after this says so.
+    pub fn take_dock_touched(&mut self) -> bool {
+        std::mem::take(&mut self.dock_touched)
+    }
+
     /// Opens a Vizlet from the library as a document tab in the pane in focus, or brings its tab
     /// forward and into focus if it is open.
     pub fn open(&mut self, id: VizletId, library: &Library) {
+        self.dock_touched = true;
         if let Some(path) = self.dock.find_tab(&id) {
             // WHY: a path just found is valid, so neither call can fail.
             let _ = self.dock.set_active_tab(path);
@@ -189,10 +201,32 @@ impl GraphEditor {
             ));
         }
         let title = |signal: &Signal| names.signal_title(signal, signals);
+        edits.extend(self.dock_area(ui, library, &title, focused));
+        // WHY: a tab closed with its × is gone from the dock; its document goes with it.
+        let open: HashSet<VizletId> = self.dock.iter_all_tabs().map(|(_, id)| *id).collect();
+        self.documents
+            .retain(|document| open.contains(&document.vizlet.id()));
+        self.renaming
+            .take_if(|renaming| !open.contains(&renaming.id));
+        for (id, edits) in edits {
+            changed.extend(self.take_edits(id, edits, library));
+        }
+        changed
+    }
+
+    /// The tabs and the graphs in them. Returns what each graph did, and starts renaming a tab
+    /// that was double-clicked.
+    fn dock_area(
+        &mut self,
+        ui: &mut Ui,
+        library: &mut Library,
+        signal_title: &dyn Fn(&Signal) -> String,
+        focused: VizletId,
+    ) -> Vec<(VizletId, Edits)> {
         let mut viewer = Tabs {
             documents: &mut self.documents,
-            library: &mut *library,
-            signal_title: &title,
+            library,
+            signal_title,
             focused,
             edits: Vec::new(),
             rename: None,
@@ -204,20 +238,11 @@ impl GraphEditor {
             .show_leaf_close_all_buttons(false)
             .show_leaf_collapse_buttons(false)
             .show_inside(ui, &mut viewer);
-        edits.append(&mut viewer.edits);
-        if let Some(id) = viewer.rename.take() {
+        let (edits, rename) = (viewer.edits, viewer.rename);
+        if let Some(id) = rename {
             self.start_renaming(id);
         }
-        // WHY: a tab closed with its × is gone from the dock; its document goes with it.
-        let open: HashSet<VizletId> = self.dock.iter_all_tabs().map(|(_, id)| *id).collect();
-        self.documents
-            .retain(|document| open.contains(&document.vizlet.id()));
-        self.renaming
-            .take_if(|renaming| !open.contains(&renaming.id));
-        for (id, edits) in edits {
-            changed.extend(self.take_edits(id, edits, library));
-        }
-        changed
+        edits
     }
 
     /// Keeps what one document's graph did: a refused edit's reason, the items it changed, and
@@ -360,7 +385,7 @@ impl GraphEditor {
     /// double-click on it). Returns the Vizlet it made or renamed.
     fn top_row(&mut self, ui: &mut Ui, library: &mut Library) -> Vec<Item> {
         let mut created = None;
-        let mut renamed = None;
+        let mut renamed = Renamed::Typing;
         ui.horizontal(|ui| {
             if ui.button("+ New Vizlet").clicked() {
                 let vizlet = new_vizlet(library);
@@ -374,9 +399,11 @@ impl GraphEditor {
             }
         });
         let mut changed = Vec::new();
-        if let Some(done) = renamed {
-            let renaming = self.renaming.take().expect("a tab was being renamed");
-            if let Some(name) = done {
+        match renamed {
+            Renamed::Typing => {}
+            Renamed::Dropped => self.renaming = None,
+            Renamed::Kept(name) => {
+                let renaming = self.renaming.take().expect("a tab was being renamed");
                 changed.extend(self.rename(renaming.id, &name, library));
             }
         }
@@ -405,13 +432,18 @@ impl GraphEditor {
     }
 }
 
-/// The text field in place of a tab being renamed. Returns `None` while the user types, then
-/// `Some(Some(name))` when Enter or a click elsewhere keeps it, `Some(None)` when Escape drops it.
-#[expect(
-    clippy::option_option,
-    reason = "still typing, kept and dropped are three different answers"
-)]
-fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Option<Option<String>> {
+/// Where renaming a tab has got to.
+enum Renamed {
+    /// The user is still typing.
+    Typing,
+    /// Enter or a click elsewhere kept this name.
+    Kept(String),
+    /// Escape dropped the new name.
+    Dropped,
+}
+
+/// The text field in place of a tab being renamed.
+fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Renamed {
     let field = ui.add(
         egui::TextEdit::singleline(&mut renaming.name)
             .desired_width(140.0)
@@ -420,13 +452,15 @@ fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Option<Option<String>> 
     if !renaming.focused {
         field.request_focus();
         renaming.focused = true;
-        return None;
+        return Renamed::Typing;
     }
     if !field.lost_focus() {
-        return None;
+        return Renamed::Typing;
     }
-    let dropped = ui.input(|input| input.key_pressed(Key::Escape));
-    Some((!dropped).then(|| renaming.name.clone()))
+    if ui.input(|input| input.key_pressed(Key::Escape)) {
+        return Renamed::Dropped;
+    }
+    Renamed::Kept(renaming.name.clone())
 }
 
 /// A tab's text: the Vizlet's name, or "Unnamed" while the name is blank.

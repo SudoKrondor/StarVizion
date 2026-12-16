@@ -4,7 +4,7 @@
 //! renamed: only whole names change, never `engram.<name>`, a name inside quoted text, the digits
 //! and letters of a number, or a `#` colour.
 
-use crate::lexer::ENGRAM;
+use crate::lexer::{ENGRAM, is_name_char, is_name_start};
 
 /// `source` with every whole name in `renames` replaced by its new name. All renames happen at
 /// once, so two names can be swapped. Returns `None` when nothing changed.
@@ -68,14 +68,6 @@ fn quoted(text: &str) -> usize {
 /// The length of the run of name characters at the start of `text`.
 fn word_length(text: &str) -> usize {
     text.find(|c: char| !is_name_char(c)).unwrap_or(text.len())
-}
-
-fn is_name_start(c: char) -> bool {
-    c.is_ascii_alphabetic() || c == '_'
-}
-
-fn is_name_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
 }
 
 #[cfg(test)]

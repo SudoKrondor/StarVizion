@@ -81,7 +81,8 @@ Hand-off notes, newest first:
     slots, in the order added.
   - In the app: `vizlet_picture` draws Ellipse, Rectangle (rounded corners, cut to half the shorter side) and Text,
     filled or as an outline; the Selected Node panel lists every preset, the settings by name, the setting slots of
-    the shapes that reach a Synapse (`node_panel::settings_reaching`, which replaced `bar_reaches`) and the Units
+    the shapes that reach a Synapse (`node_panel::settings_reaching`, which replaced `bar_reaches`; since split into `fields_reaching` and
+    `settings_of`) and the Units
     dropdowns. New input variables are suggested with capitals (`LeftStickX`, render.md's hand-off).
   - Not built: the formula field, gradient stop positions, editing anchors and Path points (the Engram editor),
     the type-writer effect. Krondor's own User Library loses its format-1 Engrams on the first start: the Vizlets
@@ -207,7 +208,7 @@ with a Motor input, an Engram never making a Synapse Sensory, and a chain Synaps
 
 Produces: every file starts with the shared **format version** (`"format": 1`) (D28); a
 file with an older version is upgraded on load, a newer one is refused with a clear message, never half-read. One JSON file per Synapse (`{Name}-{ID}.synapse.json`), per Engram (`{Name}-{ID}.engram.json`), per NeuroNode (`{Name}-{ID}.neuronode.json`) and per
-Vizlet (`{Name}-{ID}.vizlet.json`) in the User Library folder (per-user data folder by default), renamed when the
+Vizlet (`{Name}-{ID}.vizlet.json`) (*since D45:* `.svsynapse`, `.svengram`, `.svneuronode`, `.svvizlet`) in the User Library folder (per-user data folder by default), renamed when the
 item is renamed. Everything is loaded into memory once at start; a missing or malformed referenced file is logged and
 reported, the rest loads. In the app (`crates/starvizion`): every edit marks the item dirty and a saver thread writes
 it after a short debounce, atomically (temp file, then rename), never on the render thread. A failed write is
