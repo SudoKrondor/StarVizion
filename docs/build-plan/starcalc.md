@@ -64,6 +64,10 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 
 Hand-off notes, newest first:
 
+- 2026-12-16 (not a slice): `a_failure_is_logged_when_it_starts_not_every_frame` failed about one run in seven: a
+  `with_default` subscriber races with tests on other threads over `tracing`'s callsite cache. The logging tests now
+  count through one global subscriber that counts per thread (`count_warnings` in `synapse.rs`'s tests).
+
 - 2026-12-15 (Alan, not a slice): `engram.<name>` that differs from a field only by capitals now says "did you mean
   `engram.Colour`?" (`CompileErrorKind::EngramFieldCase`; design doc, Language Rules). Names stay case-sensitive.
 

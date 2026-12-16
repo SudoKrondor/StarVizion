@@ -595,8 +595,8 @@ impl SynapseState {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::cell::Cell;
+    use std::sync::Once;
 
     use tracing::span;
 
@@ -1036,17 +1036,14 @@ mod tests {
         let synapse = synapse.build();
         let mut state = synapse.state(2);
         let engrams = [engram(0.0, Some(1.0), RED), engram(0.0, None, RED)].concat();
-        let warnings = Arc::new(AtomicUsize::new(0));
-        let subscriber = CountWarnings(Arc::clone(&warnings));
-
-        tracing::subscriber::with_default(subscriber, || {
+        let warnings = count_warnings(|| {
             for b in [0.0, 0.0, 1.0] {
                 synapse.evaluate(&inputs(0.0, b, false), &engrams, STILL, &mut state);
             }
         });
 
         // Engram 0 starts failing once (division by zero); Engram 1 once, for its missing Width.
-        assert_eq!(warnings.load(Ordering::SeqCst), 2);
+        assert_eq!(warnings, 2);
     }
 
     #[test]
@@ -1056,21 +1053,38 @@ mod tests {
         synapse.add_output("ratio", Number).unwrap();
         let synapse = synapse.build();
         let mut state = synapse.state(0);
-        let warnings = Arc::new(AtomicUsize::new(0));
-        let subscriber = CountWarnings(Arc::clone(&warnings));
-
-        tracing::subscriber::with_default(subscriber, || {
+        let warnings = count_warnings(|| {
             for b in [0.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
                 synapse.evaluate(&inputs(1.0, b, false), &[], STILL, &mut state);
             }
         });
 
         // The local and the output each start failing twice.
-        assert_eq!(warnings.load(Ordering::SeqCst), 4);
+        assert_eq!(warnings, 4);
     }
 
-    /// Counts the warnings logged while it is the default subscriber.
-    struct CountWarnings(Arc<AtomicUsize>);
+    thread_local! {
+        static WARNINGS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The warnings logged on this thread while `run` runs.
+    fn count_warnings(run: impl FnOnce()) -> usize {
+        // WHY: a subscriber set only for one test (`with_default`) races with the other tests
+        // running in parallel: a log line first reached on another thread while it is being
+        // installed caches "nobody listens" and its warnings are lost. One global subscriber,
+        // counting per thread (each test runs on its own), leaves nothing to race.
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            tracing::subscriber::set_global_default(CountWarnings)
+                .expect("no other global subscriber in StarCalc's tests");
+        });
+        WARNINGS.with(|count| count.set(0));
+        run();
+        WARNINGS.with(Cell::get)
+    }
+
+    /// Counts the warnings logged on each thread, in `WARNINGS`.
+    struct CountWarnings;
 
     impl tracing::Subscriber for CountWarnings {
         fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
@@ -1087,7 +1101,7 @@ mod tests {
 
         fn event(&self, event: &tracing::Event<'_>) {
             if *event.metadata().level() == tracing::Level::WARN {
-                self.0.fetch_add(1, Ordering::SeqCst);
+                WARNINGS.with(|count| count.set(count.get() + 1));
             }
         }
 
