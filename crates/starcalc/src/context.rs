@@ -191,6 +191,15 @@ impl Context {
             .map(|index| (index, self.engram_fields[index].1))
     }
 
+    /// The first Engram field whose name matches this one but for capitals, for the error's
+    /// "did you mean" hint.
+    pub(crate) fn engram_field_ignoring_case(&self, name: &str) -> Option<&str> {
+        self.engram_fields
+            .iter()
+            .map(|(existing, _)| existing.as_str())
+            .find(|existing| !existing.is_empty() && existing.eq_ignore_ascii_case(name))
+    }
+
     pub(crate) fn is_synapse(&self) -> bool {
         self.owner == Owner::Synapse
     }

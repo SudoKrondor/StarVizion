@@ -93,6 +93,9 @@ Type errors are found as the expression is typed, not while it runs.
   `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as `X` or
   `Colour`, or a shape setting); otherwise it is an error. It may share a name with a function: `engram.Length`
   is not `length()`.
+- *Alan, 2026-12-15:* when `engram.<name>` differs from an Engram field only by capitals, it is still an error
+  (names stay case-sensitive), and the message names the field meant: "no Engram on this Synapse has `colour`; did
+  you mean `engram.Colour`?" (`CompileErrorKind::EngramFieldCase`).
 
 These rules are the strict starting point and may be relaxed before 1.0 (see
 [Decisions — D9](DECISIONS.md#d9-no-compatibility-obligations-before-10)).

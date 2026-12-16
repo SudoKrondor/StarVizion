@@ -276,7 +276,13 @@ impl Checker<'_> {
             return Err(CompileError::new(CompileErrorKind::EngramOutsideSlot, span));
         }
         let Some((index, value_type)) = self.context.find_engram_field(&field) else {
-            let kind = CompileErrorKind::UnknownEngramField(field);
+            let kind = match self.context.engram_field_ignoring_case(&field) {
+                Some(meant) => CompileErrorKind::EngramFieldCase {
+                    found: field,
+                    field: meant.to_owned(),
+                },
+                None => CompileErrorKind::UnknownEngramField(field),
+            };
             return Err(CompileError::new(kind, span));
         };
         Ok((Node::Variable(Variable::EngramField(index)), value_type))
@@ -955,8 +961,20 @@ mod tests {
         );
         assert_eq!(
             error_in("engram.width", &context, Expect::Slot(Number)),
-            (K::UnknownEngramField("width".to_owned()), span(0, 12)),
-            "names are case-sensitive"
+            (
+                K::EngramFieldCase {
+                    found: "width".to_owned(),
+                    field: "Width".to_owned()
+                },
+                span(0, 12)
+            ),
+            "names are case-sensitive, and the error names the field meant"
+        );
+        assert_eq!(
+            error_in("engram.colour", &context, Expect::Slot(Color))
+                .0
+                .to_string(),
+            "no Engram on this Synapse has `colour`; did you mean `engram.Colour`?"
         );
         assert_eq!(
             error_in("engram + 1", &context, Expect::Slot(Number)),

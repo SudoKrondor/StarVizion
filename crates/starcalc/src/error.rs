@@ -231,6 +231,9 @@ pub enum CompileErrorKind {
     EngramOutsideSlot,
     /// `engram.<name>` naming something no Engram on the Synapse has.
     UnknownEngramField(String),
+    /// `engram.<name>` naming an Engram field with different capitals (`engram.colour` for
+    /// `Colour`).
+    EngramFieldCase { found: String, field: String },
 }
 
 impl fmt::Display for CompileErrorKind {
@@ -296,6 +299,10 @@ impl fmt::Display for CompileErrorKind {
             Self::UnknownEngramField(name) => {
                 write!(f, "no Engram on this Synapse has `{name}`")
             }
+            Self::EngramFieldCase { found, field } => write!(
+                f,
+                "no Engram on this Synapse has `{found}`; did you mean `engram.{field}`?"
+            ),
         }
     }
 }

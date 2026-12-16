@@ -64,6 +64,9 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 
 Hand-off notes, newest first:
 
+- 2026-12-15 (Alan, not a slice): `engram.<name>` that differs from a field only by capitals now says "did you mean
+  `engram.Colour`?" (`CompileErrorKind::EngramFieldCase`; design doc, Language Rules). Names stay case-sensitive.
+
 - 2026-12-12 (code-integrity review of 94e7102, not a slice). **Fixed now:** each further operator in a chain
   (`1 + 1 + 1`) counts toward the nesting limit of 64, so a long chain is an error, not a stack overflow in
   compiling or evaluating (`starcalc-expression-engine.md`, Language Rules). **Found:**
