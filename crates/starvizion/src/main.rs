@@ -17,6 +17,7 @@ mod node_panel;
 mod output_log;
 mod own_window;
 mod per_second;
+mod pieces;
 mod pin_names;
 mod runtime;
 mod settings_file;

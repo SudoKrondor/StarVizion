@@ -1,18 +1,22 @@
 //! What a Vizlet's graph implies but never stores: the order its nodes are evaluated in, whether
-//! each Synapse is Sensory or Motor, and whether each NeuroNode is Live or Static
+//! each Synapse is Plain, Motor or Sensory, and whether each NeuroNode is Live or Static
 //! (`docs/signals-and-synapses.md`, Sensory and Motor; `docs/vizlet-and-node-system.md`, NeuroNode
-//! Modes; D22, D26).
+//! Modes; D22, D26, D43).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::{Graph, GraphError, Library, NodeId, NodeKind};
+use crate::{Graph, GraphError, Library, NodeId, NodeKind, Port};
 
-/// A Synapse is Sensory if data reaches it (a Signal, directly or through other Synapses), else
-/// Motor. Engrams read nothing, so they never make a Synapse Sensory.
+/// What is plugged into a Synapse decides its kind (D43); it is never set by hand. Engrams read
+/// nothing, so they never make a Synapse Sensory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SynapseKind {
+    /// Data reaches it: a Signal, directly or through other Synapses, with or without Engrams.
     Sensory,
+    /// No data, but an Engram reaches it: from an Engram or another Synapse's drawing.
     Motor,
+    /// Neither: it may still have locals and outputs that feed other Synapses.
+    Plain,
 }
 
 /// A NeuroNode is Live if what feeds its Draw pin carries data, else Static.
@@ -72,8 +76,10 @@ impl Graph {
                 NodeKind::Synapse(_) => {
                     let synapse_kind = if fed {
                         SynapseKind::Sensory
-                    } else {
+                    } else if self.takes_an_engram(id) {
                         SynapseKind::Motor
+                    } else {
+                        SynapseKind::Plain
                     };
                     synapse_kinds.insert(id, synapse_kind);
                     fed
@@ -97,6 +103,16 @@ impl Graph {
             synapse_kinds,
             neuronode_modes,
         })
+    }
+
+    /// Whether an Engram is plugged into `node`: a wire from an Engram, or from a Synapse's
+    /// drawing (its fixed pin).
+    fn takes_an_engram(&self, node: NodeId) -> bool {
+        self.wires()
+            .iter()
+            .filter(|wire| wire.to.node == node && wire.from.port == Port::Fixed)
+            .filter_map(|wire| self.node(wire.from.node))
+            .any(|from| matches!(from.kind, NodeKind::Engram(_) | NodeKind::Synapse(_)))
     }
 
     /// Kahn's algorithm, taking ready nodes in the order they were added.

@@ -4,32 +4,40 @@
 //! out they float, so two Vizlets can be seen at once (D46). The one last clicked is in focus:
 //! the toolbar and the right panel work on it.
 //!
+//! Every connection is a jigsaw piece (D43, `pieces.rs`). A piece is plugged in by dragging a wire
+//! from its nib, by dragging its name, or by dragging a Signal from the Signals panel: onto a
+//! slot, where it replaces what is there, or onto a socket, which adds a pin for it. Dragging a
+//! plugged piece's name pulls it off and leaves the slot empty; × removes the slot.
+//!
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
 use std::collections::HashSet;
 
 use eframe::egui::{
-    self, Color32, Id, Key, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, Style, Ui,
-    emath::TSTransform, epaint::PathShape, vec2,
+    self, Color32, Id, Key, Pos2, Rect, Response, RichText, Stroke, StrokeKind, Ui,
+    emath::TSTransform,
 };
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, DockState, TabViewer};
-use egui_snarl::ui::{
-    PinInfo, PinShape, PinWireInfo, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget, WireStyle,
-};
+use egui_snarl::ui::{PinPlacement, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, OutPin, Snarl};
 use starvizion_model::{
-    CaptureBackground, Engram, Graph, GraphError, GraphPosition, Item, Library, Look, NeuroNode,
-    NodeId, NodeKind, PinId, Port, Preset, Rgba, Signal, Synapse, SynapseId, ValueType, Vizlet,
-    VizletId, WindowPosition, WindowSettings, WindowSize,
+    CaptureBackground, Endpoint, Engram, Graph, GraphError, GraphPosition, Item, Library, Look,
+    NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba, Signal, Synapse, SynapseId,
+    Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
 };
 
 use crate::device_names::DeviceNames;
-use crate::graph_view::{self, Badge, GraphNode, PinKind, Source, Tint, Unwire, WireEdit};
+use crate::graph_view::{
+    self, Badge, DropEdit, GraphNode, Nib, Piece, PinRole, SignalLabels, Socket, Source, Tint,
+    Unwire,
+};
+use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
+use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
-use crate::synapse_check::CheckCache;
+use crate::synapse_check::{CheckCache, suggest_name};
 use crate::vizlet_windows::Readout;
 use crate::{node_panel, window_panel};
 
@@ -96,10 +104,17 @@ impl Default for GraphEditor {
 /// What the toolbar adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NewNode {
-    SensorySynapse,
-    MotorSynapse,
+    Synapse,
     Engram,
     NeuroNode,
+}
+
+/// A piece being dragged by its name: pulled off a slot, or taken from an output.
+#[derive(Debug, Clone)]
+struct DraggedPiece {
+    piece: Piece,
+    label: String,
+    nib: Nib,
 }
 
 impl GraphEditor {
@@ -200,8 +215,11 @@ impl GraphEditor {
                 add_node(&mut document.vizlet.graph, new, at, library),
             ));
         }
-        let title = |signal: &Signal| names.signal_title(signal, signals);
-        edits.extend(self.dock_area(ui, library, &title, focused));
+        let labels = |signal: &Signal| SignalLabels {
+            title: names.signal_title(signal, signals),
+            piece: pin_names::piece_name(signal, names, signals),
+        };
+        edits.extend(self.dock_area(ui, library, &labels, focused));
         // WHY: a tab closed with its × is gone from the dock; its document goes with it.
         let open: HashSet<VizletId> = self.dock.iter_all_tabs().map(|(_, id)| *id).collect();
         self.documents
@@ -220,13 +238,13 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        signal_title: &dyn Fn(&Signal) -> String,
+        signal_labels: &dyn Fn(&Signal) -> SignalLabels,
         focused: VizletId,
     ) -> Vec<(VizletId, Edits)> {
         let mut viewer = Tabs {
             documents: &mut self.documents,
             library,
-            signal_title,
+            signal_labels,
             focused,
             edits: Vec::new(),
             rename: None,
@@ -476,7 +494,7 @@ fn tab_label(name: &str) -> &str {
 struct Tabs<'a> {
     documents: &'a mut Vec<Document>,
     library: &'a mut Library,
-    signal_title: &'a dyn Fn(&Signal) -> String,
+    signal_labels: &'a dyn Fn(&Signal) -> SignalLabels,
     /// The Vizlet in focus, which alone takes the Delete key.
     focused: VizletId,
     /// What each graph did this frame.
@@ -510,7 +528,7 @@ impl TabViewer for Tabs<'_> {
             return;
         };
         let focused = *tab == self.focused;
-        let edits = document.show(ui, self.library, self.signal_title, focused);
+        let edits = document.show(ui, self.library, self.signal_labels, focused);
         self.edits.push((*tab, edits));
     }
 
@@ -552,17 +570,18 @@ impl Document {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        signal_title: &dyn Fn(&Signal) -> String,
+        signal_labels: &dyn Fn(&Signal) -> SignalLabels,
         focused: bool,
     ) -> Edits {
-        graph_view::sync(&mut self.snarl, &self.vizlet, library, signal_title);
+        graph_view::sync(&mut self.snarl, &self.vizlet, library, signal_labels);
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
         ui.style_mut().interaction.selectable_labels = false;
         let id = ui.make_persistent_id(("vizlet_graph", self.vizlet.id()));
         let widget = SnarlWidget::new().id(id).style(graph_style());
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
-            library: &*library,
+            library,
+            signal_labels,
             to_screen: self.to_screen,
             edits: Edits::default(),
             click: plain_click(ui),
@@ -586,13 +605,21 @@ impl Document {
         }
         let mut edits = viewer.edits;
         edits.graph_changed |= graph_view::read_positions(&self.snarl, &mut self.vizlet.graph);
+        let hover = ui.input(|input| input.pointer.hover_pos());
+        if let (Some(dragged), Some(at)) =
+            (egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx()), hover)
+        {
+            pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
+        }
         let released = ui.input(|input| input.pointer.any_released());
         let dropped = (on_graph && released)
             .then(|| egui::DragAndDrop::take_payload::<DraggedSignal>(ui.ctx()))
             .flatten();
         if let (Some(signal), Some(pos)) = (dropped, pointer) {
             let at = self.to_graph(pos);
-            edits.merge(add_signal(&mut self.vizlet.graph, &signal, at, library));
+            let kind = NodeKind::Signal(signal.signal());
+            let added = self.vizlet.graph.add_node(kind, at, library);
+            edits.merge(Edits::from_result(added.map(|_| ())));
         }
         let delete = focused
             && ui
@@ -767,8 +794,7 @@ fn toolbar(ui: &mut Ui, refused: &mut Option<String>, enabled: bool) -> Option<N
             ui.weak("Add to the graph in focus:");
         });
         for (new, label) in [
-            (NewNode::SensorySynapse, "+ Sensory Synapse"),
-            (NewNode::MotorSynapse, "+ Motor Synapse"),
+            (NewNode::Synapse, "+ Synapse"),
             (NewNode::Engram, "+ Engram"),
             (NewNode::NeuroNode, "+ NeuroNode"),
         ] {
@@ -816,8 +842,8 @@ fn new_vizlet_name(library: &Library) -> String {
 /// and adds it to the graph at `at`.
 fn add_node(graph: &mut Graph, new: NewNode, at: GraphPosition, library: &mut Library) -> Edits {
     let (kind, item) = match new {
-        NewNode::SensorySynapse | NewNode::MotorSynapse => {
-            let synapse = new_synapse(new == NewNode::SensorySynapse);
+        NewNode::Synapse => {
+            let synapse = Synapse::new("New Synapse");
             library.insert_synapse(synapse.clone());
             (NodeKind::Synapse(synapse.id()), Item::Synapse(synapse))
         }
@@ -840,21 +866,6 @@ fn add_node(graph: &mut Graph, new: NewNode, at: GraphPosition, library: &mut Li
     edits
 }
 
-/// A Sensory starting point reads a number and changes an Engram; a Motor one makes a number
-/// from time. Which it is stays worked out from the wiring (D22).
-fn new_synapse(sensory: bool) -> Synapse {
-    if !sensory {
-        let mut synapse = Synapse::new("New Motor Synapse");
-        synapse.add_output("Out1", ValueType::Number, "sin(time)");
-        return synapse;
-    }
-    let mut synapse = Synapse::new("New Sensory Synapse");
-    synapse.add_input("In1", ValueType::Number);
-    synapse.add_object();
-    synapse.add_output("Out1", ValueType::Number, "In1");
-    synapse
-}
-
 fn new_engram() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x71, 0x00);
     let mut look = Look::solid(orange);
@@ -863,24 +874,65 @@ fn new_engram() -> Engram {
     Engram::new("New Circle", circle, look)
 }
 
-fn add_signal(
+/// Gives the Synapse at `node` a new pin for the piece from `from`, named `name` if it is a value
+/// input, and plugs the piece in (D43). A refused piece leaves the Synapse as it was.
+fn add_pin(
     graph: &mut Graph,
-    signal: &DraggedSignal,
-    at: GraphPosition,
-    library: &Library,
+    library: &mut Library,
+    from: Endpoint,
+    (node, socket): (NodeId, Socket),
+    name: &str,
 ) -> Edits {
-    let kind = NodeKind::Signal(Signal {
-        device: signal.device.clone(),
-        kind: signal.kind,
-        number: signal.number,
-    });
-    Edits::from_result(graph.add_node(kind, at, library).map(|_| ()))
+    let Some(NodeKind::Synapse(item)) = graph.node(node).map(|node| node.kind.clone()) else {
+        return Edits::refused("only a Synapse has sockets".to_owned());
+    };
+    let Some(before) = library.synapse(item).cloned() else {
+        return Edits::refused(GraphError::MissingItem(graph.label(node, library)).to_string());
+    };
+    let carries = match graph.output_type(from, library) {
+        Ok(carries) => carries,
+        Err(error) => return Edits::refused(error.to_string()),
+    };
+    let mut synapse = before.clone();
+    let pin = match (socket, carries) {
+        (Socket::Value, PinType::Value(value_type)) => {
+            synapse.add_input(&suggest_name(name, &before), value_type)
+        }
+        (Socket::Object, PinType::Object) => synapse.add_object(),
+        (Socket::Value, PinType::Object) => {
+            return Edits::refused(
+                "this socket takes a Signal or a value; an Engram or a drawing goes below it"
+                    .to_owned(),
+            );
+        }
+        (Socket::Object, PinType::Value(_)) => {
+            return Edits::refused(
+                "this socket takes an Engram or a Synapse; a Signal or a value goes above it"
+                    .to_owned(),
+            );
+        }
+    };
+    library.insert_synapse(synapse.clone());
+    let to = Endpoint {
+        node,
+        port: Port::Pin(pin),
+    };
+    if let Err(error) = graph.connect(from, to, library) {
+        library.insert_synapse(before);
+        return Edits::refused(error.to_string());
+    }
+    Edits {
+        graph_changed: true,
+        items: vec![Item::Synapse(synapse)],
+        refused: None,
+    }
 }
 
 /// Draws the nodes and turns wiring gestures into model edits.
 struct Viewer<'a> {
     graph: &'a mut Graph,
-    library: &'a Library,
+    library: &'a mut Library,
+    signal_labels: &'a dyn Fn(&Signal) -> SignalLabels,
     to_screen: TSTransform,
     edits: Edits,
     /// Where a plain click landed this frame, if there was one.
@@ -902,6 +954,120 @@ impl Viewer<'_> {
             Some(Unwire::Layer(at)) => graph_view::remove_layer(self.graph, at, self.library),
         };
         self.edits.merge(Edits::from_result(result));
+    }
+
+    /// Plugs `piece`, called `label`, into the slot or socket `to`.
+    fn drop_piece(
+        &mut self,
+        snarl: &Snarl<GraphNode>,
+        piece: Piece,
+        label: &str,
+        to: InPinId,
+    ) -> Edits {
+        match graph_view::drop_edit(snarl, piece, to) {
+            DropEdit::Plug { from, to } => {
+                Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
+            }
+            DropEdit::AddPin { from, node, socket } => {
+                add_pin(self.graph, self.library, from, (node, socket), label)
+            }
+            DropEdit::PlaceLayer { node, at } => {
+                Edits::from_result(graph_view::place_layer(self.graph, node, at, self.library))
+            }
+            DropEdit::Refuse(reason) => Edits::refused(reason.to_owned()),
+        }
+    }
+
+    /// Plugs a Signal dragged from the Signals panel into `to`: its node goes left of the node it
+    /// feeds, and goes again if the drop is refused.
+    fn drop_signal(
+        &mut self,
+        snarl: &Snarl<GraphNode>,
+        signal: &DraggedSignal,
+        to: InPinId,
+    ) -> Edits {
+        let signal = signal.signal();
+        let label = (self.signal_labels)(&signal).piece;
+        let target = snarl
+            .get_node_info(to.node)
+            .expect("the pin dropped on is on a shown node")
+            .pos;
+        let at = GraphPosition {
+            x: target.x - 220.0,
+            y: target.y,
+        };
+        let node = match self
+            .graph
+            .add_node(NodeKind::Signal(signal), at, self.library)
+        {
+            Ok(node) => node,
+            Err(error) => return Edits::refused(error.to_string()),
+        };
+        let from = Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let edits = self.drop_piece(snarl, Piece::Output(from), &label, to);
+        if edits.refused.is_some() {
+            self.graph
+                .remove_node(node)
+                .expect("the Signal node was just added");
+        }
+        edits
+    }
+
+    /// Plugs in whatever was dragged and let go over `body`, the slot or socket of `to`.
+    fn take_drop(&mut self, body: &Response, snarl: &Snarl<GraphNode>, to: InPinId) {
+        let edits = if let Some(dragged) = body.dnd_release_payload::<DraggedPiece>() {
+            self.drop_piece(snarl, dragged.piece, &dragged.label, to)
+        } else if let Some(signal) = body.dnd_release_payload::<DraggedSignal>() {
+            self.drop_signal(snarl, &signal, to)
+        } else {
+            return;
+        };
+        self.edits.merge(edits);
+    }
+
+    /// Pulls the piece plugged into `pin` off and hands it to the pointer: the slot stays, empty.
+    fn pull_off(&mut self, context: &egui::Context, snarl: &Snarl<GraphNode>, pin: &InPin) {
+        let Some(&from) = pin.remotes.first() else {
+            return;
+        };
+        let Some(piece) = graph_view::piece(snarl, from) else {
+            return;
+        };
+        let output = &snarl[from.node].outputs[from.output];
+        egui::DragAndDrop::set_payload(
+            context,
+            DraggedPiece {
+                piece,
+                label: output.label.clone(),
+                nib: output.nib,
+            },
+        );
+        self.unwire(snarl, pin.id);
+    }
+
+    /// Removes a Synapse's slot, with whatever is plugged into it.
+    fn remove_slot(&mut self, node: NodeId, pin: PinId) {
+        let Some(NodeKind::Synapse(item)) = self.graph.node(node).map(|node| node.kind.clone())
+        else {
+            return;
+        };
+        let Some(before) = self.library.synapse(item).cloned() else {
+            return;
+        };
+        let mut after = before.clone();
+        after.remove_pin(pin);
+        for port in node_panel::removed_ports(&before, &after) {
+            self.graph.remove_pin_wires(item, port);
+        }
+        self.library.insert_synapse(after.clone());
+        self.edits.merge(Edits {
+            graph_changed: true,
+            items: vec![Item::Synapse(after)],
+            refused: None,
+        });
     }
 }
 
@@ -941,21 +1107,50 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         node.inputs.len()
     }
 
+    /// A slot or socket: its name on a body that takes drops and, when a piece is plugged in,
+    /// pulls it off when dragged; × on a Synapse's slot removes it.
     fn show_input(
         &mut self,
         pin: &InPin,
         ui: &mut Ui,
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
-        let graph_pin = &snarl[pin.id.node].inputs[pin.id.input];
-        ui.label(&graph_pin.label);
-        GraphPinLook::of(graph_pin.kind)
+        let node = &snarl[pin.id.node];
+        let graph_pin = node.inputs[pin.id.input].clone();
+        let source = node.source;
+        let state = if graph_pin.socket {
+            PinState::Socket
+        } else if pin.remotes.is_empty() {
+            PinState::Empty
+        } else {
+            PinState::Plugged
+        };
+        // WHY: the hole dents the node's left edge; the name starts past it.
+        ui.add_space(NIB_SIZE * 0.6);
+        let body = pieces::body(ui, &graph_pin.label, graph_pin.nib, state);
+        self.take_drop(&body, snarl, pin.id);
+        if state == PinState::Plugged && body.drag_started() {
+            self.pull_off(ui.ctx(), snarl, pin);
+        }
+        if let (Source::Node(node), PinRole::Port(Port::Pin(id))) = (source, graph_pin.role)
+            && ui
+                .small_button("×")
+                .on_hover_text("Remove this slot")
+                .clicked()
+        {
+            self.remove_slot(node, id);
+        }
+        PieceLook {
+            nib: graph_pin.nib,
+            state,
+        }
     }
 
     fn outputs(&mut self, node: &GraphNode) -> usize {
         node.outputs.len()
     }
 
+    /// A piece: its name on a body that, dragged, takes the piece to drop on a slot or socket.
     fn show_output(
         &mut self,
         pin: &OutPin,
@@ -963,8 +1158,23 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
         let graph_pin = &snarl[pin.id.node].outputs[pin.id.output];
-        ui.label(&graph_pin.label);
-        GraphPinLook::of(graph_pin.kind)
+        let body = pieces::body(ui, &graph_pin.label, graph_pin.nib, PinState::Piece);
+        if body.drag_started()
+            && let Some(piece) = graph_view::piece(snarl, pin.id)
+        {
+            egui::DragAndDrop::set_payload(
+                ui.ctx(),
+                DraggedPiece {
+                    piece,
+                    label: graph_pin.label.clone(),
+                    nib: graph_pin.nib,
+                },
+            );
+        }
+        PieceLook {
+            nib: graph_pin.nib,
+            state: PinState::Piece,
+        }
     }
 
     fn has_footer(&mut self, node: &GraphNode) -> bool {
@@ -984,18 +1194,14 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
     }
 
+    /// A wire dragged from a nib and let go on a slot or socket plugs that piece in.
     fn connect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
-        let result = match graph_view::wire_edit(snarl, from.id, to.id) {
-            WireEdit::Connect { from, to } => self.graph.connect(from, to, self.library),
-            WireEdit::PlaceLayer { node, at } => {
-                graph_view::place_layer(self.graph, node, at, self.library)
-            }
-            WireEdit::Refuse(reason) => {
-                self.edits.merge(Edits::refused(reason.to_owned()));
-                return;
-            }
+        let Some(piece) = graph_view::piece(snarl, from.id) else {
+            return;
         };
-        self.edits.merge(Edits::from_result(result));
+        let label = snarl[from.id.node].outputs[from.id.output].label.clone();
+        let edits = self.drop_piece(snarl, piece, &label, to.id);
+        self.edits.merge(edits);
     }
 
     fn disconnect(&mut self, _from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
@@ -1062,6 +1268,10 @@ fn plain_click(ui: &Ui) -> Option<Pos2> {
 fn graph_style() -> SnarlStyle {
     SnarlStyle {
         collapsible: Some(false),
+        // WHY: an output's nib bumps out of the node's right edge and an input's hole dents its
+        // left edge (D43).
+        pin_placement: Some(PinPlacement::Edge),
+        pin_size: Some(NIB_SIZE),
         // WHY: egui-snarl fits the nodes into view on first show and on a double-click, zooming in
         // up to 200%, so a graph with one or two nodes opened oversized. It stops at 100% instead.
         max_scale: Some(1.0),
@@ -1073,6 +1283,7 @@ fn graph_style() -> SnarlStyle {
 fn tint_colour(tint: Tint) -> Color32 {
     match tint {
         Tint::Signal => Color32::from_rgb(0x6B, 0x3A, 0x12),
+        Tint::PlainSynapse => Color32::from_rgb(0x3A, 0x45, 0x52),
         Tint::SensorySynapse => Color32::from_rgb(0x1C, 0x5E, 0x6B),
         Tint::MotorSynapse => Color32::from_rgb(0x5A, 0x3F, 0x7A),
         Tint::Engram => Color32::from_rgb(0x6B, 0x5A, 0x12),
@@ -1083,6 +1294,7 @@ fn tint_colour(tint: Tint) -> Color32 {
 
 fn badge_look(badge: Badge) -> (&'static str, Color32) {
     match badge {
+        Badge::Plain => ("PLAIN", Color32::from_rgb(0xA0, 0xAE, 0xC0)),
         Badge::Sensory => ("SENSORY", Color32::from_rgb(0x33, 0xD7, 0xE8)),
         Badge::Motor => ("MOTOR", Color32::from_rgb(0xB7, 0x8C, 0xD9)),
         Badge::Live => ("LIVE", Color32::from_rgb(0x4F, 0xC5, 0x6B)),
@@ -1090,88 +1302,14 @@ fn badge_look(badge: Badge) -> (&'static str, Color32) {
     }
 }
 
-/// A pin's shape and colour by what it carries: the mockup's colours, a gold diamond for a
-/// visual object and a square for a layer (`docs/ui-layout.md`, Document Tabs and the Graph).
-struct GraphPinLook {
-    colour: Color32,
-    shape: PinLookShape,
-}
-
-enum PinLookShape {
-    Circle,
-    Diamond,
-    Square,
-}
-
-impl GraphPinLook {
-    fn of(kind: PinKind) -> GraphPinLook {
-        let (colour, shape) = match kind {
-            PinKind::Value(ValueType::Number) => {
-                (Color32::from_rgb(0x33, 0xD7, 0xE8), PinLookShape::Circle)
-            }
-            PinKind::Value(ValueType::Boolean) => {
-                (Color32::from_rgb(0xB7, 0x8C, 0xD9), PinLookShape::Circle)
-            }
-            PinKind::Value(ValueType::Color) => {
-                (Color32::from_rgb(0xFF, 0x71, 0x00), PinLookShape::Circle)
-            }
-            PinKind::Value(ValueType::Text) => {
-                (Color32::from_rgb(0xC2, 0xC2, 0xC2), PinLookShape::Circle)
-            }
-            PinKind::Object => (Color32::from_rgb(0xF2, 0xC1, 0x4E), PinLookShape::Diamond),
-            PinKind::Layer => (Color32::from_rgb(0x4F, 0xC5, 0x6B), PinLookShape::Square),
-        };
-        GraphPinLook { colour, shape }
-    }
-}
-
-impl SnarlPin for GraphPinLook {
-    fn draw(
-        self,
-        snarl_style: &SnarlStyle,
-        style: &Style,
-        rect: Rect,
-        painter: &Painter,
-    ) -> PinWireInfo {
-        let shape = match self.shape {
-            PinLookShape::Circle => PinShape::Circle,
-            PinLookShape::Square => PinShape::Square,
-            PinLookShape::Diamond => {
-                let centre = rect.center();
-                let half = rect.width().min(rect.height()) * 0.6;
-                painter.add(PathShape {
-                    points: vec![
-                        centre - vec2(0.0, half),
-                        centre + vec2(half, 0.0),
-                        centre + vec2(0.0, half),
-                        centre - vec2(half, 0.0),
-                    ],
-                    closed: true,
-                    fill: self.colour,
-                    stroke: Stroke::NONE.into(),
-                });
-                return PinWireInfo {
-                    color: self.colour,
-                    style: snarl_style.wire_style.unwrap_or(WireStyle::Bezier5),
-                };
-            }
-        };
-        PinInfo::default()
-            .with_shape(shape)
-            .with_fill(self.colour)
-            .with_stroke(Stroke::NONE)
-            .draw(snarl_style, style, rect, painter)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Event, Modifiers, PointerButton, RawInput, pos2};
+    use eframe::egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
 
     use super::*;
 
-    /// A document with a Motor Synapse, an Engram, a NeuroNode and a Sensory Synapse, drawn a few
-    /// times in a 1200 × 800 window so egui-snarl has laid them out.
+    /// A document with a Synapse, an Engram, a NeuroNode and a second Synapse, drawn a few times
+    /// in a 1200 × 800 window so egui-snarl has laid them out.
     struct Bench {
         context: egui::Context,
         document: Document,
@@ -1184,10 +1322,10 @@ mod tests {
             let mut library = Library::default();
             let mut vizlet = new_vizlet(&library);
             let kinds = [
-                NewNode::MotorSynapse,
+                NewNode::Synapse,
                 NewNode::Engram,
                 NewNode::NeuroNode,
-                NewNode::SensorySynapse,
+                NewNode::Synapse,
             ];
             for (index, new) in kinds.into_iter().enumerate() {
                 let step = index as f32;
@@ -1226,8 +1364,9 @@ mod tests {
             };
             let mut edits = Edits::default();
             let mut output = self.context.run_ui(input, |ui| {
-                let title = |_: &Signal| "Axis 1".to_owned();
-                edits = self.document.show(ui, &mut self.library, &title, true);
+                edits = self
+                    .document
+                    .show(ui, &mut self.library, &axis_labels, true);
             });
             output.textures_delta.clear();
             edits
@@ -1255,6 +1394,13 @@ mod tests {
                 repeat: false,
                 modifiers: Modifiers::NONE,
             }])
+        }
+    }
+
+    fn axis_labels(_: &Signal) -> SignalLabels {
+        SignalLabels {
+            title: "Axis 1".to_owned(),
+            piece: "Axis1".to_owned(),
         }
     }
 
@@ -1296,22 +1442,29 @@ mod tests {
         assert!(bench.library.engram(item).is_some());
     }
 
-    /// A graph editor with the bench's Vizlet open and a Signal wired into its Sensory Synapse,
-    /// whose id and input come with it.
+    fn axis(number: u16) -> DraggedSignal {
+        DraggedSignal {
+            device: starvizion_model::DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a"),
+            kind: starvizion_model::SignalKind::Axis,
+            number: std::num::NonZeroU16::new(number).unwrap(),
+        }
+    }
+
+    /// A graph editor with the bench's Vizlet open and a Signal wired into an input given to its
+    /// second Synapse, whose id and input come with it.
     fn editor_with_a_signal(bench: &mut Bench) -> (GraphEditor, SynapseId, Port) {
         let synapse = bench.document.vizlet.graph.nodes()[3].clone();
         let NodeKind::Synapse(item) = synapse.kind else {
-            panic!("the fourth node is the Sensory Synapse");
+            panic!("the fourth node is a Synapse");
         };
-        let input = Port::Pin(bench.library.synapse(item).unwrap().inputs()[0].id());
-        let signal = DraggedSignal {
-            device: starvizion_model::DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a"),
-            kind: starvizion_model::SignalKind::Axis,
-            number: std::num::NonZeroU16::new(1).unwrap(),
-        };
+        let mut with_input = bench.library.synapse(item).unwrap().clone();
+        let input = Port::Pin(with_input.add_input("Axis1", starvizion_model::ValueType::Number));
+        bench.library.insert_synapse(with_input);
         let graph = &mut bench.document.vizlet.graph;
-        add_signal(graph, &signal, GraphPosition::default(), &bench.library);
-        let from = graph.nodes().last().unwrap().id;
+        let kind = NodeKind::Signal(axis(1).signal());
+        let from = graph
+            .add_node(kind, GraphPosition::default(), &bench.library)
+            .unwrap();
         let pin = |node, port| starvizion_model::Endpoint { node, port };
         graph
             .connect(
@@ -1579,10 +1732,270 @@ mod tests {
     }
 
     #[test]
-    fn the_sensory_starting_point_compiles() {
-        let synapse = new_synapse(true);
-        let (_, check) = crate::synapse_check::build(&synapse, &[]);
-        assert_eq!(check.inputs[0], crate::synapse_check::InputCheck::default());
-        assert_eq!(check.outputs, [None]);
+    fn plus_synapse_adds_an_empty_plain_synapse() {
+        let mut library = Library::default();
+        let mut graph = Graph::default();
+        add_node(
+            &mut graph,
+            NewNode::Synapse,
+            GraphPosition::default(),
+            &mut library,
+        );
+        let NodeKind::Synapse(item) = graph.nodes()[0].kind else {
+            panic!("+ Synapse adds a Synapse");
+        };
+        let synapse = library.synapse(item).unwrap();
+        assert!(synapse.inputs().is_empty() && synapse.objects().is_empty());
+        assert!(synapse.outputs().is_empty() && synapse.slots == Default::default());
+        let analysis = graph.analyse(&library).unwrap();
+        assert_eq!(
+            analysis.synapse_kind(graph.nodes()[0].id),
+            Some(starvizion_model::SynapseKind::Plain)
+        );
+    }
+
+    /// The bench's nodes: the first Synapse, the Engram, the NeuroNode, the second Synapse.
+    fn bench_nodes(bench: &Bench) -> [NodeId; 4] {
+        let nodes = bench.document.vizlet.graph.nodes();
+        [0, 1, 2, 3].map(|index| nodes[index].id)
+    }
+
+    /// The pin `input` of the shown node for `source`.
+    fn in_pin(bench: &Bench, source: Source, input: usize) -> InPinId {
+        let (node, _) = bench
+            .document
+            .snarl
+            .node_ids()
+            .find(|(_, node)| node.source == source)
+            .expect("the node is shown");
+        InPinId { node, input }
+    }
+
+    fn out_pin(bench: &Bench, source: Source, output: usize) -> egui_snarl::OutPinId {
+        let (node, _) = bench
+            .document
+            .snarl
+            .node_ids()
+            .find(|(_, node)| node.source == source)
+            .expect("the node is shown");
+        egui_snarl::OutPinId { node, output }
+    }
+
+    /// Runs `act` on a viewer of the bench's graph as the last frame drew it, then draws a frame
+    /// so the graph shows the result.
+    fn with_viewer(bench: &mut Bench, act: impl FnOnce(&mut Viewer, &Snarl<GraphNode>)) -> Edits {
+        let snarl = bench.document.snarl.clone();
+        let mut viewer = Viewer {
+            graph: &mut bench.document.vizlet.graph,
+            library: &mut bench.library,
+            signal_labels: &axis_labels,
+            to_screen: TSTransform::IDENTITY,
+            edits: Edits::default(),
+            click: None,
+            clicked: None,
+            selected: None,
+        };
+        act(&mut viewer, &snarl);
+        let edits = viewer.edits;
+        bench.frame(Vec::new());
+        edits
+    }
+
+    fn synapse(bench: &Bench, node: NodeId) -> &Synapse {
+        let NodeKind::Synapse(item) = bench.document.vizlet.graph.node(node).unwrap().kind else {
+            panic!("not a Synapse");
+        };
+        bench.library.synapse(item).unwrap()
+    }
+
+    fn kind(bench: &Bench, node: NodeId) -> starvizion_model::SynapseKind {
+        let analysis = bench.document.vizlet.graph.analyse(&bench.library).unwrap();
+        analysis.synapse_kind(node).unwrap()
+    }
+
+    /// A Synapse's sockets come after its pins: the value socket, then the Engram one.
+    fn sockets(bench: &Bench, node: NodeId) -> (InPinId, InPinId) {
+        let synapse = synapse(bench, node);
+        let pins = synapse.inputs().len() + synapse.objects().len();
+        let source = Source::Node(node);
+        (in_pin(bench, source, pins), in_pin(bench, source, pins + 1))
+    }
+
+    #[test]
+    fn the_two_axis_dot_is_built_by_dropping_pieces_only() {
+        use starvizion_model::SynapseKind;
+        let mut bench = Bench::new();
+        let [xy, engram, neuronode, _] = bench_nodes(&bench);
+        assert_eq!(kind(&bench, xy), SynapseKind::Plain);
+
+        let (_, object_socket) = sockets(&bench, xy);
+        let circle = out_pin(&bench, Source::Node(engram), 0);
+        let edits = with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, circle).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", object_socket);
+        });
+        assert_eq!(
+            edits.items.len(),
+            1,
+            "the Synapse is handed back to be saved"
+        );
+        assert_eq!(synapse(&bench, xy).objects().len(), 1);
+        assert_eq!(kind(&bench, xy), SynapseKind::Motor);
+
+        for number in [1, 2] {
+            let (value_socket, _) = sockets(&bench, xy);
+            let edits = with_viewer(&mut bench, |viewer, snarl| {
+                viewer.edits = viewer.drop_signal(snarl, &axis(number), value_socket);
+            });
+            assert!(edits.refused.is_none(), "{:?}", edits.refused);
+        }
+        let names: Vec<&str> = synapse(&bench, xy)
+            .inputs()
+            .iter()
+            .map(|input| input.name.as_str())
+            .collect();
+        assert_eq!(names, ["Axis1", "Axis1_2"], "a name already taken gets _2");
+        assert_eq!(kind(&bench, xy), SynapseKind::Sensory);
+
+        let drawing = out_pin(&bench, Source::Node(xy), 0);
+        let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
+        let layer = out_pin(&bench, Source::Node(neuronode), 0);
+        let layer_socket = in_pin(&bench, Source::Vizlet, 0);
+        with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, drawing).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "New Synapse", draw_slot);
+        });
+        with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, layer).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "New NeuroNode", layer_socket);
+        });
+
+        let graph = &bench.document.vizlet.graph;
+        assert_eq!(graph.layers(), [neuronode]);
+        assert_eq!(
+            graph.wires().len(),
+            4,
+            "the Engram, two axes and the drawing"
+        );
+        let analysis = graph.analyse(&bench.library).unwrap();
+        assert_eq!(
+            analysis.neuronode_mode(neuronode),
+            Some(starvizion_model::NeuroNodeMode::Live)
+        );
+    }
+
+    #[test]
+    fn a_synapses_value_dropped_on_another_makes_a_named_input() {
+        let mut bench = Bench::new();
+        let [first, _, _, second] = bench_nodes(&bench);
+        let mut source = synapse(&bench, first).clone();
+        source.add_output("Throttle", starvizion_model::ValueType::Number, "0.5");
+        bench.library.insert_synapse(source);
+        bench.frame(Vec::new());
+        let (value_socket, _) = sockets(&bench, second);
+        let throttle = out_pin(&bench, Source::Node(first), 0);
+
+        with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, throttle).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "Throttle", value_socket);
+        });
+
+        assert_eq!(synapse(&bench, second).inputs()[0].name, "Throttle");
+        assert_eq!(bench.document.vizlet.graph.wires().len(), 1);
+    }
+
+    #[test]
+    fn a_piece_on_the_wrong_socket_or_a_signal_on_a_neuronode_is_refused() {
+        let mut bench = Bench::new();
+        let [xy, engram, neuronode, _] = bench_nodes(&bench);
+        let (value_socket, object_socket) = sockets(&bench, xy);
+        let circle = out_pin(&bench, Source::Node(engram), 0);
+        let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
+        let layer = out_pin(&bench, Source::Node(neuronode), 0);
+        let nodes_before = bench.document.vizlet.graph.nodes().len();
+
+        let refusals = [
+            with_viewer(&mut bench, |viewer, snarl| {
+                let piece = graph_view::piece(snarl, circle).unwrap();
+                viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", value_socket);
+            }),
+            with_viewer(&mut bench, |viewer, snarl| {
+                viewer.edits = viewer.drop_signal(snarl, &axis(1), object_socket);
+            }),
+            with_viewer(&mut bench, |viewer, snarl| {
+                viewer.edits = viewer.drop_signal(snarl, &axis(1), draw_slot);
+            }),
+            with_viewer(&mut bench, |viewer, snarl| {
+                let piece = graph_view::piece(snarl, layer).unwrap();
+                viewer.edits = viewer.drop_piece(snarl, piece, "New NeuroNode", value_socket);
+            }),
+        ];
+
+        for edits in refusals {
+            assert!(edits.refused.is_some() && edits.items.is_empty());
+        }
+        let synapse = synapse(&bench, xy);
+        assert!(synapse.inputs().is_empty() && synapse.objects().is_empty());
+        assert!(bench.document.vizlet.graph.wires().is_empty());
+        assert_eq!(
+            bench.document.vizlet.graph.nodes().len(),
+            nodes_before,
+            "a refused Signal's node goes again"
+        );
+    }
+
+    #[test]
+    fn a_piece_dropped_on_a_filled_slot_replaces_it_and_pulled_off_leaves_it_empty() {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        for number in [1, 2] {
+            let (value_socket, _) = sockets(&bench, xy);
+            with_viewer(&mut bench, |viewer, snarl| {
+                viewer.edits = viewer.drop_signal(snarl, &axis(number), value_socket);
+            });
+        }
+        let first_slot = in_pin(&bench, Source::Node(xy), 0);
+        with_viewer(&mut bench, |viewer, snarl| {
+            viewer.edits = viewer.drop_signal(snarl, &axis(3), first_slot);
+        });
+        assert_eq!(synapse(&bench, xy).inputs().len(), 2, "no pin added");
+        assert_eq!(bench.document.vizlet.graph.wires().len(), 2);
+
+        let context = bench.context.clone();
+        with_viewer(&mut bench, |viewer, snarl| {
+            viewer.pull_off(&context, snarl, &snarl.in_pin(first_slot));
+        });
+        let dragged = egui::DragAndDrop::payload::<DraggedPiece>(&context).unwrap();
+        assert_eq!(dragged.label, "Axis1");
+        assert_eq!(synapse(&bench, xy).inputs().len(), 2, "the slot stays");
+        assert_eq!(bench.document.vizlet.graph.wires().len(), 1);
+    }
+
+    #[test]
+    fn x_removes_a_slot_with_what_is_plugged_in() {
+        let mut bench = Bench::new();
+        let [xy, engram, neuronode, _] = bench_nodes(&bench);
+        let (_, object_socket) = sockets(&bench, xy);
+        let circle = out_pin(&bench, Source::Node(engram), 0);
+        with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, circle).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", object_socket);
+        });
+        let drawing = out_pin(&bench, Source::Node(xy), 0);
+        let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
+        with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, drawing).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "New Synapse", draw_slot);
+        });
+        let object = synapse(&bench, xy).objects()[0];
+
+        let edits = with_viewer(&mut bench, |viewer, _| viewer.remove_slot(xy, object));
+
+        assert!(matches!(edits.items[..], [Item::Synapse(_)]));
+        assert!(synapse(&bench, xy).objects().is_empty());
+        assert!(
+            bench.document.vizlet.graph.wires().is_empty(),
+            "the Engram's wire and the drawing's both go"
+        );
     }
 }

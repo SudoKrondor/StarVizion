@@ -92,12 +92,7 @@ fn signal_names(
     names: &DeviceNames,
     table: &SignalTable,
 ) -> Option<(String, String)> {
-    let own = numbered(signal.kind, signal.number);
-    let given = names.signal_name(&signal.device, signal.kind, signal.number, table);
-    let plain = given
-        .map(formula_name)
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| formula_name(&own));
+    let plain = piece_name(signal, names, table);
     let device = &signal.device;
     // WHY: a StarCalc name cannot start with a digit, so a fixed letter goes first (D43).
     let id = match device.serial().map(formula_part) {
@@ -105,6 +100,17 @@ fn signal_names(
         _ => format!("D{:04X}_{:04X}", device.vendor_id(), device.product_id()),
     };
     Some((plain.clone(), format!("{id}_{plain}")))
+}
+
+/// A Signal's piece name, the plain name an input it feeds gets: its name in the device names
+/// as a StarCalc name, else `Axis1`, `Button3`.
+pub fn piece_name(signal: &Signal, names: &DeviceNames, table: &SignalTable) -> String {
+    let own = numbered(signal.kind, signal.number);
+    let given = names.signal_name(&signal.device, signal.kind, signal.number, table);
+    given
+        .map(formula_name)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| formula_name(&own))
 }
 
 /// A Synapse output's name for a pin, and with its Synapse's name in front.

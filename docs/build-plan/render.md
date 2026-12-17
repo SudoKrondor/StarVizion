@@ -30,11 +30,12 @@ only when something it shows changed.
 | `crates/starvizion/src/ui_layout.rs` | `Layout`, `LayoutFile`: the main window's place and size, panel sizes, view and the Vizlet tabs' dock layout in `ui-layout.json`, saved when something moves | D46 |
 | `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane lists each Vizlet with a play button (window on/off) and ON/OFF, double-click opens it in the Editor (`LibraryAction`) | 1, 3, 4 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
-| `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`: a Vizlet's graph as egui-snarl shows it; `sync` (model → snarl, keeping snarl ids), `read_positions`, `wire_edit`, `unwire`, `place_layer`, `remove_layer` | 3 |
-| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar's four starting points, the snarl viewer (pin shapes and colours, badges, summaries), Signal drops, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4 |
+| `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`, `Nib`, `Socket`, `Piece`: a Vizlet's graph as egui-snarl shows it, every pin a named piece, slot or socket; `sync` (model → snarl, keeping snarl ids), `read_positions`, `piece`, `drop_edit` (plug, add a pin, place a layer or refuse), `unwire`, `place_layer`, `remove_layer` | 3, 13c |
+| `crates/starvizion/src/pieces.rs` | `PieceLook` (egui-snarl's `SnarlPin`): the jigsaw nib or hole of a pin, by `Nib` and `PinState`; `body`, a piece's name that is dragged; the dashed socket; `paint_dragged` | 13c |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar (+ Synapse, + Engram, + NeuroNode), the snarl viewer (pieces, badges, summaries), pieces and Signals dropped on slots and sockets (`add_pin`), pulled off by their name, × on a slot, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4 |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `fields_reaching`, `settings_of`, `fed_by`, `feeding` as plain data | 10, Model 5 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
-| `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source, clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas` | 13b |
+| `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source, clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas`; `piece_name`, a Signal piece's name | 13b, 13c |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
 | `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal`, renamed with a double-click | 2, D31, 13a |
 | `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, one `.svdevice` file per device in `Devices` (D45); `signal_title`, a Signal node's title | 13a |
@@ -65,6 +66,27 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-16, slice 13c built (look to be checked by Alan).
+  - Decided (Alan, 2026-12-16, answering the D43 questions again): the Engram socket and a NeuroNode's slot take an
+    Engram or a Synapse; a Synapse's value output dropped on a Synapse makes a named input; one "+ Synapse" button,
+    plain until an Engram makes it Motor or a Signal Sensory. Recorded in D43, `ui-layout.md` and
+    `signals-and-synapses.md`. Settled while building, in D43: the Layer nib is a gold double bump; an Engram,
+    drawing or layer piece shows its item's name; a piece is pulled off by dragging its name.
+  - Built that way: `Graph::plug` (model) replaces what a slot holds and puts it back if the new piece is refused;
+    `Graph::output_type` is public for it. `SynapseKind::Plain` in `analysis.rs`: Motor when a wire comes from an
+    Engram or a Synapse's drawing. Sockets are snarl input pins with `PinRole::Socket`; a dropped piece goes through
+    `graph_view::drop_edit`, whether it came as a wire from a nib, by its name (`DraggedPiece`, our own egui
+    drag-and-drop, sensing click and drag so 13d's click-to-rename still fits) or from the Signals panel. A new
+    input is named with `suggest_name`, then `pin_names::sync` names it after its source as before. Nibs are drawn
+    from convex parts, since egui fills only convex shapes, and stroked along the whole outline.
+  - Not done: refusal messages still name a Signal by number; "New Synapse", like "New Engram" and "New NeuroNode",
+    is not numbered yet (D35 Pick 8 wants "New Synapse 2"; the Library has no list of Synapses to number from).
+    The old `wire_edit`, `PinKind` and `GraphPinLook` are gone.
+  - To check (Alan): the look (nibs, colours, sockets); build the two-axis dot by dropping pieces only: + Synapse,
+    + Engram, + NeuroNode, the Engram on "drop an Engram or Synapse here", two axes from the Signals panel on
+    "drop a Signal or value here", X and Y typed, the Synapse's drawing on the NeuroNode, its layer on the Vizlet
+    node; pull an axis off and drop another; × a slot.
 
 - 2026-12-14, slice 13b built (checks pending).
   - Decided (Alan, all A): characters StarCalc cannot read are dropped and a leading digit gets `_`; a wired input's
@@ -584,7 +606,7 @@ the focus, a closed tab taking its document, a saved layout reopening without a 
 undrawn panes loading again, a maximised window keeping its earlier place. *Found while building:* egui_dock keeps
 infinite rectangles for panes not yet drawn, which JSON cannot hold, so they are saved as empty.
 
-### 13c. Puzzle pieces and drop sockets: **next**
+### 13c. Puzzle pieces and drop sockets: **done** 2026-12-16 (look to be checked)
 
 Produces: the jigsaw outlines, nibs and colours of D43 on pieces and slots; the dashed sockets; dropping a piece, or a
 Signal straight from the Signals panel, on a socket (adds), an empty slot (fills and renames) or a filled slot
@@ -594,7 +616,7 @@ empty new Synapse, and the plain, Motor and Sensory kinds. Depends on 13b.
 Done when: the user builds the two-axis dot by dropping pieces only and likes the look; tests, on the headless graph
 bench, for each piece on each socket, accepted and refused, for replace and pull-off, and for the three kinds.
 
-### 13d. Rename on the piece, drag a pin into a formula: todo
+### 13d. Rename on the piece, drag a pin into a formula: **next**
 
 Produces: clicking a piece's name renames it in place, and on a filled slot the piece plugged into it; a pin dragged onto a slot box inserts its name. Depends on 13c.
 

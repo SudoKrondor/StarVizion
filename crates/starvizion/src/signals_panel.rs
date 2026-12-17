@@ -6,7 +6,7 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Color32, CursorIcon, Id, Key, Response, RichText, Sense, Ui, Vec2};
 use starvizion_input::SignalKind;
-use starvizion_model::DeviceIdentity;
+use starvizion_model::{DeviceIdentity, Signal};
 
 use crate::device_names::{DeviceNames, numbered};
 use crate::signal_table::{DeviceEntry, SignalTable};
@@ -20,6 +20,17 @@ pub struct DraggedSignal {
     pub device: DeviceIdentity,
     pub kind: SignalKind,
     pub number: NonZeroU16,
+}
+
+impl DraggedSignal {
+    /// The Signal it is, as a graph stores it.
+    pub fn signal(&self) -> Signal {
+        Signal {
+            device: self.device.clone(),
+            kind: self.kind,
+            number: self.number,
+        }
+    }
 }
 
 /// What the panel remembers between frames.

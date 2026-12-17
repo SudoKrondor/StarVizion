@@ -188,6 +188,30 @@ impl Graph {
         Ok(())
     }
 
+    /// Plugs an output into an input, replacing whatever was plugged in there (D43). Returns the
+    /// wire it replaced.
+    ///
+    /// # Errors
+    ///
+    /// As [`Graph::connect`], but never because the input is taken. A refused plug leaves the old
+    /// wire where it was.
+    pub fn plug(
+        &mut self,
+        from: Endpoint,
+        to: Endpoint,
+        library: &Library,
+    ) -> Result<Option<Wire>, GraphError> {
+        let Some(index) = self.wires.iter().position(|wire| wire.to == to) else {
+            return self.connect(from, to, library).map(|()| None);
+        };
+        let old = self.wires.remove(index);
+        if let Err(error) = self.connect(from, to, library) {
+            self.wires.insert(index, old);
+            return Err(error);
+        }
+        Ok(Some(old))
+    }
+
     /// Takes the wire off an input, returning it; `None` if the input had none.
     pub fn disconnect(&mut self, to: Endpoint) -> Option<Wire> {
         let index = self.wires.iter().position(|wire| wire.to == to)?;
@@ -406,7 +430,11 @@ impl Graph {
     }
 
     /// The type an output pin sends.
-    fn output_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
+    ///
+    /// # Errors
+    ///
+    /// If `end` is not an output of a node of this graph.
+    pub fn output_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
         let node = self
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;

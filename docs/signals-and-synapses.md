@@ -14,7 +14,7 @@ Sources       controllers (SDL3 joystick API)        apps: Elite Intel, Frameshi
 Signals       button 1..N (on/off), axis 1..N (−1.0..1.0)  + plugin fields
                     │
                     ▼
-Synapses      StarCalc. Sensory (reads data) or Motor (time and constants only). Synapses can feed Synapses.
+Synapses      StarCalc. Sensory (a Signal reaches it), Motor (an Engram, no Signal) or plain. Synapses can feed Synapses.
                     │       ◄── Engrams: stored drawings (shape + base look), plugged into a Synapse's Object pin
                     │           (D26). The Synapse's slots change them; its Draw output is the changed Engram
                     ▼
@@ -185,14 +185,15 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
 
 ### Sensory and Motor
 
-The kind is worked out from what the Synapse reads, never set by hand. *Alan, 2026-12-13
-([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), not built yet):* three
-kinds, a Synapse with neither a Signal nor an Engram being **plain**; a **Motor** Synapse has an Engram and no Signal.
+The kind is worked out from what is plugged into the Synapse, never set by hand. *Alan, 2026-12-13
+([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name); built 2026-12-16,
+Render and editor slice 13c):* three kinds. A new Synapse is empty, so it starts plain.
 
-| Kind | Reads | Makes a NeuroNode Live? |
+| Kind | What is plugged in | Makes a NeuroNode Live? |
 |---|---|---|
-| **Sensory Synapse** | at least one Signal, directly or through another Synapse | yes |
-| **Motor Synapse** | only `time` and constants (Pulse, Breathe, Brightness Wash) | no; usable on Static and Live layers |
+| **Sensory Synapse** | at least one Signal, directly or through another Synapse, with or without Engrams | yes |
+| **Motor Synapse** | an Engram (straight from an Engram, or another Synapse's drawing), no Signal | no; usable on Static and Live layers |
+| **Plain Synapse** | neither: it may still compute outputs from `time` and constants (Pulse, Breathe) for other Synapses | no |
 
 ### Engrams and slots
 
@@ -246,8 +247,8 @@ no input pins. A Synapse is where it is moved and changed:
   stored. A Signal never can. Anything animated or scripted goes Engram → Motor Synapse → NeuroNode.
 - **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.
 - **Motor Synapses** feed slots the same way: Breathe's output wired to a Synapse's Glow pin, used in its glow slot.
-- **Kind.** A Synapse that takes Engrams is still Sensory or Motor by what it reads. An Engram reads nothing, so it
-  never makes a Synapse Sensory.
+- **Kind.** A Synapse that takes Engrams is Motor, or Sensory once a Signal reaches it. An Engram reads nothing,
+  so it never makes a Synapse Sensory.
 
 ### Where Synapses live
 

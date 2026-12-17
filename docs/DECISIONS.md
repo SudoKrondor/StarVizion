@@ -824,7 +824,8 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 ## D43. Graph connections are puzzle pieces; a pin's name is its formula name
 
 *Alan, 2026-12-12, completed with Alan's answers of 2026-12-13. Built so far: serials and device names (Render and
-editor slice 13a), one name per pin (13b). The rest is slices 13c and 13d.*
+editor slice 13a), one name per pin (13b), pieces, sockets and the three kinds (13c, 2026-12-16). Renaming on the
+piece and dragging a pin into a formula are slice 13d.*
 
 **Look**
 
@@ -841,7 +842,7 @@ editor slice 13a), one name per pin (13b). The rest is slices 13c and 13d.*
   | Colour value | teardrop | coral |
   | Engram | rounded square head | green |
   | Synapse drawing | rounded arrow head | purple |
-  | NeuroNode layer | its own nib, for the Vizlet only | its own |
+  | NeuroNode layer | its own nib, for the Vizlet only: *a double bump (Alan, 2026-12-16)* | its own: *gold, the colour the Engram pin had* |
 
 **Sockets**
 
@@ -855,6 +856,11 @@ editor slice 13a), one name per pin (13b). The rest is slices 13c and 13d.*
 - **A NeuroNode takes exactly one drawing**, from a Synapse or a static Engram (D36), and its socket disappears once
   filled. Stacking is done with more layers. This answers whether a NeuroNode takes several Draw inputs.
 - **Pulling a piece off** leaves the empty slot, which formulas read as its default; × removes the slot.
+- *Settled while building 13c (2026-12-16):* a piece is pulled off by dragging its name off the slot (a right-click
+  also takes it off); dragging an output's name, or a wire from its nib, takes a piece to drop; a Signal dragged from
+  the Signals panel onto a slot or socket arrives as a Signal node left of the Synapse. A piece with no formula name
+  (an Engram, a Synapse's drawing, a NeuroNode's layer) shows its item's name, and a slot for one shows what is
+  plugged in. Motor means an Engram is plugged in, straight or as another Synapse's drawing.
 
 **Three kinds of Synapse**, still worked out from what is plugged in, never set by hand. One "+ Synapse" button
 replaces the Sensory and Motor buttons, and a new Synapse is empty: drop sockets only, no starting pins.

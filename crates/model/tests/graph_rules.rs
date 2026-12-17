@@ -125,7 +125,7 @@ fn engram_changer(bench: &mut Bench, name: &str) -> (NodeId, PinId) {
     (bench.synapse(synapse), object)
 }
 
-/// Breathe: a Motor Synapse reading only time.
+/// Breathe: a Plain Synapse reading only time.
 fn breathe(bench: &mut Bench) -> (NodeId, PinId) {
     let mut synapse = Synapse::new("Breathe");
     let glow = synapse.add_output("Glow", ValueType::Number, "(sin(time) + 1) / 2");
@@ -162,7 +162,7 @@ fn a_neuronode_changed_only_by_motor_synapses_stays_static() {
     bench.connect(fixed(halo), pin(xy.node, xy.object)).unwrap();
     bench.connect(fixed(xy.node), fixed(layer)).unwrap();
 
-    assert_eq!(bench.synapse_kind(breathe), SynapseKind::Motor);
+    assert_eq!(bench.synapse_kind(breathe), SynapseKind::Plain);
     assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Motor);
     assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
 }
@@ -184,7 +184,7 @@ fn a_live_neuronode_can_also_take_a_motor_synapse() {
         .unwrap();
     bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
 
-    assert_eq!(bench.synapse_kind(breathe), SynapseKind::Motor);
+    assert_eq!(bench.synapse_kind(breathe), SynapseKind::Plain);
     assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Sensory);
     assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
 }
@@ -204,6 +204,78 @@ fn an_engram_never_makes_a_synapse_sensory_or_a_neuronode_live() {
     assert_eq!(bench.synapse_kind(tint), SynapseKind::Motor);
     assert_eq!(bench.neuronode_mode(tinted), NeuroNodeMode::Static);
     assert_eq!(bench.neuronode_mode(grid_layer), NeuroNodeMode::Static);
+}
+
+#[test]
+fn a_synapse_is_plain_until_an_engram_makes_it_motor_and_a_signal_sensory() {
+    let mut bench = Bench::new();
+    let xy = xy_position(&mut bench);
+    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Plain);
+
+    let circle = bench.engram("Orange Circle");
+    bench
+        .connect(fixed(circle), pin(xy.node, xy.object))
+        .unwrap();
+    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Motor);
+
+    let button = bench.signal(SignalKind::Button, 1);
+    let mut pressed = Synapse::new("Pressed");
+    let on = pressed.add_input("Button1", ValueType::Boolean);
+    let pressed = bench.synapse(pressed);
+    bench.connect(fixed(button), pin(pressed, on)).unwrap();
+    assert_eq!(bench.synapse_kind(pressed), SynapseKind::Sensory);
+}
+
+#[test]
+fn a_synapses_drawing_makes_the_next_synapse_motor() {
+    let mut bench = Bench::new();
+    let (tint, object) = engram_changer(&mut bench, "Tint");
+    let (edge_warning, next_object) = engram_changer(&mut bench, "Edge Warning");
+    let circle = bench.engram("Orange Circle");
+    bench.connect(fixed(circle), pin(tint, object)).unwrap();
+    bench
+        .connect(fixed(tint), pin(edge_warning, next_object))
+        .unwrap();
+
+    assert_eq!(bench.synapse_kind(edge_warning), SynapseKind::Motor);
+}
+
+#[test]
+fn plugging_into_a_filled_slot_replaces_what_was_there() {
+    let mut bench = Bench::new();
+    let first = bench.signal(SignalKind::Axis, 1);
+    let second = bench.signal(SignalKind::Axis, 2);
+    let xy = xy_position(&mut bench);
+    bench.connect(fixed(first), pin(xy.node, xy.x)).unwrap();
+
+    let replaced = bench
+        .graph
+        .plug(fixed(second), pin(xy.node, xy.x), &bench.library)
+        .unwrap();
+
+    assert_eq!(replaced.map(|wire| wire.from), Some(fixed(first)));
+    assert_eq!(bench.graph.wires().len(), 1);
+    assert_eq!(bench.graph.wires()[0].from, fixed(second));
+}
+
+#[test]
+fn a_refused_plug_leaves_the_old_piece_in_place() {
+    let mut bench = Bench::new();
+    let axis = bench.signal(SignalKind::Axis, 1);
+    let button = bench.signal(SignalKind::Button, 1);
+    let xy = xy_position(&mut bench);
+    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+
+    let refused = bench
+        .graph
+        .plug(fixed(button), pin(xy.node, xy.x), &bench.library);
+
+    assert!(
+        matches!(refused, Err(GraphError::TypeMismatch { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(bench.graph.wires().len(), 1);
+    assert_eq!(bench.graph.wires()[0].from, fixed(axis));
 }
 
 #[test]

@@ -185,10 +185,12 @@ replaces Krondor's Device Input Monitor in [UI Layout](ui-layout.md).
   [StarCalc Expression Engine](starcalc-expression-engine.md).
 - **Two ways to build, one engine.** Visual drag-and-wire (blocks and wires) or typed script. Each block is a
   StarCalc function or operator, so both compile to the same thing.
-- **Two kinds**, worked out automatically from what the Synapse reads, never set by hand:
-  - **Sensory Synapse:** reads at least one Signal, directly or through another Synapse. Data-driven.
-  - **Motor Synapse:** reads no data, only time and constants. Script-only effects such as glow, breathe or
+- **Three kinds**, worked out automatically from what is plugged into the Synapse, never set by hand
+  ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)):
+  - **Sensory Synapse:** at least one Signal reaches it, directly or through another Synapse. Data-driven.
+  - **Motor Synapse:** an Engram is plugged in, but no Signal. Script-only effects such as glow, breathe or
     brightness wash.
+  - **Plain Synapse:** neither; it may still compute outputs from time and constants for other Synapses.
 - **Many inputs, even from different devices.** Two axes make an XY position, three make a 3D position. A stick on
   one device and a twist rudder on another can feed the same Synapse.
 - **Synapses can feed Synapses**, so processing is built up in steps. A loop is an error caught in the editor.
@@ -361,9 +363,9 @@ faked so it feels live.
 - **Document tabs (top of the centre).** Each open Vizlet is a tab, like a file in a code editor, with its own graph.
   "+ New Vizlet" creates one.
 - **Graph (centre).** Nodes wired left to right: Signal → Sensory Synapse (or a Motor Synapse, which takes no data) →
-  NeuroNode → the Vizlet node, whose input pins are its layers top to bottom. Wire colours show the type: number,
-  on/off, or layer. Drag a Signal from the left panel onto the graph to add it. Toolbar buttons add Sensory Synapses,
-  Motor Synapses and NeuroNodes. A NeuroNode shows LIVE only when a Sensory Synapse feeds it (section 4).
+  NeuroNode → the Vizlet node, whose input pins are its layers top to bottom. Every connection is a jigsaw
+  piece whose nib and colour show the type (D43). Drag a Signal from the left panel onto the graph, or onto a
+  Synapse's socket, to add it. Toolbar buttons add Synapses, Engrams and NeuroNodes. A NeuroNode shows LIVE only when a Sensory Synapse feeds it (section 4).
 - **Right panel, two tabs.**
   - **Selected Node:** edits whatever is selected. A Signal is read-only (source, type, range, live value). A Synapse
     has editable input and output pins and its StarCalc script, with a Script/Visual view switch (same engine). A

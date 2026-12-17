@@ -58,7 +58,29 @@ Each open Vizlet is a document tab, like a file in a code editor, with its own g
 
 Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
-*Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), not built yet (Render and editor slices 13a to 13d):* connections become puzzle pieces: outputs are named jigsaw pieces with a nib shaped and coloured by what they carry, inputs slots with the matching hole, receivers end in a dashed drop socket, a pin has one name, the one formulas read, and one "+ Synapse" button adds an empty Synapse. The text below describes what is built now.
+*Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), built 2026-12-16 (Render and editor slice 13c; renaming on the piece and dragging a pin into a formula are slice 13d):* connections are puzzle pieces.
+
+- **Pieces and slots.** An output is a jigsaw piece whose nib bumps out of the node's right edge; an input is a slot
+  whose matching hole dents its left edge. Nibs and colours, by what is carried: a Signal's or Synapse's number a
+  round head in blue, on/off round in amber, text round in pink, a colour a teardrop in coral, an Engram a rounded
+  square head in green, a Synapse's drawing a rounded arrow head in purple, a NeuroNode's layer a gold double bump
+  (*Alan's "its own nib", settled 2026-12-16*). A slot takes the nib of what is plugged in.
+- **Names.** Every piece shows its name: a Signal's and a value output's is the name formulas read (`Axis1`,
+  `Roll`); an Engram, a Synapse's drawing and a NeuroNode's layer carry the item's name. A slot for an Engram or a
+  drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
+- **Sockets.** A Synapse ends in two dashed sockets, "drop a Signal or value here" (adds a named input) and "drop an
+  Engram or Synapse here" (adds an Object pin); a NeuroNode's Draw slot is a socket, "drop an Engram or Synapse
+  here", until filled; the Vizlet node ends in "drop a layer here".
+- **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a Signal from the Signals panel, and let
+  go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held (a Signal from
+  the panel arrives as a new Signal node left of the Synapse). One piece feeds any number of slots. A refused piece
+  changes nothing; the reason shows above the graph.
+- **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
+  default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
+  Synapse's slot removes the slot.
+- **One "+ Synapse" button** adds an empty, plain Synapse: sockets only, no starting pins.
+
+The text below describes what slice 3 built; where it differs, the list above holds.
 
 *Built 2026-12-05 (Render and editor slice 3, decided by Krondor):*
 
@@ -71,16 +93,14 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   (*Krondor, 2026-12-05*), with a 300 × 300 window at (200, 200), always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
-- **The toolbar's starting points**, as in the mockup: **+ Sensory Synapse** has a number input `In1` (*one name since
-  Render 13b*), one Object pin (so a Draw output) and an output `Out1` = `In1`; **+ Motor Synapse** has only an output `Out1` = `sin(time)`;
-  **+ Engram** is an orange Circle preset (20 across) with glow 0.5; **+ NeuroNode** is a shown, blank NeuroNode. Sensory or
-  Motor is still worked out from the wiring: the two buttons only differ in the pins they start with. A node is
-  added in the middle of the visible graph; a Signal where it is dropped.
+- **The toolbar's starting points:** **+ Synapse** is an empty Synapse (*since Render 13c; it replaced + Sensory
+  Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across) with glow 0.5; **+ NeuroNode**
+  is a shown, blank NeuroNode. A node is added in the middle of the visible graph; a Signal where it is dropped.
 - **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
   pin puts it at that place (moving it if it was a layer already); taking the wire off removes the layer, not the
   NeuroNode. Only a NeuroNode's Layer goes into the Vizlet node.
-- **Wires.** A wire the model refuses (wrong type, an input already wired, a loop) is never drawn: the reason shows
-  above the graph and in the Output Log. It is not listed in Problems, which holds only what still needs fixing.
+- **Wires.** A wire the model refuses (wrong type, a loop) is never drawn: the reason shows
+  above the graph and in the Output Log. *Since Render 13c an input already wired takes the new piece instead.* It is not listed in Problems, which holds only what still needs fixing.
   Right-clicking a pin, or clicking a wire twice, takes wires off.
 - **Selecting.** A click selects a node and outlines it in orange; a click on empty graph space clears it.
   Shift+click or a Shift+drag box selects several.
