@@ -31,7 +31,7 @@ only when something it shows changed.
 | `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane lists each Vizlet with a play button (window on/off) and ON/OFF, double-click opens it in the Editor (`LibraryAction`) | 1, 3, 4 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`, `Nib`, `Socket`, `Piece`: a Vizlet's graph as egui-snarl shows it, every pin a named piece, slot or socket; `sync` (model → snarl, keeping snarl ids), `read_positions`, `piece`, `drop_edit` (plug, add a pin, place a layer or refuse), `unwire`, `place_layer`, `remove_layer` | 3, 13c |
-| `crates/starvizion/src/pieces.rs` | `PieceLook` (egui-snarl's `SnarlPin`): the jigsaw nib or hole of a pin, by `Nib` and `PinState`; `body`, a piece's name that is dragged; the dashed socket; `paint_dragged` | 13c |
+| `crates/starvizion/src/pieces.rs` | `show`: a pin's name box as the piece, its nib sticking out on the right or its hole cut into the left, by `Nib` and `PinState`, the box dragged to take or pull off the piece; `PieceLook` (egui-snarl's `SnarlPin`), the wire's anchor at the nib's tip or in the hole; the dashed socket; `paint_dragged` | 13c |
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar (+ Synapse, + Engram, + NeuroNode), the snarl viewer (pieces, badges, summaries), pieces and Signals dropped on slots and sockets (`add_pin`), pulled off by their name, × on a slot, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4 |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `fields_reaching`, `settings_of`, `fed_by`, `feeding` as plain data | 10, Model 5 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
@@ -83,6 +83,10 @@ Hand-off notes, newest first:
   - Not done: refusal messages still name a Signal by number; "New Synapse", like "New Engram" and "New NeuroNode",
     is not numbered yet (D35 Pick 8 wants "New Synapse 2"; the Library has no list of Synapses to number from).
     The old `wire_edit`, `PinKind` and `GraphPinLook` are gone.
+  - Changed after Alan's first look (2026-12-16): the name box is the piece, the nib sticking out of its right edge
+    and the hole cut into its left edge, no separate pin shape; wires attach at the nib's tip and in the hole
+    (`PieceLook::pin_rect` around that point); dark fills with white names (a test keeps the contrast at 7:1 or
+    more); empty slots and sockets keep their hole's outline. Necks narrowed a little.
   - To check (Alan): the look (nibs, colours, sockets); build the two-axis dot by dropping pieces only: + Synapse,
     + Engram, + NeuroNode, the Engram on "drop an Engram or Synapse here", two axes from the Signals panel on
     "drop a Signal or value here", X and Y typed, the Synapse's drawing on the NeuroNode, its layer on the Vizlet

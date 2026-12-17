@@ -33,7 +33,7 @@ use crate::graph_view::{
     self, Badge, DropEdit, GraphNode, Nib, Piece, PinRole, SignalLabels, Socket, Source, Tint,
     Unwire,
 };
-use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
+use crate::pieces::{self, NIB_SIZE, PinState};
 use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
@@ -1107,8 +1107,8 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         node.inputs.len()
     }
 
-    /// A slot or socket: its name on a body that takes drops and, when a piece is plugged in,
-    /// pulls it off when dragged; × on a Synapse's slot removes it.
+    /// A slot or socket: its name box, with the hole cut in, takes drops and, when a piece is
+    /// plugged in, pulls it off when dragged; × on a Synapse's slot removes it.
     fn show_input(
         &mut self,
         pin: &InPin,
@@ -1125,9 +1125,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         } else {
             PinState::Plugged
         };
-        // WHY: the hole dents the node's left edge; the name starts past it.
-        ui.add_space(NIB_SIZE * 0.6);
-        let body = pieces::body(ui, &graph_pin.label, graph_pin.nib, state);
+        let (body, look) = pieces::show(ui, &graph_pin.label, graph_pin.nib, state);
         self.take_drop(&body, snarl, pin.id);
         if state == PinState::Plugged && body.drag_started() {
             self.pull_off(ui.ctx(), snarl, pin);
@@ -1140,17 +1138,15 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         {
             self.remove_slot(node, id);
         }
-        PieceLook {
-            nib: graph_pin.nib,
-            state,
-        }
+        look
     }
 
     fn outputs(&mut self, node: &GraphNode) -> usize {
         node.outputs.len()
     }
 
-    /// A piece: its name on a body that, dragged, takes the piece to drop on a slot or socket.
+    /// A piece: its name box with the nib sticking out, which, dragged by the name, takes the piece
+    /// to drop on a slot or socket.
     fn show_output(
         &mut self,
         pin: &OutPin,
@@ -1158,7 +1154,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
         let graph_pin = &snarl[pin.id.node].outputs[pin.id.output];
-        let body = pieces::body(ui, &graph_pin.label, graph_pin.nib, PinState::Piece);
+        let (body, look) = pieces::show(ui, &graph_pin.label, graph_pin.nib, PinState::Piece);
         if body.drag_started()
             && let Some(piece) = graph_view::piece(snarl, pin.id)
         {
@@ -1171,10 +1167,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
                 },
             );
         }
-        PieceLook {
-            nib: graph_pin.nib,
-            state: PinState::Piece,
-        }
+        look
     }
 
     fn has_footer(&mut self, node: &GraphNode) -> bool {
@@ -1268,9 +1261,9 @@ fn plain_click(ui: &Ui) -> Option<Pos2> {
 fn graph_style() -> SnarlStyle {
     SnarlStyle {
         collapsible: Some(false),
-        // WHY: an output's nib bumps out of the node's right edge and an input's hole dents its
-        // left edge (D43).
-        pin_placement: Some(PinPlacement::Edge),
+        // WHY: a pin's name box is the piece, nib and hole included (D43), so nothing is set
+        // aside beside it for a pin shape.
+        pin_placement: Some(PinPlacement::Outside { margin: 0.0 }),
         pin_size: Some(NIB_SIZE),
         // WHY: egui-snarl fits the nodes into view on first show and on a double-click, zooming in
         // up to 200%, so a graph with one or two nodes opened oversized. It stops at 100% instead.

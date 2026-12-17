@@ -60,8 +60,10 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 
 *Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), built 2026-12-16 (Render and editor slice 13c; renaming on the piece and dragging a pin into a formula are slice 13d):* connections are puzzle pieces.
 
-- **Pieces and slots.** An output is a jigsaw piece whose nib bumps out of the node's right edge; an input is a slot
-  whose matching hole dents its left edge. Nibs and colours, by what is carried: a Signal's or Synapse's number a
+- **Pieces and slots.** A pin's name box is the piece (*Alan, 2026-12-16*): an output's nib sticks out of the right
+  edge of its box, an input's box has the matching hole cut into its left edge, and wires attach at the nib's tip
+  and in the hole. A piece's box is its colour taken well down, with the name in white; a filled hole shows the
+  plugged piece's colour; an empty slot or a socket keeps its hole's outline, so it shows what fits. Nibs and colours, by what is carried: a Signal's or Synapse's number a
   round head in blue, on/off round in amber, text round in pink, a colour a teardrop in coral, an Engram a rounded
   square head in green, a Synapse's drawing a rounded arrow head in purple, a NeuroNode's layer a gold double bump
   (*Alan's "its own nib", settled 2026-12-16*). A slot takes the nib of what is plugged in.

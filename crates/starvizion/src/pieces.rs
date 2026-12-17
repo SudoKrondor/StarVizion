@@ -1,15 +1,16 @@
-//! How a graph connection looks: a jigsaw piece (D43). An output is a piece whose nib bumps out
-//! on the node's right edge; an input is a slot whose matching hole dents the left edge. The nib
-//! and its colour say what the connection carries, and every piece shows its name. A receiver
-//! ends in a dashed drop socket.
+//! How a graph connection looks: a jigsaw piece (D43). A pin's name box is the piece. An output's
+//! nib sticks out of the right edge of its box; an input's box has the matching hole cut into its
+//! left edge, and wires attach at the nib's tip and in the hole. The nib and its colour say what
+//! the connection carries. A receiver ends in a dashed drop socket that still shows its hole, so
+//! it is clear what fits.
 //!
 //! Every outline is made of smooth curves: a narrow neck and a rounded head, no sharp corners.
 
 use std::f32::consts::PI;
 
 use eframe::egui::{
-    self, Color32, CornerRadius, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
-    Style, Ui, epaint::PathShape, pos2, vec2,
+    self, Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Style, Ui,
+    epaint::PathShape, pos2, vec2,
 };
 use egui_snarl::ui::{PinWireInfo, SnarlPin, SnarlStyle, WireStyle};
 use starvizion_model::ValueType;
@@ -17,22 +18,28 @@ use starvizion_model::ValueType;
 use crate::graph_view::Nib;
 
 /// The size of a nib, across and down, in graph points.
-pub const NIB_SIZE: f32 = 16.0;
+pub const NIB_SIZE: f32 = 14.0;
 
-/// A pin as egui-snarl places and draws it.
+/// Space around a name inside its box.
+const PADDING: f32 = 6.0;
+const CORNER: f32 = 4.0;
+
+/// What a pin is to egui-snarl: where its wires attach, and their colour. The piece itself is
+/// drawn with its name ([`show`]).
 pub struct PieceLook {
     pub nib: Nib,
-    pub state: PinState,
+    /// The nib's tip on an output, the hole's middle on an input.
+    pub anchor: Pos2,
 }
 
 /// What the pin is: a piece to plug in, or a slot that takes one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinState {
-    /// An output: the nib bumps out.
+    /// An output: the nib sticks out.
     Piece,
     /// An input with a piece plugged in: the hole is filled.
     Plugged,
-    /// An input with nothing plugged in.
+    /// An input with nothing plugged in: the hole shows what fits.
     Empty,
     /// A dashed drop socket: dropping a piece here adds a pin, or fills the only one.
     Socket,
@@ -51,123 +58,217 @@ pub fn colour(nib: Nib) -> Color32 {
     }
 }
 
+/// A piece's body: its colour taken well down, so white names read clearly on every colour.
+fn body_fill(colour: Color32) -> Color32 {
+    let dark = |channel: u8| (f32::from(channel) * 0.32) as u8;
+    Color32::from_rgb(dark(colour.r()), dark(colour.g()), dark(colour.b()))
+}
+
 impl SnarlPin for PieceLook {
-    /// The nib's box starts at the node's edge: outside it for an output, so the nib bumps out,
-    /// inside it for an input, so the hole dents in.
-    fn pin_rect(&self, x: f32, y0: f32, y1: f32, size: f32) -> Rect {
-        let y = f32::midpoint(y0, y1);
-        Rect::from_min_size(pos2(x, y - size / 2.0), vec2(size, size))
+    /// A nib-sized box around the anchor: the wire attaches at its centre, and dragging there
+    /// draws a wire.
+    fn pin_rect(&self, _x: f32, _y0: f32, _y1: f32, _size: f32) -> Rect {
+        Rect::from_center_size(self.anchor, vec2(NIB_SIZE, NIB_SIZE))
     }
 
     fn draw(
         self,
         snarl_style: &SnarlStyle,
-        style: &Style,
-        rect: Rect,
-        painter: &Painter,
+        _style: &Style,
+        _rect: Rect,
+        _painter: &Painter,
     ) -> PinWireInfo {
-        let colour = colour(self.nib);
-        let outline = nib_outline(self.nib, rect);
-        let hole = style.visuals.extreme_bg_color;
-        let (fill, stroke) = match self.state {
-            PinState::Piece | PinState::Plugged => {
-                (colour, Stroke::new(1.0, colour.gamma_multiply(0.6)))
-            }
-            PinState::Empty => (hole, Stroke::new(1.5, colour)),
-            PinState::Socket => (hole, Stroke::new(1.0, colour.gamma_multiply(0.7))),
-        };
-        for part in &outline.fills {
-            painter.add(PathShape::convex_polygon(part.clone(), fill, Stroke::NONE));
-        }
-        for path in &outline.edges {
-            painter.add(PathShape::line(path.clone(), stroke));
-        }
         PinWireInfo {
-            color: colour,
+            color: colour(self.nib),
             style: snarl_style.wire_style.unwrap_or(WireStyle::Bezier5),
         }
     }
 }
 
-/// A piece's or slot's name, on a body in its colour: what is dragged to pull a piece off or to
-/// take a copy of an output. A socket's text sits in a dashed box.
-pub fn body(ui: &mut Ui, label: &str, nib: Nib, state: PinState) -> Response {
-    let colour = colour(nib);
-    let (fill, stroke, text) = match state {
-        PinState::Piece | PinState::Plugged => (
-            colour.gamma_multiply(0.28),
-            Stroke::new(1.0, colour.gamma_multiply(0.8)),
-            RichText::new(label).color(Color32::WHITE),
-        ),
-        PinState::Empty => (
-            Color32::TRANSPARENT,
-            Stroke::new(1.0, colour.gamma_multiply(0.5)),
-            RichText::new(label),
-        ),
-        PinState::Socket => (
-            Color32::TRANSPARENT,
-            Stroke::NONE,
-            RichText::new(label).italics().weak(),
-        ),
+/// A pin as a piece: its name in a box with the nib sticking out on the right (an output) or the
+/// hole cut into the left (an input). Returns the box's response, which is dragged to take the
+/// piece or to pull it off, and the pin's [`PieceLook`].
+pub fn show(ui: &mut Ui, label: &str, nib: Nib, state: PinState) -> (Response, PieceLook) {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::TextStyle::Body.resolve(ui.style()),
+        Color32::PLACEHOLDER,
+    );
+    let output = state == PinState::Piece;
+    let hole = if output { 0.0 } else { NIB_SIZE };
+    let height = (galley.size().y + 6.0).max(NIB_SIZE + 6.0);
+    let box_width = hole + PADDING + galley.size().x + PADDING;
+    let nib_width = if output { NIB_SIZE } else { 0.0 };
+    let (whole, _) = ui.allocate_exact_size(vec2(box_width + nib_width, height), Sense::hover());
+    let body = Rect::from_min_size(whole.min, vec2(box_width, height));
+    let response = ui.interact(body, ui.next_auto_id(), Sense::click_and_drag());
+    ui.skip_ahead_auto_ids(1);
+    let shape = PieceShape::new(nib, state, body);
+    shape.paint(ui.painter(), ui.visuals().extreme_bg_color);
+    let text = match state {
+        PinState::Piece | PinState::Plugged => Color32::WHITE,
+        PinState::Empty => ui.visuals().strong_text_color(),
+        PinState::Socket => ui.visuals().text_color(),
     };
-    let frame = egui::Frame::new()
-        .fill(fill)
-        .stroke(stroke)
-        .corner_radius(CornerRadius::same(5))
-        .inner_margin(egui::Margin::symmetric(5, 1));
-    let response = frame
-        .show(ui, |ui| ui.label(text))
-        .response
-        .interact(Sense::click_and_drag());
-    if state == PinState::Socket {
-        let dash = Stroke::new(1.0, colour.gamma_multiply(0.7));
-        ui.painter().extend(dashed_box(response.rect, dash));
-    }
-    response
+    let text_at = pos2(
+        body.left() + hole + PADDING,
+        body.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(text_at, galley, text);
+    let look = PieceLook {
+        nib,
+        anchor: shape.anchor(),
+    };
+    (response, look)
 }
 
-/// A piece being dragged, drawn at the pointer: its nib and name.
+/// A piece being dragged, drawn at the pointer, which holds it by its nib.
 pub fn paint_dragged(context: &egui::Context, at: Pos2, label: &str, nib: Nib) {
     let painter = context.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
         egui::Id::unique("dragged_piece"),
     ));
-    let colour = colour(nib);
     let galley = painter.layout_no_wrap(
         label.to_owned(),
         egui::FontId::proportional(13.0),
         Color32::WHITE,
     );
-    let text_at = at + vec2(NIB_SIZE * 1.4, -galley.size().y / 2.0);
-    let body = Rect::from_min_size(text_at, galley.size()).expand2(vec2(5.0, 2.0));
-    painter.rect(
-        body,
-        5.0,
-        colour.gamma_multiply(0.5),
-        Stroke::new(1.0, colour),
-        egui::StrokeKind::Outside,
+    let height = (galley.size().y + 6.0).max(NIB_SIZE + 6.0);
+    let width = PADDING + galley.size().x + PADDING;
+    let body = Rect::from_min_size(
+        at - vec2(width + NIB_SIZE, height / 2.0),
+        vec2(width, height),
+    );
+    PieceShape::new(nib, PinState::Piece, body).paint(&painter, Color32::TRANSPARENT);
+    let text_at = pos2(
+        body.left() + PADDING,
+        body.center().y - galley.size().y / 2.0,
     );
     painter.galley(text_at, galley, Color32::WHITE);
-    let nib_rect = Rect::from_min_size(
-        body.right_top() + vec2(0.0, (body.height() - NIB_SIZE) / 2.0),
-        vec2(NIB_SIZE, NIB_SIZE),
-    );
-    let outline = nib_outline(nib, nib_rect);
-    for part in outline.fills {
-        painter.add(PathShape::convex_polygon(part, colour, Stroke::NONE));
+}
+
+/// A name box with its nib or hole, as it is drawn.
+struct PieceShape {
+    colour: Color32,
+    state: PinState,
+    body: Rect,
+    /// Where the nib or the hole sits, on the body's right or left edge.
+    nib_rect: Rect,
+    nib: NibOutline,
+}
+
+impl PieceShape {
+    fn new(nib: Nib, state: PinState, body: Rect) -> PieceShape {
+        let edge = if state == PinState::Piece {
+            body.right()
+        } else {
+            body.left()
+        };
+        let nib_rect = Rect::from_min_size(
+            pos2(edge, body.center().y - NIB_SIZE / 2.0),
+            vec2(NIB_SIZE, NIB_SIZE),
+        );
+        PieceShape {
+            colour: colour(nib),
+            state,
+            body,
+            nib_rect,
+            nib: nib_outline(nib, nib_rect),
+        }
+    }
+
+    /// Where wires attach: the tip of an output's nib, the middle of an input's hole.
+    fn anchor(&self) -> Pos2 {
+        match self.state {
+            PinState::Piece => self.nib_rect.right_center(),
+            _ => self.nib_rect.center(),
+        }
+    }
+
+    /// Fills the box and the nib, or cuts the hole (filled with `hole` where nothing is plugged
+    /// in), then strokes the outline; a socket's box is dashed, its hole drawn in full.
+    fn paint(&self, painter: &Painter, hole: Color32) {
+        let colour = self.colour;
+        let (fill, hole_fill) = match self.state {
+            PinState::Piece => (body_fill(colour), body_fill(colour)),
+            PinState::Plugged => (body_fill(colour), colour),
+            PinState::Empty | PinState::Socket => (Color32::TRANSPARENT, hole),
+        };
+        painter.rect_filled(self.body, CORNER, fill);
+        for part in &self.nib.fills {
+            painter.add(PathShape::convex_polygon(
+                part.clone(),
+                hole_fill,
+                Stroke::NONE,
+            ));
+        }
+        let stroke = Stroke::new(1.5, colour);
+        let (box_edge, nib_edge) = self.outline();
+        if self.state == PinState::Socket {
+            painter.extend(Shape::dashed_line(
+                &box_edge,
+                Stroke::new(1.0, colour),
+                4.0,
+                3.0,
+            ));
+            painter.add(PathShape::line(nib_edge, stroke));
+            return;
+        }
+        let mut whole = box_edge;
+        whole.extend(nib_edge);
+        painter.add(PathShape::closed_line(whole, stroke));
+    }
+
+    /// The box's edge, from where the nib or hole leaves it at the bottom round to where it
+    /// meets it at the top, and the nib's or hole's edge on from there.
+    fn outline(&self) -> (Vec<Pos2>, Vec<Pos2>) {
+        let body = self.body;
+        let mut edges = self.nib.edges.clone();
+        edges.sort_by(|a, b| a[0].y.total_cmp(&b[0].y));
+        let top = edges[0][0];
+        let bottom = edges[edges.len() - 1][edges[edges.len() - 1].len() - 1];
+        let mut nib_edge = Vec::new();
+        if self.state == PinState::Piece {
+            // Clockwise: down the right edge through the nib, round by the left.
+            let corners = [
+                bottom,
+                body.right_bottom(),
+                body.left_bottom(),
+                body.left_top(),
+                body.right_top(),
+                top,
+            ];
+            for edge in edges {
+                nib_edge.extend(edge);
+            }
+            return (rounded(&corners, CORNER), nib_edge);
+        }
+        // Clockwise: up the left edge through the hole, round by the right.
+        let corners = [
+            top,
+            body.left_top(),
+            body.right_top(),
+            body.right_bottom(),
+            body.left_bottom(),
+            bottom,
+        ];
+        for edge in edges.into_iter().rev() {
+            nib_edge.extend(edge.into_iter().rev());
+        }
+        (rounded(&corners, CORNER), nib_edge)
     }
 }
 
 /// A nib's shape: convex parts to fill, which together make it, and its edge as open paths that
-/// leave out the line where it joins the node.
+/// leave out the line where it joins the name box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NibOutline {
     pub fills: Vec<Vec<Pos2>>,
     pub edges: Vec<Vec<Pos2>>,
 }
 
-/// The nib for `nib` in `rect`, rooted on its left side, where the node's edge is, and reaching
-/// right: out of the node for an output, into it for an input's hole.
+/// The nib for `nib` in `rect`, rooted on its left side, where the name box's edge is, and
+/// reaching right: out of the box for an output, into it for an input's hole.
 pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
     let size = rect.height();
     let root = rect.left_center();
@@ -199,7 +300,7 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
 }
 
 /// The neck's width and length, as parts of the nib's size.
-const NECK_WIDTH: f32 = 0.34;
+const NECK_WIDTH: f32 = 0.3;
 const NECK_LENGTH: f32 = 0.22;
 
 /// A head's edge, an open path from the top of the neck round the far side to its bottom, in
@@ -308,21 +409,6 @@ fn rounded(corners: &[Pos2], radius: f32) -> Vec<Pos2> {
     path
 }
 
-/// The dashes of a rounded box around `rect`.
-fn dashed_box(rect: Rect, stroke: Stroke) -> Vec<Shape> {
-    let r = 5.0_f32.min(rect.height() / 2.0);
-    let corners = [
-        rect.left_top() + vec2(r, 0.0),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-        rect.left_top() + vec2(r, 0.0),
-    ];
-    let path = rounded(&corners, r);
-    Shape::dashed_line(&path, stroke, 4.0, 3.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,6 +474,60 @@ mod tests {
                 !colours[..index].contains(colour),
                 "colour {index} repeats one"
             );
+        }
+    }
+
+    #[test]
+    fn an_outputs_nib_sticks_out_of_its_box_and_an_inputs_hole_is_cut_into_it() {
+        let body = Rect::from_min_size(pos2(10.0, 20.0), vec2(80.0, 22.0));
+        for nib in all_nibs() {
+            let piece = PieceShape::new(nib, PinState::Piece, body);
+            assert_eq!(
+                piece.anchor(),
+                pos2(body.right() + NIB_SIZE, body.center().y)
+            );
+            let (box_edge, nib_edge) = piece.outline();
+            assert!(nib_edge.iter().all(|point| point.x >= body.right() - 0.01));
+            assert!(
+                box_edge
+                    .iter()
+                    .all(|point| body.expand(0.01).contains(*point))
+            );
+
+            for state in [PinState::Plugged, PinState::Empty, PinState::Socket] {
+                let slot = PieceShape::new(nib, state, body);
+                assert_eq!(
+                    slot.anchor(),
+                    pos2(body.left() + NIB_SIZE / 2.0, body.center().y)
+                );
+                let (box_edge, hole_edge) = slot.outline();
+                let inside = |point: &Pos2| body.expand(0.01).contains(*point);
+                assert!(
+                    box_edge.iter().chain(&hole_edge).all(inside),
+                    "{nib:?} {state:?}"
+                );
+                assert_eq!(box_edge.last(), hole_edge.first(), "the hole joins the box");
+            }
+        }
+    }
+
+    #[test]
+    fn white_names_read_clearly_on_every_piece() {
+        let luminance = |colour: Color32| {
+            let linear = |channel: u8| {
+                let c = f32::from(channel) / 255.0;
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(colour.r()) + 0.7152 * linear(colour.g()) + 0.0722 * linear(colour.b())
+        };
+        for nib in all_nibs() {
+            let fill = luminance(body_fill(colour(nib)));
+            let contrast = 1.05 / (fill + 0.05);
+            assert!(contrast >= 7.0, "{nib:?}: {contrast}");
         }
     }
 
