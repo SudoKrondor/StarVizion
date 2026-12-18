@@ -87,39 +87,86 @@ impl SnarlPin for PieceLook {
 
 /// A pin as a piece: its name in a box with the nib sticking out on the right (an output) or the
 /// hole cut into the left (an input). Returns the box's response, which is dragged to take the
-/// piece or to pull it off, and the pin's [`PieceLook`].
-pub fn show(ui: &mut Ui, label: &str, nib: Nib, state: PinState) -> (Response, PieceLook) {
+/// piece or to pull it off, and clicked to rename it, and the pin's [`PieceLook`].
+pub fn show(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &str,
+    nib: Nib,
+    state: PinState,
+) -> (Response, PieceLook) {
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         egui::TextStyle::Body.resolve(ui.style()),
         Color32::PLACEHOLDER,
     );
+    let (body, text_at, look) = place(ui, galley.size(), nib, state);
+    let response = ui.interact(body, id, Sense::click_and_drag());
+    ui.painter().galley(text_at, galley, text_colour(ui, state));
+    (response, look)
+}
+
+/// A piece whose name is being typed: the same box, sized to `text`, with a text field in place of
+/// the name. Returns the field's output and the pin's [`PieceLook`].
+pub fn show_field(
+    ui: &mut Ui,
+    text: &mut String,
+    id: egui::Id,
+    nib: Nib,
+    state: PinState,
+) -> (egui::text_edit::TextEditOutput, PieceLook) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let typed = ui
+        .painter()
+        .layout_no_wrap(text.clone(), font.clone(), Color32::PLACEHOLDER)
+        .size();
+    // WHY: room for the cursor, and for a name cleared to nothing.
+    let size = vec2(typed.x.max(FIELD_MIN_WIDTH) + CURSOR_ROOM, typed.y);
+    let (_, text_at, look) = place(ui, size, nib, state);
+    let field = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .margin(egui::Margin::ZERO)
+        .font(font)
+        .text_color(text_colour(ui, state))
+        .desired_width(size.x);
+    let rect = Rect::from_min_size(text_at, size);
+    let output = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| field.show(ui))
+        .inner;
+    (output, look)
+}
+
+/// The narrowest a name field gets, so a cleared name can still be clicked.
+const FIELD_MIN_WIDTH: f32 = 40.0;
+const CURSOR_ROOM: f32 = 4.0;
+
+/// Lays out a piece around a name `text` big and paints it. Returns its body, where the name
+/// goes, and the pin's [`PieceLook`].
+fn place(ui: &mut Ui, text: egui::Vec2, nib: Nib, state: PinState) -> (Rect, Pos2, PieceLook) {
     let output = state == PinState::Piece;
     let hole = if output { 0.0 } else { NIB_SIZE };
-    let height = (galley.size().y + 6.0).max(NIB_SIZE + 6.0);
-    let box_width = hole + PADDING + galley.size().x + PADDING;
+    let height = (text.y + 6.0).max(NIB_SIZE + 6.0);
+    let box_width = hole + PADDING + text.x + PADDING;
     let nib_width = if output { NIB_SIZE } else { 0.0 };
     let (whole, _) = ui.allocate_exact_size(vec2(box_width + nib_width, height), Sense::hover());
     let body = Rect::from_min_size(whole.min, vec2(box_width, height));
-    let response = ui.interact(body, ui.next_auto_id(), Sense::click_and_drag());
-    ui.skip_ahead_auto_ids(1);
     let shape = PieceShape::new(nib, state, body);
     shape.paint(ui.painter(), ui.visuals().extreme_bg_color);
-    let text = match state {
-        PinState::Piece | PinState::Plugged => Color32::WHITE,
-        PinState::Empty => ui.visuals().strong_text_color(),
-        PinState::Socket => ui.visuals().text_color(),
-    };
-    let text_at = pos2(
-        body.left() + hole + PADDING,
-        body.center().y - galley.size().y / 2.0,
-    );
-    ui.painter().galley(text_at, galley, text);
+    let text_at = pos2(body.left() + hole + PADDING, body.center().y - text.y / 2.0);
     let look = PieceLook {
         nib,
         anchor: shape.anchor(),
     };
-    (response, look)
+    (body, text_at, look)
+}
+
+fn text_colour(ui: &Ui, state: PinState) -> Color32 {
+    match state {
+        PinState::Piece | PinState::Plugged => Color32::WHITE,
+        PinState::Empty => ui.visuals().strong_text_color(),
+        PinState::Socket => ui.visuals().text_color(),
+    }
 }
 
 /// A piece being dragged, drawn at the pointer, which holds it by its nib.

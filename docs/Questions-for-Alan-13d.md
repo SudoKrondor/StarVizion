@@ -200,3 +200,55 @@ graph, no Vizlet redraw), but the window never goes idle while the tab is open.
 - **C.** Dashed, never moving.
 
 **Recommendation: B.** It keeps the editor idle when nothing moves and turns the ants into a live indicator.
+
+---
+
+# New questions after your answers (2026-12-17, slice 13d)
+
+*Claude, 2026-12-17.* Slice 13d is built without these: where one touched it, what was there before was kept, as
+said under each. Answer like before, for example `1A 2A 3A 4A`.
+
+## 1. A NeuroNode's kind tag
+
+Title bars now carry SIGNAL, ENGRAM, SYNAPSE, MOTOR SYNAPSE, SENSORY SYNAPSE, NEURONODE and VIZLET. A NeuroNode
+also had a LIVE or STATIC badge.
+
+- **A.** "LIVE NEURONODE" or "STATIC NEURONODE", one tag, like the Synapse kinds.
+- **B.** NEURONODE, then the LIVE or STATIC badge in its own colour after it. *(Built this way for now: the badge is
+  what was there before.)*
+- **C.** NEURONODE only; Live or Static shows in the Selected Node panel.
+
+**Recommendation: A.** One tag reads like the Synapse kinds and loses nothing.
+
+## 2. A name the Library already has
+
+D45 keeps names unique per kind in the Library, but no rename checks it today: the Selected Node panel lets two
+Synapses share a name, and "New Synapse" is not numbered (D35 Pick 8). Renaming on the piece or in a new title does
+the same as the panel for now.
+
+- **A.** Number it: "New Synapse 2", "Dot 2", for new nodes and renames alike, as "New Vizlet 2" already is.
+- **B.** Refuse it, the reason shown above the graph, the old name kept.
+- **C.** Allow it, as today, until the Library's lists exist (Model slice 7).
+
+**Recommendation: A.** It is what Vizlets already do, and a new node's title then starts unique.
+
+## 3. Renaming a title after a node is made
+
+Only a new node's title opens for typing. Later, a node is renamed on its piece (an Engram, a Synapse's drawing, a
+NeuroNode's layer) or in the Selected Node panel. A plain Synapse has no draw piece, so only the panel renames it.
+
+- **A.** Double-click a title to rename it, like a Vizlet tab. A single click still selects, a drag still moves.
+- **B.** Only the piece and the panel, as now.
+
+**Recommendation: A.** It covers the plain Synapse and matches the tabs.
+
+## 4. Where Undo goes
+
+Undo and redo (D24, Render slice 7) are not built and are not in 13d to 13f.
+
+- **A.** After 5b, so 0.01 has none, before release.
+- **B.** Before 5b, after 13f, so 0.01 has Undo.
+- **C.** Now, before 13e, since 13e and 13f add many edits.
+
+**Recommendation: A.** 0.01 is a first build to try; every edit already goes through one place, so Undo can be added
+later without changing 13e or 13f.

@@ -17,8 +17,8 @@ use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, NeuroNodeMode, Node,
-    NodeId, NodeKind, PinType, Port, Shape, Signal, SignalKind, Slots, SynapseKind, ValueType,
-    Vizlet,
+    NodeId, NodeKind, PinId, PinType, Port, Shape, Signal, SignalKind, Slots, SynapseKind,
+    ValueType, Vizlet,
 };
 
 /// One node as the graph shows it.
@@ -27,7 +27,9 @@ pub struct GraphNode {
     pub source: Source,
     pub title: String,
     pub tint: Tint,
-    /// Plain, Motor or Sensory on a Synapse, Live or Static on a NeuroNode: derived, never set.
+    /// The kind tag after the title (Mockup E): a Synapse's is derived from what is plugged in.
+    pub kind: Kind,
+    /// Live or Static on a NeuroNode: derived, never set.
     pub badge: Option<Badge>,
     /// The one line under the node, such as an Engram's shape and size.
     pub summary: Option<String>,
@@ -55,13 +57,54 @@ pub enum Tint {
     Vizlet,
 }
 
+/// What kind of node it is, as the tag after its title says (D43, Mockup E).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Signal,
+    Engram,
+    /// No Engram plugged in: a plain Synapse, or one with only outputs (a constants Synapse).
+    Synapse,
+    /// An Engram and no Signal.
+    MotorSynapse,
+    /// A Signal, with or without Engrams.
+    SensorySynapse,
+    NeuroNode,
+    Vizlet,
+}
+
+impl Kind {
+    /// The tag's text.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Kind::Signal => "SIGNAL",
+            Kind::Engram => "ENGRAM",
+            Kind::Synapse => "SYNAPSE",
+            Kind::MotorSynapse => "MOTOR SYNAPSE",
+            Kind::SensorySynapse => "SENSORY SYNAPSE",
+            Kind::NeuroNode => "NEURONODE",
+            Kind::Vizlet => "VIZLET",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Badge {
-    Plain,
-    Sensory,
-    Motor,
     Live,
     Static,
+}
+
+/// What a piece's name is the name of, so that renaming the piece renames it (D43): on an output,
+/// the piece itself; on a filled slot, the piece plugged in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameOf {
+    /// A Signal: the name goes to its device's `.svdevice` file (D45).
+    Signal(Signal),
+    /// The Synapse, Engram or NeuroNode of this node, in this Vizlet only (D44).
+    Item(NodeId),
+    /// An input of the Synapse at this node with nothing wired in.
+    Input(NodeId, PinId),
+    /// A value output of the Synapse at this node.
+    Output(NodeId, PinId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +117,8 @@ pub struct GraphPin {
     /// Drawn as a dashed drop socket: a Synapse's sockets, an empty NeuroNode, the Vizlet's free
     /// layer.
     pub socket: bool,
+    /// What clicking the name renames; nothing on a socket or an empty Engram slot.
+    pub name_of: Option<NameOf>,
 }
 
 /// What a connection carries, which sets its nib and colour (D43).
@@ -155,6 +200,9 @@ pub struct SignalLabels {
     pub title: String,
     /// Its piece's name, as formulas read it: `Roll`.
     pub piece: String,
+    /// The user's own name for it, which renaming its piece starts from: "Roll (L)", or the
+    /// piece's name when it has none.
+    pub name: String,
 }
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates
@@ -384,10 +432,11 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
     let graph = &vizlet.graph;
     let layers = graph.layers();
     let socket = GraphPin {
-        label: "drop a layer here".to_owned(),
+        label: "drop a NeuroNode here".to_owned(),
         nib: Nib::Layer,
         role: PinRole::Layer(layers.len()),
         socket: true,
+        name_of: None,
     };
     let inputs = layers
         .iter()
@@ -397,6 +446,7 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
             nib: Nib::Layer,
             role: PinRole::Layer(at),
             socket: false,
+            name_of: Some(NameOf::Item(layer)),
         })
         .chain([socket])
         .collect();
@@ -404,6 +454,7 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
         source: Source::Vizlet,
         title: vizlet.name.clone(),
         tint: Tint::Vizlet,
+        kind: Kind::Vizlet,
         badge: None,
         summary: Some("Vizlet window, top layer first".to_owned()),
         inputs,
@@ -420,11 +471,12 @@ fn describe(
 ) -> GraphNode {
     let title = graph.label(node.id, library);
     let source = Source::Node(node.id);
-    let fixed = |label: &str, nib: Nib| GraphPin {
+    let fixed = |label: &str, nib: Nib, name_of: NameOf| GraphPin {
         label: label.to_owned(),
         nib,
         role: PinRole::Port(Port::Fixed),
         socket: false,
+        name_of: Some(name_of),
     };
     match &node.kind {
         NodeKind::Signal(signal) => {
@@ -437,24 +489,22 @@ fn describe(
                 source,
                 title: labels.title,
                 tint: Tint::Signal,
+                kind: Kind::Signal,
                 badge: None,
                 summary: None,
                 inputs: Vec::new(),
-                outputs: vec![fixed(&labels.piece, Nib::Value(value_type))],
+                outputs: vec![fixed(
+                    &labels.piece,
+                    Nib::Value(value_type),
+                    NameOf::Signal(signal.clone()),
+                )],
             }
         }
         NodeKind::Synapse(item) => {
-            let badge = analysis
-                .and_then(|analysis| analysis.synapse_kind(node.id))
-                .map(|kind| match kind {
-                    SynapseKind::Plain => Badge::Plain,
-                    SynapseKind::Sensory => Badge::Sensory,
-                    SynapseKind::Motor => Badge::Motor,
-                });
-            let tint = match badge {
-                Some(Badge::Sensory) => Tint::SensorySynapse,
-                Some(Badge::Motor) => Tint::MotorSynapse,
-                _ => Tint::PlainSynapse,
+            let (kind, tint) = match analysis.and_then(|analysis| analysis.synapse_kind(node.id)) {
+                Some(SynapseKind::Sensory) => (Kind::SensorySynapse, Tint::SensorySynapse),
+                Some(SynapseKind::Motor) => (Kind::MotorSynapse, Tint::MotorSynapse),
+                Some(SynapseKind::Plain) | None => (Kind::Synapse, Tint::PlainSynapse),
             };
             let (inputs, outputs, summary) = match library.synapse(*item) {
                 Some(synapse) => synapse_pins(synapse, node.id, graph, library),
@@ -464,7 +514,8 @@ fn describe(
                 source,
                 title,
                 tint,
-                badge,
+                kind,
+                badge: None,
                 summary,
                 inputs,
                 outputs,
@@ -473,15 +524,17 @@ fn describe(
         NodeKind::Engram(item) => GraphNode {
             source,
             tint: Tint::Engram,
+            kind: Kind::Engram,
             badge: None,
             summary: library.engram(*item).map(engram_summary),
             inputs: Vec::new(),
-            outputs: vec![fixed(&title, Nib::Engram)],
+            outputs: vec![fixed(&title, Nib::Engram, NameOf::Item(node.id))],
             title,
         },
         NodeKind::NeuroNode(item) => GraphNode {
             source,
             tint: Tint::NeuroNode,
+            kind: Kind::NeuroNode,
             badge: analysis
                 .and_then(|analysis| analysis.neuronode_mode(node.id))
                 .map(|mode| match mode {
@@ -506,6 +559,7 @@ fn describe(
                 nib: Nib::Layer,
                 role: PinRole::LayerOutput,
                 socket: false,
+                name_of: Some(NameOf::Item(node.id)),
             }],
             title,
         },
@@ -520,11 +574,22 @@ fn synapse_pins(
     graph: &Graph,
     library: &Library,
 ) -> (Vec<GraphPin>, Vec<GraphPin>, Option<String>) {
-    let value_inputs = synapse.inputs().iter().map(|input| GraphPin {
-        label: input.name.clone(),
-        nib: Nib::Value(input.value_type),
-        role: PinRole::Port(Port::Pin(input.id())),
-        socket: false,
+    let value_inputs = synapse.inputs().iter().map(|input| {
+        let to = Endpoint {
+            node,
+            port: Port::Pin(input.id()),
+        };
+        let plugged = graph.wires().iter().find(|wire| wire.to == to);
+        GraphPin {
+            label: input.name.clone(),
+            nib: Nib::Value(input.value_type),
+            role: PinRole::Port(to.port),
+            socket: false,
+            name_of: match plugged {
+                Some(wire) => name_of_output(graph, wire.from),
+                None => Some(NameOf::Input(node, input.id())),
+            },
+        }
     });
     let objects = synapse.objects().iter().map(|&id| {
         let to = Endpoint {
@@ -553,6 +618,7 @@ fn synapse_pins(
         nib,
         role: PinRole::Socket(socket),
         socket: true,
+        name_of: None,
     });
     let inputs = value_inputs.chain(objects).chain(sockets).collect();
     let mut outputs: Vec<GraphPin> = synapse
@@ -563,6 +629,7 @@ fn synapse_pins(
             nib: Nib::Value(output.value_type),
             role: PinRole::Port(Port::Pin(output.id())),
             socket: false,
+            name_of: Some(NameOf::Output(node, output.id())),
         })
         .collect();
     if synapse.draws() {
@@ -571,6 +638,7 @@ fn synapse_pins(
             nib: Nib::Drawing,
             role: PinRole::Port(Port::Fixed),
             socket: false,
+            name_of: Some(NameOf::Item(node)),
         });
     }
     (inputs, outputs, slots_summary(&synapse.slots))
@@ -587,6 +655,7 @@ fn drawing_slot(graph: &Graph, library: &Library, to: Endpoint, empty: &str) -> 
             nib: Nib::Engram,
             role,
             socket: true,
+            name_of: None,
         };
     };
     GraphPin {
@@ -594,6 +663,16 @@ fn drawing_slot(graph: &Graph, library: &Library, to: Endpoint, empty: &str) -> 
         nib: nib_of(graph, wire.from, library),
         role,
         socket: false,
+        name_of: name_of_output(graph, wire.from),
+    }
+}
+
+/// What the name of the piece at `from` is the name of.
+fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
+    match (&graph.node(from.node)?.kind, from.port) {
+        (NodeKind::Signal(signal), _) => Some(NameOf::Signal(signal.clone())),
+        (_, Port::Fixed) => Some(NameOf::Item(from.node)),
+        (_, Port::Pin(pin)) => Some(NameOf::Output(from.node, pin)),
     }
 }
 
@@ -739,6 +818,7 @@ mod tests {
         SignalLabels {
             title: "Roll (Left)".to_owned(),
             piece: "Roll".to_owned(),
+            name: "Roll".to_owned(),
         }
     }
 
@@ -764,7 +844,7 @@ mod tests {
         assert_eq!(snarl.nodes().count(), 5);
         let xy = &snarl[snarl_id(&snarl, Source::Node(chain.xy))];
         assert_eq!(xy.title, "XY Position");
-        assert_eq!(xy.badge, Some(Badge::Sensory));
+        assert_eq!(xy.kind, Kind::SensorySynapse);
         assert_eq!(xy.summary.as_deref(), Some("x = X; Width = X * 20"));
         let labels =
             |pins: &[GraphPin]| pins.iter().map(|pin| pin.label.clone()).collect::<Vec<_>>();
@@ -788,7 +868,10 @@ mod tests {
         assert_eq!(labels(&stick_dot.inputs), ["XY Position"]);
         assert_eq!(labels(&stick_dot.outputs), ["Stick Dot"]);
         let vizlet = &snarl[snarl_id(&snarl, Source::Vizlet)];
-        assert_eq!(labels(&vizlet.inputs), ["Stick Dot", "drop a layer here"]);
+        assert_eq!(
+            labels(&vizlet.inputs),
+            ["Stick Dot", "drop a NeuroNode here"]
+        );
         // Three model wires and one layer wire.
         assert_eq!(snarl.wires().count(), 4);
         let layer_wire = (
@@ -802,6 +885,82 @@ mod tests {
             },
         );
         assert!(snarl.wires().any(|wire| wire == layer_wire));
+    }
+
+    #[test]
+    fn every_node_has_its_kind_tag() {
+        let mut chain = chain();
+        let snarl = shown(&chain);
+        let kind = |snarl: &Snarl<GraphNode>, source| snarl[snarl_id(snarl, source)].kind;
+
+        assert_eq!(kind(&snarl, Source::Node(chain.axis)), Kind::Signal);
+        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::SensorySynapse);
+        assert_eq!(kind(&snarl, Source::Node(chain.circle)), Kind::Engram);
+        assert_eq!(kind(&snarl, Source::Node(chain.stick_dot)), Kind::NeuroNode);
+        assert_eq!(kind(&snarl, Source::Vizlet), Kind::Vizlet);
+
+        chain.vizlet.graph.remove_node(chain.axis).unwrap();
+        let snarl = shown(&chain);
+        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::MotorSynapse);
+        assert_eq!(Kind::MotorSynapse.tag(), "MOTOR SYNAPSE");
+
+        chain.vizlet.graph.remove_node(chain.circle).unwrap();
+        let snarl = shown(&chain);
+        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::Synapse);
+    }
+
+    #[test]
+    fn a_pieces_name_and_a_filled_slots_name_are_the_name_of_what_is_plugged_in() {
+        let chain = chain();
+        let snarl = shown(&chain);
+        let node = |source| &snarl[snarl_id(&snarl, source)];
+        let names = |pins: &[GraphPin]| -> Vec<Option<NameOf>> {
+            pins.iter().map(|pin| pin.name_of.clone()).collect()
+        };
+        let signal = match &chain.vizlet.graph.node(chain.axis).unwrap().kind {
+            NodeKind::Signal(signal) => signal.clone(),
+            _ => panic!("the first node is the Signal"),
+        };
+        let item = |node| Some(NameOf::Item(node));
+
+        assert_eq!(
+            names(&node(Source::Node(chain.axis)).outputs),
+            vec![Some(NameOf::Signal(signal.clone()))]
+        );
+        assert_eq!(
+            names(&node(Source::Node(chain.xy)).inputs),
+            vec![Some(NameOf::Signal(signal)), item(chain.circle), None, None],
+            "X is named after its Signal; sockets rename nothing"
+        );
+        assert_eq!(
+            names(&node(Source::Node(chain.xy)).outputs),
+            vec![item(chain.xy)]
+        );
+        assert_eq!(
+            names(&node(Source::Node(chain.stick_dot)).inputs),
+            vec![item(chain.xy)]
+        );
+        assert_eq!(
+            names(&node(Source::Vizlet).inputs),
+            vec![item(chain.stick_dot), None]
+        );
+    }
+
+    #[test]
+    fn an_unwired_input_is_its_own_name_and_an_output_is_the_outputs() {
+        let mut chain = chain();
+        let NodeKind::Synapse(item) = chain.vizlet.graph.node(chain.xy).unwrap().kind else {
+            panic!("the second node is the Synapse");
+        };
+        let mut synapse = chain.library.synapse(item).unwrap().clone();
+        let speed = synapse.add_output("Speed", ValueType::Number, "1");
+        chain.library.insert_synapse(synapse);
+        chain.vizlet.graph.remove_node(chain.axis).unwrap();
+        let snarl = shown(&chain);
+        let xy = &snarl[snarl_id(&snarl, Source::Node(chain.xy))];
+
+        assert_eq!(xy.inputs[0].name_of, Some(NameOf::Input(chain.xy, chain.x)));
+        assert_eq!(xy.outputs[0].name_of, Some(NameOf::Output(chain.xy, speed)));
     }
 
     #[test]

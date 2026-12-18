@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StarVizion – Synapse, version E (output rows)</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --dot:#cfd3da; --ink:#1d2330; --muted:#6b7280;
+    --axis:#3b82f6; --axisDark:#1e3a6b; --btn:#d99a1c; --btnDark:#6b4a0c;
+    --eng:#22a052; --engDark:#1c5a33; --syn:#1f5f6e; --draw:#5b2bb5; --orange:#f07a1a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);
+       background-image:radial-gradient(var(--dot) 1.2px,transparent 1.2px);background-size:22px 22px;user-select:none}
+  header{padding:10px 18px;background:#fff;border-bottom:1px solid #dde1e7;display:flex;gap:18px;align-items:baseline}
+  header h1{font-size:16px;margin:0}
+  header span{font-size:13px;color:var(--muted)}
+  #app{display:flex;height:calc(100vh - 44px)}
+  #canvas{position:relative;flex:1;overflow:hidden}
+  #wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+  #side{width:360px;background:#fff;border-left:1px solid #dde1e7;padding:14px 16px;overflow:auto;z-index:3}
+  #side h2{font-size:14px;margin:0 0 4px}
+  #side .hint{font-size:12px;color:var(--muted);margin:0 0 12px}
+
+  .node{position:absolute;background:#f7f7f8;border:1px solid #d7dbe1;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.08);z-index:2;min-width:220px}
+  .node .title{padding:8px 14px;border-radius:8px 8px 0 0;color:#fff;font-size:15px;cursor:move}
+  .node .body{padding:12px 14px;display:flex;justify-content:flex-end}
+  .t-eng{background:#6b5a14}.t-sig{background:#6b3a14}.t-btn{background:#7a5a10}
+
+  /* pieces (outputs) – nib bump on the RIGHT */
+  .piece{position:relative;display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:5px;color:#fff;font-size:15px;cursor:grab;margin-right:16px}
+  .piece:active{cursor:grabbing}
+  .piece.axis{background:var(--axisDark);border:2px solid var(--axis)}
+  .piece.btn{background:var(--btnDark);border:2px solid var(--btn)}
+  .piece.eng{background:var(--engDark);border:2px solid var(--eng)}
+  .piece .nib{position:absolute;right:-17px;top:50%;transform:translateY(-50%);width:18px;height:18px}
+  .piece .nib::before{content:"";position:absolute;left:0;top:6px;width:6px;height:6px;background:inherit}
+  .nib.round{border-radius:50%;border:2px solid #fff}
+  .axis .nib.round{background:var(--axis)} .btn .nib.round{background:var(--btn)}
+  .nib.square{border-radius:3px;border:2px solid #fff;background:var(--eng)}
+
+  .ghost{position:fixed;pointer-events:none;z-index:50;opacity:.9;transform:translate(-50%,-50%)}
+
+  /* Synapse */
+  .synapse{min-width:540px;border:3px solid var(--orange);border-radius:12px;background:#fafafa}
+  .synapse .title{background:var(--syn);border-radius:9px 9px 0 0;font-size:18px;padding:10px 16px}
+  .synapse .title small{font-size:11px;letter-spacing:.12em;color:#8fe3ef;margin-left:10px}
+  .synbody{padding:12px 16px 16px;position:relative}
+  .drawout{position:absolute;right:-3px;top:10px;display:flex;align-items:center}
+  .drawout .piece{background:#3a1d74;border:2px solid #7c4ddb;margin-right:0}
+  .drawout .arrow{width:0;height:0;border-left:14px solid #9b6cf0;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
+
+  .tabs{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:0 170px 10px 0}
+  .tab{position:relative;display:flex;align-items:center;gap:8px;padding:6px 12px;min-width:190px;border-radius:7px;font-size:15px;cursor:pointer;border:2px solid transparent}
+  .tab .arrowmark{margin-left:auto;font-size:11px;opacity:.8}
+  .tnotch{position:absolute;left:-35px;top:50%;transform:translateY(-50%);width:20px;height:24px;background:#123d23;border:2px solid #3ccb72;border-left:none;border-radius:0 4px 4px 0}
+  .tnotch::before{content:"";position:absolute;left:-1px;top:7px;width:0;height:6px}
+  .tab.ghosttab .tnotch{background:#fff;border-color:#b9bfc8;border-style:dashed}
+  .tab.on{background:var(--engDark);color:#fff;border-color:var(--eng)}
+  .tab.off{background:#e6efe9;color:var(--engDark);border-color:#b9d8c3}
+  .tab .sq{width:12px;height:12px;background:currentColor;border-radius:2px}
+  .tab .x{font-size:12px;background:rgba(255,255,255,.2);border-radius:50%;width:18px;height:18px;display:grid;place-items:center}
+  .tab.off .x{background:rgba(0,0,0,.08)}
+  .tab.ghosttab{border:2px dashed #b9bfc8;color:#8a919c;background:transparent;cursor:default}
+  .tab.ghosttab .sq{background:none;border:2px solid currentColor}
+  .box{border:2px solid var(--eng);border-radius:8px;padding:8px 12px 12px 30px;background:#fff;width:100%}
+  .boxhead{font-size:12px;color:var(--engDark);margin:0 0 8px -18px;font-weight:600}
+  #tip{position:fixed;z-index:60;background:#1d2330;color:#fff;font-size:12px;padding:5px 9px;border-radius:5px;pointer-events:none;display:none;white-space:nowrap}
+  .pop{position:fixed;z-index:55;background:#fff;border:1px solid #c9cfd8;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px;width:250px;font-size:13px}
+  .pop h4{margin:0 0 8px;font-size:13px}
+  .sw{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px}
+  .sw div{width:30px;height:30px;border-radius:6px;cursor:pointer;border:2px solid #fff;box-shadow:0 0 0 1px #c9cfd8}
+  .sw div.sel{box-shadow:0 0 0 3px #1d2330}
+  .pop label{display:block;margin:6px 0 4px;color:#4b5563}
+  .seg{display:flex;gap:6px;margin-bottom:8px}
+  .seg span{flex:1;text-align:center;border:1px solid #c9cfd8;border-radius:6px;padding:6px 0;cursor:pointer}
+  .seg span.sel{background:#1d2330;color:#fff}
+  .pop .ok{margin-top:6px;text-align:right}
+  .pop .ok span{background:#1d2330;color:#fff;border-radius:6px;padding:5px 14px;cursor:pointer}
+  .row{position:relative;display:flex;align-items:center;gap:12px;height:62px;background:#eef1f5;border:1px solid #dfe3e9;border-radius:8px;margin-bottom:9px;padding:0 12px 0 12px}
+  .notch{position:absolute;left:-34px;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;background:#fff;border:1px dashed #b0b7c2;display:grid;place-items:center}
+  .notch .dot{width:18px;height:18px;border-radius:50%;background:var(--axis);border:2px solid #fff;box-shadow:0 0 0 2px #1d2330}
+  .notch.empty .dot{background:#fff;box-shadow:0 0 0 2px #9aa3af}
+  .notch.btn .dot{background:var(--btn)}
+  .row.hot{outline:3px solid #7cc4ff;background:#e3f2ff}
+  .row.bad{outline:3px solid #f08a8a}
+  .icon{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;cursor:pointer;border:3px solid var(--ink);background:#fff;flex:none;transition:all .15s}
+  .icon svg{width:30px;height:30px}
+  .icon.inv{background:var(--ink)} .icon.inv svg *{stroke:#fff}
+  .icon.fill{border:none}
+  .icon.ring{background:#fff;border:5px solid var(--ink)}
+  .label{width:90px;font-size:14px;color:#374151}
+  .label small{display:block;color:var(--muted);font-size:11px}
+  .chip{display:flex;align-items:center;gap:6px;padding:4px 8px 4px 10px;border-radius:5px;color:#fff;font-size:13px}
+  .chip.axis{background:var(--axisDark)} .chip.btn{background:var(--btnDark)}
+  .chip b{cursor:pointer;opacity:.8;font-weight:400}
+  .chip.none{background:transparent;color:var(--muted);font-style:italic}
+  .fx{margin-left:auto;border:1px solid #c9cfd8;background:#fff;border-radius:14px;padding:3px 10px;font-size:13px;cursor:pointer;color:#374151;font-style:italic}
+  .fx.on{background:#1d2330;color:#fff}
+  .fxline{display:none;margin:-4px 0 9px 0;padding:6px 10px;background:#fff;border:1px solid #c9cfd8;border-radius:6px;font-family:Consolas,monospace;font-size:13px}
+  .fxline.show{display:flex;gap:8px;align-items:center}
+  .fxline input{flex:1;border:none;font:inherit;outline:none}
+  .fxline span{color:var(--muted)}
+  .more{border:1px dashed #b9bfc8;border-radius:8px;padding:8px 12px;color:#4b5563;font-size:14px;cursor:pointer;text-align:center}
+  .sockets{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+  .socket{border:2px dashed;border-radius:8px;padding:8px 12px;font-size:14px;display:flex;gap:8px;align-items:center}
+  .socket.eng{border-color:#7fcf9c;color:var(--engDark)}
+  .socket.sig{border-color:#7fb3f5;color:#1e3a6b}
+  .socket.hot,.tab.hot{background:#e3f2ff}
+  .note{position:absolute;font-size:13px;color:var(--muted);max-width:300px;line-height:1.4}
+
+  .fgroup{margin-bottom:14px}
+  .fgroup h3{font-size:13px;margin:0 0 6px;color:var(--engDark)}
+  .fl{font-family:Consolas,monospace;font-size:13px;padding:3px 6px;border-radius:4px}
+  .fl.wired{background:#eaf3ff}
+  .fl.custom{background:#fff3df}
+  .fl .k{color:#6b7280}
+  .legend{font-size:12px;color:var(--muted);border-top:1px solid #eee;padding-top:10px;margin-top:14px;line-height:1.5}
+
+  .englist{margin-top:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+  .eng{position:relative;display:flex;align-items:center;gap:8px;padding:6px 12px;min-width:200px;border-radius:7px;font-size:15px;background:var(--engDark);color:#fff;border:2px solid var(--eng)}
+  .eng .x{margin-left:auto;font-size:12px;background:rgba(255,255,255,.2);border-radius:50%;width:18px;height:18px;display:grid;place-items:center;cursor:pointer}
+  .eng .sq{width:12px;height:12px;background:currentColor;border-radius:2px}
+  .eng small{opacity:.7;font-size:11px}
+  .eng.ghost2{background:transparent;color:#8a919c;border:2px dashed #b9bfc8}
+  .eng.ghost2 .sq{background:none;border:2px solid currentColor}
+  .eng.ghost2 .tnotch{background:#fff;border-color:#b9bfc8;border-style:dashed}
+  .eng.hot{background:#e3f2ff}
+  .only{font-size:11px;color:#9a5b00;display:block}
+  .none-has{opacity:.45}
+  .kind{font-size:10px;letter-spacing:.14em;margin-left:8px;font-weight:600;opacity:.85}
+  .t-sig .kind,.t-btn .kind{color:#ffd9b0} .t-eng .kind{color:#f3e6a3}
+  .synapse .title{display:flex;align-items:center;gap:0}
+  .synapse .title .kind{color:#8fe3ef;font-size:11px}
+  .tdraw{margin-left:auto;display:flex;align-items:center;cursor:grab}
+  .tdraw .piece{margin:0;height:30px;font-size:14px;background:#3a1d74;border:1.5px solid #fff;
+     box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(0,0,0,.35),0 2px 4px rgba(0,0,0,.35)}
+  .tdraw .arrow{width:0;height:0;border-left:14px solid #c8a8ff;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px;margin-right:-22px}
+  .icon{box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 0 rgba(0,0,0,.18),0 3px 0 #9aa3af,0 4px 6px rgba(0,0,0,.25)!important;transform:translateY(-2px)}
+  .icon:active{transform:translateY(1px);box-shadow:inset 0 2px 4px rgba(0,0,0,.35)!important}
+  .row{gap:16px}
+  .chip{margin-left:6px}
+  .wire-ants{animation:ants .9s linear infinite}
+  @keyframes ants{to{stroke-dashoffset:-13}}
+
+  .synapse{min-width:0!important;max-width:none}
+  .synbody{display:flex;gap:16px;align-items:flex-start}
+  .synleft{flex:none;width:391px;min-width:0}
+  .synright{flex:none;width:410px;display:flex;flex-direction:column;align-items:stretch;margin-right:-19px}
+  .outbox{border:2px solid #3b82f6;border-radius:8px;padding:8px 26px 12px 12px;background:#fff;margin-right:19px}
+  .outbox .boxhead{color:#1e3a6b;margin:0 0 8px 0}
+  .orow{position:relative;display:flex;align-items:center;gap:10px;height:62px;background:#eef1f5;border:1px solid #dfe3e9;border-radius:8px;margin-bottom:9px;padding:0 10px}
+  .orow .tico{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;border:3px solid var(--ink);background:#fff;font-weight:700;font-size:16px;flex:none;
+     box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 0 rgba(0,0,0,.18),0 3px 0 #9aa3af,0 4px 6px rgba(0,0,0,.25);transform:translateY(-2px);cursor:pointer}
+  .orow .vctl{flex:1;min-width:0;display:flex;align-items:center}
+  .orow .vctl input{width:100%;font:inherit;font-size:14px;border:1px solid #c9cfd8;border-radius:6px;padding:5px 8px;background:#fff}
+  .orow .vctl .fxshow{font-family:Consolas,monospace;font-size:13px;color:#9a5b00;background:#fff3df;border-radius:5px;padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tog{display:inline-flex;border:1px solid #c9cfd8;border-radius:16px;overflow:hidden;cursor:pointer;font-size:13px}
+  .tog span{padding:5px 12px;background:#fff;color:#6b7280}
+  .tog span.sel{background:#1d2330;color:#fff}
+  .swbtn{width:34px;height:34px;border-radius:8px;border:2px solid #fff;box-shadow:0 0 0 1px #c9cfd8;cursor:pointer}
+  .orow .oname{margin:0 -30px 0 0!important;height:30px;font-size:14px;cursor:grab;flex:none;padding:0 12px 0 6px}
+  .orow .vctl input.nv{font-family:Consolas,monospace;font-size:13px}
+  .orow .ox{margin-right:8px;font-size:12px;background:rgba(255,255,255,.25);border-radius:50%;width:18px;height:18px;display:grid;place-items:center;cursor:pointer;flex:none}
+  .orow .fx{margin-left:0}
+
+  .ofx{display:none;margin:-4px 19px 9px 0;padding:6px 10px;background:#fff;border:1px solid #c9cfd8;border-radius:6px;font-family:Consolas,monospace;font-size:13px}
+  .ofx.show{display:flex;gap:8px;align-items:center}
+  .ofx input{flex:1;border:none;font:inherit;outline:none}
+  .ofx span{color:var(--muted)}
+  .outpiece{margin-right:0!important;height:30px;font-size:14px;cursor:grab}
+  .piece.val{background:#1e3a6b;border:2px solid #3b82f6}
+  .piece.onoff{background:var(--btnDark);border:2px solid var(--btn)}
+  .piece.col{background:#7a2e22;border:2px solid #ff7f66}
+  .piece.txt{background:#6b1f4a;border:2px solid #e0479e}
+  .val .nib.round{background:#3b82f6}.onoff .nib.round{background:var(--btn)}.col .nib.round{background:#ff7f66}.txt .nib.round{background:#e0479e}
+  .outpiece .ox{margin-left:8px;font-size:11px;background:rgba(255,255,255,.2);border-radius:50%;width:16px;height:16px;display:grid;place-items:center;cursor:pointer}
+  .outghost{border:2px dashed #b9bfc8;border-radius:8px;color:#6b7280;font-size:14px;padding:10px 12px;cursor:pointer;margin-right:19px;background:#fff;position:relative;text-align:center}
+  .outghost{cursor:default;padding:8px 12px 12px}
+  .oglabel{font-size:13px;color:#6b7280;margin-bottom:8px}
+  .ogbtns{display:flex;justify-content:center;gap:16px}
+  .ogb{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:3px solid var(--ink);background:#fff;font-weight:700;font-size:18px;color:var(--ink);cursor:pointer;
+     box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -3px 0 rgba(0,0,0,.18),0 3px 0 #9aa3af,0 4px 6px rgba(0,0,0,.25);transform:translateY(-2px)}
+  .ogb:active{transform:translateY(1px);box-shadow:inset 0 2px 4px rgba(0,0,0,.35)}
+  .ogb.grad{background:conic-gradient(#e31b1b,#f2c018,#22a052,#18b8c9,#3b82f6,#7c4ddb,#e0479e,#e31b1b)}
+  .outghost .gnib{position:absolute;right:-13px;top:50%;transform:translateY(-50%);width:14px;height:14px;border-radius:50%;border:2px dashed #b9bfc8;background:#fff}
+  .emptyhint{font-size:12px;color:var(--muted);margin:2px 0 8px}
+  .chip.val{background:#1e3a6b}.chip.onoff{background:var(--btnDark)}.chip.col{background:#7a2e22}.chip.txt{background:#6b1f4a}
+  .notch.val .dot{background:#3b82f6}.notch.onoff .dot{background:var(--btn)}
+  .typepick span{display:block;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .typepick span:hover{background:#eef1f5}
+  .fl input{font:inherit;border:1px solid #c9cfd8;border-radius:4px;padding:1px 4px;width:120px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Synapse — version E (output rows)</h1>
+  <span>Add an output with the round buttons under "+ output here". Type name = value in its box (e.g. timer = 60). Pull its named piece onto a row.</span>
+</header>
+<div id="app">
+  <div id="canvas">
+    <svg id="wires"></svg>
+    <div class="node" style="left:40px;top:30px"><div class="title t-sig">LateralThrust (LV)<span class="kind">SIGNAL</span></div>
+      <div class="body"><div class="piece axis" data-kind="axis" data-name="LateralThrust">LateralThrust<span class="nib round"></span></div></div></div>
+    <div class="node" style="left:40px;top:140px"><div class="title t-sig">Throttle (LV)<span class="kind">SIGNAL</span></div>
+      <div class="body"><div class="piece axis" data-kind="axis" data-name="Throttle">Throttle<span class="nib round"></span></div></div></div>
+    <div class="node" style="left:40px;top:250px"><div class="title t-btn">Button 3 (LV)<span class="kind">SIGNAL</span></div>
+      <div class="body"><div class="piece btn" data-kind="btn" data-name="Button3">Button3<span class="nib round"></span></div></div></div>
+    <div class="node" style="left:40px;top:400px"><div class="title t-eng">New Circle<span class="kind">ENGRAM</span></div>
+      <div class="body"><div class="piece eng" data-kind="eng" data-name="New Circle" data-shape="circle">New Circle<span class="nib square"></span></div></div></div>
+    <div class="node" style="left:40px;top:510px"><div class="title t-eng">New Square<span class="kind">ENGRAM</span></div>
+      <div class="body"><div class="piece eng" data-kind="eng" data-name="New Square" data-shape="square">New Square<span class="nib square"></span></div></div></div>
+    <div class="node" style="left:40px;top:620px"><div class="title t-eng">New Line<span class="kind">ENGRAM</span></div>
+      <div class="body"><div class="piece eng" data-kind="eng" data-name="New Line" data-shape="line">New Line<span class="nib square"></span></div></div></div>
+    <div id="synhost"></div>
+  </div>
+  <aside id="side">
+    <h2>Formulas</h2>
+    <p class="hint">One set of formulas per Synapse. Every plugged Engram gets the same ones. Blue lines come from wires, orange lines were changed by hand. Output values can be typed here.</p>
+    <div id="formulas"></div>
+    <div class="legend">
+      <b>Outputs:</b> each row is one text box, <code>name = value</code> (e.g. <code>timer = 60</code>). Before the = is your own name for it, which becomes the pull-off piece's name; after it is a value or a formula. The round button picks the kind: number kinds (decimal, whole, time, percent, angle), the on/off button IS the switch, the colour button opens the picker, the A button opens text style (bold, italic, underline, strikethrough, font, size; no colour) and the box previews it without growing. <b>ƒ</b> opens a big formula editor. × on the piece removes the output. Add one with the four round buttons under <b>+ output here</b>: # number, ⏻ on/off, colour wheel, A text.<br><br>
+      A Synapse with <b>no Engram</b> shows no Engram properties box and no draw piece (nothing to draw). It shows only <b>drop an Engram here</b> on the left and <b>+ output here</b> on the right. That is a plain Synapse: its outputs work like named values (e.g. Speed = 100) other Synapses can use.<br><br>
+      Title kind: no Engram = SYNAPSE, Engram only = MOTOR SYNAPSE, Engram + a Signal = SENSORY SYNAPSE.<br><br>
+      Nib shapes, colours and the * 200 are stand-ins, not the design.
+    </div>
+  </aside>
+</div>
+<script>
+const ICONS = {
+  x:`<svg viewBox="0 0 30 30" fill="none" stroke="#1d2330" stroke-width="3" stroke-linecap="round"><path d="M7 7l16 16M23 7L7 23"/><path d="M7 13V7h6M23 13V7h-6M7 17v6h6M23 17v6h-6"/></svg>`,
+  y:`<svg viewBox="0 0 30 30" fill="none" stroke="#1d2330" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 15L5.0 9.2M15 15L25.0 9.2M15 15L15.0 26.5"/><path d="M5.0 9.2l5.0 -0.0M5.0 9.2l2.5 4.3M25.0 9.2l-2.5 4.3M25.0 9.2l-5.0 0.0M15.0 26.5l-2.5 -4.3M15.0 26.5l2.5 -4.3"/></svg>`,
+  glow:`<svg viewBox="0 0 30 30" fill="none" stroke="#1d2330" stroke-width="2.5" stroke-linecap="round"><circle cx="15" cy="15" r="5"/><path d="M15 3v4M15 23v4M3 15h4M23 15h4M6.5 6.5l3 3M20.5 20.5l3 3M6.5 23.5l3-3M20.5 9.5l3-3"/></svg>`,
+  opacity:`<svg viewBox="0 0 30 30" fill="none" stroke="#1d2330" stroke-width="2.5"><circle cx="15" cy="15" r="10"/><path d="M15 5a10 10 0 0 1 0 20z" fill="#1d2330"/></svg>`,
+  rot:`<svg viewBox="0 0 30 30" fill="none" stroke="#1d2330" stroke-width="3" stroke-linecap="round"><path d="M23 13a8 8 0 1 0-2 8"/><path d="M23 6v7h-7"/></svg>`,
+  corner:`<svg viewBox="0 0 30 30" fill="none" stroke="#1d2330" stroke-width="3" stroke-linecap="round"><path d="M6 24V14a8 8 0 0 1 8-8h10"/></svg>`
+};
+const ALL=['circle','square','line'];
+const PROPS = [
+  {id:'X', label:'Position X', icon:'x', unit:'pixels from centre', has:ALL},
+  {id:'Y', label:'Position Y', icon:'y', unit:'pixels from centre', has:ALL},
+  {id:'Fill', label:'Fill colour', icon:'fill', unit:'colour', has:['circle','square']},
+  {id:'Outline', label:'Outline', icon:'ring', unit:'line', has:ALL},
+  {id:'Glow', label:'Glow', icon:'glow', unit:'0..1', more:true, has:ALL},
+  {id:'Opacity', label:'Opacity', icon:'opacity', unit:'0..1', more:true, has:ALL},
+  {id:'Rotation', label:'Rotation', icon:'rot', unit:'degrees', more:true, has:ALL},
+  {id:'CornerRadius', label:'Corner radius', icon:'corner', unit:'pixels', more:true, has:['square']},
+];
+const TYPES={val:['Number','0'],onoff:['On/off','off'],col:['Colour','White'],txt:['Text','""']};
+const SW=[['#e31b1b','Red'],['#f07a1a','Orange'],['#f2c018','Yellow'],['#22a052','Green'],['#18b8c9','Cyan'],['#3b82f6','Blue'],['#7c4ddb','Purple'],['#e0479e','Pink'],['#ffffff','White'],['#9aa3af','Grey'],['#4b5563','Dark grey'],['#1d2330','Black']];
+function cname(h){const f=SW.find(x=>x[0]===h);return f?f[1]:h;}
+function mkSyn(id,name,engrams,left,top){const s={id,name,engrams,rows:{},showMore:false,outs:[],left,top};
+  PROPS.forEach(p=>s.rows[p.id]={sig:null,kind:null,inv:false,custom:null,fxOpen:false,colour:null,width:3,style:'Solid'});return s;}
+const syns=[mkSyn('s1','position dot',[{name:'New Circle',shape:'circle'}],400,30)];
+const whoHas=(s,p)=>s.engrams.filter(e=>p.has.includes(e.shape)).map(e=>e.name);
+const kindOf=s=>!s.engrams.length?'SYNAPSE':(Object.values(s.rows).some(r=>r.sig&&(r.kind==='axis'||r.kind==='btn'))?'SENSORY SYNAPSE':'MOTOR SYNAPSE');
+const isOn=k=>k==='btn'||k==='onoff';
+
+function autoFormula(p,r){
+  const isColour=p.icon==='fill'||p.icon==='ring';
+  if(isColour){
+    if(!r.sig) return r.colour?cname(r.colour):'(each Engram\u2019s own colour)';
+    const on=r.colour?cname(r.colour):'Red';
+    if(r.kind==='col') return r.sig;
+    if(isOn(r.kind)) return `${r.sig} ? ${on} : engram.Colour`;
+    return `lerp(engram.Colour, ${on}, ${r.sig})`;
+  }
+  if(!r.sig) return '(each Engram\u2019s own value)';
+  let v=r.sig; if(isOn(r.kind)) v=`(${r.sig} ? 1 : 0)`;
+  if(p.id==='X'||p.id==='Y') v=`${v} * 200`;
+  return r.inv?`-${v}`:v;
+}
+const formulaOf=(p,r)=>r.custom!==null?r.custom:autoFormula(p,r);
+
+function render(){
+  const host=document.getElementById('synhost');
+  syns.forEach(s=>{const n=document.getElementById(s.id); if(n){s.left=n.offsetLeft;s.top=n.offsetTop;}});
+  host.innerHTML='';
+  syns.forEach(s=>host.appendChild(renderSyn(s)));
+  renderFormulas(); drawWires();
+}
+function renderSyn(s){
+  const node=document.createElement('div'); node.className='node synapse'; node.id=s.id; node.style.left=s.left+'px'; node.style.top=s.top+'px';
+  const hasEng=s.engrams.length>0;
+  node.innerHTML=`<div class="title"><span class="tname">${s.name}</span><span class="kind">${kindOf(s)}</span>
+     ${hasEng?`<span class="tdraw" title="Drag onto a NeuroNode"><span class="piece">${s.name}</span><span class="arrow"></span></span>`:''}</div>
+     <div class="synbody"><div class="synleft"></div><div class="synright"></div></div>`;
+  const left=node.querySelector('.synleft'), right=node.querySelector('.synright');
+  if(hasEng){
+    const box=document.createElement('div'); box.className='box';
+    box.innerHTML='<div class="boxhead">Engram properties</div>';
+    PROPS.forEach(p=>{
+      const who=whoHas(s,p); if(!who.length) return;
+      if(p.more && !s.showMore) return;
+      const r=s.rows[p.id];
+      const row=document.createElement('div'); row.className='row'; row.dataset.prop=p.id; row.dataset.syn=s.id;
+      let iconHtml;
+      if(p.icon==='fill') iconHtml=`<div class="icon fill" style="background:${r.colour||'conic-gradient(#e31b1b 0 50%,#3b82f6 0)'};box-shadow:0 0 0 1px #c9cfd8"></div>`;
+      else if(p.icon==='ring') iconHtml=`<div class="icon ring" style="border:${Math.max(2,r.width)}px ${r.style.toLowerCase()} ${r.colour||'#1d2330'}"></div>`;
+      else iconHtml=`<div class="icon ${r.inv?'inv':''}">${ICONS[p.icon]}</div>`;
+      const onlyNote = who.length<s.engrams.length ? `<span class="only">${who.join(', ')} only</span>` : '';
+      row.innerHTML=`<div class="notch ${r.sig?r.kind:'empty'}"><span class="dot"></span></div>
+        ${iconHtml}
+        ${onlyNote?`<div class="label" style="width:auto">${onlyNote}</div>`:''}
+        ${r.sig?`<div class="chip ${r.kind}">${r.sig}<b title="unplug">×</b></div>`:`<div class="chip none">not wired</div>`}
+        <div class="fx ${r.fxOpen?'on':''}" title="show or change the formula">ƒ</div>`;
+      const ic=row.querySelector('.icon');
+      const tipText=()=> p.icon==='fill'?`Fill colour: ${r.colour?cname(r.colour):'each Engram keeps its own'} (click to choose)`: p.icon==='ring'?`Outline: ${r.width}px ${r.style}, ${r.colour?cname(r.colour):'own colour'} (click to change)`: `${p.label} (${p.unit}): ${r.inv?'Inverted':'Normal'}`;
+      ic.onmouseenter=ev=>showTip(tipText(),ev); ic.onmousemove=ev=>showTip(tipText(),ev); ic.onmouseleave=hideTip;
+      ic.onclick=ev=>{ if(p.icon==='fill') return openColour(r,ev,'Fill colour'); if(p.icon==='ring') return openOutline(r,ev); r.inv=!r.inv; r.custom=null; render(); showTip(tipText(),ev); };
+      row.querySelector('.fx').onclick=()=>{ r.fxOpen=!r.fxOpen; render(); };
+      const ub=row.querySelector('.chip b'); if(ub) ub.onclick=()=>{ Object.assign(r,{sig:null,kind:null,inv:false,custom:null}); render(); };
+      box.appendChild(row);
+      const fl=document.createElement('div'); fl.className='fxline'+(r.fxOpen?' show':'');
+      fl.innerHTML=`<span>${p.id} =</span><input value="${formulaOf(p,r).replace(/"/g,'&quot;')}"><span>${r.custom!==null?'(changed by hand)':''}</span>`;
+      fl.querySelector('input').oninput=ev=>{ r.custom=ev.target.value; renderFormulas(); };
+      fl.querySelector('input').onchange=()=>render();
+      box.appendChild(fl);
+    });
+    const m=document.createElement('div'); m.className='more';
+    m.textContent=s.showMore?'− Fewer':'+ More (glow, opacity, rotation, corner radius, gradient, fade…)';
+    m.onclick=()=>{s.showMore=!s.showMore;render();}; box.appendChild(m);
+    left.appendChild(box);
+  } else {
+    const h=document.createElement('div'); h.className='emptyhint'; h.textContent='Nothing to draw yet. Drop an Engram to get its properties, or add outputs to use this as a plain Synapse.'; left.appendChild(h);
+  }
+  const el=document.createElement('div'); el.className='englist'; el.dataset.syn=s.id;
+  s.engrams.forEach((e,i)=>{
+    const d=document.createElement('div'); d.className='eng'; d.dataset.eng=e.name;
+    d.innerHTML=`<span class="tnotch"></span><span class="sq"></span>${e.name} <small>${e.shape}</small><span class="x" title="unplug this Engram">×</span>`;
+    d.querySelector('.x').onclick=()=>{ s.engrams.splice(i,1); render(); };
+    el.appendChild(d);
+  });
+  const g=document.createElement('div'); g.className='eng ghost2 engdrop';
+  g.innerHTML='<span class="tnotch"></span><span class="sq"></span>drop an Engram here'; el.appendChild(g);
+  left.appendChild(el);
+  const ob=document.createElement('div'); ob.className='outbox'; ob.innerHTML='<div class="boxhead">Outputs</div>';
+  s.outs.forEach((o,i)=>{
+    const row=document.createElement('div'); row.className='orow';
+    const k=KINDS[o.type].find(x=>x.id===o.kind)||KINDS[o.type][0];
+    let tstyle='', tlabel=k.sym;
+    if(o.type==='col'){ const c=colourOf(o); tstyle=o.grad?`background:${gradCss(o.grad)}`:`background:${c}`; tlabel=''; }
+    if(o.type==='onoff'){ const on=String(o.value).trim().toLowerCase()==='on'; tstyle=on?'background:#1d2330;color:#fff':''; }
+    row.innerHTML=`<div class="tico" style="${tstyle}">${tlabel}</div>
+      <div class="vctl"><input class="nv" type="text" style="${o.type==='txt'?txtCss(o.style):''}" value="${(o.name+' = '+o.value).replace(/"/g,'&quot;')}" spellcheck="false"></div>
+      <div class="fx" title="open the big formula editor">ƒ</div>
+      <div class="piece ${o.type} oname" data-kind="${o.type}" data-name="${o.name}" title="Pull onto a row of a Synapse"><span class="ox" title="remove this output">×</span>${o.name}<span class="nib round"></span></div>`;
+    const ti=row.querySelector('.tico');
+    const tt=()=> o.type==='onoff'?`On/off: ${String(o.value).trim().toLowerCase()==='on'?'On':'Off'} (click to flip)`
+       : o.type==='col'?(o.grad?`Gradient, ${o.grad.length} stops (click to change)`:`Colour: ${cname(colourOf(o))} (click to choose)`)
+       : o.type==='txt'?`Text style: ${o.style.font}, ${o.style.size}px${o.style.b?', bold':''}${o.style.i?', italic':''}${o.style.u?', underline':''}${o.style.s?', strikethrough':''} (click to change)`
+       : `Number kind: ${k.name} (click to change)`;
+    ti.onmouseenter=ev=>showTip(tt(),ev); ti.onmousemove=ev=>showTip(tt(),ev); ti.onmouseleave=hideTip;
+    ti.onclick=ev=>{
+      if(o.type==='onoff'){ o.value=String(o.value).trim().toLowerCase()==='on'?'off':'on'; render(); return; }
+      if(o.type==='col'){ openOutColour(o,ev); return; }
+      if(o.type==='txt'){ openTextStyle(o,ev); return; }
+      openKindPick(o,ev); };
+    const inp=row.querySelector('.nv');
+    inp.onchange=()=>{ setFromText(o,inp.value); render(); };
+    inp.onkeydown=e=>{ if(e.key==='Enter') inp.blur(); };
+    row.querySelector('.fx').onclick=ev=>openBigEditor(o,ev);
+    const ox=row.querySelector('.ox'); ox.onpointerdown=ev=>ev.stopPropagation();
+    ox.onclick=ev=>{ev.stopPropagation(); s.outs.splice(i,1);
+      syns.forEach(t=>Object.values(t.rows).forEach(r=>{if(r.sig===o.name)Object.assign(r,{sig:null,kind:null,custom:null});})); render();};
+    ob.appendChild(row);
+  });
+  if(s.outs.length) right.appendChild(ob);
+  const og=document.createElement('div'); og.className='outghost';
+  og.innerHTML='<div class="oglabel">+ output here</div><div class="ogbtns">'+
+    '<span class="ogb" data-t="val" data-tip="New number output">#</span>'+
+    '<span class="ogb" data-t="onoff" data-tip="New on/off output">⏻</span>'+
+    '<span class="ogb grad" data-t="col" data-tip="New colour output"></span>'+
+    '<span class="ogb" data-t="txt" data-tip="New text output">A</span></div><span class="gnib"></span>';
+  og.querySelectorAll('.ogb').forEach(b=>{
+    b.onmouseenter=ev=>showTip(b.dataset.tip,ev); b.onmousemove=ev=>showTip(b.dataset.tip,ev); b.onmouseleave=hideTip;
+    b.onclick=()=>{hideTip(); addOut(s,b.dataset.t);};});
+  right.appendChild(og);
+  node.querySelector('.title').addEventListener('pointerdown',ev=>{ if(ev.target.closest('.tdraw')) return; const sx=ev.clientX,sy=ev.clientY,ox=node.offsetLeft,oy=node.offsetTop;
+    const mv=e=>{node.style.left=ox+e.clientX-sx+'px';node.style.top=oy+e.clientY-sy+'px';drawWires();};
+    const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);};
+    window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});
+  return node;
+}
+const DEFV={val:'0',onoff:'off',col:'White',txt:'""'};
+const KINDS={
+  val:[{id:'dec',sym:'#',name:'Decimal',hint:'any number, e.g. 0.75'},{id:'int',sym:'1',name:'Whole number',hint:'rounds to 1, 2, 3...'},
+       {id:'time',sym:'⏱',name:'Time',hint:'seconds, shown as 1:30'},{id:'pct',sym:'%',name:'Percent',hint:'0 to 1, shown as 0% to 100%'},
+       {id:'ang',sym:'°',name:'Angle',hint:'degrees, wraps at 360'}],
+  onoff:[{id:'sw',sym:'⏻',name:'Switch'}],
+  col:[{id:'c',sym:'',name:'Colour'}],
+  txt:[{id:'t',sym:'A',name:'Text'}]};
+function colourOf(o){const f=SW.find(x=>x[1].toLowerCase()===String(o.value).trim().toLowerCase());return f?f[0]:(/^#/.test(o.value)?o.value:'#ffffff');}
+function setFromText(o,txt){const i=txt.indexOf('=');
+  let n=(i>=0?txt.slice(0,i):o.name).trim().replace(/\s+/g,'_')||o.name, v=(i>=0?txt.slice(i+1):txt).trim();
+  if(n!==o.name){ syns.forEach(t=>Object.values(t.rows).forEach(r=>{if(r.sig===o.name)r.sig=n;})); o.name=n; }
+  o.value=v;}
+function addOut(s,t){let k=1;while(s.outs.find(x=>x.name==='Out'+k))k++;const n='Out'+k;
+  s.outs.push({name:n,type:t,kind:KINDS[t][0].id,value:DEFV[t],style:{b:false,i:false,u:false,s:false,size:14,font:'Arial'}});render();}
+function gradCss(g){return 'linear-gradient(90deg,'+g.map(x=>x.c+' '+x.p+'%').join(',')+')';}
+function gradText(g){return 'gradient('+g.map(x=>cname(x.c)+' '+x.p+'%').join(', ')+')';}
+function openOutColour(o,ev){closePop();hideTip();pop=document.createElement('div');pop.className='pop';pop.style.width='320px';
+  let sel=0;
+  const draw=()=>{
+    const g=o.grad;
+    pop.innerHTML=`<h4>${o.name} colour</h4>`+
+     (g?`<div class="gbar" style="position:relative;height:28px;border-radius:6px;border:1px solid #c9cfd8;background:${gradCss(g)};margin:16px 0 26px">
+          ${g.map((x,i)=>`<span class="gstop" data-i="${i}" title="${i===0?'start':i===g.length-1?'end':'middle (drag)'}" style="position:absolute;left:${x.p}%;top:100%;transform:translateX(-50%);width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:12px solid ${i===sel?'#1d2330':'#9aa3af'};cursor:${i===0||i===g.length-1?'pointer':'ew-resize'}"></span>`).join('')}
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span>Stop ${sel+1} colour:</span><input type="color" value="${g[sel].c}" style="width:50px;height:30px;border:none;padding:0;background:none;cursor:pointer">
+          ${g.length<5?'<span class="addstop" style="margin-left:auto;border:1px solid #c9cfd8;border-radius:6px;padding:4px 8px;cursor:pointer">+ stop</span>':''}
+          ${sel>0&&sel<g.length-1?'<span class="delstop" style="border:1px solid #c9cfd8;border-radius:6px;padding:4px 8px;cursor:pointer">remove</span>':''}</div>
+        <div style="color:#6b7280">Up to 5 stops: start, end and 3 middle ones. Click an arrow to pick its colour; drag a middle arrow to move it.</div>`
+      : swatches({colour:colourOf(o)})+`<label>Any colour</label><input type="color" class="anyc" value="${colourOf(o)}" style="width:60px;height:34px;border:none;padding:0;background:none;cursor:pointer">`)+
+     `<div class="ok"><span>Done</span></div>`;
+    pop.querySelectorAll('.seg span').forEach(sp=>sp.onclick=()=>{ if(sp.dataset.m==='grad'&&!o.grad){o.grad=[{c:colourOf(o),p:0},{c:'#1d2330',p:100}];sel=0;} if(sp.dataset.m==='solid'){o.grad=null;} sync();});
+    pop.querySelectorAll('.sw div').forEach(d=>d.onclick=()=>{o.value=cname(d.dataset.c);sync();});
+    const ac=pop.querySelector('.anyc'); if(ac) ac.onchange=e=>{o.value=cname(e.target.value);sync();};
+    if(g){
+      pop.querySelector('input[type=color]').onchange=e=>{g[sel].c=e.target.value;sync();};
+      const bar=pop.querySelector('.gbar');
+      pop.querySelectorAll('.gstop').forEach(st=>st.onpointerdown=e=>{e.preventDefault();e.stopPropagation();sel=+st.dataset.i;
+        if(sel===0||sel===g.length-1){draw();return;}
+        const mv=ev2=>{const r=bar.getBoundingClientRect();let p=Math.round((ev2.clientX-r.left)/r.width*100);p=Math.max(g[sel-1].p+1,Math.min(g[sel+1].p-1,p));g[sel].p=p;st.style.left=p+'%';bar.style.background=gradCss(g);};
+        const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);sync();};
+        window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});
+      const as=pop.querySelector('.addstop'); if(as) as.onclick=()=>{let i=1,gap=0;for(let k=1;k<g.length;k++){if(g[k].p-g[k-1].p>gap){gap=g[k].p-g[k-1].p;i=k;}}
+        g.splice(i,0,{c:g[i-1].c,p:Math.round((g[i-1].p+g[i].p)/2)});sel=i;sync();};
+      const ds=pop.querySelector('.delstop'); if(ds) ds.onclick=()=>{g.splice(sel,1);sel=0;sync();};
+    }
+    pop.querySelector('.ok span').onclick=closePop;
+  };
+  const sync=()=>{ if(o.grad) o.value=gradText(o.grad); render(); draw(); };
+  draw(); place(pop,ev);}
+const FONTS=['Arial','Verdana','Georgia','Times New Roman','Courier New','Comic Sans MS','Impact','Consolas'];
+function txtCss(st){const d=[st.u?'underline':'',st.s?'line-through':''].join(' ').trim()||'none';
+  return `font-family:'${st.font}';font-weight:${st.b?700:400};font-style:${st.i?'italic':'normal'};text-decoration:${d};font-size:${Math.min(st.size,18)}px;height:34px`;}
+function openTextStyle(o,ev){closePop();hideTip();pop=document.createElement('div');pop.className='pop';pop.style.width='290px';
+  const st=o.style;
+  const draw=()=>{pop.innerHTML=`<h4>Text style: ${o.name}</h4>
+    <div class="seg">${[['b','<b>B</b>'],['i','<i>I</i>'],['u','<u>U</u>'],['s','<s>S</s>']].map(([k,l])=>`<span data-k="${k}" class="${st[k]?'sel':''}" style="font-size:15px">${l}</span>`).join('')}</div>
+    <label>Font</label><select style="width:100%;padding:5px;border:1px solid #c9cfd8;border-radius:6px;font-size:14px">${FONTS.map(f=>`<option ${f===st.font?'selected':''} style="font-family:'${f}'">${f}</option>`).join('')}</select>
+    <label>Size: <b>${st.size}px</b></label><input type="range" min="8" max="72" value="${st.size}" style="width:100%">
+    <div style="margin-top:6px;padding:8px;border:1px dashed #c9cfd8;border-radius:6px;overflow:hidden;white-space:nowrap;${txtCss(st).replace(/font-size:[^;]+;height:34px/,'font-size:'+Math.min(st.size,40)+'px')}">Aa Sample</div>
+    <div style="color:#6b7280;margin-top:6px">No colour here: the text's colour comes from the Engram or Synapse that draws it. The row's box previews the font and style but never grows.</div>
+    <div class="ok"><span>Done</span></div>`;
+    pop.querySelectorAll('.seg span').forEach(sp=>sp.onclick=()=>{st[sp.dataset.k]=!st[sp.dataset.k];render();draw();});
+    pop.querySelector('select').onchange=e=>{st.font=e.target.value;render();draw();};
+    pop.querySelector('input[type=range]').oninput=e=>{st.size=+e.target.value;pop.querySelector('label b').textContent=st.size+'px';};
+    pop.querySelector('input[type=range]').onchange=()=>{render();draw();};
+    pop.querySelector('.ok span').onclick=closePop;};
+  draw();place(pop,ev);}
+function openKindPick(o,ev){closePop();hideTip();pop=document.createElement('div');pop.className='pop typepick';
+  pop.innerHTML=`<h4>What kind of ${TYPES[o.type][0].toLowerCase()}?</h4>`+KINDS[o.type].map(k=>`<span data-k="${k.id}"><b style="display:inline-block;width:28px">${k.sym}</b>${k.name}<br><small style="color:#6b7280;margin-left:28px">${k.hint||''}</small></span>`).join('');
+  pop.querySelectorAll('span[data-k]').forEach(sp=>sp.onclick=()=>{o.kind=sp.dataset.k;closePop();render();});
+  place(pop,ev);}
+function openBigEditor(o,ev){closePop();hideTip();pop=document.createElement('div');pop.className='pop';pop.style.width='460px';
+  pop.innerHTML=`<h4>Formula editor: ${o.name}</h4><textarea spellcheck="false" style="width:100%;height:140px;font-family:Consolas,monospace;font-size:14px;border:1px solid #c9cfd8;border-radius:6px;padding:8px">${o.name} = ${o.value}</textarea>
+    <div style="color:#6b7280;margin-top:6px">Same text as the row's box, with room to write. Before the = is your name for this output; after it is a value or a formula, e.g. <code>timer = time - start</code>.</div><div class="ok"><span>Done</span></div>`;
+  const ta=pop.querySelector('textarea'); pop.querySelector('.ok span').onclick=()=>{setFromText(o,ta.value.replace(/\n/g,' '));closePop();render();};
+  document.body.appendChild(pop); pop.style.left=Math.min(ev.clientX-470,innerWidth-480)+'px'; pop.style.top=Math.min(ev.clientY+10,innerHeight-300)+'px'; ta.focus();}
+function openTypePick(s,ev,o){closePop();hideTip();pop=document.createElement('div');pop.className='pop typepick';
+  pop.innerHTML=`<h4>${o?'Change type of '+o.name:'New output: what does it carry?'}</h4>`+Object.entries(TYPES).map(([k,v])=>`<span data-t="${k}">${v[0]}</span>`).join('');
+  pop.querySelectorAll('span').forEach(sp=>sp.onclick=()=>{const t=sp.dataset.t;
+    if(o){o.type=t;o.value=DEFV[t];syns.forEach(x=>Object.values(x.rows).forEach(r=>{if(r.sig===o.full)r.kind=t;}));}
+    else{let k=1;while(s.outs.find(x=>x.name==='Out'+k))k++;const n='Out'+k;
+      s.outs.push({name:n,full:s.name.replace(/\s+/g,'')+'_'+n,type:t,value:DEFV[t],fx:null,fxOpen:false});}
+    closePop();render();});
+  place(pop,ev);}
+function renderFormulas(){
+  const f=document.getElementById('formulas'); f.innerHTML='';
+  syns.forEach(s=>{
+    const g=document.createElement('div'); g.className='fgroup';
+    g.innerHTML=`<h3>${s.name}${s.engrams.length?' \u2014 applies to: '+s.engrams.map(e=>e.name).join(', '):' \u2014 no Engram'}</h3>`;
+    PROPS.forEach(p=>{
+      if(!s.engrams.length) return;
+      const who=whoHas(s,p); if(!who.length) return;
+      const r=s.rows[p.id];
+      if(!r.sig && r.custom===null && !r.colour && !(p.icon==='ring'&&(r.width!==3||r.style!=='Solid'))) return;
+      const d=document.createElement('div'); d.className='fl '+(r.custom!==null?'custom':(r.sig?'wired':''));
+      d.innerHTML=`<span class="k">${p.id} =</span> ${formulaOf(p,r).replace(/</g,'&lt;')}${who.length<s.engrams.length?` <span class="k">(${who.join(', ')} only)</span>`:''}`;
+      g.appendChild(d);
+    });
+    s.outs.forEach(o=>{const d=document.createElement('div'); d.className='fl';
+      const k=KINDS[o.type].find(x=>x.id===o.kind)||KINDS[o.type][0];
+      d.innerHTML=`<span class="k">${o.name} (${k.name.toLowerCase()}) =</span> ${String(o.value).replace(/</g,'&lt;')}`; g.appendChild(d);});
+    if(!s.engrams.length&&!s.outs.length){const n=document.createElement('div');n.className='hint';n.textContent='Nothing plugged in and no outputs: this Synapse does nothing yet.';g.appendChild(n);}
+    f.appendChild(g);
+  });
+}
+const canvas=document.getElementById('canvas');
+function rel(el,side){const c=canvas.getBoundingClientRect(),b=el.getBoundingClientRect();return{x:(side==='r'?b.right:side==='l'?b.left:b.left+b.width/2)-c.left,y:b.top+b.height/2-c.top};}
+function curve(a,b,color,dash){const dx=Math.max(60,Math.abs(b.x-a.x)/2);return `<path ${dash?'class="wire-ants"':''} d="M${a.x} ${a.y} C${a.x+dx} ${a.y} ${b.x-dx} ${b.y} ${b.x} ${b.y}" fill="none" stroke="${color}" stroke-width="3" ${dash?'stroke-dasharray="7 6"':''}/>`;}
+function pieceByName(n){return [...document.querySelectorAll('#canvas .piece[data-name]')].find(p=>p.dataset.name===n);}
+const WC={axis:'#3b82f6',btn:'#d99a1c',val:'#3b82f6',onoff:'#d99a1c',col:'#ff7f66',txt:'#e0479e'};
+function drawWires(){
+  let h='';
+  syns.forEach(s=>{
+    const node=document.getElementById(s.id); if(!node) return;
+    node.querySelectorAll('.englist .eng[data-eng]').forEach(t=>{const p=pieceByName(t.dataset.eng); if(p) h+=curve(rel(p.querySelector('.nib'),'r'),rel(t.querySelector('.tnotch'),'l'),'#22a052');});
+    node.querySelectorAll('.box .row').forEach(row=>{const r=s.rows[row.dataset.prop]; if(!r.sig) return; const p=pieceByName(r.sig); if(p) h+=curve(rel(p.querySelector('.nib'),'r'),rel(row.querySelector('.notch'),'c'),WC[r.kind]||'#3b82f6',true);});
+  });
+  document.getElementById('wires').innerHTML=h;
+}
+window.addEventListener('resize',drawWires);
+let drag=null;
+document.addEventListener('pointerdown',ev=>{
+  const pc=ev.target.closest('#canvas .piece[data-kind]'); if(!pc||ev.target.closest('input')) return;
+  ev.preventDefault(); const gh=pc.cloneNode(true); gh.classList.add('ghost'); document.body.appendChild(gh);
+  drag={kind:pc.dataset.kind,name:pc.dataset.name,shape:pc.dataset.shape,ghost:gh}; move(ev);
+});
+function targetAt(x,y){
+  drag.ghost.style.display='none'; const el=document.elementFromPoint(x,y); drag.ghost.style.display='';
+  if(!el) return null;
+  if(drag.kind==='eng'){ const l=el.closest('.englist'); return l?{type:'eng',syn:l.dataset.syn,el:l.querySelector('.engdrop')}:null; }
+  const row=el.closest('.box .row'); return row?{type:'row',syn:row.dataset.syn,el:row}:null;
+}
+function clearHot(){document.querySelectorAll('.hot').forEach(e=>e.classList.remove('hot'));}
+function move(ev){if(!drag)return;drag.ghost.style.left=ev.clientX+'px';drag.ghost.style.top=ev.clientY+'px';clearHot();const t=targetAt(ev.clientX,ev.clientY);if(t)t.el.classList.add('hot');}
+window.addEventListener('pointermove',move);
+window.addEventListener('pointerup',ev=>{
+  if(!drag) return; const t=targetAt(ev.clientX,ev.clientY); clearHot(); drag.ghost.remove();
+  if(t){const s=syns.find(x=>x.id===t.syn);
+    if(t.type==='eng'&&!s.engrams.find(e=>e.name===drag.name)) s.engrams.push({name:drag.name,shape:drag.shape});
+    else if(t.type==='row') Object.assign(s.rows[t.el.dataset.prop],{sig:drag.name,kind:drag.kind,inv:false,custom:null});}
+  drag=null; render();
+});
+document.querySelectorAll('#canvas > .node .title').forEach(tt=>{
+  tt.addEventListener('pointerdown',ev=>{const n=tt.parentElement,sx=ev.clientX,sy=ev.clientY,ox=n.offsetLeft,oy=n.offsetTop;
+    const mv=e=>{n.style.left=ox+e.clientX-sx+'px';n.style.top=oy+e.clientY-sy+'px';drawWires();};
+    const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);};
+    window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);});
+});
+const tip=document.createElement('div'); tip.id='tip'; document.body.appendChild(tip);
+function showTip(t,ev){tip.textContent=t;tip.style.display='block';tip.style.left=ev.clientX+14+'px';tip.style.top=ev.clientY+16+'px';}
+function hideTip(){tip.style.display='none';}
+let pop=null; function closePop(){if(pop){pop.remove();pop=null;}}
+document.addEventListener('pointerdown',ev=>{if(pop&&document.activeElement&&document.activeElement.type==='color'&&!pop.contains(ev.target)&&ev.target.closest&&ev.target.closest('.tico'))return;if(pop&&!pop.contains(ev.target)&&!ev.target.closest('.icon')&&!ev.target.closest('.outghost')&&!ev.target.closest('.tico')&&!ev.target.closest('.swbtn'))closePop();});
+function place(el,ev){document.body.appendChild(el);el.style.left=Math.min(ev.clientX+10,innerWidth-270)+'px';el.style.top=Math.min(ev.clientY+10,innerHeight-el.offsetHeight-10)+'px';}
+function swatches(r){return '<div class="sw">'+SW.map(([h,n])=>`<div data-c="${h}" title="${n}" style="background:${h}" class="${r.colour===h?'sel':''}"></div>`).join('')+'</div>';}
+function openColour(r,ev,t,plain){closePop();hideTip();pop=document.createElement('div');pop.className='pop';
+  const set=c=>{ if(r.set) r.set(c); else r.colour=c; };
+  pop.innerHTML=`<h4>${t}</h4>`+swatches(r)+(plain?`<label>Any colour</label><div style="display:flex;gap:8px;align-items:center"><input type="color" value="${r.colour||'#ffffff'}" style="width:60px;height:34px;border:none;padding:0;background:none;cursor:pointer"><span style="color:#6b7280">click for the full colour chooser</span></div>`:'<div class="seg"><span>Each Engram\u2019s own</span></div><div style="color:#6b7280">Picking a colour sets it on every plugged Engram. A wired button switches between this colour and each Engram\u2019s own.</div>');
+  pop.querySelectorAll('.sw div').forEach(d=>d.onclick=()=>{set(d.dataset.c);closePop();render();});
+  const cc=pop.querySelector('input[type=color]'); if(cc) cc.onchange=e=>{set(e.target.value);closePop();render();};
+  const own=pop.querySelector('.seg span'); if(own) own.onclick=()=>{set(null);closePop();render();};
+  place(pop,ev);}
+function openOutline(r,ev){closePop();hideTip();pop=document.createElement('div');pop.className='pop';
+  const draw=()=>{pop.innerHTML=`<h4>Outline</h4><label>Thickness: <b>${r.width}px</b></label><input type="range" min="0" max="12" value="${r.width}" style="width:100%">
+    <label>Line</label><div class="seg">${['Solid','Dashed','Dotted'].map(x=>`<span class="${r.style===x?'sel':''}">${x}</span>`).join('')}</div>
+    <label>Colour</label>${swatches(r)}<div class="ok"><span>Done</span></div>`;
+    pop.querySelector('input').oninput=e=>{r.width=+e.target.value;render();pop.querySelector('label b').textContent=r.width+'px';};
+    pop.querySelectorAll('.seg span').forEach(sp=>sp.onclick=()=>{r.style=sp.textContent;render();draw();});
+    pop.querySelectorAll('.sw div').forEach(d=>d.onclick=()=>{r.colour=d.dataset.c;render();draw();});
+    pop.querySelector('.ok span').onclick=closePop;};
+  draw();place(pop,ev);}
+render();
+</script>
+</body>
+</html>

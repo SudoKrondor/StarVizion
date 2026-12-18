@@ -17,11 +17,13 @@ use std::collections::HashSet;
 use eframe::egui::{
     self, Color32, Id, Key, Pos2, Rect, Response, RichText, Stroke, StrokeKind, Ui,
     emath::TSTransform,
+    text::{CCursor, CCursorRange, LayoutJob, TextFormat},
+    text_edit::TextEditOutput,
 };
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, DockState, TabViewer};
 use egui_snarl::ui::{PinPlacement, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
-use egui_snarl::{InPin, InPinId, OutPin, Snarl};
+use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, Endpoint, Engram, Graph, GraphError, GraphPosition, Item, Library, Look,
     NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba, Signal, Synapse, SynapseId,
@@ -30,14 +32,14 @@ use starvizion_model::{
 
 use crate::device_names::DeviceNames;
 use crate::graph_view::{
-    self, Badge, DropEdit, GraphNode, Nib, Piece, PinRole, SignalLabels, Socket, Source, Tint,
-    Unwire,
+    self, Badge, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, SignalLabels, Socket,
+    Source, Tint, Unwire,
 };
 use crate::pieces::{self, NIB_SIZE, PinState};
 use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
-use crate::synapse_check::{CheckCache, suggest_name};
+use crate::synapse_check::{CheckCache, formula_name, suggest_name};
 use crate::vizlet_windows::Readout;
 use crate::{node_panel, window_panel};
 
@@ -85,6 +87,31 @@ struct Document {
     selected: Option<Source>,
     /// Where the graph was last drawn, on screen: the toolbar adds nodes in its middle.
     area: Rect,
+    /// A name being typed in place on this graph.
+    naming: Option<Naming>,
+}
+
+/// A name being typed in place: a new node's title, or a piece's name after a click on it (D43).
+struct Naming {
+    field: NameField,
+    /// What the name is the name of.
+    of: NameOf,
+    text: String,
+    /// The name before typing: Escape keeps it, and typing it again renames nothing.
+    before: String,
+    /// The field has been given the keyboard focus, with its text selected.
+    focused: bool,
+}
+
+/// Where a name is being typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum NameField {
+    /// A new node's title.
+    Title(Source),
+    /// An output's piece.
+    Piece(OutPinId),
+    /// A slot: the piece plugged in, or an unwired input's own name.
+    Slot(InPinId),
 }
 
 impl Default for GraphEditor {
@@ -175,6 +202,7 @@ impl GraphEditor {
             to_screen: TSTransform::IDENTITY,
             selected: None,
             area: Rect::NOTHING,
+            naming: None,
         });
         true
     }
@@ -194,7 +222,7 @@ impl GraphEditor {
         ui: &mut Ui,
         library: &mut Library,
         signals: &SignalTable,
-        names: &DeviceNames,
+        names: &mut DeviceNames,
     ) -> Vec<Item> {
         let mut changed = self.top_row(ui, library);
         let focused = self.focused();
@@ -210,14 +238,21 @@ impl GraphEditor {
         if let (Some(new), Some(index)) = (add, self.document_index(focused)) {
             let document = &mut self.documents[index];
             let at = document.middle();
-            edits.push((
-                focused,
-                add_node(&mut document.vizlet.graph, new, at, library),
-            ));
+            let (added, node) = add_node(&mut document.vizlet.graph, new, at, library);
+            if let Some(node) = node {
+                document.name_new_node(node, library);
+            }
+            edits.push((focused, added));
         }
-        let labels = |signal: &Signal| SignalLabels {
-            title: names.signal_title(signal, signals),
-            piece: pin_names::piece_name(signal, names, signals),
+        let labels = |signal: &Signal| {
+            let piece = pin_names::piece_name(signal, names, signals);
+            SignalLabels {
+                title: names.signal_title(signal, signals),
+                name: names
+                    .signal_name(&signal.device, signal.kind, signal.number, signals)
+                    .map_or_else(|| piece.clone(), str::to_owned),
+                piece,
+            }
         };
         edits.extend(self.dock_area(ui, library, &labels, focused));
         // WHY: a tab closed with its × is gone from the dock; its document goes with it.
@@ -226,8 +261,16 @@ impl GraphEditor {
             .retain(|document| open.contains(&document.vizlet.id()));
         self.renaming
             .take_if(|renaming| !open.contains(&renaming.id));
-        for (id, edits) in edits {
+        for (id, mut edits) in edits {
+            let renamed = std::mem::take(&mut edits.renamed);
             changed.extend(self.take_edits(id, edits, library));
+            let Some(index) = self.document_index(id) else {
+                continue;
+            };
+            let graph = &self.documents[index].vizlet.graph;
+            for (of, typed) in renamed {
+                changed.extend(rename(&of, &typed, graph, library, (signals, names)));
+            }
         }
         changed
     }
@@ -553,6 +596,19 @@ impl TabViewer for Tabs<'_> {
 }
 
 impl Document {
+    /// Opens a node just added for its name to be typed, its default name selected (Escape keeps
+    /// it).
+    fn name_new_node(&mut self, node: NodeId, library: &Library) {
+        let name = self.vizlet.graph.label(node, library);
+        self.naming = Some(Naming {
+            field: NameField::Title(Source::Node(node)),
+            of: NameOf::Item(node),
+            text: name.clone(),
+            before: name,
+            focused: false,
+        });
+    }
+
     /// Takes the wires off pins a Synapse of this Vizlet no longer has. Returns whether any went.
     fn remove_pin_wires(&mut self, synapse: SynapseId, ports: &[Port]) -> bool {
         let before = self.vizlet.graph.wires().len();
@@ -578,6 +634,7 @@ impl Document {
         ui.style_mut().interaction.selectable_labels = false;
         let id = ui.make_persistent_id(("vizlet_graph", self.vizlet.id()));
         let widget = SnarlWidget::new().id(id).style(graph_style());
+        let vizlet_id = self.vizlet.id();
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
             library,
@@ -587,6 +644,8 @@ impl Document {
             click: plain_click(ui),
             clicked: None,
             selected: self.selected,
+            naming: &mut self.naming,
+            vizlet: vizlet_id,
         };
         // WHY: egui-snarl's own response does not tell whether the pointer is on the graph: it
         // does not count as under the pointer while a node is, and its rectangle is not always in
@@ -757,12 +816,15 @@ struct Edits {
     /// New Synapses, Engrams and NeuroNodes, already in the library, to be saved.
     items: Vec<Item>,
     refused: Option<String>,
+    /// Names typed in place, to be given to what they name.
+    renamed: Vec<(NameOf, String)>,
 }
 
 impl Edits {
     fn merge(&mut self, other: Edits) {
         self.graph_changed |= other.graph_changed;
         self.items.extend(other.items);
+        self.renamed.extend(other.renamed);
         if other.refused.is_some() {
             self.refused = other.refused;
         }
@@ -839,8 +901,13 @@ fn new_vizlet_name(library: &Library) -> String {
 }
 
 /// Makes a new Synapse, Engram or NeuroNode as the mockup's toolbar does, puts it in the library
-/// and adds it to the graph at `at`.
-fn add_node(graph: &mut Graph, new: NewNode, at: GraphPosition, library: &mut Library) -> Edits {
+/// and adds it to the graph at `at`. Returns the edits and the node, if it was added.
+fn add_node(
+    graph: &mut Graph,
+    new: NewNode,
+    at: GraphPosition,
+    library: &mut Library,
+) -> (Edits, Option<NodeId>) {
     let (kind, item) = match new {
         NewNode::Synapse => {
             let synapse = Synapse::new("New Synapse");
@@ -861,9 +928,89 @@ fn add_node(graph: &mut Graph, new: NewNode, at: GraphPosition, library: &mut Li
             )
         }
     };
-    let mut edits = Edits::from_result(graph.add_node(kind, at, library).map(|_| ()));
+    let added = graph.add_node(kind, at, library);
+    let node = added.as_ref().ok().copied();
+    let mut edits = Edits::from_result(added.map(|_| ()));
     edits.items.push(item);
-    edits
+    (edits, node)
+}
+
+/// Gives what a piece's name is the name of (D43) the name `typed`. Returns the item changed, to
+/// be saved, already in the library; a Signal's name goes into `names`, which saves it in its
+/// device's `.svdevice` file (D45). A blank name takes a Signal's name away, so it is called
+/// `Axis1` again, and renames nothing else.
+fn rename(
+    of: &NameOf,
+    typed: &str,
+    graph: &Graph,
+    library: &mut Library,
+    (signals, names): (&SignalTable, &mut DeviceNames),
+) -> Option<Item> {
+    let name = typed.trim();
+    let item = match of {
+        NameOf::Signal(signal) => {
+            tracing::info!(to = %name, "Signal renamed on its piece");
+            let (device, kind, number) = (&signal.device, signal.kind, signal.number);
+            names.set_signal_name(device, kind, number, signals, name.to_owned());
+            return None;
+        }
+        NameOf::Item(node) => {
+            if name.is_empty() {
+                return None;
+            }
+            let renamed = |old: &mut String| (old != name).then(|| name.clone_into(old));
+            match &graph.node(*node)?.kind {
+                NodeKind::Signal(_) => return None,
+                NodeKind::Synapse(id) => {
+                    let mut synapse = library.synapse(*id)?.clone();
+                    renamed(&mut synapse.name)?;
+                    Item::Synapse(synapse)
+                }
+                NodeKind::Engram(id) => {
+                    let mut engram = library.engram(*id)?.clone();
+                    renamed(&mut engram.name)?;
+                    Item::Engram(engram)
+                }
+                NodeKind::NeuroNode(id) => {
+                    let mut neuronode = library.neuronode(*id)?.clone();
+                    renamed(&mut neuronode.name)?;
+                    Item::NeuroNode(neuronode)
+                }
+            }
+        }
+        NameOf::Input(node, pin) => {
+            let before = synapse_at(graph, library, *node)?;
+            let mut synapse = before.clone();
+            node_panel::rename_input(&mut synapse, *pin, typed);
+            if synapse == *before {
+                return None;
+            }
+            Item::Synapse(synapse)
+        }
+        NameOf::Output(node, pin) => {
+            // WHY: an output's name is the name the next Synapse's input reads, so it is a
+            // StarCalc name, as in the Selected Node panel (Alan's 13b answer 3A).
+            let name = formula_name(typed);
+            let mut synapse = synapse_at(graph, library, *node)?.clone();
+            let output = synapse.output_mut(*pin)?;
+            if name.is_empty() || output.name == name {
+                return None;
+            }
+            output.name = name;
+            Item::Synapse(synapse)
+        }
+    };
+    tracing::info!(to = %name, "renamed on its piece");
+    insert_item(library, item.clone());
+    Some(item)
+}
+
+/// The Synapse of the node `node`.
+fn synapse_at<'a>(graph: &Graph, library: &'a Library, node: NodeId) -> Option<&'a Synapse> {
+    match graph.node(node)?.kind {
+        NodeKind::Synapse(id) => library.synapse(id),
+        _ => None,
+    }
 }
 
 fn new_engram() -> Engram {
@@ -924,7 +1071,7 @@ fn add_pin(
     Edits {
         graph_changed: true,
         items: vec![Item::Synapse(synapse)],
-        refused: None,
+        ..Edits::default()
     }
 }
 
@@ -941,9 +1088,93 @@ struct Viewer<'a> {
     clicked: Option<Source>,
     /// The node to outline as selected.
     selected: Option<Source>,
+    /// The name being typed in place, if any.
+    naming: &'a mut Option<Naming>,
+    /// The Vizlet shown, which keeps the ids of its pieces apart from another graph's.
+    vizlet: VizletId,
 }
 
 impl Viewer<'_> {
+    /// The id of the piece or name field at `field`: the same every frame, and apart from
+    /// another graph's.
+    fn id(&self, what: &str, field: NameField) -> Id {
+        Id::unique((what, self.vizlet, field))
+    }
+
+    /// Whether a name is being typed at `field`.
+    fn naming_at(&self, field: NameField) -> bool {
+        self.naming
+            .as_ref()
+            .is_some_and(|naming| naming.field == field)
+    }
+
+    /// Opens `field` for typing the name of `of`, starting from its name now. A name still being
+    /// typed elsewhere is kept first.
+    fn start_naming(&mut self, field: NameField, of: NameOf) {
+        if let Some(naming) = self.naming.take() {
+            self.keep(naming);
+        }
+        let name = self.current_name(&of);
+        *self.naming = Some(Naming {
+            field,
+            of,
+            text: name.clone(),
+            before: name,
+            focused: false,
+        });
+    }
+
+    /// The name `of` has now, which typing starts from.
+    fn current_name(&self, of: &NameOf) -> String {
+        match of {
+            NameOf::Signal(signal) => (self.signal_labels)(signal).name,
+            NameOf::Item(node) => self.graph.label(*node, self.library),
+            NameOf::Input(node, pin) => synapse_at(self.graph, self.library, *node)
+                .and_then(|synapse| synapse.inputs().iter().find(|input| input.id() == *pin))
+                .map(|input| input.name.clone())
+                .unwrap_or_default(),
+            NameOf::Output(node, pin) => synapse_at(self.graph, self.library, *node)
+                .and_then(|synapse| synapse.outputs().iter().find(|output| output.id() == *pin))
+                .map(|output| output.name.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Follows the name field at `field`, drawn as `output`: the first time it takes the focus
+    /// with its text selected; Enter or a click elsewhere keeps the name, Escape drops it.
+    fn typed(&mut self, ui: &Ui, field: NameField, output: TextEditOutput) {
+        let Some(naming) = self.naming.as_mut().filter(|naming| naming.field == field) else {
+            return;
+        };
+        if !naming.focused {
+            output.response.request_focus();
+            let mut state = output.state;
+            let end = CCursor::new(naming.text.chars().count());
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
+            state.store(ui.ctx(), output.response.id);
+            naming.focused = true;
+            return;
+        }
+        if !output.response.lost_focus() {
+            return;
+        }
+        let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+        if let Some(naming) = self.naming.take()
+            && !escaped
+        {
+            self.keep(naming);
+        }
+    }
+
+    /// Hands a typed name on to be given to what it names, unless it is unchanged.
+    fn keep(&mut self, naming: Naming) {
+        if naming.focused && naming.text != naming.before {
+            self.edits.renamed.push((naming.of, naming.text));
+        }
+    }
+
     fn unwire(&mut self, snarl: &Snarl<GraphNode>, to: InPinId) {
         let result = match graph_view::unwire(snarl, to) {
             None => return,
@@ -1066,7 +1297,7 @@ impl Viewer<'_> {
         self.edits.merge(Edits {
             graph_changed: true,
             items: vec![Item::Synapse(after)],
-            refused: None,
+            ..Edits::default()
         });
     }
 }
@@ -1095,9 +1326,23 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         ui: &mut Ui,
         snarl: &mut Snarl<GraphNode>,
     ) {
-        let node = &snarl[node];
-        ui.label(RichText::new(&node.title).strong().color(Color32::WHITE));
-        if let Some(badge) = node.badge {
+        let shown = &snarl[node];
+        let (source, kind, badge) = (shown.source, shown.kind, shown.badge);
+        let field = NameField::Title(source);
+        if self.naming_at(field) {
+            let id = self.id("name_field", field);
+            let naming = self.naming.as_mut().expect("a name is being typed here");
+            let output = egui::TextEdit::singleline(&mut naming.text)
+                .id(id)
+                .desired_width(TITLE_FIELD_WIDTH)
+                .show(ui);
+            self.typed(ui, field, output);
+        } else {
+            ui.label(RichText::new(&shown.title).strong().color(Color32::WHITE));
+        }
+        ui.add_space(KIND_GAP);
+        ui.label(kind_tag(kind, ui));
+        if let Some(badge) = badge {
             let (text, colour) = badge_look(badge);
             ui.label(RichText::new(text).small().strong().color(colour));
         }
@@ -1125,10 +1370,24 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         } else {
             PinState::Plugged
         };
-        let (body, look) = pieces::show(ui, &graph_pin.label, graph_pin.nib, state);
+        let field = NameField::Slot(pin.id);
+        if self.naming_at(field) {
+            let id = self.id("name_field", field);
+            let naming = self.naming.as_mut().expect("a name is being typed here");
+            let (output, look) = pieces::show_field(ui, &mut naming.text, id, graph_pin.nib, state);
+            self.typed(ui, field, output);
+            return look;
+        }
+        let id = self.id("piece", field);
+        let (body, look) = pieces::show(ui, id, &graph_pin.label, graph_pin.nib, state);
         self.take_drop(&body, snarl, pin.id);
         if state == PinState::Plugged && body.drag_started() {
             self.pull_off(ui.ctx(), snarl, pin);
+        }
+        if body.clicked()
+            && let Some(of) = graph_pin.name_of.clone()
+        {
+            self.start_naming(field, of);
         }
         if let (Source::Node(node), PinRole::Port(Port::Pin(id))) = (source, graph_pin.role)
             && ui
@@ -1154,7 +1413,23 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
         let graph_pin = &snarl[pin.id.node].outputs[pin.id.output];
-        let (body, look) = pieces::show(ui, &graph_pin.label, graph_pin.nib, PinState::Piece);
+        let field = NameField::Piece(pin.id);
+        if self.naming_at(field) {
+            let id = self.id("name_field", field);
+            let naming = self.naming.as_mut().expect("a name is being typed here");
+            let (output, look) =
+                pieces::show_field(ui, &mut naming.text, id, graph_pin.nib, PinState::Piece);
+            self.typed(ui, field, output);
+            return look;
+        }
+        let id = self.id("piece", field);
+        let (body, look) = pieces::show(ui, id, &graph_pin.label, graph_pin.nib, PinState::Piece);
+        if body.clicked()
+            && let Some(of) = graph_pin.name_of.clone()
+        {
+            self.start_naming(field, of);
+            return look;
+        }
         if body.drag_started()
             && let Some(piece) = graph_view::piece(snarl, pin.id)
         {
@@ -1285,11 +1560,36 @@ fn tint_colour(tint: Tint) -> Color32 {
     }
 }
 
+/// How wide a new node's title field is while its name is typed.
+const TITLE_FIELD_WIDTH: f32 = 160.0;
+/// The space between a title and its kind tag, beyond the usual space between items (Mockup E:
+/// 8 points in all).
+const KIND_GAP: f32 = 2.0;
+
+/// The kind tag after a node's title: small capitals, spaced out, in a light shade of the kind's
+/// colour (Mockup E).
+fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
+    let colour = match kind {
+        Kind::Signal => Color32::from_rgb(0xFF, 0xD9, 0xB0),
+        Kind::Engram => Color32::from_rgb(0xF3, 0xE6, 0xA3),
+        Kind::Synapse | Kind::MotorSynapse | Kind::SensorySynapse => {
+            Color32::from_rgb(0x8F, 0xE3, 0xEF)
+        }
+        Kind::NeuroNode | Kind::Vizlet => Color32::from_rgb(0xD6, 0xDC, 0xE4),
+    };
+    let size = egui::TextStyle::Small.resolve(ui.style()).size;
+    let format = TextFormat {
+        font_id: egui::FontId::proportional(size),
+        color: colour.gamma_multiply(0.85),
+        extra_letter_spacing: size * 0.14,
+        valign: egui::Align::Center,
+        ..TextFormat::default()
+    };
+    LayoutJob::single_section(kind.tag().to_owned(), format)
+}
+
 fn badge_look(badge: Badge) -> (&'static str, Color32) {
     match badge {
-        Badge::Plain => ("PLAIN", Color32::from_rgb(0xA0, 0xAE, 0xC0)),
-        Badge::Sensory => ("SENSORY", Color32::from_rgb(0x33, 0xD7, 0xE8)),
-        Badge::Motor => ("MOTOR", Color32::from_rgb(0xB7, 0x8C, 0xD9)),
         Badge::Live => ("LIVE", Color32::from_rgb(0x4F, 0xC5, 0x6B)),
         Badge::Static => ("STATIC", Color32::from_rgb(0x8F, 0xA0, 0xAD)),
     }
@@ -1337,6 +1637,7 @@ mod tests {
                     to_screen: TSTransform::IDENTITY,
                     selected: None,
                     area: Rect::NOTHING,
+                    naming: None,
                 },
                 library,
                 time: 0.0,
@@ -1390,10 +1691,53 @@ mod tests {
         }
     }
 
+    impl Bench {
+        /// Where the piece or slot at `field` was last drawn, on screen.
+        fn piece_rect(&self, field: NameField) -> Rect {
+            let id = Id::unique(("piece", self.document.vizlet.id(), field));
+            let rect = self
+                .context
+                .read_response(id)
+                .expect("the piece was drawn")
+                .rect;
+            // WHY: egui-snarl draws its nodes on a layer moved and zoomed to the graph's view.
+            self.document.to_screen * rect
+        }
+
+        fn click_screen(&mut self, pos: Pos2) {
+            self.frame(vec![Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                self.frame(vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }]);
+            }
+        }
+
+        fn type_text(&mut self, text: &str) -> Edits {
+            self.frame(vec![Event::Text(text.to_owned())])
+        }
+
+        /// Adds a node as the toolbar does, its title open for typing, and draws it.
+        fn add(&mut self, new: NewNode) -> NodeId {
+            let at = GraphPosition { x: 0.0, y: 200.0 };
+            let (_, node) = add_node(&mut self.document.vizlet.graph, new, at, &mut self.library);
+            let node = node.expect("the node was added");
+            self.document.name_new_node(node, &self.library);
+            for _ in 0..2 {
+                self.frame(Vec::new());
+            }
+            node
+        }
+    }
+
     fn axis_labels(_: &Signal) -> SignalLabels {
         SignalLabels {
             title: "Axis 1".to_owned(),
             piece: "Axis1".to_owned(),
+            name: "Axis1".to_owned(),
         }
     }
 
@@ -1609,10 +1953,10 @@ mod tests {
             events,
             ..RawInput::default()
         };
-        let names = DeviceNames::unsaved();
+        let mut names = DeviceNames::unsaved();
         let signals = SignalTable::default();
         let mut output = context.run_ui(input, |ui| {
-            editor.show(ui, library, &signals, &names);
+            editor.show(ui, library, &signals, &mut names);
         });
         output.textures_delta.clear();
     }
@@ -1778,6 +2122,7 @@ mod tests {
     /// so the graph shows the result.
     fn with_viewer(bench: &mut Bench, act: impl FnOnce(&mut Viewer, &Snarl<GraphNode>)) -> Edits {
         let snarl = bench.document.snarl.clone();
+        let vizlet_id = bench.document.vizlet.id();
         let mut viewer = Viewer {
             graph: &mut bench.document.vizlet.graph,
             library: &mut bench.library,
@@ -1787,6 +2132,8 @@ mod tests {
             click: None,
             clicked: None,
             selected: None,
+            naming: &mut bench.document.naming,
+            vizlet: vizlet_id,
         };
         act(&mut viewer, &snarl);
         let edits = viewer.edits;
@@ -1989,6 +2336,212 @@ mod tests {
         assert!(
             bench.document.vizlet.graph.wires().is_empty(),
             "the Engram's wire and the drawing's both go"
+        );
+    }
+
+    #[test]
+    fn a_new_nodes_title_opens_with_its_name_selected_and_enter_keeps_what_was_typed() {
+        let mut bench = Bench::new();
+        let node = bench.add(NewNode::Synapse);
+        let naming = bench.document.naming.as_ref().expect("the title is open");
+        assert_eq!(naming.field, NameField::Title(Source::Node(node)));
+        assert_eq!(naming.text, "New Synapse");
+
+        bench.type_text("Pitch Gauge");
+        let edits = bench.press(Key::Enter);
+
+        assert_eq!(
+            edits.renamed,
+            [(NameOf::Item(node), "Pitch Gauge".to_owned())],
+            "the typed text replaced the selected name"
+        );
+        assert!(bench.document.naming.is_none());
+    }
+
+    #[test]
+    fn escape_keeps_a_new_nodes_default_name() {
+        let mut bench = Bench::new();
+        bench.add(NewNode::Engram);
+
+        bench.type_text("Throttle Bar");
+        let edits = bench.press(Key::Escape);
+
+        assert!(edits.renamed.is_empty());
+        assert!(bench.document.naming.is_none());
+    }
+
+    #[test]
+    fn a_click_on_a_pieces_name_opens_it_for_typing() {
+        let mut bench = Bench::new();
+        let [_, engram, _, _] = bench_nodes(&bench);
+        let field = NameField::Piece(out_pin(&bench, Source::Node(engram), 0));
+        let at = bench.piece_rect(field).center();
+
+        bench.click_screen(at);
+
+        let naming = bench.document.naming.as_ref().expect("the piece is open");
+        assert_eq!(
+            (naming.field, &naming.of, naming.text.as_str()),
+            (field, &NameOf::Item(engram), "New Circle")
+        );
+        bench.frame(Vec::new());
+        bench.type_text("Dot");
+        let edits = bench.press(Key::Enter);
+        assert_eq!(edits.renamed, [(NameOf::Item(engram), "Dot".to_owned())]);
+    }
+
+    #[test]
+    fn a_click_on_a_filled_slot_names_the_piece_plugged_in_and_a_drag_pulls_it_off() {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        let (value_socket, _) = sockets(&bench, xy);
+        with_viewer(&mut bench, |viewer, snarl| {
+            viewer.edits = viewer.drop_signal(snarl, &axis(1), value_socket);
+        });
+        bench.frame(Vec::new());
+        let field = NameField::Slot(in_pin(&bench, Source::Node(xy), 0));
+        let at = bench.piece_rect(field).center();
+
+        bench.click_screen(at);
+        let naming = bench.document.naming.take().expect("the slot is open");
+        assert!(matches!(naming.of, NameOf::Signal(_)), "{:?}", naming.of);
+        assert_eq!(naming.text, "Axis1");
+        for _ in 0..2 {
+            bench.frame(Vec::new());
+        }
+
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.frame(vec![Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }]);
+        for step in 1..=4 {
+            let to = at + vec2(0.0, 15.0 * step as f32);
+            bench.frame(vec![Event::PointerMoved(to)]);
+        }
+
+        assert!(egui::DragAndDrop::has_payload_of_type::<DraggedPiece>(
+            &bench.context
+        ));
+        assert!(bench.document.naming.is_none(), "a drag renames nothing");
+        assert!(
+            bench.document.vizlet.graph.wires().is_empty(),
+            "the Signal was pulled off"
+        );
+    }
+
+    /// The bench's graph with an axis wired into the first Synapse's `Axis1`, and an output
+    /// `Speed` on it.
+    fn renaming_bench() -> (Bench, NodeId, PinId, PinId) {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        let mut synapse = synapse(&bench, xy).clone();
+        let input = synapse.add_input("Trim", starvizion_model::ValueType::Number);
+        synapse.slots.x = Some("Trim * 2".to_owned());
+        let output = synapse.add_output("Speed", starvizion_model::ValueType::Number, "1");
+        bench.library.insert_synapse(synapse);
+        (bench, xy, input, output)
+    }
+
+    fn rename_in(
+        bench: &mut Bench,
+        of: &NameOf,
+        typed: &str,
+        names: &mut DeviceNames,
+    ) -> Option<Item> {
+        let signals = SignalTable::default();
+        let graph = &bench.document.vizlet.graph;
+        rename(of, typed, graph, &mut bench.library, (&signals, names))
+    }
+
+    #[test]
+    fn renaming_on_the_piece_renames_the_item_output_or_input_it_names() {
+        let (mut bench, xy, input, output) = renaming_bench();
+        let [_, engram, neuronode, _] = bench_nodes(&bench);
+        let mut names = DeviceNames::unsaved();
+
+        for (node, name) in [(xy, "Pitch Gauge"), (engram, "Dot"), (neuronode, "Stick")] {
+            let saved = rename_in(
+                &mut bench,
+                &NameOf::Item(node),
+                &format!(" {name} "),
+                &mut names,
+            );
+            assert!(saved.is_some(), "{name} is handed back to be saved");
+            assert_eq!(
+                bench.document.vizlet.graph.label(node, &bench.library),
+                name
+            );
+        }
+        rename_in(
+            &mut bench,
+            &NameOf::Output(xy, output),
+            "top speed",
+            &mut names,
+        );
+        rename_in(
+            &mut bench,
+            &NameOf::Input(xy, input),
+            "Fine Trim",
+            &mut names,
+        );
+
+        let synapse = synapse(&bench, xy);
+        assert_eq!(synapse.outputs()[0].name, "TopSpeed", "a StarCalc name");
+        assert_eq!(synapse.inputs()[0].name, "FineTrim");
+        assert_eq!(
+            synapse.slots.x.as_deref(),
+            Some("FineTrim * 2"),
+            "formulas follow"
+        );
+    }
+
+    #[test]
+    fn a_blank_or_unchanged_name_on_a_piece_renames_nothing() {
+        let (mut bench, xy, _, output) = renaming_bench();
+        let mut names = DeviceNames::unsaved();
+
+        for (of, typed) in [
+            (NameOf::Item(xy), "   "),
+            (NameOf::Item(xy), "New Synapse"),
+            (NameOf::Output(xy, output), "Speed"),
+            (NameOf::Output(xy, output), "!!"),
+        ] {
+            assert!(
+                rename_in(&mut bench, &of, typed, &mut names).is_none(),
+                "{typed:?}"
+            );
+        }
+        assert_eq!(synapse(&bench, xy).name, "New Synapse");
+    }
+
+    #[test]
+    fn renaming_a_signals_piece_names_the_signal_on_its_device() {
+        let mut bench = Bench::new();
+        let mut names = DeviceNames::unsaved();
+        let signals = SignalTable::default();
+        let signal = axis(1).signal();
+
+        let saved = rename_in(
+            &mut bench,
+            &NameOf::Signal(signal.clone()),
+            "Roll (L)",
+            &mut names,
+        );
+
+        assert!(
+            saved.is_none(),
+            "no Vizlet file changes for a Signal's name"
+        );
+        let name = names.signal_name(&signal.device, signal.kind, signal.number, &signals);
+        assert_eq!(name, Some("Roll (L)"));
+        rename_in(&mut bench, &NameOf::Signal(signal.clone()), " ", &mut names);
+        let name = names.signal_name(&signal.device, signal.kind, signal.number, &signals);
+        assert_eq!(
+            name, None,
+            "a blank name gives the Signal its own name back"
         );
     }
 }

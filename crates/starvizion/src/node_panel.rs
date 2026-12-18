@@ -310,7 +310,7 @@ fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, wired: &
 
 /// Renames an unwired input to `typed`, as a StarCalc name, and every formula that reads it. A
 /// name in use gets a number (`suggest_name`); one with nothing usable in it is ignored.
-fn rename_input(synapse: &mut Synapse, id: PinId, typed: &str) {
+pub(crate) fn rename_input(synapse: &mut Synapse, id: PinId, typed: &str) {
     let Some(old) = synapse.inputs().iter().find(|input| input.id() == id) else {
         return;
     };

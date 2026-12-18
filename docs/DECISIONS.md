@@ -825,7 +825,8 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 
 *Alan, 2026-12-12, completed with Alan's answers of 2026-12-13. Built so far: serials and device names (Render and
 editor slice 13a), one name per pin (13b), pieces, sockets and the three kinds (13c, 2026-12-16). Renaming on the
-piece and dragging a pin into a formula are slice 13d.*
+piece, 13d (2026-12-17). Dragging a pin onto a slot box is dropped by
+[D48](#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels).*
 
 **Look**
 
@@ -847,7 +848,7 @@ piece and dragging a pin into a formula are slice 13d.*
 **Sockets**
 
 - **Every receiver ends in a dashed drop socket.** Synapse: one for a Signal or a value, and "drop an Engram or
-  Synapse here". NeuroNode: "drop an Engram or Synapse here". Vizlet: "drop a layer here", the list order being the
+  Synapse here". NeuroNode: "drop an Engram or Synapse here". Vizlet: "drop a layer here" (*"drop a NeuroNode here" since D48*), the list order being the
   stack, first on top. Dropping a piece creates the input and draws the wire.
 - **A Synapse's socket always adds a pin**, with no limit for now. Dropping on a filled slot replaces what is there.
 - **One piece can feed many Synapses.** Engrams and Synapse drawings can also go to a NeuroNode; a Signal never can.
@@ -894,8 +895,8 @@ replaces the Sensory and Motor buttons, and a new Synapse is empty: drop sockets
 - **Serials come from SDL3** (*checked on Windows, 2026-12-13*). `SDL_GetJoystickSerial` returns nothing for a stick
   SDL reads through DirectInput, but `SDL_hid_enumerate`, in the SDL already built in, lists the serial under the
   same device path (ignoring case). No hidapi crate, no guessing per brand, nothing written to the Windows registry.
-- **A pin can be dragged onto a slot box** (X, Y and the rest of "What it changes") to insert its name. Typing still
-  works.
+- ~~**A pin can be dragged onto a slot box**~~ (X, Y and the rest of "What it changes") to insert its name. *Dropped
+  by D48 (2026-12-17): a Signal goes onto a property row instead.*
 
 **What it changes:** D35's Pick 2 (a label and a variable, the variable fixed once a formula uses it) and Render
 slice 10's two fields; D22's two kinds of Synapse, a time-only one without an Engram now being plain, not Motor; the
@@ -1008,3 +1009,71 @@ design and the tests: [click-through-method-6.md](click-through-method-6.md),
 for a transparent OpenGL configuration without requiring one: a system without one shows the window with an opaque
 background and a warning in the Output Log, instead of stopping StarVizion. A window whose OpenGL fails is closed and
 logged once, and tried again when its window is switched off and on.
+
+## D48. The Synapse node: Engram properties box, Outputs box, Fit and Pixels
+
+*Alan, 2026-12-17, answering the 13d questions ([Synapse-Answers-2026-12-17.md](Synapse-Answers-2026-12-17.md)).
+Visual reference: [Mockup E](mockups/Synapse-Mockup-E.html), which replaces Mockup C; its nibs, colours and `* 200`
+are stand-ins, and the app keeps the nibs and notches of D43. Built in Render and editor slices 13d (names), 13e (the
+boxes) and 13f (pickers, outline, ants), all before 5b.*
+
+**The node**
+
+- **Split 50/50:** the Engram properties box on the left, the Outputs box on the right, the same width, rows the same
+  height. The box has one row per property of the plugged Engrams; a row only some have says so ("New Square only").
+- **One Signal per row.** No stacking and no "use in formula" notch. A Synapse's value output also drops onto a row,
+  like a Signal. The Signal socket and "drag a pin onto a slot box" (D43) go.
+- **An unwired row** leaves each Engram its own value, as a blank slot does today; its chip reads "not wired". A row
+  driven by a typed formula shows the formula's start ("ƒ time * 90") in place of the chip.
+- **Warnings.** Wiring never warns: a row driving a property an Engram lacks skips that Engram. A typed formula that
+  is wrong (it reads a setting an Engram lacks) gets a Problems entry and turns red where it was typed.
+- **X and Y units:** each row has its own small square bevelled button beside ƒ, a little apart. "Normalised" is
+  called **Fit** everywhere in the UI (1 = edge of the NeuroNode; icon: a frame with 8 arrows out from the centre);
+  pressed it becomes **Pixels** (icon: a 4 × 4 dot grid). The tooltip names the state ("Fit: 1 = edge of NeuroNode",
+  "Pixels: 1 = 1 pixel from centre"). The formula text does not change; the formula view may add "(fit)" or "(px)".
+- **A Signal on a colour row:** a button flips between each Engram's own colour (off) and the picked colour (on); an
+  axis blends from own (−1) to picked (1); with nothing picked, "on" is the Engram's own colour. Other looks come only
+  from typed formulas. **Plugin Signals can carry a colour** (Elite Intel saying "look at this"), which a colour row
+  takes directly. Signals never carry text style or font.
+- **Outline:** every Engram gets an outline colour apart from its fill, a line style (solid, dashed, dotted) and the
+  dash spacing; the outline picker sets thickness, colour, dashes and spacing, and the Synapse has rows for them.
+  Old files may break (D9).
+- **×:** on a property row it unplugs the Signal and the row stays; on an Engram notch it removes that Engram, and
+  the last one takes the box with it; on an output piece it deletes the output.
+
+**Outputs**
+
+- Every Synapse has an Outputs box. Each row: a round bevelled button by type (number: Decimal, Whole number, Time as
+  1:30, Percent, Angle; on/off: the button is the switch, Off at first, dark when On; colour: shows the colour and
+  opens the picker, swatches plus "Any colour"; text: a style flyout with bold, italic, underline, strikethrough,
+  font family and size, no font colour, previewed in a row that never grows); one text box "name = value or
+  formula" (`timer = 60`), the name before `=` being the pull-off piece's name, a rename updating every row it is
+  plugged into; ƒ beside the piece for a bigger editor; the piece on the right edge with × inside it on the left.
+- Under the box, "+ output here" with four round bevelled buttons (#, ⏻, a colour wheel, A) adds an output named
+  Out1, Out2 and on. Gradient outputs are undecided and not built.
+
+**Kinds and chaining**
+
+- **No Engram:** no Engram properties box and no draw piece, only "drop an Engram here" on the left and the Outputs
+  side on the right. With only outputs it is a **constants Synapse** (`AxesMultiplier = 200`). A plain Synapse takes
+  no Signals. Title kinds: no Engram = **SYNAPSE**, Engram only = **MOTOR SYNAPSE**, Engram and a Signal =
+  **SENSORY SYNAPSE**.
+- **Chaining drawings:** a Synapse's drawing plugs into another Synapse's Engram notches, and its Engrams add their
+  rows. One Engram may feed several Synapses, both ends of a chain included; it is then drawn twice, and that is
+  wanted.
+- **Extra values in formulas:** plug a constants Synapse into another Synapse's "drop an Engram here" socket; its
+  output names can then be read in any row formula there (`X = LateralThrust * AxesMultiplier`). Otherwise a formula
+  reads only the Signals on its Synapse's rows.
+- **The Selected Node panel stays as it is**, showing the same things the same way; what is wired on the node fills
+  into it and the two stay in step, so the long list of everything on the node can still be seen.
+- **Marching ants** on Signal wires always march while the main window is open and visible, and cost nothing while
+  it is hidden or minimised; if that costs too much, dashed wires that do not move. What they cost is reported.
+
+**Names** (slice 13d, from the brief): a new node's title opens for typing, its name selected, Escape keeping the
+default; a piece is renamed in place by clicking its name; title bars carry kind tags; the Vizlet's empty socket
+reads "drop a NeuroNode here".
+
+**What it changes:** D33's slot list becomes the Engram properties box; D43's Signal socket, "drag a pin onto a slot
+box" and the SENSORY / MOTOR / PLAIN badges; "Normalised" in D33, `signals-and-synapses.md` and `ui-layout.md` (the
+stored value keeps its name until 13e). Undo (D24, Render slice 7) is not part of these slices; where it goes is asked in
+`Questions-for-Alan-13d.md`.

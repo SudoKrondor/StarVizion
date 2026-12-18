@@ -88,7 +88,9 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
 Fields from plugins and providers (Elite Intel, Frameshift Command, third-party plugins, D8 and D12) are Signals
 too, used the same way as a controller axis. Their names come from the plugin. How app data arrives (plugin,
 socket, file-watch or a mix) is Krondor's call. Whether plugin Signals can carry StarCalc's colour and text types as
-well as numbers and booleans is open. *YouTube chat's Signals carry text (D31, Krondor, 2026-12-05).*
+well as numbers and booleans is open. *YouTube chat's Signals carry text (D31, Krondor, 2026-12-05).* *Alan,
+2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)): plugin Signals can carry a colour (Elite Intel sending one to say "look at this"), which a
+colour row takes directly; Signals never carry text style or font.*
 
 ### YouTube Chat Signals
 
@@ -195,6 +197,11 @@ Render and editor slice 13c):* three kinds. A new Synapse is empty, so it starts
 | **Motor Synapse** | an Engram (straight from an Engram, or another Synapse's drawing), no Signal | no; usable on Static and Live layers |
 | **Plain Synapse** | neither: it may still compute outputs from `time` and constants (Pulse, Breathe) for other Synapses | no |
 
+*Alan, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):* the title bar's kind tag reads SYNAPSE (no Engram), MOTOR SYNAPSE (an Engram only)
+or SENSORY SYNAPSE (an Engram and a Signal). A plain Synapse with only outputs is a **constants Synapse**
+(`AxesMultiplier = 200`); it takes no Signals. Plugged into another Synapse's "drop an Engram here" socket, its output
+names can be read in any of that Synapse's row formulas. A row takes one Signal.
+
 ### Engrams and slots
 
 *Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).*
@@ -222,7 +229,9 @@ no input pins. A Synapse is where it is moved and changed:
   `smooth()` and `rising()` calls remember separately for each. A slot that reads a setting an Engram does not
   have fails for that Engram only, with a warning in Problems. Reading a gradient Engram's `engram.Colour` keeps
   that Engram's own value, gradient included, without a warning.
-- **X and Y units.** X and Y each have a **Units** dropdown, saved with the Synapse. **Normalised** (the default): 1
+- **X and Y units.** *From Render 13e ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):
+  Normalised is called **Fit** in the UI, and each X and Y row on the node has its own units button.* X and Y each
+  have a **Units** dropdown, saved with the Synapse. **Normalised** (the default): 1
   is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a non-square NeuroNode
   turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`X = Axis1 * 200`).
   Filling only X, or only Y, locks movement to one direction. Positive X is right, positive Y is down. Shape settings

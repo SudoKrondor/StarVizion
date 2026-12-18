@@ -306,7 +306,7 @@ impl StarVizionApp {
                 );
             }
             EditorPart::Graph => {
-                let (signals, names) = (&self.signals, &self.names);
+                let (signals, names) = (&self.signals, &mut self.names);
                 let library = &mut self.library;
                 changed.extend(self.graph_editor.show(ui, library, signals, names));
             }

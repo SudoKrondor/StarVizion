@@ -30,9 +30,9 @@ only when something it shows changed.
 | `crates/starvizion/src/ui_layout.rs` | `Layout`, `LayoutFile`: the main window's place and size, panel sizes, view and the Vizlet tabs' dock layout in `ui-layout.json`, saved when something moves | D46 |
 | `crates/starvizion/src/library_view.rs` | The Library view's three panes; the Vizlets pane lists each Vizlet with a play button (window on/off) and ON/OFF, double-click opens it in the Editor (`LibraryAction`) | 1, 3, 4 |
 | `crates/starvizion/src/editor_view.rs` | The Editor's layout: Signals panel, graph area and right panel with its two tabs; one closure fills each `EditorPart`, the right panel before the graph | 1, 9, 3, 10 |
-| `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `PinRole`, `Nib`, `Socket`, `Piece`: a Vizlet's graph as egui-snarl shows it, every pin a named piece, slot or socket; `sync` (model → snarl, keeping snarl ids), `read_positions`, `piece`, `drop_edit` (plug, add a pin, place a layer or refuse), `unwire`, `place_layer`, `remove_layer` | 3, 13c |
-| `crates/starvizion/src/pieces.rs` | `show`: a pin's name box as the piece, its nib sticking out on the right or its hole cut into the left, by `Nib` and `PinState`, the box dragged to take or pull off the piece; `PieceLook` (egui-snarl's `SnarlPin`), the wire's anchor at the nib's tip or in the hole; the dashed socket; `paint_dragged` | 13c |
-| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar (+ Synapse, + Engram, + NeuroNode), the snarl viewer (pieces, badges, summaries), pieces and Signals dropped on slots and sockets (`add_pin`), pulled off by their name, × on a slot, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4 |
+| `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `Kind` (the title's kind tag), `PinRole`, `Nib`, `Socket`, `Piece`, `NameOf` (what a piece's name renames): a Vizlet's graph as egui-snarl shows it, every pin a named piece, slot or socket; `sync` (model → snarl, keeping snarl ids), `read_positions`, `piece`, `drop_edit` (plug, add a pin, place a layer or refuse), `unwire`, `place_layer`, `remove_layer` | 3, 13c, 13d |
+| `crates/starvizion/src/pieces.rs` | `show_field`: the piece with its name being typed (13d); `show`: a pin's name box as the piece, its nib sticking out on the right or its hole cut into the left, by `Nib` and `PinState`, the box dragged to take or pull off the piece; `PieceLook` (egui-snarl's `SnarlPin`), the wire's anchor at the nib's tip or in the hole; the dashed socket; `paint_dragged` | 13c, 13d |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar (+ Synapse, + Engram, + NeuroNode), the snarl viewer (pieces, kind tags, badges, summaries), names typed in place (`Naming`: a new node's title, a piece's name after a click) and `rename` (13d), pieces and Signals dropped on slots and sockets (`add_pin`), pulled off by their name, × on a slot, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4, 13d |
 | `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `fields_reaching`, `settings_of`, `fed_by`, `feeding` as plain data | 10, Model 5 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
 | `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source, clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas`; `piece_name`, a Signal piece's name | 13b, 13c |
@@ -66,6 +66,26 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-17, slice 13d built (to be checked by Alan).
+  - Decided (Alan, 2026-12-17, answering `Questions-for-Alan-13d.md`): the Synapse node of Mockup E, recorded in
+    [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) and `Synapse-Answers-2026-12-17.md`; 13d, 13e and 13f all come before 5b. The old 13d's "drag a pin
+    onto a slot box" is dropped. Notes added to `ui-layout.md` and `signals-and-synapses.md`. Mockup E is in
+    `docs/mockups/Synapse-Mockup-E.html`. Undo (slice 7) is not in these slices; proposed after 5b (question 4).
+  - Built that way: kind tags (`graph_view::Kind`) replace the PLAIN, MOTOR and SENSORY badges; a NeuroNode keeps
+    LIVE or STATIC after its tag (question 1 of the new ones). Each pin carries `name_of`, what clicking its name
+    renames; a filled slot's is the plugged piece's. The click opens `pieces::show_field` in place of the name; a
+    drag still takes or pulls off the piece. A new node from the toolbar opens its title (`Document::name_new_node`).
+    Typed names come back as `Edits::renamed` and `graph_editor::rename` gives them to the Signal's `.svdevice`
+    (blank: back to `Axis1`), the item, the output (as a StarCalc name) or an unwired input (`node_panel::rename_input`,
+    formulas following). Pieces now have stable ids per Vizlet, so the tests click them.
+    `GraphEditor::show` takes the device names mutably.
+  - Not done, waiting for Alan (`Questions-for-Alan-13d.md`, "New questions"): the NeuroNode's tag, a name the
+    Library already has (allowed today, as in the panel), renaming a title after creation (only in the panel and on
+    the piece today).
+  - To check (Alan): + Synapse, + Engram, + NeuroNode open their titles with the name selected, Escape keeps it; click
+    a Signal's piece and rename it, and the Signals panel shows the name; click an Engram, a Synapse's drawing, a
+    NeuroNode's layer and an output; a drag still pulls a piece off; the kind tags; "drop a NeuroNode here".
 
 - 2026-12-16, slice 13c built (look to be checked by Alan).
   - Decided (Alan, 2026-12-16, answering the D43 questions again): the Engram socket and a NeuroNode's slot take an
@@ -489,7 +509,7 @@ Done when: with a real stick, two axes through a Synapse move a Dot in its windo
 user confirms); with the stick still and nothing ticking, both counters read 0; tests on plain data for propagation,
 stop-on-unchanged, ticking and failure fallback.
 
-### 5b. Unplugged devices: todo (low priority for Alan; after 13a to 13d)
+### 5b. Unplugged devices: todo (low priority for Alan; after 13a to 13f)
 
 *Split from slice 5 (Alan, 2026-12-12, D42).* Produces: a missing device closes the Vizlet windows that use it, as
 `vizlet-and-node-system.md` describes (Device Disconnect Behaviour), and shows in Problems and as "Device missing".
@@ -507,6 +527,9 @@ selected Vizlet's Vizlet Window panel on the right. Depends on slice 4.
 Done when: on/off opens and closes windows; Delete removes the files after confirmation; tests for duplicate.
 
 ### 7. Undo and redo: todo
+
+*Proposed (Claude, 2026-12-17; Alan to confirm, `Questions-for-Alan-13d.md`): after 5b, before release. The 13d to
+13f slices do not need it, and every edit they add goes through `Edits`, where a history would take its snapshots.*
 
 Produces: a session edit history (snapshots of the changed item are fine at first), Ctrl+Z / Ctrl+Y and the top-bar
 buttons, keystrokes in a StarCalc field grouped into one step, Vizlet create and delete undoable. Depends on slice 3.
@@ -620,12 +643,39 @@ empty new Synapse, and the plain, Motor and Sensory kinds. Depends on 13b.
 Done when: the user builds the two-axis dot by dropping pieces only and likes the look; tests, on the headless graph
 bench, for each piece on each socket, accepted and refused, for replace and pull-off, and for the three kinds.
 
-### 13d. Rename on the piece, drag a pin into a formula: **next**
+### 13d. Names: **done** 2026-12-17 (to be checked)
 
-Produces: clicking a piece's name renames it in place, and on a filled slot the piece plugged into it; a pin dragged onto a slot box inserts its name. Depends on 13c.
+*Replaces the earlier 13d (Alan, 2026-12-17, [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)): dragging a pin onto a slot box is dropped.* Produces: kind
+tags in title bars (SIGNAL, ENGRAM, SYNAPSE, MOTOR SYNAPSE, SENSORY SYNAPSE, NEURONODE, VIZLET); a new node's title
+open for typing with its name selected, Escape keeping the default; clicking a piece's name renames it in place, and
+on a filled slot the piece plugged in (a Signal in its `.svdevice`, an Engram, Synapse or NeuroNode in this Vizlet);
+the Vizlet's socket reading "drop a NeuroNode here". Depends on 13c.
 
-Done when: the user fills X and Y by dragging; tests for a click (rename) against a drag (pull off) and for where the
-name is inserted.
+Done when: the user names nodes as they are made and renames pieces by clicking them (the user checks); tests for a
+click (rename) against a drag (pull off), Enter and Escape, and what each piece's name renames.
+
+### 13e. The Engram properties box and the Outputs box: **next**
+
+Produces (D48, Mockup E): the Synapse node split 50/50; the Engram properties box (one row per property, "only"
+notes, a Signal or a Synapse's value per row, "not wired", "ƒ formula" in place of the chip, X and Y with Inverted,
+ƒ and the Fit / Pixels button, × on a row and on an Engram notch, the draw piece); the Outputs box (type button,
+"name = value or formula", ƒ, the pull-off piece with ×, "+ output here"); "drop an Engram here" without a box when
+no Engram is plugged; a constants Synapse's outputs read in another's formulas; a wrong typed formula red where it
+was typed and in Problems; the Selected Node panel kept in step. The Signal socket goes. Depends on 13d, and on
+Alan's answers to the new 13d questions where they touch it.
+
+Done when: the user builds the two-axis dot on rows only and a constants Synapse feeds a formula (the user checks);
+tests on the headless graph bench for rows, outputs, × and the kinds.
+
+### 13f. Pickers, outline and ants: todo
+
+Produces (D48): the fill colour picker (swatches, then "Any colour"), a Signal on a colour row (button, axis and a
+plugin's colour Signal), the outline picker (thickness, colour, dashes, spacing) with an Engram's outline colour,
+line style and dash spacing in the model, the output type flyouts (number kinds, text style), marching ants while the
+main window is visible (their cost reported), icons for the rows under "+ More". Depends on 13e.
+
+Done when: the user checks the pickers and the ants; tests for the colour blend, the outline in the model and the
+ants stopping while the main window is hidden.
 
 ## Out of scope
 

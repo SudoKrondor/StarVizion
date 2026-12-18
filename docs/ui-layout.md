@@ -58,7 +58,7 @@ Each open Vizlet is a document tab, like a file in a code editor, with its own g
 
 Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
-*Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), built 2026-12-16 (Render and editor slice 13c; renaming on the piece and dragging a pin into a formula are slice 13d):* connections are puzzle pieces.
+*Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), built 2026-12-16 (Render and editor slice 13c; renaming on the piece, slice 13d, 2026-12-17; dragging a pin into a formula dropped by [D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):* connections are puzzle pieces.
 
 - **Pieces and slots.** A pin's name box is the piece (*Alan, 2026-12-16*): an output's nib sticks out of the right
   edge of its box, an input's box has the matching hole cut into its left edge, and wires attach at the nib's tip
@@ -72,7 +72,7 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
 - **Sockets.** A Synapse ends in two dashed sockets, "drop a Signal or value here" (adds a named input) and "drop an
   Engram or Synapse here" (adds an Object pin); a NeuroNode's Draw slot is a socket, "drop an Engram or Synapse
-  here", until filled; the Vizlet node ends in "drop a layer here".
+  here", until filled; the Vizlet node ends in "drop a NeuroNode here" (*D48, 2026-12-17*).
 - **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a Signal from the Signals panel, and let
   go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held (a Signal from
   the panel arrives as a new Signal node left of the Synapse). One piece feeds any number of slots. A refused piece
@@ -81,6 +81,17 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
   Synapse's slot removes the slot.
 - **One "+ Synapse" button** adds an empty, plain Synapse: sockets only, no starting pins.
+- *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
+  - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: SIGNAL, ENGRAM, SYNAPSE, MOTOR
+    SYNAPSE or SENSORY SYNAPSE (worked out from what is plugged in), NEURONODE, VIZLET. A NeuroNode keeps its LIVE or
+    STATIC badge after the tag. They replace the PLAIN, MOTOR and SENSORY badges.
+  - **Naming a new node.** + Synapse, + Engram and + NeuroNode open the new node's title for typing, its default
+    name selected: typing replaces it, Enter or a click elsewhere keeps it, Escape keeps the default.
+  - **Renaming on the piece.** A click on a piece's name (a drag still takes it or pulls it off) opens the name for
+    typing, the same keys keeping or dropping it. A Signal's piece names the Signal in its device's `.svdevice`
+    file, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
+    layer rename that item in this Vizlet (D44); a Synapse's value output gets the StarCalc name typed. A click on a
+    filled slot renames the piece plugged into it; on an unwired input, the input itself, with its formulas.
 
 The text below describes what slice 3 built; where it differs, the list above holds.
 
@@ -124,7 +135,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
-- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
+- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
 - **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; the size anchor and rotation pivot, each picked with a 9-dot grid; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
