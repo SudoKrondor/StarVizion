@@ -42,6 +42,7 @@ pub struct SaveFailure {
 
 enum Message {
     Changed(Box<Item>),
+    Deleted(ItemId),
     Stop,
 }
 
@@ -93,6 +94,14 @@ impl Autosave {
             .expect("the saver thread runs until the Autosave is dropped");
     }
 
+    /// Deletes the item's file, on the saver thread, and drops any change to it still waiting.
+    /// Never blocks. A file that cannot be deleted is reported as a failure.
+    pub fn delete(&self, id: ItemId) {
+        self.messages
+            .send(Message::Deleted(id))
+            .expect("the saver thread runs until the Autosave is dropped");
+    }
+
     pub fn status(&self) -> SaveStatus {
         self.status
             .lock()
@@ -128,6 +137,16 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
                     due.get_or_insert_with(|| Instant::now() + self.delay);
                     if self.status() == SaveStatus::Saved {
                         self.set_status(SaveStatus::Saving);
+                    }
+                }
+                Ok(Message::Deleted(id)) => {
+                    self.pending.remove(&id);
+                    if let Err(error) = self.folder.delete(id) {
+                        self.set_status(SaveStatus::Failed(vec![SaveFailure {
+                            item: "a deleted item".to_owned(),
+                            file: error.path.clone(),
+                            reason: error.kind.to_string(),
+                        }]));
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {

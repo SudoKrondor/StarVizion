@@ -206,6 +206,26 @@ impl LibraryFolder {
         write_atomically(&target, &item.to_json())
     }
 
+    /// Deletes the file of the item `id`, for good. An item with no file, or whose file was
+    /// already removed outside StarVizion, has nothing left to delete.
+    ///
+    /// # Errors
+    ///
+    /// If the file is there and cannot be removed; it is then still known, to be tried again.
+    pub fn delete(&mut self, id: ItemId) -> Result<(), FileError> {
+        let Some(file) = self.files.get(&id) else {
+            return Ok(());
+        };
+        match fs::remove_file(file) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(FileError::io(file, error)),
+        }
+        self.files.remove(&id);
+        self.back_up.remove(&id);
+        Ok(())
+    }
+
     /// Keeps a file just read, unless another file already holds the same item.
     fn add_loaded(
         &mut self,
@@ -407,9 +427,10 @@ fn drop_old_slots(path: &Path, synapse: &mut Value) -> Vec<LoadProblem> {
         }
     }
     for (slot, empty) in [
-        ("x_units", Value::from("normalised")),
-        ("y_units", Value::from("normalised")),
+        ("x_units", Value::from("fit")),
+        ("y_units", Value::from("fit")),
         ("settings", Value::Array(Vec::new())),
+        ("rows", Value::Array(Vec::new())),
     ] {
         slots.entry(slot).or_insert(empty);
     }

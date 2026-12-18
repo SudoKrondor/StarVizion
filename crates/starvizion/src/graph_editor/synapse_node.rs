@@ -1,0 +1,1091 @@
+//! A Synapse node as Mockup E draws it (D48): split in two halves of one width. On the left the
+//! Engram properties box, one row per property of the Engrams plugged in, each row a slot for one
+//! Signal, then the Engram notches and "drop an Engram here"; on the right the Outputs box and
+//! "+ output here". The draw piece sits in the title bar.
+//!
+//! egui-snarl draws a node's inputs, then its outputs, one pin at a time. The first input draws
+//! the whole left half and the first output the whole right half; they note where each row's,
+//! notch's and piece's wire attaches, and every other pin of the node only hands that place back.
+//! The draw piece is drawn with the title, after the pins, so its place is kept from the frame
+//! before, measured from the node's corner.
+
+use std::collections::{HashMap, HashSet};
+
+use eframe::egui::{
+    self, Align, Color32, Id, Layout, Painter, Pos2, Rect, Response, RichText, Sense, Shape,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+};
+use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
+use starvizion_model::{GraphSize, Item, NodeId, PinId, Rgba, Units, ValueType};
+
+use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
+use crate::graph_view::{
+    self, GraphNode, NameOf, Nib, OutputView, Piece, PinRole, RowView, Source,
+};
+use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
+use crate::synapse_check::{ErrorCache, FormulaErrors};
+use crate::synapse_rows::{self, Drive};
+
+/// How wide each half of a Synapse node is (D48: the two the same width).
+pub const HALF_WIDTH: f32 = 330.0;
+/// How tall a property row and an output row are (D48: the same).
+const ROW_HEIGHT: f32 = 34.0;
+/// A round bevelled button's size across.
+const ROUND: f32 = 24.0;
+/// The Fit / Pixels button's size across.
+const SQUARE: f32 = 18.0;
+/// Space between items in a half.
+const SPACING: Vec2 = vec2(6.0, 4.0);
+/// The ink of a bevelled button, as Mockup E's.
+const INK: Color32 = Color32::from_rgb(0x1D, 0x23, 0x30);
+/// A button's face.
+const FACE: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF7);
+/// An "only" note (Mockup E).
+const ONLY: Color32 = Color32::from_rgb(0xE0, 0x9A, 0x3A);
+
+/// What the Synapse nodes of one graph keep between frames: which "+ More", ƒ lines and formula
+/// editors are open, where each draw piece sits, and the formula errors.
+#[derive(Debug, Default)]
+pub struct SynapseUi {
+    more: HashSet<NodeId>,
+    formulas: HashSet<(NodeId, String)>,
+    editors: HashSet<(NodeId, PinId)>,
+    /// Where each draw piece's nib tip was, from the node's corner.
+    draw_pieces: HashMap<NodeId, Vec2>,
+    errors: ErrorCache,
+}
+
+/// Which side of a node a pin is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    In,
+    Out,
+}
+
+impl Viewer<'_> {
+    /// Where the pin `index` on `side` of `node` was drawn this frame by its half, or the draw
+    /// piece last frame; a hidden pin if it has no place.
+    pub(super) fn half_pin(
+        &self,
+        snarl: &Snarl<GraphNode>,
+        node: SnarlId,
+        side: Side,
+        index: usize,
+    ) -> PieceLook {
+        let shown = &snarl[node];
+        let pins = match side {
+            Side::In => &shown.inputs,
+            Side::Out => &shown.outputs,
+        };
+        let nib = pins[index].nib;
+        if let Some(&anchor) = self.anchors.get(&(node, side, index)) {
+            return PieceLook::at(nib, anchor);
+        }
+        let corner = snarl
+            .get_node_info(node)
+            .map_or(Pos2::ZERO, |info| info.pos);
+        let draw_piece = match (shown.source, pins[index].role) {
+            (Source::Node(model), PinRole::Port(starvizion_model::Port::Fixed)) => {
+                self.synapse_ui.draw_pieces.get(&model).copied()
+            }
+            _ => None,
+        };
+        match draw_piece {
+            Some(offset) => PieceLook::at(nib, corner + offset),
+            None => PieceLook::hidden(nib, corner),
+        }
+    }
+
+    /// The draw piece in a drawing Synapse's title bar, at its right end: dragged by its name it
+    /// takes the drawing, clicked it renames the Synapse.
+    pub(super) fn draw_piece(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
+        let shown = &snarl[node];
+        let Source::Node(model) = shown.source else {
+            return;
+        };
+        let Some(index) = shown
+            .outputs
+            .iter()
+            .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed))
+        else {
+            return;
+        };
+        let pin = shown.outputs[index].clone();
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let width = ui
+            .painter()
+            .layout_no_wrap(pin.label.clone(), font, Color32::PLACEHOLDER)
+            .size()
+            .x
+            + 12.0
+            + NIB_SIZE;
+        let free = ui.available_width() - width;
+        if free > 0.0 {
+            ui.add_space(free);
+        }
+        let out_pin = OutPinId {
+            node,
+            output: index,
+        };
+        let field = NameField::Piece(out_pin);
+        let look = if self.naming_at(field) {
+            let id = self.id("name_field", field);
+            let naming = self.naming.as_mut().expect("a name is being typed here");
+            let (output, look) =
+                pieces::show_field(ui, &mut naming.text, id, pin.nib, PinState::Piece);
+            self.typed(ui, field, output);
+            look
+        } else {
+            let id = self.id("piece", field);
+            let (body, look) = pieces::show(ui, id, &pin.label, pin.nib, PinState::Piece);
+            body.clone()
+                .on_hover_text("Drag onto a NeuroNode, or onto another Synapse's Engram notches");
+            if body.clicked()
+                && let Some(of) = pin.name_of.clone()
+            {
+                self.start_naming(field, of);
+            } else if body.drag_started()
+                && let Some(piece) = graph_view::piece(snarl, out_pin)
+            {
+                let dragged = DraggedPiece {
+                    piece,
+                    label: pin.label.clone(),
+                    nib: pin.nib,
+                };
+                egui::DragAndDrop::set_payload(ui.ctx(), dragged);
+            }
+            look
+        };
+        let corner = snarl
+            .get_node_info(node)
+            .map_or(Pos2::ZERO, |info| info.pos);
+        let offset = look.anchor - corner;
+        if self.synapse_ui.draw_pieces.insert(model, offset) != Some(offset) {
+            // WHY: the wire was laid from last frame's place, before the title was drawn.
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The formula errors of the Synapse at `model`, checked again only when it or its Engrams
+    /// changed.
+    fn errors(&mut self, model: NodeId) -> FormulaErrors {
+        let Some(synapse) = synapse_at(self.graph, self.library, model) else {
+            return FormulaErrors::default();
+        };
+        let engrams = synapse_rows::engrams_reaching(self.graph, model, self.library);
+        self.synapse_ui
+            .errors
+            .errors(model, synapse, &engrams)
+            .clone()
+    }
+
+    /// The left half: the Engram properties box, the Engram notches, "drop an Engram here" and
+    /// any input on no row.
+    pub(super) fn left_half(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
+        let shown = snarl[node].clone();
+        self.half = half_width(shown.size, ui.spacing().item_spacing.x);
+        let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
+            return;
+        };
+        let errors = self.errors(model);
+        ui.vertical(|ui| {
+            ui.set_width(self.half);
+            ui.spacing_mut().item_spacing = SPACING;
+            if view.has_engram {
+                self.properties_box(ui, snarl, node, model, view, &errors);
+            } else {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "Nothing to draw yet. Drop an Engram to get its properties, or add \
+                             outputs to use this as a constants Synapse.",
+                        )
+                        .small()
+                        .weak(),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(4.0);
+            let mut loose_caption = false;
+            for (index, pin) in shown.inputs.iter().enumerate() {
+                if pin.row.is_some() || pin.role == PinRole::Half {
+                    continue;
+                }
+                let loose = matches!(pin.nib, Nib::Value(_));
+                if loose && !loose_caption {
+                    loose_caption = true;
+                    ui.label(
+                        RichText::new("Other inputs, read by formulas")
+                            .small()
+                            .weak(),
+                    );
+                }
+                let id = InPinId { node, input: index };
+                let look = ui.horizontal(|ui| self.slot(ui, snarl, id)).inner;
+                self.anchors.insert((node, Side::In, index), look.anchor);
+            }
+        });
+    }
+
+    fn properties_box(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        node: SnarlId,
+        model: NodeId,
+        view: &graph_view::SynapseView,
+        errors: &FormulaErrors,
+    ) {
+        let frame = ui.painter().add(Shape::Noop);
+        let top = ui.cursor().min;
+        ui.label(
+            RichText::new("Engram properties")
+                .small()
+                .strong()
+                .color(pieces::colour(Nib::Engram)),
+        );
+        let more = self.synapse_ui.more.contains(&model);
+        let shown = &snarl[node];
+        for (at, row) in view.rows.iter().enumerate() {
+            if !more && !row.row.shown_closed() {
+                continue;
+            }
+            let Some(index) = shown.inputs.iter().position(|pin| pin.row == Some(at)) else {
+                continue;
+            };
+            let pin = InPinId { node, input: index };
+            self.property_row(ui, snarl, pin, model, row);
+            let open = (model, row.row.field.clone());
+            if self.synapse_ui.formulas.contains(&open) {
+                self.formula_line(ui, model, row, errors.fields.contains(&row.row.field));
+            }
+        }
+        let hidden = view
+            .rows
+            .iter()
+            .filter(|row| !row.row.shown_closed())
+            .count();
+        if hidden > 0 || more {
+            let text = if more {
+                "− Fewer".to_owned()
+            } else {
+                let names: Vec<String> = view
+                    .rows
+                    .iter()
+                    .filter(|row| !row.row.shown_closed())
+                    .take(4)
+                    .map(|row| row.row.label.to_lowercase())
+                    .collect();
+                format!("+ More ({}…)", names.join(", "))
+            };
+            let button = egui::Button::new(RichText::new(text).small())
+                .min_size(vec2(self.half - 8.0, 0.0))
+                .truncate();
+            if ui.add(button).clicked() && !self.synapse_ui.more.remove(&model) {
+                self.synapse_ui.more.insert(model);
+            }
+        }
+        let rect = Rect::from_min_max(
+            top - vec2(4.0, 2.0),
+            pos2(top.x + self.half + 4.0, ui.cursor().min.y),
+        );
+        let outline = Shape::rect_stroke(
+            rect,
+            6.0,
+            Stroke::new(1.5, pieces::colour(Nib::Engram)),
+            StrokeKind::Outside,
+        );
+        ui.painter().set(frame, outline);
+        ui.add_space(2.0);
+    }
+
+    /// One property row: the hole for its Signal, its button, its "only" note, what drives it,
+    /// and on the right the Fit / Pixels button and ƒ.
+    fn property_row(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        pin: InPinId,
+        model: NodeId,
+        view: &RowView,
+    ) {
+        let row = &view.row;
+        let (rect, _) = ui.allocate_exact_size(vec2(self.half, ROW_HEIGHT), Sense::hover());
+        let id = self.id("row", NameField::Slot(pin));
+        let response = ui.interact(rect, id, Sense::hover());
+        let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
+        let hot = dragging && response.contains_pointer();
+        let fill = if hot {
+            ui.visuals().selection.bg_fill.gamma_multiply(0.5)
+        } else {
+            ui.visuals().faint_bg_color
+        };
+        let nib = snarl[pin.node].inputs[pin.input].nib;
+        let anchor = pieces::paint_row(ui.painter(), rect, nib, view.plugged.is_some(), fill);
+        self.anchors.insert((pin.node, Side::In, pin.input), anchor);
+        if hot {
+            ui.painter().rect_stroke(
+                rect.expand(1.0),
+                4.0,
+                Stroke::new(2.0, Color32::from_rgb(0x7C, 0xC4, 0xFF)),
+                StrokeKind::Outside,
+            );
+        }
+        if response.contains_pointer() && ui.input(|input| input.pointer.any_released()) {
+            self.take_drop_at(ui.ctx(), snarl, pin);
+        }
+        let inner = Rect::from_min_max(
+            pos2(rect.left() + NIB_SIZE + 6.0, rect.top()),
+            pos2(rect.right() - 6.0, rect.bottom()),
+        );
+        let mut content = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::left_to_right(Align::Center))
+                .id_salt(("row", pin.input)),
+        );
+        content.spacing_mut().item_spacing = SPACING;
+        let ui = &mut content;
+        let open = (model, row.field.clone());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let formula_open = self.synapse_ui.formulas.contains(&open);
+            let fx = ui
+                .add(egui::Button::new(RichText::new("ƒ").italics()).selected(formula_open))
+                .on_hover_text("Show or change the formula");
+            if fx.clicked() && !self.synapse_ui.formulas.remove(&open) {
+                self.synapse_ui.formulas.insert(open.clone());
+            }
+            if let Some(units) = row.units {
+                ui.add_space(6.0);
+                if units_button(ui, units).clicked() {
+                    self.edit_synapse(model, |synapse| {
+                        synapse_rows::toggle_units(synapse, &row.field);
+                        true
+                    });
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                self.row_button(ui, model, row);
+                if let Some(only) = &row.only {
+                    ui.label(RichText::new(only).small().color(ONLY));
+                }
+                self.drive_chip(ui, pin, model, view);
+            });
+        });
+    }
+
+    /// The row's round button: X and Y turn their Signal the other way, Fill colour shows its
+    /// colour; the rest show their name until they get icons (Render 13f).
+    fn row_button(&mut self, ui: &mut Ui, model: NodeId, row: &synapse_rows::PropertyRow) {
+        let units = match row.units {
+            Some(Units::Fit) => "Fit",
+            Some(Units::Pixels) => "Pixels",
+            None => "",
+        };
+        match row.field.as_str() {
+            "X" | "Y" => {
+                let vertical = row.field == "Y";
+                let state = if row.inverted { "Inverted" } else { "Normal" };
+                let response = round_button(ui, row.inverted, |painter, rect, ink| {
+                    paint_double_arrow(painter, rect, ink, vertical);
+                })
+                .on_hover_text(format!("{} ({units}): {state}", row.label));
+                if response.clicked() {
+                    self.edit_synapse(model, |synapse| {
+                        synapse_rows::toggle_inverted(synapse, &row.field)
+                    });
+                }
+            }
+            "Colour" => {
+                let colour = row
+                    .formula
+                    .as_deref()
+                    .and_then(synapse_rows::literal_colour);
+                let tip = match colour {
+                    Some(colour) => format!("Fill colour: {colour}"),
+                    None if row.formula.is_some() => "Fill colour: set by its formula".to_owned(),
+                    None => "Fill colour: each Engram keeps its own".to_owned(),
+                };
+                round_button(ui, false, |painter, rect, _| {
+                    paint_colour_disc(painter, rect, colour)
+                })
+                .on_hover_text(tip);
+            }
+            _ => {
+                ui.add_sized(
+                    vec2(70.0, ROUND),
+                    egui::Label::new(RichText::new(&row.label).small()).truncate(),
+                );
+            }
+        }
+    }
+
+    /// What drives the row: the piece plugged on, as a chip with × (drag it to pull the piece
+    /// off, click its name to rename it), "ƒ" and the formula's start, or "not wired".
+    fn drive_chip(&mut self, ui: &mut Ui, pin: InPinId, model: NodeId, view: &RowView) {
+        let row = &view.row;
+        match (&row.drive, &view.plugged) {
+            (Drive::Plugged { .. }, Some(plugged)) => {
+                let field = NameField::Slot(pin);
+                if self.naming_at(field) {
+                    let id = self.id("name_field", field);
+                    let naming = self.naming.as_mut().expect("a name is being typed here");
+                    let output = egui::TextEdit::singleline(&mut naming.text)
+                        .id(id)
+                        .desired_width(110.0)
+                        .show(ui);
+                    self.typed(ui, field, output);
+                    return;
+                }
+                let id = self.id("piece", field);
+                let (body, close) = chip(ui, id, &plugged.label, plugged.nib);
+                if close.clicked() {
+                    self.unplug_row(model, &row.field);
+                } else if body.drag_started() {
+                    let dragged = DraggedPiece {
+                        piece: Piece::Output(plugged.from),
+                        label: plugged.label.clone(),
+                        nib: plugged.nib,
+                    };
+                    egui::DragAndDrop::set_payload(ui.ctx(), dragged);
+                    self.unplug_row(model, &row.field);
+                } else if body.clicked()
+                    && let Some(of) = plugged.name_of.clone()
+                {
+                    self.start_naming(field, of);
+                }
+            }
+            (Drive::Formula(formula), _) => {
+                let text = format!("ƒ {}", short(formula));
+                ui.label(RichText::new(text).monospace().color(ONLY))
+                    .on_hover_text(formula.clone());
+            }
+            _ => {
+                ui.label(RichText::new("not wired").italics().weak());
+            }
+        }
+    }
+
+    /// The row's ƒ line: `X =` and its formula, red when it is wrong (D48, answer 2).
+    fn formula_line(&mut self, ui: &mut Ui, model: NodeId, view: &RowView, wrong: bool) {
+        let row = &view.row;
+        ui.horizontal(|ui| {
+            ui.add_space(NIB_SIZE);
+            ui.label(RichText::new(format!("{} =", row.field)).monospace().weak());
+            let mut notes = Vec::new();
+            if row.typed {
+                notes.push("changed by hand");
+            }
+            match row.units {
+                Some(Units::Fit) => notes.push("fit"),
+                Some(Units::Pixels) => notes.push("px"),
+                None => {}
+            }
+            let note = (!notes.is_empty()).then(|| format!("({})", notes.join(", ")));
+            let note_width = note.as_ref().map_or(0.0, |_| 90.0);
+            let current = row.formula.clone().unwrap_or_default();
+            let id = Id::unique(("row_formula", self.vizlet, model, &row.field));
+            let width = ui.available_width() - note_width;
+            if let Some(typed) = committed_text(ui, id, &current, width, wrong, false) {
+                self.edit_synapse(model, |synapse| {
+                    synapse_rows::set_row_formula(synapse, row, &typed);
+                    true
+                });
+            }
+            if let Some(note) = note {
+                ui.label(RichText::new(note).small().weak());
+            }
+        });
+    }
+
+    /// The right half: the Outputs box when there are outputs, then "+ output here".
+    pub(super) fn right_half(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
+        let shown = snarl[node].clone();
+        self.half = half_width(shown.size, ui.spacing().item_spacing.x);
+        let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
+            return;
+        };
+        let errors = self.errors(model);
+        let layout = Layout::top_down(Align::Min);
+        ui.allocate_ui_with_layout(vec2(self.half, 0.0), layout, |ui| {
+            ui.set_width(self.half);
+            ui.spacing_mut().item_spacing = SPACING;
+            if !view.outputs.is_empty() {
+                let frame = ui.painter().add(Shape::Noop);
+                let top = ui.cursor().min;
+                let blue = pieces::colour(Nib::Value(ValueType::Number));
+                ui.label(RichText::new("Outputs").small().strong().color(blue));
+                for (at, output) in view.outputs.iter().enumerate() {
+                    // WHY: output 0 is this half's own hidden pin.
+                    let index = at + 1;
+                    self.output_row(
+                        ui,
+                        snarl,
+                        OutPinId {
+                            node,
+                            output: index,
+                        },
+                        model,
+                        output,
+                        &errors,
+                    );
+                    if self.synapse_ui.editors.contains(&(model, output.pin)) {
+                        self.output_editor(ui, model, output, errors.outputs.contains(&output.pin));
+                    }
+                }
+                let rect = Rect::from_min_max(
+                    top - vec2(4.0, 2.0),
+                    pos2(top.x + self.half - NIB_SIZE + 4.0, ui.cursor().min.y),
+                );
+                let outline =
+                    Shape::rect_stroke(rect, 6.0, Stroke::new(1.5, blue), StrokeKind::Outside);
+                ui.painter().set(frame, outline);
+                ui.add_space(4.0);
+            }
+            self.add_output_box(ui, model);
+        });
+    }
+
+    /// One output row: the type button, `name = value or formula`, ƒ, and the pull-off piece with
+    /// × in it.
+    fn output_row(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        pin: OutPinId,
+        model: NodeId,
+        output: &OutputView,
+        errors: &FormulaErrors,
+    ) {
+        let (rect, _) = ui.allocate_exact_size(vec2(self.half, ROW_HEIGHT), Sense::hover());
+        let body = Rect::from_min_max(rect.min, pos2(rect.right() - NIB_SIZE, rect.bottom()));
+        ui.painter()
+            .rect_filled(body, 4.0, ui.visuals().faint_bg_color);
+        let mut content = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect.shrink2(vec2(0.0, 2.0)))
+                .layout(Layout::right_to_left(Align::Center))
+                .id_salt(("output", pin.output)),
+        );
+        content.spacing_mut().item_spacing = SPACING;
+        let ui = &mut content;
+        let field = NameField::Piece(pin);
+        let nib = Nib::Value(output.value_type);
+        let look = if self.naming_at(field) {
+            let id = self.id("name_field", field);
+            let naming = self.naming.as_mut().expect("a name is being typed here");
+            let (typed, look) = pieces::show_field(ui, &mut naming.text, id, nib, PinState::Piece);
+            self.typed(ui, field, typed);
+            look
+        } else {
+            let id = self.id("piece", field);
+            let (body, close, look) = pieces::show_removable(ui, id, &output.name, nib);
+            close.clone().on_hover_text("Remove this output");
+            if close.clicked() {
+                let changed =
+                    synapse_rows::delete_output(self.graph, self.library, model, output.pin);
+                self.synapses_changed(changed);
+            } else if body.clicked() {
+                self.start_naming(field, NameOf::Output(model, output.pin));
+            } else if body.drag_started()
+                && let Some(piece) = graph_view::piece(snarl, pin)
+            {
+                let dragged = DraggedPiece {
+                    piece,
+                    label: output.name.clone(),
+                    nib,
+                };
+                egui::DragAndDrop::set_payload(ui.ctx(), dragged);
+            }
+            look
+        };
+        self.anchors
+            .insert((pin.node, Side::Out, pin.output), look.anchor);
+        let open = (model, output.pin);
+        let editor_open = self.synapse_ui.editors.contains(&open);
+        let fx = ui
+            .add(egui::Button::new(RichText::new("ƒ").italics()).selected(editor_open))
+            .on_hover_text("Open the bigger formula editor");
+        if fx.clicked() && !self.synapse_ui.editors.remove(&open) {
+            self.synapse_ui.editors.insert(open);
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.add_space(4.0);
+            self.type_button(ui, model, output);
+            let id = Id::unique(("output_text", self.vizlet, model, output.pin));
+            let current = synapse_rows::output_text(&output.name, &output.expression);
+            let wrong = errors.outputs.contains(&output.pin);
+            let width = ui.available_width();
+            if let Some(typed) = committed_text(ui, id, &current, width, wrong, false) {
+                self.edit_synapse(model, |synapse| {
+                    synapse_rows::set_output_text(synapse, output.pin, &typed)
+                });
+            }
+        });
+    }
+
+    /// The output's round button: # for a number, the switch itself for on/off, the colour for a
+    /// colour, A for text (their flyouts and picker come in Render 13f).
+    fn type_button(&mut self, ui: &mut Ui, model: NodeId, output: &OutputView) {
+        match output.value_type {
+            ValueType::Number => {
+                round_button(ui, false, |painter, rect, ink| {
+                    paint_text(painter, rect, "#", ink)
+                })
+                .on_hover_text("Number");
+            }
+            ValueType::Boolean => {
+                let state = synapse_rows::switch_state(&output.expression);
+                let tip = match state {
+                    Some(true) => "On/off: On (click to flip)",
+                    Some(false) => "On/off: Off (click to flip)",
+                    None => "On/off: set by its formula",
+                };
+                let on = state == Some(true);
+                let response = round_button(ui, on, paint_power).on_hover_text(tip);
+                if response.clicked() {
+                    self.edit_synapse(model, |synapse| {
+                        synapse_rows::flip_switch(synapse, output.pin)
+                    });
+                }
+            }
+            ValueType::Color => {
+                let colour = synapse_rows::literal_colour(&output.expression);
+                let tip = colour.map_or_else(
+                    || "Colour: set by its formula".to_owned(),
+                    |colour| format!("Colour: {colour}"),
+                );
+                round_button(ui, false, |painter, rect, _| match colour {
+                    Some(colour) => paint_colour_disc(painter, rect, Some(colour)),
+                    None => paint_wheel(painter, rect),
+                })
+                .on_hover_text(tip);
+            }
+            ValueType::Text => {
+                round_button(ui, false, |painter, rect, ink| {
+                    paint_text(painter, rect, "A", ink)
+                })
+                .on_hover_text("Text");
+            }
+        }
+    }
+
+    /// The bigger formula editor ƒ opens under an output row: the same text, with room to write.
+    fn output_editor(&mut self, ui: &mut Ui, model: NodeId, output: &OutputView, wrong: bool) {
+        let id = Id::unique(("output_editor", self.vizlet, model, output.pin));
+        let current = synapse_rows::output_text(&output.name, &output.expression);
+        let width = self.half - NIB_SIZE;
+        if let Some(typed) = committed_text(ui, id, &current, width, wrong, true) {
+            let typed = typed.replace('\n', " ");
+            self.edit_synapse(model, |synapse| {
+                synapse_rows::set_output_text(synapse, output.pin, &typed)
+            });
+        }
+        ui.label(
+            RichText::new("Before = is your name for this output; after it a value or a formula.")
+                .small()
+                .weak(),
+        );
+    }
+
+    /// "+ output here": a dashed box with one round button per type (D48).
+    fn add_output_box(&mut self, ui: &mut Ui, model: NodeId) {
+        let frame = ui.painter().add(Shape::Noop);
+        let top = ui.cursor().min;
+        ui.add_space(4.0);
+        ui.vertical_centered(|ui| {
+            ui.set_width(self.half - NIB_SIZE);
+            ui.label(RichText::new("+ output here").small().weak());
+            ui.horizontal(|ui| {
+                let buttons = 4.0 * ROUND + 3.0 * 16.0;
+                ui.add_space(((self.half - NIB_SIZE - buttons) / 2.0).max(0.0));
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for value_type in [
+                    ValueType::Number,
+                    ValueType::Boolean,
+                    ValueType::Color,
+                    ValueType::Text,
+                ] {
+                    let (tip, mark) = match value_type {
+                        ValueType::Number => ("New number output", "#"),
+                        ValueType::Boolean => ("New on/off output", ""),
+                        ValueType::Color => ("New colour output", ""),
+                        ValueType::Text => ("New text output", "A"),
+                    };
+                    let response = round_button(ui, false, |painter, rect, ink| match value_type {
+                        ValueType::Color => paint_wheel(painter, rect),
+                        ValueType::Boolean => paint_power(painter, rect, ink),
+                        _ => paint_text(painter, rect, mark, ink),
+                    })
+                    .on_hover_text(tip);
+                    if response.clicked() {
+                        self.edit_synapse(model, |synapse| {
+                            synapse_rows::add_output(synapse, value_type);
+                            true
+                        });
+                    }
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let rect = Rect::from_min_max(top, pos2(top.x + self.half - NIB_SIZE, ui.cursor().min.y));
+        let colour = ui.visuals().weak_text_color();
+        let mut dashed = Vec::new();
+        let corners = [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+            rect.left_top(),
+        ];
+        Shape::dashed_line_many(&corners, Stroke::new(1.0, colour), 4.0, 3.0, &mut dashed);
+        ui.painter().set(frame, Shape::Vec(dashed));
+    }
+
+    /// Plugs whatever was dragged and let go over the row `pin` onto it.
+    fn take_drop_at(&mut self, context: &egui::Context, snarl: &Snarl<GraphNode>, pin: InPinId) {
+        if let Some(dropped) = super::take_dropped(context) {
+            self.drop(snarl, dropped, pin);
+        }
+    }
+
+    /// Takes the piece off the row driving `field` of the Synapse at `model`.
+    pub(super) fn unplug_row(&mut self, model: NodeId, field: &str) {
+        if let Some(synapse) = synapse_rows::unplug_row(self.graph, self.library, model, field) {
+            self.synapses_changed(vec![synapse]);
+        }
+    }
+
+    /// Hands Synapses changed on the graph back to be saved, with the Vizlet, whose wires may
+    /// have changed too.
+    pub(super) fn synapses_changed(&mut self, synapses: Vec<starvizion_model::Synapse>) {
+        if synapses.is_empty() {
+            return;
+        }
+        self.edits.merge(Edits {
+            graph_changed: true,
+            items: synapses.into_iter().map(Item::Synapse).collect(),
+            ..Edits::default()
+        });
+    }
+
+    /// Edits the Synapse at `model` with `edit`, which says whether it changed anything, and hands
+    /// it back to be saved.
+    pub(super) fn edit_synapse(
+        &mut self,
+        model: NodeId,
+        edit: impl FnOnce(&mut starvizion_model::Synapse) -> bool,
+    ) {
+        let Some(before) = synapse_at(self.graph, self.library, model) else {
+            return;
+        };
+        let mut after = before.clone();
+        if !edit(&mut after) || after == *before {
+            return;
+        }
+        self.library.insert_synapse(after.clone());
+        self.edits.merge(Edits {
+            items: vec![Item::Synapse(after)],
+            ..Edits::default()
+        });
+    }
+}
+
+/// The first words of a formula, for a row's chip.
+/// How wide each half of a Synapse node sized `size` is: half its width, less the space between
+/// them, and never narrower than [`HALF_WIDTH`].
+pub(super) fn half_width(size: Option<GraphSize>, between: f32) -> f32 {
+    size.map_or(HALF_WIDTH, |size| {
+        ((size.width - between) / 2.0).max(HALF_WIDTH)
+    })
+}
+
+fn short(formula: &str) -> String {
+    const LONGEST: usize = 16;
+    let formula = formula.trim();
+    if formula.chars().count() <= LONGEST {
+        return formula.to_owned();
+    }
+    let mut cut: String = formula.chars().take(LONGEST).collect();
+    cut.push('…');
+    cut
+}
+
+/// A text field that hands back what was typed only when the user is done: Enter (on one line) or
+/// a click elsewhere. Escape puts the text back. `wrong` shows the text red.
+fn committed_text(
+    ui: &mut Ui,
+    id: Id,
+    current: &str,
+    width: f32,
+    wrong: bool,
+    multiline: bool,
+) -> Option<String> {
+    let mut text = ui
+        .data_mut(|data| data.get_temp::<String>(id))
+        .unwrap_or_else(|| current.to_owned());
+    let field = if multiline {
+        egui::TextEdit::multiline(&mut text).desired_rows(3)
+    } else {
+        egui::TextEdit::singleline(&mut text)
+    };
+    let mut field = field.id(id).code_editor().desired_width(width.max(40.0));
+    if wrong {
+        field = field.text_color(ui.visuals().error_fg_color);
+    }
+    let response = ui.add(field);
+    if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(id, text));
+        return None;
+    }
+    ui.data_mut(|data| data.remove::<String>(id));
+    let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    (response.lost_focus() && !escaped && text != current).then_some(text)
+}
+
+/// A chip for the piece on a row: its name on its colour, × at its end.
+fn chip(ui: &mut Ui, id: Id, label: &str, nib: Nib) -> (Response, Response) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::WHITE);
+    let size = vec2(galley.size().x + 12.0 + pieces::CLOSE_SIZE, ROUND - 2.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let body = ui.interact(rect, id, Sense::click_and_drag());
+    let colour = pieces::colour(nib);
+    let dark = Color32::from_rgb(
+        (f32::from(colour.r()) * 0.32) as u8,
+        (f32::from(colour.g()) * 0.32) as u8,
+        (f32::from(colour.b()) * 0.32) as u8,
+    );
+    ui.painter().rect(
+        rect,
+        4.0,
+        dark,
+        Stroke::new(1.0, colour),
+        StrokeKind::Inside,
+    );
+    let text_at = pos2(rect.left() + 5.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(text_at, galley, Color32::WHITE);
+    let close_rect = Rect::from_center_size(
+        pos2(
+            rect.right() - 3.0 - pieces::CLOSE_SIZE / 2.0,
+            rect.center().y,
+        ),
+        vec2(pieces::CLOSE_SIZE, pieces::CLOSE_SIZE),
+    );
+    let close = ui.interact(close_rect, id.with("unplug"), Sense::click());
+    pieces::paint_close(ui.painter(), close_rect, close.hovered());
+    let close = close.on_hover_text("Unplug; the row stays");
+    let body = body.on_hover_text("Drag to pull it off; click to rename");
+    (body, close)
+}
+
+/// A round bevelled button (Mockup E): light, with a dark ring, raised; `pressed` fills it dark.
+/// `paint` draws its icon in the ink colour.
+fn round_button(
+    ui: &mut Ui,
+    pressed: bool,
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::click());
+    let down = response.is_pointer_button_down_on();
+    let lift = if down { 0.0 } else { -1.5 };
+    let centre = rect.center() + vec2(0.0, lift);
+    let radius = ROUND / 2.0 - 1.5;
+    let painter = ui.painter();
+    if !down {
+        painter.circle_filled(
+            rect.center() + vec2(0.0, 1.5),
+            radius,
+            Color32::from_gray(0x7A),
+        );
+    }
+    let (face, ink) = if pressed { (INK, FACE) } else { (FACE, INK) };
+    let face = if response.hovered() && !pressed {
+        Color32::WHITE
+    } else {
+        face
+    };
+    painter.circle(centre, radius, face, Stroke::new(2.0, INK));
+    let icon = Rect::from_center_size(centre, vec2(radius * 1.3, radius * 1.3));
+    paint(painter, icon, ink);
+    response
+}
+
+/// The small square bevelled button beside ƒ on X and Y (D48, answer 3): Fit shows a frame with
+/// 8 arrows out from the centre, Pixels a 4 × 4 dot grid. Its tooltip names the state.
+fn units_button(ui: &mut Ui, units: Units) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(SQUARE, SQUARE), Sense::click());
+    let down = response.is_pointer_button_down_on();
+    let painter = ui.painter();
+    let face = rect.translate(vec2(0.0, if down { 0.0 } else { -1.0 }));
+    if !down {
+        painter.rect_filled(
+            rect.translate(vec2(0.0, 1.0)),
+            3.0,
+            Color32::from_gray(0x7A),
+        );
+    }
+    let fill = if response.hovered() {
+        Color32::WHITE
+    } else {
+        FACE
+    };
+    painter.rect(face, 3.0, fill, Stroke::new(1.5, INK), StrokeKind::Inside);
+    let inner = face.shrink(4.0);
+    let stroke = Stroke::new(1.0, INK);
+    match units {
+        Units::Fit => {
+            let c = inner.center();
+            for (dx, dy) in [
+                (1.0, 0.0),
+                (-1.0, 0.0),
+                (0.0, 1.0),
+                (0.0, -1.0),
+                (1.0, 1.0),
+                (1.0, -1.0),
+                (-1.0, 1.0),
+                (-1.0, -1.0),
+            ] {
+                let tip = c + vec2(dx * inner.width() / 2.0, dy * inner.height() / 2.0);
+                painter.line_segment([c, tip], stroke);
+                painter.circle_filled(tip, 1.0, INK);
+            }
+        }
+        Units::Pixels => {
+            for i in 0..4 {
+                for j in 0..4 {
+                    let at = inner.min
+                        + vec2(
+                            inner.width() * (i as f32 + 0.5) / 4.0,
+                            inner.height() * (j as f32 + 0.5) / 4.0,
+                        );
+                    painter.circle_filled(at, 0.9, INK);
+                }
+            }
+        }
+    }
+    let tip = match units {
+        Units::Fit => "Fit: 1 = edge of NeuroNode",
+        Units::Pixels => "Pixels: 1 = 1 pixel from centre",
+    };
+    response.on_hover_text(tip)
+}
+
+/// A line with an arrow head at each end, across or down.
+fn paint_double_arrow(painter: &Painter, rect: Rect, ink: Color32, vertical: bool) {
+    let stroke = Stroke::new(1.8, ink);
+    let (a, b) = if vertical {
+        (rect.center_top(), rect.center_bottom())
+    } else {
+        (rect.left_center(), rect.right_center())
+    };
+    painter.line_segment([a, b], stroke);
+    let head = rect.width() * 0.25;
+    let along = (b - a).normalized();
+    let across = vec2(-along.y, along.x);
+    for (tip, back) in [(a, along), (b, -along)] {
+        painter.line_segment([tip, tip + back * head + across * head], stroke);
+        painter.line_segment([tip, tip + back * head - across * head], stroke);
+    }
+}
+
+/// The Fill colour button's face: the colour picked, or half red, half blue for "each Engram's
+/// own colour" (Mockup E).
+fn paint_colour_disc(painter: &Painter, rect: Rect, colour: Option<Rgba>) {
+    let radius = rect.width() / 2.0 + 1.0;
+    match colour {
+        Some(Rgba { r, g, b, a }) => {
+            painter.circle_filled(
+                rect.center(),
+                radius,
+                Color32::from_rgba_unmultiplied(r, g, b, a),
+            );
+        }
+        None => {
+            let half = |from: f32, colour: Color32| {
+                let points: Vec<Pos2> = std::iter::once(rect.center())
+                    .chain((0..=16).map(|step| {
+                        let angle = from + std::f32::consts::PI * step as f32 / 16.0;
+                        rect.center() + vec2(angle.cos(), angle.sin()) * radius
+                    }))
+                    .collect();
+                painter.add(Shape::convex_polygon(points, colour, Stroke::NONE));
+            };
+            half(
+                -std::f32::consts::FRAC_PI_2,
+                Color32::from_rgb(0xE3, 0x1B, 0x1B),
+            );
+            half(
+                std::f32::consts::FRAC_PI_2,
+                Color32::from_rgb(0x3B, 0x82, 0xF6),
+            );
+        }
+    }
+}
+
+/// A colour wheel: the new-colour-output button's face.
+fn paint_wheel(painter: &Painter, rect: Rect) {
+    let colours = [
+        (0xE3, 0x1B, 0x1B),
+        (0xF2, 0xC0, 0x18),
+        (0x22, 0xA0, 0x52),
+        (0x18, 0xB8, 0xC9),
+        (0x3B, 0x82, 0xF6),
+        (0x7C, 0x4D, 0xDB),
+        (0xE0, 0x47, 0x9E),
+    ];
+    let radius = rect.width() / 2.0 + 1.0;
+    let step = std::f32::consts::TAU / colours.len() as f32;
+    for (at, (r, g, b)) in colours.into_iter().enumerate() {
+        let from = step * at as f32;
+        let points: Vec<Pos2> = std::iter::once(rect.center())
+            .chain((0..=4).map(|part| {
+                let angle = from + step * part as f32 / 4.0;
+                rect.center() + vec2(angle.cos(), angle.sin()) * radius
+            }))
+            .collect();
+        painter.add(Shape::convex_polygon(
+            points,
+            Color32::from_rgb(r, g, b),
+            Stroke::NONE,
+        ));
+    }
+}
+
+/// The power symbol: a ring open at the top with a bar through the gap.
+fn paint_power(painter: &Painter, rect: Rect, ink: Color32) {
+    let stroke = Stroke::new(1.8, ink);
+    let radius = rect.width() * 0.4;
+    let centre = rect.center() + vec2(0.0, rect.height() * 0.06);
+    let gap = 0.7_f32;
+    let start = -std::f32::consts::FRAC_PI_2 + gap;
+    let sweep = std::f32::consts::TAU - 2.0 * gap;
+    let points: Vec<Pos2> = (0..=24)
+        .map(|step| {
+            let angle = start + sweep * step as f32 / 24.0;
+            centre + vec2(angle.cos(), angle.sin()) * radius
+        })
+        .collect();
+    painter.add(Shape::line(points, stroke));
+    painter.line_segment(
+        [
+            pos2(centre.x, rect.top()),
+            pos2(centre.x, centre.y - radius * 0.1),
+        ],
+        stroke,
+    );
+}
+
+/// A short mark in the middle of a button.
+fn paint_text(painter: &Painter, rect: Rect, text: &str, ink: Color32) {
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(rect.height() * 0.95),
+        ink,
+    );
+}

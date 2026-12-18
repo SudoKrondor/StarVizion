@@ -30,6 +30,29 @@ pub struct PieceLook {
     pub nib: Nib,
     /// The nib's tip on an output, the hole's middle on an input.
     pub anchor: Pos2,
+    /// A pin with nothing to show and no wire to take: the Synapse node's two halves are drawn
+    /// by its first input and first output, and a row hidden under "+ More" has no place.
+    pub hidden: bool,
+}
+
+impl PieceLook {
+    /// A pin drawn somewhere else, at `anchor`.
+    pub fn at(nib: Nib, anchor: Pos2) -> PieceLook {
+        PieceLook {
+            nib,
+            anchor,
+            hidden: false,
+        }
+    }
+
+    /// A pin with no place on the node.
+    pub fn hidden(nib: Nib, anchor: Pos2) -> PieceLook {
+        PieceLook {
+            nib,
+            anchor,
+            hidden: true,
+        }
+    }
 }
 
 /// What the pin is: a piece to plug in, or a slot that takes one.
@@ -68,7 +91,8 @@ impl SnarlPin for PieceLook {
     /// A nib-sized box around the anchor: the wire attaches at its centre, and dragging there
     /// draws a wire.
     fn pin_rect(&self, _x: f32, _y0: f32, _y1: f32, _size: f32) -> Rect {
-        Rect::from_center_size(self.anchor, vec2(NIB_SIZE, NIB_SIZE))
+        let size = if self.hidden { 0.0 } else { NIB_SIZE };
+        Rect::from_center_size(self.anchor, vec2(size, size))
     }
 
     fn draw(
@@ -154,11 +178,72 @@ fn place(ui: &mut Ui, text: egui::Vec2, nib: Nib, state: PinState) -> (Rect, Pos
     let shape = PieceShape::new(nib, state, body);
     shape.paint(ui.painter(), ui.visuals().extreme_bg_color);
     let text_at = pos2(body.left() + hole + PADDING, body.center().y - text.y / 2.0);
-    let look = PieceLook {
-        nib,
-        anchor: shape.anchor(),
-    };
+    let look = PieceLook::at(nib, shape.anchor());
     (body, text_at, look)
+}
+
+/// An output's piece with × inside it on the left, which deletes the output (D48): the name box,
+/// the nib sticking out on the right. Returns the box's response (drag to take the piece, click to
+/// rename it), the ×'s response and the pin's [`PieceLook`].
+pub fn show_removable(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &str,
+    nib: Nib,
+) -> (Response, Response, PieceLook) {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::TextStyle::Body.resolve(ui.style()),
+        Color32::PLACEHOLDER,
+    );
+    let text = galley.size();
+    let close = CLOSE_SIZE + PADDING / 2.0;
+    let (body, text_at, look) = place(ui, vec2(text.x + close, text.y), nib, PinState::Piece);
+    let response = ui.interact(body, id, Sense::click_and_drag());
+    ui.painter()
+        .galley(text_at + vec2(close, 0.0), galley, Color32::WHITE);
+    let close_rect = Rect::from_center_size(
+        pos2(text_at.x + CLOSE_SIZE / 2.0, body.center().y),
+        vec2(CLOSE_SIZE, CLOSE_SIZE),
+    );
+    let close = ui.interact(close_rect, id.with("remove"), Sense::click());
+    paint_close(ui.painter(), close_rect, close.hovered());
+    (response, close, look)
+}
+
+/// The size of the round × inside a piece or a chip.
+pub const CLOSE_SIZE: f32 = 14.0;
+
+/// A round × on a dark piece: a light disc, brighter under the pointer, and the cross.
+pub fn paint_close(painter: &Painter, rect: Rect, hovered: bool) {
+    let alpha = if hovered { 90 } else { 45 };
+    painter.circle_filled(
+        rect.center(),
+        rect.width() / 2.0,
+        Color32::from_white_alpha(alpha),
+    );
+    let arm = rect.width() * 0.2;
+    let stroke = Stroke::new(1.3, Color32::WHITE);
+    for (a, b) in [
+        (vec2(-arm, -arm), vec2(arm, arm)),
+        (vec2(-arm, arm), vec2(arm, -arm)),
+    ] {
+        painter.line_segment([rect.center() + a, rect.center() + b], stroke);
+    }
+}
+
+/// A row of a Synapse's Engram properties box with the hole of what it takes cut into its left
+/// edge, as a slot's is (D43, D48): filled with `fill`, the hole filled with the colour of what is
+/// plugged on, or empty. Returns where a wire attaches: the hole's middle.
+pub fn paint_row(painter: &Painter, rect: Rect, nib: Nib, plugged: bool, fill: Color32) -> Pos2 {
+    let state = if plugged {
+        PinState::Plugged
+    } else {
+        PinState::Empty
+    };
+    let shape = PieceShape::new(nib, state, rect);
+    shape.paint_filled(painter, fill, fill);
+    shape.anchor()
 }
 
 fn text_colour(ui: &Ui, state: PinState) -> Color32 {
@@ -235,11 +320,20 @@ impl PieceShape {
     /// Fills the box and the nib, or cuts the hole (filled with `hole` where nothing is plugged
     /// in), then strokes the outline; a socket's box is dashed, its hole drawn in full.
     fn paint(&self, painter: &Painter, hole: Color32) {
+        let fill = match self.state {
+            PinState::Piece | PinState::Plugged => body_fill(self.colour),
+            PinState::Empty | PinState::Socket => Color32::TRANSPARENT,
+        };
+        self.paint_filled(painter, fill, hole);
+    }
+
+    /// As [`PieceShape::paint`], the box filled with `fill`.
+    fn paint_filled(&self, painter: &Painter, fill: Color32, hole: Color32) {
         let colour = self.colour;
-        let (fill, hole_fill) = match self.state {
-            PinState::Piece => (body_fill(colour), body_fill(colour)),
-            PinState::Plugged => (body_fill(colour), colour),
-            PinState::Empty | PinState::Socket => (Color32::TRANSPARENT, hole),
+        let hole_fill = match self.state {
+            PinState::Piece => body_fill(colour),
+            PinState::Plugged => colour,
+            PinState::Empty | PinState::Socket => hole,
         };
         painter.rect_filled(self.body, CORNER, fill);
         for part in &self.nib.fills {

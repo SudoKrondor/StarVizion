@@ -46,8 +46,8 @@ pub use files::{
     OpenedLibrary, file_safe_name,
 };
 pub use graph::{
-    DanglingReference, Endpoint, Graph, GraphError, GraphPosition, Group, Node, NodeId, NodeKind,
-    PinType, Port, Wire,
+    DanglingReference, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId,
+    NodeKind, PinType, Port, Wire,
 };
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
 pub use library::Library;
@@ -55,7 +55,8 @@ pub use neuronode::NeuroNode;
 pub use preset::{PRESETS, Preset};
 pub use signal::{Signal, SignalKind};
 pub use synapse::{
-    Local, PinId, SettingSlot, Slots, Synapse, SynapsePin, Units, ValueInput, ValueOutput,
+    FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y, Local,
+    PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, Units, ValueInput, ValueOutput,
     ValueType,
 };
 pub use vizlet::{

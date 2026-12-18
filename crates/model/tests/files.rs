@@ -10,8 +10,8 @@ use std::num::NonZeroU16;
 
 use common::{StickDot, TempFolder};
 use starvizion_model::{
-    DanglingReference, DeviceIdentity, FileErrorKind, Graph, GraphPosition, Item, Library,
-    LibraryFolder, LoadProblem, NodeKind, OpenedLibrary, Signal, SignalKind,
+    DanglingReference, DeviceIdentity, FileErrorKind, Graph, GraphPosition, GraphSize, Item,
+    ItemId, Library, LibraryFolder, LoadProblem, NodeKind, OpenedLibrary, Signal, SignalKind,
 };
 
 fn save_all(folder: &TempFolder, items: &[Item]) {
@@ -53,6 +53,31 @@ fn every_kind_reads_back_exactly_as_it_was_saved() {
         Some(&stick.neuronode)
     );
     assert_eq!(library.vizlet(stick.vizlet.id()), Some(&stick.vizlet));
+}
+
+#[test]
+fn a_resized_node_and_vizlet_node_read_back_at_their_size() {
+    let folder = TempFolder::new();
+    let mut stick = StickDot::new();
+    let node = stick.vizlet.graph.nodes()[0].id;
+    let size = GraphSize {
+        width: 420.0,
+        height: 180.0,
+    };
+    stick.vizlet.graph.resize_node(node, Some(size)).unwrap();
+    stick.vizlet.graph.vizlet_node_size = Some(GraphSize {
+        width: 300.0,
+        height: 120.0,
+    });
+    save_all(&folder, &stick.items());
+
+    let opened = open(&folder);
+
+    let graph = &opened.library.vizlet(stick.vizlet.id()).unwrap().graph;
+    assert_eq!(graph.node(node).unwrap().size, Some(size));
+    assert_eq!(graph.vizlet_node_size, stick.vizlet.graph.vizlet_node_size);
+    let unresized = graph.nodes().iter().filter(|shown| shown.id != node);
+    assert!(unresized.into_iter().all(|shown| shown.size.is_none()));
 }
 
 #[test]
@@ -457,4 +482,39 @@ fn a_signal_stored_without_a_serial_takes_it_from_the_stick_on_its_path_only() {
 
     assert_eq!(updated, graph_reading(&left));
     assert_eq!(updated.with_serials([&right, &left].into_iter()), None);
+}
+
+#[test]
+fn a_deleted_vizlet_takes_its_own_items_and_their_files_with_it() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    let other = StickDot::new();
+    let mut items = stick.items().to_vec();
+    items.extend(other.items());
+    save_all(&folder, &items);
+    let mut opened = open(&folder);
+    assert_eq!(folder.file_names().len(), 8);
+
+    let removed = opened.library.remove_vizlet(stick.vizlet.id());
+    for id in &removed {
+        opened.folder.delete(*id).unwrap();
+    }
+
+    assert_eq!(removed.len(), 4);
+    assert_eq!(removed.last(), Some(&ItemId::Vizlet(stick.vizlet.id())));
+    assert!(opened.library.vizlet(stick.vizlet.id()).is_none());
+    assert!(opened.library.synapse(stick.synapse.id()).is_none());
+    assert!(opened.library.vizlet(other.vizlet.id()).is_some());
+    assert!(opened.library.synapse(other.synapse.id()).is_some());
+    let reopened = open(&folder);
+    assert_eq!(
+        folder.file_names().len(),
+        4,
+        "only the other Vizlet's files are left"
+    );
+    assert!(reopened.problems.is_empty(), "{:?}", reopened.problems);
+    assert!(
+        opened.library.remove_vizlet(stick.vizlet.id()).is_empty(),
+        "a Vizlet already deleted deletes nothing"
+    );
 }

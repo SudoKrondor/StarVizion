@@ -93,15 +93,39 @@ pub struct Slots {
     /// Shape settings driven by name, such as `Width`: each reaches the Engrams whose shape has a
     /// setting of that name ([`Engram::has_setting`]). Only filled ones are kept.
     pub settings: Vec<SettingSlot>,
+    /// The Signal or value plugged onto each row of the Synapse node's Engram properties box, one
+    /// per row (D48). The slot's formula reads the input; typed by hand it stays the row's.
+    pub rows: Vec<RowInput>,
 }
 
-/// What 1 means in an X or Y slot (D33).
+/// A row of the Engram properties box with a Signal or another Synapse's value on it (D48).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowInput {
+    /// The field the row drives, as formulas name it: `X`, `Colour`, `CornerRadius`.
+    pub field: String,
+    /// The value input the Signal or value is wired into.
+    pub input: PinId,
+    /// X and Y only: the row's formula runs the other way, `-Axis1`.
+    pub inverted: bool,
+}
+
+/// The names formulas give the fields every Engram has (`docs/signals-and-synapses.md`); a
+/// shape setting goes by its own name.
+pub const FIELD_X: &str = "X";
+pub const FIELD_Y: &str = "Y";
+pub const FIELD_ROTATION: &str = "Rotation";
+pub const FIELD_COLOUR: &str = "Colour";
+pub const FIELD_GLOW: &str = "Glow";
+pub const FIELD_OPACITY: &str = "Opacity";
+pub const FIELD_TEXT: &str = "Text";
+
+/// What 1 means in an X or Y slot (D33; "Fit", D48).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Units {
     /// 1 is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge.
     #[default]
-    Normalised,
+    Fit,
     /// 1 is one logical pixel from the centre.
     Pixels,
 }
@@ -128,6 +152,47 @@ impl Slots {
             .iter()
             .find(|slot| slot.name == name)
             .map(|slot| slot.formula.as_str())
+    }
+
+    /// The formula of the slot driving the field called `field` (`X`, `Colour`, or a shape
+    /// setting's name), if one does.
+    pub fn formula(&self, field: &str) -> Option<&str> {
+        match field {
+            FIELD_X => self.x.as_deref(),
+            FIELD_Y => self.y.as_deref(),
+            FIELD_ROTATION => self.rotation.as_deref(),
+            FIELD_COLOUR => self.color.as_deref(),
+            FIELD_GLOW => self.glow.as_deref(),
+            FIELD_OPACITY => self.opacity.as_deref(),
+            FIELD_TEXT => self.text.as_deref(),
+            setting => self.setting(setting),
+        }
+    }
+
+    /// Fills the slot driving `field` with `formula`, or empties it for `None` or blank text.
+    pub fn set_formula(&mut self, field: &str, formula: Option<&str>) {
+        let formula = formula.filter(|formula| !formula.trim().is_empty());
+        let slot = match field {
+            FIELD_X => &mut self.x,
+            FIELD_Y => &mut self.y,
+            FIELD_ROTATION => &mut self.rotation,
+            FIELD_COLOUR => &mut self.color,
+            FIELD_GLOW => &mut self.glow,
+            FIELD_OPACITY => &mut self.opacity,
+            FIELD_TEXT => &mut self.text,
+            setting => return self.set_setting(setting, formula.unwrap_or_default()),
+        };
+        *slot = formula.map(str::to_owned);
+    }
+
+    /// What is plugged onto the row driving `field`, if anything.
+    pub fn row(&self, field: &str) -> Option<&RowInput> {
+        self.rows.iter().find(|row| row.field == field)
+    }
+
+    /// The row the value input `input` is plugged onto, if it is on one.
+    pub fn row_of(&self, input: PinId) -> Option<&RowInput> {
+        self.rows.iter().find(|row| row.input == input)
     }
 
     /// Fills the setting slot called `name` with `formula`, or empties it when `formula` is
@@ -273,6 +338,7 @@ impl Synapse {
         self.inputs.retain(|input| input.id != id);
         self.objects.retain(|&object| object != id);
         self.outputs.retain(|output| output.id != id);
+        self.slots.rows.retain(|row| row.input != id);
         before != self.inputs.len() + self.objects.len() + self.outputs.len()
     }
 

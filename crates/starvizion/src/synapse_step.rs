@@ -15,7 +15,7 @@ use crate::signal_table::SignalTable;
 use crate::synapse_check::{self, EngramField, FieldKind, SynapseCheck, filled_slots};
 use crate::vizlet_picture::DrawnEngram;
 
-/// Half the window's width and height: what 1 means in a Normalised X or Y.
+/// Half the window's width and height: what 1 means in a Fit X or Y.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HalfWindow {
     pub x: f64,
@@ -390,7 +390,7 @@ fn default_value(source: &str, value_type: ValueType) -> HeldValue {
 /// What 1 in the X (or Y) slot is, in logical pixels.
 fn pixels_per_unit(units: Units, half: f64) -> f64 {
     match units {
-        Units::Normalised => half,
+        Units::Fit => half,
         Units::Pixels => 1.0,
     }
 }

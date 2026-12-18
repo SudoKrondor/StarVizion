@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    Engram, EngramId, Item, NeuroNode, NeuroNodeId, NodeKind, Synapse, SynapseId, Vizlet, VizletId,
+    Engram, EngramId, Item, ItemId, NeuroNode, NeuroNodeId, NodeKind, Synapse, SynapseId, Vizlet,
+    VizletId,
 };
 
 /// Every Vizlet, and everything a graph can refer to, by id. Files are read into it once at start, so nothing on the
@@ -52,6 +53,41 @@ impl Library {
 
     pub fn vizlet(&self, id: VizletId) -> Option<&Vizlet> {
         self.vizlets.get(&id)
+    }
+
+    /// Deletes a Vizlet, with the Synapses, Engrams and NeuroNodes of its graph that no other
+    /// Vizlet uses: each Vizlet has its own (D44), so nothing else could show them. Returns the
+    /// ids of everything deleted, the Vizlet last, for their files to be deleted; nothing if the
+    /// Vizlet is not here.
+    pub fn remove_vizlet(&mut self, id: VizletId) -> Vec<ItemId> {
+        let Some(vizlet) = self.vizlets.remove(&id) else {
+            return Vec::new();
+        };
+        let used_elsewhere: HashSet<&NodeKind> = self
+            .vizlets
+            .values()
+            .flat_map(|other| other.graph.nodes().iter().map(|node| &node.kind))
+            .collect();
+        let mut removed = Vec::new();
+        for node in vizlet.graph.nodes() {
+            if used_elsewhere.contains(&node.kind) {
+                continue;
+            }
+            let gone = match node.kind {
+                NodeKind::Signal(_) => None,
+                NodeKind::Synapse(item) => {
+                    self.synapses.remove(&item).map(|_| ItemId::Synapse(item))
+                }
+                NodeKind::Engram(item) => self.engrams.remove(&item).map(|_| ItemId::Engram(item)),
+                NodeKind::NeuroNode(item) => self
+                    .neuronodes
+                    .remove(&item)
+                    .map(|_| ItemId::NeuroNode(item)),
+            };
+            removed.extend(gone);
+        }
+        removed.push(ItemId::Vizlet(id));
+        removed
     }
 
     /// Every Vizlet, in no particular order.

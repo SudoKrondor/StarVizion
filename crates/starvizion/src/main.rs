@@ -25,6 +25,7 @@ mod shell;
 mod signal_table;
 mod signals_panel;
 mod synapse_check;
+mod synapse_rows;
 mod synapse_step;
 mod theme;
 mod ui_layout;

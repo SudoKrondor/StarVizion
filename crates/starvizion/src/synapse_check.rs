@@ -4,7 +4,12 @@
 //!
 //! Plain data, tested without a window.
 
-use starvizion_model::{Engram, FILL_SETTING, SettingValue, Slots, Synapse, ValueType};
+use std::collections::HashSet;
+
+use starvizion_model::{
+    Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y,
+    FILL_SETTING, PinId, SettingValue, Shape, Slots, Synapse, ValueType,
+};
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, LocalError, NameError,
     SlotError, SynapseBuilder, compile,
@@ -119,6 +124,81 @@ pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<E
         });
     }
     fields
+}
+
+/// Whether `engram` has the field a formula names `field`: every Engram has a place, a turn, a
+/// colour, glow, opacity and Fill; only a Text has words; a shape setting only the shapes with it.
+pub fn engram_has(field: &str, engram: &Engram) -> bool {
+    match field {
+        FIELD_X | FIELD_Y | FIELD_ROTATION | FIELD_COLOUR | FIELD_GLOW | FIELD_OPACITY => true,
+        FIELD_TEXT => matches!(engram.shape(), Shape::Text(_)),
+        setting => engram.has_setting(setting),
+    }
+}
+
+/// The formulas of a Synapse that are wrong, shown red where they were typed (D48, answer 2): a
+/// row's that does not compile, or that reads a field one of the Engrams having the row's
+/// property lacks (`engram.Width` on a Circle), and an output's that does not compile.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FormulaErrors {
+    /// The rows, by the field they drive.
+    pub fields: HashSet<String>,
+    pub outputs: HashSet<PinId>,
+}
+
+/// Checks the formulas of `synapse` against the Engrams reaching it, together and each alone.
+pub fn formula_errors(synapse: &Synapse, engrams: &[&Engram]) -> FormulaErrors {
+    let mut errors = FormulaErrors::default();
+    let slots = filled_slots(&synapse.slots);
+    let (_, check) = build(synapse, &engram_fields(engrams.iter().copied()));
+    for ((field, _), error) in slots.iter().zip(&check.slots) {
+        if error.is_some() {
+            errors.fields.insert((*field).to_owned());
+        }
+    }
+    for (output, error) in synapse.outputs().iter().zip(&check.outputs) {
+        if error.is_some() {
+            errors.outputs.insert(output.id());
+        }
+    }
+    for engram in engrams {
+        let (_, alone) = build(synapse, &engram_fields([*engram]));
+        for ((field, _), error) in slots.iter().zip(&alone.slots) {
+            if error.is_some() && engram_has(field, engram) {
+                errors.fields.insert((*field).to_owned());
+            }
+        }
+    }
+    errors
+}
+
+/// The formula errors of each Synapse node shown, kept until the Synapse or its Engrams change,
+/// so a graph is not compiled again every frame.
+#[derive(Debug, Default)]
+pub struct ErrorCache {
+    checked:
+        std::collections::HashMap<starvizion_model::NodeId, (Synapse, Vec<Engram>, FormulaErrors)>,
+}
+
+impl ErrorCache {
+    pub fn errors(
+        &mut self,
+        node: starvizion_model::NodeId,
+        synapse: &Synapse,
+        engrams: &[&Engram],
+    ) -> &FormulaErrors {
+        let stale = self.checked.get(&node).is_none_or(|(checked, with, _)| {
+            checked != synapse
+                || with.len() != engrams.len()
+                || with.iter().zip(engrams).any(|(a, b)| a != *b)
+        });
+        if stale {
+            let errors = formula_errors(synapse, engrams);
+            let kept = engrams.iter().map(|engram| (*engram).clone()).collect();
+            self.checked.insert(node, (synapse.clone(), kept, errors));
+        }
+        &self.checked[&node].2
+    }
 }
 
 /// The slots that hold a formula, each with the name of the field it drives.
@@ -386,6 +466,32 @@ mod tests {
             .map(|preset| Engram::new(preset.name(), preset, Look::solid(Rgba::WHITE)))
             .collect();
         build(&Synapse::new("Any"), &engram_fields(&engrams));
+    }
+
+    #[test]
+    fn a_formula_reading_a_setting_one_engram_lacks_is_wrong_and_a_row_it_skips_is_not() {
+        let engram = |preset| {
+            Engram::new(
+                preset,
+                Preset::named(preset).unwrap(),
+                Look::solid(Rgba::WHITE),
+            )
+        };
+        let (bar, star) = (engram("Bar"), engram("Star"));
+        let mut synapse = Synapse::new("Rows");
+        synapse.slots.set_setting("Width", "120");
+        synapse.slots.x = Some("engram.Width / 100".to_owned());
+        synapse.slots.y = Some("1 +".to_owned());
+        let out = synapse.add_output("Out1", ValueType::Number, "nope");
+
+        let errors = formula_errors(&synapse, &[&bar, &star]);
+
+        assert!(!errors.fields.contains("Width"), "wiring a row never warns");
+        assert!(errors.fields.contains("X"), "the Star has no Width to read");
+        assert!(errors.fields.contains("Y"));
+        assert_eq!(errors.outputs, HashSet::from([out]));
+        let only_bars = formula_errors(&synapse, &[&bar]);
+        assert!(!only_bars.fields.contains("X"));
     }
 
     #[test]

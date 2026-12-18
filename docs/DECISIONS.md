@@ -1077,3 +1077,10 @@ reads "drop a NeuroNode here".
 box" and the SENSORY / MOTOR / PLAIN badges; "Normalised" in D33, `signals-and-synapses.md` and `ui-layout.md` (the
 stored value keeps its name until 13e). Undo (D24, Render slice 7) is not part of these slices; where it goes is asked in
 `Questions-for-Alan-13d.md`.
+
+**Stored as built in 13e** (*Claude, 2026-12-17*, within D48): a row keeps no copy of its Signal. A Signal or a
+Synapse's value dropped on a row becomes an ordinary value input of the Synapse, wired as before, and
+`Slots::rows` records which input is on which row (`field`, `input`, `inverted`). The row's formula is an ordinary
+slot formula made for it (`Axis1`, `-Axis1`); typed by hand it stays the row's, and the input stays on the row.
+The stored units value is `fit` (was `normalised`); files without `rows` or with `normalised` do not load, as
+nothing is released yet.

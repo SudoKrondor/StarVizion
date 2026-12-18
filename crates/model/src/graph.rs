@@ -25,6 +25,9 @@ pub struct Graph {
     layers: Vec<NodeId>,
     groups: Vec<Group>,
     pub vizlet_node_position: GraphPosition,
+    /// The size the Vizlet node was dragged to; `None` fits it to what it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vizlet_node_size: Option<GraphSize>,
     next_node: u32,
 }
 
@@ -40,11 +43,22 @@ pub struct GraphPosition {
     pub y: f32,
 }
 
+/// The size a node was dragged to by its edges, inside its frame. A node is never smaller than
+/// what it shows: a smaller size leaves it fitted to that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct GraphSize {
+    pub width: f32,
+    pub height: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: NodeId,
     pub kind: NodeKind,
     pub position: GraphPosition,
+    /// `None` until the node is resized: it fits what it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<GraphSize>,
 }
 
 /// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal is stored in
@@ -148,7 +162,12 @@ impl Graph {
         }
         let id = NodeId(self.next_node);
         self.next_node += 1;
-        self.nodes.push(Node { id, kind, position });
+        self.nodes.push(Node {
+            id,
+            kind,
+            position,
+            size: None,
+        });
         Ok(id)
     }
 
@@ -269,6 +288,21 @@ impl Graph {
             .find(|node| node.id == id)
             .ok_or(GraphError::UnknownNode(id))?;
         node.position = position;
+        Ok(())
+    }
+
+    /// Sets the size a node was dragged to, or `None` to fit it to what it shows.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] if the graph has no such node.
+    pub fn resize_node(&mut self, id: NodeId, size: Option<GraphSize>) -> Result<(), GraphError> {
+        let node = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .ok_or(GraphError::UnknownNode(id))?;
+        node.size = size;
         Ok(())
     }
 
@@ -624,6 +658,7 @@ mod tests {
             id: NodeId(id),
             kind: NodeKind::NeuroNode(NeuroNodeId::generate()),
             position: GraphPosition::default(),
+            size: None,
         }
     }
 
@@ -655,6 +690,7 @@ mod tests {
                 collapsed_position: GraphPosition::default(),
             }],
             vizlet_node_position: GraphPosition::default(),
+            vizlet_node_size: None,
             next_node: 2,
         };
 

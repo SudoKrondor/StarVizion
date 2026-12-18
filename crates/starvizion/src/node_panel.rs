@@ -213,7 +213,11 @@ pub fn settings_of(fields: &[EngramField]) -> Vec<String> {
         .collect()
 }
 
-fn engrams_reaching<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> Vec<&'a Engram> {
+pub(crate) fn engrams_reaching<'a>(
+    graph: &Graph,
+    synapse: NodeId,
+    library: &'a Library,
+) -> Vec<&'a Engram> {
     let mut engrams = Vec::new();
     let mut seen = HashSet::new();
     let mut waiting = vec![synapse];
@@ -511,7 +515,7 @@ fn position_row(ui: &mut Ui, label: &str, slot: &mut Option<String>, units: &mut
         .width(90.0)
         .selected_text(units_label(*units))
         .show_ui(ui, |ui| {
-            for choice in [Units::Normalised, Units::Pixels] {
+            for choice in [Units::Fit, Units::Pixels] {
                 ui.selectable_value(units, choice, units_label(choice));
             }
         });
@@ -520,7 +524,7 @@ fn position_row(ui: &mut Ui, label: &str, slot: &mut Option<String>, units: &mut
 
 fn units_label(units: Units) -> &'static str {
     match units {
-        Units::Normalised => "Normalised",
+        Units::Fit => "Fit",
         Units::Pixels => "Pixels",
     }
 }

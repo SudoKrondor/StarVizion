@@ -163,6 +163,25 @@ impl StarVizionApp {
         }
     }
 
+    /// Deletes a Vizlet for good: its window closes, its tab closes, and it goes from the User
+    /// Library with its own items and their files.
+    fn delete_vizlet(&mut self, id: VizletId) {
+        self.windows.set_shown(id, false);
+        self.graph_editor.close(id);
+        let removed = self.library.remove_vizlet(id);
+        if removed.is_empty() {
+            return;
+        }
+        tracing::info!(items = removed.len(), "Vizlet deleted");
+        self.library_revision += 1;
+        self.runtime.library_changed();
+        if let Ok(autosave) = &self.autosave {
+            for item in removed {
+                autosave.delete(item);
+            }
+        }
+    }
+
     /// Evaluates what changed in the shown Vizlets and hands their windows what to draw. `tick`
     /// is true once per frame.
     fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
@@ -455,6 +474,7 @@ impl eframe::App for StarVizionApp {
                     self.shell.view = View::Editor;
                 }
                 Some(LibraryAction::Show(id, shown)) => self.windows.set_shown(id, shown),
+                Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
                 None => {}
             },
             View::Editor => self.editor(ui),

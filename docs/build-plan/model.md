@@ -37,6 +37,7 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.sv<kind>` file per item (D45), `"format": 2` (format 1 upgraded: old Engrams dropped, old slots dropped and reported), atomic writes, rename with the item | 2, 5 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
 | `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
+| `Graph::resize_node`, `Node::size`, `Graph::vizlet_node_size` | The size a node was dragged to by its edges (`GraphSize`, inside its frame), saved with the graph; `None`, and left out of the file, while the node fits what it shows | Alan's priorities, 2026-12-18 |
 | `Graph::remove_pin_wires` | Take every wire off one pin of a Synapse, after the pin was removed or retyped | Render 10 |
 | `Graph::repair`, `Synapse::repair` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones; an input without a variable takes its label | 2, Render 10 |
 | `crates/model/tests/files.rs`, `tests/autosave.rs`, `tests/common/mod.rs` | Round trip (an Engram with an edited setting, a gradient and both anchors; slots with units and a setting slot), file names, rename, missing and malformed entries, format version and the format-1 upgrade, duplicates; autosave writes and failures | 2, 5 |
@@ -131,7 +132,9 @@ Hand-off notes, newest first:
     it moved to a thread later.
   - Changed from the plan: names are trimmed of spaces at both ends, but trailing dots are not removed, because
     `-{ID}.<kind>.json` (`.sv<kind>` since D45) always follows the name, so the name part never ends a file name.
-  - Not built: deleting an item's file (needed when the editor deletes a Synapse or Vizlet), choosing the folder in
+  - Deleting: built 2026-12-17 for a Vizlet (`Library::remove_vizlet` takes it and its own items, D44;
+    `LibraryFolder::delete` and `Autosave::delete` remove their files on the saver thread).
+  - Not built: choosing the folder in
     Global Settings, listing load problems in the Problems panel (Render 3 or the Problems slice), stale `.tmp` files
     are left alone. Duplicate node ids inside one graph, or one Synapse twice in a graph, are not checked on load.
   - For Render 3: start with `self.library` and `self.autosave` in `StarVizionApp`; after every edit, call
@@ -225,7 +228,7 @@ preset it came from, its formula source and its named settings; the look every s
 thickness, colour or a gradient of up to 5 stops, glow, opacity, shown, effects) and two anchors, the size anchor
 and the rotation pivot (each an X and Y from −1 to 1; the pivot follows the size anchor until moved). An Engram can
 be wired straight into a NeuroNode's Draw pin (D36).
-It has no size, no position and no Bar. `Slots` holds X and Y, each with its Units (Normalised or Pixels), plus
+It has no size, no position and no Bar. `Slots` holds X and Y, each with its Units (Fit or Pixels; called Normalised before D48), plus
 Rotation, Colour, Glow, Opacity and Text, and the shape settings by name (one word with capitals, `OuterRadius`;
 angles in degrees). The 15 shapes and the familiar-name presets, as data: each one's name, formula and settings with
 their starting values (`vizlet-and-node-system.md`, Shape Presets). The app keeps building: the Selected Node panel and the window
