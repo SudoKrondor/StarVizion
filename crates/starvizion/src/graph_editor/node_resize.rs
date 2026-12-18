@@ -1,11 +1,11 @@
-//! Nodes resized by dragging their edges and corners, as a window is. The size is the node's,
-//! inside its frame, kept in the graph (`Node::size`, `Graph::vizlet_node_size`) and so saved
-//! with it.
+//! A Synapse node resized by dragging its edges and corners, as a window is (Alan, 2026-12-18).
+//! The size is the node's, inside its frame, kept in the graph (`Node::size`) and so saved with
+//! it. Every other node fits what it shows.
 //!
-//! egui-snarl fits each node to what it shows and has no size of its own. A size is drawn by
-//! making the title at least that wide and adding room under the last row to make the node that
-//! tall. A node is never smaller than what it shows: dragged smaller, its edge stops there, as a
-//! window's does at its smallest.
+//! egui-snarl fits each node to what it shows and has no size of its own. The Synapse's title bar
+//! and its two halves are drawn at the width asked for (`synapse_node`), and room under the last
+//! row makes it as tall. Dragged smaller than its title and row icons need, its edge stops there,
+//! as a window's does at its smallest.
 
 use eframe::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use egui_snarl::{NodeId as SnarlId, Snarl};
@@ -19,7 +19,7 @@ use crate::graph_view::{GraphNode, Source};
 const GRIP: f32 = 5.0;
 /// How far along each edge from a corner its corner grip reaches.
 const CORNER: f32 = 12.0;
-/// The smallest size a drag asks for. What a node shows usually keeps it larger.
+/// The smallest size a drag asks for. What a Synapse shows keeps it larger.
 const SMALLEST: Vec2 = vec2(60.0, 30.0);
 
 /// Which edges of a node a grip moves.
@@ -62,6 +62,10 @@ pub(super) struct Resizing {
     size: Vec2,
     /// The size of what the node shows, once a drag has gone below it: the edge stops there.
     floor: Vec2,
+    /// The size drawn the frame before, which the node's frame shows this frame.
+    before: Vec2,
+    /// Let go: the size is checked against what the node shows next frame, then the drag ends.
+    settling: bool,
 }
 
 /// The grips of a node whose frame is `frame`, corners last so they are on top of the edges.
@@ -142,8 +146,8 @@ fn dragged(
 }
 
 impl Viewer<'_> {
-    /// The grips on the edges and corners of `node`, whose frame is `frame`; dragging one resizes
-    /// the node and keeps its size in the graph.
+    /// The grips on the edges and corners of `node`, if it is a Synapse, whose frame is `frame`;
+    /// dragging one resizes the node and keeps its size in the graph.
     pub(super) fn resize_grips(
         &mut self,
         ui: &mut Ui,
@@ -152,6 +156,9 @@ impl Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) {
         let source = snarl[node].source;
+        if snarl[node].synapse.is_none() {
+            return;
+        }
         let Some(info) = snarl.get_node_info(node) else {
             return;
         };
@@ -159,6 +166,22 @@ impl Viewer<'_> {
         // WHY: egui-snarl's node frame has the same margin on every side.
         let margin = position - frame.min;
         let inner = frame.size() - margin * 2.0;
+        // WHY: the size drawn this frame, which the frame shows only next frame.
+        let drawn = snarl[node]
+            .size
+            .map_or(inner, |size| vec2(size.width, size.height));
+        if let Some(resizing) = self.resizing.as_ref()
+            && resizing.source == source
+            && resizing.settling
+        {
+            // WHY: a size kept below what the node shows would have to be dragged back across
+            // before the node grew again. Within a point it is what was asked: taking the drawn
+            // size then would add a rounding to every drag.
+            let kept = |asked: f32, shown: f32| if shown > asked + 1.0 { shown } else { asked };
+            let size = vec2(kept(drawn.x, inner.x), kept(drawn.y, inner.y));
+            self.set_size(snarl, node, to_size(size));
+            *self.resizing = None;
+        }
         // WHY: the grips are in graph space, the pointer in screen space.
         let pointer = ui
             .input(|input| input.pointer.interact_pos())
@@ -172,15 +195,19 @@ impl Viewer<'_> {
                 continue;
             };
             if response.drag_started() {
+                // WHY: egui starts a drag only once the pointer has moved a little; measured from
+                // there, the edge would lag the pointer by that much.
+                let pressed = ui.input(|input| input.pointer.press_origin());
+                let from = pressed.map_or(pointer, |at| self.to_screen.inverse() * at);
                 *self.resizing = Some(Resizing {
                     source,
                     edges,
-                    from: pointer,
+                    from,
                     position,
-                    size: snarl[node]
-                        .size
-                        .map_or(inner, |size| inner.max(to_vec(size))),
+                    size: inner,
                     floor: Vec2::ZERO,
+                    before: inner,
+                    settling: false,
                 });
             }
             let Some(resizing) = self.resizing.as_mut() else {
@@ -191,15 +218,15 @@ impl Viewer<'_> {
             }
             if response.dragged() {
                 ui.ctx().set_cursor_icon(edges.cursor());
-                // WHY: a node larger than asked is at the size of what it shows.
-                if let Some(asked) = snarl[node].size {
-                    if inner.x > asked.width + 0.5 {
-                        resizing.floor.x = inner.x;
-                    }
-                    if inner.y > asked.height + 0.5 {
-                        resizing.floor.y = inner.y;
-                    }
+                // WHY: the frame shows the size drawn the frame before; larger than that, the
+                // node is at the size of what it shows.
+                if inner.x > resizing.before.x + 1.0 {
+                    resizing.floor.x = inner.x;
                 }
+                if inner.y > resizing.before.y + 1.0 {
+                    resizing.floor.y = inner.y;
+                }
+                resizing.before = drawn;
                 let (corner, asked) = dragged(
                     edges,
                     resizing.position,
@@ -215,13 +242,12 @@ impl Viewer<'_> {
                 ui.ctx().request_repaint();
             }
             if response.drag_stopped() {
-                // WHY: a size below what the node shows would have to be dragged back across
-                // before the node grew again.
-                let asked = snarl[node]
-                    .size
-                    .map_or(inner, |size| to_vec(size).max(inner));
-                self.set_size(snarl, node, to_size(asked));
-                *self.resizing = None;
+                // WHY: whether the node stopped at what it shows can be told only once its frame
+                // has caught up, next frame.
+                if let Some(resizing) = self.resizing.as_mut() {
+                    resizing.settling = true;
+                }
+                ui.ctx().request_repaint();
             }
         }
     }
@@ -231,30 +257,18 @@ impl Viewer<'_> {
         if snarl[node].size == Some(size) {
             return;
         }
-        snarl[node].size = Some(size);
-        match snarl[node].source {
-            Source::Vizlet => self.graph.vizlet_node_size = Some(size),
-            Source::Node(id) => {
-                if self.graph.resize_node(id, Some(size)).is_err() {
-                    return;
-                }
-            }
+        let Source::Node(id) = snarl[node].source else {
+            return;
+        };
+        if self.graph.resize_node(id, Some(size)).is_err() {
+            return;
         }
+        snarl[node].size = Some(size);
         self.edits.graph_changed = true;
     }
 }
 
-/// Makes the title bar of a node sized `size` at least that wide, and so the node.
-pub(super) fn widen(ui: &mut Ui, size: Option<GraphSize>) {
-    if let Some(size) = size {
-        // WHY: `set_min_width` counts from where the next widget goes, after the space egui-snarl
-        // keeps at the start of the title bar; the width is from its left.
-        let left = ui.min_rect().min;
-        ui.expand_to_include_rect(Rect::from_min_size(left, vec2(size.width, 0.0)));
-    }
-}
-
-/// Fills the room under the last row of a node at `position` sized `size`, down to its bottom.
+/// Fills the room under the last row of a Synapse at `position` sized `size`, down to its bottom.
 pub(super) fn heighten(ui: &mut Ui, position: Pos2, size: Option<GraphSize>) {
     if let Some(size) = size {
         // WHY: egui-snarl makes the node as tall as this room reaches below its corner.
@@ -276,10 +290,6 @@ pub(super) fn grip_id(
         source,
         Edges::new(left, right, top, bottom),
     ))
-}
-
-fn to_vec(size: GraphSize) -> Vec2 {
-    vec2(size.width, size.height)
 }
 
 fn to_size(size: Vec2) -> GraphSize {

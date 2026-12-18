@@ -411,6 +411,26 @@ impl GraphEditor {
         }
         insert_item(library, item.clone());
         edits.items.push(item);
+        // WHY: an Engram input removed here takes its rows with it, as × on its notch does.
+        let mut rows = Edits::default();
+        document.drop_rows_without_engram(library, &mut rows);
+        if rows.graph_changed {
+            library.insert_vizlet(document.vizlet.clone());
+            edits.items.retain(|item| {
+                let replaced = |id| {
+                    rows.items
+                        .iter()
+                        .any(|new| matches!(new, Item::Synapse(new) if new.id() == id))
+                };
+                match item {
+                    Item::Synapse(old) => !replaced(old.id()),
+                    Item::Vizlet(_) => false,
+                    _ => true,
+                }
+            });
+            edits.items.extend(rows.items);
+            edits.items.push(Item::Vizlet(document.vizlet.clone()));
+        }
         // WHY: the panel showed the errors of the Synapse before this edit; it shows the new ones
         // on the next pass.
         ui.ctx().request_repaint();
@@ -719,7 +739,25 @@ impl Document {
         if delete {
             edits.merge(self.delete_selected(id, ui));
         }
+        if edits.graph_changed || !edits.items.is_empty() {
+            self.drop_rows_without_engram(library, &mut edits);
+        }
         edits
+    }
+
+    /// Takes off every Synapse row whose Engram has left it, with what was plugged onto it, and
+    /// adds the Synapses changed to `edits`: nothing stays wired to a row that is not shown.
+    fn drop_rows_without_engram(&mut self, library: &mut Library, edits: &mut Edits) {
+        let changed = synapse_rows::drop_rows_without_engram(&mut self.vizlet.graph, library);
+        if changed.is_empty() {
+            return;
+        }
+        // WHY: an earlier copy of a Synapse in the same edits would be saved over the new one.
+        edits.items.retain(|item| {
+            !matches!(item, Item::Synapse(old) if changed.iter().any(|new| new.id() == old.id()))
+        });
+        edits.items.extend(changed.into_iter().map(Item::Synapse));
+        edits.graph_changed = true;
     }
 
     /// Removes the selected nodes from this Vizlet: the one clicked, and any selected with Shift.
@@ -1449,7 +1487,14 @@ impl Viewer<'_> {
 impl Viewer<'_> {
     /// A slot or socket: its name box, with the hole cut in, takes drops and, when a piece is
     /// plugged in, pulls it off when dragged; × on a Synapse's slot removes it.
-    fn slot(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, pin_id: InPinId) -> PieceLook {
+    /// `width` is the slot's width across, × left out; infinite to fit its name.
+    fn slot(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        pin_id: InPinId,
+        width: f32,
+    ) -> PieceLook {
         let pin = &snarl.in_pin(pin_id);
         let node = &snarl[pin.id.node];
         let graph_pin = node.inputs[pin.id.input].clone();
@@ -1470,7 +1515,8 @@ impl Viewer<'_> {
             return look;
         }
         let id = self.id("piece", field);
-        let (body, look) = pieces::show(ui, id, &graph_pin.label, graph_pin.nib, state);
+        let (body, look) =
+            pieces::show_within(ui, id, &graph_pin.label, graph_pin.nib, state, width);
         self.take_drop(&body, snarl, pin.id);
         if state == PinState::Plugged && body.drag_started() {
             self.pull_off(ui.ctx(), snarl, pin);
@@ -1515,7 +1561,11 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     ) {
         let shown = &snarl[node];
         let (source, kind, badge) = (shown.source, shown.kind, shown.badge);
-        node_resize::widen(ui, shown.size);
+        // WHY: the title bar's left, before egui-snarl's space at its start.
+        let left = ui.min_rect().left();
+        if shown.synapse.is_some() {
+            self.widen_synapse(ui, shown, left);
+        }
         let field = NameField::Title(source);
         if self.naming_at(field) {
             let id = self.id("name_field", field);
@@ -1544,7 +1594,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             ui.label(RichText::new(text).small().strong().color(colour));
         }
         if snarl[node].synapse.is_some() {
-            self.draw_piece(ui, snarl, node);
+            self.draw_piece(ui, snarl, node, left);
         }
     }
 
@@ -1590,7 +1640,8 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             }
             return self.half_pin(snarl, pin.id.node, Side::In, pin.id.input);
         }
-        ui.horizontal(|ui| self.slot(ui, snarl, pin.id)).inner
+        ui.horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
+            .inner
     }
 
     fn outputs(&mut self, node: &GraphNode) -> usize {
@@ -2489,6 +2540,139 @@ mod tests {
         })
     }
 
+    /// The notch of the Engram `engram` plugged into the Synapse `node`.
+    fn notch(bench: &Bench, node: NodeId, engram: NodeId) -> InPinId {
+        let wired: HashSet<Port> = bench
+            .document
+            .vizlet
+            .graph
+            .wires()
+            .iter()
+            .filter(|wire| wire.from.node == engram && wire.to.node == node)
+            .map(|wire| wire.to.port)
+            .collect();
+        pin_where(
+            bench,
+            Source::Node(node),
+            |pin| matches!(pin.role, PinRole::Port(port) if wired.contains(&port)),
+        )
+    }
+
+    /// Moves every node but the Synapse `keep` well away from it, so none covers its notches.
+    fn clear_around(bench: &mut Bench, keep: NodeId) {
+        let others: Vec<NodeId> = bench
+            .document
+            .vizlet
+            .graph
+            .nodes()
+            .iter()
+            .map(|node| node.id)
+            .filter(|&node| node != keep)
+            .collect();
+        for (index, node) in others.into_iter().enumerate() {
+            let away = GraphPosition {
+                x: -3000.0,
+                y: 2000.0 + 300.0 * index as f32,
+            };
+            bench.document.vizlet.graph.move_node(node, away).unwrap();
+        }
+        bench.frame(Vec::new());
+    }
+
+    /// Clicks × beside the notch `pin`, as the user does.
+    fn click_notch_close(bench: &mut Bench, pin: InPinId) {
+        let notch = bench.piece_rect(NameField::Slot(pin));
+        bench.click_screen(pos2(notch.right() + 14.0, notch.center().y));
+        bench.frame(Vec::new());
+    }
+
+    /// The wires into the Synapse `node` from Signal nodes.
+    fn signal_wires_into(bench: &Bench, node: NodeId) -> usize {
+        let graph = &bench.document.vizlet.graph;
+        graph
+            .wires()
+            .iter()
+            .filter(|wire| wire.to.node == node)
+            .filter(|wire| {
+                matches!(
+                    graph.node(wire.from.node).map(|from| &from.kind),
+                    Some(NodeKind::Signal(_))
+                )
+            })
+            .count()
+    }
+
+    #[test]
+    fn removing_an_engram_unplugs_the_signals_on_its_rows() {
+        let mut bench = Bench::new();
+        let [xy, engram, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        let on = row(&bench, xy, "X");
+        drop_axis(&mut bench, 1, on);
+        let on = row(&bench, xy, "Y");
+        drop_axis(&mut bench, 2, on);
+        assert_eq!(signal_wires_into(&bench, xy), 2);
+        let signals = bench.document.vizlet.graph.nodes().len();
+
+        clear_around(&mut bench, xy);
+        let pin = notch(&bench, xy, engram);
+        click_notch_close(&mut bench, pin);
+
+        assert!(
+            synapse_rows::engrams_reaching(&bench.document.vizlet.graph, xy, &bench.library)
+                .is_empty()
+        );
+        assert_eq!(signal_wires_into(&bench, xy), 0);
+        let left = synapse(&bench, xy);
+        assert!(left.slots.rows.is_empty(), "{:?}", left.slots.rows);
+        let number = starvizion_model::ValueType::Number;
+        assert!(left.inputs().iter().all(|input| input.value_type != number));
+        // WHY: the Signals are unplugged, not deleted.
+        assert_eq!(bench.document.vizlet.graph.nodes().len(), signals);
+        let saved = bench.library.vizlet(bench.document.vizlet.id()).unwrap();
+        assert_eq!(saved.graph.wires(), bench.document.vizlet.graph.wires());
+    }
+
+    #[test]
+    fn removing_one_of_two_engrams_keeps_the_signals_on_rows_the_other_has() {
+        let mut bench = Bench::new();
+        let [xy, engram, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        let at = GraphPosition {
+            x: -700.0,
+            y: 650.0,
+        };
+        let (_, second) = add_node(
+            &mut bench.document.vizlet.graph,
+            NewNode::Engram,
+            at,
+            &mut bench.library,
+        );
+        let second = second.unwrap();
+        bench.frame(Vec::new());
+        let socket = engram_socket(&bench, xy);
+        let piece = out_pin(&bench, Source::Node(second), 0);
+        let edits = with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, piece).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "Second", socket);
+        });
+        assert!(edits.refused.is_none(), "{:?}", edits.refused);
+        let on = row(&bench, xy, "X");
+        drop_axis(&mut bench, 1, on);
+        let on = row(&bench, xy, "Y");
+        drop_axis(&mut bench, 2, on);
+
+        clear_around(&mut bench, xy);
+        let pin = notch(&bench, xy, engram);
+        click_notch_close(&mut bench, pin);
+
+        let reaching =
+            synapse_rows::engrams_reaching(&bench.document.vizlet.graph, xy, &bench.library);
+        assert_eq!(reaching.len(), 1, "Engrams reaching");
+        assert_eq!(signal_wires_into(&bench, xy), 2, "Signal wires");
+        assert_eq!(synapse(&bench, xy).slots.x.as_deref(), Some("Axis1"));
+    }
+
     #[test]
     fn the_two_axis_dot_is_built_by_dropping_pieces_only() {
         use starvizion_model::SynapseKind;
@@ -2956,11 +3140,42 @@ mod tests {
         }
     }
 
+    /// The Synapse `node` given an Engram and a number output, so both halves have rows.
+    fn synapse_with_rows(bench: &mut Bench, node: NodeId) -> (InPinId, egui_snarl::OutPinId) {
+        plug_engram(bench, node);
+        let mut changed = synapse(bench, node).clone();
+        synapse_rows::add_output(&mut changed, starvizion_model::ValueType::Number);
+        bench.library.insert_synapse(changed);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let x = row(bench, node, "X");
+        let output = out_pin(bench, Source::Node(node), 0);
+        let shown = &bench.document.snarl[output.node];
+        let index = shown
+            .outputs
+            .iter()
+            .position(|pin| matches!(pin.role, PinRole::Port(Port::Pin(_))))
+            .expect("the output is shown");
+        (
+            x,
+            egui_snarl::OutPinId {
+                node: output.node,
+                output: index,
+            },
+        )
+    }
+
+    /// The point on the right edge of `frame`, half way down, where its grip is.
+    fn right_edge(frame: Rect) -> Pos2 {
+        pos2(frame.right() - 2.0, frame.center().y)
+    }
+
     #[test]
-    fn a_node_dragged_by_its_bottom_right_corner_grows_and_keeps_its_size_in_the_graph() {
+    fn a_synapse_dragged_by_its_bottom_right_corner_grows_and_keeps_its_size_in_the_graph() {
         let mut bench = Bench::new();
-        let [_, engram, _, _] = bench_nodes(&bench);
-        let source = Source::Node(engram);
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        let source = Source::Node(synapse);
         let before = bench.frame_rect(source);
         let corner = before.max - vec2(2.0, 2.0);
 
@@ -2984,7 +3199,7 @@ mod tests {
                 .document
                 .vizlet
                 .graph
-                .node(engram)
+                .node(synapse)
                 .unwrap()
                 .size
                 .is_some()
@@ -3002,10 +3217,71 @@ mod tests {
     }
 
     #[test]
-    fn a_left_edge_dragged_out_moves_the_node_and_keeps_its_right_edge() {
+    fn a_synapse_narrows_below_its_usual_width_when_an_edge_is_dragged_in() {
         let mut bench = Bench::new();
-        let [_, _, neuronode, _] = bench_nodes(&bench);
-        let source = Source::Node(neuronode);
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        let source = Source::Node(synapse);
+        let before = bench.frame_rect(source);
+
+        bench.drag(right_edge(before), right_edge(before) - vec2(150.0, 0.0));
+
+        let after = bench.frame_rect(source);
+        assert!(
+            (before.width() - after.width() - 150.0).abs() < 2.0,
+            "{before:?} to {after:?}"
+        );
+    }
+
+    #[test]
+    fn dragging_an_edge_out_and_back_in_leaves_a_synapse_as_it_was() {
+        let mut bench = Bench::new();
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        let source = Source::Node(synapse);
+        let before = bench.frame_rect(source);
+
+        for _ in 0..3 {
+            let frame = bench.frame_rect(source);
+            bench.drag(right_edge(frame), right_edge(frame) + vec2(60.0, 0.0));
+            let frame = bench.frame_rect(source);
+            bench.drag(right_edge(frame), right_edge(frame) - vec2(60.0, 0.0));
+        }
+
+        let after = bench.frame_rect(source);
+        assert!(
+            (after.width() - before.width()).abs() < 2.0,
+            "{before:?} to {after:?}"
+        );
+    }
+
+    #[test]
+    fn a_synapse_stops_at_its_smallest_width_and_grows_again_at_once() {
+        let mut bench = Bench::new();
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        let source = Source::Node(synapse);
+        let before = bench.frame_rect(source);
+
+        bench.drag(right_edge(before), right_edge(before) - vec2(600.0, 0.0));
+
+        let smallest = bench.frame_rect(source);
+        let margin = 2.0 * 7.0;
+        let halves = 2.0 * synapse_node::SMALLEST_HALF;
+        assert!(smallest.width() >= halves, "{smallest:?}");
+        assert!(smallest.width() < halves + margin + 30.0, "{smallest:?}");
+        assert!((smallest.min - before.min).length() < 1.0);
+        // WHY: a size kept below the smallest would leave the edge behind the pointer.
+        bench.drag(right_edge(smallest), right_edge(smallest) + vec2(30.0, 0.0));
+        let grown = bench.frame_rect(source);
+        assert!(
+            (grown.width() - smallest.width() - 30.0).abs() < 2.0,
+            "{grown:?}"
+        );
+    }
+
+    #[test]
+    fn a_synapse_left_edge_dragged_out_moves_it_and_keeps_its_right_edge() {
+        let mut bench = Bench::new();
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        let source = Source::Node(synapse);
         let before = bench.frame_rect(source);
         let edge = pos2(before.left() + 2.0, before.center().y);
 
@@ -3023,77 +3299,76 @@ mod tests {
     }
 
     #[test]
-    fn a_node_dragged_smaller_than_what_it_shows_stops_there() {
+    fn the_halves_of_a_resized_synapse_split_its_width_down_the_middle() {
         let mut bench = Bench::new();
-        let [_, engram, _, _] = bench_nodes(&bench);
-        let source = Source::Node(engram);
-        let before = bench.frame_rect(source);
-        let edge = pos2(before.right() - 2.0, before.center().y);
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        let source = Source::Node(synapse);
+        let (x, output) = synapse_with_rows(&mut bench, synapse);
 
-        bench.drag(edge, edge - vec2(400.0, 0.0));
-
-        let after = bench.frame_rect(source);
-        assert!(
-            (after.width() - before.width()).abs() < 2.0,
-            "{before:?} to {after:?}"
-        );
-        assert!(
-            (after.min - before.min).length() < 1.0,
-            "{before:?} to {after:?}"
-        );
-        // WHY: a size kept below what the node shows would leave its edge behind the pointer.
-        let size = bench
-            .document
-            .vizlet
-            .graph
-            .node(engram)
-            .unwrap()
-            .size
-            .unwrap();
-        let grown = bench.frame_rect(source).width();
-        bench.drag(
-            pos2(after.right() - 2.0, after.center().y),
-            pos2(after.right() + 28.0, after.center().y),
-        );
-        assert!(
-            (bench.frame_rect(source).width() - grown - 30.0).abs() < 2.0,
-            "kept {size:?}"
-        );
+        for moved in [140.0, -300.0] {
+            let frame = bench.frame_rect(source);
+            bench.drag(right_edge(frame), right_edge(frame) + vec2(moved, 0.0));
+            let frame = bench.frame_rect(source);
+            let row = bench.row_rect(x);
+            let margin = row.left() - frame.left();
+            let inside = frame.width() - 2.0 * margin;
+            let piece = bench.piece_rect(NameField::Piece(output));
+            assert!(
+                (row.width() - (inside - 8.0) / 2.0).abs() < 2.0,
+                "{frame:?} {row:?}"
+            );
+            let right = piece.right() + pieces::NIB_SIZE;
+            assert!(
+                (right - (frame.right() - margin)).abs() < 3.0,
+                "{frame:?} {piece:?}"
+            );
+        }
     }
 
     #[test]
-    fn a_widened_synapse_widens_both_halves() {
+    fn a_synapse_bottom_edge_still_makes_it_taller() {
         let mut bench = Bench::new();
         let [synapse, _, _, _] = bench_nodes(&bench);
         let source = Source::Node(synapse);
         let before = bench.frame_rect(source);
-        let edge = pos2(before.right() - 2.0, before.center().y);
+        let edge = pos2(before.center().x, before.bottom() - 2.0);
 
-        bench.drag(edge, edge + vec2(100.0, 0.0));
+        bench.drag(edge, edge + vec2(0.0, 40.0));
 
         let after = bench.frame_rect(source);
         assert!(
-            (after.width() - before.width() - 100.0).abs() < 3.0,
+            (after.height() - before.height() - 40.0).abs() < 2.0,
             "{before:?} to {after:?}"
         );
-        let size = bench.document.vizlet.graph.node(synapse).unwrap().size;
-        assert!(synapse_node::half_width(size, 8.0) > synapse_node::HALF_WIDTH + 40.0);
+        assert!(
+            (after.width() - before.width()).abs() < 2.0,
+            "{before:?} to {after:?}"
+        );
     }
 
     #[test]
-    fn the_vizlet_node_resizes_too() {
-        let mut bench = Bench::new();
-        let before = bench.frame_rect(Source::Vizlet);
-        let corner = before.max - vec2(2.0, 2.0);
+    fn only_synapses_have_resize_grips() {
+        let bench = Bench::new();
+        let [synapse, engram, neuronode, _] = bench_nodes(&bench);
+        let vizlet = bench.document.vizlet.id();
+        let grip = |source| node_resize::grip_id(vizlet, source, [false, true, false, false]);
 
-        bench.drag(corner, corner + vec2(50.0, 40.0));
-
-        let after = bench.frame_rect(Source::Vizlet);
         assert!(
-            (after.width() - before.width() - 50.0).abs() < 2.0,
-            "{before:?} to {after:?}"
+            bench
+                .context
+                .read_response(grip(Source::Node(synapse)))
+                .is_some()
         );
-        assert!(bench.document.vizlet.graph.vizlet_node_size.is_some());
+        for source in [
+            Source::Node(engram),
+            Source::Node(neuronode),
+            Source::Vizlet,
+        ] {
+            assert!(
+                bench.context.read_response(grip(source)).is_none(),
+                "{source:?}"
+            );
+        }
     }
 
     #[test]

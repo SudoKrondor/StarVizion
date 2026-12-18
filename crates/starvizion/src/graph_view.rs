@@ -44,7 +44,8 @@ pub struct GraphNode {
     pub outputs: Vec<GraphPin>,
     /// What a Synapse's two halves show.
     pub synapse: Option<SynapseView>,
-    /// The size it was dragged to, inside its frame; `None` fits it to what it shows.
+    /// The size a Synapse was dragged to, inside its frame; `None` for its usual size, and for
+    /// every other node, which fits what it shows.
     pub size: Option<GraphSize>,
 }
 
@@ -300,16 +301,14 @@ pub fn sync(
         .node_ids()
         .map(|(id, node)| (node.source, id))
         .collect();
-    let vizlet_node = GraphNode {
-        size: graph.vizlet_node_size,
-        ..describe_vizlet(vizlet, library)
-    };
+    let vizlet_node = describe_vizlet(vizlet, library);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
     for node in graph.nodes() {
-        let described = GraphNode {
-            size: node.size,
-            ..describe(node, graph, library, analysis.as_ref(), signal_labels)
-        };
+        let mut described = describe(node, graph, library, analysis.as_ref(), signal_labels);
+        // WHY: only a Synapse is resized (Alan, 2026-12-18); the rest fit what they show.
+        if described.synapse.is_some() {
+            described.size = node.size;
+        }
         put(snarl, &mut shown, node.position, described);
     }
     lay_wires(snarl, graph, &shown);

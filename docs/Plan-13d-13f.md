@@ -28,8 +28,12 @@
   formula is made for it (`Axis1`, `-Axis1` inverted, `(Button1 ? 1 : 0)` on a number row, `Axis1 > 0` on an on/off
   row). Dropped on a row with something on it, it takes its place. The chip shows the piece: drag it off, × unplugs it
   (the row stays), click renames it. A row with a formula and no piece shows "ƒ" and the formula's start; otherwise
-  "not wired". ƒ opens the formula under the row, typed on Enter or a click away; a typed formula keeps the Signal
+  "not wired" (Alan, 2026-12-18: now "No Signal Connected"). ƒ opens the formula under the row, typed on Enter or a click away; a typed formula keeps the Signal
   on the row ("changed by hand"). Wrong is red, and listed in Problems as before.
+- An Engram leaving a Synapse (× on its notch, pulled off, its node deleted, or an edit in the Selected Node pane)
+  takes off every row no Engram still reaching the Synapse has, with what was plugged onto it and its wire
+  (`synapse_rows::drop_rows_without_engram`, run after every graph edit; Alan, 2026-12-18). A row another Engram still
+  has keeps its Signal. The Signal nodes stay on the graph, unplugged.
 - X and Y: the round button with the arrows inverts (dark when inverted); the square button beside ƒ switches Fit
   (8 arrows) and Pixels (4 × 4 dots), its tooltip naming the state. "Normalised" is "Fit" in the model and files.
 - Outputs: type button (# number; the on/off button is the switch, click flips a literal `true`/`false`; colour shows

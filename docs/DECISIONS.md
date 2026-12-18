@@ -1023,7 +1023,7 @@ boxes) and 13f (pickers, outline, ants), all before 5b.*
   height. The box has one row per property of the plugged Engrams; a row only some have says so ("New Square only").
 - **One Signal per row.** No stacking and no "use in formula" notch. A Synapse's value output also drops onto a row,
   like a Signal. The Signal socket and "drag a pin onto a slot box" (D43) go.
-- **An unwired row** leaves each Engram its own value, as a blank slot does today; its chip reads "not wired". A row
+- **An unwired row** leaves each Engram its own value, as a blank slot does today; its chip reads "not wired" (Alan, 2026-12-18: "No Signal Connected"). A row
   driven by a typed formula shows the formula's start ("ƒ time * 90") in place of the chip.
 - **Warnings.** Wiring never warns: a row driving a property an Engram lacks skips that Engram. A typed formula that
   is wrong (it reads a setting an Engram lacks) gets a Problems entry and turns red where it was typed.

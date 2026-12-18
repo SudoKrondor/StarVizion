@@ -25,9 +25,6 @@ pub struct Graph {
     layers: Vec<NodeId>,
     groups: Vec<Group>,
     pub vizlet_node_position: GraphPosition,
-    /// The size the Vizlet node was dragged to; `None` fits it to what it shows.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vizlet_node_size: Option<GraphSize>,
     next_node: u32,
 }
 
@@ -43,8 +40,8 @@ pub struct GraphPosition {
     pub y: f32,
 }
 
-/// The size a node was dragged to by its edges, inside its frame. A node is never smaller than
-/// what it shows: a smaller size leaves it fitted to that.
+/// The size a Synapse node was dragged to by its edges, inside its frame. It is never shown
+/// smaller than its title and row icons need.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct GraphSize {
     pub width: f32,
@@ -56,7 +53,8 @@ pub struct Node {
     pub id: NodeId,
     pub kind: NodeKind,
     pub position: GraphPosition,
-    /// `None` until the node is resized: it fits what it shows.
+    /// `None` until the node is resized, and always for a node other than a Synapse: it fits what
+    /// it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<GraphSize>,
 }
@@ -291,7 +289,7 @@ impl Graph {
         Ok(())
     }
 
-    /// Sets the size a node was dragged to, or `None` to fit it to what it shows.
+    /// Sets the size a Synapse node was dragged to, or `None` for its usual size.
     ///
     /// # Errors
     ///
@@ -690,7 +688,6 @@ mod tests {
                 collapsed_position: GraphPosition::default(),
             }],
             vizlet_node_position: GraphPosition::default(),
-            vizlet_node_size: None,
             next_node: 2,
         };
 

@@ -7,10 +7,14 @@
 //! Every outline is made of smooth curves: a narrow neck and a rounded head, no sharp corners.
 
 use std::f32::consts::PI;
+use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Style, Ui,
-    epaint::PathShape, pos2, vec2,
+    self, Color32, Galley, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Style, Ui,
+    epaint::PathShape,
+    pos2,
+    text::{LayoutJob, TextWrapping},
+    vec2,
 };
 use egui_snarl::ui::{PinWireInfo, SnarlPin, SnarlStyle, WireStyle};
 use starvizion_model::ValueType;
@@ -119,12 +123,29 @@ pub fn show(
     nib: Nib,
     state: PinState,
 ) -> (Response, PieceLook) {
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        egui::TextStyle::Body.resolve(ui.style()),
-        Color32::PLACEHOLDER,
-    );
-    let (body, text_at, look) = place(ui, galley.size(), nib, state);
+    show_within(ui, id, label, nib, state, f32::INFINITY)
+}
+
+/// [`show`] at `width` across, nib included: the box stretched to it, or the name cut short with
+/// "…" to fit. An infinite width leaves the piece sized to its name.
+pub fn show_within(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &str,
+    nib: Nib,
+    state: PinState,
+    width: f32,
+) -> (Response, PieceLook) {
+    let output = state == PinState::Piece;
+    let hole = if output { 0.0 } else { NIB_SIZE };
+    let nib_width = if output { NIB_SIZE } else { 0.0 };
+    let room = width - hole - 2.0 * PADDING - nib_width;
+    let galley = elided(ui, label, room);
+    let mut text = galley.size();
+    if room.is_finite() {
+        text.x = text.x.max(room);
+    }
+    let (body, text_at, look) = place(ui, text, nib, state);
     let response = ui.interact(body, id, Sense::click_and_drag());
     ui.painter().galley(text_at, galley, text_colour(ui, state));
     (response, look)
@@ -190,14 +211,11 @@ pub fn show_removable(
     id: egui::Id,
     label: &str,
     nib: Nib,
+    width: f32,
 ) -> (Response, Response, PieceLook) {
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        egui::TextStyle::Body.resolve(ui.style()),
-        Color32::PLACEHOLDER,
-    );
-    let text = galley.size();
     let close = CLOSE_SIZE + PADDING / 2.0;
+    let galley = elided(ui, label, width - close - 2.0 * PADDING - NIB_SIZE);
+    let text = galley.size();
     let (body, text_at, look) = place(ui, vec2(text.x + close, text.y), nib, PinState::Piece);
     let response = ui.interact(body, id, Sense::click_and_drag());
     ui.painter()
@@ -209,6 +227,14 @@ pub fn show_removable(
     let close = ui.interact(close_rect, id.with("remove"), Sense::click());
     paint_close(ui.painter(), close_rect, close.hovered());
     (response, close, look)
+}
+
+/// `label` on one line in the body font, cut short with "…" where it is wider than `width`.
+pub fn elided(ui: &Ui, label: &str, width: f32) -> Arc<Galley> {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let mut job = LayoutJob::simple_singleline(label.to_owned(), font, Color32::PLACEHOLDER);
+    job.wrap = TextWrapping::truncate_at_width(width.max(1.0));
+    ui.painter().layout_job(job)
 }
 
 /// The size of the round × inside a piece or a chip.

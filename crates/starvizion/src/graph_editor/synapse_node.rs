@@ -16,7 +16,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
-use starvizion_model::{GraphSize, Item, NodeId, PinId, Rgba, Units, ValueType};
+use starvizion_model::{Item, NodeId, PinId, Rgba, Units, ValueType};
 
 use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
 use crate::graph_view::{
@@ -26,8 +26,14 @@ use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, Drive};
 
-/// How wide each half of a Synapse node is (D48: the two the same width).
+/// How wide each half of a Synapse node is until it is resized (D48: the two the same width).
 pub const HALF_WIDTH: f32 = 330.0;
+/// The narrowest a half gets when the Synapse is dragged smaller: a row's hole, its round
+/// button, a short chip, the Fit / Pixels button and ƒ still fit, as do the four round buttons
+/// of "+ output here".
+pub const SMALLEST_HALF: f32 = 180.0;
+/// The narrowest the draw piece in the title bar gets, its name cut short.
+const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row and an output row are (D48: the same).
 const ROW_HEIGHT: f32 = 34.0;
 /// A round bevelled button's size across.
@@ -52,6 +58,9 @@ pub struct SynapseUi {
     editors: HashSet<(NodeId, PinId)>,
     /// Where each draw piece's nib tip was, from the node's corner.
     draw_pieces: HashMap<NodeId, Vec2>,
+    /// How wide each title bar needs to be, as last drawn: title, kind tag and the smallest draw
+    /// piece. The halves are drawn before the title, so they go by the frame before.
+    titles: HashMap<NodeId, f32>,
     errors: ErrorCache,
 }
 
@@ -98,31 +107,46 @@ impl Viewer<'_> {
 
     /// The draw piece in a drawing Synapse's title bar, at its right end: dragged by its name it
     /// takes the drawing, clicked it renames the Synapse.
-    pub(super) fn draw_piece(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
+    ///
+    /// Also notes how wide the title bar needs to be, from its left at `left`.
+    pub(super) fn draw_piece(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        node: SnarlId,
+        left: f32,
+    ) {
         let shown = &snarl[node];
         let Source::Node(model) = shown.source else {
             return;
         };
-        let Some(index) = shown
+        let used = ui.cursor().min.x - left;
+        let index = shown
             .outputs
             .iter()
-            .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed))
-        else {
+            .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed));
+        let needed = used + index.map_or(0.0, |_| SMALLEST_PIECE);
+        if self.synapse_ui.titles.insert(model, needed) != Some(needed) {
+            // WHY: the halves were drawn before the title, at the width from the frame before.
+            ui.ctx().request_repaint();
+        }
+        let Some(index) = index else {
             return;
         };
         let pin = shown.outputs[index].clone();
         let font = egui::TextStyle::Body.resolve(ui.style());
-        let width = ui
+        let natural = ui
             .painter()
             .layout_no_wrap(pin.label.clone(), font, Color32::PLACEHOLDER)
             .size()
             .x
             + 12.0
             + NIB_SIZE;
-        let free = ui.available_width() - width;
-        if free > 0.0 {
-            ui.add_space(free);
-        }
+        // WHY: at the right end of the node's width, not of the space left in the title bar,
+        // which is as wide as the node was last frame: filling that kept a node from narrowing.
+        let room = self.synapse_width(shown, ui.spacing().item_spacing.x) - used;
+        let width = natural.min(room).max(SMALLEST_PIECE);
+        ui.add_space((room - width).max(0.0));
         let out_pin = OutPinId {
             node,
             output: index,
@@ -137,7 +161,8 @@ impl Viewer<'_> {
             look
         } else {
             let id = self.id("piece", field);
-            let (body, look) = pieces::show(ui, id, &pin.label, pin.nib, PinState::Piece);
+            let (body, look) =
+                pieces::show_within(ui, id, &pin.label, pin.nib, PinState::Piece, width);
             body.clone()
                 .on_hover_text("Drag onto a NeuroNode, or onto another Synapse's Engram notches");
             if body.clicked()
@@ -166,6 +191,36 @@ impl Viewer<'_> {
         }
     }
 
+    /// How wide the Synapse `shown` is inside its frame, with `between` the space between its
+    /// halves: the width it was dragged to, or two halves of [`HALF_WIDTH`]; never narrower than
+    /// its title bar needs or two halves of [`SMALLEST_HALF`].
+    pub(super) fn synapse_width(&self, shown: &GraphNode, between: f32) -> f32 {
+        let usual = 2.0 * HALF_WIDTH + between;
+        let title = match shown.source {
+            Source::Node(model) => self.synapse_ui.titles.get(&model).copied(),
+            Source::Vizlet => None,
+        };
+        shown
+            .size
+            .map_or(usual, |size| size.width)
+            .max(2.0 * SMALLEST_HALF + between)
+            .max(title.unwrap_or(0.0))
+    }
+
+    /// Makes the title bar of the Synapse `shown`, its left at `left`, as wide as the Synapse.
+    pub(super) fn widen_synapse(&self, ui: &mut Ui, shown: &GraphNode, left: f32) {
+        let width = self.synapse_width(shown, ui.spacing().item_spacing.x);
+        // WHY: `set_min_width` counts from where the next widget goes, after the space egui-snarl
+        // keeps at the start of the title bar; the width is from its left.
+        let top = pos2(left, ui.min_rect().top());
+        ui.expand_to_include_rect(Rect::from_min_size(top, vec2(width, 0.0)));
+    }
+
+    /// How wide each half of the Synapse `shown` is: half its width, less the space between.
+    fn half_of(&self, shown: &GraphNode, between: f32) -> f32 {
+        (self.synapse_width(shown, between) - between) / 2.0
+    }
+
     /// The formula errors of the Synapse at `model`, checked again only when it or its Engrams
     /// changed.
     fn errors(&mut self, model: NodeId) -> FormulaErrors {
@@ -183,7 +238,7 @@ impl Viewer<'_> {
     /// any input on no row.
     pub(super) fn left_half(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
-        self.half = half_width(shown.size, ui.spacing().item_spacing.x);
+        self.half = self.half_of(&shown, ui.spacing().item_spacing.x);
         let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
             return;
         };
@@ -222,7 +277,10 @@ impl Viewer<'_> {
                     );
                 }
                 let id = InPinId { node, input: index };
-                let look = ui.horizontal(|ui| self.slot(ui, snarl, id)).inner;
+                // WHY: room for the × of an input that can be removed.
+                let removable = matches!(pin.role, PinRole::Port(starvizion_model::Port::Pin(_)));
+                let width = self.half - if removable { 26.0 } else { 0.0 };
+                let look = ui.horizontal(|ui| self.slot(ui, snarl, id, width)).inner;
                 self.anchors.insert((node, Side::In, index), look.anchor);
             }
         });
@@ -368,7 +426,7 @@ impl Viewer<'_> {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.row_button(ui, model, row);
                 if let Some(only) = &row.only {
-                    ui.label(RichText::new(only).small().color(ONLY));
+                    ui.add(egui::Label::new(RichText::new(only).small().color(ONLY)).truncate());
                 }
                 self.drive_chip(ui, pin, model, view);
             });
@@ -422,7 +480,7 @@ impl Viewer<'_> {
     }
 
     /// What drives the row: the piece plugged on, as a chip with × (drag it to pull the piece
-    /// off, click its name to rename it), "ƒ" and the formula's start, or "not wired".
+    /// off, click its name to rename it), "ƒ" and the formula's start, or "No Signal Connected".
     fn drive_chip(&mut self, ui: &mut Ui, pin: InPinId, model: NodeId, view: &RowView) {
         let row = &view.row;
         match (&row.drive, &view.plugged) {
@@ -458,11 +516,12 @@ impl Viewer<'_> {
             }
             (Drive::Formula(formula), _) => {
                 let text = format!("ƒ {}", short(formula));
-                ui.label(RichText::new(text).monospace().color(ONLY))
+                ui.add(egui::Label::new(RichText::new(text).monospace().color(ONLY)).truncate())
                     .on_hover_text(formula.clone());
             }
             _ => {
-                ui.label(RichText::new("not wired").italics().weak());
+                let empty = RichText::new("No Signal Connected").italics().weak();
+                ui.add(egui::Label::new(empty).truncate());
             }
         }
     }
@@ -502,7 +561,7 @@ impl Viewer<'_> {
     /// The right half: the Outputs box when there are outputs, then "+ output here".
     pub(super) fn right_half(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
-        self.half = half_width(shown.size, ui.spacing().item_spacing.x);
+        self.half = self.half_of(&shown, ui.spacing().item_spacing.x);
         let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
             return;
         };
@@ -580,7 +639,10 @@ impl Viewer<'_> {
             look
         } else {
             let id = self.id("piece", field);
-            let (body, close, look) = pieces::show_removable(ui, id, &output.name, nib);
+            // WHY: the piece takes at most part of the row, so its type button, its text and ƒ
+            // still fit; a longer name is cut short.
+            let width = (self.half * 0.4).max(64.0);
+            let (body, close, look) = pieces::show_removable(ui, id, &output.name, nib, width);
             close.clone().on_hover_text("Remove this output");
             if close.clicked() {
                 let changed =
@@ -793,14 +855,6 @@ impl Viewer<'_> {
 }
 
 /// The first words of a formula, for a row's chip.
-/// How wide each half of a Synapse node sized `size` is: half its width, less the space between
-/// them, and never narrower than [`HALF_WIDTH`].
-pub(super) fn half_width(size: Option<GraphSize>, between: f32) -> f32 {
-    size.map_or(HALF_WIDTH, |size| {
-        ((size.width - between) / 2.0).max(HALF_WIDTH)
-    })
-}
-
 fn short(formula: &str) -> String {
     const LONGEST: usize = 16;
     let formula = formula.trim();
@@ -845,12 +899,12 @@ fn committed_text(
 }
 
 /// A chip for the piece on a row: its name on its colour, × at its end.
+///
+/// The name is cut short with "…" where the chip would be wider than the room left in the row.
 fn chip(ui: &mut Ui, id: Id, label: &str, nib: Nib) -> (Response, Response) {
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::WHITE);
-    let size = vec2(galley.size().x + 12.0 + pieces::CLOSE_SIZE, ROUND - 2.0);
+    let chrome = 12.0 + pieces::CLOSE_SIZE;
+    let galley = pieces::elided(ui, label, (ui.available_width() - chrome).max(16.0));
+    let size = vec2(galley.size().x + chrome, ROUND - 2.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let body = ui.interact(rect, id, Sense::click_and_drag());
     let colour = pieces::colour(nib);

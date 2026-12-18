@@ -9,6 +9,8 @@
 //! the Synapse remembers which input is on which row ([`RowInput`]), so a formula typed over it
 //! still shows the Signal on the row.
 
+use std::collections::HashSet;
+
 use starvizion_model::{
     Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X,
     FIELD_Y, Graph, Library, NodeId, NodeKind, PinId, PinType, Port, RowInput, Synapse, Units,
@@ -288,6 +290,46 @@ pub fn unplug_row(
     }
     library.insert_synapse(synapse.clone());
     Some(synapse)
+}
+
+/// Takes every row off the Synapses of `graph` that no Engram reaching them has any more, with
+/// what is plugged onto it and its wire (D48): when an Engram leaves a Synapse, nothing stays wired
+/// to a row that is no longer shown. A row another Engram still has stays. Returns every Synapse
+/// changed, already in the library.
+pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec<Synapse> {
+    let synapses: Vec<NodeId> = graph
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Synapse(_)))
+        .map(|node| node.id)
+        .collect();
+    let mut changed = Vec::new();
+    for node in synapses {
+        let Ok(mut synapse) = synapse_at(graph, library, node) else {
+            continue;
+        };
+        let engrams = engrams_reaching(graph, node, library);
+        let shown: HashSet<String> = property_rows(&synapse, &engrams)
+            .into_iter()
+            .map(|row| row.field)
+            .collect();
+        let gone: Vec<String> = synapse
+            .slots
+            .rows
+            .iter()
+            .map(|row| row.field.clone())
+            .filter(|field| !shown.contains(field))
+            .collect();
+        if gone.is_empty() {
+            continue;
+        }
+        for field in gone {
+            unplug(graph, &mut synapse, node, &field);
+        }
+        library.insert_synapse(synapse.clone());
+        changed.push(synapse);
+    }
+    changed
 }
 
 /// Takes the piece off the row driving `field` and empties the row's formula. Its input goes

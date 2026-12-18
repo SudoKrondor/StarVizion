@@ -56,7 +56,7 @@ fn every_kind_reads_back_exactly_as_it_was_saved() {
 }
 
 #[test]
-fn a_resized_node_and_vizlet_node_read_back_at_their_size() {
+fn a_resized_node_reads_back_at_its_size() {
     let folder = TempFolder::new();
     let mut stick = StickDot::new();
     let node = stick.vizlet.graph.nodes()[0].id;
@@ -65,17 +65,12 @@ fn a_resized_node_and_vizlet_node_read_back_at_their_size() {
         height: 180.0,
     };
     stick.vizlet.graph.resize_node(node, Some(size)).unwrap();
-    stick.vizlet.graph.vizlet_node_size = Some(GraphSize {
-        width: 300.0,
-        height: 120.0,
-    });
     save_all(&folder, &stick.items());
 
     let opened = open(&folder);
 
     let graph = &opened.library.vizlet(stick.vizlet.id()).unwrap().graph;
     assert_eq!(graph.node(node).unwrap().size, Some(size));
-    assert_eq!(graph.vizlet_node_size, stick.vizlet.graph.vizlet_node_size);
     let unresized = graph.nodes().iter().filter(|shown| shown.id != node);
     assert!(unresized.into_iter().all(|shown| shown.size.is_none()));
 }
