@@ -22,10 +22,11 @@ use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
-    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, Shape, Signal, SignalKind,
-    SynapseKind, ValueType, Vizlet,
+    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, Signal,
+    SignalKind, SynapseKind, ValueType, Vizlet,
 };
 
+use crate::pin_names;
 use crate::synapse_rows::{self, PropertyRow};
 
 /// One node as the graph shows it.
@@ -57,6 +58,8 @@ pub struct SynapseView {
     /// An Engram or a drawing is plugged in: there is something to draw.
     pub has_engram: bool,
     pub outputs: Vec<OutputView>,
+    /// Which rows show: the usual ones, all ("More") or those in use ("Filled only").
+    pub rows_view: RowsView,
 }
 
 /// One row of the Engram properties box.
@@ -348,6 +351,10 @@ pub fn piece(snarl: &Snarl<GraphNode>, from: OutPinId) -> Option<Piece> {
     match (node.source, node.outputs.get(from.output)?.role) {
         (Source::Node(node), PinRole::Port(port)) => Some(Piece::Output(Endpoint { node, port })),
         (Source::Node(node), PinRole::LayerOutput) => Some(Piece::Layer(node)),
+        (Source::Vizlet, PinRole::Port(port)) => Some(Piece::Output(Endpoint {
+            node: NodeId::VIZLET,
+            port,
+        })),
         _ => None,
     }
 }
@@ -502,7 +509,12 @@ fn find_pin(
     node: NodeId,
     index: impl Fn(&GraphNode) -> Option<usize>,
 ) -> Option<(SnarlId, usize)> {
-    let &id = shown.get(&Source::Node(node))?;
+    let source = if node == NodeId::VIZLET {
+        Source::Vizlet
+    } else {
+        Source::Node(node)
+    };
+    let &id = shown.get(&source)?;
     Some((id, index(&snarl[id])?))
 }
 
@@ -545,7 +557,25 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
         badge: None,
         summary: Some("Vizlet window, top layer first".to_owned()),
         inputs,
-        outputs: Vec::new(),
+        outputs: [Port::VizletWidth, Port::VizletHeight]
+            .into_iter()
+            .map(|port| {
+                let from = Endpoint {
+                    node: NodeId::VIZLET,
+                    port,
+                };
+                GraphPin {
+                    label: pin_names::vizlet_output_name(from)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    nib: Nib::Value(ValueType::Number),
+                    role: PinRole::Port(port),
+                    socket: false,
+                    name_of: None,
+                    row: None,
+                }
+            })
+            .collect(),
         synapse: None,
         size: None,
     }
@@ -810,6 +840,9 @@ fn synapse_pins(
     let view = SynapseView {
         rows,
         has_engram,
+        rows_view: graph
+            .node(node)
+            .map_or(RowsView::Usual, |shown| shown.rows_view),
         outputs: synapse
             .outputs()
             .iter()
@@ -855,6 +888,7 @@ fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
         (NodeKind::Signal(signal), _) => Some(NameOf::Signal(signal.clone())),
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
         (_, Port::Pin(pin)) => Some(NameOf::Output(from.node, pin)),
+        (_, Port::VizletWidth | Port::VizletHeight) => None,
     }
 }
 
@@ -977,6 +1011,7 @@ mod tests {
             overlay: true,
             capture_window: false,
             capture_background: CaptureBackground::Transparent,
+            open_at_start: false,
         }
     }
 

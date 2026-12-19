@@ -47,7 +47,7 @@ pub use files::{
 };
 pub use graph::{
     DanglingReference, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId,
-    NodeKind, PinType, Port, Wire,
+    NodeKind, PinType, Port, RowsView, Wire,
 };
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
 pub use library::Library;

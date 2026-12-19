@@ -13,8 +13,8 @@ use std::collections::HashSet;
 
 use starvizion_model::{
     Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X,
-    FIELD_Y, Graph, Library, NodeId, NodeKind, PinId, PinType, Port, RowInput, Synapse, Units,
-    ValueType,
+    FIELD_Y, Graph, Library, NodeId, NodeKind, PinId, PinType, Port, RowInput, RowsView, Synapse,
+    Units, ValueType,
 };
 use starvizion_starcalc as starcalc;
 
@@ -58,7 +58,21 @@ impl PropertyRow {
     /// Whether the row is shown while "+ More" is closed: a main row, or one that drives
     /// something, which is never hidden.
     pub fn shown_closed(&self) -> bool {
-        self.main || self.drive != Drive::NotWired
+        self.main || self.in_use()
+    }
+
+    /// Whether something is on the row: a Signal, another Synapse's value or a typed formula.
+    pub fn in_use(&self) -> bool {
+        self.drive != Drive::NotWired
+    }
+
+    /// Whether the row shows in `view`.
+    pub fn shown_in(&self, view: RowsView) -> bool {
+        match view {
+            RowsView::Usual => self.shown_closed(),
+            RowsView::All => true,
+            RowsView::Filled => self.in_use(),
+        }
     }
 }
 

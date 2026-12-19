@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use starvizion_model::{
     Anchor, CaptureBackground, DeviceIdentity, Endpoint, Engram, Gradient, GradientStop,
-    GraphPosition, Item, Library, Look, NeuroNode, NodeKind, Paint, Port, Preset, Rgba,
-    SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WindowPosition,
+    GraphPosition, Item, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset, Rgba,
+    RowsView, SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WindowPosition,
     WindowSettings, WindowSize,
 };
 
@@ -57,6 +57,7 @@ impl StickDot {
     pub fn new() -> StickDot {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("X", ValueType::Number);
+        let width = synapse.add_input("VizletWidth", ValueType::Number);
         let object = synapse.add_object();
         synapse.add_output("Distance", ValueType::Number, "abs(X)");
         synapse.slots.x = Some("X".to_owned());
@@ -91,11 +92,20 @@ impl StickDot {
             port: Port::Pin(pin),
         };
         graph.connect(fixed(axis), pin(xy, x), &library).unwrap();
+        // WHY: the Vizlet's width feeds the Synapse that draws on the Vizlet's own layer (D50).
+        let vizlet_width = Endpoint {
+            node: NodeId::VIZLET,
+            port: Port::VizletWidth,
+        };
+        graph
+            .connect(vizlet_width, pin(xy, width), &library)
+            .unwrap();
         graph
             .connect(fixed(bar), pin(xy, object), &library)
             .unwrap();
         graph.connect(fixed(xy), fixed(layer), &library).unwrap();
         graph.set_layers(vec![layer], &library).unwrap();
+        graph.set_rows_view(xy, RowsView::Filled).unwrap();
         graph
             .add_group("Dot", vec![xy, bar], at(80.0), &library)
             .unwrap();
@@ -180,5 +190,6 @@ fn window() -> WindowSettings {
         overlay: true,
         capture_window: true,
         capture_background: CaptureBackground::Solid(Rgba::BLACK),
+        open_at_start: true,
     }
 }

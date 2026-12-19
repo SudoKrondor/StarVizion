@@ -5,6 +5,10 @@
 //! Wires are checked as they are added: an output into an input of the same type, one wire per
 //! input, no loops. A Synapse, Engram or NeuroNode is in a graph at most once; to use one twice,
 //! duplicate it.
+//!
+//! The Vizlet node is implied, never stored as a node: its layer pins are [`Graph::layers`], and
+//! its two outputs, the window's width and height, are wire ends at [`NodeId::VIZLET`] (D50). No
+//! wire goes into it, so reading its size never closes a loop.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -33,6 +37,12 @@ pub struct Graph {
 #[serde(transparent)]
 pub struct NodeId(u32);
 
+impl NodeId {
+    /// The Vizlet node itself, which is not stored as a node: a wire from it starts at its
+    /// [`Port::VizletWidth`] or [`Port::VizletHeight`], and no wire goes into it (D50).
+    pub const VIZLET: NodeId = NodeId(u32::MAX);
+}
+
 /// Where a node sits on the graph, so it reopens as it was left.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct GraphPosition {
@@ -57,6 +67,29 @@ pub struct Node {
     /// it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<GraphSize>,
+    /// Which of a Synapse's Engram property rows show; the usual view, and left out of the file,
+    /// for every other node.
+    #[serde(default, skip_serializing_if = "RowsView::is_usual")]
+    pub rows_view: RowsView,
+}
+
+/// Which Engram property rows a Synapse node shows (Alan, 2026-12-18).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowsView {
+    /// The main rows (Position X and Y, Fill colour) and every row in use.
+    #[default]
+    Usual,
+    /// Every row: "More".
+    All,
+    /// Only the rows in use, with a Signal, a value or a typed formula on them: "Filled only".
+    Filled,
+}
+
+impl RowsView {
+    pub fn is_usual(&self) -> bool {
+        *self == RowsView::Usual
+    }
 }
 
 /// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal is stored in
@@ -79,6 +112,10 @@ pub enum Port {
     Fixed,
     /// One of a Synapse's own pins.
     Pin(PinId),
+    /// The Vizlet's window width in pixels, an output of the Vizlet node ([`NodeId::VIZLET`]).
+    VizletWidth,
+    /// The Vizlet's window height in pixels, an output of the Vizlet node.
+    VizletHeight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -165,6 +202,7 @@ impl Graph {
             kind,
             position,
             size: None,
+            rows_view: RowsView::Usual,
         });
         Ok(id)
     }
@@ -304,6 +342,21 @@ impl Graph {
         Ok(())
     }
 
+    /// Sets which Engram property rows a Synapse node shows.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] if the graph has no such node.
+    pub fn set_rows_view(&mut self, id: NodeId, view: RowsView) -> Result<(), GraphError> {
+        let node = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .ok_or(GraphError::UnknownNode(id))?;
+        node.rows_view = view;
+        Ok(())
+    }
+
     /// Sets the layer order, first = top.
     ///
     /// # Errors
@@ -393,6 +446,9 @@ impl Graph {
     /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a Signal as
     /// "Axis 3 (231d:0200)".
     pub fn label(&self, id: NodeId, library: &Library) -> String {
+        if id == NodeId::VIZLET {
+            return "the Vizlet".to_owned();
+        }
         let Some(node) = self.node(id) else {
             return format!("unknown node {}", id.0);
         };
@@ -429,7 +485,9 @@ impl Graph {
         let known: HashSet<NodeId> = self.nodes.iter().map(|node| node.id).collect();
         let mut dropped = Vec::new();
         self.wires.retain(|wire| {
-            let keep = known.contains(&wire.from.node) && known.contains(&wire.to.node);
+            let from_vizlet = wire.from.node == NodeId::VIZLET;
+            let keep =
+                (known.contains(&wire.from.node) || from_vizlet) && known.contains(&wire.to.node);
             if !keep {
                 dropped.push(DanglingReference::Wire(*wire));
             }
@@ -467,6 +525,14 @@ impl Graph {
     ///
     /// If `end` is not an output of a node of this graph.
     pub fn output_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
+        if end.node == NodeId::VIZLET {
+            return match end.port {
+                Port::VizletWidth | Port::VizletHeight => Ok(PinType::Value(ValueType::Number)),
+                Port::Fixed | Port::Pin(_) => Err(GraphError::NoSuchOutput {
+                    node: self.label(end.node, library),
+                }),
+            };
+        }
         let node = self
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;
@@ -486,6 +552,7 @@ impl Graph {
                         Some(SynapsePin::Output(value_type)) => Some(PinType::Value(value_type)),
                         _ => None,
                     },
+                    Port::VizletWidth | Port::VizletHeight => None,
                 }
             }
             _ => None,
@@ -495,8 +562,13 @@ impl Graph {
         })
     }
 
-    /// The type an input pin takes.
+    /// The type an input pin takes. The Vizlet node has none: its size is only read.
     fn input_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
+        if end.node == NodeId::VIZLET {
+            return Err(GraphError::NoSuchInput {
+                node: self.label(end.node, library),
+            });
+        }
         let node = self
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;
@@ -657,6 +729,7 @@ mod tests {
             kind: NodeKind::NeuroNode(NeuroNodeId::generate()),
             position: GraphPosition::default(),
             size: None,
+            rows_view: RowsView::Usual,
         }
     }
 

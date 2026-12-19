@@ -1020,7 +1020,8 @@ boxes) and 13f (pickers, outline, ants), all before 5b.*
 **The node**
 
 - **Split 50/50:** the Engram properties box on the left, the Outputs box on the right, the same width, rows the same
-  height. The box has one row per property of the plugged Engrams; a row only some have says so ("New Square only").
+  height. *Alan, 2026-12-18:* no longer 50/50. The Outputs side is only as wide as its output rows and the "Output"
+  column need; the Engram properties side gets the rest (330 px until the Synapse is resized, at least 180). The box has one row per property of the plugged Engrams; a row only some have says so ("New Square only").
 - **One Signal per row.** No stacking and no "use in formula" notch. A Synapse's value output also drops onto a row,
   like a Signal. The Signal socket and "drag a pin onto a slot box" (D43) go.
 - **An unwired row** leaves each Engram its own value, as a blank slot does today; its chip reads "not wired" (Alan, 2026-12-18: "No Signal Connected"). A row
@@ -1050,7 +1051,8 @@ boxes) and 13f (pickers, outline, ants), all before 5b.*
   formula" (`timer = 60`), the name before `=` being the pull-off piece's name, a rename updating every row it is
   plugged into; ƒ beside the piece for a bigger editor; the piece on the right edge with × inside it on the left.
 - Under the box, "+ output here" with four round bevelled buttons (#, ⏻, a colour wheel, A) adds an output named
-  Out1, Out2 and on. Gradient outputs are undecided and not built.
+  Out1, Out2 and on. *Alan, 2026-12-18:* it is a narrow dashed column, "Output" at the top and the four buttons
+  stacked under it; a click adds the output row above it. Gradient outputs are undecided and not built.
 
 **Kinds and chaining**
 
@@ -1084,3 +1086,31 @@ Synapse's value dropped on a row becomes an ordinary value input of the Synapse,
 slot formula made for it (`Axis1`, `-Axis1`); typed by hand it stays the row's, and the input stays on the row.
 The stored units value is `fit` (was `normalised`); files without `rows` or with `normalised` do not load, as
 nothing is released yet.
+
+## D49. "Open when StarVizion starts" is saved in the Vizlet's file
+
+*Alan, 2026-12-18, asked whether it belongs in the per-user config beside `shown-vizlets.json` instead. Amends the
+slice 4 note in `holoframes-and-persistence.md` that a shared Vizlet never arrives switched on.*
+
+- **A Vizlet can be set to open its window whenever StarVizion starts** (`WindowSettings::open_at_start`), from a
+  switch on the Vizlet node. At start the windows on at the last quit (`shown-vizlets.json`) open, then every Vizlet
+  set to open at start that is not already among them.
+- **The setting is in the Vizlet's file and travels with it:** a Vizlet shared with that switch on opens on its own
+  at the receiver's next start. Which windows were on at the last quit stays in `shown-vizlets.json`, out of the file.
+- **No file without `open_at_start` loads**, as nothing is released yet.
+
+## D50. The Vizlet node sends its window's width and height
+
+*Alan, 2026-12-18 (the request); how it is stored, Claude, 2026-12-18.*
+
+- **Two outputs on the Vizlet node,** `VizletWidth` and `VizletHeight`: Number pieces at the bottom of the node,
+  beside the W and H boxes and below every layer slot. X, Y and the switches stay under the title. A piece drops on
+  an Engram property row or a free Synapse input like any value: the input is named after it, and any formula of
+  that Synapse reads it (`Width = VizletWidth - 1`).
+- **Read only.** No wire goes into the Vizlet node, so a Synapse that reads the size may draw on the same Vizlet's
+  layers without a loop. The size is not data from a device: it makes no Synapse Sensory and no NeuroNode Live.
+- **Live.** A resize goes into the Vizlet, the program is built again with the new size, and every Synapse runs.
+- **Stored as a wire from `NodeId::VIZLET`** (`Port::VizletWidth`, `Port::VizletHeight`). The Vizlet node is still
+  never a stored node; that one reserved id (`u32::MAX`) stands for it in wires, so everything that takes a wire
+  takes these. `connect` refuses any other port on it and any wire into it, loading keeps such a wire, and
+  evaluation order leaves the Vizlet node out.

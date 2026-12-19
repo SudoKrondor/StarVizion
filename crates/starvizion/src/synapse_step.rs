@@ -42,6 +42,9 @@ pub enum InputSource {
         step: usize,
         output: usize,
     },
+    /// The Vizlet window's width or height (D50): read only, the same until the window is
+    /// resized, which builds the program again.
+    Number(f64),
 }
 
 #[derive(Debug)]
@@ -317,6 +320,7 @@ impl Input {
                     SignalValue::Button(pressed) => Value::Boolean(pressed),
                 }),
             InputSource::Output { step, output } => Some(done[*step].output(*output)),
+            InputSource::Number(number) => Some(Value::Number(*number)),
         };
         // WHY: the graph refuses a wire of the wrong type, but a hand-edited file may hold one;
         // that input reads its default, as does one whose device was never seen.

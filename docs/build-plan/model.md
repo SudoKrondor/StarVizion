@@ -31,12 +31,13 @@ can be shared on its own. It knows nothing about rendering, devices or windows.
 | `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
 | `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
 | `crates/model/src/library.rs` | `Library`: Synapses, Engrams, NeuroNodes and Vizlets in memory by id; `separate_vizlets` gives each Vizlet its own copies (D44) | 1, 2, Render 13a |
-| `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
-| `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order, `SynapseKind`, `NeuroNodeMode` | 1 |
+| `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`; the Vizlet node's width and height outputs at `NodeId::VIZLET`, `Port::VizletWidth` / `VizletHeight`, read only, D50), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
+| `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order (the Vizlet node left out, D50), `SynapseKind`, `NeuroNodeMode` | 1 |
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
 | `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.sv<kind>` file per item (D45), `"format": 2` (format 1 upgraded: old Engrams dropped, old slots dropped and reported), atomic writes, rename with the item | 2, 5 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
 | `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
+| `Graph::set_rows_view`, `Node::rows_view`, `RowsView` | Which Engram property rows a Synapse node shows: usual, all ("More") or only those in use ("Filled only"), saved with the graph; the usual view is left out of the file | Alan's priorities, 2026-12-18 |
 | `Graph::resize_node`, `Node::size` | The size a Synapse node was dragged to by its edges (`GraphSize`, inside its frame), saved with the graph; `None`, and left out of the file, for its usual size and for every other node, which fits what it shows | Alan's priorities, 2026-12-18 |
 | `Graph::remove_pin_wires` | Take every wire off one pin of a Synapse, after the pin was removed or retyped | Render 10 |
 | `Graph::repair`, `Synapse::repair` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones; an input without a variable takes its label | 2, Render 10 |

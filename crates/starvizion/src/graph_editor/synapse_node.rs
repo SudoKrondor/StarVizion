@@ -1,7 +1,8 @@
-//! A Synapse node as Mockup E draws it (D48): split in two halves of one width. On the left the
-//! Engram properties box, one row per property of the Engrams plugged in, each row a slot for one
-//! Signal, then the Engram notches and "drop an Engram here"; on the right the Outputs box and
-//! "+ output here". The draw piece sits in the title bar.
+//! A Synapse node as Mockup E draws it (D48), in two sides. On the left the Engram properties box,
+//! one row per property of the Engrams plugged in, each row a slot for one Signal, then the Engram
+//! notches and "drop an Engram here"; on the right the Outputs box and the narrow "Output" column
+//! that adds outputs. The Outputs side is only as wide as it needs; the left side gets the rest
+//! (Alan, 2026-12-18). The draw piece sits in the title bar.
 //!
 //! egui-snarl draws a node's inputs, then its outputs, one pin at a time. The first input draws
 //! the whole left half and the first output the whole right half; they note where each row's,
@@ -16,7 +17,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
-use starvizion_model::{Item, NodeId, PinId, Rgba, Units, ValueType};
+use starvizion_model::{Item, NodeId, PinId, Rgba, RowsView, Units, ValueType};
 
 use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
 use crate::graph_view::{
@@ -26,18 +27,25 @@ use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, Drive};
 
-/// How wide each half of a Synapse node is until it is resized (D48: the two the same width).
-pub const HALF_WIDTH: f32 = 330.0;
-/// The narrowest a half gets when the Synapse is dragged smaller: a row's hole, its round
-/// button, a short chip, the Fit / Pixels button and ƒ still fit, as do the four round buttons
-/// of "+ output here".
-pub const SMALLEST_HALF: f32 = 180.0;
+/// How wide the Engram properties side of a Synapse node is until it is resized. The Outputs side
+/// is only as wide as its rows and the "Output" column need (Alan, 2026-12-18; was D48's two
+/// equal halves).
+pub const PROPERTIES_WIDTH: f32 = 330.0;
+/// The narrowest the Engram properties side gets when the Synapse is dragged smaller: a row's
+/// hole, its round button, a short chip, the Fit / Pixels button and ƒ still fit.
+pub const SMALLEST_PROPERTIES: f32 = 180.0;
+/// The least and the most an output's text takes in its row.
+const OUTPUT_TEXT: (f32, f32) = (60.0, 180.0);
+/// The most an output's piece takes in its row; a longer name is cut short.
+const OUTPUT_PIECE: f32 = 140.0;
+/// Space inside the "Output" column, around its word and buttons.
+const COLUMN_PAD: f32 = 4.0;
 /// The narrowest the draw piece in the title bar gets, its name cut short.
 const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row and an output row are (D48: the same).
 const ROW_HEIGHT: f32 = 34.0;
 /// A round bevelled button's size across.
-const ROUND: f32 = 24.0;
+pub const ROUND: f32 = 24.0;
 /// The Fit / Pixels button's size across.
 const SQUARE: f32 = 18.0;
 /// Space between items in a half.
@@ -49,11 +57,10 @@ const FACE: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF7);
 /// An "only" note (Mockup E).
 const ONLY: Color32 = Color32::from_rgb(0xE0, 0x9A, 0x3A);
 
-/// What the Synapse nodes of one graph keep between frames: which "+ More", ƒ lines and formula
+/// What the Synapse nodes of one graph keep between frames: which ƒ lines and formula
 /// editors are open, where each draw piece sits, and the formula errors.
 #[derive(Debug, Default)]
 pub struct SynapseUi {
-    more: HashSet<NodeId>,
     formulas: HashSet<(NodeId, String)>,
     editors: HashSet<(NodeId, PinId)>,
     /// Where each draw piece's nib tip was, from the node's corner.
@@ -144,7 +151,7 @@ impl Viewer<'_> {
             + NIB_SIZE;
         // WHY: at the right end of the node's width, not of the space left in the title bar,
         // which is as wide as the node was last frame: filling that kept a node from narrowing.
-        let room = self.synapse_width(shown, ui.spacing().item_spacing.x) - used;
+        let room = self.synapse_width(ui, shown, ui.spacing().item_spacing.x) - used;
         let width = natural.min(room).max(SMALLEST_PIECE);
         ui.add_space((room - width).max(0.0));
         let out_pin = OutPinId {
@@ -192,33 +199,34 @@ impl Viewer<'_> {
     }
 
     /// How wide the Synapse `shown` is inside its frame, with `between` the space between its
-    /// halves: the width it was dragged to, or two halves of [`HALF_WIDTH`]; never narrower than
-    /// its title bar needs or two halves of [`SMALLEST_HALF`].
-    pub(super) fn synapse_width(&self, shown: &GraphNode, between: f32) -> f32 {
-        let usual = 2.0 * HALF_WIDTH + between;
+    /// sides: the width it was dragged to, or [`PROPERTIES_WIDTH`] beside its Outputs side; never
+    /// narrower than its title bar needs or [`SMALLEST_PROPERTIES`] beside its Outputs side.
+    pub(super) fn synapse_width(&self, ui: &Ui, shown: &GraphNode, between: f32) -> f32 {
+        let outputs = outputs_width(ui, shown) + between;
         let title = match shown.source {
             Source::Node(model) => self.synapse_ui.titles.get(&model).copied(),
             Source::Vizlet => None,
         };
         shown
             .size
-            .map_or(usual, |size| size.width)
-            .max(2.0 * SMALLEST_HALF + between)
+            .map_or(PROPERTIES_WIDTH + outputs, |size| size.width)
+            .max(SMALLEST_PROPERTIES + outputs)
             .max(title.unwrap_or(0.0))
     }
 
     /// Makes the title bar of the Synapse `shown`, its left at `left`, as wide as the Synapse.
     pub(super) fn widen_synapse(&self, ui: &mut Ui, shown: &GraphNode, left: f32) {
-        let width = self.synapse_width(shown, ui.spacing().item_spacing.x);
+        let width = self.synapse_width(ui, shown, ui.spacing().item_spacing.x);
         // WHY: `set_min_width` counts from where the next widget goes, after the space egui-snarl
         // keeps at the start of the title bar; the width is from its left.
         let top = pos2(left, ui.min_rect().top());
         ui.expand_to_include_rect(Rect::from_min_size(top, vec2(width, 0.0)));
     }
 
-    /// How wide each half of the Synapse `shown` is: half its width, less the space between.
-    fn half_of(&self, shown: &GraphNode, between: f32) -> f32 {
-        (self.synapse_width(shown, between) - between) / 2.0
+    /// How wide the Engram properties side of the Synapse `shown` is: what its Outputs side and
+    /// the space between leave.
+    fn properties_width(&self, ui: &Ui, shown: &GraphNode, between: f32) -> f32 {
+        self.synapse_width(ui, shown, between) - between - outputs_width(ui, shown)
     }
 
     /// The formula errors of the Synapse at `model`, checked again only when it or its Engrams
@@ -238,13 +246,13 @@ impl Viewer<'_> {
     /// any input on no row.
     pub(super) fn left_half(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
-        self.half = self.half_of(&shown, ui.spacing().item_spacing.x);
+        self.side_width = self.properties_width(ui, &shown, ui.spacing().item_spacing.x);
         let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
             return;
         };
         let errors = self.errors(model);
         ui.vertical(|ui| {
-            ui.set_width(self.half);
+            ui.set_width(self.side_width);
             ui.spacing_mut().item_spacing = SPACING;
             if view.has_engram {
                 self.properties_box(ui, snarl, node, model, view, &errors);
@@ -277,9 +285,9 @@ impl Viewer<'_> {
                     );
                 }
                 let id = InPinId { node, input: index };
-                // WHY: room for the × of an input that can be removed.
+                // WHY: room for the × of an input that can be removed, a small button after it.
                 let removable = matches!(pin.role, PinRole::Port(starvizion_model::Port::Pin(_)));
-                let width = self.half - if removable { 26.0 } else { 0.0 };
+                let width = self.side_width - if removable { remove_width(ui) } else { 0.0 };
                 let look = ui.horizontal(|ui| self.slot(ui, snarl, id, width)).inner;
                 self.anchors.insert((node, Side::In, index), look.anchor);
             }
@@ -303,10 +311,10 @@ impl Viewer<'_> {
                 .strong()
                 .color(pieces::colour(Nib::Engram)),
         );
-        let more = self.synapse_ui.more.contains(&model);
+        let rows_view = view.rows_view;
         let shown = &snarl[node];
         for (at, row) in view.rows.iter().enumerate() {
-            if !more && !row.row.shown_closed() {
+            if !row.row.shown_in(rows_view) {
                 continue;
             }
             let Some(index) = shown.inputs.iter().position(|pin| pin.row == Some(at)) else {
@@ -319,34 +327,15 @@ impl Viewer<'_> {
                 self.formula_line(ui, model, row, errors.fields.contains(&row.row.field));
             }
         }
-        let hidden = view
-            .rows
-            .iter()
-            .filter(|row| !row.row.shown_closed())
-            .count();
-        if hidden > 0 || more {
-            let text = if more {
-                "− Fewer".to_owned()
-            } else {
-                let names: Vec<String> = view
-                    .rows
-                    .iter()
-                    .filter(|row| !row.row.shown_closed())
-                    .take(4)
-                    .map(|row| row.row.label.to_lowercase())
-                    .collect();
-                format!("+ More ({}…)", names.join(", "))
-            };
-            let button = egui::Button::new(RichText::new(text).small())
-                .min_size(vec2(self.half - 8.0, 0.0))
-                .truncate();
-            if ui.add(button).clicked() && !self.synapse_ui.more.remove(&model) {
-                self.synapse_ui.more.insert(model);
-            }
+        if rows_view == RowsView::Filled && !view.rows.iter().any(|row| row.row.in_use()) {
+            ui.label(RichText::new("No rows in use yet").small().italics().weak());
+        }
+        if !view.rows.is_empty() {
+            self.rows_view_buttons(ui, model, view);
         }
         let rect = Rect::from_min_max(
             top - vec2(4.0, 2.0),
-            pos2(top.x + self.half + 4.0, ui.cursor().min.y),
+            pos2(top.x + self.side_width + 4.0, ui.cursor().min.y),
         );
         let outline = Shape::rect_stroke(
             rect,
@@ -356,6 +345,66 @@ impl Viewer<'_> {
         );
         ui.painter().set(frame, outline);
         ui.add_space(2.0);
+    }
+
+    /// "More" and "Filled only", side by side, each half the box's width. More shows every row
+    /// and, pressed again, the usual ones; Filled only shows the rows in use and, pressed again,
+    /// every row. The view is kept in the graph, so it is saved.
+    fn rows_view_buttons(&mut self, ui: &mut Ui, model: NodeId, view: &graph_view::SynapseView) {
+        let current = view.rows_view;
+        let width = (self.side_width - 8.0 - ui.spacing().item_spacing.x) / 2.0;
+        let more_text = if current == RowsView::All {
+            "− Fewer".to_owned()
+        } else {
+            let names: Vec<String> = view
+                .rows
+                .iter()
+                .filter(|row| !row.row.shown_in(current))
+                .take(4)
+                .map(|row| row.row.label.to_lowercase())
+                .collect();
+            if names.is_empty() {
+                "+ More".to_owned()
+            } else {
+                format!("+ More ({}…)", names.join(", "))
+            }
+        };
+        let mut wanted = None;
+        ui.horizontal(|ui| {
+            let more = egui::Button::new(RichText::new(more_text).small())
+                .truncate()
+                .selected(current == RowsView::All);
+            let size = vec2(width, ui.spacing().interact_size.y);
+            if ui
+                .add_sized(size, more)
+                .on_hover_text("Show every Engram property row")
+                .clicked()
+            {
+                wanted = Some(after_click(current, ViewButton::More));
+            }
+            let filled = egui::Button::new(RichText::new("Filled only").small())
+                .truncate()
+                .selected(current == RowsView::Filled);
+            if ui
+                .add_sized(size, filled)
+                .on_hover_text(
+                    "Show only the rows in use: with a Signal, a value or a typed formula on \
+                     them. Click again to show every row.",
+                )
+                .clicked()
+            {
+                wanted = Some(after_click(current, ViewButton::FilledOnly));
+            }
+        });
+        if let Some(wanted) = wanted {
+            self.set_rows_view(model, wanted);
+        }
+    }
+
+    /// Shows `view`'s rows on the Synapse at `model`, kept in the graph to be saved.
+    pub(super) fn set_rows_view(&mut self, model: NodeId, view: RowsView) {
+        let result = self.graph.set_rows_view(model, view);
+        self.edits.merge(Edits::from_result(result));
     }
 
     /// One property row: the hole for its Signal, its button, its "only" note, what drives it,
@@ -369,7 +418,7 @@ impl Viewer<'_> {
         view: &RowView,
     ) {
         let row = &view.row;
-        let (rect, _) = ui.allocate_exact_size(vec2(self.half, ROW_HEIGHT), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(self.side_width, ROW_HEIGHT), Sense::hover());
         let id = self.id("row", NameField::Slot(pin));
         let response = ui.interact(rect, id, Sense::hover());
         let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
@@ -558,17 +607,17 @@ impl Viewer<'_> {
         });
     }
 
-    /// The right half: the Outputs box when there are outputs, then "+ output here".
+    /// The Outputs side: the Outputs box when there are outputs, then the "Output" column.
     pub(super) fn right_half(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
-        self.half = self.half_of(&shown, ui.spacing().item_spacing.x);
+        self.side_width = outputs_width(ui, &shown);
         let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
             return;
         };
         let errors = self.errors(model);
         let layout = Layout::top_down(Align::Min);
-        ui.allocate_ui_with_layout(vec2(self.half, 0.0), layout, |ui| {
-            ui.set_width(self.half);
+        ui.allocate_ui_with_layout(vec2(self.side_width, 0.0), layout, |ui| {
+            ui.set_width(self.side_width);
             ui.spacing_mut().item_spacing = SPACING;
             if !view.outputs.is_empty() {
                 let frame = ui.painter().add(Shape::Noop);
@@ -595,7 +644,7 @@ impl Viewer<'_> {
                 }
                 let rect = Rect::from_min_max(
                     top - vec2(4.0, 2.0),
-                    pos2(top.x + self.half - NIB_SIZE + 4.0, ui.cursor().min.y),
+                    pos2(top.x + self.side_width - NIB_SIZE + 4.0, ui.cursor().min.y),
                 );
                 let outline =
                     Shape::rect_stroke(rect, 6.0, Stroke::new(1.5, blue), StrokeKind::Outside);
@@ -617,7 +666,7 @@ impl Viewer<'_> {
         output: &OutputView,
         errors: &FormulaErrors,
     ) {
-        let (rect, _) = ui.allocate_exact_size(vec2(self.half, ROW_HEIGHT), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(self.side_width, ROW_HEIGHT), Sense::hover());
         let body = Rect::from_min_max(rect.min, pos2(rect.right() - NIB_SIZE, rect.bottom()));
         ui.painter()
             .rect_filled(body, 4.0, ui.visuals().faint_bg_color);
@@ -639,10 +688,10 @@ impl Viewer<'_> {
             look
         } else {
             let id = self.id("piece", field);
-            // WHY: the piece takes at most part of the row, so its type button, its text and ƒ
-            // still fit; a longer name is cut short.
-            let width = (self.half * 0.4).max(64.0);
-            let (body, close, look) = pieces::show_removable(ui, id, &output.name, nib, width);
+            // WHY: the side is measured for a piece of at most this width; a longer name is cut
+            // short.
+            let (body, close, look) =
+                pieces::show_removable(ui, id, &output.name, nib, OUTPUT_PIECE);
             close.clone().on_hover_text("Remove this output");
             if close.clicked() {
                 let changed =
@@ -737,7 +786,7 @@ impl Viewer<'_> {
     fn output_editor(&mut self, ui: &mut Ui, model: NodeId, output: &OutputView, wrong: bool) {
         let id = Id::unique(("output_editor", self.vizlet, model, output.pin));
         let current = synapse_rows::output_text(&output.name, &output.expression);
-        let width = self.half - NIB_SIZE;
+        let width = self.side_width - NIB_SIZE;
         if let Some(typed) = committed_text(ui, id, &current, width, wrong, true) {
             let typed = typed.replace('\n', " ");
             self.edit_synapse(model, |synapse| {
@@ -751,47 +800,49 @@ impl Viewer<'_> {
         );
     }
 
-    /// "+ output here": a dashed box with one round button per type (D48).
+    /// The "Output" column: a narrow dashed box with the word "Output" and one round button per
+    /// type stacked under it (D48; made narrow, Alan, 2026-12-18). A click adds an output row
+    /// above it.
     fn add_output_box(&mut self, ui: &mut Ui, model: NodeId) {
         let frame = ui.painter().add(Shape::Noop);
-        let top = ui.cursor().min;
-        ui.add_space(4.0);
-        ui.vertical_centered(|ui| {
-            ui.set_width(self.half - NIB_SIZE);
-            ui.label(RichText::new("+ output here").small().weak());
-            ui.horizontal(|ui| {
-                let buttons = 4.0 * ROUND + 3.0 * 16.0;
-                ui.add_space(((self.half - NIB_SIZE - buttons) / 2.0).max(0.0));
-                ui.spacing_mut().item_spacing.x = 16.0;
-                for value_type in [
-                    ValueType::Number,
-                    ValueType::Boolean,
-                    ValueType::Color,
-                    ValueType::Text,
-                ] {
-                    let (tip, mark) = match value_type {
-                        ValueType::Number => ("New number output", "#"),
-                        ValueType::Boolean => ("New on/off output", ""),
-                        ValueType::Color => ("New colour output", ""),
-                        ValueType::Text => ("New text output", "A"),
-                    };
-                    let response = round_button(ui, false, |painter, rect, ink| match value_type {
-                        ValueType::Color => paint_wheel(painter, rect),
-                        ValueType::Boolean => paint_power(painter, rect, ink),
-                        _ => paint_text(painter, rect, mark, ink),
-                    })
-                    .on_hover_text(tip);
-                    if response.clicked() {
-                        self.edit_synapse(model, |synapse| {
-                            synapse_rows::add_output(synapse, value_type);
-                            true
-                        });
-                    }
+        let width = column_width(ui);
+        let layout = Layout::top_down(Align::Center);
+        let column = ui.allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = COLUMN_PAD;
+            ui.add_space(COLUMN_PAD);
+            ui.label(RichText::new("Output").small().weak());
+            for value_type in [
+                ValueType::Number,
+                ValueType::Boolean,
+                ValueType::Color,
+                ValueType::Text,
+            ] {
+                let (tip, mark) = match value_type {
+                    ValueType::Number => ("New number output", "#"),
+                    ValueType::Boolean => ("New on/off output", ""),
+                    ValueType::Color => ("New colour output", ""),
+                    ValueType::Text => ("New text output", "A"),
+                };
+                let response = round_button(ui, false, |painter, rect, ink| match value_type {
+                    ValueType::Color => paint_wheel(painter, rect),
+                    ValueType::Boolean => paint_power(painter, rect, ink),
+                    _ => paint_text(painter, rect, mark, ink),
+                })
+                .on_hover_text(tip);
+                if response.clicked() {
+                    self.edit_synapse(model, |synapse| {
+                        synapse_rows::add_output(synapse, value_type);
+                        true
+                    });
                 }
-            });
+            }
+            ui.add_space(COLUMN_PAD);
         });
-        ui.add_space(4.0);
-        let rect = Rect::from_min_max(top, pos2(top.x + self.half - NIB_SIZE, ui.cursor().min.y));
+        let rect = column.response.rect;
+        // WHY: where the column is, for a test to find its buttons; nothing else reads it.
+        let place = Id::unique(("output_column", self.vizlet, model));
+        ui.data_mut(|data| data.insert_temp(place, rect));
         let colour = ui.visuals().weak_text_color();
         let mut dashed = Vec::new();
         let corners = [
@@ -868,7 +919,7 @@ fn short(formula: &str) -> String {
 
 /// A text field that hands back what was typed only when the user is done: Enter (on one line) or
 /// a click elsewhere. Escape puts the text back. `wrong` shows the text red.
-fn committed_text(
+pub fn committed_text(
     ui: &mut Ui,
     id: Id,
     current: &str,
@@ -936,6 +987,81 @@ fn chip(ui: &mut Ui, id: Id, label: &str, nib: Nib) -> (Response, Response) {
     (body, close)
 }
 
+/// How wide the Outputs side of the Synapse `shown` is: its widest output row, or the "Output"
+/// column if that is wider.
+fn outputs_width(ui: &Ui, shown: &GraphNode) -> f32 {
+    let outputs = shown
+        .synapse
+        .as_ref()
+        .map_or(&[][..], |view| &view.outputs[..]);
+    outputs
+        .iter()
+        .map(|output| output_row_width(ui, output))
+        .fold(column_width(ui), f32::max)
+}
+
+/// How much of a row the × after a removable input takes: the small button, and the space
+/// before it.
+fn remove_width(ui: &Ui) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let cross = ui
+        .painter()
+        .layout_no_wrap("×".to_owned(), font, Color32::PLACEHOLDER)
+        .size()
+        .x;
+    cross + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
+}
+
+/// How wide the "Output" column is: its word or a round button, whichever is wider, and the
+/// space around.
+fn column_width(ui: &Ui) -> f32 {
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let word = ui
+        .painter()
+        .layout_no_wrap("Output".to_owned(), font, Color32::PLACEHOLDER)
+        .size()
+        .x;
+    word.max(ROUND) + 2.0 * COLUMN_PAD
+}
+
+/// How wide an output row needs to be: its type button, its text (within [`OUTPUT_TEXT`]), ƒ
+/// and its piece, with the space between them.
+fn output_row_width(ui: &Ui, output: &OutputView) -> f32 {
+    let measure = |text: &str, style: egui::TextStyle| {
+        let font = style.resolve(ui.style());
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    let typed = synapse_rows::output_text(&output.name, &output.expression);
+    let (fewest, most) = OUTPUT_TEXT;
+    let text = (measure(&typed, egui::TextStyle::Monospace) + padding + 8.0).clamp(fewest, most);
+    let fx = measure("ƒ", egui::TextStyle::Button) + padding;
+    let piece = pieces::removable_width(ui, &output.name, OUTPUT_PIECE);
+    4.0 + ROUND + text + fx + piece + 4.0 * SPACING.x
+}
+
+/// One of the two buttons under the Engram properties box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewButton {
+    More,
+    FilledOnly,
+}
+
+/// The rows a Synapse shows after `button` is clicked in `current`: More shows every row, or
+/// the usual ones when they all show; Filled only shows the rows in use, or every row when only
+/// those show.
+pub fn after_click(current: RowsView, button: ViewButton) -> RowsView {
+    match (button, current) {
+        (ViewButton::More, RowsView::All) => RowsView::Usual,
+        (ViewButton::More, RowsView::Usual | RowsView::Filled)
+        | (ViewButton::FilledOnly, RowsView::Filled) => RowsView::All,
+        (ViewButton::FilledOnly, RowsView::Usual | RowsView::All) => RowsView::Filled,
+    }
+}
+
 /// A round bevelled button (Mockup E): light, with a dark ring, raised; `pressed` fills it dark.
 /// `paint` draws its icon in the ink colour.
 fn round_button(
@@ -944,6 +1070,18 @@ fn round_button(
     paint: impl FnOnce(&Painter, Rect, Color32),
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::click());
+    paint_round(ui, rect, &response, pressed, paint);
+    response
+}
+
+/// Paints a [`round_button`] at `rect`, `ROUND` across, which `response` is the click of.
+pub fn paint_round(
+    ui: &Ui,
+    rect: Rect,
+    response: &Response,
+    pressed: bool,
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) {
     let down = response.is_pointer_button_down_on();
     let lift = if down { 0.0 } else { -1.5 };
     let centre = rect.center() + vec2(0.0, lift);
@@ -965,7 +1103,6 @@ fn round_button(
     painter.circle(centre, radius, face, Stroke::new(2.0, INK));
     let icon = Rect::from_center_size(centre, vec2(radius * 1.3, radius * 1.3));
     paint(painter, icon, ink);
-    response
 }
 
 /// The small square bevelled button beside ƒ on X and Y (D48, answer 3): Fit shows a frame with

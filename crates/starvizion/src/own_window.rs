@@ -361,7 +361,8 @@ impl OwnWindow {
     }
 
     /// Gives the window settings the pilot changed since. The position is the window's own once
-    /// open, as with eframe's viewports.
+    /// open, as with eframe's viewports, until a position is typed in (`vizlet_windows` then
+    /// hands a new one).
     fn apply(&mut self, wanted: &Wanted) {
         if !Arc::ptr_eq(&self.shared, &wanted.shared) {
             self.shared = Arc::clone(&wanted.shared);
@@ -389,6 +390,12 @@ impl OwnWindow {
             if let Err(error) = self.window.set_cursor_hittest(!passthrough) {
                 tracing::warn!(%error, "click-through could not be set");
             }
+        }
+        if before.position != after.position
+            && let Some(at) = after.position
+        {
+            let at = egui_winit::winit::dpi::LogicalPosition::new(at.x, at.y);
+            self.window.set_outer_position(at);
         }
         if before.inner_size != after.inner_size
             && let Some(size) = after.inner_size

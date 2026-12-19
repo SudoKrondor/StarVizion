@@ -179,7 +179,7 @@ impl Program {
             broken: None,
         };
         match vizlet.graph.analyse(library) {
-            Ok(analysis) => program.build(&vizlet.graph, &analysis, library, old_steps),
+            Ok(analysis) => program.build(vizlet, &analysis, library, old_steps),
             // WHY: wires are checked as they are added, so only a hand-edited file gets here; the
             // window stays open, empty, and Problems says why.
             Err(error) => {
@@ -192,11 +192,13 @@ impl Program {
 
     fn build(
         &mut self,
-        graph: &Graph,
+        vizlet: &Vizlet,
         analysis: &Analysis,
         library: &Library,
         mut old_steps: HashMap<NodeId, Step>,
     ) {
+        let graph = &vizlet.graph;
+        let size = vizlet.window.size;
         for &node in analysis.evaluation_order() {
             let Some(NodeKind::Synapse(id)) = graph.node(node).map(|node| &node.kind) else {
                 continue;
@@ -207,7 +209,7 @@ impl Program {
             let inputs = synapse
                 .inputs()
                 .iter()
-                .map(|input| self.input_source(graph, node, input.id(), library))
+                .map(|input| self.input_source(graph, node, input.id(), (library, size)))
                 .collect();
             let incoming = synapse
                 .objects()
@@ -230,17 +232,24 @@ impl Program {
         }
     }
 
-    /// What is wired into the value input `pin` of `node`.
+    /// What is wired into the value input `pin` of `node`; the Vizlet node's outputs read `size`.
     fn input_source(
         &self,
         graph: &Graph,
         node: NodeId,
         pin: PinId,
-        library: &Library,
+        (library, size): (&Library, WindowSize),
     ) -> InputSource {
         let Some(from) = wired_into(graph, node, Port::Pin(pin)) else {
             return InputSource::Default;
         };
+        if from.node == NodeId::VIZLET {
+            return match from.port {
+                Port::VizletWidth => InputSource::Number(f64::from(size.width())),
+                Port::VizletHeight => InputSource::Number(f64::from(size.height())),
+                Port::Fixed | Port::Pin(_) => InputSource::Default,
+            };
+        }
         match graph.node(from.node).map(|node| &node.kind) {
             Some(NodeKind::Signal(signal)) => InputSource::Signal(signal.clone()),
             Some(NodeKind::Synapse(id)) => {
@@ -395,6 +404,7 @@ mod tests {
                 overlay: true,
                 capture_window: false,
                 capture_background: CaptureBackground::Transparent,
+                open_at_start: false,
             };
             let mut signals = SignalTable::default();
             signals.apply(InputEvent::DeviceAdded(DeviceInfo {
@@ -831,5 +841,50 @@ mod tests {
         bench.layers(vec![hidden]);
         bench.frame();
         assert_eq!(bench.circles(), []);
+    }
+
+    #[test]
+    fn a_rectangle_sized_from_the_vizlet_follows_the_window_when_it_is_resized() {
+        let mut bench = Bench::new();
+        bench.vizlet.window.size = WindowSize::new(200.0, 200.0).unwrap();
+        let outline = Engram::new(
+            "Frame",
+            Preset::named("Rectangle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let frame = outline.id();
+        bench.library.insert_engram(outline);
+        let frame = bench.add(NodeKind::Engram(frame));
+        let mut synapse = Synapse::new("Fit the window");
+        let width = synapse.add_input("VizletWidth", ValueType::Number);
+        let height = synapse.add_input("VizletHeight", ValueType::Number);
+        let object = synapse.add_object();
+        synapse.slots.set_setting("Width", "VizletWidth - 1");
+        synapse.slots.set_setting("Height", "VizletHeight - 1");
+        let node = bench.synapse(&synapse);
+        let vizlet = NodeId::VIZLET;
+        bench.wire((vizlet, Port::VizletWidth), (node, Port::Pin(width)));
+        bench.wire((vizlet, Port::VizletHeight), (node, Port::Pin(height)));
+        bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let size = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            match &picture.layers[0].primitive {
+                Primitive::Rectangle { rect, .. } => (rect.width(), rect.height()),
+                other => panic!("not a rectangle: {other:?}"),
+            }
+        };
+
+        bench.frame();
+        assert_eq!(size(&bench), (199.0, 199.0));
+        assert!(bench.problems().is_empty(), "{:?}", bench.problems());
+
+        bench.vizlet.window.size = WindowSize::new(250.0, 250.0).unwrap();
+        // WHY: the app tells the runtime of every changed item, a resized Vizlet included.
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(size(&bench), (249.0, 249.0));
     }
 }

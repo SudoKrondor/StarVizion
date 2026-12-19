@@ -23,6 +23,15 @@
   property of the Engrams plugged in (Position X, Position Y, Fill colour, then under "+ More" Glow, Opacity,
   Rotation, Text and each shape setting), "only" notes when not every Engram has it, the Engram notches with ×, then
   "drop an Engram here". Right: the **Outputs** box, then "+ output here" with #, on/off, colour wheel and A.
+- *Alan, 2026-12-18:* "+ More" is split into two buttons of half the width. **More** shows every row (again: the
+  usual ones). **Filled only** shows just the rows in use, with a Signal, a value or a typed formula on them
+  (again: every row); a Signal or value let go on the Synapse off its rows then shows every row, so there is
+  somewhere to drop it. Each Synapse node keeps its view in the graph (`Node::rows_view`: `usual`, `all`,
+  `filled`), saved with the Vizlet.
+- *Alan, 2026-12-18:* the halves are no longer the same width. "+ output here" is a narrow dashed column: "Output"
+  at the top, then #, on/off, colour wheel and A stacked; a click adds the output row above it. The Outputs side is
+  as wide as its widest output row or that column (`outputs_width`), and the Engram properties side gets the rest:
+  `PROPERTIES_WIDTH` (330) until resized, down to `SMALLEST_PROPERTIES` (180).
 - No Engram: no box and no draw piece, a short line saying so, "drop an Engram here" and the outputs.
 - A row is a slot for one Signal or one Synapse value: dropped on, it becomes an input named after it, and the row's
   formula is made for it (`Axis1`, `-Axis1` inverted, `(Button1 ? 1 : 0)` on a number row, `Axis1 > 0` on an on/off

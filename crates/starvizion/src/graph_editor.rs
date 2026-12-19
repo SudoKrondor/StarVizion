@@ -14,6 +14,7 @@
 
 mod node_resize;
 mod synapse_node;
+mod window_controls;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -30,8 +31,8 @@ use egui_snarl::ui::{PinPlacement, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidge
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, Endpoint, Engram, Graph, GraphError, GraphPosition, Item, Library, Look,
-    NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba, Signal, Synapse, SynapseId,
-    Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
+    NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba, RowsView, Signal, Synapse,
+    SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
 };
 
 use crate::device_names::DeviceNames;
@@ -324,7 +325,7 @@ impl GraphEditor {
     }
 
     /// Keeps what one document's graph did: a refused edit's reason, the items it changed, and
-    /// the Vizlet if its graph changed.
+    /// the Vizlet if its graph or its window settings changed.
     fn take_edits(&mut self, id: VizletId, edits: Edits, library: &mut Library) -> Vec<Item> {
         if let Some(message) = edits.refused {
             tracing::warn!("{message}");
@@ -333,7 +334,7 @@ impl GraphEditor {
             self.refused = None;
         }
         let mut changed = edits.items;
-        if edits.graph_changed
+        if (edits.graph_changed || edits.window_changed)
             && let Some(index) = self.document_index(id)
         {
             let vizlet = &self.documents[index].vizlet;
@@ -697,7 +698,8 @@ impl Document {
             anchors: HashMap::new(),
             synapse_ui: &mut self.synapse_ui,
             resizing: &mut self.resizing,
-            half: synapse_node::HALF_WIDTH,
+            side_width: synapse_node::PROPERTIES_WIDTH,
+            window: &mut self.vizlet.window,
         };
         // WHY: egui-snarl's own response does not tell whether the pointer is on the graph: it
         // does not count as under the pointer while a node is, and its rectangle is not always in
@@ -828,7 +830,7 @@ fn edit_node(
                 .filter(|wire| wire.to.node == node)
                 .filter_map(|wire| match wire.to.port {
                     Port::Pin(pin) => Some(pin),
-                    Port::Fixed => None,
+                    Port::Fixed | Port::VizletWidth | Port::VizletHeight => None,
                 })
                 .collect();
             node_panel::synapse(ui, &mut synapse, check, &settings, &wired);
@@ -883,6 +885,8 @@ fn insert_item(library: &mut Library, item: Item) {
 #[derive(Default)]
 struct Edits {
     graph_changed: bool,
+    /// A control on the Vizlet node changed its window settings.
+    window_changed: bool,
     /// New Synapses, Engrams and NeuroNodes, already in the library, to be saved.
     items: Vec<Item>,
     refused: Option<String>,
@@ -893,6 +897,7 @@ struct Edits {
 impl Edits {
     fn merge(&mut self, other: Edits) {
         self.graph_changed |= other.graph_changed;
+        self.window_changed |= other.window_changed;
         self.items.extend(other.items);
         self.renamed.extend(other.renamed);
         if other.refused.is_some() {
@@ -958,6 +963,7 @@ fn new_vizlet(library: &Library) -> Vizlet {
         overlay: true,
         capture_window: false,
         capture_background: CaptureBackground::Transparent,
+        open_at_start: false,
     };
     // WHY: the author comes from Global Settings, which do not exist yet.
     Vizlet::new(&new_vizlet_name(library), "", window)
@@ -1199,8 +1205,11 @@ struct Viewer<'a> {
     synapse_ui: &'a mut SynapseUi,
     /// A node being resized by an edge or a corner.
     resizing: &'a mut Option<Resizing>,
-    /// How wide each half of the Synapse node being drawn is.
-    half: f32,
+    /// How wide the side of the Synapse node being drawn is: its Engram properties side, then
+    /// its Outputs side.
+    side_width: f32,
+    /// The Vizlet's window settings, which the controls on its node change.
+    window: &'a mut WindowSettings,
 }
 
 impl Viewer<'_> {
@@ -1394,7 +1403,8 @@ impl Viewer<'_> {
 
     /// A Signal or a value let go on a Synapse but not on one of its rows: refused, saying where
     /// it goes, rather than left as a loose Signal node on top of the Synapse. Its rows, slots and
-    /// sockets were drawn before this and took what was let go over them.
+    /// sockets were drawn before this and took what was let go over them. A Synapse showing only
+    /// its rows in use shows every row again, so there is somewhere to drop it.
     fn refuse_off_row(&mut self, ui: &Ui, shown: &GraphNode, rect: Rect) {
         let Some(view) = &shown.synapse else {
             return;
@@ -1410,6 +1420,17 @@ impl Viewer<'_> {
             return;
         }
         egui::DragAndDrop::clear_payload(ui.ctx());
+        if view.has_engram
+            && view.rows_view == RowsView::Filled
+            && let Source::Node(node) = shown.source
+        {
+            self.set_rows_view(node, RowsView::All);
+            self.edits.merge(Edits::refused(format!(
+                "every row of {} shows again: drop it on the row it should drive",
+                shown.title
+            )));
+            return;
+        }
         let message = if view.has_engram {
             let rows: Vec<&str> = view
                 .rows
@@ -1485,6 +1506,32 @@ impl Viewer<'_> {
 }
 
 impl Viewer<'_> {
+    /// The Vizlet node's window controls: the switches (Always on top, Click-through, Locked,
+    /// Open when StarVizion starts) and the size and position boxes. A change goes into the
+    /// Vizlet's window settings at once, to be saved, shown in the Vizlet Window tab and given to
+    /// its window.
+    fn window_controls(&mut self, ui: &mut Ui) {
+        let row = Id::unique(("window_controls", self.vizlet));
+        if window_controls::show(ui, row, self.window) {
+            self.edits.window_changed = true;
+        }
+    }
+
+    /// The Vizlet node's width and height rows, under its last slot: each a number box and the
+    /// output piece that sends it (D50). Notes where each piece's nib is for egui-snarl.
+    fn size_rows(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: egui_snarl::NodeId) {
+        let row = Id::unique(("window_controls", self.vizlet));
+        for (output, number) in window_controls::Number::SIZE.into_iter().enumerate() {
+            ui.horizontal(|ui| {
+                if window_controls::number_box(ui, row, number, self.window) {
+                    self.edits.window_changed = true;
+                }
+                let look = self.output_piece(ui, snarl, OutPinId { node, output });
+                self.anchors.insert((node, Side::Out, output), look.anchor);
+            });
+        }
+    }
+
     /// A slot or socket: its name box, with the hole cut in, takes drops and, when a piece is
     /// plugged in, pulls it off when dragged; × on a Synapse's slot removes it.
     /// `width` is the slot's width across, × left out; infinite to fit its name.
@@ -1530,6 +1577,44 @@ impl Viewer<'_> {
             && ui.small_button("×").on_hover_text("Remove").clicked()
         {
             self.remove_slot(node, id);
+        }
+        look
+    }
+}
+
+impl Viewer<'_> {
+    /// A piece: its name box with the nib sticking out, which, dragged by the name, takes the
+    /// piece to drop on a slot or socket; clicked, its name is typed in place.
+    fn output_piece(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, pin: OutPinId) -> PieceLook {
+        let graph_pin = &snarl[pin.node].outputs[pin.output];
+        let field = NameField::Piece(pin);
+        if self.naming_at(field) {
+            let id = self.id("name_field", field);
+            let naming = self.naming.as_mut().expect("a name is being typed here");
+            let (output, look) =
+                pieces::show_field(ui, &mut naming.text, id, graph_pin.nib, PinState::Piece);
+            self.typed(ui, field, output);
+            return look;
+        }
+        let id = self.id("piece", field);
+        let (body, look) = pieces::show(ui, id, &graph_pin.label, graph_pin.nib, PinState::Piece);
+        if body.clicked()
+            && let Some(of) = graph_pin.name_of.clone()
+        {
+            self.start_naming(field, of);
+            return look;
+        }
+        if body.drag_started()
+            && let Some(piece) = graph_view::piece(snarl, pin)
+        {
+            egui::DragAndDrop::set_payload(
+                ui.ctx(),
+                DraggedPiece {
+                    piece,
+                    label: graph_pin.label.clone(),
+                    nib: graph_pin.nib,
+                },
+            );
         }
         look
     }
@@ -1626,7 +1711,8 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     }
 
     /// A slot or socket; on a Synapse, its first input draws its left half and the rest are
-    /// where that half put them.
+    /// where that half put them. On the Vizlet node, the first draws the window controls above
+    /// itself.
     fn show_input(
         &mut self,
         pin: &InPin,
@@ -1639,6 +1725,35 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
                 self.left_half(ui, snarl, pin.id.node);
             }
             return self.half_pin(snarl, pin.id.node, Side::In, pin.id.input);
+        }
+        if node.source == Source::Vizlet && pin.id.input == 0 {
+            // WHY: the first slot is always there (the socket, when there are no layers), so the
+            // controls drawn with it stay just under the title however many layers there are.
+            return ui
+                .vertical(|ui| {
+                    self.window_controls(ui);
+                    let look = ui
+                        .horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
+                        .inner;
+                    if pin.id.input + 1 == snarl[pin.id.node].inputs.len() {
+                        self.size_rows(ui, snarl, pin.id.node);
+                    }
+                    look
+                })
+                .inner;
+        }
+        if node.source == Source::Vizlet && pin.id.input + 1 == node.inputs.len() {
+            // WHY: the last slot is always there (the socket), so the size rows drawn with it
+            // stay at the bottom, below every layer.
+            return ui
+                .vertical(|ui| {
+                    let look = ui
+                        .horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
+                        .inner;
+                    self.size_rows(ui, snarl, pin.id.node);
+                    look
+                })
+                .inner;
         }
         ui.horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
             .inner
@@ -1664,37 +1779,15 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             }
             return self.half_pin(snarl, pin.id.node, Side::Out, pin.id.output);
         }
-        let graph_pin = &snarl[pin.id.node].outputs[pin.id.output];
-        let field = NameField::Piece(pin.id);
-        if self.naming_at(field) {
-            let id = self.id("name_field", field);
-            let naming = self.naming.as_mut().expect("a name is being typed here");
-            let (output, look) =
-                pieces::show_field(ui, &mut naming.text, id, graph_pin.nib, PinState::Piece);
-            self.typed(ui, field, output);
-            return look;
+        if node.source == Source::Vizlet {
+            // WHY: the size rows, drawn with the last slot, put the Vizlet's outputs there.
+            let nib = node.outputs[pin.id.output].nib;
+            return match self.anchors.get(&(pin.id.node, Side::Out, pin.id.output)) {
+                Some(&anchor) => PieceLook::at(nib, anchor),
+                None => PieceLook::hidden(nib, ui.min_rect().center()),
+            };
         }
-        let id = self.id("piece", field);
-        let (body, look) = pieces::show(ui, id, &graph_pin.label, graph_pin.nib, PinState::Piece);
-        if body.clicked()
-            && let Some(of) = graph_pin.name_of.clone()
-        {
-            self.start_naming(field, of);
-            return look;
-        }
-        if body.drag_started()
-            && let Some(piece) = graph_view::piece(snarl, pin.id)
-        {
-            egui::DragAndDrop::set_payload(
-                ui.ctx(),
-                DraggedPiece {
-                    piece,
-                    label: graph_pin.label.clone(),
-                    nib: graph_pin.nib,
-                },
-            );
-        }
-        look
+        self.output_piece(ui, snarl, pin.id)
     }
 
     /// The summary line, and the room that makes a resized node as tall as it was made.
@@ -2455,7 +2548,8 @@ mod tests {
             anchors: HashMap::new(),
             synapse_ui: &mut bench.document.synapse_ui,
             resizing: &mut bench.document.resizing,
-            half: synapse_node::HALF_WIDTH,
+            side_width: synapse_node::PROPERTIES_WIDTH,
+            window: &mut bench.document.vizlet.window,
         };
         act(&mut viewer, &snarl);
         let edits = viewer.edits;
@@ -2532,6 +2626,10 @@ mod tests {
             viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", socket);
         });
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
+        // WHY: egui-snarl lays a node out at the row heights of the frame before, so the first
+        // frame after the Engram's rows appear has them out of place; the next has them right.
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
     }
 
     fn drop_axis(bench: &mut Bench, number: u16, on: InPinId) -> Edits {
@@ -3258,22 +3356,31 @@ mod tests {
         let mut bench = Bench::new();
         let [synapse, _, _, _] = bench_nodes(&bench);
         let source = Source::Node(synapse);
+        let (x, output) = synapse_with_rows(&mut bench, synapse);
         let before = bench.frame_rect(source);
 
         bench.drag(right_edge(before), right_edge(before) - vec2(600.0, 0.0));
 
         let smallest = bench.frame_rect(source);
-        let margin = 2.0 * 7.0;
-        let halves = 2.0 * synapse_node::SMALLEST_HALF;
-        assert!(smallest.width() >= halves, "{smallest:?}");
-        assert!(smallest.width() < halves + margin + 30.0, "{smallest:?}");
+        let row = bench.row_rect(x);
+        let smallest_side = synapse_node::SMALLEST_PROPERTIES;
+        assert!(
+            (row.width() - smallest_side).abs() < 3.0,
+            "the Engram properties side at its smallest: {row:?}"
+        );
+        let margin = row.left() - smallest.left();
+        let piece = bench.piece_rect(NameField::Piece(output));
+        assert!(
+            (piece.right() + pieces::NIB_SIZE - (smallest.right() - margin)).abs() < 3.0,
+            "the output row still fits: {smallest:?} {piece:?}"
+        );
         assert!((smallest.min - before.min).length() < 1.0);
         // WHY: a size kept below the smallest would leave the edge behind the pointer.
         bench.drag(right_edge(smallest), right_edge(smallest) + vec2(30.0, 0.0));
         let grown = bench.frame_rect(source);
         assert!(
             (grown.width() - smallest.width() - 30.0).abs() < 2.0,
-            "{grown:?}"
+            "{smallest:?} {grown:?}"
         );
     }
 
@@ -3298,31 +3405,113 @@ mod tests {
         );
     }
 
+    impl Bench {
+        /// Where the "Output" column of the Synapse at `node` was last drawn, on screen.
+        fn output_column(&self, node: NodeId) -> Rect {
+            let id = Id::unique(("output_column", self.document.vizlet.id(), node));
+            let rect = self
+                .context
+                .data(|data| data.get_temp::<Rect>(id))
+                .expect("the column was drawn");
+            self.document.to_screen * rect
+        }
+
+        /// How wide the Outputs side of the Synapse at `node`, with the output `output`, was
+        /// last drawn: from its "Output" column, at the side's left, to the output's nib, at
+        /// its right.
+        fn outputs_side(&self, node: NodeId, output: egui_snarl::OutPinId) -> f32 {
+            let piece = self.piece_rect(NameField::Piece(output));
+            piece.right() + pieces::NIB_SIZE - self.output_column(node).left()
+        }
+    }
+
     #[test]
-    fn the_halves_of_a_resized_synapse_split_its_width_down_the_middle() {
+    fn a_resized_synapse_keeps_its_outputs_side_and_gives_the_properties_side_the_rest() {
         let mut bench = Bench::new();
         let [synapse, _, _, _] = bench_nodes(&bench);
         let source = Source::Node(synapse);
         let (x, output) = synapse_with_rows(&mut bench, synapse);
+        let outputs = bench.outputs_side(synapse, output);
+        assert!(
+            outputs < bench.row_rect(x).width(),
+            "narrower than the Engram properties side: {outputs}"
+        );
 
-        for moved in [140.0, -300.0] {
+        for moved in [140.0, -100.0] {
             let frame = bench.frame_rect(source);
+            let row_before = bench.row_rect(x).width();
             bench.drag(right_edge(frame), right_edge(frame) + vec2(moved, 0.0));
             let frame = bench.frame_rect(source);
             let row = bench.row_rect(x);
-            let margin = row.left() - frame.left();
-            let inside = frame.width() - 2.0 * margin;
-            let piece = bench.piece_rect(NameField::Piece(output));
             assert!(
-                (row.width() - (inside - 8.0) / 2.0).abs() < 2.0,
-                "{frame:?} {row:?}"
+                (row.width() - (row_before + moved)).abs() < 2.0,
+                "the Engram properties side takes the change: {row:?}"
             );
+            assert!((bench.outputs_side(synapse, output) - outputs).abs() < 1.0);
+            let margin = row.left() - frame.left();
+            let piece = bench.piece_rect(NameField::Piece(output));
             let right = piece.right() + pieces::NIB_SIZE;
             assert!(
                 (right - (frame.right() - margin)).abs() < 3.0,
                 "{frame:?} {piece:?}"
             );
         }
+    }
+
+    #[test]
+    fn without_outputs_the_outputs_side_is_only_the_narrow_output_column() {
+        let mut bench = Bench::new();
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, synapse);
+        bench.frame(Vec::new());
+        let x = row(&bench, synapse, "X");
+
+        let column = bench.output_column(synapse);
+
+        let frame = bench.frame_rect(Source::Node(synapse));
+        let row = bench.row_rect(x);
+        let margin = row.left() - frame.left();
+        assert!(column.width() < 60.0, "{column:?}");
+        assert!(
+            (column.right() - (frame.right() - margin)).abs() < 2.0,
+            "the column is the whole Outputs side: {frame:?} {column:?}"
+        );
+        let gap = column.left() - row.right();
+        assert!(
+            gap > 0.0 && gap < 14.0,
+            "the properties side takes the rest: {gap}"
+        );
+        let round = synapse_node::ROUND;
+        assert!(
+            column.height() > 4.0 * round && column.height() < 4.0 * round + 60.0,
+            "the word and four buttons stacked, little room around: {column:?}"
+        );
+    }
+
+    #[test]
+    fn a_click_in_the_output_column_adds_a_row_above_it() {
+        let mut bench = Bench::new();
+        let [node, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, node);
+        bench.frame(Vec::new());
+        let column = bench.output_column(node);
+        // WHY: the buttons are stacked under the word, number first, then on/off.
+        let round = synapse_node::ROUND;
+        let on_off = pos2(
+            column.center().x,
+            column.bottom() - 4.0 - 2.5 * round - 1.5 * 4.0,
+        );
+
+        bench.click_screen(on_off);
+        bench.frame(Vec::new());
+
+        let added = synapse(&bench, node).outputs();
+        assert_eq!(added.len(), 1, "one output added");
+        assert_eq!(added[0].value_type, starvizion_model::ValueType::Boolean);
+        let pin = out_pin(&bench, Source::Node(node), 1);
+        let piece = bench.piece_rect(NameField::Piece(pin));
+        let column = bench.output_column(node);
+        assert!(piece.bottom() <= column.top(), "{piece:?} above {column:?}");
     }
 
     #[test]
@@ -3607,6 +3796,494 @@ mod tests {
         assert_eq!(
             name, None,
             "a blank name gives the Signal its own name back"
+        );
+    }
+
+    impl Bench {
+        /// Where the Vizlet node's button for `switch` was last drawn, on screen.
+        fn switch_rect(&self, switch: window_controls::Switch) -> Rect {
+            let row = Id::unique(("window_controls", self.document.vizlet.id()));
+            let rect = self
+                .context
+                .read_response(switch.id(row))
+                .expect("the switch was drawn")
+                .rect;
+            self.document.to_screen * rect
+        }
+
+        /// Clicks the Vizlet node's button for `switch`. Returns what the graph did on the
+        /// frame the button was let go.
+        fn click_switch(&mut self, switch: window_controls::Switch) -> Edits {
+            let pos = self.switch_rect(switch).center();
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }]);
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }])
+        }
+    }
+
+    /// The window setting `switch` changes.
+    fn switch_setting(window: &WindowSettings, switch: window_controls::Switch) -> bool {
+        match switch {
+            window_controls::Switch::OnTop => window.always_on_top,
+            window_controls::Switch::ClickThrough => window.click_through,
+            window_controls::Switch::Locked => window.locked,
+            window_controls::Switch::OpenAtStart => window.open_at_start,
+        }
+    }
+
+    #[test]
+    fn each_switch_on_the_vizlet_node_flips_its_window_setting_and_back() {
+        let mut bench = Bench::new();
+
+        for switch in window_controls::Switch::ALL {
+            let before = switch_setting(&bench.document.vizlet.window, switch);
+
+            let edits = bench.click_switch(switch);
+
+            let window = &bench.document.vizlet.window;
+            assert_eq!(
+                switch_setting(window, switch),
+                !before,
+                "{switch:?} flipped"
+            );
+            assert!(edits.window_changed, "{switch:?} reported to be saved");
+            assert!(!edits.graph_changed, "{switch:?} left the graph alone");
+            bench.click_switch(switch);
+            let window = &bench.document.vizlet.window;
+            assert_eq!(switch_setting(window, switch), before, "{switch:?} back");
+        }
+    }
+
+    #[test]
+    fn a_switch_flips_only_its_own_setting() {
+        let mut bench = Bench::new();
+        let before = bench.document.vizlet.window.clone();
+
+        bench.click_switch(window_controls::Switch::Locked);
+
+        let after = &bench.document.vizlet.window;
+        assert!(after.locked);
+        assert_eq!(after.always_on_top, before.always_on_top);
+        assert_eq!(after.click_through, before.click_through);
+        assert_eq!(after.open_at_start, before.open_at_start);
+        assert_eq!(after.position, before.position);
+    }
+
+    #[test]
+    fn a_switch_starts_from_the_setting_the_vizlet_window_tab_left() {
+        let mut bench = Bench::new();
+        // WHY: the Vizlet Window tab changes the open document's window settings in place.
+        bench.document.vizlet.window.locked = true;
+        bench.frame(Vec::new());
+
+        bench.click_switch(window_controls::Switch::Locked);
+
+        assert!(
+            !bench.document.vizlet.window.locked,
+            "unlocked, not locked again"
+        );
+    }
+
+    #[test]
+    fn a_switch_flipped_on_the_graph_goes_into_the_library_to_be_saved() {
+        let mut library = Library::default();
+        let vizlet = new_vizlet(&library);
+        let id = vizlet.id();
+        library.insert_vizlet(vizlet);
+        let mut editor = GraphEditor::default();
+        editor.open(id, &library);
+        let context = egui::Context::default();
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+        let row = Id::unique(("window_controls", id));
+        let switch = window_controls::Switch::ClickThrough;
+        let index = editor.document_index(id).expect("the Vizlet is open");
+        let rect = context
+            .read_response(switch.id(row))
+            .expect("the switch was drawn")
+            .rect;
+        let pos = editor.documents[index].to_screen * rect.center();
+
+        let mut changed = Vec::new();
+        let mut names = DeviceNames::unsaved();
+        let signals = SignalTable::default();
+        let press = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for event in [Event::PointerMoved(pos), press(true), press(false)] {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+                events: vec![event],
+                ..RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                changed.extend(editor.show(ui, &mut library, &signals, &mut names));
+            });
+            output.textures_delta.clear();
+        }
+
+        assert!(library.vizlet(id).unwrap().window.click_through);
+        assert!(
+            changed
+                .iter()
+                .any(|item| matches!(item, Item::Vizlet(saved) if saved.window.click_through)),
+            "the Vizlet is handed back to be saved"
+        );
+    }
+
+    #[test]
+    fn the_switches_stay_just_under_the_title_however_many_layers_there_are() {
+        let mut bench = Bench::new();
+        let above = |bench: &Bench| {
+            window_controls::Switch::ALL
+                .map(|switch| bench.switch_rect(switch))
+                .into_iter()
+                .reduce(|a, b| a.union(b))
+                .expect("three switches")
+        };
+        let before = above(&bench);
+        let mut neuronodes: Vec<NodeId> = bench
+            .document
+            .vizlet
+            .graph
+            .nodes()
+            .iter()
+            .filter(|node| matches!(node.kind, NodeKind::NeuroNode(_)))
+            .map(|node| node.id)
+            .collect();
+        for _ in 0..2 {
+            neuronodes.push(bench.add(NewNode::NeuroNode));
+        }
+
+        for (at, &node) in neuronodes.iter().enumerate() {
+            let graph = &mut bench.document.vizlet.graph;
+            graph_view::place_layer(graph, node, at, &bench.library).unwrap();
+        }
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+
+        let switches = above(&bench);
+        assert_eq!(switches, before, "the switches did not move");
+        let slots = bench.document.vizlet.graph.layers().len() + 1;
+        assert_eq!(slots, 4, "three layers and the socket");
+        let x_box = bench.number_rect(window_controls::Number::X);
+        let size_boxes = window_controls::Number::SIZE.map(|number| bench.number_rect(number));
+        for input in 0..slots {
+            let slot = bench.piece_rect(NameField::Slot(in_pin(&bench, Source::Vizlet, input)));
+            assert!(
+                switches.bottom() <= slot.top() && x_box.bottom() <= slot.top(),
+                "slot {input} is below the switches and X"
+            );
+            for size_box in size_boxes {
+                assert!(
+                    slot.bottom() <= size_box.top(),
+                    "W and H are below slot {input}"
+                );
+            }
+        }
+    }
+
+    impl Bench {
+        /// Where the Vizlet node's box for `number` was last drawn, on screen.
+        fn number_rect(&self, number: window_controls::Number) -> Rect {
+            let row = Id::unique(("window_controls", self.document.vizlet.id()));
+            let rect = self
+                .context
+                .read_response(number.id(row))
+                .expect("the box was drawn")
+                .rect;
+            self.document.to_screen * rect
+        }
+
+        /// Clicks into the box for `number`, selects what is in it and types `text` over it.
+        /// Returns what the graph did on the last frame.
+        fn type_number(&mut self, number: window_controls::Number, text: &str) -> Edits {
+            self.click_screen(self.number_rect(number).center());
+            self.frame(vec![Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }]);
+            self.type_text(text)
+        }
+
+        /// What the box for `number` starts from when clicked into: the number it shows.
+        fn shown_number(&mut self, number: window_controls::Number) -> String {
+            self.click_screen(self.number_rect(number).center());
+            let row = Id::unique(("window_controls", self.document.vizlet.id()));
+            let shown = self
+                .context
+                .data_mut(|data| data.get_temp::<String>(number.id(row)))
+                .expect("the box has the focus");
+            self.press(Key::Escape);
+            shown
+        }
+    }
+
+    #[test]
+    fn a_size_or_position_typed_on_the_vizlet_node_is_kept_on_enter() {
+        use window_controls::Number;
+        let mut bench = Bench::new();
+
+        for (number, text) in [
+            (Number::Width, "640"),
+            (Number::Height, "360.5"),
+            (Number::X, "-1920"),
+            (Number::Y, "80"),
+        ] {
+            bench.type_number(number, text);
+            let edits = bench.press(Key::Enter);
+            assert!(edits.window_changed, "{number:?} reported to be saved");
+        }
+
+        let window = &bench.document.vizlet.window;
+        assert_eq!((window.size.width(), window.size.height()), (640.0, 360.5));
+        assert_eq!(
+            window.position,
+            WindowPosition {
+                x: -1920.0,
+                y: 80.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_number_typed_on_the_vizlet_node_is_kept_on_a_click_away() {
+        let mut bench = Bench::new();
+
+        bench.type_number(window_controls::Number::X, "500");
+        bench.click(GraphPosition { x: 0.0, y: 600.0 });
+
+        assert_eq!(bench.document.vizlet.window.position.x, 500.0);
+    }
+
+    #[test]
+    fn a_size_not_greater_than_zero_or_not_a_number_puts_the_box_back() {
+        use window_controls::Number;
+        let mut bench = Bench::new();
+        let before = bench.document.vizlet.window.clone();
+
+        for (number, text) in [
+            (Number::Width, "0"),
+            (Number::Height, "-5"),
+            (Number::X, "left"),
+        ] {
+            bench.type_number(number, text);
+            let edits = bench.press(Key::Enter);
+            assert!(!edits.window_changed, "{number:?} {text:?} kept nothing");
+        }
+
+        assert_eq!(bench.document.vizlet.window, before);
+        assert_eq!(
+            bench.shown_number(Number::Width),
+            format!("{}", before.size.width())
+        );
+    }
+
+    #[test]
+    fn escape_puts_a_number_box_back() {
+        let mut bench = Bench::new();
+        let before = bench.document.vizlet.window.position;
+
+        bench.type_number(window_controls::Number::Y, "999");
+        bench.press(Key::Escape);
+
+        assert_eq!(bench.document.vizlet.window.position, before);
+    }
+
+    #[test]
+    fn the_boxes_show_where_a_window_moved_to_by_dragging() {
+        let mut bench = Bench::new();
+        // WHY: a dragged window reaches the open document through `vizlet_changed`, which
+        // replaces its window settings.
+        bench.document.vizlet.window.position = WindowPosition { x: 1234.0, y: 56.0 };
+        bench.frame(Vec::new());
+
+        assert_eq!(bench.shown_number(window_controls::Number::X), "1234");
+        assert_eq!(bench.shown_number(window_controls::Number::Y), "56");
+    }
+
+    #[test]
+    fn the_vizlet_width_dragged_onto_an_engrams_width_row_reads_the_window_width() {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        clear_around(&mut bench, xy);
+        // WHY: Width is not a main row; "More" shows it.
+        let graph = &mut bench.document.vizlet.graph;
+        graph.set_rows_view(xy, RowsView::All).unwrap();
+        for _ in 0..2 {
+            bench.frame(Vec::new());
+        }
+        let width_row = row(&bench, xy, "Width");
+        let width_piece = out_pin(&bench, Source::Vizlet, 0);
+        let from = bench.piece_rect(NameField::Piece(width_piece)).center();
+        let to = bench.row_rect(width_row).center();
+
+        bench.drag(from, to);
+
+        let synapse = synapse(&bench, xy);
+        let input = synapse
+            .inputs()
+            .iter()
+            .find(|input| input.name == "VizletWidth")
+            .expect("an input named after the Vizlet's width");
+        assert_eq!(synapse.slots.formula("Width"), Some("VizletWidth"));
+        let wire = starvizion_model::Wire {
+            from: Endpoint {
+                node: NodeId::VIZLET,
+                port: Port::VizletWidth,
+            },
+            to: Endpoint {
+                node: xy,
+                port: Port::Pin(input.id()),
+            },
+        };
+        assert!(bench.document.vizlet.graph.wires().contains(&wire));
+        let drawn = bench
+            .document
+            .snarl
+            .wires()
+            .any(|(out, _)| out == width_piece);
+        assert!(drawn, "the wire is drawn from the Vizlet node's width nib");
+    }
+
+    #[test]
+    fn the_vizlet_nodes_size_pieces_are_named_and_carry_numbers() {
+        let bench = Bench::new();
+        let node = &bench.document.snarl[in_pin(&bench, Source::Vizlet, 0).node];
+
+        let pieces: Vec<(&str, Nib)> = node
+            .outputs
+            .iter()
+            .map(|pin| (pin.label.as_str(), pin.nib))
+            .collect();
+
+        let number = Nib::Value(starvizion_model::ValueType::Number);
+        assert_eq!(
+            pieces,
+            vec![("VizletWidth", number), ("VizletHeight", number)]
+        );
+        for (output, port) in [(0, Port::VizletWidth), (1, Port::VizletHeight)] {
+            let pin = out_pin(&bench, Source::Vizlet, output);
+            bench.piece_rect(NameField::Piece(pin));
+            // WHY: a wire dragged from the nib plugs in what `piece` says the output is.
+            assert_eq!(
+                graph_view::piece(&bench.document.snarl, pin),
+                Some(graph_view::Piece::Output(Endpoint {
+                    node: NodeId::VIZLET,
+                    port,
+                }))
+            );
+        }
+    }
+
+    impl Bench {
+        /// Shows `view`'s rows on the Synapse at `node`, as its buttons do, and draws it.
+        fn show_rows(&mut self, node: NodeId, view: RowsView) {
+            let edits = with_viewer(self, |viewer, _| viewer.set_rows_view(node, view));
+            assert!(
+                edits.graph_changed,
+                "the view is kept in the graph, to be saved"
+            );
+            self.frame(Vec::new());
+        }
+
+        /// Whether the row of the Synapse at `node` that drives `field` was drawn last frame.
+        fn row_shown(&self, node: NodeId, field: &str) -> bool {
+            let pin = row(self, node, field);
+            let id = Id::unique(("row", self.document.vizlet.id(), NameField::Slot(pin)));
+            self.context.read_response(id).is_some()
+        }
+    }
+
+    #[test]
+    fn more_and_filled_only_switch_the_rows_shown() {
+        use synapse_node::{ViewButton, after_click};
+        for (current, button, after) in [
+            (RowsView::Usual, ViewButton::More, RowsView::All),
+            (RowsView::All, ViewButton::More, RowsView::Usual),
+            (RowsView::Filled, ViewButton::More, RowsView::All),
+            (RowsView::Usual, ViewButton::FilledOnly, RowsView::Filled),
+            (RowsView::All, ViewButton::FilledOnly, RowsView::Filled),
+            (RowsView::Filled, ViewButton::FilledOnly, RowsView::All),
+        ] {
+            assert_eq!(
+                after_click(current, button),
+                after,
+                "{button:?} in {current:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn filled_only_shows_just_the_rows_in_use_and_more_shows_them_all() {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        clear_around(&mut bench, xy);
+        let x_row = row(&bench, xy, "X");
+        drop_axis(&mut bench, 1, x_row);
+        bench.frame(Vec::new());
+        let shown = |bench: &Bench| ["X", "Y", "Width"].map(|field| bench.row_shown(xy, field));
+        assert_eq!(shown(&bench), [true, true, false], "the usual rows");
+
+        bench.show_rows(xy, RowsView::Filled);
+        assert_eq!(
+            shown(&bench),
+            [true, false, false],
+            "only X has a Signal on it"
+        );
+
+        bench.show_rows(xy, RowsView::All);
+        assert_eq!(shown(&bench), [true, true, true], "every row");
+
+        let node = bench.document.vizlet.graph.node(xy).unwrap();
+        assert_eq!(node.rows_view, RowsView::All, "kept with the graph");
+    }
+
+    #[test]
+    fn a_signal_let_go_on_a_synapse_showing_only_filled_rows_shows_every_row() {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        clear_around(&mut bench, xy);
+        // Just above the first row: the "Engram properties" heading, which stays put.
+        let x_row = bench.row_rect(row(&bench, xy, "X"));
+        let heading = pos2(x_row.center().x, x_row.top() - 8.0);
+        bench.show_rows(xy, RowsView::Filled);
+        assert!(
+            !bench.row_shown(xy, "X"),
+            "nothing is in use, so no row shows"
+        );
+
+        let edits = bench.drop_at(axis(1), heading);
+
+        let said = edits.refused.expect("it says where to drop it");
+        assert!(said.contains("every row"), "{said}");
+        let node = bench.document.vizlet.graph.node(xy).unwrap();
+        assert_eq!(node.rows_view, RowsView::All);
+        assert!(bench.row_shown(xy, "X") && bench.row_shown(xy, "Width"));
+        assert!(
+            synapse(&bench, xy).inputs().is_empty(),
+            "nothing plugged in yet"
         );
     }
 }

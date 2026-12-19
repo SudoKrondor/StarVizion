@@ -229,6 +229,12 @@ pub fn show_removable(
     (response, close, look)
 }
 
+/// How wide [`show_removable`] draws a piece named `label`, nib included, at most `width`.
+pub fn removable_width(ui: &Ui, label: &str, width: f32) -> f32 {
+    let chrome = CLOSE_SIZE + PADDING / 2.0 + 2.0 * PADDING + NIB_SIZE;
+    elided(ui, label, width - chrome).size().x + chrome
+}
+
 /// `label` on one line in the body font, cut short with "…" where it is wider than `width`.
 pub fn elided(ui: &Ui, label: &str, width: f32) -> Arc<Galley> {
     let font = egui::TextStyle::Body.resolve(ui.style());

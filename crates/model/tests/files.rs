@@ -56,6 +56,25 @@ fn every_kind_reads_back_exactly_as_it_was_saved() {
 }
 
 #[test]
+fn only_a_synapse_showing_other_than_its_usual_rows_says_so_in_the_file() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    save_all(&folder, &stick.items());
+
+    let json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(file_ending(&folder, ".svvizlet")).unwrap())
+            .unwrap();
+
+    let views: Vec<&serde_json::Value> = json["graph"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|node| node.get("rows_view"))
+        .collect();
+    assert_eq!(views, vec![&serde_json::Value::from("filled")]);
+}
+
+#[test]
 fn a_resized_node_reads_back_at_its_size() {
     let folder = TempFolder::new();
     let mut stick = StickDot::new();
@@ -180,8 +199,15 @@ fn a_malformed_node_is_skipped_with_its_wire_and_the_rest_of_the_vizlet_loads() 
             .any(|node| matches!(node.kind, NodeKind::Signal(_)))
     );
     assert_eq!(graph.nodes().len(), 3);
-    assert_eq!(graph.wires().len(), 2);
+    // WHY: the Vizlet's width wire stays: the Vizlet node is never a stored node (D50).
+    assert_eq!(graph.wires().len(), 3);
     assert!(!graph.wires().contains(wire));
+    assert!(
+        graph
+            .wires()
+            .iter()
+            .any(|kept| kept.from.node == starvizion_model::NodeId::VIZLET)
+    );
 }
 
 #[test]

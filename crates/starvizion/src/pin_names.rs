@@ -6,7 +6,8 @@
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Graph, Library, NodeId, NodeKind, PinId, Port, Signal, Slots, Synapse, Vizlet, file_safe_name,
+    Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port, Signal, Slots, Synapse, Vizlet,
+    file_safe_name,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
@@ -65,6 +66,14 @@ fn wanted_names(
         else {
             continue;
         };
+        if let Some(name) = vizlet_output_name(wire.from) {
+            wanted.push(Wanted {
+                pin: input.id(),
+                plain: name.to_owned(),
+                prefixed: name.to_owned(),
+            });
+            continue;
+        }
         let Some(from) = graph.node(wire.from.node) else {
             continue;
         };
@@ -84,6 +93,19 @@ fn wanted_names(
         }
     }
     wanted
+}
+
+/// The name an input fed by one of the Vizlet node's outputs gets, and the piece's name on the
+/// node: `VizletWidth`, `VizletHeight` (D50). `None` for any other output.
+pub fn vizlet_output_name(from: Endpoint) -> Option<&'static str> {
+    if from.node != NodeId::VIZLET {
+        return None;
+    }
+    match from.port {
+        Port::VizletWidth => Some("VizletWidth"),
+        Port::VizletHeight => Some("VizletHeight"),
+        Port::Fixed | Port::Pin(_) => None,
+    }
 }
 
 /// A Signal's name for a pin: the user's name for it, else `Axis1`; and with its device ID.
@@ -308,6 +330,7 @@ mod tests {
                 overlay: true,
                 capture_window: false,
                 capture_background: CaptureBackground::Transparent,
+                open_at_start: false,
             };
             let mut table = SignalTable::default();
             for (key, device) in [left(), right()].into_iter().enumerate() {

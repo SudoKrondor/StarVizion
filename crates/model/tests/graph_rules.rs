@@ -542,3 +542,103 @@ fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
     assert_eq!(bench.graph.wires()[0].to, pin(deadband, input));
     assert!(!bench.graph.remove_pin_wires(deadband_id, Port::Pin(output)));
 }
+
+/// One of the Vizlet node's outputs.
+fn vizlet(port: Port) -> Endpoint {
+    Endpoint {
+        node: NodeId::VIZLET,
+        port,
+    }
+}
+
+#[test]
+fn the_vizlet_size_wires_into_a_synapse_that_draws_on_the_same_vizlet() {
+    let mut bench = Bench::new();
+    let xy = xy_position(&mut bench);
+    let dot = bench.engram("Dot");
+    let layer = bench.neuronode("Stick Dot");
+    bench.connect(fixed(dot), pin(xy.node, xy.object)).unwrap();
+    bench.connect(fixed(xy.node), fixed(layer)).unwrap();
+    bench.graph.set_layers(vec![layer], &bench.library).unwrap();
+
+    bench
+        .connect(vizlet(Port::VizletWidth), pin(xy.node, xy.x))
+        .unwrap();
+    bench
+        .connect(vizlet(Port::VizletHeight), pin(xy.node, xy.y))
+        .unwrap();
+
+    let analysis = bench.graph.analyse(&bench.library).unwrap();
+    let order = analysis.evaluation_order();
+    assert_eq!(
+        order.len(),
+        bench.graph.nodes().len(),
+        "every node, no Vizlet node"
+    );
+    assert!(!order.contains(&NodeId::VIZLET));
+    let place = |node| order.iter().position(|&id| id == node).unwrap();
+    assert!(place(xy.node) < place(layer));
+}
+
+#[test]
+fn the_vizlet_size_is_a_number_read_only() {
+    let mut bench = Bench::new();
+    let (breathe, glow) = breathe(&mut bench);
+    let library = &bench.library;
+    for port in [Port::VizletWidth, Port::VizletHeight] {
+        assert_eq!(
+            bench.graph.output_type(vizlet(port), library),
+            Ok(starvizion_model::PinType::Value(ValueType::Number))
+        );
+    }
+    for port in [Port::Fixed, Port::Pin(glow)] {
+        assert!(
+            matches!(
+                bench.graph.output_type(vizlet(port), library),
+                Err(GraphError::NoSuchOutput { .. })
+            ),
+            "{port:?} is not an output of the Vizlet node"
+        );
+    }
+
+    let into_vizlet = bench.connect(pin(breathe, glow), vizlet(Port::VizletWidth));
+
+    assert!(
+        matches!(&into_vizlet, Err(GraphError::NoSuchInput { node }) if node == "the Vizlet"),
+        "{into_vizlet:?}"
+    );
+    assert!(bench.graph.wires().is_empty());
+}
+
+#[test]
+fn the_vizlet_size_neither_makes_a_synapse_sensory_nor_a_neuronode_live() {
+    let mut bench = Bench::new();
+    let xy = xy_position(&mut bench);
+    let dot = bench.engram("Dot");
+    let layer = bench.neuronode("Frame");
+    bench.connect(fixed(dot), pin(xy.node, xy.object)).unwrap();
+    bench.connect(fixed(xy.node), fixed(layer)).unwrap();
+
+    bench
+        .connect(vizlet(Port::VizletWidth), pin(xy.node, xy.x))
+        .unwrap();
+
+    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Motor);
+    assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
+}
+
+#[test]
+fn a_vizlet_size_wire_is_one_wire_per_input_like_any_other() {
+    let mut bench = Bench::new();
+    let xy = xy_position(&mut bench);
+    bench
+        .connect(vizlet(Port::VizletWidth), pin(xy.node, xy.x))
+        .unwrap();
+
+    let again = bench.connect(vizlet(Port::VizletHeight), pin(xy.node, xy.x));
+
+    assert!(
+        matches!(again, Err(GraphError::InputTaken { .. })),
+        "{again:?}"
+    );
+}
