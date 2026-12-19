@@ -69,6 +69,17 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-18 (code-integrity review of 43f3d10, not a slice). **Fixed now** (Alan's picks, items 1 and 11):
+  - A Vizlet deleted for good never comes back
+    ([D51](../DECISIONS.md#d51-a-delete-that-cannot-be-done-yet-is-owed-until-it-is)). A file that cannot be
+    removed is listed in `pending-deletes.json` in the User Library folder (`model/src/files/pending_deletes.rs`):
+    the item does not load at the next start, its file is removed again with every save and when the saver starts,
+    and the top bar shows "Not deleted" until it is gone. A change to a deleted item still on its way is never
+    written.
+  - CI's MSRV check runs on Windows as well as Linux.
+  - **Left for the next slice:** the reserved `NodeId::VIZLET` id is not guarded at load or in `add_node` (item 2),
+    and the graph view is rebuilt every frame (item 10). The review's other items are still open.
+
 - 2026-12-17, slice 13d built (to be checked by Alan).
   - Decided (Alan, 2026-12-17, answering `Questions-for-Alan-13d.md`): the Synapse node of Mockup E, recorded in
     [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) and `Synapse-Answers-2026-12-17.md`; 13d, 13e and 13f all come before 5b. The old 13d's "drag a pin

@@ -55,13 +55,19 @@ jobs:
   msrv:
     # WHY: the jobs above use the latest stable, which cannot catch code that needs a newer Rust than we promise.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # WHY: both systems, so the Windows-only code (hid_serial, the OpenGL renderer) is checked against it too.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     env:
       # WHY: `rust-version` in Cargo.toml: change both together. Set here because rust-toolchain.toml says `stable`.
       RUSTUP_TOOLCHAIN: "1.95"
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+      # WHY: the version from the expression, not `$RUSTUP_TOOLCHAIN`, which PowerShell on Windows would not expand.
+      - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --component clippy --no-self-update
       - uses: actions/cache@v4
         with:
           path: |

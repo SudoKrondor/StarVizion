@@ -6,6 +6,11 @@
 //! Every file starts with the shared format version, `"format": 2`. A file from a newer
 //! StarVizion is refused, never half-read; one from format 1 is upgraded, except an Engram, which
 //! is dropped (D36). One bad file, or one bad node in a Vizlet, is reported and the rest loads.
+//!
+//! An item deleted for good whose file cannot be removed yet is listed in `pending-deletes.json`
+//! ([`pending_deletes`]): it never loads again, and its file is removed as soon as it can be.
+
+mod pending_deletes;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -20,6 +25,7 @@ use crate::{
     DanglingReference, Engram, EngramId, GraphError, Library, NeuroNode, NeuroNodeId, Node,
     NodeKind, Synapse, SynapseId, Vizlet, VizletId,
 };
+use pending_deletes::PendingDeletes;
 
 /// The format version every file this release writes carries (D28), the app's own settings files
 /// included. It goes up when the layout of a file changes; an older file is then upgraded on load.
@@ -40,7 +46,8 @@ pub enum Item {
 }
 
 /// An [`Item`]'s id, which says what kind of item it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ItemId {
     Synapse(SynapseId),
     Engram(EngramId),
@@ -56,6 +63,10 @@ pub struct LibraryFolder {
     /// Items whose file loaded only in part (a node skipped, a reference or an old slot
     /// dropped): their file is copied to a `.bak` before it is first overwritten.
     back_up: HashSet<ItemId>,
+    /// Every item deleted for good, this run or (still owed) before: none is ever written again.
+    deleted: HashSet<ItemId>,
+    /// The deleted items whose file is still there.
+    owed: PendingDeletes,
 }
 
 /// What [`LibraryFolder::open`] read: the folder, ready to save into, everything that loaded, and
@@ -83,6 +94,17 @@ pub enum FileErrorKind {
     NewerFormat {
         found: u64,
     },
+}
+
+/// A delete that is not done yet. It stays owed and is tried again by
+/// [`LibraryFolder::retry_deletes`], at every start included, until it is done.
+#[derive(Debug)]
+pub enum DeleteProblem {
+    /// The file of a deleted item could not be removed, such as one another program has open.
+    FileKept(FileError),
+    /// The list of deletes still owed could not be written, so if StarVizion stopped now an
+    /// item it could not remove would load again at the next start.
+    ListNotWritten(FileError),
 }
 
 /// Something in the folder that did not load, or loaded only in part. The rest still loads.
@@ -136,7 +158,8 @@ struct Envelope<'a, T> {
 
 impl LibraryFolder {
     /// Reads every item file in `path`, creating the folder if it does not exist. Files with other
-    /// names, such as a temporary file left by a crash, are left alone.
+    /// names, such as a temporary file left by a crash, are left alone. An item whose delete is
+    /// still owed is not loaded; [`LibraryFolder::retry_deletes`] removes its file.
     ///
     /// # Errors
     ///
@@ -144,15 +167,24 @@ impl LibraryFolder {
     /// [`LoadProblem`], not an error.
     pub fn open(path: &Path) -> Result<OpenedLibrary, FileError> {
         fs::create_dir_all(path).map_err(|error| FileError::io(path, error))?;
+        let mut problems = Vec::new();
+        let owed = PendingDeletes::load(path).unwrap_or_else(|error| {
+            // WHY: a damaged list is reported and the rest loads, like any damaged file; it
+            // cannot say which items to leave out, so they load.
+            problems.push(LoadProblem::Unreadable(error));
+            PendingDeletes::default()
+        });
         let mut folder = LibraryFolder {
             path: path.to_owned(),
             files: HashMap::new(),
             back_up: HashSet::new(),
+            deleted: owed.ids().collect(),
+            owed,
         };
         let mut library = Library::default();
-        let mut problems = Vec::new();
         for (file, kind) in item_files(path)? {
             match read_item(&file, kind) {
+                Ok((item, _)) if folder.deleted.contains(&item.id()) => {}
                 Ok((item, item_problems)) => {
                     if !item_problems.is_empty() {
                         folder.back_up.insert(item.id());
@@ -186,6 +218,11 @@ impl LibraryFolder {
     /// If the backup cannot be made, or the file cannot be renamed or written. The item stays as
     /// it was on disk.
     pub fn save(&mut self, item: &Item) -> Result<(), FileError> {
+        // WHY: an item deleted for good stays deleted (D51), even if a change to it was still on
+        // its way when it was deleted.
+        if self.deleted.contains(&item.id()) {
+            return Ok(());
+        }
         if self.back_up.contains(&item.id())
             && let Some(old) = self.files.get(&item.id())
         {
@@ -206,24 +243,24 @@ impl LibraryFolder {
         write_atomically(&target, &item.to_json())
     }
 
-    /// Deletes the file of the item `id`, for good. An item with no file, or whose file was
-    /// already removed outside StarVizion, has nothing left to delete.
+    /// Deletes the item `id` for good: its file is removed and it is never written again (D51).
+    /// A file that cannot be removed now stays owed: it is listed in `pending-deletes.json`, the
+    /// item does not load at the next start, and [`LibraryFolder::retry_deletes`] removes it.
     ///
-    /// # Errors
-    ///
-    /// If the file is there and cannot be removed; it is then still known, to be tried again.
-    pub fn delete(&mut self, id: ItemId) -> Result<(), FileError> {
-        let Some(file) = self.files.get(&id) else {
-            return Ok(());
-        };
-        match fs::remove_file(file) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(FileError::io(file, error)),
-        }
-        self.files.remove(&id);
+    /// Returns every delete still owed, this one included if it is; empty when all are done.
+    pub fn delete(&mut self, id: ItemId) -> Vec<DeleteProblem> {
+        self.deleted.insert(id);
         self.back_up.remove(&id);
-        Ok(())
+        if let Some(file) = self.files.remove(&id) {
+            self.owed.add(id, file);
+        }
+        self.retry_deletes()
+    }
+
+    /// Tries again to remove the files of deleted items that could not be removed. Returns every
+    /// delete still owed; empty when all are done.
+    pub fn retry_deletes(&mut self) -> Vec<DeleteProblem> {
+        self.owed.retry(&self.path)
     }
 
     /// Keeps a file just read, unless another file already holds the same item.
@@ -636,6 +673,26 @@ impl std::error::Error for FileError {
         match &self.kind {
             FileErrorKind::Io(error) => Some(error),
             FileErrorKind::Malformed(_) | FileErrorKind::NewerFormat { .. } => None,
+        }
+    }
+}
+
+impl fmt::Display for DeleteProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DeleteProblem::FileKept(error) => write!(
+                f,
+                "could not delete {}, the file of a deleted item: {}; it is tried again until it \
+                 is gone",
+                error.path.display(),
+                error.kind
+            ),
+            DeleteProblem::ListNotWritten(error) => write!(
+                f,
+                "could not write the list of files still to delete, {}: {}",
+                error.path.display(),
+                error.kind
+            ),
         }
     }
 }

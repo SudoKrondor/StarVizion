@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
 use starvizion_input::InputThread;
-use starvizion_model::{Autosave, Item, Library, SaveStatus, Vizlet, VizletId};
+use starvizion_model::{Attempt, Autosave, Item, Library, SaveStatus, Vizlet, VizletId};
 use tracing::Level;
 
 use crate::device_names::DeviceNames;
@@ -531,7 +531,15 @@ fn save_status(ui: &mut Ui, autosave: &Result<Autosave, String>) {
         }
         SaveStatus::Failed(failures) => {
             let details: Vec<String> = failures.iter().map(ToString::to_string).collect();
-            ui.colored_label(ui.visuals().error_fg_color, "⚠ Not saved")
+            let only_deletes = failures
+                .iter()
+                .all(|failure| failure.attempt == Attempt::Delete);
+            let label = if only_deletes {
+                "⚠ Not deleted"
+            } else {
+                "⚠ Not saved"
+            };
+            ui.colored_label(ui.visuals().error_fg_color, label)
                 .on_hover_text(details.join("\n"));
         }
     }

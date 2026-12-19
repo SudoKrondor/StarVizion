@@ -1114,3 +1114,20 @@ slice 4 note in `holoframes-and-persistence.md` that a shared Vizlet never arriv
   never a stored node; that one reserved id (`u32::MAX`) stands for it in wires, so everything that takes a wire
   takes these. `connect` refuses any other port on it and any wire into it, loading keeps such a wire, and
   evaluation order leaves the Vizlet node out.
+
+## D51. A delete that cannot be done yet is owed until it is
+
+*Alan, 2026-12-18 (code-integrity review of 43f3d10: "a Vizlet I deleted must never reappear on the next start");
+how it is stored, Claude, 2026-12-18.*
+
+- **Deleted stays deleted.** When the file of a deleted Vizlet, Synapse, Engram or NeuroNode cannot be removed (an
+  antivirus or another program has it open), the delete is owed: it is listed in `pending-deletes.json` in the User
+  Library folder, with the item's id and its file's name.
+- **An owed item never loads.** At start the list is read first and its items are left out. Its file is removed
+  again with every save and when the saver starts; once it is gone it leaves the list, and an empty list leaves no
+  file.
+- **The top bar shows it until it is done:** "Not deleted", the file and the reason on hover. A list that cannot be
+  written is shown too ("Not saved").
+- **A change to a deleted item is never written**, even one still on its way when the item was deleted.
+- **Safe to edit by hand:** a list naming anything but a User Library file in that folder (a path, another
+  extension) is refused whole and reported like any damaged file; nothing is deleted then.

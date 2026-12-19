@@ -518,7 +518,8 @@ fn a_deleted_vizlet_takes_its_own_items_and_their_files_with_it() {
 
     let removed = opened.library.remove_vizlet(stick.vizlet.id());
     for id in &removed {
-        opened.folder.delete(*id).unwrap();
+        let owed = opened.folder.delete(*id);
+        assert!(owed.is_empty(), "{owed:?}");
     }
 
     assert_eq!(removed.len(), 4);

@@ -33,7 +33,7 @@ mod synapse;
 mod vizlet;
 
 pub use analysis::{Analysis, NeuroNodeMode, SynapseKind};
-pub use autosave::{Autosave, SaveFailure, SaveStatus};
+pub use autosave::{Attempt, Autosave, SaveFailure, SaveStatus};
 pub use color::{ColorParseError, Rgba};
 pub use device::DeviceIdentity;
 pub use engram::{
@@ -42,8 +42,8 @@ pub use engram::{
     ShapeKind, Text, TextAlignment,
 };
 pub use files::{
-    FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder, LoadProblem,
-    OpenedLibrary, file_safe_name,
+    DeleteProblem, FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder,
+    LoadProblem, OpenedLibrary, file_safe_name,
 };
 pub use graph::{
     DanglingReference, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId,
