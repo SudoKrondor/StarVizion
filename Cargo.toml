@@ -57,6 +57,10 @@ egui-winit = { version = "0.37", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["egl", "wgl", "glx", "x11", "wayland"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "wgl", "glx", "x11", "wayland"] }
 raw-window-handle = "0.6"
+# WHY: on Linux, where the mouse pointer is on the screen while a Vizlet window that no window manager moves is
+# dragged (D52, crates/starvizion/src/screen_pointer.rs), and whether an X11 display answers at start. winit already
+# builds this version, so it adds no crate; no features: its pure-Rust connection needs none.
+x11rb = { version = "0.13", default-features = false }
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.

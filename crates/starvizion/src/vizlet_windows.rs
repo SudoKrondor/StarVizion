@@ -42,7 +42,8 @@ pub enum WindowAction {
     ToggleLock,
     /// Switch the Vizlet off: from the menu, or the OS closing the window (Alt+F4).
     Close,
-    /// The window is now here. Never reported on Wayland, where a window cannot learn where it is.
+    /// The window is now here. Never reported on native Wayland (no XWayland, D52), where a window
+    /// cannot learn where it is.
     Moved(WindowPosition),
 }
 
@@ -232,6 +233,7 @@ impl VizletWindows {
                 Wanted {
                     builder: builder(vizlet, window.placed_at),
                     shared: Arc::clone(&window.shared),
+                    capture: vizlet.window.capture_window,
                 },
             );
             let locked = vizlet.window.locked;

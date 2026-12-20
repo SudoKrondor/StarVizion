@@ -9,6 +9,10 @@
 //! What a window draws, and what the pilot does in it, goes through `vizlet_windows`' [`Shared`]
 //! and [`vizlet_windows::draw`]; its attributes come from the `ViewportBuilder` made there.
 //!
+//! On X11 (XWayland included) an always-on-top overlay has no window manager at all, so it stays
+//! above everything, a fullscreen game included, and never takes the keyboard; StarVizion drags
+//! it itself (D52, [`above_everything`]).
+//!
 //! The `unsafe` calls OpenGL needs are all in [`create_gl`].
 
 use std::collections::{HashMap, HashSet};
@@ -20,7 +24,10 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Rect, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo};
 use eframe::{EframeWinitApplication, UserEvent, egui_glow, glow};
 use egui_winit::winit::application::ApplicationHandler;
-use egui_winit::winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use egui_winit::winit::dpi::{LogicalPosition, PhysicalPosition};
+use egui_winit::winit::event::{
+    DeviceEvent, DeviceId, ElementState, MouseButton, StartCause, WindowEvent,
+};
 use egui_winit::winit::event_loop::{ActiveEventLoop, ControlFlow};
 use egui_winit::winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 use glutin::config::{Config, ConfigTemplateBuilder, GlConfig as _};
@@ -34,6 +41,7 @@ use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
 use starvizion_model::VizletId;
 
+use crate::screen_pointer::ScreenPointer;
 use crate::vizlet_windows::{self, Shared};
 
 /// The fastest a window drawn here redraws: 120 frames a second. A window with nothing new draws
@@ -45,6 +53,8 @@ const MIN_FRAME_TIME: Duration = Duration::from_micros(8_333);
 pub struct Wanted {
     pub builder: ViewportBuilder,
     pub shared: Arc<Shared>,
+    /// A capture window, which OBS and Desktop+ must find in their lists of windows.
+    pub capture: bool,
 }
 
 /// The Vizlet windows the app wants now, by Vizlet.
@@ -94,15 +104,30 @@ impl<'app> Host<'app> {
         let link = self.link.lock().unwrap_or_else(PoisonError::into_inner);
         self.windows.retain(|id, _| link.contains_key(id));
         self.failed.retain(|id| link.contains_key(id));
+        let x11 = is_x11(event_loop);
         for (&id, wanted) in link.iter() {
             if self.failed.contains(&id) {
                 continue;
             }
+            let above = above_everything(x11, wanted);
+            // WHY: X11 takes a window out of the window manager's hands only when it is made, so
+            // a window switched into or out of that is made again, where it is now.
+            let mut reopen_at = None;
+            if let Some(own) = self.windows.get(&id)
+                && own.above_everything != above
+            {
+                reopen_at = own.position();
+                self.windows.remove(&id);
+            }
             match self.windows.get_mut(&id) {
                 Some(own) => own.apply(wanted),
-                None => match OwnWindow::open(event_loop, wanted) {
+                None => match OwnWindow::open(event_loop, wanted, above, reopen_at) {
                     Ok(own) => {
-                        tracing::info!(title = ?wanted.builder.title, "Vizlet window opened");
+                        tracing::info!(
+                            title = ?wanted.builder.title,
+                            above_everything = above,
+                            "Vizlet window opened"
+                        );
                         self.windows.insert(id, own);
                     }
                     Err(error) => {
@@ -169,6 +194,47 @@ fn draw_time(due: Option<Instant>, last_drawn: Option<Instant>) -> Option<Instan
 
 fn earliest(a: Option<Instant>, b: Instant) -> Option<Instant> {
     Some(a.map_or(b, |a| a.min(b)))
+}
+
+/// Whether a window is kept above every other one, a fullscreen game included, by being an X11
+/// override-redirect window, which no window manager handles: an always-on-top window that is
+/// not a capture window, on X11 (D52). Such a window never takes the keyboard, is in no taskbar,
+/// and is dragged by StarVizion itself.
+///
+/// WHY: a window manager puts a fullscreen game that has focus above "keep above" windows; KWin
+/// and GNOME both keep override-redirect windows above it, as Elite Intel's overlay relies on.
+/// A capture window stays managed: OBS and Desktop+ list only windows a window manager knows.
+fn above_everything(x11: bool, wanted: &Wanted) -> bool {
+    x11 && wanted.builder.window_level == Some(egui::WindowLevel::AlwaysOnTop) && !wanted.capture
+}
+
+#[cfg(target_os = "linux")]
+fn is_x11(event_loop: &ActiveEventLoop) -> bool {
+    use egui_winit::winit::platform::x11::ActiveEventLoopExtX11 as _;
+    event_loop.is_x11()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_x11(_: &ActiveEventLoop) -> bool {
+    false
+}
+
+/// The window as X11 override-redirect, so no window manager handles it ([`above_everything`]).
+#[cfg(target_os = "linux")]
+fn unmanaged(attributes: WindowAttributes) -> WindowAttributes {
+    use egui_winit::winit::platform::x11::WindowAttributesExtX11 as _;
+    attributes.with_override_redirect(true)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn unmanaged(attributes: WindowAttributes) -> WindowAttributes {
+    attributes
+}
+
+/// Where the window goes while dragged: the pointer is at `pointer` on the screen, and was
+/// `grab` from the window's corner when the drag started. Physical pixels.
+fn dragged_to(pointer: (i32, i32), grab: (i32, i32)) -> PhysicalPosition<i32> {
+    PhysicalPosition::new(pointer.0 - grab.0, pointer.1 - grab.1)
 }
 
 /// The monitors' areas in physical pixels, the primary one first.
@@ -267,6 +333,14 @@ struct OwnWindow {
     last_drawn: Option<Instant>,
     /// The last frame failed. Further failures are not logged until a frame draws again.
     failing: bool,
+    /// No window manager handles the window ([`above_everything`]), so StarVizion drags it.
+    above_everything: bool,
+    /// Where the pointer is on the screen, for that drag. `None` for any other window, or if
+    /// the X11 display could not be reached.
+    pointer: Option<ScreenPointer>,
+    /// The drag StarVizion is carrying out: where the pointer took hold of the window, from its
+    /// corner, in physical pixels.
+    drag: Option<(i32, i32)>,
 }
 
 /// A window's OpenGL: its surface, its context (current only while drawing), and egui's painter.
@@ -295,13 +369,27 @@ fn without_frame_effects(attributes: WindowAttributes) -> WindowAttributes {
 }
 
 impl OwnWindow {
-    fn open(event_loop: &ActiveEventLoop, wanted: &Wanted) -> Result<OwnWindow, String> {
+    /// Opens the window `wanted`, at `at` instead of its own position if given (in egui points),
+    /// and with no window manager if `above_everything`.
+    fn open(
+        event_loop: &ActiveEventLoop,
+        wanted: &Wanted,
+        above_everything: bool,
+        at: Option<egui::Pos2>,
+    ) -> Result<OwnWindow, String> {
         let egui = egui::Context::default();
         crate::theme::apply(&egui);
-        let attributes = without_frame_effects(egui_winit::create_winit_window_attributes(
+        let mut builder = wanted.builder.clone();
+        if let Some(at) = at {
+            builder = builder.with_position(at);
+        }
+        let mut attributes = without_frame_effects(egui_winit::create_winit_window_attributes(
             &egui,
-            wanted.builder.clone(),
+            builder.clone(),
         ));
+        if above_everything {
+            attributes = unmanaged(attributes);
+        }
         // WHY: as eframe: WGL on Windows, EGL elsewhere and as the fallback.
         let (window, config) = DisplayBuilder::new()
             .with_preference(ApiPreference::FallbackEgl)
@@ -316,8 +404,21 @@ impl OwnWindow {
                 "no transparent OpenGL configuration: this Vizlet window has an opaque background"
             );
         }
-        egui_winit::apply_viewport_builder_to_window(&egui, &window, &wanted.builder);
+        egui_winit::apply_viewport_builder_to_window(&egui, &window, &builder);
         let gl = Gl::new(&window, &config)?;
+        let pointer = if above_everything {
+            ScreenPointer::connect()
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        title = ?wanted.builder.title,
+                        %error,
+                        "this Vizlet window cannot be dragged"
+                    );
+                })
+                .ok()
+        } else {
+            None
+        };
         let input = egui_winit::State::new(
             egui.clone(),
             ViewportId::ROOT,
@@ -339,7 +440,48 @@ impl OwnWindow {
             due: Some(Instant::now()),
             last_drawn: None,
             failing: false,
+            above_everything,
+            pointer,
+            drag: None,
         })
+    }
+
+    /// Where the window is, in egui points, as far as the window system says.
+    fn position(&self) -> Option<egui::Pos2> {
+        let at = self.window.outer_position().ok()?;
+        let at: LogicalPosition<f32> = at.to_logical(self.window.scale_factor());
+        Some(egui::pos2(at.x, at.y))
+    }
+
+    /// The pilot started dragging the window: StarVizion moves it from now until the button is
+    /// let go ([`OwnWindow::follow_pointer`]).
+    ///
+    /// WHY: only while the button is still held. A press, a move and a release can all reach
+    /// egui before one frame, which then still reports a drag that has already ended.
+    fn start_drag(&mut self) {
+        let Some(pointer) = &self.pointer else {
+            return;
+        };
+        let (Ok(now), Ok(corner)) = (pointer.now(), self.window.outer_position()) else {
+            tracing::warn!(title = ?self.builder.title, "a Vizlet window could not be dragged");
+            return;
+        };
+        if now.left_held {
+            self.drag = Some((now.at.0 - corner.x, now.at.1 - corner.y));
+        }
+    }
+
+    /// Keeps the dragged window under the pointer, and ends the drag once the button is up, even
+    /// if the window missed its release.
+    fn follow_pointer(&mut self, grab: (i32, i32)) {
+        let Some(now) = self.pointer.as_ref().and_then(|pointer| pointer.now().ok()) else {
+            return;
+        };
+        if now.left_held {
+            self.window.set_outer_position(dragged_to(now.at, grab));
+        } else {
+            self.drag = None;
+        }
     }
 
     /// Draws a frame and records how long it took. A failed frame is logged once, and again
@@ -394,8 +536,8 @@ impl OwnWindow {
         if before.position != after.position
             && let Some(at) = after.position
         {
-            let at = egui_winit::winit::dpi::LogicalPosition::new(at.x, at.y);
-            self.window.set_outer_position(at);
+            self.window
+                .set_outer_position(LogicalPosition::new(at.x, at.y));
         }
         if before.inner_size != after.inner_size
             && let Some(size) = after.inner_size
@@ -411,6 +553,17 @@ impl OwnWindow {
         if matches!(event, WindowEvent::CloseRequested) {
             self.shared.close_requested();
             return;
+        }
+        if let Some(grab) = self.drag {
+            match event {
+                WindowEvent::CursorMoved { .. } => self.follow_pointer(grab),
+                WindowEvent::MouseInput {
+                    state: ElementState::Released,
+                    button: MouseButton::Left,
+                    ..
+                } => self.drag = None,
+                _ => {}
+            }
         }
         let response = self.input.on_window_event(&self.window, event);
         let moved = matches!(
@@ -439,7 +592,12 @@ impl OwnWindow {
         self.input
             .handle_platform_output(&self.window, output.platform_output);
         if let Some(viewport) = output.viewport_output.get(&ViewportId::ROOT) {
-            let commands: Vec<ViewportCommand> = viewport.commands.clone();
+            let mut commands: Vec<ViewportCommand> = viewport.commands.clone();
+            // WHY: egui asks the window manager to drag the window, and this window has none.
+            if self.above_everything && commands.contains(&ViewportCommand::StartDrag) {
+                commands.retain(|command| *command != ViewportCommand::StartDrag);
+                self.start_drag();
+            }
             let mut actions = Vec::new();
             egui_winit::process_viewport_commands(
                 &self.egui,
@@ -658,6 +816,55 @@ mod tests {
             draw_time(Some(due), Some(drawn)),
             Some(drawn + MIN_FRAME_TIME)
         );
+    }
+
+    fn wanted(level: egui::WindowLevel, capture: bool) -> Wanted {
+        Wanted {
+            builder: ViewportBuilder::default().with_window_level(level),
+            shared: Arc::default(),
+            capture,
+        }
+    }
+
+    #[test]
+    fn an_always_on_top_overlay_on_x11_has_no_window_manager() {
+        assert!(above_everything(
+            true,
+            &wanted(egui::WindowLevel::AlwaysOnTop, false)
+        ));
+    }
+
+    #[test]
+    fn a_capture_window_stays_managed_so_obs_can_list_it() {
+        assert!(!above_everything(
+            true,
+            &wanted(egui::WindowLevel::AlwaysOnTop, true)
+        ));
+    }
+
+    #[test]
+    fn a_window_not_on_top_stays_managed() {
+        assert!(!above_everything(
+            true,
+            &wanted(egui::WindowLevel::Normal, false)
+        ));
+    }
+
+    #[test]
+    fn only_x11_takes_a_window_from_the_window_manager() {
+        assert!(!above_everything(
+            false,
+            &wanted(egui::WindowLevel::AlwaysOnTop, false)
+        ));
+    }
+
+    #[test]
+    fn a_dragged_window_keeps_the_pointer_where_it_took_hold() {
+        let grab = (30, 12);
+
+        let at = dragged_to((1030, 512), grab);
+
+        assert_eq!(at, PhysicalPosition::new(1000, 500));
     }
 
     #[test]

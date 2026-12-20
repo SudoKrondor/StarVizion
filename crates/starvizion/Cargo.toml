@@ -32,3 +32,7 @@ egui-winit.workspace = true
 glutin.workspace = true
 glutin-winit.workspace = true
 raw-window-handle.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# WHY: dragging a Vizlet window that no window manager moves, and choosing X11 at start (D52, screen_pointer.rs).
+x11rb.workspace = true
