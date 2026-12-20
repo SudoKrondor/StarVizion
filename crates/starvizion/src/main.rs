@@ -20,6 +20,7 @@ mod per_second;
 mod pieces;
 mod pin_names;
 mod runtime;
+mod screen_pointer;
 mod settings_file;
 mod shell;
 mod signal_table;
@@ -46,7 +47,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use ui_layout::LayoutFile;
 
-use egui_winit::winit::event_loop::EventLoop;
+use egui_winit::winit::event_loop::{EventLoop, EventLoopBuilder};
 use own_window::{Host, MonitorsLink, OwnWindowsLink};
 
 /// The renderer under egui (D32). On Windows, wgpu's surfaces are opaque on the desktop, so a
@@ -83,7 +84,9 @@ fn main() -> eframe::Result {
     // WHY: Vizlet windows are drawn outside eframe's repaint cycle (D47, own_window.rs). winit
     // allows one event loop per process, so StarVizion owns it and runs eframe inside it, drawing
     // the Vizlet windows between eframe's events. Otherwise the same as `run_native`.
-    let event_loop = EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    let mut event_loop = EventLoop::<eframe::UserEvent>::with_user_event();
+    choose_window_system(&mut event_loop);
+    let event_loop = event_loop.build()?;
     let link = OwnWindowsLink::default();
     let app_link = Arc::clone(&link);
     let monitors = MonitorsLink::default();
@@ -102,6 +105,30 @@ fn main() -> eframe::Result {
     event_loop.run_app(&mut Host::new(eframe, link, monitors))?;
     Ok(())
 }
+
+/// On Linux, every window opens through X11 when an X11 display answers: XWayland on a Wayland
+/// desktop, KDE Plasma and GNOME alike, or an X11 session. Without one, native Wayland (D52).
+///
+/// WHY: Wayland lets no window stay on top, place itself or learn where it is, so a Vizlet would
+/// not stay over the game, could not be dragged and would not reopen where it was left. winit
+/// allows one event loop per process and one try at making it, so the main window goes through
+/// X11 too, and the display is asked first.
+#[cfg(target_os = "linux")]
+fn choose_window_system(event_loop: &mut EventLoopBuilder<eframe::UserEvent>) {
+    use egui_winit::winit::platform::x11::EventLoopBuilderExtX11 as _;
+    if screen_pointer::x11_answers() {
+        event_loop.with_x11();
+        tracing::info!("windows open through X11 (XWayland on a Wayland desktop)");
+    } else {
+        tracing::warn!(
+            "no X11 display (XWayland): Vizlet windows cannot stay on top, be dragged or reopen \
+             where they were left"
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn choose_window_system(_: &mut EventLoopBuilder<eframe::UserEvent>) {}
 
 /// Log lines go to the console and to the Output Log drawer (D19).
 fn install_logging(output_log: &OutputLog) {

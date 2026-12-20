@@ -3340,6 +3340,7 @@ dependencies = [
  "starvizion-youtube",
  "tracing",
  "tracing-subscriber",
+ "x11rb",
 ]
 
 [[package]]

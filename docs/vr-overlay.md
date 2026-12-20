@@ -33,8 +33,9 @@ that.
   from it.
 - **Always on top**, over the game.
 - **Placed by the pilot** anywhere on the desktop. The position is saved in the Vizlet's file.
-- **Linux:** a Wayland layer-shell surface, tested on KDE Plasma; GNOME is best effort
-  ([D16](DECISIONS.md#d16-linux-desktop-overlays-target-wayland-on-kde-plasma-gnome-is-best-effort)).
+- **Linux:** an XWayland override-redirect window that no window manager handles, the same on KDE Plasma and GNOME
+  ([D52](DECISIONS.md#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager);
+  replaces D16's layer-shell surface). Without XWayland it cannot stay on top or be moved.
 - **Cannot be captured** by OBS or Desktop+ as a window. Capturing the whole desktop does show it.
 
 ### Capture Window

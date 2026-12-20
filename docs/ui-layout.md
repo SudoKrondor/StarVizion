@@ -201,7 +201,7 @@ The window itself (the same panel as in the Library):
 
 Right-clicking an active Vizlet's own overlay window — the floating window itself, on the desktop, not anything in StarVizion's main window — opens a small context menu: **Edit** (opens the Vizlet as a document tab in the Editor), **Lock/Unlock** (same state as the Vizlet Window panel's Locked switch above — a locked overlay can't be dragged), and **Close** (deactivates it, same as the on/off button on its Library card). This is the live window's own menu, separate from the Library card's "more" menu — the two happen to share Edit and Close, but the card's "more" menu also has Delete (removing the Vizlet entirely), which has no place on the live window's menu since deleting a Vizlet that's still running isn't a sensible action from that surface.
 
-*Built 2026-12-05 (Render and editor slice 4):* Edit opens the Vizlet's tab, switches to the Editor and brings the main window forward. Closing the window from the operating system (Alt+F4) switches the Vizlet off, like Close. A dragged window's position is saved, except on Linux Wayland, where a window can neither place itself nor learn where it is.
+*Built 2026-12-05 (Render and editor slice 4):* Edit opens the Vizlet's tab, switches to the Editor and brings the main window forward. Closing the window from the operating system (Alt+F4) switches the Vizlet off, like Close. A dragged window's position is saved, except on Linux without XWayland, where a window can neither place itself nor learn where it is (D52).
 
 ## Expression Editing Design
 

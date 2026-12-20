@@ -243,6 +243,9 @@ not a target of their own.
 users run GNOME, so it should work where it can, but it must not hold back the main path. Overlays draw over games
 in borderless windowed mode, not exclusive fullscreen, on every OS. Pilots already expect that.
 
+*Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* the overlay is an XWayland window on KDE Plasma and GNOME
+alike, not a layer-shell surface. GNOME gets the same overlay as KDE.
+
 ## D17. A Stream Canvas for OBS, separate from what the pilot sees
 
 *Krondor, 2026-11-26. Superseded by D18.*
@@ -1010,6 +1013,9 @@ for a transparent OpenGL configuration without requiring one: a system without o
 background and a warning in the Output Log, instead of stopping StarVizion. A window whose OpenGL fails is closed and
 logged once, and tried again when its window is switched off and on.
 
+*Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* on Linux the windows open through XWayland, not as Wayland
+windows. winit 0.30.13 implements click-through on X11 (an empty input shape), so issue 3509 no longer applies.
+
 ## D48. The Synapse node: Engram properties box, Outputs box, Fit and Pixels
 
 *Alan, 2026-12-17, answering the 13d questions ([Synapse-Answers-2026-12-17.md](Synapse-Answers-2026-12-17.md)).
@@ -1131,3 +1137,34 @@ how it is stored, Claude, 2026-12-18.*
 - **A change to a deleted item is never written**, even one still on its way when the item was deleted.
 - **Safe to edit by hand:** a list naming anything but a User Library file in that folder (a path, another
   extension) is refused whole and reported like any damaged file; nothing is deleted then.
+
+## D52. On Linux, windows open through XWayland; an always-on-top overlay has no window manager
+
+*Krondor, 2026-12-20, after testing Vizlet windows on KDE Plasma (Wayland): they could not be dragged and did not
+stay on top. Changes [D16](#d16-linux-desktop-overlays-target-wayland-on-kde-plasma-gnome-is-best-effort) and
+[D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop). Built by Claude, 2026-12-20.*
+
+- **X11 whenever an X11 display answers:** XWayland on a Wayland desktop (KDE Plasma, GNOME, Sway, Hyprland), or an
+  X11 session. StarVizion asks at start (`main.rs`) and logs which it chose. winit allows one event loop per process,
+  so the main window goes through XWayland too.
+- **An always-on-top Vizlet that is not a capture window is an X11 override-redirect window:** no window manager
+  handles it, so it stays above every window, a fullscreen game included, never takes the keyboard and is in no
+  taskbar. StarVizion drags it itself, asking the X server where the pointer is while the left button is held
+  (`screen_pointer.rs`); Locked still stops the drag. Its position is saved and it reopens there.
+- **A capture window, or a window not on top, stays a managed X11 window**, so OBS and Desktop+ can list it. The
+  window manager drags it, and keeps it above other windows if Always on top is on.
+- **Switching Always on top or Capture window remakes the window** where it is, because X11 sets override-redirect
+  only when a window is made.
+- **Without XWayland, native Wayland as before**, with a warning in the Output Log: the windows cannot stay on top,
+  be dragged or reopen where they were left.
+- **Not done:** the layer-shell surface D16 planned. GNOME does not offer it, and XWayland covers every desktop.
+  An editor window made with our own X11 code, leaving the main window on Wayland, waits until someone asks for it.
+
+**Why:** Wayland gives a window no way to stay on top, place itself or learn where it is; winit's window level and
+position calls do nothing there. X11 has all three, on every desktop that runs XWayland, and Elite Intel's HUD
+overlay is already an override-redirect window under XWayland on KDE. Only the overlay goes through X11: the game
+renders as before. The cost: an XWayland window can look slightly soft at fractional display scaling; pilots on
+KDE can let applications scale themselves (System Settings, Display, Legacy Applications).
+
+**Tested** by Krondor on KDE Plasma (Wayland), 2026-12-20: the overlay drags and stays on top. **Not yet tested:**
+on GNOME, which stays best effort (D16), and over a game in fullscreen.
