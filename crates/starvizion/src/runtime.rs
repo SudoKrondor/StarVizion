@@ -799,16 +799,25 @@ mod tests {
         bench.library.insert_engram(engram);
         let text = bench.add(NodeKind::Engram(text));
         let mut synapse = changer("Chat line");
-        let fields = ["chat.message", "superchat.message", "superchat.showing"];
-        let names = ["ChatMessage", "SuperchatMessage", "SuperchatShowing"];
-        let types = [ValueType::Text, ValueType::Text, ValueType::Boolean];
-        let inputs: Vec<PinId> = names
+        let wired = [
+            ("chat.author", "ChatAuthor", ValueType::Text),
+            ("chat.message", "ChatMessage", ValueType::Text),
+            ("superchat.author", "SuperchatAuthor", ValueType::Text),
+            ("superchat.amount", "SuperchatAmount", ValueType::Text),
+            ("superchat.tier", "SuperchatTier", ValueType::Number),
+            ("superchat.showing", "SuperchatShowing", ValueType::Boolean),
+        ];
+        let inputs: Vec<PinId> = wired
             .iter()
-            .zip(types)
-            .map(|(name, value_type)| synapse.add_input(name, value_type))
+            .map(|&(_, name, value_type)| synapse.add_input(name, value_type))
             .collect();
-        // WHY: StarCalc joins text from its slice 7 on; until then a formula picks one.
-        synapse.slots.text = Some("SuperchatShowing ? SuperchatMessage : ChatMessage".to_owned());
+        let fields = wired.map(|(field, ..)| field);
+        synapse.slots.text = Some(
+            "SuperchatShowing \
+             ? SuperchatAuthor + \" sent \" + SuperchatAmount + \" (tier \" + format(SuperchatTier, 0) + \")\" \
+             : ChatAuthor + \": \" + ChatMessage"
+                .to_owned(),
+        );
         synapse.slots.opacity = Some("SuperchatShowing ? 1 : 0.5".to_owned());
         let node = bench.synapse(&synapse);
         for (field, input) in fields.into_iter().zip(inputs) {
@@ -836,22 +845,19 @@ mod tests {
             bench.now,
         );
         bench.frame();
-        assert_eq!(drawn(&bench), ("o7 Commander!".to_owned(), 0.5));
+        let chat_line = ("NightOwl: o7 Commander!".to_owned(), 0.5);
+        assert_eq!(drawn(&bench), chat_line);
 
         bench.super_chat();
         bench.frame();
         assert_eq!(
             drawn(&bench),
-            ("o7".to_owned(), 1.0),
+            ("Viewer sent $5.00 (tier 2)".to_owned(), 1.0),
             "the Super Chat stands out"
         );
         bench.now += 6.0;
         bench.frame();
-        assert_eq!(
-            drawn(&bench),
-            ("o7 Commander!".to_owned(), 0.5),
-            "then chat again"
-        );
+        assert_eq!(drawn(&bench), chat_line, "then chat again");
         assert_eq!(bench.problems(), []);
     }
 

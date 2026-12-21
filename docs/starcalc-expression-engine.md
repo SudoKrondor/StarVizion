@@ -309,3 +309,13 @@ Text properties, such as a Text primitive's content, take text values:
   fractional or larger) fails the expression (*settled by Krondor, 2026-11-27*).
 - **Numbers are formatted US-style** whatever the operating system's locale: `.` for decimals and no thousands separator, so `format(1234.5, 2)` is `"1234.50"`. The first release is not localized (see [Decisions — D10](DECISIONS.md#d10-the-first-release-is-not-localized)).
 - **A failed text expression** shows its last good text, or `""` if it has never had one (see [Error Handling](#error-handling)). StarCalc has no null.
+
+*Settled by Krondor, 2026-12-21, StarCalc slice 7:*
+- **`format()` sends halves away from zero**, as `round()` does: `format(2.5, 0)` is `"3"`, `format(-2.5, 0)` is
+  `"-3"` and `format(0.15, 1)` is `"0.2"` (printing the binary number half to even would give `"2"` and `"0.1"`). It
+  rounds the number as stored, so `format(1.005, 2)` is `"1.00"`: `1.005` is held as `1.00499…`.
+- **`format()` never shows `-0`:** `format(-0.04, 1)` is `"0.0"`, so a value at rest that wobbles around zero does
+  not flicker between `-0.0` and `0.0`.
+- **Decimals outside 0 to 10, or not whole,** fail with "`format()` takes a whole number of decimals from 0 to 10".
+- **Text is built without allocating on every frame.** Joining and `format()` write into buffers kept with each
+  expression in its Synapse's state, so building text allocates only when it grows longer than any before it.

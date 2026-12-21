@@ -28,17 +28,17 @@ StarCalc knows nothing about windows, devices, files or any game.
 | `crates/starcalc/Cargo.toml` | Crate manifest; `tracing` its one dependency, `allocation-counter` as a dev-dependency | scaffold, 3, 5a |
 | `crates/starcalc/src/lib.rs` | Crate doc, `#![forbid(unsafe_code)]`, public re-exports | 1, 2, 3, 4, 5a, 5b |
 | `crates/starcalc/src/color.rs` | `Color` (RGBA), read from `#RRGGBB`/`#RRGGBBAA`; `rgba()` channels, color `lerp` and `dark()` | 1, 3, 5a |
-| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError`, `LocalError`, `SlotError` and `EvalError` with editor messages | 1, 2, 3, 4, 5a, 5b |
+| `crates/starcalc/src/error.rs` | `Span`, `ParseErrorKind`, crate-private `ParseError`; `CompileError`, `CompileErrorKind`, `NameError`, `LocalError`, `SlotError` and `EvalError` with editor messages | 1, 2, 3, 4, 5a, 5b, 7 |
 | `crates/starcalc/src/rename.rs` | `rename_names`: whole names renamed in source text, read loosely so a formula with an error is renamed too (Render 13b) | Render 13b |
 | `crates/starcalc/src/lexer.rs` | Tokens (`engram.<name>` one token), `tokenize`, `is_name` and `ENGRAM` (crate-private) | 1, 2, 5b |
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1, 5b |
 | `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs, locals and Engram fields with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a, 5b |
 | `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function`; `smooth`, `rising` and `dark` have signatures of their own | 2, 4, 5a |
-| `crates/starcalc/src/compile.rs` | `compile`, `Expect` (`Slot` reads `engram.<name>`), `CompiledExpr` (public `result_type` and `ticks`; crate-private `memory` and `evaluate`) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, 5a, 5b, Render 9 |
-| `crates/starcalc/src/evaluate.rs` | `Value`, `EngramValue`, crate-private `Frame`, `Memory` and `Halt`, and the evaluator: every operator and function but `format()`, runtime failures, a failed local failing what reads it, a missing Engram setting failing and a gradient keeping the Engram's value | 3, 4, 5a, 5b |
+| `crates/starcalc/src/compile.rs` | `compile`, `Expect` (`Slot` reads `engram.<name>`), `CompiledExpr` (public `result_type` and `ticks`; crate-private `memory` and `evaluate`, whose text value may borrow from the memory) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, 5a, 5b, 7, Render 9 |
+| `crates/starcalc/src/evaluate.rs` | `Value`, `EngramValue`, crate-private `Frame`, `Memory` (with the buffers text is built in) and `Halt`, and the evaluator: every operator and function, text joined and `format()`ted by writing into a buffer, runtime failures, a failed local failing what reads it, a missing Engram setting failing and a gradient keeping the Engram's value | 3, 4, 5a, 5b, 7 |
 | `crates/starcalc/src/kept.rs` | Crate-private `OwnedValue` (a value owning its text, the type defaults), `Kept` (a local's or output's kept value and failure) and `KeptSlot` (a slot's result for one Engram, or the Engram's own) | 5a, 5b |
 | `crates/starcalc/src/synapse.rs` | `SynapseBuilder` (inputs, locals, outputs, Engram fields, slots), `CompiledSynapse` (`state`, `ticks`, `evaluate`), `Clock`, `SynapseState` (outputs, slots per Engram, failures); fallback and logging | 5a, 5b |
-| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation of a Synapse, succeeding or failing, with `smooth()`, `rising()`, text and slots for two Engrams, allocates nothing | 3, 4, 5a, 5b |
+| `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation of a Synapse, succeeding or failing, with `smooth()`, `rising()`, text kept, joined, `format()`ted and compared, and slots for two Engrams, allocates nothing | 3, 4, 5a, 5b, 7 |
 
 ## Open questions
 
@@ -63,6 +63,19 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-21, slice 7 done (taken before slice 6 at Krondor's request: YouTube chat Vizlets need text built).
+  - Decided (Krondor, recorded in `docs/starcalc-expression-engine.md`, Text Values): `format()` sends halves away
+    from zero as `round()` does, on the number as stored (`format(1.005, 2)` is `"1.00"`); it never shows `-0`;
+    decimals not whole or outside 0 to 10 fail with the new `EvalError::FormatDecimals`. `NotYetSupported` is gone.
+  - How: text is never evaluated to a `Value` on its own. `write` in `evaluate.rs` appends a text node to a
+    buffer; an expression whose result is text is written into its `Memory`'s text buffer, and its value borrows
+    from it, so `CompiledExpr::evaluate` now takes `&'a mut Memory`. Text `==` and `!=` write both sides into spare
+    buffers the memory keeps. The brief said "a buffer the NeuroNode owns"; since D40 it is the Synapse's state.
+  - Found: `crates/starvizion/src/runtime.rs`'s chat-line test now draws `ChatAuthor + ": " + ChatMessage` and
+    `SuperchatAuthor + " sent " + SuperchatAmount + " (tier " + format(SuperchatTier, 0) + ")"`; D54's "Not yet" is
+    updated.
+  - Next: slice 6 (Parametric sweep) is still next and still not on the Path to 0.01 unless a preset needs it.
 
 - 2026-12-16 (not a slice): `a_failure_is_logged_when_it_starts_not_every_frame` failed about one run in seven: a
   `with_default` subscriber races with tests on other threads over `tracing`'s callsite cache. The logging tests now
@@ -349,7 +362,7 @@ point buffer, so the sweep does not allocate every frame.
 Done when: tests check a known shape (a circle), the step count including both ends, and that input variables
 stay fixed across steps.
 
-### 7. Text values: todo
+### 7. Text values: **done** 2026-12-21
 
 Produces: text values as the design doc's Text Values describes them: quoted literals, `+` joining two texts, and
 `format(number, decimals)` with US formatting. Kept off the per-frame allocation path where possible, for example

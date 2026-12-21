@@ -1219,6 +1219,6 @@ Signal socket … go"); to confirm with Alan.*
   single row takes, and for a Synapse with no Engram yet.
 - **An Engram or a drawing dropped there is refused**, saying it goes into "drop an Engram here".
 
-**Not yet:** joining text and `format()` are StarCalc's slice 7, so a formula can pick between texts but not build one
-(`ChatAuthor + ": " + ChatMessage` is "not supported yet").
+*Since StarCalc slice 7 (2026-12-21)* a formula also builds text: `ChatAuthor + ": " + ChatMessage`, or
+`SuperchatAuthor + " sent " + SuperchatAmount`, with `format()` for numbers.
 
