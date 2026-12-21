@@ -1,34 +1,35 @@
 //! The Editor's Signals panel: one tab per device, its source and every Signal live, then the
-//! YouTube chat tab (`docs/ui-layout.md`, Signals Panel). Each device Signal row can be dragged
-//! onto the graph, and renamed with a double-click; the device's name is a field above them.
+//! YouTube chat tab (`docs/ui-layout.md`, Signals Panel). Each device Signal row, and each YouTube
+//! field (D53), can be dragged onto the graph; a device Signal is renamed with a double-click, and
+//! the device's name is a field above them.
 
 use std::num::NonZeroU16;
 
 use eframe::egui::{self, Color32, CursorIcon, Id, Key, Response, RichText, Sense, Ui, Vec2};
 use starvizion_input::SignalKind;
-use starvizion_model::{DeviceIdentity, Signal};
+use starvizion_model::{DeviceIdentity, NodeKind, Signal, SourceSignal};
 
 use crate::device_names::{DeviceNames, numbered};
 use crate::signal_table::{DeviceEntry, SignalTable};
 use crate::youtube_chat::YouTubeChat;
 use crate::youtube_tab;
 
-/// What a dragged Signal row carries: which device by identity, not by its key for this run, so
-/// a graph built from it still finds the device after a replug or a restart.
+/// What a dragged Signal row carries.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DraggedSignal {
-    pub device: DeviceIdentity,
-    pub kind: SignalKind,
-    pub number: NonZeroU16,
+pub enum DraggedSignal {
+    /// A device's Signal: which device by identity, not by its key for this run, so a graph built
+    /// from it still finds the device after a replug or a restart.
+    Device(Signal),
+    /// A data source's field, such as YouTube's `superchat.author` (D53).
+    Source(SourceSignal),
 }
 
 impl DraggedSignal {
-    /// The Signal it is, as a graph stores it.
-    pub fn signal(&self) -> Signal {
-        Signal {
-            device: self.device.clone(),
-            kind: self.kind,
-            number: self.number,
+    /// The node it makes, as a graph stores it.
+    pub fn node_kind(&self) -> NodeKind {
+        match self {
+            DraggedSignal::Device(signal) => NodeKind::Signal(signal.clone()),
+            DraggedSignal::Source(signal) => NodeKind::Source(signal.clone()),
         }
     }
 }
@@ -146,9 +147,15 @@ fn tabs(
             ui.selectable_value(selected, Tab::Device(index), label)
                 .on_hover_text(&device.name);
         }
-        let label = RichText::new("⏺ YouTube").color(youtube_tab::tab_colour(youtube));
+        let mut label = RichText::new("⏺ YouTube");
+        if let Some(colour) = youtube_tab::tab_colour(youtube) {
+            label = label.color(colour);
+        }
         ui.selectable_value(selected, Tab::YouTube, label)
-            .on_hover_text("YouTube live chat: chat lines, Super Chats and memberships");
+            .on_hover_text(
+                "YouTube live chat: chat lines, Super Chats and memberships. Its fields work \
+                 offline, to build and try a Vizlet before going live.",
+            );
     });
 }
 
@@ -232,11 +239,11 @@ impl Rows<'_> {
             return;
         }
         let label = if name.is_empty() { &numbered } else { &name };
-        let dragged = DraggedSignal {
+        let dragged = DraggedSignal::Device(Signal {
             device: device.clone(),
             kind,
             number,
-        };
+        });
         let id = ui.make_persistent_id(("signal", device, kind, number));
         let row = draggable(ui, id, dragged, |ui| signal_row(ui, label, value));
         let hover = format!("{numbered}. Drag it onto the graph, or double-click to rename it.");
@@ -284,7 +291,7 @@ enum Value {
 }
 
 /// `contents`, which can be dragged with `payload` and clicked.
-fn draggable(
+pub fn draggable(
     ui: &mut Ui,
     id: Id,
     payload: DraggedSignal,
@@ -459,7 +466,10 @@ mod tests {
 
         let dragged = egui::DragAndDrop::payload::<DraggedSignal>(&bench.context).unwrap();
 
-        assert_eq!(dragged.device, bench.table.devices()[0].identity);
+        let DraggedSignal::Device(signal) = &*dragged else {
+            panic!("a device row carries a device Signal");
+        };
+        assert_eq!(signal.device, bench.table.devices()[0].identity);
         assert!(bench.renaming.is_none());
     }
 }

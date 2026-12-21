@@ -524,7 +524,7 @@ fn check_references(library: &Library) -> Vec<LoadProblem> {
     for vizlet in library.vizlets() {
         for node in vizlet.graph.nodes() {
             let missing = match node.kind {
-                NodeKind::Signal(_) => None,
+                NodeKind::Signal(_) | NodeKind::Source(_) => None,
                 NodeKind::Synapse(id) => library
                     .synapse(id)
                     .is_none()

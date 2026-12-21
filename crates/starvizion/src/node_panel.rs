@@ -12,9 +12,9 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    EndCaps, Engram, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PRESETS,
-    Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind, Slots, Synapse, Text,
-    TextAlignment, Units, ValueType, Vizlet,
+    EndCaps, Engram, Graph, Library, Local, MOST_SHOWING_SECONDS, NeuroNode, NeuroNodeMode, NodeId,
+    NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind,
+    Slots, SourceSignal, Synapse, Text, TextAlignment, Units, ValueType, Vizlet,
 };
 
 use crate::device_names::{DeviceNames, numbered};
@@ -76,6 +76,62 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable, names: &mut D
         );
     });
     ui.weak("A Signal carries no meaning. Wire it into a Sensory Synapse to give it one.");
+}
+
+/// A data source's field (D53): where it comes from, its type, and for a `showing` field how
+/// many seconds it stays true after each event. Returns the seconds when they were changed.
+pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<std::num::NonZeroU8> {
+    let source = signal
+        .data_source()
+        .map_or_else(|| signal.source.clone(), |source| source.name.to_owned());
+    let type_text = match signal.value_type() {
+        Some(ValueType::Number) => "number",
+        Some(ValueType::Boolean) => "on/off",
+        Some(ValueType::Color) => "colour",
+        Some(ValueType::Text) => "text",
+        None => "not a field StarVizion has",
+    };
+    kind_card(ui, "SIGNAL", |ui| {
+        ui.label(RichText::new(&signal.field).monospace());
+    });
+    section(ui, "SOURCE", |ui| {
+        read_only_rows(
+            ui,
+            "source_signal",
+            &[
+                ("From", source),
+                ("Field", signal.field.clone()),
+                ("Type", type_text.to_owned()),
+            ],
+        );
+    });
+    let mut changed = None;
+    if signal.is_showing() {
+        section(ui, "SHOWING", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("True for");
+                let mut seconds = signal.showing_seconds();
+                let range = 1..=MOST_SHOWING_SECONDS;
+                let edit = egui::DragValue::new(&mut seconds).range(range).suffix(" s");
+                if ui.add(edit).changed() {
+                    changed = std::num::NonZeroU8::new(seconds);
+                }
+                ui.label("after each event");
+            });
+        });
+        ui.weak(
+            "Like a button held down for that long, so a Synapse can show the event, then let it \
+             go.",
+        );
+    } else if signal.is_age() {
+        ui.weak(
+            "Seconds since the latest event, counting up to 60, which it also reads before the \
+             first one. Good for fading or moving something after an event.",
+        );
+    } else {
+        ui.weak("Its live value is in the Signals panel's YouTube tab.");
+    }
+    changed
 }
 
 /// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.

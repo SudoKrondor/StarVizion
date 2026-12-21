@@ -545,6 +545,7 @@ source: these Signals carry text as well as numbers and booleans.
 
 **Not yet:** the fields cannot be dragged onto the graph. A graph's Signal node stores a device Signal (device, kind,
 number); a named, typed source Signal needs a model and file change, and graph evaluation (Render 5) comes first.
+*Done 2026-12-21: [D53](#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing).*
 
 ## D32. OpenGL on Windows; one window per Vizlet
 
@@ -1168,3 +1169,56 @@ KDE can let applications scale themselves (System Settings, Display, Legacy Appl
 
 **Tested** by Krondor on KDE Plasma (Wayland), 2026-12-20: the overlay drags and stays on top. **Not yet tested:**
 on GNOME, which stays best effort (D16), and over a game in fullscreen.
+
+## D53. Data source fields are Signals on the graph; an event lasts through `age` and `showing`
+
+*Krondor, 2026-12-21: streamers and V-tubers will drive Vizlets from YouTube and, next, Twitch, whose events (Super
+Chats, memberships, subs, raids) trigger animations and later sounds. Built by Claude, 2026-12-21. Ends D31's
+"Not yet".*
+
+- **One node kind for every data source:** `NodeKind::Source`, a `SourceSignal` holding the source's id and the
+  field's name (`youtube`, `superchat.author`). The sources and their fields, each with its type, are listed in
+  `starvizion-model` (`DATA_SOURCES`), so a file names a field and never repeats its type. A source or field
+  StarVizion does not have loads, shows "not a field StarVizion has" and gives nothing. Twitch, and later Elite
+  Intel or FrameShift Command, add a list, not a node kind or a file change.
+- **Each platform keeps its own wording:** YouTube's fields say Super Chat and membership, Twitch's will say Bits,
+  sub and raid; they do not mean quite the same. A combined source for streamers on both can come later, as one
+  more source.
+- **To the rest of the chain an event is a button.** The graph has no events (D26), and an event has no release.
+  So each kind of event (chat line, Super Chat, membership) has, besides its latest fields and a `count` rising by
+  one with each:
+  - **`age`:** seconds since the latest one, counting to 60 and staying there, which it also reads before the first
+    one. For fading or moving something after an event (`opacity = 1 - SuperchatAge / 5`).
+  - **`showing`:** true for a while after each one, like a button held that long, so a Synapse built for a button
+    works on an event unchanged. The while is the node's own (1 to 60 s, 5 by default, in the Selected Node panel),
+    saved with the node only when set.
+  A shown Vizlet reading an `age` still counting or a `showing` still true is evaluated every frame until it stops;
+  an idle stream costs nothing.
+- **A field's piece is named after the field** (`SuperchatAuthor`, with `YouTube_` in front for a clash) and is not
+  renamed: it is not the user's to name, as a device Signal is.
+- **Tried without a stream:** "Try chat line", "Try Super Chat" and "Try membership" each feed the next of a few
+  made-up examples, and "Type your own" sends a made-up event with exactly the text typed. None reaches YouTube.
+
+**Open:** a queue, so a burst of events (a raid, then ten gift subs) each shows for its time in turn instead of
+overwriting the last; and sounds, a new capability, probably a node a true/false value fires.
+
+## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
+
+*Krondor, 2026-12-21, building a YouTube chat Vizlet: a chat message had nowhere to go on a Synapse whose Engram is
+a Rectangle, as its rows take only numbers, on/off and colour. "The Synapse should be expanded to take the data sent
+from YouTube/Twitch data nodes so that the users can design visualizations as they like." Built by Claude,
+2026-12-21. Reverses part of [D48](#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) ("The
+Signal socket … go"); to confirm with Alan.*
+
+- **Every Synapse ends its left side with "drop a Signal or value here".** Any value dropped there, of any type, text
+  included (a device Signal, a data source's field, another Synapse's output), becomes one of the Synapse's inputs,
+  named after it (`ChatMessage`), listed under "Other inputs, read by formulas". It drives no row: any formula of the
+  Synapse reads it, a row's ƒ, a local or an output (`SuperchatShowing ? SuperchatMessage : ChatMessage` on a Text
+  Engram's Text row).
+- **Rows stay as D48 has them:** one Signal per row, the quick way to drive one property. The socket is for what no
+  single row takes, and for a Synapse with no Engram yet.
+- **An Engram or a drawing dropped there is refused**, saying it goes into "drop an Engram here".
+
+**Not yet:** joining text and `format()` are StarCalc's slice 7, so a formula can pick between texts but not build one
+(`ChatAuthor + ": " + ChatMessage` is "not supported yet").
+

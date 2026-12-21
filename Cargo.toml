@@ -69,7 +69,9 @@ egui-snarl = { version = "0.13", default-features = false }
 # WHY: the Editor's Vizlet tabs split side by side or float (D34, Alan 2026-12-14). 0.22 is the one built on egui
 # 0.37; `serde` so the layout is saved between sessions.
 egui_dock = { version = "0.22", default-features = false, features = ["serde"] }
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+# WHY: `clipboard` because Ctrl+V, Ctrl+C and Ctrl+X in text fields reach the system clipboard only through it, and
+# turning off eframe's default features drops it (the YouTube tab's key and stream fields could not be pasted into).
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11", "clipboard"] }
 # WHY: eframe does not forward this feature. Without it egui 0.37 bundles only Ubuntu-Light and Hack, which have
 # none of the UI's symbols (⏺, ⚙, ⚠, ▶...), so they drew as empty boxes. Bundled rather than eframe's
 # `system_fonts`, so every machine shows the same glyphs (theme.rs tests them).

@@ -71,7 +71,7 @@ impl Graph {
                 .any(|wire| wire.to.node == id && carries_data.contains(&wire.from.node));
             let kind = &self.node(id).expect("ordered nodes are in the graph").kind;
             let data = match kind {
-                NodeKind::Signal(_) => true,
+                NodeKind::Signal(_) | NodeKind::Source(_) => true,
                 NodeKind::Engram(_) => false,
                 NodeKind::Synapse(_) => {
                     let synapse_kind = if fed {

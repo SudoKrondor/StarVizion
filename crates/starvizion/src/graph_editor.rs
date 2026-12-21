@@ -44,7 +44,7 @@ use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::signals_panel::DraggedSignal;
-use crate::synapse_check::{CheckCache, formula_name};
+use crate::synapse_check::{CheckCache, formula_name, suggest_name};
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
 use crate::{node_panel, window_panel};
@@ -730,8 +730,7 @@ impl Document {
             .flatten();
         if let (Some(signal), Some(pos)) = (dropped, pointer) {
             let at = self.to_graph(pos);
-            let kind = NodeKind::Signal(signal.signal());
-            let added = self.vizlet.graph.add_node(kind, at, library);
+            let added = self.vizlet.graph.add_node(signal.node_kind(), at, library);
             edits.merge(Edits::from_result(added.map(|_| ())));
         }
         let delete = focused
@@ -815,6 +814,14 @@ fn edit_node(
         NodeKind::Signal(signal) => {
             node_panel::signal(ui, signal, signals, names);
             None
+        }
+        NodeKind::Source(signal) => {
+            let seconds = node_panel::source_signal(ui, signal)?;
+            let mut after = vizlet.clone();
+            after
+                .graph
+                .set_showing_seconds(node, seconds)
+                .then_some(Item::Vizlet(after))
         }
         NodeKind::Synapse(item) => {
             let Some(before) = library.synapse(*item) else {
@@ -1036,7 +1043,7 @@ fn rename(
             }
             let renamed = |old: &mut String| (old != name).then(|| name.clone_into(old));
             match &graph.node(*node)?.kind {
-                NodeKind::Signal(_) => return None,
+                NodeKind::Signal(_) | NodeKind::Source(_) => return None,
                 NodeKind::Synapse(id) => {
                     let mut synapse = library.synapse(*id)?.clone();
                     renamed(&mut synapse.name)?;
@@ -1143,7 +1150,7 @@ fn row_field(snarl: &Snarl<GraphNode>, node: egui_snarl::NodeId, row: usize) -> 
 fn add_pin(
     graph: &mut Graph,
     library: &mut Library,
-    from: Endpoint,
+    (from, label): (Endpoint, &str),
     (node, socket): (NodeId, Socket),
 ) -> Edits {
     let Some(NodeKind::Synapse(item)) = graph.node(node).map(|node| node.kind.clone()) else {
@@ -1161,8 +1168,18 @@ fn add_pin(
         (Socket::Object, PinType::Object) => synapse.add_object(),
         (Socket::Object, PinType::Value(_)) => {
             return Edits::refused(
-                "this takes an Engram or a Synapse's drawing; a Signal or a value goes onto a row"
+                "this takes an Engram or a Synapse's drawing; a Signal or a value goes onto a row \
+                 or \"drop a Signal or value here\""
                     .to_owned(),
+            );
+        }
+        (Socket::Value, PinType::Value(value_type)) => {
+            let name = suggest_name(label, &synapse);
+            synapse.add_input(&name, value_type)
+        }
+        (Socket::Value, PinType::Object) => {
+            return Edits::refused(
+                "an Engram or a drawing goes into \"drop an Engram here\"".to_owned(),
             );
         }
     };
@@ -1329,7 +1346,7 @@ impl Viewer<'_> {
                 Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
             }
             DropEdit::AddPin { from, node, socket } => {
-                add_pin(self.graph, self.library, from, (node, socket))
+                add_pin(self.graph, self.library, (from, label), (node, socket))
             }
             DropEdit::Row { from, node, row } => {
                 let Some(field) = row_field(snarl, to.node, row) else {
@@ -1360,8 +1377,10 @@ impl Viewer<'_> {
         signal: &DraggedSignal,
         to: InPinId,
     ) -> Edits {
-        let signal = signal.signal();
-        let label = (self.signal_labels)(&signal).piece;
+        let label = match signal {
+            DraggedSignal::Device(signal) => (self.signal_labels)(signal).piece,
+            DraggedSignal::Source(signal) => graph_view::source_labels(signal).piece,
+        };
         let target = snarl
             .get_node_info(to.node)
             .expect("the pin dropped on is on a shown node")
@@ -1370,10 +1389,7 @@ impl Viewer<'_> {
             x: target.x - 220.0,
             y: target.y,
         };
-        let node = match self
-            .graph
-            .add_node(NodeKind::Signal(signal), at, self.library)
-        {
+        let node = match self.graph.add_node(signal.node_kind(), at, self.library) {
             Ok(node) => node,
             Err(error) => return Edits::refused(error.to_string()),
         };
@@ -1439,14 +1455,15 @@ impl Viewer<'_> {
                 .map(|row| row.row.label.as_str())
                 .collect();
             format!(
-                "a Signal or a value goes onto one of {}'s rows, such as {}",
+                "a Signal or a value goes onto one of {}'s rows, such as {}, or onto \"drop a \
+                 Signal or value here\" for its formulas to read",
                 shown.title,
                 rows.join(", ")
             )
         } else {
             format!(
-                "{} has no rows yet: drop an Engram on it first, then a Signal on one of the \
-                 Engram's rows",
+                "{} has no rows yet: drop a Signal or value on \"drop a Signal or value here\" \
+                 for its formulas, or an Engram first to drive its rows",
                 shown.title
             )
         };
@@ -2179,12 +2196,16 @@ mod tests {
         assert!(bench.library.engram(item).is_some());
     }
 
-    fn axis(number: u16) -> DraggedSignal {
-        DraggedSignal {
+    fn axis_signal(number: u16) -> Signal {
+        Signal {
             device: starvizion_model::DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a"),
             kind: starvizion_model::SignalKind::Axis,
             number: std::num::NonZeroU16::new(number).unwrap(),
         }
+    }
+
+    fn axis(number: u16) -> DraggedSignal {
+        DraggedSignal::Device(axis_signal(number))
     }
 
     /// A graph editor with the bench's Vizlet open and a Signal wired into an input given to its
@@ -2198,7 +2219,7 @@ mod tests {
         let input = Port::Pin(with_input.add_input("Axis1", starvizion_model::ValueType::Number));
         bench.library.insert_synapse(with_input);
         let graph = &mut bench.document.vizlet.graph;
-        let kind = NodeKind::Signal(axis(1).signal());
+        let kind = axis(1).node_kind();
         let from = graph
             .add_node(kind, GraphPosition::default(), &bench.library)
             .unwrap();
@@ -2700,6 +2721,98 @@ mod tests {
             .count()
     }
 
+    fn drop_youtube(bench: &mut Bench, field: &str, on: InPinId) -> Edits {
+        let signal = DraggedSignal::Source(starvizion_model::SourceSignal::new("youtube", field));
+        with_viewer(bench, |viewer, snarl| {
+            viewer.edits = viewer.drop_signal(snarl, &signal, on);
+        })
+    }
+
+    fn value_socket(bench: &Bench, node: NodeId) -> InPinId {
+        pin_where(bench, Source::Node(node), |pin| {
+            pin.role == PinRole::Socket(Socket::Value)
+        })
+    }
+
+    #[test]
+    fn any_value_dropped_on_the_value_socket_becomes_an_input_named_after_it() {
+        let mut bench = Bench::new();
+        let [xy, _, _, second] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+
+        for (node, field) in [(second, "chat.message"), (xy, "superchat.amount")] {
+            let socket = value_socket(&bench, node);
+            let edits = drop_youtube(&mut bench, field, socket);
+            assert_eq!(edits.refused, None, "{field}");
+            bench.frame(Vec::new());
+        }
+        let socket = value_socket(&bench, second);
+        let edits = with_viewer(&mut bench, |viewer, snarl| {
+            viewer.edits = viewer.drop_signal(snarl, &axis(1), socket);
+        });
+        assert_eq!(edits.refused, None, "a device Signal too");
+
+        let inputs = |node| -> Vec<(String, starvizion_model::ValueType)> {
+            let synapse = synapse(&bench, node);
+            let inputs = synapse.inputs().iter();
+            inputs
+                .map(|input| (input.name.clone(), input.value_type))
+                .collect()
+        };
+        use starvizion_model::ValueType::{Number, Text};
+        assert_eq!(
+            inputs(second),
+            [
+                ("ChatMessage".to_owned(), Text),
+                ("Axis1".to_owned(), Number)
+            ]
+        );
+        assert_eq!(inputs(xy), [("SuperchatAmount".to_owned(), Text)]);
+        assert!(
+            synapse(&bench, xy).slots.rows.is_empty(),
+            "it drives no row: formulas read it"
+        );
+    }
+
+    #[test]
+    fn an_engram_on_the_value_socket_is_refused() {
+        let mut bench = Bench::new();
+        let [xy, engram, _, _] = bench_nodes(&bench);
+        let socket = value_socket(&bench, xy);
+        let circle = out_pin(&bench, Source::Node(engram), 0);
+        let edits = with_viewer(&mut bench, |viewer, snarl| {
+            let piece = graph_view::piece(snarl, circle).unwrap();
+            viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", socket);
+        });
+        assert_eq!(
+            edits.refused.as_deref(),
+            Some("an Engram or a drawing goes into \"drop an Engram here\"")
+        );
+    }
+
+    #[test]
+    fn a_youtube_number_or_on_off_field_goes_on_a_row_and_text_says_where_it_goes() {
+        let mut bench = Bench::new();
+        let [xy, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+
+        let on = row(&bench, xy, "X");
+        let edits = drop_youtube(&mut bench, "superchat.age", on);
+        assert_eq!(edits.refused, None);
+        assert_eq!(synapse(&bench, xy).slots.formula("X"), Some("SuperchatAge"));
+
+        let on = row(&bench, xy, "Opacity");
+        let edits = drop_youtube(&mut bench, "superchat.showing", on);
+        assert_eq!(edits.refused, None);
+
+        let on = row(&bench, xy, "Y");
+        let edits = drop_youtube(&mut bench, "superchat.message", on);
+        assert_eq!(
+            edits.refused.as_deref(),
+            Some("this row takes a number or on/off")
+        );
+    }
+
     #[test]
     fn removing_an_engram_unplugs_the_signals_on_its_rows() {
         let mut bench = Bench::new();
@@ -3067,7 +3180,7 @@ mod tests {
 
         for (at, says) in [
             (heading, "rows, such as Position X"),
-            (empty, "drop an Engram"),
+            (empty, "or an Engram first"),
         ] {
             let edits = bench.drop_at(axis(1), at);
             let refused = edits.refused.expect("refused");
@@ -3192,7 +3305,7 @@ mod tests {
             .vizlet
             .graph
             .add_node(
-                NodeKind::Signal(axis(1).signal()),
+                axis(1).node_kind(),
                 GraphPosition {
                     x: -300.0,
                     y: 300.0,
@@ -3211,7 +3324,7 @@ mod tests {
             .iter()
             .map(|node| {
                 let of = if node.id == signal {
-                    NameOf::Signal(axis(1).signal())
+                    NameOf::Signal(axis_signal(1))
                 } else {
                     NameOf::Item(node.id)
                 };
@@ -3776,7 +3889,7 @@ mod tests {
         let mut bench = Bench::new();
         let mut names = DeviceNames::unsaved();
         let signals = SignalTable::default();
-        let signal = axis(1).signal();
+        let signal = axis_signal(1);
 
         let saved = rename_in(
             &mut bench,

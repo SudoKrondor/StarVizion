@@ -2,16 +2,16 @@
 //! (`docs/ui-layout.md`, Library View). Until the Library view slice, the Vizlets pane is a plain
 //! list of the Vizlets read from the User Library: each with a play button that switches its
 //! window on or off and its ON/OFF status; double-clicking a name opens it in the Editor; its
-//! "more" menu deletes it, after asking.
+//! "more" menu renames it in place, or deletes it after asking.
 
-use eframe::egui::{self, Id, RichText, Ui};
+use eframe::egui::{self, Id, Key, RichText, Ui};
 use starvizion_model::{Library, VizletId};
 
 use crate::signals_panel::{CONNECTED, MISSING};
 use crate::vizlet_windows::VizletWindows;
 
 /// What the user asked for in the Library view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryAction {
     /// Open the Vizlet in the Editor.
     Open(VizletId),
@@ -19,6 +19,17 @@ pub enum LibraryAction {
     Show(VizletId, bool),
     /// Delete it for good, with its file; the user has confirmed.
     Delete(VizletId),
+    /// Give it this name, already trimmed, not blank and not its name now.
+    Rename(VizletId, String),
+}
+
+/// A Vizlet whose name is being typed in its row, after "Rename…" in its menu.
+#[derive(Clone)]
+struct Renaming {
+    id: VizletId,
+    name: String,
+    /// The text field has been given the keyboard focus, with its text selected.
+    focused: bool,
 }
 
 pub fn show(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<LibraryAction> {
@@ -58,6 +69,8 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
     ui.separator();
     let mut action = None;
     let asking = Id::unique("library_delete_vizlet");
+    let renaming_id = Id::unique("library_rename_vizlet");
+    let mut renaming = ui.data(|data| data.get_temp::<Renaming>(renaming_id));
     for &(name, id) in &vizlets {
         ui.horizontal(|ui| {
             let shown = windows.is_shown(id);
@@ -75,6 +88,17 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
                 ("OFF", MISSING)
             };
             ui.label(RichText::new(status).small().strong().color(colour));
+            if let Some(typing) = renaming.as_mut().filter(|renaming| renaming.id == id) {
+                match rename_field(ui, typing) {
+                    Renamed::Typing => {}
+                    Renamed::Dropped => renaming = None,
+                    Renamed::Kept(typed) => {
+                        action = renamed_to(name, &typed).map(|new| LibraryAction::Rename(id, new));
+                        renaming = None;
+                    }
+                }
+                return;
+            }
             let label = ui
                 .add(egui::Label::new(name).sense(egui::Sense::click()))
                 .on_hover_text("Double-click to open it in the Editor");
@@ -82,6 +106,14 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
                 action = Some(LibraryAction::Open(id));
             }
             ui.menu_button("…", |ui| {
+                if ui.button("Rename…").clicked() {
+                    renaming = Some(Renaming {
+                        id,
+                        name: name.to_owned(),
+                        focused: false,
+                    });
+                    ui.close();
+                }
                 if ui.button("Delete…").clicked() {
                     ui.data_mut(|data| data.insert_temp(asking, id));
                     ui.close();
@@ -91,6 +123,14 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
             .on_hover_text("More");
         });
     }
+    // WHY: a Vizlet deleted elsewhere while its name was being typed has no row to type it in.
+    renaming.take_if(|renaming| !vizlets.iter().any(|&(_, id)| id == renaming.id));
+    ui.data_mut(|data| match renaming {
+        Some(renaming) => {
+            data.insert_temp(renaming_id, renaming);
+        }
+        None => data.remove::<Renaming>(renaming_id),
+    });
     let pending = ui.data(|data| data.get_temp::<VizletId>(asking));
     if let Some(id) = pending {
         let name = vizlets
@@ -107,6 +147,47 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
         }
     }
     action
+}
+
+/// Where typing a new name has got to.
+enum Renamed {
+    /// The user is still typing.
+    Typing,
+    /// Enter or a click elsewhere kept this text.
+    Kept(String),
+    /// Escape dropped it.
+    Dropped,
+}
+
+/// The text field in place of the name of a Vizlet being renamed. It takes the focus with its
+/// text selected, so typing replaces the name.
+fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Renamed {
+    let mut output = egui::TextEdit::singleline(&mut renaming.name)
+        .desired_width(180.0)
+        .hint_text("Vizlet name")
+        .show(ui);
+    if !renaming.focused {
+        output.response.request_focus();
+        let all = egui::text::CCursorRange::select_all(&output.galley);
+        output.state.cursor.set_char_range(Some(all));
+        output.state.store(ui.ctx(), output.response.id);
+        renaming.focused = true;
+        return Renamed::Typing;
+    }
+    if !output.response.lost_focus() {
+        return Renamed::Typing;
+    }
+    if ui.input(|input| input.key_pressed(Key::Escape)) {
+        return Renamed::Dropped;
+    }
+    Renamed::Kept(renaming.name.clone())
+}
+
+/// The name `typed` renames a Vizlet named `before` to: trimmed, and nothing when it is blank or
+/// the same name.
+fn renamed_to(before: &str, typed: &str) -> Option<String> {
+    let typed = typed.trim();
+    (!typed.is_empty() && typed != before).then(|| typed.to_owned())
 }
 
 /// "Are you sure?" for deleting the Vizlet `name`: `Some(true)` when confirmed, `Some(false)`
@@ -134,4 +215,23 @@ fn confirm_delete(ui: &mut Ui, name: &str) -> Option<bool> {
         answer = Some(false);
     }
     answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_name_is_trimmed() {
+        assert_eq!(
+            renamed_to("New Vizlet 1", "  Throttle  ").as_deref(),
+            Some("Throttle")
+        );
+    }
+
+    #[test]
+    fn a_blank_or_unchanged_name_renames_nothing() {
+        assert_eq!(renamed_to("New Vizlet 1", "   "), None);
+        assert_eq!(renamed_to("New Vizlet 1", " New Vizlet 1 "), None);
+    }
 }

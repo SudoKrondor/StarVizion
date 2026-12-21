@@ -25,6 +25,7 @@ mod settings_file;
 mod shell;
 mod signal_table;
 mod signals_panel;
+mod sources;
 mod synapse_check;
 mod synapse_rows;
 mod synapse_step;

@@ -25,6 +25,7 @@ use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
+use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
@@ -182,18 +183,32 @@ impl StarVizionApp {
         }
     }
 
+    /// Renames a Vizlet from the Library view: its open tab and its file take the name too.
+    fn rename_vizlet(&mut self, id: VizletId, name: String) {
+        let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
+            return;
+        };
+        tracing::info!(from = %vizlet.name, to = %name, "Vizlet renamed");
+        vizlet.name = name;
+        self.vizlet_changed(vizlet);
+    }
+
     /// Evaluates what changed in the shown Vizlets and hands their windows what to draw. `tick`
     /// is true once per frame.
     fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
         let now = self.started.elapsed().as_secs_f64();
         let shown = self.windows.shown();
+        let readings = Readings {
+            signals: &self.signals,
+            sources: self.youtube.sources(),
+        };
         let evaluated = self
             .runtime
-            .update(shown, &self.library, &self.signals, now, tick);
+            .update(shown, &self.library, readings, now, tick);
         let redrawn = self.windows.update(context, &self.library, &self.runtime);
         self.evaluations.add(evaluated, now);
         self.redraws.add(redrawn, now);
-        if self.runtime.ticks() {
+        if self.runtime.ticks(&self.youtube.sources()) {
             context.request_repaint();
         } else if self.evaluations.is_settling() || self.redraws.is_settling() {
             // WHY: with nothing left to do no frame would come to show the counts fall to 0.
@@ -475,6 +490,7 @@ impl eframe::App for StarVizionApp {
                 }
                 Some(LibraryAction::Show(id, shown)) => self.windows.set_shown(id, shown),
                 Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
+                Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
                 None => {}
             },
             View::Editor => self.editor(ui),

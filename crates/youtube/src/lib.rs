@@ -19,7 +19,7 @@ mod stream;
 mod video_id;
 
 pub use connection::{ChatConnection, ChatError, ChatEvent, ChatStatus, EndReason, Settings};
-pub use feed::{ChatFeed, Field, FieldValue};
+pub use feed::{AGE_LIMIT, ChatFeed, EventKind, Field, FieldValue, SHOWING_SECONDS};
 pub use message::{ChatMessage, Membership, MembershipKind, SuperChat};
 pub use video_id::video_id;
 

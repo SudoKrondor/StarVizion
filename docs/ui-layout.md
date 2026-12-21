@@ -19,7 +19,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 The landing page, in thirds.
 
-*Built 2026-12-05 (Render and editor slice 4), until the Library view slice:* the Vizlets pane is a plain list, each Vizlet with a **play** button that switches its window on or off and its **ON** or **OFF** status; double-clicking a name opens it in the Editor. Which Vizlets are on is kept in `shown-vizlets.json` in the per-user config folder, not in the Vizlet's file, so a shared Vizlet never arrives switched on, and they come back on at the next start. *2026-12-18 (D49):* a Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start, shared or not. A new Vizlet is switched on when it is made.
+*Built 2026-12-05 (Render and editor slice 4), until the Library view slice:* the Vizlets pane is a plain list, each Vizlet with a **play** button that switches its window on or off and its **ON** or **OFF** status; double-clicking a name opens it in the Editor. Which Vizlets are on is kept in `shown-vizlets.json` in the per-user config folder, not in the Vizlet's file, so a shared Vizlet never arrives switched on, and they come back on at the next start. *2026-12-18 (D49):* a Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start, shared or not. A new Vizlet is switched on when it is made. *2026-12-21:* "Rename…" in a Vizlet's **…** menu turns its name into a field, with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one, and a blank name renames nothing. Its open tab and its file take the new name.
 
 ### Vizlets (left)
 
@@ -50,7 +50,7 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 
 *Built 2026-12-13 (Render and editor slice 13a, Alan, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)):* a device and each of its Signals can be named. The device's name is a field under its model; a Signal's row is renamed with a double-click (Enter keeps it, Escape puts the old name back, blank takes the name away), or in the Selected Node panel of its node. The device's tab, the row and the Signal's node ("Throttle (Left Stick)") show the names, and the search matches both the name and the number.
 
-*Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** tab follows the device tabs, green while connected. It holds the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. The fields cannot be dragged onto the graph yet.
+*Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** tab follows the device tabs, green while connected. It holds the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. *2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)):* each field is dragged onto the graph, or onto a Synapse's row, as a device Signal is; a selected one shows its source and type, and a `showing` field's seconds, in the Selected Node panel. Under **Try without a stream**, **Try chat line**, **Try Super Chat** and **Try membership** each feed the next of a few made-up examples, and **Type your own** sends a chat line, Super Chat (amount and tier) or membership event with the text typed. Nothing is sent to YouTube. *Krondor, 2026-12-21: offline first.* A pilot builds and tries a Vizlet with no stream and no API quota spent, so the tab is not greyed out while offline (green while connected), says so at the top, and lists the Try tools, then the fields, then **Go live** (the key, the stream and Connect, folded away until wanted).
 
 ### Document Tabs and the Graph (centre)
 
@@ -92,6 +92,11 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
     file, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
     layer rename that item in this Vizlet (D44); a Synapse's value output gets the StarCalc name typed. A click on a
     filled slot renames the piece plugged into it; on an unwired input, the input itself, with its formulas.
+
+  - **Any value for the formulas** (*Krondor, 2026-12-21,
+    [D54](DECISIONS.md#d54-a-synapse-takes-any-value-for-its-formulas-drop-a-signal-or-value-here)*). Every
+    Synapse ends its left side with "drop a Signal or value here": whatever value is dropped, text included, becomes
+    an input named after it under "Other inputs, read by formulas", for any of its formulas to read.
 
 The text below describes what slice 3 built; where it differs, the list above holds.
 
