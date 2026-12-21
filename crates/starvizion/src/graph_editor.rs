@@ -830,6 +830,7 @@ fn edit_node(
             let mut synapse = before.clone();
             let fields = node_panel::fields_reaching(graph, node, library);
             let settings = node_panel::settings_of(&fields);
+            let takes_text = node_panel::takes_text(graph, node, library);
             let check = synapse_check.check(before, fields);
             let wired: HashSet<PinId> = graph
                 .wires()
@@ -840,7 +841,7 @@ fn edit_node(
                     Port::Fixed | Port::VizletWidth | Port::VizletHeight => None,
                 })
                 .collect();
-            node_panel::synapse(ui, &mut synapse, check, &settings, &wired);
+            node_panel::synapse(ui, &mut synapse, check, &settings, takes_text, &wired);
             (synapse != *before).then_some(Item::Synapse(synapse))
         }
         NodeKind::Engram(item) => {

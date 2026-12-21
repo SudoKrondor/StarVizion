@@ -12,16 +12,18 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    EndCaps, Engram, Graph, Library, Local, MOST_SHOWING_SECONDS, NeuroNode, NeuroNodeMode, NodeId,
-    NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind,
-    Slots, SourceSignal, Synapse, Text, TextAlignment, Units, ValueType, Vizlet,
+    EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_SHOWING_SECONDS, NeuroNode,
+    NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, ShapeKind,
+    Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment, Units, ValueType,
+    Vizlet,
 };
 
 use crate::device_names::{DeviceNames, numbered};
 use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
-    EngramField, FieldKind, SynapseCheck, engram_fields, filled_slots, formula_name, suggest_name,
+    EngramField, FieldKind, SynapseCheck, engram_fields, engram_has, filled_slots, formula_name,
+    suggest_name,
 };
 
 /// A Signal: its name, which is the user's to give, where it comes from and its live value.
@@ -136,7 +138,8 @@ pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<std::num::Non
 
 /// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.
 /// `check` holds the errors of the Synapse as it was before this frame's edit. `settings` names
-/// the shape settings its slots can drive ([`settings_of`]).
+/// the shape settings its slots can drive ([`settings_of`]), and `takes_text` whether a Text Engram
+/// reaches it ([`takes_text`]).
 ///
 /// `wired` holds the inputs something is wired into: those are named by their source
 /// (`pin_names.rs`), so their name cannot be typed here.
@@ -145,6 +148,7 @@ pub fn synapse(
     synapse: &mut Synapse,
     check: &SynapseCheck,
     settings: &[String],
+    takes_text: bool,
     wired: &HashSet<PinId>,
 ) {
     kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
@@ -154,7 +158,7 @@ pub fn synapse(
     section(ui, "OUTPUT PINS", |ui| output_pins(ui, synapse, check));
     if synapse.draws() {
         section(ui, "WHAT IT CHANGES", |ui| {
-            slots(ui, &mut synapse.slots, settings, check)
+            slots(ui, &mut synapse.slots, settings, takes_text, check)
         });
     }
 }
@@ -258,6 +262,19 @@ pub fn removed_ports(before: &Synapse, after: &Synapse) -> Vec<Port> {
 /// or through other Synapses' Draw outputs.
 pub fn fields_reaching(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<EngramField> {
     engram_fields(engrams_reaching(graph, synapse, library))
+}
+
+/// Whether a Text Engram reaches the Synapse, so that its Text slot has words to drive.
+pub fn takes_text(graph: &Graph, synapse: NodeId, library: &Library) -> bool {
+    engrams_reaching(graph, synapse, library)
+        .iter()
+        .any(|engram| engram_has(FIELD_TEXT, engram))
+}
+
+/// Whether the Text slot is a formula field, or a line saying it needs a Text Engram.
+fn text_slot_shown(takes_text: bool, formula: Option<&String>) -> bool {
+    // WHY: a stored formula never disappears, even while no Text Engram is plugged in.
+    takes_text || formula.is_some()
 }
 
 /// The fields driven by a setting slot: Fill, then each shape setting, by name.
@@ -504,10 +521,17 @@ fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
     }
 }
 
-/// One formula field per slot, blank keeping the Engram's value; X and Y with their Units. Then
-/// a field per shape setting in `settings`, and for any other setting slot that holds a formula,
-/// so a stored formula never disappears. A slot's error shows on the row below it.
-fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseCheck) {
+/// One formula field per slot, blank keeping the Engram's value; X and Y with their Units; Text
+/// only with a Text Engram, else a line saying so. Then a field per shape setting in `settings`,
+/// and for any other setting slot that holds a formula, so a stored formula never disappears. A
+/// slot's error shows on the row below it.
+fn slots(
+    ui: &mut Ui,
+    slots: &mut Slots,
+    settings: &[String],
+    takes_text: bool,
+    check: &SynapseCheck,
+) {
     let errors: Vec<(String, String)> = filled_slots(slots)
         .into_iter()
         .zip(&check.slots)
@@ -530,13 +554,20 @@ fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseChe
             ("Colour", &mut slots.color),
             ("Glow", &mut slots.glow),
             ("Opacity", &mut slots.opacity),
-            ("Text", &mut slots.text),
         ] {
             ui.label(label);
             formula_field(ui, slot);
             ui.end_row();
             error_row(ui, label);
         }
+        ui.label("Text");
+        if text_slot_shown(takes_text, slots.text.as_ref()) {
+            formula_field(ui, &mut slots.text);
+        } else {
+            ui.weak("only a Text Engram draws words: drop one on \"drop an Engram here\"");
+        }
+        ui.end_row();
+        error_row(ui, "Text");
     });
     ui.weak("SHAPE SETTINGS");
     let stored = slots
@@ -871,6 +902,45 @@ mod tests {
     use super::*;
     use crate::editor_view::{self, EditorPart, PanelWidths};
     use crate::shell::RightTab;
+
+    #[test]
+    fn the_text_slot_is_a_field_with_a_text_engram_or_a_formula_kept() {
+        let mut graph = Graph::default();
+        let mut library = Library::default();
+        let mut synapse = Synapse::new("Chat");
+        let objects = [synapse.add_object(), synapse.add_object()];
+        let kind = NodeKind::Synapse(synapse.id());
+        library.insert_synapse(synapse);
+        let at = GraphPosition::default();
+        let node = graph.add_node(kind, at, &library).unwrap();
+        let mut plug = |preset: &str, object: PinId| {
+            let look = Look::solid(Rgba::WHITE);
+            let engram = Engram::new(preset, Preset::named(preset).unwrap(), look);
+            let kind = NodeKind::Engram(engram.id());
+            library.insert_engram(engram);
+            let from = graph.add_node(kind, at, &library).unwrap();
+            let fixed = Endpoint {
+                node: from,
+                port: Port::Fixed,
+            };
+            let to = Endpoint {
+                node,
+                port: Port::Pin(object),
+            };
+            graph.connect(fixed, to, &library).unwrap();
+            takes_text(&graph, node, &library)
+        };
+
+        let with_rectangle = plug("Rectangle", objects[0]);
+        assert!(!with_rectangle);
+        assert!(!text_slot_shown(with_rectangle, None));
+        let kept = "ChatMessage".to_owned();
+        assert!(text_slot_shown(with_rectangle, Some(&kept)));
+        assert!(
+            plug("Text", objects[1]),
+            "a Text Engram beside the Rectangle"
+        );
+    }
 
     #[test]
     fn renaming_an_unwired_input_renames_its_formulas() {
