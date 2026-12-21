@@ -1279,15 +1279,18 @@ one Vizlet: one with the Super Chat's fields and `superchat.showing` set to the 
 for each line, the copies of the reusable-pieces proposal; a queue that gives each Super Chat its full time instead
 of the next one replacing it at once.
 
-## D57. A Text wraps at the window's edge or its WrapWidth, and a setting a shape gains loads with its default
+## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
-*Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet. Built by Claude, 2026-12-21.*
+*Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
+its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
+2026-12-21.*
 
-1. **A Text's words wrap** onto the next line before they would leave the window: up to the window's edge on the
-   side its alignment grows towards (both sides for a centred Text). Its new **WrapWidth** setting (logical pixels)
-   makes the lines narrower, for a chat box narrower than its window; 0, the default, is the window's edge. Being a
-   setting, a Synapse row can change it. A line is never narrower than the font size. A turned Text still wraps as
-   if it were not turned.
+1. **A Text has a box**, as wide as its new **WrapWidth** setting (logical pixels), or the window when that is 0, the
+   default. X and Y place the box by the Engram's size anchor, as they place any shape, and the box stops at the
+   window's edges. Left, centre and right **align its lines inside the box**, and its words **wrap** at the box's
+   edges, so they never run off the window. A narrower WrapWidth makes a chat box narrower than its window. Being a
+   setting, a Synapse row can change it. The box is never narrower than the font size. A turned Text still wraps as
+   if it were not turned. Before this, alignment said which end of the line sat on X and Y.
 2. **A setting a shape gains is added with its default when an older file loads.** An Engram's settings are still
    checked on load, so an extra, repeated or retyped setting still refuses the file, but a missing one is no longer
    an error: new settings (WrapWidth now, more text effects later, D55) never stop old Vizlets loading. Changes the

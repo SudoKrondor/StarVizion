@@ -72,9 +72,11 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
-- 2026-12-21 (Krondor's request, not a slice): a Text wraps ([D57](../DECISIONS.md#d57-a-text-wraps-at-the-windows-edge-or-its-wrapwidth-and-a-setting-a-shape-gains-loads-with-its-default)). `Primitive::Text`
-  has a `wrap` width (egui's `LayoutJob::wrap.max_width`), worked out in `vizlet_picture::wrap_width` from the
-  window's edge and the new `WrapWidth` setting. Engram files missing a setting the shape has gained load with its
+- 2026-12-21 (Krondor's request, not a slice): a Text has a box, its lines aligned and wrapped inside it
+  ([D57](../DECISIONS.md#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)). `vizlet_picture::text_box` gives the box's edges (the new `WrapWidth` setting or
+  the window, placed by the size anchor, stopped at the window); `drawn_layer` sets the Text's anchor to the box's
+  left edge, middle or right edge by its alignment, and `Primitive::Text`'s new `wrap` (egui's
+  `LayoutJob::wrap.max_width`) to the box's width. Engram files missing a setting the shape has gained load with its
   default (`model/src/engram.rs`, `TryFrom<StoredEngram>`). The Synapse's formula fields were 40 px wide in their
   grid (a grid cell caps a field's width at last frame's column); each now has a minimum width
   (`node_panel::formula_field`).

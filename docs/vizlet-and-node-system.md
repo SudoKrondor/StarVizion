@@ -199,7 +199,7 @@ Content (which can itself be a StarCalc expression producing a formatted string)
 
 *Krondor, 2026-12-21 ([D56](DECISIONS.md#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes)):* a Text draws a line for each line break, each line set by its alignment, and its **Lines grow** (up, both ways, down) says which way more lines go from its X and Y: up keeps the newest line of a chat history in place. A type-writer on a scrolling history types only the new line.
 
-*Krondor, 2026-12-21 ([D57](DECISIONS.md#d57-a-text-wraps-at-the-windows-edge-or-its-wrapwidth-and-a-setting-a-shape-gains-loads-with-its-default)):* a Text's words wrap before they leave the window, or at its **WrapWidth** setting if that is narrower (0 is the window's edge).
+*Krondor, 2026-12-21 ([D57](DECISIONS.md#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)):* a Text has a box, as wide as its **WrapWidth** setting or the window when that is 0, placed by X and Y and its size anchor. Its lines are aligned left, centre or right inside the box and wrap at its edges.
 
 ### Bitmap Asset Handling
 

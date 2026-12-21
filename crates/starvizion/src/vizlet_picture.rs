@@ -117,7 +117,13 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
         ..
     } = &mut layer.primitive
     {
-        *wrap = wrap_width(&drawn.engram, *anchor, *alignment, *size, half.x * 2.0);
+        let (left, right) = text_box(&drawn.engram, anchor.x, *size, half.x * 2.0);
+        anchor.x = match alignment.x() {
+            Align::Min => left,
+            Align::Center => (left + right) / 2.0,
+            Align::Max => right,
+        };
+        *wrap = right - left;
     }
     let degrees = drawn.rotation.rem_euclid(360.0);
     if degrees != 0.0 {
@@ -129,18 +135,19 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     Some(layer)
 }
 
-/// How wide a Text's lines get before they wrap (D57): up to the window's edge on the side or
-/// sides its alignment grows towards, or its `WrapWidth` if that is narrower and above 0. Never
-/// narrower than its font size, so a word still shows a letter to a line at the very edge.
-fn wrap_width(engram: &Engram, anchor: Pos2, alignment: Align2, size: f32, window: f32) -> f32 {
-    let room = match alignment.x() {
-        Align::Min => window - anchor.x,
-        Align::Center => 2.0 * anchor.x.min(window - anchor.x),
-        Align::Max => anchor.x,
-    };
+/// The left and right edges of a Text's box (D57): `WrapWidth` wide, or the window's width when
+/// it is 0, placed at `x` by the Engram's size anchor as any shape is, and stopped at the
+/// window's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
+/// Never narrower than the font size, so a word still shows a letter to a line.
+fn text_box(engram: &Engram, x: f32, size: f32, window: f32) -> (f32, f32) {
     let asked = number(engram, "WrapWidth");
-    let width = if asked > 0.0 { asked.min(room) } else { room };
-    width.max(size)
+    let width = if asked > 0.0 { asked } else { window };
+    // WHY: the size anchor runs from -1 (the box's left edge on X) to 1 (its right edge).
+    let anchor = to_f32(engram.anchors.size.x());
+    let left = (x - width * (anchor + 1.0) / 2.0).max(0.0);
+    let right = (left + width).min(window);
+    let left = left.min(right - size).max(0.0);
+    (left, right.max(left + size))
 }
 
 /// Where the rotation pivot of `engram` is with its size anchor at `anchor_at`.
@@ -603,30 +610,66 @@ mod tests {
     }
 
     #[test]
-    fn a_text_wraps_at_the_window_edge_or_its_wrap_width_if_narrower() {
+    fn a_texts_box_is_the_window_or_its_wrap_width_placed_by_its_size_anchor() {
         let mut label = engram("Text", Rgba::WHITE);
-        let at = |x| Pos2::new(x, 100.0);
-        let width = |label: &Engram, x, alignment| wrap_width(label, at(x), alignment, 16.0, 300.0);
-        assert_eq!(width(&label, 100.0, Align2::LEFT_CENTER), 200.0);
-        assert_eq!(width(&label, 100.0, Align2::CENTER_CENTER), 200.0);
-        assert_eq!(width(&label, 250.0, Align2::CENTER_CENTER), 100.0);
-        assert_eq!(width(&label, 100.0, Align2::RIGHT_CENTER), 100.0);
         assert_eq!(
-            width(&label, 299.0, Align2::LEFT_CENTER),
-            16.0,
-            "a letter still fits"
+            text_box(&label, 150.0, 16.0, 300.0),
+            (0.0, 300.0),
+            "the window"
+        );
+        assert_eq!(
+            text_box(&label, 250.0, 16.0, 300.0),
+            (100.0, 300.0),
+            "stopped at the window's edge"
         );
         for setting in label.settings_mut() {
             if setting.name() == "WrapWidth" {
-                setting.set(SettingValue::Number(150.0)).unwrap();
+                setting.set(SettingValue::Number(100.0)).unwrap();
             }
         }
-        assert_eq!(width(&label, 0.0, Align2::LEFT_CENTER), 150.0);
+        assert_eq!(text_box(&label, 150.0, 16.0, 300.0), (100.0, 200.0));
+        label.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
         assert_eq!(
-            width(&label, 200.0, Align2::LEFT_CENTER),
-            100.0,
-            "the window is narrower"
+            text_box(&label, 150.0, 16.0, 300.0),
+            (150.0, 250.0),
+            "its left edge on X"
         );
+        assert_eq!(
+            text_box(&label, 299.0, 16.0, 300.0),
+            (284.0, 300.0),
+            "a letter still fits"
+        );
+    }
+
+    #[test]
+    fn left_centre_and_right_align_a_texts_lines_inside_its_box() {
+        let mut label = engram("Text", Rgba::WHITE);
+        for setting in label.settings_mut() {
+            if setting.name() == "WrapWidth" {
+                setting.set(SettingValue::Number(200.0)).unwrap();
+            }
+        }
+        let placed = |label: &Engram| {
+            let drawn = DrawnEngram {
+                engram: label.clone(),
+                x: 0.0,
+                y: 0.0,
+                rotation: 0.0,
+            };
+            let layer = drawn_layer(&drawn, Vec2::new(150.0, 100.0)).unwrap();
+            let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
+                panic!("{:?}", layer.primitive);
+            };
+            (anchor.x, wrap)
+        };
+        for (alignment, x) in [
+            (TextAlignment::Left, 50.0),
+            (TextAlignment::Center, 150.0),
+            (TextAlignment::Right, 250.0),
+        ] {
+            label.text_mut().unwrap().alignment = alignment;
+            assert_eq!(placed(&label), (x, 200.0), "{alignment:?}");
+        }
     }
 
     #[test]

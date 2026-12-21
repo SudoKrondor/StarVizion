@@ -854,7 +854,12 @@ fn text_values(ui: &mut Ui, text: &mut Text, fonts: &SystemFonts) {
         ] {
             ui.radio_value(&mut text.alignment, alignment, label);
         }
-    });
+    })
+    .response
+    .on_hover_text(
+        "Where the lines sit in the Text's box: as wide as WrapWidth, or the window when that is \
+         0, placed by X and Y.",
+    );
     ui.horizontal(|ui| {
         ui.label("Lines grow");
         for (grows, label) in [
