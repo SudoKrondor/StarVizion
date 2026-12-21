@@ -79,7 +79,7 @@ fn a_youtube_field_reads_back_with_its_showing_seconds() {
     let folder = TempFolder::new();
     let mut stick = StickDot::new();
     let mut showing = starvizion_model::SourceSignal::new("youtube", "superchat.showing");
-    showing.showing_seconds = std::num::NonZeroU8::new(8);
+    showing.showing_seconds = std::num::NonZeroU16::new(8);
     let kind = NodeKind::Source(showing);
     let library = Library::default();
     let node = stick

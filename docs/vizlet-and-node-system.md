@@ -197,6 +197,10 @@ Content (which can itself be a StarCalc expression producing a formatted string)
 
 *Krondor, 2026-12-21 ([D55](DECISIONS.md#d55-a-text-engram-is-drawn-in-an-installed-font-with-bold-italic-a-drop-shadow-and-a-type-writer)):* the font family is picked from the installed fonts; a font not installed here is drawn in the bundled font and the Selected Node panel says so under the font. Bold and italic use the font's own faces, and are faked where it has none (always for the bundled font). Every Engram can have a drop shadow (offset and colour). The type-writer shows new words a character at a time; words that only add to the old ones carry on, other words start again, and a speed of 0 or less shows the whole text at once.
 
+*Krondor, 2026-12-21 ([D56](DECISIONS.md#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes)):* a Text draws a line for each line break, each line set by its alignment, and its **Lines grow** (up, both ways, down) says which way more lines go from its X and Y: up keeps the newest line of a chat history in place. A type-writer on a scrolling history types only the new line.
+
+*Krondor, 2026-12-21 ([D57](DECISIONS.md#d57-a-text-wraps-at-the-windows-edge-or-its-wrapwidth-and-a-setting-a-shape-gains-loads-with-its-default)):* a Text's words wrap before they leave the window, or at its **WrapWidth** setting if that is narrower (0 is the window's edge).
+
 ### Bitmap Asset Handling
 
 When a user adds a Bitmap node and selects an image file, StarVizion copies that file into its own managed resource folder. The Vizlet's saved data stores the relative path to the copy, not the original location — moving, renaming, or deleting the original file afterward does not break the Vizlet. When exporting a Vizlet or HoloFrame, the resource file is included in the export package. If a referenced resource file is later missing (a manual deletion, a corrupted export), the node renders as an empty placeholder and flags a warning in the editor.

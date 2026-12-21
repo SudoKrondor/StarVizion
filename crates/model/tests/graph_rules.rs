@@ -693,7 +693,7 @@ fn only_a_showing_field_takes_seconds() {
         "chat.showing",
     )));
     let age = bench.add(NodeKind::Source(SourceSignal::new("youtube", "chat.age")));
-    let seconds = std::num::NonZeroU8::new(8).unwrap();
+    let seconds = std::num::NonZeroU16::new(8).unwrap();
 
     assert!(bench.graph.set_showing_seconds(showing, seconds));
     assert!(
@@ -705,4 +705,29 @@ fn only_a_showing_field_takes_seconds() {
         panic!("a source field");
     };
     assert_eq!(signal.showing_seconds(), 8);
+}
+
+#[test]
+fn only_a_history_field_takes_a_line_count() {
+    let mut bench = Bench::new();
+    let history = bench.add(NodeKind::Source(SourceSignal::new(
+        "youtube",
+        "chat.history",
+    )));
+    let message = bench.add(NodeKind::Source(SourceSignal::new(
+        "youtube",
+        "chat.message",
+    )));
+    let lines = std::num::NonZeroU8::new(12).unwrap();
+
+    assert!(bench.graph.set_history_lines(history, lines));
+    assert!(
+        !bench.graph.set_history_lines(history, lines),
+        "the same again"
+    );
+    assert!(!bench.graph.set_history_lines(message, lines));
+    let NodeKind::Source(signal) = &bench.graph.node(history).unwrap().kind else {
+        panic!("a source field");
+    };
+    assert_eq!(signal.history_lines(), 12);
 }

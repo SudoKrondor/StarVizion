@@ -785,7 +785,11 @@ mod tests {
         let age = SourceSignal::new("youtube", "superchat.age");
         bench.moved_by_youtube(age, ("Age", ValueType::Number), "Age");
         bench.frame();
-        assert_eq!(bench.dot().x, 210.0, "60 before the first Super Chat");
+        assert_eq!(
+            bench.dot().x,
+            300.0,
+            "600 before the first Super Chat, stopped at the window's edge"
+        );
         assert!(!bench.ticks(), "an idle stream evaluates nothing");
 
         bench.super_chat();
@@ -794,11 +798,55 @@ mod tests {
         assert!(bench.ticks());
         assert_eq!(bench.frame(), 1, "it runs again as the age counts");
 
-        bench.now += 61.0;
+        bench.now += 601.0;
         bench.frame();
-        assert_eq!(bench.dot().x, 210.0);
+        assert_eq!(bench.dot().x, 300.0);
         assert!(!bench.ticks());
         assert_eq!(bench.frame(), 0);
+    }
+
+    #[test]
+    fn a_chat_history_fills_a_text_with_the_nodes_latest_lines() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text").unwrap();
+        let engram = Engram::new("Chat box", preset, Look::solid(Rgba::WHITE));
+        let text = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(text));
+        let mut synapse = changer("Chat box");
+        let input = synapse.add_input("ChatHistory", ValueType::Text);
+        synapse.slots.text = Some("ChatHistory".to_owned());
+        let node = bench.synapse(&synapse);
+        let mut history = SourceSignal::new("youtube", "chat.history");
+        history.history_lines = std::num::NonZeroU8::new(2);
+        let source = bench.add(NodeKind::Source(history));
+        bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let drawn = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
+                panic!("not text: {:?}", picture.layers[0].primitive);
+            };
+            content.clone()
+        };
+
+        for (author, words) in [("Ann", "hi"), ("Bo", "o7"), ("Cy", "gg")] {
+            let message = ChatMessage::Chat {
+                author: author.to_owned(),
+                text: words.to_owned(),
+            };
+            bench.feed.receive(message, bench.now);
+            bench.frame();
+        }
+        assert_eq!(
+            drawn(&bench),
+            "Bo: o7\nCy: gg",
+            "the node's two latest lines"
+        );
+        assert!(!bench.ticks(), "a history changes only when a line comes");
     }
 
     #[test]
@@ -876,7 +924,7 @@ mod tests {
     fn showing_holds_like_a_button_for_the_nodes_seconds() {
         let mut bench = Bench::new();
         let mut showing = SourceSignal::new("youtube", "superchat.showing");
-        showing.showing_seconds = std::num::NonZeroU8::new(2);
+        showing.showing_seconds = std::num::NonZeroU16::new(2);
         let input = ("Showing", ValueType::Boolean);
         bench.moved_by_youtube(showing, input, "Showing ? 100 : 0");
         bench.frame();

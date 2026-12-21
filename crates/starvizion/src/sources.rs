@@ -26,6 +26,10 @@ impl<'a> SourceFeeds<'a> {
             let seconds = f64::from(signal.showing_seconds());
             return Some(Value::Boolean(feed.showing(kind, now, seconds)));
         }
+        if signal.is_history() {
+            let lines = usize::from(signal.history_lines());
+            return Some(Value::Text(feed.history(lines)));
+        }
         Some(match feed.field(&signal.field, now)? {
             FieldValue::Boolean(value) => Value::Boolean(value),
             FieldValue::Number(value) => Value::Number(value),
@@ -56,9 +60,9 @@ impl<'a> SourceFeeds<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU8;
+    use std::num::{NonZeroU8, NonZeroU16};
 
-    use starvizion_model::{SHOWING_SECONDS, YOUTUBE};
+    use starvizion_model::{HISTORY_LINES, MOST_HISTORY_LINES, SHOWING_SECONDS, YOUTUBE};
     use starvizion_youtube::{ChatMessage, SuperChat};
 
     use super::*;
@@ -109,6 +113,32 @@ mod tests {
             starvizion_youtube::AGE_LIMIT,
             f64::from(starvizion_model::MOST_SHOWING_SECONDS)
         );
+        assert_eq!(
+            starvizion_youtube::HISTORY_LINES,
+            usize::from(HISTORY_LINES)
+        );
+        assert_eq!(
+            starvizion_youtube::MOST_HISTORY_LINES,
+            usize::from(MOST_HISTORY_LINES)
+        );
+    }
+
+    #[test]
+    fn a_history_holds_its_nodes_own_line_count() {
+        let mut feed = ChatFeed::default();
+        for author in ["Ann", "Bo", "Cy"] {
+            let message = ChatMessage::Chat {
+                author: author.to_owned(),
+                text: "hi".to_owned(),
+            };
+            feed.receive(message, 1.0);
+        }
+        let mut signal = SourceSignal::new(YOUTUBE.id, "chat.history");
+        let all = Value::Text("Ann: hi\nBo: hi\nCy: hi");
+        assert_eq!(at(&feed, 1.0).value(&signal), Some(all));
+        signal.history_lines = NonZeroU8::new(1);
+        assert_eq!(at(&feed, 1.0).value(&signal), Some(Value::Text("Cy: hi")));
+        assert!(!at(&feed, 1.0).is_changing(&signal));
     }
 
     #[test]
@@ -117,7 +147,7 @@ mod tests {
         feed.receive(super_chat(), 10.0);
         let mut signal = SourceSignal::new(YOUTUBE.id, "superchat.showing");
         assert_eq!(at(&feed, 16.0).value(&signal), Some(Value::Boolean(false)));
-        signal.showing_seconds = NonZeroU8::new(8);
+        signal.showing_seconds = NonZeroU16::new(8);
         assert_eq!(at(&feed, 16.0).value(&signal), Some(Value::Boolean(true)));
         assert!(at(&feed, 16.0).is_changing(&signal));
         assert!(!at(&feed, 18.0).is_changing(&signal));
@@ -133,7 +163,7 @@ mod tests {
         assert_eq!(at(&feed, 12.0).value(&age), Some(Value::Number(2.0)));
         assert!(at(&feed, 12.0).is_changing(&age));
         assert!(!at(&feed, 12.0).is_changing(&author));
-        assert!(!at(&feed, 70.0).is_changing(&age));
+        assert!(!at(&feed, 610.0).is_changing(&age));
     }
 
     #[test]

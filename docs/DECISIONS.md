@@ -1249,3 +1249,47 @@ and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision
 **Not yet:** a soft (blurred) shadow; more text effects (fade in letter by letter, slide in, wave, shake, a scroll
 for long lines), which move each letter on its own and wait for Krondor and Alan to choose them.
 
+## D56. A chat history field, texts of several lines, and events that last up to ten minutes
+
+*Krondor, 2026-12-21, trying a chat Vizlet without a live stream: it showed only the latest line, with no history,
+and a Super Chat could not stay on screen for a few minutes above the chat. Built by Claude, 2026-12-21. Changes
+[D53](#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing): its 60-second limit
+is now ten minutes.*
+
+1. **The chat history is a field of the data source, `chat.history`**: the latest chat lines as one text,
+   `Author: message`, oldest first, one to a line. How many lines is set on its node (1 to 50, 5 by default), as a
+   `showing` field's seconds are. Not on a Synapse, which keeps no memory (D33), and not on an Engram, which is the
+   look only: two Engrams showing one chat would otherwise each keep their own copy. A Twitch source would offer the
+   same field. A line break inside a message becomes a space. Super Chats and membership events are not in it; they
+   have their own fields.
+2. **A Text draws a line for each line break,** each line set left, centre or right by the Text's alignment, and
+   the Text's **Lines grow** says which way more lines go from the point X and Y place: **up** (its last line stays
+   there and older lines rise above it, as a chat box does), **both ways** (the point in its middle, as before) or
+   **down**. Both ways is the default, and is left out of the file.
+3. **A type-writer carries on when a history scrolls:** words whose first lines are gone and whose rest only adds
+   keep what was typed, so only the new line types (D55's rule, extended).
+4. **`showing` lasts up to ten minutes and `age` counts to ten minutes** (600 s), so a Super Chat can stay on screen
+   a few minutes. A Vizlet reading an `age` is evaluated every frame for those ten minutes after an event.
+
+A Super Chat shown on top for a few minutes with the chat below is two Synapses, each with its own Text Engram, in
+one Vizlet: one with the Super Chat's fields and `superchat.showing` set to the minutes wanted, and one with
+`chat.history`. Two, because a Synapse's Text row drives every Text Engram plugged into it.
+
+**Not yet:** each chat line in its own style (the author's name in another colour), which needs one Engram drawn once
+for each line, the copies of the reusable-pieces proposal; a queue that gives each Super Chat its full time instead
+of the next one replacing it at once.
+
+## D57. A Text wraps at the window's edge or its WrapWidth, and a setting a shape gains loads with its default
+
+*Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet. Built by Claude, 2026-12-21.*
+
+1. **A Text's words wrap** onto the next line before they would leave the window: up to the window's edge on the
+   side its alignment grows towards (both sides for a centred Text). Its new **WrapWidth** setting (logical pixels)
+   makes the lines narrower, for a chat box narrower than its window; 0, the default, is the window's edge. Being a
+   setting, a Synapse row can change it. A line is never narrower than the font size. A turned Text still wraps as
+   if it were not turned.
+2. **A setting a shape gains is added with its default when an older file loads.** An Engram's settings are still
+   checked on load, so an extra, repeated or retyped setting still refuses the file, but a missing one is no longer
+   an error: new settings (WrapWidth now, more text effects later, D55) never stop old Vizlets loading. Changes the
+   loading rule of the Engram rework (Model 5).
+

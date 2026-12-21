@@ -111,6 +111,7 @@ disconnect, as a missing device keeps its last values. Text from YouTube is cut 
 | `connected` | boolean | The chat stream is open |
 | `status` | text | `off`, `looking up`, `connected`, `reconnecting` or `ended` |
 | `chat.author`, `chat.message` | text | The latest chat line and who wrote it, without YouTube's `@` |
+| `chat.history` | text | The latest chat lines, `Author: message`, oldest first, one to a line: 5, or what its node is set to, 1 to 50 (D56). Super Chats and membership events are not in it |
 | `chat.count` | number | Rises by one with every chat line |
 | `superchat.author`, `superchat.message` | text | The latest Super Chat or Super Sticker; a sticker has no message |
 | `superchat.amount` | text | What was paid, as the viewer sees it: `$5.00`, `€2.00` |
@@ -119,8 +120,8 @@ disconnect, as a missing device keeps its last values. Text from YouTube is cut 
 | `membership.author`, `membership.message` | text | The latest membership event, in YouTube's wording |
 | `membership.kind` | text | `new member` (joined or moved up a level), `milestone` (a member announced N months) or `gifting` (bought memberships for others) |
 | `membership.count` | number | Rises by one with every membership event |
-| `chat.age`, `superchat.age`, `membership.age` | number | Seconds since the latest event of that kind, counting to 60 and staying there; 60 before the first one (D53) |
-| `chat.showing`, `superchat.showing`, `membership.showing` | boolean | True for a while after each event of that kind, like a held button: 5 s, or what its node is set to, 1 to 60 s (D53) |
+| `chat.age`, `superchat.age`, `membership.age` | number | Seconds since the latest event of that kind, counting to 600 (ten minutes) and staying there; 600 before the first one (D53, D56) |
+| `chat.showing`, `superchat.showing`, `membership.showing` | boolean | True for a while after each event of that kind, like a held button: 5 s, or what its node is set to, 1 s to 10 minutes (D53, D56) |
 
 Gifted memberships as each viewer receives them are not read: one gift to fifty viewers would be fifty events, and the
 `gifting` event already covers it. Deleted messages, polls and bans are not read either. Chat from before connecting

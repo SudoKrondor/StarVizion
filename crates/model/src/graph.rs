@@ -416,13 +416,8 @@ impl Graph {
 
     /// Sets how long the `showing` data source field at `node` stays true after its event.
     /// Returns whether anything changed: `false` for another kind of node, or the same seconds.
-    pub fn set_showing_seconds(&mut self, node: NodeId, seconds: std::num::NonZeroU8) -> bool {
-        let Some(NodeKind::Source(signal)) = self
-            .nodes
-            .iter_mut()
-            .find(|found| found.id == node)
-            .map(|found| &mut found.kind)
-        else {
+    pub fn set_showing_seconds(&mut self, node: NodeId, seconds: std::num::NonZeroU16) -> bool {
+        let Some(signal) = self.source_mut(node) else {
             return false;
         };
         if !signal.is_showing() || signal.showing_seconds == Some(seconds) {
@@ -430,6 +425,27 @@ impl Graph {
         }
         signal.showing_seconds = Some(seconds);
         true
+    }
+
+    /// Sets how many chat lines the `history` data source field at `node` holds (D56). Returns
+    /// whether anything changed: `false` for another kind of node, or the same count.
+    pub fn set_history_lines(&mut self, node: NodeId, lines: std::num::NonZeroU8) -> bool {
+        let Some(signal) = self.source_mut(node) else {
+            return false;
+        };
+        if !signal.is_history() || signal.history_lines == Some(lines) {
+            return false;
+        }
+        signal.history_lines = Some(lines);
+        true
+    }
+
+    fn source_mut(&mut self, node: NodeId) -> Option<&mut SourceSignal> {
+        let found = self.nodes.iter_mut().find(|found| found.id == node)?;
+        match &mut found.kind {
+            NodeKind::Source(signal) => Some(signal),
+            _ => None,
+        }
     }
 
     /// This graph with the serials of `devices` saved in the Signals stored without one

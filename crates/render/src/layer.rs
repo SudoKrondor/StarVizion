@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontFamily, FontId, Galley, Mesh, Painter, Pos2, Rect, Shape,
-    Stroke, StrokeKind, TextFormat, Vec2,
+    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Galley, Mesh, Painter, Pos2, Rect,
+    Shape, Stroke, StrokeKind, TextFormat, Vec2,
     emath::Rot2,
     epaint::{Tessellator, TextShape},
     text::LayoutJob,
@@ -91,8 +91,9 @@ pub enum Primitive {
         corner_radius: f32,
         style: Style,
     },
-    /// One line of text in `font`, `size` points high, placed at `anchor` by `alignment`
-    /// (left-centre, centre or right-centre).
+    /// Text in `font`, `size` points high, a line to each line break. `alignment` places the
+    /// block at `anchor`, and its horizontal part also lines up the lines: a Text whose anchor is
+    /// at its bottom grows up from it as lines are added (D56).
     Text {
         anchor: Pos2,
         alignment: Align2,
@@ -102,6 +103,8 @@ pub enum Primitive {
         /// How many characters a type-writer shows so far; `None` shows them all. The hidden
         /// ones keep their place, so the shown ones never move as more appear.
         shown: Option<usize>,
+        /// The widest a line gets before its words wrap onto the next; infinite never wraps.
+        wrap: f32,
     },
     /// Any other native shape ([`Form`](crate::Form)): its areas by `style`, its lines at their
     /// own thickness.
@@ -137,6 +140,7 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
         size,
         font,
         shown,
+        wrap,
     } = &layer.primitive
     {
         // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
@@ -149,11 +153,15 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
             shown: *shown,
             size: *size,
             face: &face,
+            halign: alignment.x(),
+            wrap: *wrap,
         };
         // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
         // coloured (Alan, 2026-12-12).
         let galley = painter.layout_job(words.job(faded(layer.paint.start_color(), opacity)));
-        let corner = alignment.anchor_size(*anchor, galley.size()).min;
+        // WHY: aligned lines are laid out around x = 0 (centred) or left of it (right), so the
+        // galley's own corner is taken off where its box goes.
+        let corner = alignment.anchor_size(*anchor, galley.size()).min - galley.rect.min.to_vec2();
         let bold = face.fake_bold.then(|| bold_offset(*size));
         if let Some(shadow) = layer.shadow {
             let behind = painter.layout_job(words.job(faded(shadow.color, opacity)));
@@ -209,6 +217,9 @@ struct Words<'a> {
     shown: Option<usize>,
     size: f32,
     face: &'a Face,
+    /// Where each line sits in the block: lines of a centred Text are centred on each other.
+    halign: Align,
+    wrap: f32,
 }
 
 impl Words<'_> {
@@ -227,7 +238,11 @@ impl Words<'_> {
                 .map_or(self.content.len(), |(at, _)| at)
         });
         let (typed, to_come) = self.content.split_at(split);
-        let mut job = LayoutJob::default();
+        let mut job = LayoutJob {
+            halign: self.halign,
+            ..LayoutJob::default()
+        };
+        job.wrap.max_width = self.wrap;
         job.append(typed, 0.0, format(color));
         if !to_come.is_empty() {
             job.append(to_come, 0.0, format(Color32::TRANSPARENT));
@@ -496,6 +511,8 @@ mod tests {
             shown,
             size: 16.0,
             face: &face,
+            halign: Align::Center,
+            wrap: f32::INFINITY,
         };
         assert_eq!(
             sections(&words(None).job(GREEN)),
@@ -537,6 +554,8 @@ mod tests {
             shown: None,
             size: 16.0,
             face: &face,
+            halign: Align::LEFT,
+            wrap: f32::INFINITY,
         };
         assert_eq!(sections(&words.job(GREEN)), [("Gold", GREEN, true)]);
         assert_eq!(bold_offset(16.0), 0.8);
@@ -601,6 +620,7 @@ mod tests {
                     italic: false,
                 },
                 shown: None,
+                wrap: f32::INFINITY,
             },
             1.0,
         );
@@ -629,5 +649,85 @@ mod tests {
         assert_eq!(*shadow - *front, Vec2::new(2.0, 2.0));
         assert_eq!(*front_bold - *front, Vec2::new(1.0, 0.0));
         assert_eq!(*shadow_bold - *shadow, Vec2::new(1.0, 0.0));
+    }
+
+    /// The laid-out lines of `drawn`'s one Text, in window coordinates.
+    fn lines_of(drawn: &[Shape]) -> Vec<Rect> {
+        let [Shape::Text(text)] = drawn else {
+            panic!("not one text: {drawn:?}");
+        };
+        let rows = text.galley.rows.iter();
+        rows.map(|row| row.rect().translate(text.pos.to_vec2()))
+            .collect()
+    }
+
+    #[test]
+    fn a_text_of_several_lines_grows_up_from_a_bottom_anchor_each_line_centred() {
+        let anchor = Pos2::new(200.0, 300.0);
+        let label = layer(
+            Primitive::Text {
+                anchor,
+                alignment: Align2::CENTER_BOTTOM,
+                content: "Ann: hi\nBo: a much longer line\nCy: gg".to_owned(),
+                size: 16.0,
+                font: TextFont::default(),
+                shown: None,
+                wrap: f32::INFINITY,
+            },
+            1.0,
+        );
+        let lines = lines_of(&painted(&label));
+        assert_eq!(lines.len(), 3);
+        for line in &lines {
+            assert!((line.center().x - anchor.x).abs() <= 1.0, "{line:?}");
+        }
+        assert!(lines[1].width() > lines[0].width() + 20.0);
+        let bottom = lines[2].bottom();
+        assert!((bottom - anchor.y).abs() <= 1.0, "{bottom}");
+        assert!(lines[0].top() < lines[1].top() && lines[1].top() < lines[2].top());
+    }
+
+    #[test]
+    fn a_left_aligned_text_starts_each_line_at_its_anchor() {
+        let anchor = Pos2::new(40.0, 60.0);
+        let label = layer(
+            Primitive::Text {
+                anchor,
+                alignment: Align2::LEFT_TOP,
+                content: "first\nsecond line".to_owned(),
+                size: 16.0,
+                font: TextFont::default(),
+                shown: None,
+                wrap: f32::INFINITY,
+            },
+            1.0,
+        );
+        let lines = lines_of(&painted(&label));
+        for line in &lines {
+            assert!((line.left() - anchor.x).abs() <= 1.0, "{line:?}");
+        }
+        assert!((lines[0].top() - anchor.y).abs() <= 1.0, "{lines:?}");
+    }
+
+    #[test]
+    fn a_long_line_wraps_its_words_at_its_wrap_width() {
+        let anchor = Pos2::new(10.0, 10.0);
+        let label = layer(
+            Primitive::Text {
+                anchor,
+                alignment: Align2::LEFT_TOP,
+                content: "Viewer: this message is far too long to fit on one line".to_owned(),
+                size: 16.0,
+                font: TextFont::default(),
+                shown: None,
+                wrap: 120.0,
+            },
+            1.0,
+        );
+        let lines = lines_of(&painted(&label));
+        assert!(lines.len() >= 3, "{lines:?}");
+        for line in &lines {
+            assert!(line.right() <= anchor.x + 120.0 + 0.5, "{line:?}");
+        }
     }
 }

@@ -819,12 +819,17 @@ fn edit_node(
             None
         }
         NodeKind::Source(signal) => {
-            let seconds = node_panel::source_signal(ui, signal)?;
+            let edit = node_panel::source_signal(ui, signal)?;
             let mut after = vizlet.clone();
-            after
-                .graph
-                .set_showing_seconds(node, seconds)
-                .then_some(Item::Vizlet(after))
+            let changed = match edit {
+                node_panel::SourceEdit::ShowingSeconds(seconds) => {
+                    after.graph.set_showing_seconds(node, seconds)
+                }
+                node_panel::SourceEdit::HistoryLines(lines) => {
+                    after.graph.set_history_lines(node, lines)
+                }
+            };
+            changed.then_some(Item::Vizlet(after))
         }
         NodeKind::Synapse(item) => {
             let Some(before) = library.synapse(*item) else {

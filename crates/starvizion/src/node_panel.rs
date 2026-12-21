@@ -12,10 +12,10 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_SHOWING_SECONDS, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, Shadow,
-    ShapeKind, Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment, Units,
-    ValueType, Vizlet,
+    EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
+    NeuroNode, NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue,
+    Shadow, ShapeKind, Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment,
+    TextGrowth, Units, ValueType, Vizlet,
 };
 
 use crate::device_names::{DeviceNames, numbered};
@@ -81,9 +81,19 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable, names: &mut D
     ui.weak("A Signal carries no meaning. Wire it into a Sensory Synapse to give it one.");
 }
 
-/// A data source's field (D53): where it comes from, its type, and for a `showing` field how
-/// many seconds it stays true after each event. Returns the seconds when they were changed.
-pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<std::num::NonZeroU8> {
+/// What was changed on a data source field's node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceEdit {
+    /// How long a `showing` field stays true after each event.
+    ShowingSeconds(std::num::NonZeroU16),
+    /// How many chat lines a `history` field holds (D56).
+    HistoryLines(std::num::NonZeroU8),
+}
+
+/// A data source's field (D53): where it comes from, its type, for a `showing` field how many
+/// seconds it stays true after each event and for a `history` field how many lines it holds.
+/// Returns what was changed.
+pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
     let source = signal
         .data_source()
         .map_or_else(|| signal.source.clone(), |source| source.name.to_owned());
@@ -117,19 +127,39 @@ pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<std::num::Non
                 let range = 1..=MOST_SHOWING_SECONDS;
                 let edit = egui::DragValue::new(&mut seconds).range(range).suffix(" s");
                 if ui.add(edit).changed() {
-                    changed = std::num::NonZeroU8::new(seconds);
+                    changed = std::num::NonZeroU16::new(seconds).map(SourceEdit::ShowingSeconds);
                 }
                 ui.label("after each event");
             });
+            let seconds = signal.showing_seconds();
+            if seconds >= 60 {
+                ui.weak(format!("{}:{:02} minutes", seconds / 60, seconds % 60));
+            }
         });
         ui.weak(
             "Like a button held down for that long, so a Synapse can show the event, then let it \
-             go.",
+             go. Up to 10 minutes, for a Super Chat that stays on screen.",
+        );
+    } else if signal.is_history() {
+        section(ui, "HISTORY", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("The latest");
+                let mut lines = signal.history_lines();
+                let edit = egui::DragValue::new(&mut lines).range(1..=MOST_HISTORY_LINES);
+                if ui.add(edit).changed() {
+                    changed = std::num::NonZeroU8::new(lines).map(SourceEdit::HistoryLines);
+                }
+                ui.label("chat lines");
+            });
+        });
+        ui.weak(
+            "\"Author: message\", oldest first, one to a line. Wire it to a Synapse's Text with a \
+             Text Engram, and set the Engram's lines to grow up, for a chat box.",
         );
     } else if signal.is_age() {
         ui.weak(
-            "Seconds since the latest event, counting up to 60, which it also reads before the \
-             first one. Good for fading or moving something after an event.",
+            "Seconds since the latest event, counting up to 10 minutes (600), which it also reads \
+             before the first one. Good for fading or moving something after an event.",
         );
     } else {
         ui.weak("Its live value is in the Signals panel's YouTube tab.");
@@ -574,10 +604,15 @@ fn slots(
             ui.end_row();
         }
     };
+    // WHY: a grid gives a field only last frame's column width, so a field asking for all the
+    // room stays as narrow as it first was; each is given the room left after the labels.
+    let spacing = ui.spacing().item_spacing.x;
+    let labels = widest(ui, ["Rotation", "Opacity", "Colour"], egui::TextStyle::Body);
+    let width = (ui.available_width() - labels - UNITS_WIDTH - 2.0 * spacing).max(MIN_FIELD_WIDTH);
     egui::Grid::new("slots").num_columns(3).show(ui, |ui| {
-        position_row(ui, "X", &mut slots.x, &mut slots.x_units);
+        position_row(ui, "X", &mut slots.x, &mut slots.x_units, width);
         error_row(ui, "X");
-        position_row(ui, "Y", &mut slots.y, &mut slots.y_units);
+        position_row(ui, "Y", &mut slots.y, &mut slots.y_units, width);
         error_row(ui, "Y");
         for (label, slot) in [
             ("Rotation", &mut slots.rotation),
@@ -586,13 +621,13 @@ fn slots(
             ("Opacity", &mut slots.opacity),
         ] {
             ui.label(label);
-            formula_field(ui, slot);
+            formula_field(ui, slot, width);
             ui.end_row();
             error_row(ui, label);
         }
         ui.label("Text");
         if text_slot_shown(takes_text, slots.text.as_ref()) {
-            formula_field(ui, &mut slots.text);
+            formula_field(ui, &mut slots.text, width);
         } else {
             ui.weak("only a Text Engram draws words: drop one on \"drop an Engram here\"");
         }
@@ -606,13 +641,19 @@ fn slots(
         .map(|slot| slot.name.clone())
         .filter(|name| !settings.contains(name));
     let names: Vec<String> = settings.iter().cloned().chain(stored).collect();
+    let labels = widest(
+        ui,
+        names.iter().map(String::as_str),
+        egui::TextStyle::Monospace,
+    );
+    let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
     egui::Grid::new("setting_slots")
         .num_columns(2)
         .show(ui, |ui| {
             for name in names {
                 ui.monospace(&name);
                 let mut formula = slots.setting(&name).map(str::to_owned);
-                if formula_field(ui, &mut formula) {
+                if formula_field(ui, &mut formula, width) {
                     slots.set_setting(&name, formula.as_deref().unwrap_or_default());
                 }
                 ui.end_row();
@@ -625,11 +666,38 @@ fn slots(
     );
 }
 
-fn position_row(ui: &mut Ui, label: &str, slot: &mut Option<String>, units: &mut Units) {
+/// How wide the Fit / Pixels choice beside X and Y is.
+const UNITS_WIDTH: f32 = 90.0;
+
+/// The narrowest a formula field gets in a narrow panel, which then scrolls.
+const MIN_FIELD_WIDTH: f32 = 120.0;
+
+/// How wide the widest of `labels` is in `style`.
+fn widest<'a>(ui: &Ui, labels: impl IntoIterator<Item = &'a str>, style: egui::TextStyle) -> f32 {
+    let font = style.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    labels
+        .into_iter()
+        .map(|label| {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(label.to_owned(), font.clone(), color);
+            galley.size().x
+        })
+        .fold(0.0, f32::max)
+}
+
+fn position_row(
+    ui: &mut Ui,
+    label: &str,
+    slot: &mut Option<String>,
+    units: &mut Units,
+    width: f32,
+) {
     ui.label(label);
-    formula_field(ui, slot);
+    formula_field(ui, slot, width);
     egui::ComboBox::from_id_salt(label)
-        .width(90.0)
+        .width(UNITS_WIDTH)
         .selected_text(units_label(*units))
         .show_ui(ui, |ui| {
             for choice in [Units::Fit, Units::Pixels] {
@@ -646,13 +714,15 @@ fn units_label(units: Units) -> &'static str {
     }
 }
 
-/// A slot's formula field; blank stores `None`. Returns whether it changed.
-fn formula_field(ui: &mut Ui, slot: &mut Option<String>) -> bool {
+/// A slot's formula field, `width` wide; blank stores `None`. Returns whether it changed.
+fn formula_field(ui: &mut Ui, slot: &mut Option<String>, width: f32) -> bool {
     let mut text = slot.clone().unwrap_or_default();
     let field = TextEdit::singleline(&mut text)
         .code_editor()
         .hint_text("keeps Engram value")
-        .desired_width(f32::INFINITY);
+        // WHY: a grid cell caps the desired width at last frame's column; a minimum is kept.
+        .min_size(egui::vec2(width, 0.0))
+        .desired_width(width);
     let changed = ui.add(field).changed();
     if changed {
         *slot = (!text.trim().is_empty()).then_some(text);
@@ -703,7 +773,22 @@ fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
                 let edited = match setting.value() {
                     SettingValue::Number(mut value) => {
                         let range = setting_range(setting.name());
-                        ui.add(egui::DragValue::new(&mut value).speed(0.5).range(range));
+                        let field = egui::DragValue::new(&mut value).speed(0.5).range(range);
+                        let field = if setting.name() == "WrapWidth" {
+                            field.custom_formatter(|value, _| {
+                                if value <= 0.0 {
+                                    "window edge".to_owned()
+                                } else {
+                                    format!("{value}")
+                                }
+                            })
+                        } else {
+                            field
+                        };
+                        let response = ui.add(field);
+                        if let Some(help) = setting_help(setting.name()) {
+                            response.on_hover_text(help);
+                        }
                         SettingValue::Number(value)
                     }
                     SettingValue::OnOff(mut on) => {
@@ -721,6 +806,18 @@ fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
                 ui.end_row();
             }
         });
+}
+
+/// What a setting's field says when hovered; most say nothing more than their name.
+fn setting_help(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "WrapWidth" => {
+            "How wide a line gets before its words go on to the next, in logical pixels. 0 wraps at \
+             the window's edge, so words never run off it."
+        }
+        "TypeWriterSpeed" => "Characters a second. 0 shows the whole text at once.",
+        _ => return None,
+    })
 }
 
 /// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
@@ -758,6 +855,21 @@ fn text_values(ui: &mut Ui, text: &mut Text, fonts: &SystemFonts) {
             ui.radio_value(&mut text.alignment, alignment, label);
         }
     });
+    ui.horizontal(|ui| {
+        ui.label("Lines grow");
+        for (grows, label) in [
+            (TextGrowth::Up, "up"),
+            (TextGrowth::Both, "both ways"),
+            (TextGrowth::Down, "down"),
+        ] {
+            ui.radio_value(&mut text.grows, grows, label);
+        }
+    })
+    .response
+    .on_hover_text(
+        "For words of several lines, such as a chat history: up keeps the newest line where X and \
+         Y place it, and the older ones rise above it.",
+    );
 }
 
 fn end_caps(ui: &mut Ui, caps: &mut EndCaps) {
@@ -974,12 +1086,51 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::RawInput;
+    use eframe::egui::{Pos2, RawInput, Rect, Vec2};
     use starvizion_model::{Endpoint, GraphPosition, Look, Preset};
 
     use super::*;
     use crate::editor_view::{self, EditorPart, PanelWidths};
     use crate::shell::RightTab;
+
+    #[test]
+    fn the_formula_fields_take_the_width_of_the_panel() {
+        let context = egui::Context::default();
+        let mut filled = Slots::default();
+        let check = SynapseCheck::default();
+        let settings = vec!["TypeWriterSpeed".to_owned()];
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 900.0));
+        // WHY: a grid settles its columns over passes; a field must be wide from the second on.
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                ..RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                slots(ui, &mut filled, &settings, true, &check);
+            });
+            output.textures_delta.clear();
+        }
+        let fields: Vec<Rect> = context.viewport(|viewport| {
+            let widgets = &viewport.prev_pass.widgets;
+            let layers: Vec<_> = widgets.layer_ids().collect();
+            layers
+                .into_iter()
+                .flat_map(|layer| widgets.get_layer(layer))
+                .filter(|widget| widget.sense.senses_drag() && widget.sense.is_focusable())
+                .map(|widget| widget.rect)
+                .collect()
+        });
+        assert_eq!(
+            fields.len(),
+            8,
+            "X, Y, Rotation, Colour, Glow, Opacity, Text, a setting"
+        );
+        for field in &fields {
+            assert!(field.width() > 200.0, "too narrow: {field:?}");
+            assert!(field.right() <= 400.0, "wider than the panel: {field:?}");
+        }
+    }
 
     #[test]
     fn the_text_slot_is_a_field_with_a_text_engram_or_a_formula_kept() {

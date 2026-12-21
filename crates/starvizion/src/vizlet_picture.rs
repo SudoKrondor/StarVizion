@@ -7,10 +7,10 @@
 //! (D55); glow, edge fade and edge line are not yet. How much a type-writer Text shows is
 //! `typewriter.rs`'s work, each frame.
 
-use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2, pos2};
+use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     CaptureBackground, EndCaps, Engram, Paint, Point, Rgba, SettingValue, Shape, TextAlignment,
-    Vizlet,
+    TextGrowth, Vizlet,
 };
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Layer, Primitive, Shadow, Style, TextFont, Turn,
@@ -109,6 +109,16 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let from_centre = Vec2::new(to_f32(drawn.x), to_f32(drawn.y)).clamp(-half, half);
     let anchor_at = half.to_pos2() + from_centre;
     let mut layer = layer(&drawn.engram, anchor_at)?;
+    if let Primitive::Text {
+        anchor,
+        alignment,
+        size,
+        wrap,
+        ..
+    } = &mut layer.primitive
+    {
+        *wrap = wrap_width(&drawn.engram, *anchor, *alignment, *size, half.x * 2.0);
+    }
     let degrees = drawn.rotation.rem_euclid(360.0);
     if degrees != 0.0 {
         layer.turn = Some(Turn {
@@ -117,6 +127,20 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
         });
     }
     Some(layer)
+}
+
+/// How wide a Text's lines get before they wrap (D57): up to the window's edge on the side or
+/// sides its alignment grows towards, or its `WrapWidth` if that is narrower and above 0. Never
+/// narrower than its font size, so a word still shows a letter to a line at the very edge.
+fn wrap_width(engram: &Engram, anchor: Pos2, alignment: Align2, size: f32, window: f32) -> f32 {
+    let room = match alignment.x() {
+        Align::Min => window - anchor.x,
+        Align::Center => 2.0 * anchor.x.min(window - anchor.x),
+        Align::Max => anchor.x,
+    };
+    let asked = number(engram, "WrapWidth");
+    let width = if asked > 0.0 { asked.min(room) } else { room };
+    width.max(size)
 }
 
 /// Where the rotation pivot of `engram` is with its size anchor at `anchor_at`.
@@ -171,7 +195,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         // the centre instead of its anchor (Krondor, 2026-12-11).
         Shape::Text(text) => Primitive::Text {
             anchor: center,
-            alignment: text_alignment(text.alignment),
+            alignment: text_alignment(text.alignment, text.grows),
             content: text.content.clone(),
             size: number(engram, "FontSize"),
             font: TextFont {
@@ -180,6 +204,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
                 italic: on_off(engram, "Italic"),
             },
             shown: None,
+            wrap: f32::INFINITY,
         },
         shape => {
             let form = form(engram, shape);
@@ -398,13 +423,20 @@ fn color32(color: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
-/// Where the anchor sits on the text: its left end, its middle or its right end.
-fn text_alignment(alignment: TextAlignment) -> Align2 {
-    match alignment {
-        TextAlignment::Left => Align2::LEFT_CENTER,
-        TextAlignment::Center => Align2::CENTER_CENTER,
-        TextAlignment::Right => Align2::RIGHT_CENTER,
-    }
+/// Where the anchor sits on the text: its left end, its middle or its right end, and its bottom
+/// for a Text growing up, its top for one growing down, its middle for one growing both ways.
+fn text_alignment(alignment: TextAlignment, grows: TextGrowth) -> Align2 {
+    let x = match alignment {
+        TextAlignment::Left => Align::LEFT,
+        TextAlignment::Center => Align::Center,
+        TextAlignment::Right => Align::RIGHT,
+    };
+    let y = match grows {
+        TextGrowth::Up => Align::BOTTOM,
+        TextGrowth::Both => Align::Center,
+        TextGrowth::Down => Align::TOP,
+    };
+    Align2([x, y])
 }
 
 #[cfg(test)]
@@ -565,7 +597,35 @@ mod tests {
                 size: 16.0,
                 font: TextFont::default(),
                 shown: None,
+                wrap: f32::INFINITY,
             }
+        );
+    }
+
+    #[test]
+    fn a_text_wraps_at_the_window_edge_or_its_wrap_width_if_narrower() {
+        let mut label = engram("Text", Rgba::WHITE);
+        let at = |x| Pos2::new(x, 100.0);
+        let width = |label: &Engram, x, alignment| wrap_width(label, at(x), alignment, 16.0, 300.0);
+        assert_eq!(width(&label, 100.0, Align2::LEFT_CENTER), 200.0);
+        assert_eq!(width(&label, 100.0, Align2::CENTER_CENTER), 200.0);
+        assert_eq!(width(&label, 250.0, Align2::CENTER_CENTER), 100.0);
+        assert_eq!(width(&label, 100.0, Align2::RIGHT_CENTER), 100.0);
+        assert_eq!(
+            width(&label, 299.0, Align2::LEFT_CENTER),
+            16.0,
+            "a letter still fits"
+        );
+        for setting in label.settings_mut() {
+            if setting.name() == "WrapWidth" {
+                setting.set(SettingValue::Number(150.0)).unwrap();
+            }
+        }
+        assert_eq!(width(&label, 0.0, Align2::LEFT_CENTER), 150.0);
+        assert_eq!(
+            width(&label, 200.0, Align2::LEFT_CENTER),
+            100.0,
+            "the window is narrower"
         );
     }
 
@@ -601,6 +661,22 @@ mod tests {
         );
         assert_eq!(typewriter_speed(&label), Some(30.0));
         assert_eq!(typewriter_speed(&engram("Rectangle", Rgba::WHITE)), None);
+    }
+
+    #[test]
+    fn a_text_growing_up_is_anchored_at_its_bottom_and_down_at_its_top() {
+        assert_eq!(
+            text_alignment(TextAlignment::Left, TextGrowth::Up),
+            Align2::LEFT_BOTTOM
+        );
+        assert_eq!(
+            text_alignment(TextAlignment::Center, TextGrowth::Both),
+            Align2::CENTER_CENTER
+        );
+        assert_eq!(
+            text_alignment(TextAlignment::Right, TextGrowth::Down),
+            Align2::RIGHT_TOP
+        );
     }
 
     #[test]

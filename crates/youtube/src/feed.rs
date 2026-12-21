@@ -2,16 +2,25 @@
 //! These are the YouTube Signals a Vizlet reads (`docs/signals-and-synapses.md`, YouTube Chat
 //! Signals).
 
+use std::collections::VecDeque;
+
 use crate::connection::{ChatEvent, ChatStatus};
 use crate::message::{ChatMessage, Membership, SuperChat};
 
-/// The most an `age` field counts to, in seconds. It stays there, as it reads before the first
-/// event of its kind, so an idle stream gives a Vizlet nothing to evaluate.
-pub const AGE_LIMIT: f64 = 60.0;
+/// The most an `age` field counts to, in seconds: ten minutes. It stays there, as it reads before
+/// the first event of its kind, so an idle stream gives a Vizlet nothing to evaluate.
+pub const AGE_LIMIT: f64 = 600.0;
 
 /// How long a `showing` field is true after its event, in seconds, unless the Signal node reading
 /// it says otherwise. What the Signals panel shows.
 pub const SHOWING_SECONDS: f64 = 5.0;
+
+/// How many lines `chat.history` holds unless the Signal node reading it says otherwise. What the
+/// Signals panel shows.
+pub const HISTORY_LINES: usize = 5;
+
+/// The most chat lines kept for `chat.history`.
+pub const MOST_HISTORY_LINES: usize = 50;
 
 /// What the chat connection has reported, kept as fields. Values stay after a disconnect, like a
 /// missing device's last values.
@@ -25,6 +34,7 @@ pub struct ChatFeed {
     chat_message: String,
     chat_count: u32,
     chat_at: Option<f64>,
+    history: History,
     super_chat: Option<SuperChat>,
     super_chat_count: u32,
     super_chat_at: Option<f64>,
@@ -83,6 +93,7 @@ impl ChatFeed {
     pub fn receive(&mut self, message: ChatMessage, now: f64) {
         match message {
             ChatMessage::Chat { author, text } => {
+                self.history.add(&author, &text);
                 self.chat_author = author;
                 self.chat_message = text;
                 self.chat_count = self.chat_count.saturating_add(1);
@@ -141,7 +152,14 @@ impl ChatFeed {
         self.age(kind, now) < AGE_LIMIT
     }
 
-    /// The field `name` at `now`, with `showing` fields true for [`SHOWING_SECONDS`].
+    /// The latest `lines` chat lines, "Author: message", oldest first, one to a line: fewer
+    /// before that many have come.
+    pub fn history(&self, lines: usize) -> &str {
+        self.history.latest(lines)
+    }
+
+    /// The field `name` at `now`, with `showing` fields true for [`SHOWING_SECONDS`] and
+    /// `chat.history` [`HISTORY_LINES`] long.
     pub fn field(&self, name: &str, now: f64) -> Option<FieldValue<'_>> {
         let fields = self.fields(now);
         let found = fields.into_iter().find(|field| field.name == name)?;
@@ -152,7 +170,7 @@ impl ChatFeed {
     /// Every field at `now`, in the order the Signals panel lists them. The counts rise by one
     /// with each event, so a Vizlet can tell a new one from the last one again; `age` and
     /// `showing` give an event a length, as holding a button does.
-    pub fn fields(&self, now: f64) -> [Field<'_>; 20] {
+    pub fn fields(&self, now: f64) -> [Field<'_>; 21] {
         let super_chat = self.super_chat.as_ref();
         let membership = self.membership.as_ref();
         let age = |kind| FieldValue::Number(self.age(kind, now));
@@ -161,6 +179,10 @@ impl ChatFeed {
             field("connected", FieldValue::Boolean(self.is_connected())),
             field("chat.author", FieldValue::Text(&self.chat_author)),
             field("chat.message", FieldValue::Text(&self.chat_message)),
+            field(
+                "chat.history",
+                FieldValue::Text(self.history(HISTORY_LINES)),
+            ),
             field("chat.count", FieldValue::Number(f64::from(self.chat_count))),
             field("chat.age", age(EventKind::Chat)),
             field("chat.showing", showing(EventKind::Chat)),
@@ -212,6 +234,47 @@ impl ChatFeed {
                 }),
             ),
         ]
+    }
+}
+
+/// The latest [`MOST_HISTORY_LINES`] chat lines as one text, so any number of the latest is a
+/// slice of it, with no text built per Vizlet or per frame.
+#[derive(Debug, Default)]
+struct History {
+    text: String,
+    /// Where each line starts in `text`, oldest first.
+    starts: VecDeque<usize>,
+}
+
+impl History {
+    fn add(&mut self, author: &str, message: &str) {
+        if !self.text.is_empty() {
+            self.text.push('\n');
+        }
+        self.starts.push_back(self.text.len());
+        self.text.push_str(author);
+        self.text.push_str(": ");
+        // WHY: a line break inside a message would read as two chat lines.
+        let one_line = message.split(['\r', '\n']).filter(|part| !part.is_empty());
+        for (at, part) in one_line.enumerate() {
+            if at > 0 {
+                self.text.push(' ');
+            }
+            self.text.push_str(part);
+        }
+        if self.starts.len() > MOST_HISTORY_LINES {
+            self.starts.pop_front();
+            let cut = self.starts[0];
+            self.text.drain(..cut);
+            for start in &mut self.starts {
+                *start -= cut;
+            }
+        }
+    }
+
+    fn latest(&self, lines: usize) -> &str {
+        let first = self.starts.len().saturating_sub(lines);
+        self.starts.get(first).map_or("", |&at| &self.text[at..])
     }
 }
 
@@ -302,6 +365,46 @@ mod tests {
             FieldValue::Text("12 months!")
         );
         assert_eq!(value(&feed, "membership.count"), FieldValue::Number(1.0));
+    }
+
+    fn chat(feed: &mut ChatFeed, author: &str, text: &str) {
+        let message = ChatMessage::Chat {
+            author: author.to_owned(),
+            text: text.to_owned(),
+        };
+        feed.receive(message, 0.0);
+    }
+
+    #[test]
+    fn the_history_holds_the_latest_lines_oldest_first() {
+        let mut feed = ChatFeed::default();
+        assert_eq!(feed.history(5), "");
+        chat(&mut feed, "Ann", "hi");
+        chat(&mut feed, "Bo", "o7");
+        chat(&mut feed, "Cy", "gg");
+        assert_eq!(feed.history(5), "Ann: hi\nBo: o7\nCy: gg");
+        assert_eq!(feed.history(2), "Bo: o7\nCy: gg");
+        assert_eq!(feed.history(0), "");
+        assert_eq!(
+            value(&feed, "chat.history"),
+            FieldValue::Text("Ann: hi\nBo: o7\nCy: gg")
+        );
+        feed.receive(super_chat("thanks"), 0.0);
+        assert_eq!(feed.history(1), "Cy: gg", "a Super Chat is not a chat line");
+    }
+
+    #[test]
+    fn the_history_keeps_fifty_lines_and_a_message_on_one_line() {
+        let mut feed = ChatFeed::default();
+        for number in 0..60 {
+            chat(&mut feed, "Viewer", &number.to_string());
+        }
+        let all = feed.history(MOST_HISTORY_LINES + 10);
+        assert_eq!(all.lines().count(), MOST_HISTORY_LINES);
+        assert!(all.starts_with("Viewer: 10\n"), "{all}");
+        assert!(all.ends_with("\nViewer: 59"), "{all}");
+        chat(&mut feed, "Ann", "two\r\nlines\n");
+        assert_eq!(feed.history(1), "Ann: two lines");
     }
 
     #[test]

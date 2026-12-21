@@ -7,6 +7,7 @@
 
 use crate::engram::{
     Anchor, EndCaps, Line, Path, Point, Setting, SettingValue, Shape, Text, TextAlignment,
+    TextGrowth,
 };
 
 use SettingValue::{Number, OnOff};
@@ -211,13 +212,15 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
             ("Thickness", Number(2.0)),
         ],
         Shape::Heart => &[("Size", Number(30.0)), ("WidthToHeightRatio", Number(1.0))],
-        // WHY: the type-writer speed is in characters a second.
+        // WHY: the type-writer speed is in characters a second; a WrapWidth of 0 wraps at the
+        // window's edge (D57).
         Shape::Text(_) => &[
             ("FontSize", Number(16.0)),
             ("Bold", OnOff(false)),
             ("Italic", OnOff(false)),
             ("TypeWriter", OnOff(false)),
             ("TypeWriterSpeed", Number(20.0)),
+            ("WrapWidth", Number(0.0)),
         ],
     }
 }
@@ -262,6 +265,7 @@ fn text() -> Shape {
         content: "Text".to_owned(),
         font_family: None,
         alignment: TextAlignment::Center,
+        grows: TextGrowth::Both,
     })
 }
 

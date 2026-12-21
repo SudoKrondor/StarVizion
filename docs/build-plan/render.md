@@ -72,6 +72,26 @@ only when something it shows changed.
 
 Hand-off notes, newest first:
 
+- 2026-12-21 (Krondor's request, not a slice): a Text wraps ([D57](../DECISIONS.md#d57-a-text-wraps-at-the-windows-edge-or-its-wrapwidth-and-a-setting-a-shape-gains-loads-with-its-default)). `Primitive::Text`
+  has a `wrap` width (egui's `LayoutJob::wrap.max_width`), worked out in `vizlet_picture::wrap_width` from the
+  window's edge and the new `WrapWidth` setting. Engram files missing a setting the shape has gained load with its
+  default (`model/src/engram.rs`, `TryFrom<StoredEngram>`). The Synapse's formula fields were 40 px wide in their
+  grid (a grid cell caps a field's width at last frame's column); each now has a minimum width
+  (`node_panel::formula_field`).
+
+- 2026-12-21 (Krondor's request, not a slice): a basic chat box ([D56](../DECISIONS.md#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes)).
+  - `chat.history` is kept by `ChatFeed` as one text of the latest 50 lines (`feed.rs`, `History`), so a node's
+    line count is a slice of it, with nothing built per frame. The node's count is `SourceSignal::history_lines`,
+    set in the Selected Node panel (`node_panel::SourceEdit`).
+  - A Text of several lines: `render::paint` sets each line by the horizontal alignment (egui's `LayoutJob::halign`,
+    which lays centred lines around x = 0, so the galley's own corner is taken off), and the Text's `TextGrowth` is
+    the vertical part of its `Align2` (`vizlet_picture::text_alignment`).
+  - The type-writer's carry-on also takes whole lines off the front of the old words (`typewriter::carried_over`).
+  - `showing` and `age` go to ten minutes; `showing_seconds` is now a `NonZeroU16` (the file stores a number, so old
+    files load).
+  - To check (Krondor, Linux): Try chat lines fill a chat box growing up; its type-writer types only the new line;
+    a Super Chat shown above it for a few minutes with `superchat.showing` set to 180 s.
+
 - 2026-12-21 (Krondor's request, not a slice): a Text Engram is drawn in its font, bold and italic, with a drop
   shadow and the type-writer ([D55](../DECISIONS.md#d55-a-text-engram-is-drawn-in-an-installed-font-with-bold-italic-a-drop-shadow-and-a-type-writer)).
   - New dependency `fontdb` (approved by Krondor): the installed fonts, found once on a "fonts" thread at start

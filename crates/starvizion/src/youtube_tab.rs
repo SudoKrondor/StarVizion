@@ -7,7 +7,8 @@ use std::time::Duration;
 use eframe::egui::{self, Color32, RichText, Ui};
 use starvizion_model::{SourceSignal, YOUTUBE};
 use starvizion_youtube::{
-    ChatStatus, EndReason, EventKind, FieldValue, MembershipKind, SHOWING_SECONDS, video_id,
+    ChatStatus, EndReason, EventKind, FieldValue, HISTORY_LINES, MembershipKind, SHOWING_SECONDS,
+    video_id,
 };
 
 use crate::signals_panel::{self, CONNECTED, DraggedSignal, MISSING};
@@ -265,7 +266,12 @@ fn hover_text(name: &str, value: FieldValue<'_>) -> String {
              graph sets its own seconds."
         )
     } else if name.ends_with(".age") {
-        "Seconds since the latest event, up to 60.".to_owned()
+        "Seconds since the latest event, up to 10 minutes (600).".to_owned()
+    } else if name.ends_with(".history") {
+        format!(
+            "The latest {HISTORY_LINES} chat lines, oldest first; its node on the graph sets its \
+             own number of lines, up to 50."
+        )
     } else if let FieldValue::Text(text) = value {
         text.to_owned()
     } else {
@@ -298,7 +304,13 @@ fn field_value(ui: &mut Ui, name: &str, value: FieldValue<'_>) {
             ui.weak("(empty)");
         }
         FieldValue::Text(text) => {
-            ui.add(egui::Label::new(text).truncate());
+            // WHY: a row has room for one line; for a history, the newest is the one to see.
+            let lines = text.lines().count();
+            let shown = match text.lines().last() {
+                Some(last) if lines > 1 => format!("({lines} lines) {last}"),
+                _ => text.to_owned(),
+            };
+            ui.add(egui::Label::new(shown).truncate());
         }
     }
 }

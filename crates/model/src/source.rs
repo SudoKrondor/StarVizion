@@ -2,17 +2,24 @@
 //! (D53, `docs/signals-and-synapses.md`, Data Source Signals). The sources and their fields are
 //! listed here, so a file names a field but never repeats its type.
 
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU16};
 
 use serde::{Deserialize, Serialize};
 
 use crate::ValueType;
 
 /// How long a `showing` field is true after its event when its node does not say: 5 seconds.
-pub const SHOWING_SECONDS: u8 = 5;
+pub const SHOWING_SECONDS: u16 = 5;
 
-/// The most seconds a node can keep a `showing` field true; also where `age` stops counting.
-pub const MOST_SHOWING_SECONDS: u8 = 60;
+/// The most seconds a node can keep a `showing` field true, ten minutes, so a Super Chat can stay
+/// on screen a while (D56); also where `age` stops counting.
+pub const MOST_SHOWING_SECONDS: u16 = 600;
+
+/// How many chat lines a `history` field holds when its node does not say (D56).
+pub const HISTORY_LINES: u8 = 5;
+
+/// The most chat lines a node can ask a `history` field for.
+pub const MOST_HISTORY_LINES: u8 = 50;
 
 /// One field of one data source, "YouTube's latest Super Chat author", found again by its names.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -24,7 +31,11 @@ pub struct SourceSignal {
     /// For a `showing` field, how many seconds it stays true after its event; `None` is
     /// [`SHOWING_SECONDS`]. Other fields ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub showing_seconds: Option<NonZeroU8>,
+    pub showing_seconds: Option<NonZeroU16>,
+    /// For a `history` field, how many of the latest lines it holds; `None` is
+    /// [`HISTORY_LINES`]. Other fields ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_lines: Option<NonZeroU8>,
 }
 
 /// A built-in data source and the fields it offers.
@@ -49,7 +60,8 @@ const fn field(name: &'static str, value_type: ValueType) -> SourceField {
 }
 
 /// The YouTube live chat (D31). Each kind of event has its latest fields, a count that rises by
-/// one with each, its `age` in seconds and `showing`, true for a while after it (D53).
+/// one with each, its `age` in seconds and `showing`, true for a while after it (D53). The chat
+/// also has its latest lines, "Author: message", oldest first (D56).
 pub const YOUTUBE: DataSource = DataSource {
     id: "youtube",
     name: "YouTube",
@@ -57,6 +69,7 @@ pub const YOUTUBE: DataSource = DataSource {
         field("connected", ValueType::Boolean),
         field("chat.author", ValueType::Text),
         field("chat.message", ValueType::Text),
+        field("chat.history", ValueType::Text),
         field("chat.count", ValueType::Number),
         field("chat.age", ValueType::Number),
         field("chat.showing", ValueType::Boolean),
@@ -91,6 +104,7 @@ impl SourceSignal {
             source: source.to_owned(),
             field: field.to_owned(),
             showing_seconds: None,
+            history_lines: None,
         }
     }
 
@@ -122,10 +136,22 @@ impl SourceSignal {
 
     /// How many seconds a `showing` field stays true after its event, from 1 to
     /// [`MOST_SHOWING_SECONDS`].
-    pub fn showing_seconds(&self) -> u8 {
+    pub fn showing_seconds(&self) -> u16 {
         self.showing_seconds
-            .map_or(SHOWING_SECONDS, NonZeroU8::get)
+            .map_or(SHOWING_SECONDS, NonZeroU16::get)
             .min(MOST_SHOWING_SECONDS)
+    }
+
+    /// Whether it is a `history` field, the latest chat lines.
+    pub fn is_history(&self) -> bool {
+        self.field.ends_with(".history")
+    }
+
+    /// How many of the latest lines a `history` field holds, from 1 to [`MOST_HISTORY_LINES`].
+    pub fn history_lines(&self) -> u8 {
+        self.history_lines
+            .map_or(HISTORY_LINES, NonZeroU8::get)
+            .min(MOST_HISTORY_LINES)
     }
 
     /// "YouTube superchat.author", or the source's id if StarVizion does not have it.
@@ -165,12 +191,29 @@ mod tests {
     }
 
     #[test]
-    fn showing_seconds_default_to_five_and_stop_at_sixty() {
+    fn showing_seconds_default_to_five_and_stop_at_ten_minutes() {
         let mut signal = SourceSignal::new("youtube", "superchat.showing");
         assert!(signal.is_showing());
         assert_eq!(signal.showing_seconds(), SHOWING_SECONDS);
-        signal.showing_seconds = NonZeroU8::new(200);
+        signal.showing_seconds = NonZeroU16::new(300);
+        assert_eq!(signal.showing_seconds(), 300);
+        signal.showing_seconds = NonZeroU16::new(5000);
         assert_eq!(signal.showing_seconds(), MOST_SHOWING_SECONDS);
+    }
+
+    #[test]
+    fn history_lines_default_to_five_and_stop_at_fifty() {
+        let mut signal = SourceSignal::new("youtube", "chat.history");
+        assert!(signal.is_history());
+        assert_eq!(signal.value_type(), Some(ValueType::Text));
+        assert_eq!(signal.history_lines(), HISTORY_LINES);
+        signal.history_lines = NonZeroU8::new(200);
+        assert_eq!(signal.history_lines(), MOST_HISTORY_LINES);
+        let json = serde_json::to_string(&signal).unwrap();
+        assert_eq!(
+            json,
+            r#"{"source":"youtube","field":"chat.history","history_lines":200}"#
+        );
     }
 
     #[test]

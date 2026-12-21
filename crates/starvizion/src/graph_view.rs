@@ -291,15 +291,21 @@ pub fn source_labels(signal: &SourceSignal) -> SignalLabels {
     }
 }
 
-/// The line under a data source field's title: how long a `showing` field stays true, or that
-/// StarVizion has no such field.
+/// The line under a data source field's title: how long a `showing` field stays true, how many
+/// lines a `history` holds, or that StarVizion has no such field.
 fn source_summary(signal: &SourceSignal) -> Option<String> {
     if signal.value_type().is_none() {
-        return Some("not a field StarVizion has".to_owned());
+        Some("not a field StarVizion has".to_owned())
+    } else if signal.is_showing() {
+        Some(format!(
+            "true for {} s after each",
+            signal.showing_seconds()
+        ))
+    } else if signal.is_history() {
+        Some(format!("the latest {} lines", signal.history_lines()))
+    } else {
+        None
     }
-    signal
-        .is_showing()
-        .then(|| format!("true for {} s after each", signal.showing_seconds()))
 }
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates

@@ -3,6 +3,8 @@
 //!
 //! - Words that are not the old ones with more added start again from their first character.
 //! - Words that only add to the old ones carry on from where the old ones had got to.
+//! - Words whose first lines are gone and the rest only add, as a chat history scrolls, carry on
+//!   too: the lines left stay as typed and only the new ones type (D56).
 //! - A speed of 0 or less shows the whole text at once.
 
 use starvizion_render::Primitive;
@@ -60,11 +62,13 @@ impl TypeWriters {
                 }
             };
             if kept.words != *content {
-                kept.since = if content.starts_with(&kept.words) {
+                kept.since = match carried_over(&kept.words, content) {
                     // WHY: what was already typed stays; only the added characters appear.
-                    now - typed(kept.words.chars().count(), kept.since, now, speed) as f64 / speed
-                } else {
-                    now
+                    Some(dropped) => {
+                        let typed = typed(kept.words.chars().count(), kept.since, now, speed);
+                        now - typed.saturating_sub(dropped) as f64 / speed
+                    }
+                    None => now,
                 };
                 kept.words.clone_from(content);
             }
@@ -75,6 +79,27 @@ impl TypeWriters {
         }
         still_typing
     }
+}
+
+/// Whether `new` keeps what `old` had typed: `new` starts with `old`, or with what is left of
+/// it once whole lines are taken off its front. Gives how many characters were taken off.
+fn carried_over(old: &str, new: &str) -> Option<usize> {
+    if new.starts_with(old) {
+        return Some(0);
+    }
+    let breaks = old
+        .char_indices()
+        .filter(|&(_, character)| character == '\n');
+    let mut dropped = 0;
+    let mut from = 0;
+    for (at, _) in breaks {
+        dropped += old[from..=at].chars().count();
+        from = at + 1;
+        if new.starts_with(&old[from..]) {
+            return Some(dropped);
+        }
+    }
+    None
 }
 
 /// How many of `characters` are typed at `now`, typing at `speed` characters a second since
@@ -107,6 +132,7 @@ mod tests {
                     size: 16.0,
                     font: TextFont::default(),
                     shown: None,
+                    wrap: f32::INFINITY,
                 },
                 paint: Paint::Solid(Color32::WHITE),
                 opacity: 1.0,
@@ -177,6 +203,38 @@ mod tests {
             (Some(0), true),
             "different words start again"
         );
+    }
+
+    #[test]
+    fn a_scrolling_history_keeps_the_lines_left_and_types_only_the_new_one() {
+        let mut typewriters = TypeWriters::default();
+        frame(&mut typewriters, "A: hi\nB: o7", 0.0, 4.0);
+        assert_eq!(frame(&mut typewriters, "A: hi\nB: o7", 5.0, 4.0).0, None);
+        // "A: hi\n" (6 characters) scrolls away and "C: gg" comes in below "B: o7".
+        assert_eq!(
+            frame(&mut typewriters, "B: o7\nC: gg", 5.0, 4.0),
+            (Some(5), true),
+            "\"B: o7\" stays typed"
+        );
+        assert_eq!(frame(&mut typewriters, "B: o7\nC: gg", 5.5, 4.0).0, Some(7));
+        assert_eq!(
+            frame(&mut typewriters, "Z: new\nY: lines", 5.5, 4.0).0,
+            Some(0),
+            "lines that are not the old ones start again"
+        );
+    }
+
+    #[test]
+    fn what_carries_over_is_the_old_words_or_their_last_lines() {
+        assert_eq!(carried_over("o7", "o7 Cmdr"), Some(0));
+        assert_eq!(carried_over("a\nb\nc", "b\nc\nd"), Some(2));
+        assert_eq!(carried_over("a\nb\nc", "c\nd\ne"), Some(4));
+        assert_eq!(
+            carried_over("é\nb", "b\nc"),
+            Some(2),
+            "counted in characters"
+        );
+        assert_eq!(carried_over("a\nb", "x\ny"), None);
     }
 
     #[test]

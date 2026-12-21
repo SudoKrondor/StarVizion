@@ -40,7 +40,7 @@ pub use device::DeviceIdentity;
 pub use engram::{
     Anchor, AnchorError, Anchors, EndCaps, Engram, FILL_SETTING, Gradient, GradientError,
     GradientStop, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
-    Shape, ShapeKind, Text, TextAlignment,
+    Shape, ShapeKind, Text, TextAlignment, TextGrowth,
 };
 pub use files::{
     DeleteProblem, FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder,
@@ -56,8 +56,8 @@ pub use neuronode::NeuroNode;
 pub use preset::{PRESETS, Preset};
 pub use signal::{Signal, SignalKind};
 pub use source::{
-    DATA_SOURCES, DataSource, MOST_SHOWING_SECONDS, SHOWING_SECONDS, SourceField, SourceSignal,
-    YOUTUBE, data_source,
+    DATA_SOURCES, DataSource, HISTORY_LINES, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
+    SHOWING_SECONDS, SourceField, SourceSignal, YOUTUBE, data_source,
 };
 pub use synapse::{
     FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y, Local,

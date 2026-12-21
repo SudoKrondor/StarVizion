@@ -102,7 +102,11 @@ pub struct Text {
     pub content: String,
     /// `None` uses the bundled font.
     pub font_family: Option<String>,
+    /// Where each line sits: left, centre or right of the point X and Y place.
     pub alignment: TextAlignment,
+    /// Which way more lines grow from that point (D56). Left out of the file when both ways.
+    #[serde(default, skip_serializing_if = "TextGrowth::is_both")]
+    pub grows: TextGrowth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +115,24 @@ pub enum TextAlignment {
     Left,
     Center,
     Right,
+}
+
+/// Which way a Text of several lines grows from the point X and Y place (D56): up, so its last
+/// line stays there and a chat rises as lines come in, down from its first line, or both ways
+/// with the point in its middle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextGrowth {
+    Up,
+    #[default]
+    Both,
+    Down,
+}
+
+impl TextGrowth {
+    pub fn is_both(&self) -> bool {
+        *self == TextGrowth::Both
+    }
 }
 
 /// One named setting of a shape, such as a Rectangle's `Width`. Its name and type never change.
@@ -521,8 +543,9 @@ struct StoredEngram {
 impl TryFrom<StoredEngram> for Engram {
     type Error = String;
 
-    /// Refuses settings that are not exactly the shape's (a missing, extra or retyped one) and
-    /// numbers that are not finite.
+    /// Refuses settings that are not the shape's (an extra, repeated or retyped one) and numbers
+    /// that are not finite. A setting the shape has gained since the file was saved is added
+    /// with its default, so a new setting never stops an old file loading (D57).
     fn try_from(stored: StoredEngram) -> Result<Engram, String> {
         if let Some(setting) = stored
             .settings
@@ -535,13 +558,16 @@ impl TryFrom<StoredEngram> for Engram {
             .to_string());
         }
         let expected = Preset::shape_settings(&stored.shape);
-        let matches = stored.settings.len() == expected.len()
-            && expected.iter().all(|wanted| {
-                stored.settings.iter().any(|setting| {
-                    setting.name == wanted.name && setting.value.same_type(wanted.value)
-                })
-            });
-        if !matches {
+        let its_own = stored.settings.iter().enumerate().all(|(at, setting)| {
+            let once = !stored.settings[..at]
+                .iter()
+                .any(|earlier| earlier.name == setting.name);
+            let wanted = expected
+                .iter()
+                .any(|wanted| wanted.name == setting.name && wanted.value.same_type(setting.value));
+            once && wanted
+        });
+        if !its_own {
             let names: Vec<&str> = expected.iter().map(Setting::name).collect();
             return Err(format!(
                 "the settings of a {:?} Engram must be {}",
@@ -549,12 +575,22 @@ impl TryFrom<StoredEngram> for Engram {
                 names.join(", ")
             ));
         }
+        let settings = expected
+            .into_iter()
+            .map(|wanted| {
+                let found = stored
+                    .settings
+                    .iter()
+                    .find(|setting| setting.name == wanted.name);
+                found.cloned().unwrap_or(wanted)
+            })
+            .collect();
         Ok(Engram {
             id: stored.id,
             name: stored.name,
             shape: stored.shape,
             preset: stored.preset,
-            settings: stored.settings,
+            settings,
             look: stored.look,
             anchors: stored.anchors,
         })
@@ -781,19 +817,49 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_engram_whose_settings_do_not_match_its_shape_is_refused() {
+    fn a_stored_engram_with_a_setting_its_shape_does_not_have_is_refused() {
         let engram = Engram::new(
             "Box",
             Preset::named("Rectangle").unwrap(),
             Look::solid(Rgba::WHITE),
         );
+        let saved = serde_json::to_value(&engram).unwrap();
+        let refused = |change: &dyn Fn(&mut Vec<serde_json::Value>)| {
+            let mut value = saved.clone();
+            change(value["settings"].as_array_mut().unwrap());
+            serde_json::from_value::<Engram>(value)
+                .unwrap_err()
+                .to_string()
+        };
+        let extra = refused(&|settings| {
+            settings.push(serde_json::json!({"name": "Sparkle", "value": 1.0}));
+        });
+        assert!(extra.contains("Height"), "{extra}");
+        refused(&|settings| settings[0]["value"] = serde_json::json!(true));
+        refused(&|settings| {
+            let again = settings[0].clone();
+            settings.push(again);
+        });
+    }
+
+    #[test]
+    fn a_setting_a_shape_gained_since_its_file_was_saved_gets_its_default() {
+        let mut engram = Engram::new(
+            "Box",
+            Preset::named("Rectangle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        engram.settings_mut()[0]
+            .set(SettingValue::Number(7.0))
+            .unwrap();
         let mut value = serde_json::to_value(&engram).unwrap();
         value["settings"]
             .as_array_mut()
             .unwrap()
             .retain(|setting| setting["name"] != "Height");
-        let error = serde_json::from_value::<Engram>(value).unwrap_err();
-        assert!(error.to_string().contains("Height"), "{error}");
+        let loaded: Engram = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.settings, engram.settings, "in the shape's order");
+        assert_eq!(loaded.setting("Width"), Some(SettingValue::Number(7.0)));
     }
 
     #[test]
