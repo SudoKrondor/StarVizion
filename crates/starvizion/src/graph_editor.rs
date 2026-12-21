@@ -36,6 +36,7 @@ use starvizion_model::{
 };
 
 use crate::device_names::DeviceNames;
+use crate::fonts::SystemFonts;
 use crate::graph_view::{
     self, Badge, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, SignalLabels, Socket,
     Source, Tint, Unwire,
@@ -363,6 +364,7 @@ impl GraphEditor {
         library: &mut Library,
         signals: &SignalTable,
         names: &mut DeviceNames,
+        fonts: &SystemFonts,
     ) -> PanelEdits {
         let mut edits = PanelEdits::default();
         let Some(id) = self.focused() else {
@@ -389,7 +391,8 @@ impl GraphEditor {
                         }
                         Source::Node(node) => {
                             let check = &mut self.synapse_check;
-                            edit_node(ui, vizlet, node, library, (signals, names), check)
+                            let panel = (signals, names, fonts);
+                            edit_node(ui, vizlet, node, library, panel, check)
                         }
                     })
                     .inner
@@ -805,7 +808,7 @@ fn edit_node(
     vizlet: &Vizlet,
     node: NodeId,
     library: &Library,
-    (signals, names): (&SignalTable, &mut DeviceNames),
+    (signals, names, fonts): (&SignalTable, &mut DeviceNames, &SystemFonts),
     synapse_check: &mut CheckCache,
 ) -> Option<Item> {
     let graph = &vizlet.graph;
@@ -850,7 +853,7 @@ fn edit_node(
             };
             let mut engram = before.clone();
             let used_by = node_panel::fed_by(graph, node, library);
-            node_panel::engram(ui, &mut engram, &used_by);
+            node_panel::engram(ui, &mut engram, &used_by, fonts);
             (engram != *before).then_some(Item::Engram(engram))
         }
         NodeKind::NeuroNode(item) => {
@@ -2266,11 +2269,12 @@ mod tests {
             .chain([Source::Vizlet])
             .collect();
         let context = egui::Context::default();
+        let fonts = crate::fonts::SystemFonts::none();
         for source in sources {
             editor.documents[0].selected = Some(source);
             let mut edits = PanelEdits::default();
             let mut output = context.run_ui(RawInput::default(), |ui| {
-                edits = editor.selected_node(ui, &mut bench.library, &signals, &mut names);
+                edits = editor.selected_node(ui, &mut bench.library, &signals, &mut names, &fonts);
             });
             output.textures_delta.clear();
             assert!(edits.items.is_empty(), "{source:?}: {:?}", edits.items);

@@ -13,12 +13,13 @@ use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
     EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_SHOWING_SECONDS, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, ShapeKind,
-    Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment, Units, ValueType,
-    Vizlet,
+    NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue, Shadow,
+    ShapeKind, Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment, Units,
+    ValueType, Vizlet,
 };
 
 use crate::device_names::{DeviceNames, numbered};
+use crate::fonts::SystemFonts;
 use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
@@ -164,9 +165,10 @@ pub fn synapse(
 }
 
 /// An Engram: what it draws, what it feeds, its look and its effects. Plain values, no StarCalc.
-pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String]) {
+/// A Text's font is one of `fonts`.
+pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &SystemFonts) {
     kind_card(ui, "ENGRAM", |ui| name_field(ui, &mut engram.name));
-    section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram));
+    section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram, fonts));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()
@@ -186,7 +188,35 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String]) {
         fraction_row(ui, "Edge line", &mut look.edge_line);
         colour_row(ui, "Edge colour", &mut look.edge_color);
         ui.weak("These are base values. A Synapse's slots can change them.");
+        shadow_rows(ui, &mut look.shadow);
     });
+}
+
+/// The drop shadow: on or off, how far it falls and its colour (D55).
+fn shadow_rows(ui: &mut Ui, shadow: &mut Option<Shadow>) {
+    let mut on = shadow.is_some();
+    if ui.checkbox(&mut on, "Drop shadow").changed() {
+        *shadow = on.then_some(Shadow::DEFAULT);
+    }
+    let Some(shadow) = shadow else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label("Shadow X");
+        ui.add(
+            egui::DragValue::new(&mut shadow.x)
+                .speed(0.25)
+                .range(-100.0..=100.0),
+        );
+        ui.label("Y");
+        ui.add(
+            egui::DragValue::new(&mut shadow.y)
+                .speed(0.25)
+                .range(-100.0..=100.0),
+        );
+    });
+    colour_row(ui, "Shadow colour", &mut shadow.color);
+    ui.weak("Logical pixels right and down. The colour's alpha sets how dark it is.");
 }
 
 /// A NeuroNode: its name, whether it is shown, its mode and what draws on it. `mode` is `None`
@@ -631,7 +661,7 @@ fn formula_field(ui: &mut Ui, slot: &mut Option<String>) -> bool {
 }
 
 /// The preset picked, the shape's settings and the values only that shape has.
-fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
+fn what_it_draws(ui: &mut Ui, engram: &mut Engram, fonts: &SystemFonts) {
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.label("Shape");
@@ -652,7 +682,7 @@ fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
     }
     setting_rows(ui, engram);
     if let Some(text) = engram.text_mut() {
-        text_values(ui, text);
+        text_values(ui, text, fonts);
     }
     if let Some(line) = engram.line_mut() {
         end_caps(ui, &mut line.end_caps);
@@ -712,21 +742,12 @@ fn setting_range(name: &str) -> RangeInclusive<f64> {
     }
 }
 
-fn text_values(ui: &mut Ui, text: &mut Text) {
+fn text_values(ui: &mut Ui, text: &mut Text, fonts: &SystemFonts) {
     ui.horizontal(|ui| {
         ui.label("Text");
         ui.add(TextEdit::singleline(&mut text.content).desired_width(f32::INFINITY));
     });
-    ui.horizontal(|ui| {
-        ui.label("Font");
-        let mut family = text.font_family.clone().unwrap_or_default();
-        let field = TextEdit::singleline(&mut family)
-            .hint_text("bundled font")
-            .desired_width(f32::INFINITY);
-        if ui.add(field).changed() {
-            text.font_family = (!family.trim().is_empty()).then_some(family);
-        }
-    });
+    font_choice(ui, &mut text.font_family, fonts);
     ui.horizontal(|ui| {
         ui.label("Align");
         for (alignment, label) in [
@@ -854,6 +875,63 @@ fn type_label(value_type: ValueType) -> &'static str {
 
 fn remove_button(ui: &mut Ui) -> bool {
     ui.small_button("×").on_hover_text("Remove").clicked()
+}
+
+/// What the font list calls the bundled font.
+const BUNDLED_FONT: &str = "Bundled font";
+
+/// The font picker: the bundled font, then every installed family, narrowed by what is typed in
+/// its search field. A family not installed on this computer says it is drawn in the bundled
+/// font (`docs/vizlet-and-node-system.md`, Text Properties).
+fn font_choice(ui: &mut Ui, family: &mut Option<String>, fonts: &SystemFonts) {
+    ui.horizontal(|ui| {
+        ui.label("Font");
+        let search_id = ui.scope_id().with("font_search");
+        egui::ComboBox::from_id_salt("font_family")
+            .selected_text(family.as_deref().unwrap_or(BUNDLED_FONT))
+            .width(ui.available_width())
+            .height(400.0)
+            // WHY: a click in the search field must not close the list.
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(ui, |ui| {
+                let mut search: String =
+                    ui.data(|data| data.get_temp(search_id)).unwrap_or_default();
+                let field = TextEdit::singleline(&mut search).hint_text("search fonts");
+                if ui.add(field).changed() {
+                    ui.data_mut(|data| data.insert_temp(search_id, search.clone()));
+                }
+                if ui
+                    .selectable_label(family.is_none(), BUNDLED_FONT)
+                    .clicked()
+                {
+                    *family = None;
+                    ui.close();
+                }
+                let Some(installed) = fonts.families() else {
+                    ui.weak("Looking for the installed fonts…");
+                    return;
+                };
+                let search = search.to_lowercase();
+                let matching = installed
+                    .iter()
+                    .filter(|name| name.to_lowercase().contains(&search));
+                for name in matching {
+                    let picked = family.as_deref() == Some(name.as_str());
+                    if ui.selectable_label(picked, name).clicked() {
+                        *family = Some(name.clone());
+                        ui.close();
+                    }
+                }
+            });
+    });
+    if let Some(name) = family.as_deref()
+        && fonts.has(name) == Some(false)
+    {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!("⚠ {name} is not installed on this computer: drawn in the bundled font"),
+        );
+    }
 }
 
 fn error_line(ui: &mut Ui, error: Option<&impl ToString>) {

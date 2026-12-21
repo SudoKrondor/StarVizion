@@ -1222,3 +1222,30 @@ Signal socket … go"); to confirm with Alan.*
 *Since StarCalc slice 7 (2026-12-21)* a formula also builds text: `ChatAuthor + ": " + ChatMessage`, or
 `SuperchatAuthor + " sent " + SuperchatAmount`, with `format()` for numbers.
 
+## D55. A Text Engram is drawn in an installed font, with bold, italic, a drop shadow and a type-writer
+
+*Krondor, 2026-12-21, building YouTube chat Vizlets: chat text needs a font that suits the stream, bold and italic,
+and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision 2 overlaps the Glia node in Alan's
+[Synapse mockup](mockups/Synapse-Mockup.html); to go over with Alan.*
+
+1. **The font family is an installed font, picked from a list.** StarVizion looks for the installed fonts once, on
+   a thread of its own at start (`fontdb`; on Linux its `fontconfig` feature finds the font folders as other apps
+   do), and reads a face from disk the first time a Text uses it. Each Vizlet window gets the faces it draws (D47).
+   A font not installed on this computer is drawn in the bundled font, and the Selected Node panel says so under
+   the font.
+2. **Bold and italic use the font's own bold and italic faces.** Where it has none, and always for the bundled font,
+   italic is slanted by egui and bold is drawn twice, a twentieth of the size apart (at least half a point). Bold and
+   Italic stay settings, so a Synapse row can switch them (bold while a Super Chat shows).
+3. **The drop shadow is on the Engram's look, for every shape**, like glow: the drawing again behind it, in one
+   colour whose alpha sets how dark it is, moved X right and Y down in logical pixels. Off by default; switched on
+   it is 2 right, 2 down, black at 60%. A shadow does not blur yet, and a Synapse does not change it yet. The names
+   follow the drop shadow of Alan's Glia proposal (ShadowX, ShadowY, ShadowColour), so it can move into a Glia node.
+4. **The type-writer** (Alan, D33) shows new words a character at a time at `TypeWriterSpeed` characters a second.
+   Words that are not the old ones with more added start again from their first character; words that only add to
+   the old ones carry on from where the old ones had got to. A speed of 0 or less shows the whole text at once. The
+   characters not reached yet keep their place, so the shown ones never move. While it types, the window is drawn
+   every frame; then it stops.
+
+**Not yet:** a soft (blurred) shadow; more text effects (fade in letter by letter, slide in, wave, shake, a scroll
+for long lines), which move each letter on its own and wait for Krondor and Alan to choose them.
+

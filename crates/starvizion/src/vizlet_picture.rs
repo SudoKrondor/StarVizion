@@ -3,14 +3,18 @@
 //! Synapses changed on them, is the runtime's work (`runtime.rs`).
 //!
 //! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
-//! drawn natively (Render slice 12); the effects are not yet.
+//! drawn natively (Render slice 12), and so are a drop shadow and a Text's font, bold and italic
+//! (D55); glow, edge fade and edge line are not yet. How much a type-writer Text shows is
+//! `typewriter.rs`'s work, each frame.
 
 use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     CaptureBackground, EndCaps, Engram, Paint, Point, Rgba, SettingValue, Shape, TextAlignment,
     Vizlet,
 };
-use starvizion_render::{Caps, Dashes, Form, GradientStop, Layer, Primitive, Style, Turn};
+use starvizion_render::{
+    Caps, Dashes, Form, GradientStop, Layer, Primitive, Shadow, Style, TextFont, Turn,
+};
 
 /// The most sides, points or ticks a shape is drawn with.
 // WHY: a count driven by a Synapse could run away to millions and stall the window's drawing
@@ -29,6 +33,17 @@ pub struct Picture {
     pub layers: Vec<Layer>,
     /// Filled before the layers: transparent, or a capture window's solid colour.
     pub background: Color32,
+    /// The Texts whose type-writer is on.
+    pub typewriters: Vec<TypeWriter>,
+}
+
+/// A Text layer whose words appear a character at a time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypeWriter {
+    /// Its place in [`Picture::layers`].
+    pub layer: usize,
+    /// Characters a second.
+    pub speed: f64,
 }
 
 /// An Engram on its way to a window, as the Synapses before it left it: its stored values with
@@ -61,12 +76,31 @@ impl DrawnEngram {
 pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngram>) -> Picture {
     let size = vizlet.window.size;
     let half = Vec2::new(size.width(), size.height()) / 2.0;
-    Picture {
-        layers: engrams
-            .filter_map(|drawn| drawn_layer(drawn, half))
-            .collect(),
-        background: background(vizlet),
+    let mut layers = Vec::new();
+    let mut typewriters = Vec::new();
+    for drawn in engrams {
+        let Some(layer) = drawn_layer(drawn, half) else {
+            continue;
+        };
+        if let Some(speed) = typewriter_speed(&drawn.engram) {
+            typewriters.push(TypeWriter {
+                layer: layers.len(),
+                speed,
+            });
+        }
+        layers.push(layer);
     }
+    Picture {
+        layers,
+        background: background(vizlet),
+        typewriters,
+    }
+}
+
+/// The type-writer speed of a Text whose type-writer is on.
+fn typewriter_speed(engram: &Engram) -> Option<f64> {
+    let typing = matches!(engram.shape(), Shape::Text(_)) && on_off(engram, "TypeWriter");
+    typing.then(|| f64::from(number(engram, "TypeWriterSpeed")))
 }
 
 /// `drawn` in a window whose centre is `half` from its top left corner. Its size anchor stops at
@@ -140,6 +174,12 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
             alignment: text_alignment(text.alignment),
             content: text.content.clone(),
             size: number(engram, "FontSize"),
+            font: TextFont {
+                family: text.font_family.clone(),
+                bold: on_off(engram, "Bold"),
+                italic: on_off(engram, "Italic"),
+            },
+            shown: None,
         },
         shape => {
             let form = form(engram, shape);
@@ -154,6 +194,10 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         paint: paint(&look.color),
         opacity: to_f32(look.opacity),
         turn: None,
+        shadow: look.shadow.map(|shadow| Shadow {
+            offset: Vec2::new(to_f32(shadow.x), to_f32(shadow.y)),
+            color: color32(shadow.color),
+        }),
     })
 }
 
@@ -519,8 +563,44 @@ mod tests {
                 alignment: Align2::CENTER_CENTER,
                 content: "Text".to_owned(),
                 size: 16.0,
+                font: TextFont::default(),
+                shown: None,
             }
         );
+    }
+
+    #[test]
+    fn a_texts_font_bold_italic_shadow_and_type_writer_reach_its_layer() {
+        let mut label = engram("Text", Rgba::WHITE);
+        label.text_mut().unwrap().font_family = Some("DejaVu Sans".to_owned());
+        for setting in label.settings_mut() {
+            let value = match setting.name() {
+                "Bold" | "Italic" | "TypeWriter" => SettingValue::OnOff(true),
+                "TypeWriterSpeed" => SettingValue::Number(30.0),
+                _ => continue,
+            };
+            setting.set(value).unwrap();
+        }
+        label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
+        let layer = layer(&label, CENTER).unwrap();
+        let Primitive::Text { font, .. } = &layer.primitive else {
+            panic!("{:?}", layer.primitive);
+        };
+        let expected = TextFont {
+            family: Some("DejaVu Sans".to_owned()),
+            bold: true,
+            italic: true,
+        };
+        assert_eq!(*font, expected);
+        assert_eq!(
+            layer.shadow,
+            Some(Shadow {
+                offset: Vec2::new(2.0, 2.0),
+                color: Color32::from_rgba_unmultiplied(0, 0, 0, 153),
+            })
+        );
+        assert_eq!(typewriter_speed(&label), Some(30.0));
+        assert_eq!(typewriter_speed(&engram("Rectangle", Rgba::WHITE)), None);
     }
 
     #[test]

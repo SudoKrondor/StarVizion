@@ -153,6 +153,33 @@ pub struct Look {
     pub edge_fade: f64,
     pub edge_line: f64,
     pub edge_color: Rgba,
+    /// A copy of the drawing behind it, offset and in one colour; `None` for no shadow (D55).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
+}
+
+/// A drop shadow: the drawing again, behind it, in `color` (its alpha how dark it is), moved
+/// `x` right and `y` down in logical pixels. The names follow the drop shadow of Alan's Glia
+/// proposal, so it can move there (Krondor, 2026-12-21, D55).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Shadow {
+    pub x: f64,
+    pub y: f64,
+    pub color: Rgba,
+}
+
+impl Shadow {
+    /// The shadow a pilot switches on: 2 pixels right and down, black at 60%.
+    pub const DEFAULT: Shadow = Shadow {
+        x: 2.0,
+        y: 2.0,
+        color: Rgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 153,
+        },
+    };
 }
 
 /// A single colour, or a gradient across the shape. A Synapse never changes a gradient, though
@@ -396,6 +423,7 @@ impl Look {
             edge_fade: 0.0,
             edge_line: 0.0,
             edge_color: Rgba::BLACK,
+            shadow: None,
         }
     }
 }
@@ -766,5 +794,23 @@ mod tests {
             .retain(|setting| setting["name"] != "Height");
         let error = serde_json::from_value::<Engram>(value).unwrap_err();
         assert!(error.to_string().contains("Height"), "{error}");
+    }
+
+    #[test]
+    fn a_shadow_is_saved_only_when_there_is_one_and_old_files_load_without() {
+        let mut engram = Engram::new(
+            "Chat",
+            Preset::named("Text").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let plain = serde_json::to_value(&engram).unwrap();
+        assert!(plain["look"].get("shadow").is_none(), "{plain}");
+        let loaded: Engram = serde_json::from_value(plain).unwrap();
+        assert_eq!(loaded.look.shadow, None);
+
+        engram.look.shadow = Some(Shadow::DEFAULT);
+        let saved = serde_json::to_value(&engram).unwrap();
+        let loaded: Engram = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.look.shadow, Some(Shadow::DEFAULT));
     }
 }

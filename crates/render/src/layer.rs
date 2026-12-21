@@ -4,11 +4,14 @@
 //! Shapes are drawn natively, not through their StarCalc formulas, while their settings work as
 //! settings (D36).
 
+use std::sync::Arc;
+
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind,
-    Vec2,
+    Align2, Color32, CornerRadius, FontFamily, FontId, Galley, Mesh, Painter, Pos2, Rect, Shape,
+    Stroke, StrokeKind, TextFormat, Vec2,
     emath::Rot2,
     epaint::{Tessellator, TextShape},
+    text::LayoutJob,
 };
 
 use crate::{Figure, GradientStop, gradient};
@@ -23,6 +26,47 @@ pub struct Layer {
     pub opacity: f32,
     /// How far it is turned, and around which point; `None` as drawn.
     pub turn: Option<Turn>,
+    /// Drawn behind it; `None` for no shadow.
+    pub shadow: Option<Shadow>,
+}
+
+/// A drop shadow: the layer again, in one colour, moved by `offset` in window coordinates
+/// (D55). The layer's opacity fades it too.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadow {
+    pub offset: Vec2,
+    pub color: Color32,
+}
+
+/// The font a Text asks for: an installed family by name (`None` for the bundled font), bold,
+/// italic. Which face draws it is the painter's to say, as a [`Face`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct TextFont {
+    pub family: Option<String>,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// What a [`TextFont`] is laid out in: an egui font family, and whether bold and italic, which
+/// that family has no face for, are faked (D55).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Face {
+    pub family: FontFamily,
+    /// Drawn twice, a hair apart.
+    pub fake_bold: bool,
+    /// Slanted by egui.
+    pub fake_italic: bool,
+}
+
+impl Face {
+    /// egui's bundled font, which has no bold or italic face, so both are faked when asked for.
+    pub fn bundled(font: &TextFont) -> Face {
+        Face {
+            family: FontFamily::Proportional,
+            fake_bold: font.bold,
+            fake_italic: font.italic,
+        }
+    }
 }
 
 /// A rotation around a point in window coordinates, clockwise.
@@ -47,13 +91,17 @@ pub enum Primitive {
         corner_radius: f32,
         style: Style,
     },
-    /// One line of text in the bundled font, `size` points high, placed at `anchor` by
-    /// `alignment` (left-centre, centre or right-centre).
+    /// One line of text in `font`, `size` points high, placed at `anchor` by `alignment`
+    /// (left-centre, centre or right-centre).
     Text {
         anchor: Pos2,
         alignment: Align2,
         content: String,
         size: f32,
+        font: TextFont,
+        /// How many characters a type-writer shows so far; `None` shows them all. The hidden
+        /// ones keep their place, so the shown ones never move as more appear.
+        shown: Option<usize>,
     },
     /// Any other native shape ([`Form`](crate::Form)): its areas by `style`, its lines at their
     /// own thickness.
@@ -78,34 +126,62 @@ pub enum Style {
     },
 }
 
-/// Draws `layer` with `painter`.
-pub fn paint(painter: &Painter, layer: &Layer) {
+/// Draws `layer` with `painter`, its shadow first. `face_of` says which face draws a Text's font
+/// in the painter's fonts.
+pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) {
     let opacity = layer.opacity;
     if let Primitive::Text {
         anchor,
         alignment,
         content,
         size,
+        font,
+        shown,
     } = &layer.primitive
     {
         // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
         if *size <= 0.0 {
             return;
         }
+        let face = face_of(font);
+        let words = Words {
+            content,
+            shown: *shown,
+            size: *size,
+            face: &face,
+        };
         // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
         // coloured (Alan, 2026-12-12).
-        let color = faded(layer.paint.start_color(), opacity);
-        let font = FontId::proportional(*size);
-        let galley = painter.layout_no_wrap(content.clone(), font, color);
+        let galley = painter.layout_job(words.job(faded(layer.paint.start_color(), opacity)));
         let corner = alignment.anchor_size(*anchor, galley.size()).min;
-        let text = match layer.turn {
-            Some(turn) => {
-                TextShape::new(turn.point(corner), galley, color).with_angle(turn.radians)
-            }
-            None => TextShape::new(corner, galley, color),
+        let bold = face.fake_bold.then(|| bold_offset(*size));
+        if let Some(shadow) = layer.shadow {
+            let behind = painter.layout_job(words.job(faded(shadow.color, opacity)));
+            let at = Placed {
+                corner,
+                turn: layer.turn,
+                offset: shadow.offset,
+                bold,
+            };
+            at.paint(painter, &behind);
+        }
+        let at = Placed {
+            corner,
+            turn: layer.turn,
+            offset: Vec2::ZERO,
+            bold,
         };
-        painter.add(text);
+        at.paint(painter, &galley);
         return;
+    }
+    if let Some(shadow) = layer.shadow {
+        let color = faded(shadow.color, opacity);
+        let mut behind = tessellate(painter, shapes(&layer.primitive, color));
+        if let Some(turn) = layer.turn {
+            behind.rotate(Rot2::from_angle(turn.radians), turn.pivot);
+        }
+        behind.translate(shadow.offset);
+        painter.add(Shape::mesh(behind));
     }
     let mut mesh = match (&layer.paint, layer.turn) {
         (Paint::Solid(color), None) => {
@@ -125,6 +201,79 @@ pub fn paint(painter: &Painter, layer: &Layer) {
         mesh.rotate(Rot2::from_angle(turn.radians), turn.pivot);
     }
     painter.add(Shape::mesh(mesh));
+}
+
+/// A Text's words as they are laid out.
+struct Words<'a> {
+    content: &'a str,
+    shown: Option<usize>,
+    size: f32,
+    face: &'a Face,
+}
+
+impl Words<'_> {
+    /// The words in `color`, the characters a type-writer has not reached yet see-through.
+    fn job(&self, color: Color32) -> LayoutJob {
+        let format = |color| TextFormat {
+            font_id: FontId::new(self.size, self.face.family.clone()),
+            color,
+            italics: self.face.fake_italic,
+            ..TextFormat::default()
+        };
+        let split = self.shown.map_or(self.content.len(), |count| {
+            let mut characters = self.content.char_indices();
+            characters
+                .nth(count)
+                .map_or(self.content.len(), |(at, _)| at)
+        });
+        let (typed, to_come) = self.content.split_at(split);
+        let mut job = LayoutJob::default();
+        job.append(typed, 0.0, format(color));
+        if !to_come.is_empty() {
+            job.append(to_come, 0.0, format(Color32::TRANSPARENT));
+        }
+        job
+    }
+}
+
+/// Where a Text's laid-out words go: their top-left `corner`, turned, moved by `offset`, and
+/// drawn again `bold` points to the right when bold is faked.
+struct Placed {
+    corner: Pos2,
+    turn: Option<Turn>,
+    offset: Vec2,
+    bold: Option<f32>,
+}
+
+impl Placed {
+    fn paint(&self, painter: &Painter, galley: &Arc<Galley>) {
+        let nudges = std::iter::once(0.0).chain(self.bold);
+        for nudge in nudges {
+            let corner = self.corner + Vec2::new(nudge, 0.0);
+            let text = match self.turn {
+                // WHY: the bold nudge turns with the words; the shadow's offset does not, as the
+                // light it falls from stays put.
+                Some(turn) => TextShape::new(
+                    turn.point(corner) + self.offset,
+                    Arc::clone(galley),
+                    Color32::PLACEHOLDER,
+                )
+                .with_angle(turn.radians),
+                None => TextShape::new(
+                    corner + self.offset,
+                    Arc::clone(galley),
+                    Color32::PLACEHOLDER,
+                ),
+            };
+            painter.add(text);
+        }
+    }
+}
+
+/// How far apart a faked bold draws its two copies: a twentieth of the size, at least half a
+/// point.
+fn bold_offset(size: f32) -> f32 {
+    (size / 20.0).max(0.5)
 }
 
 impl Turn {
@@ -216,6 +365,7 @@ mod tests {
             paint: Paint::Solid(GREEN),
             opacity,
             turn: None,
+            shadow: None,
         }
     }
 
@@ -325,5 +475,159 @@ mod tests {
         };
         assert_eq!(rect.corner_radius, CornerRadius::same(10));
         assert_eq!(rect.fill, GREEN);
+    }
+
+    fn sections(job: &LayoutJob) -> Vec<(&str, Color32, bool)> {
+        job.sections
+            .iter()
+            .map(|section| {
+                let range = &section.byte_range;
+                let text = &job.text[range.start.0..range.end.0];
+                (text, section.format.color, section.format.italics)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_type_writer_hides_the_characters_it_has_not_reached_and_keeps_their_place() {
+        let face = Face::bundled(&TextFont::default());
+        let words = |shown| Words {
+            content: "o7 Cmdr ✓",
+            shown,
+            size: 16.0,
+            face: &face,
+        };
+        assert_eq!(
+            sections(&words(None).job(GREEN)),
+            [("o7 Cmdr ✓", GREEN, false)]
+        );
+        assert_eq!(
+            sections(&words(Some(3)).job(GREEN)),
+            [
+                ("o7 ", GREEN, false),
+                ("Cmdr ✓", Color32::TRANSPARENT, false)
+            ]
+        );
+        assert_eq!(
+            sections(&words(Some(8)).job(GREEN)),
+            [
+                ("o7 Cmdr ", GREEN, false),
+                ("✓", Color32::TRANSPARENT, false)
+            ],
+            "counted in characters, not bytes"
+        );
+        assert_eq!(
+            sections(&words(Some(40)).job(GREEN)),
+            [("o7 Cmdr ✓", GREEN, false)]
+        );
+    }
+
+    #[test]
+    fn the_bundled_font_fakes_bold_and_italic() {
+        let font = TextFont {
+            family: None,
+            bold: true,
+            italic: true,
+        };
+        let face = Face::bundled(&font);
+        assert_eq!(face.family, FontFamily::Proportional);
+        assert!(face.fake_bold && face.fake_italic);
+        let words = Words {
+            content: "Gold",
+            shown: None,
+            size: 16.0,
+            face: &face,
+        };
+        assert_eq!(sections(&words.job(GREEN)), [("Gold", GREEN, true)]);
+        assert_eq!(bold_offset(16.0), 0.8);
+        assert_eq!(bold_offset(4.0), 0.5, "never thinner than half a point");
+    }
+
+    /// Paints `layer` in a pass of a fresh egui context and returns what it drew.
+    fn painted(layer: &Layer) -> Vec<Shape> {
+        let context = eframe::egui::Context::default();
+        let mut drawn = Vec::new();
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
+            let painter = ui.painter().clone();
+            paint(&painter, layer, &Face::bundled);
+            drawn = painter.ctx().graphics(|graphics| {
+                let list = graphics
+                    .get(painter.layer_id())
+                    .expect("something was painted");
+                list.all_entries()
+                    .map(|clipped| clipped.shape.clone())
+                    .collect()
+            });
+        });
+        output.textures_delta.clear();
+        drawn
+    }
+
+    #[test]
+    fn a_shadow_is_drawn_first_offset_in_its_colour() {
+        let mut dot = layer(
+            Primitive::Ellipse {
+                center: Pos2::new(10.0, 20.0),
+                radius: Vec2::splat(5.0),
+                style: Style::Filled,
+            },
+            1.0,
+        );
+        dot.shadow = Some(Shadow {
+            offset: Vec2::new(2.0, 3.0),
+            color: Color32::BLACK,
+        });
+        let drawn = painted(&dot);
+        let [Shape::Mesh(behind), Shape::Ellipse(front)] = drawn.as_slice() else {
+            panic!("not a shadow then the dot: {drawn:?}");
+        };
+        let middle = behind.calc_bounds().center();
+        assert!(middle.distance(Pos2::new(12.0, 23.0)) < 0.5, "{middle:?}");
+        assert!(behind.vertices.iter().all(|vertex| vertex.color.r() == 0));
+        assert_eq!(front.center, Pos2::new(10.0, 20.0));
+    }
+
+    #[test]
+    fn a_text_with_a_shadow_and_faked_bold_is_drawn_four_times_shadow_first() {
+        let mut label = layer(
+            Primitive::Text {
+                anchor: Pos2::new(50.0, 50.0),
+                alignment: Align2::CENTER_CENTER,
+                content: "o7".to_owned(),
+                size: 20.0,
+                font: TextFont {
+                    family: None,
+                    bold: true,
+                    italic: false,
+                },
+                shown: None,
+            },
+            1.0,
+        );
+        label.shadow = Some(Shadow {
+            offset: Vec2::new(2.0, 2.0),
+            color: Color32::BLACK,
+        });
+        let drawn = painted(&label);
+        let corners: Vec<(Pos2, Color32)> = drawn
+            .iter()
+            .map(|shape| match shape {
+                Shape::Text(text) => (text.pos, text.galley.job.sections[0].format.color),
+                other => panic!("not text: {other:?}"),
+            })
+            .collect();
+        let [
+            (shadow, black),
+            (shadow_bold, _),
+            (front, green),
+            (front_bold, _),
+        ] = corners.as_slice()
+        else {
+            panic!("{corners:?}");
+        };
+        assert_eq!((*black, *green), (Color32::BLACK, GREEN));
+        assert_eq!(*shadow - *front, Vec2::new(2.0, 2.0));
+        assert_eq!(*front_bold - *front, Vec2::new(1.0, 0.0));
+        assert_eq!(*shadow_bold - *shadow, Vec2::new(1.0, 0.0));
     }
 }

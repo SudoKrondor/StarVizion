@@ -61,6 +61,10 @@ raw-window-handle = "0.6"
 # dragged (D52, crates/starvizion/src/screen_pointer.rs), and whether an X11 display answers at start. winit already
 # builds this version, so it adds no crate; no features: its pure-Rust connection needs none.
 x11rb = { version = "0.13", default-features = false }
+# WHY: a Text Engram's font family is an installed font, found by name with its bold and italic faces (D55). `fs`
+# reads the font files; `fontconfig` finds Linux's font folders as other apps do. Not `memmap`: it maps files with
+# unsafe code, and a font is read once when first used.
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"] }
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.

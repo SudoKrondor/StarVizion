@@ -10,6 +10,7 @@
 mod app;
 mod device_names;
 mod editor_view;
+mod fonts;
 mod graph_editor;
 mod graph_view;
 mod library_view;
@@ -30,6 +31,7 @@ mod synapse_check;
 mod synapse_rows;
 mod synapse_step;
 mod theme;
+mod typewriter;
 mod ui_layout;
 mod user_library;
 mod vizlet_picture;

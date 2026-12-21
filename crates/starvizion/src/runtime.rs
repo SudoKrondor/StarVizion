@@ -16,6 +16,7 @@ use starvizion_starcalc::Clock;
 
 use crate::sources::SourceFeeds;
 use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Readings, Step};
+use crate::typewriter::TypeWriters;
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
 #[derive(Debug, Default)]
@@ -49,6 +50,10 @@ struct Program {
     started: f64,
     last_tick: Option<f64>,
     picture: Option<Picture>,
+    /// What its type-writer Texts have typed so far.
+    typewriters: TypeWriters,
+    /// A type-writer Text still has characters to show, so the window is drawn every frame.
+    typing: bool,
     /// Why the graph cannot be run at all.
     broken: Option<String>,
 }
@@ -110,11 +115,12 @@ impl Runtime {
     }
 
     /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a data
-    /// source field that is changing with time (an `age` counting, a `showing` still on).
+    /// source field that is changing with time (an `age` counting, a `showing` still on), or a
+    /// type-writer Text is still typing.
     pub fn ticks(&self, sources: &SourceFeeds) -> bool {
         self.programs.values().any(|program| {
             let mut steps = program.steps.iter();
-            steps.any(|step| step.ticks() || step.waits_on_time(sources))
+            program.typing || steps.any(|step| step.ticks() || step.waits_on_time(sources))
         })
     }
 
@@ -179,6 +185,8 @@ impl Program {
             started,
             last_tick,
             picture: None,
+            typewriters: TypeWriters::default(),
+            typing: false,
             broken: None,
         };
         match vizlet.graph.analyse(library) {
@@ -324,6 +332,9 @@ impl Program {
         if self.picture.is_none() || self.layers.iter().any(|layer| layer.changed(steps)) {
             let engrams = self.layers.iter().map(|layer| layer.engram(steps));
             self.picture = Some(vizlet_picture::picture(vizlet, engrams));
+        }
+        if let Some(picture) = &mut self.picture {
+            self.typing = self.typewriters.type_out(picture, now);
         }
         evaluations
     }
@@ -984,6 +995,45 @@ mod tests {
         bench.frame();
         let centre = Pos2::new(150.0, 100.0);
         assert_eq!(bench.circles(), [(centre, 50.0), (centre, 5.0)]);
+    }
+
+    #[test]
+    fn a_type_writer_text_types_its_words_drawing_every_frame_until_done() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text").unwrap();
+        let mut engram = Engram::new("Typed", preset, Look::solid(Rgba::WHITE));
+        engram.text_mut().unwrap().content = "o7 Cmdr".to_owned();
+        for setting in engram.settings_mut() {
+            match setting.name() {
+                "TypeWriter" => setting.set(SettingValue::OnOff(true)).unwrap(),
+                "TypeWriterSpeed" => setting.set(SettingValue::Number(25.0)).unwrap(),
+                _ => {}
+            }
+        }
+        let id = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(id));
+        let layer = bench.neuronode(true);
+        bench.draw(text, layer);
+        bench.layers(vec![layer]);
+        let shown = |bench: &Bench| match &bench.runtime.picture(bench.vizlet.id()).unwrap().layers
+            [0]
+        .primitive
+        {
+            Primitive::Text { shown, .. } => *shown,
+            other => panic!("not text: {other:?}"),
+        };
+
+        bench.frame();
+        assert_eq!(shown(&bench), Some(0));
+        assert!(bench.ticks(), "typing draws every frame");
+        bench.frame();
+        assert_eq!(shown(&bench), Some(2), "a tenth of a second at 25 a second");
+        for _ in 0..3 {
+            bench.frame();
+        }
+        assert_eq!(shown(&bench), None);
+        assert!(!bench.ticks(), "done typing, nothing left to draw");
     }
 
     #[test]

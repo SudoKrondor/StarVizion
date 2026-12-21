@@ -195,6 +195,8 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
 
 Content (which can itself be a StarCalc expression producing a formatted string), font family, font size, bold, italic, color, and horizontal alignment. StarVizion ships one bundled fallback font used when a Vizlet references a system font not installed on the current machine — the import does not fail; the editor flags which nodes had their font substituted so the user can update them.
 
+*Krondor, 2026-12-21 ([D55](DECISIONS.md#d55-a-text-engram-is-drawn-in-an-installed-font-with-bold-italic-a-drop-shadow-and-a-type-writer)):* the font family is picked from the installed fonts; a font not installed here is drawn in the bundled font and the Selected Node panel says so under the font. Bold and italic use the font's own faces, and are faked where it has none (always for the bundled font). Every Engram can have a drop shadow (offset and colour). The type-writer shows new words a character at a time; words that only add to the old ones carry on, other words start again, and a speed of 0 or less shows the whole text at once.
+
 ### Bitmap Asset Handling
 
 When a user adds a Bitmap node and selects an image file, StarVizion copies that file into its own managed resource folder. The Vizlet's saved data stores the relative path to the copy, not the original location — moving, renaming, or deleting the original file afterward does not break the Vizlet. When exporting a Vizlet or HoloFrame, the resource file is included in the export package. If a referenced resource file is later missing (a manual deletion, a corrupted export), the node renders as an empty placeholder and flags a warning in the editor.

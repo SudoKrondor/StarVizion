@@ -7,6 +7,7 @@
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
@@ -16,6 +17,7 @@ use tracing::Level;
 
 use crate::device_names::DeviceNames;
 use crate::editor_view::{EditorPart, PanelWidths};
+use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
@@ -49,6 +51,8 @@ pub struct StarVizionApp {
     graph_editor: GraphEditor,
     /// The windows of the Vizlets switched on.
     windows: VizletWindows,
+    /// The installed fonts a Text Engram can be drawn in, looked for at start.
+    fonts: Arc<SystemFonts>,
     /// Evaluates the shown Vizlets.
     runtime: Runtime,
     started: Instant,
@@ -107,7 +111,8 @@ impl StarVizionApp {
                 (Library::default(), Err(error))
             }
         };
-        let windows = VizletWindows::load(&library, own_windows);
+        let fonts = SystemFonts::search();
+        let windows = VizletWindows::load(&library, own_windows, Arc::clone(&fonts));
         let graph_editor = GraphEditor::restore(layout.tabs.clone(), &library);
         StarVizionApp {
             shell: layout.placement.shell.clone(),
@@ -121,6 +126,7 @@ impl StarVizionApp {
             autosave,
             graph_editor,
             windows,
+            fonts,
             runtime: Runtime::default(),
             started: Instant::now(),
             evaluations: PerSecond::default(),
@@ -350,6 +356,7 @@ impl StarVizionApp {
                     &mut self.library,
                     &self.signals,
                     &mut self.names,
+                    &self.fonts,
                 );
                 changed.extend(edits.items);
                 open_window_tab |= edits.open_window_tab;

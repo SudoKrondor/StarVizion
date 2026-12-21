@@ -39,8 +39,8 @@ pub use color::{ColorParseError, Rgba};
 pub use device::DeviceIdentity;
 pub use engram::{
     Anchor, AnchorError, Anchors, EndCaps, Engram, FILL_SETTING, Gradient, GradientError,
-    GradientStop, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shape,
-    ShapeKind, Text, TextAlignment,
+    GradientStop, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
+    Shape, ShapeKind, Text, TextAlignment,
 };
 pub use files::{
     DeleteProblem, FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder,
