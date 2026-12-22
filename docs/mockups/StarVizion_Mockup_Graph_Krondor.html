@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StarVizion – Graph mockup, YouTube: Krondor's version and Alan's</title>
+<style>
+  :root{
+    --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
+    --btn:#3c3c3c; --btnhi:#4a4a4a; --sel:#005c80; --edit:#0a0a0a;
+    --num:#3d9bff; --bool:#ffb31a; --txt:#ff6fb5; --col:#ff7f6b; --eng:#4fc56b; --draw:#a86bff; --layer:#f2c14e;
+    --ink:#1d2330; --face:#f4f5f7; --only:#e09a3a; --hot:#7cc4ff; --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:#1b1b1b;user-select:none}
+  header{padding:8px 16px;background:#202020;border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:baseline}
+  header h1{font-size:15px;margin:0;color:var(--strong)}
+  header span{font-size:12px;color:var(--weak)}
+  #app{display:flex;height:calc(100vh - 38px)}
+  #canvas{position:relative;flex:1;overflow:hidden;background:var(--canvas);
+          background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:20px 20px}
+  #wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+  #side{width:390px;background:#1b1b1b;border-left:1px solid var(--edge);overflow:auto;z-index:3;display:flex;flex-direction:column}
+  .ownval{color:#cfcfcf;font-size:12px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}.ownval i{color:var(--weak);font-size:11px}
+  .ovsw{display:inline-block;width:14px;height:12px;border:1px solid #777;border-radius:2px}
+  .tabsbar{display:flex;border-bottom:1px solid var(--edge)}
+  .tabsbar .fold{margin-left:auto;padding:6px 10px;font-size:15px;color:var(--weak)}.tabsbar .fold:hover{color:var(--strong);background:#2a2a2a}
+  #rail{display:none;width:26px;background:#1b1b1b;border-left:1px solid var(--edge);cursor:pointer;color:var(--weak);z-index:3;flex-direction:column;align-items:center;padding-top:8px;gap:10px}
+  #rail:hover{color:var(--strong);background:#232323}
+  #rail b{writing-mode:vertical-rl;font-weight:400;font-size:12px;letter-spacing:.5px}
+  #app.folded #side{display:none}#app.folded #rail{display:flex}
+  .tabsbar span{padding:8px 14px;cursor:pointer;color:var(--weak)}
+  .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:#232323}
+  #pane{padding:10px 12px;flex:1}
+
+  /* nodes */
+  .node{position:absolute;background:var(--node);border:1px solid var(--edge);border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,.5);z-index:2}
+  .node.selected{outline:2px solid var(--sel);outline-offset:1px}
+  .title{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px 5px 0 0;color:#fff;font-weight:600;cursor:move;white-space:nowrap}
+  .kindtag{font-size:10px;letter-spacing:.14em;font-weight:600;opacity:.85}
+  .badge{font-size:10px;font-weight:700}
+  .nbody{padding:8px 10px 10px;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+  .nbody.out{align-items:flex-end}
+
+  /* pieces: a name box, nib on the right (output) or hole on the left (input) */
+  .piece{position:relative;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:4px;color:#fff;white-space:nowrap;cursor:grab;border:1.5px solid}
+  .piece.out{margin-right:14px}
+  .piece.out.left{margin-right:0;margin-left:14px}
+  .piece.out.left svg.nib{right:auto;left:-14px;transform:translateY(-50%) scaleX(-1)}
+  .piece.in{padding-left:18px}
+  .piece.socket{border-style:dashed;background:transparent!important;color:var(--weak);cursor:default}
+  .piece svg.nib{position:absolute;right:-14px;top:50%;transform:translateY(-50%);overflow:visible}
+  .piece svg.hole{position:absolute;left:-1px;top:50%;transform:translateY(-50%);overflow:visible}
+  .piece .x,.chip .x{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.25);display:grid;place-items:center;font-size:10px;cursor:pointer;flex:none}
+  .piece .x:hover,.chip .x:hover{background:rgba(255,255,255,.45)}
+  .ghost{position:fixed;pointer-events:none;z-index:50;opacity:.9;transform:translate(-50%,-50%)}
+
+  /* Synapse */
+  .synbody{display:flex;gap:6px;align-items:flex-start;padding:8px 10px 10px}
+  .side{display:flex;flex-direction:column;gap:4px;flex:none}
+  .box{border:1.5px solid;border-radius:6px;padding:2px 4px 4px;display:flex;flex-direction:column;gap:4px}
+  .boxhead{font-size:11px;font-weight:700}
+  .prow{position:relative;display:flex;align-items:center;gap:6px;height:34px;background:var(--row);border-radius:4px;padding:0 6px 0 20px}
+  .prow svg.hole{position:absolute;left:-1px;top:50%;transform:translateY(-50%);overflow:visible}
+  .prow.hot{outline:2px solid var(--hot)}
+  .prow.bad{outline:2px solid var(--bad)}
+  .prow .grow{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}
+  .lbl{width:70px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+  .onlyn{font-size:11px;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+  .nosig{font-style:italic;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fxchip{font-family:Consolas,monospace;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 4px 0 8px;border-radius:4px;color:#fff;border:1.5px solid;white-space:nowrap;cursor:grab;max-width:100%;overflow:hidden}
+  .chip span.n{overflow:hidden;text-overflow:ellipsis}
+  .ebtn{background:var(--btn);color:var(--text);border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap;flex:none}
+  .ebtn:hover{background:var(--btnhi)}
+  .ebtn.on{background:var(--sel);color:#fff}
+  .fx{font-style:italic;font-family:Georgia,serif}
+  .round{width:24px;height:24px;border-radius:50%;background:var(--face);border:2px solid var(--ink);display:grid;place-items:center;flex:none;cursor:pointer;
+         box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.18),0 2px 0 #6b7280;transform:translateY(-1px);font-weight:700;color:var(--ink);font-size:13px}
+  .round svg{width:16px;height:16px}
+  .round.on{background:var(--ink);color:#fff}
+  .round.on svg *{stroke:#fff}
+  .round.nohit{cursor:default}
+  .square{width:18px;height:18px;border-radius:3px;background:var(--face);border:1.5px solid var(--ink);display:grid;place-items:center;flex:none;cursor:pointer;margin-right:6px;
+          box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(0,0,0,.18),0 2px 0 #6b7280;transform:translateY(-1px)}
+  .square svg{width:13px;height:13px}
+  .fline{display:flex;align-items:center;gap:6px;padding-left:14px}
+  .fline span{font-family:Consolas,monospace;color:var(--weak)}
+  .fline small{color:var(--weak);white-space:nowrap}
+  input.te,textarea.te{background:var(--edit);color:#ddd;border:1px solid var(--edge);border-radius:3px;font:12px Consolas,monospace;padding:3px 5px;outline:none;min-width:0}
+  input.te:focus,textarea.te:focus{border-color:var(--sel)}
+  input.te.wrong{color:var(--bad)}
+  .viewbtns{display:flex;gap:6px}
+  .viewbtns .ebtn{flex:1;text-align:center;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+  .emptyhint{font-size:11px;color:var(--weak);line-height:1.4}
+  .orow{position:relative;display:flex;align-items:center;gap:6px;height:34px}
+  .orow .bg{position:absolute;left:0;top:0;bottom:0;right:14px;background:var(--row);border-radius:4px;z-index:-1}
+  .orow input.te{flex:1}
+  .ocol{border:1px dashed #6a6a6a;border-radius:3px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:4px;align-self:flex-end;margin-right:14px}
+  .ocol small{color:var(--weak);font-size:11px}
+  .resize{position:absolute;right:0;bottom:0;width:12px;height:12px;cursor:nwse-resize;
+          background:linear-gradient(135deg,transparent 50%,#5a5a5a 50%,#5a5a5a 60%,transparent 60%,transparent 75%,#5a5a5a 75%,#5a5a5a 85%,transparent 85%)}
+  .vrow{display:flex;align-items:center;gap:6px}
+  .vrow input.te{width:56px}
+  .wire-ants{animation:ants .9s linear infinite}
+  @keyframes ants{to{stroke-dashoffset:-13}}
+  #tip{position:fixed;z-index:60;background:#0a0a0a;border:1px solid var(--edge);color:#ddd;font-size:12px;padding:5px 8px;border-radius:4px;pointer-events:none;display:none;white-space:pre}
+  #toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#3a1f1f;border:1px solid var(--bad);color:#ffd0d0;padding:7px 12px;border-radius:5px;z-index:40;display:none}
+
+  /* Selected Node pane */
+  .card{border:1px solid var(--edge);border-radius:5px;padding:8px;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+  .card b{font-size:10px;letter-spacing:.14em;color:#8fe3ef}
+  .sec{margin-bottom:12px}
+  .sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.08em;color:var(--strong)}
+  .pr{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+  .pr .mono{font-family:Consolas,monospace;color:#ddd;width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pr select{background:var(--btn);color:var(--text);border:none;border-radius:3px;padding:2px 4px;font-size:12px}
+  .weak{color:var(--weak);font-size:12px}
+  .grid3{display:grid;grid-template-columns:auto 1fr auto;gap:4px 6px;align-items:center}
+  .grid2{display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center}
+  .legend{border-top:1px solid var(--edge);margin-top:14px;padding-top:10px;font-size:12px;line-height:1.5;color:var(--weak)}
+  .legend b{color:var(--text)}
+  .chk{display:flex;gap:6px;align-items:center;margin-bottom:5px}
+  .esec{border-top:1px solid #2e2e2e;padding:3px 0;break-inside:avoid}
+  .ehead{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--strong);cursor:pointer;padding:2px 0}
+  .ebody{padding:3px 0 2px 12px}
+  .eg{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center;margin-bottom:3px}
+  .eg .mono{font-family:Consolas,monospace;color:#ddd}
+  .eg select{background:var(--btn);color:var(--text);border:none;border-radius:3px;padding:2px 4px}
+  .ecol{width:40px;height:20px;border:none;padding:0;background:none;cursor:pointer}
+  .eg label{margin-right:4px}
+  .eg3{grid-template-columns:auto 1fr auto}
+  .enh{white-space:nowrap;font-size:10px;color:var(--weak);letter-spacing:.04em;text-align:center}
+  .pivwrap{display:flex;gap:18px;align-items:center;margin:4px 0 6px}
+  .pivgrid{position:relative;width:62px;height:62px;margin:7px;border:1.5px solid #6a6a6a;border-radius:2px;flex:none}
+  .pdot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#2a2a2a;border:1.5px solid #9a9a9a;cursor:pointer}
+  .pdot:hover{border-color:#fff}
+  .pdot.on{background:var(--sel);border-color:#fff}
+  .alpick{position:relative;display:inline-block;width:80px;height:20px;border-radius:3px;background:linear-gradient(90deg,#3a4a3e 0 50%,transparent 50%);border:1px solid #3c3c3c}
+  .alpick::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:#cfcfcf}
+  .adot{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:#1b1b1b;border:1.5px solid #9a9a9a;cursor:pointer;z-index:1}
+  .adot:hover{border-color:#fff}.adot.on{background:var(--sel);border-color:#fff}
+  .stpick{display:inline-flex;gap:3px}
+  .stb{display:grid;place-items:center;width:32px;height:20px;border-radius:3px;background:var(--btn);color:#cfcfcf;cursor:pointer}
+  .stb:hover{background:var(--btnhi)}.stb.on{background:var(--sel);color:#fff}
+  .sc{margin:2px 0 4px;padding:6px 8px;background:var(--edit);border:1px solid var(--edge);border-radius:3px;font:11px/1.45 Consolas,monospace;color:#cfcfcf;white-space:pre-wrap;word-break:break-word;max-width:100%;user-select:text}
+  .sc b{color:#ffb86b;font-weight:400}
+  .tgl{justify-self:center;width:30px;height:16px;border-radius:8px;background:#3c3c3c;border:1px solid #555;position:relative;cursor:pointer}
+  .tgl i{position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#9a9a9a;transition:left .12s}
+  .tgl.on{background:var(--sel);border-color:#2a8fbf}.tgl.on i{left:16px;background:#fff}
+  .engtop{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .engtop .piece{min-width:0;max-width:calc(100% - 110px)}
+  .engtop .piece .n{overflow:hidden;text-overflow:ellipsis}
+  .viscomp{display:flex;align-items:center;gap:4px;flex:none;font-size:11px;color:var(--weak)}
+  .viscomp input{margin:0}
+  .sqpull{margin-left:auto;width:34px;height:34px;border-radius:5px;background:#5a2418;border:1.5px solid #e07a5f;display:grid;place-items:center;cursor:grab;flex:none;
+          box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(0,0,0,.35),0 2px 0 #2a120c;outline:1px solid rgba(255,255,255,.55);outline-offset:-4px}
+  .sqpull svg{width:20px;height:20px}
+  .sqpull.ghost{opacity:.9}
+  .tgl.sm{width:24px;height:13px;border-radius:7px}.tgl.sm i{width:7px;height:7px;top:2px;left:2px}.tgl.sm.on i{left:13px}
+
+  html,body{height:100%;overflow:hidden}
+  body{display:flex;flex-direction:column}
+  header{align-items:center;padding:8px 14px;flex:none;flex-wrap:nowrap}
+  header h1{white-space:nowrap}
+  .seg{display:inline-flex;border:1px solid var(--edge);border-radius:5px;overflow:hidden;flex:none}
+  .seg span{padding:5px 11px;font-size:12px;color:var(--text);cursor:pointer;background:#262626}
+  .seg span+span{border-left:1px solid var(--edge)}
+  .seg span:hover{background:#333}.seg span.on{background:var(--sel);color:#fff}
+  .hl{font-size:12px;color:var(--weak);white-space:nowrap}
+  #app{height:auto;flex:1;min-height:0}
+  #left{width:262px;background:#1b1b1b;border-right:1px solid var(--edge);padding:10px;overflow:hidden;flex:none}
+  #right{width:330px;background:#1b1b1b;border-left:1px solid var(--edge);padding:12px;overflow:hidden;flex:none}
+  h4{margin:0 0 7px;font-size:11px;letter-spacing:.08em;color:var(--strong)}
+  .tryb{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .frow{display:flex;gap:8px;align-items:center;height:23px;padding:0 6px;border-radius:3px;cursor:grab;white-space:nowrap;overflow:hidden}
+  .frow:hover{background:#2a2a2a}
+  .frow .fn{font:12px Consolas,monospace;color:#ddd;width:134px;flex:none}
+  .frow .fv{color:var(--weak);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+  .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .sum{font-size:11px;color:var(--weak)}
+  .caption{font-size:11px;color:var(--weak);margin-top:6px}
+  .loosebox{display:flex;flex-direction:column;gap:4px;align-items:flex-start;padding:4px 6px 6px;margin:2px -6px 0;border-radius:6px}
+  .loosebox.mark{background:rgba(255,122,26,.09);outline:1.5px solid rgba(255,122,26,.75)}
+  .mk{font-size:10px;font-weight:700;letter-spacing:.06em;color:#ff9a4d}
+  .hot{outline:2px solid var(--hot);outline-offset:1px}
+  #screen{position:relative;width:304px;height:200px;border:1px solid #555;border-radius:4px;overflow:hidden;
+    background:linear-gradient(180deg,#1a2036,#0b0f1d 60%,#141022)}
+  #drawn{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.3;overflow-wrap:anywhere}
+  .note{font-size:12.5px;line-height:1.5;color:var(--text);margin-top:14px}
+  .note b{color:#fff}.note ul{margin:6px 0 0;padding-left:17px}.note li{margin-bottom:6px}
+  .fline{align-items:flex-start}.fline textarea.te{resize:none;line-height:1.4}
+  .err{color:var(--bad);font-size:11px;padding-left:14px}
+  #toast{max-width:560px}
+  body.alan .konly{display:none}
+  body.alan #left{display:none}
+  .ey{width:300px}.ey .nbody{align-items:stretch;gap:3px}.yrow.er{grid-template-columns:110px minmax(0,1fr) 34px}.yrow.er input.te{width:50px}.pv .yrow.er{grid-template-columns:16px 1fr 34px}
+  .ey select{background:var(--btn);color:var(--text);border:none;border-radius:3px;padding:2px 4px;font-size:12px;max-width:112px}.ey input[type=checkbox]{margin:0}
+  .ey .stb{width:auto;min-width:26px;padding:0 6px}
+  .yt{width:276px}.yt .nbody{align-items:stretch;gap:3px}
+  .yrow{display:grid;grid-template-columns:62px 1fr 34px;gap:6px;align-items:center;height:22px;font-size:12.5px}
+  .yrow .yv{color:var(--weak);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+  .yrow .yv span{overflow:hidden;text-overflow:ellipsis}
+  .yrow input.te{width:34px;padding:1px 4px}
+  .inbox{border:1.5px solid;border-radius:6px;padding:5px 6px 6px;margin-top:4px;display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+  .yrow.cr{grid-template-columns:72px 1fr 34px}.yrow.cr input.te{width:54px}
+  .addc{display:flex;gap:7px;align-items:center;font-weight:600;color:#fff;padding:3px 0;cursor:pointer}.addc input{margin:0}
+  .sty{display:flex;flex-direction:column;gap:5px;padding:5px 0 3px}
+  .sty div{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+  .sty .stb{width:auto;min-width:24px;height:22px;padding:0 7px;font-size:12px}
+  .cpick{position:relative;overflow:hidden}.cpick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+  .ins{width:100%;display:flex;flex-direction:column;gap:2px}
+  .inrow{display:flex;align-items:center;gap:7px;height:23px;padding:0 8px;background:var(--row);border-radius:3px;cursor:grab;color:#ddd}.inrow:hover{background:#303030}
+  .inrow .use{margin-left:auto;font-size:11px;font-style:italic;color:var(--weak)}.inrow .use.yes{color:#7fd39a}
+</style>
+</head>
+<body>
+<header>
+  <h1>Graph mockup: YouTube</h1>
+  <span class="hl">Version</span><span class="seg" id="who"><span data-v="Y">Alan's: one YouTube plugin</span><span data-v="K">Krondor's</span></span>
+  <span class="hl konly">Example</span><span class="seg konly" id="scene"><span data-v="text">Chat + Super Chat text</span><span data-v="rect">Chat onto a Rectangle</span></span>
+  <span class="hl konly">Drop spot</span><span class="seg konly" id="mode"><span data-v="A">A: always there (Krondor built this)</span><span data-v="B">B: only while dragging</span><span data-v="C">C: not there</span></span>
+</header>
+<div id="app">
+  <aside id="left"></aside>
+  <div id="canvas"><svg id="wires"></svg><div id="nodes"></div><div id="toast"></div></div>
+  <aside id="right"><h4>THE VIZLET, LIVE</h4><div id="screen"><div id="drawn"></div></div><div class="note" id="note"></div></aside>
+</div>
+<div id="tip"></div>
+<script>
+const TC={num:'#3d9bff',bool:'#ffb31a',txt:'#ff6fb5',col:'#ff7f6b',eng:'#4fc56b',draw:'#a86bff',layer:'#f2c14e',sig:'#ff8a3d',kin:'#c77dff',glia:'#2ec4b6'};
+const dark=h=>{const n=parseInt(h.slice(1),16);const f=v=>Math.round(v*0.32);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+function nibPath(t,s=14){ // root at (0, s/2), reaching right
+  const m=s/2,nw=0.3*s/2,nl=0.22*s;
+  const neck=`M0 ${m-nw} L${nl} ${m-nw} `;
+  if(t==='eng') return neck+`L${nl} ${m-0.42*s} Q${nl} ${m-0.45*s} ${nl+2} ${m-0.45*s} L${s-2} ${m-0.45*s} Q${s} ${m-0.45*s} ${s} ${m-0.42*s+2} L${s} ${m+0.42*s-2} Q${s} ${m+0.45*s} ${s-2} ${m+0.45*s} L${nl+2} ${m+0.45*s} Q${nl} ${m+0.45*s} ${nl} ${m+0.42*s} L${nl} ${m+nw} L0 ${m+nw}`;
+  if(t==='kin'){const cx=(nl+s)/2,a=nw;return `M0 ${m-a} L${cx-a} ${m-a} L${cx-a} ${m-0.45*s} L${cx+a} ${m-0.45*s} L${cx+a} ${m-a} L${s} ${m-a} L${s} ${m+a} L${cx+a} ${m+a} L${cx+a} ${m+0.45*s} L${cx-a} ${m+0.45*s} L${cx-a} ${m+a} L0 ${m+a}`;}
+  if(t==='glia') return neck+`L${nl} ${m-0.18*s} L${(nl+s)/2} ${m-0.45*s} L${s} ${m} L${(nl+s)/2} ${m+0.45*s} L${nl} ${m+0.18*s} L${nl} ${m+nw} L0 ${m+nw}`;
+  if(t==='draw') return neck+`L${nl} ${m-0.45*s} L${s} ${m} L${nl} ${m+0.45*s} L${nl} ${m+nw} L0 ${m+nw}`;
+  if(t==='col') return neck+`C${nl} ${m-0.5*s} ${s*0.75} ${m-0.25*s} ${s} ${m} C${s*0.75} ${m+0.25*s} ${nl} ${m+0.5*s} ${nl} ${m+nw} L0 ${m+nw}`;
+  if(t==='layer'){const p=(y,r,w)=>`M0 ${y-w} L${nl} ${y-w} A${r} ${r} 0 1 1 ${nl} ${y+w} L0 ${y+w}Z `;return p(m-0.26*s,0.2*s,0.08*s)+p(m+0.26*s,0.2*s,0.08*s);}
+  const r=0.39*s; return neck+`A${r} ${r} 0 1 1 ${nl} ${m+nw} L0 ${m+nw}`;
+}
+const nibSvg=(t,fill)=>`<svg class="nib" width="14" height="14"><path d="${nibPath(t)}${t==='layer'?'':'Z'}" fill="${fill}" stroke="${TC[t]}" stroke-width="1.5"/></svg>`;
+const holeSvg=(t,filled,bg)=>`<svg class="hole" width="14" height="14"><path d="${nibPath(t)}${t==='layer'?'':'Z'}" fill="${filled?TC[t]:bg}" stroke="${TC[t]}" stroke-width="1.2"/></svg>`;
+function slotHtml(t,name,plugged,opts={}){
+  const socket=opts.socket;
+  return `<span class="piece in ${socket?'socket':''}" ${opts.attrs||''} style="${socket?'':`background:${dark(TC[t])};`}border-color:${TC[t]}">${holeSvg(t,plugged,socket?'#1b1b1b':'#1b1b1b')}<span class="n">${esc(name)}</span>${opts.x?'<span class="x" data-x="1" title="Unplug this Engram">×</span>':''}</span>`;
+}
+const I={
+ vprops:`<svg viewBox="0 0 20 20" fill="none" stroke="#f6c7b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 6.5h15M6 12h8M6 12l1.6-1.6M6 12l1.6 1.6M14 12l-1.6-1.6M14 12l-1.6 1.6"/></svg>`,
+ dblH:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12M2 8l3-3M2 8l3 3M14 8l-3-3M14 8l-3 3"/></svg>`,
+ dblV:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v12M8 2L5 5M8 2l3 3M8 14l-3-3M8 14l3-3"/></svg>`,
+ power:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round"><path d="M5 4.5a5 5 0 1 0 6 0"/><path d="M8 2v6"/></svg>`,
+ fit:`<svg viewBox="0 0 13 13" fill="none" stroke="#1d2330" stroke-width="1.1" stroke-linecap="round"><rect x=".8" y=".8" width="11.4" height="11.4" rx="1"/><path d="M6.5 6.5V2.5M6.5 6.5v4M6.5 6.5h-4M6.5 6.5h4M6.5 6.5L3.5 3.5M6.5 6.5l3-3M6.5 6.5l-3 3M6.5 6.5l3 3"/></svg>`,
+ px:`<svg viewBox="0 0 13 13" fill="#1d2330">${[2,5,8,11].map(y=>[2,5,8,11].map(x=>`<circle cx="${x}" cy="${y}" r="1"/>`).join('')).join('')}</svg>`,
+ ontop:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h10M8 14V6M5 9l3-3 3 3"/></svg>`,
+ click:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="1.6" stroke-linejoin="round"><path d="M4 2l8 7-3.5.5L10.5 14 9 14.6 7 10.3 4 12.5z"/></svg>`,
+ lockC:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="1.8"><rect x="3.5" y="7.5" width="9" height="6.5" rx="1"/><path d="M5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5"/></svg>`,
+ lockO:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="1.8"><rect x="3.5" y="7.5" width="9" height="6.5" rx="1"/><path d="M5.5 7.5V4a2.5 2.5 0 0 1 5 0"/></svg>`,
+ play:`<svg viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="#1d2330" stroke="#1d2330" stroke-linejoin="round"/></svg>`,
+ wheel:`<span style="display:block;width:16px;height:16px;border-radius:50%;background:conic-gradient(#e31b1b,#f2c018,#22a052,#18b8c9,#3b82f6,#7c4ddb,#e0479e,#e31b1b)"></span>`,
+};
+function curve(a,b,col,ants,leftOut){const dx=Math.max(50,Math.abs(b.x-a.x)/2);return `<path ${ants?'class="wire-ants" stroke-dasharray="7 6"':''} d="M${a.x} ${a.y} C${leftOut?a.x-dx:a.x+dx} ${a.y} ${b.x-dx} ${b.y} ${b.x} ${b.y}" fill="none" stroke="${col}" stroke-width="2.5"/>`;}
+
+const piece=(t,name,id)=>`<span class="piece out" data-piece="${id}" data-kind="${t}" style="background:${dark(TC[t])};border-color:${TC[t]}"><span class="n">${esc(name)}</span>${nibSvg(t,dark(TC[t]))}</span>`;
+
+/* ---------- YouTube fields, as Krondor's branch has them ---------- */
+const FIELDS=[['chat.author','txt'],['chat.message','txt'],['chat.count','num'],['chat.showing','bool'],
+  ['superchat.author','txt'],['superchat.message','txt'],['superchat.amount','txt'],['superchat.tier','num'],['superchat.count','num'],['superchat.showing','bool'],
+  ['membership.author','txt'],['membership.kind','txt'],['membership.message','txt'],['membership.count','num'],['membership.showing','bool']];
+const pn=f=>f.split('.').map(w=>w[0].toUpperCase()+w.slice(1)).join('');
+const TYPE=Object.fromEntries(FIELDS.map(([f,t])=>[pn(f),t])), FIELD=Object.fromEntries(FIELDS.map(([f])=>[pn(f),f]));
+const V=Object.fromEntries(FIELDS.map(([f,t])=>[pn(f),t==='txt'?'':t==='num'?0:false]));
+const CHAT=[['StarVizion test','o7 Commander!'],['NightOwl','How long have you been flying this route?'],['Pixel_Pilot','lol'],['Émilie','Bonne chance ! 🚀']];
+const SUPER=[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill. Keep streaming!','$50.00',5],['Whale','Buy yourself a new ship!','$500.00',7]];
+const MEMB=[['StarVizion test','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone'],['Big Spender','Gifted 5 memberships','Gifting']];
+const SECS={ChatShowing:5,SuperchatShowing:5,MembershipShowing:5};
+let ci=0,si=0,mi=0; const timers={};
+function show(k){V[k]=true;clearTimeout(timers[k]);timers[k]=setTimeout(()=>{V[k]=false;live();},SECS[k]*1000);}
+const tryIt={chat(){const [a,m]=CHAT[ci++%CHAT.length];V.ChatAuthor=a;V.ChatMessage=m;V.ChatCount++;show('ChatShowing');live();},
+  sup(){const [a,m,x,t]=SUPER[si++%SUPER.length];V.SuperchatAuthor=a;V.SuperchatMessage=m;V.SuperchatAmount=x;V.SuperchatTier=t;V.SuperchatCount++;show('SuperchatShowing');live();},
+  mem(){const [a,m,k]=MEMB[mi++%MEMB.length];V.MembershipAuthor=a;V.MembershipMessage=m;V.MembershipKind=k;V.MembershipCount++;show('MembershipShowing');live();}};
+
+/* ---------- state ---------- */
+/* Alan's Engram: the same sections as the Engram in Synapse-Mockup.html, with a Text box choice */
+const mkE=()=>({name:'New Text Box',Shape:'Text box',Visible:true,Text:'Text',X:0,Y:0,Size:20,Width:0,Height:80,font:'Segoe UI',b:true,i:false,u:false,s:false,align:'center',grow:'both',
+  Fill:true,Colour:'#ffffff',FillAlpha:1,OutlineOn:false,Outline:2,OutlineAlign:'Outside',OutlineStyle:'Solid',DashSpacing:4,OutlineColour:'#000000',OutlineAlpha:1,PivotX:0,PivotY:0,
+  on:new Set(['Text','X','Y','Colour']),open:{draws:true,look:true,pivot:true,starcalc:false}});
+const EP=[['Visible','bool','Visible'],['Shape','txt','Shape'],['Text','txt','Text'],['X','num','Position X'],['Y','num','Position Y'],['Size','num','Size'],['Width','num','Width'],['Height','num','Height'],['Fill','bool','Filled'],['Colour','col','Fill colour'],['FillAlpha','num','Fill alpha'],
+  ['OutlineOn','bool','Outline'],['Outline','num','Outline thickness'],['OutlineAlign','txt','Outline alignment'],['OutlineStyle','txt','Outline style'],['DashSpacing','num','Dash spacing'],['OutlineColour','col','Outline colour'],['OutlineAlpha','num','Outline alpha'],['PivotX','num','Pivot X'],['PivotY','num','Pivot Y']];
+const isText=()=>S.E.Shape==='Text box', hasProp=k=>isText()?k!=='Height':k!=='Text'&&k!=='Size';
+const LAB=f=>who==='Y'?EP.find(p=>p[0]===f)[2]:f;
+const rowDefs=()=>who==='Y'?EP.filter(p=>S.E.on.has(p[0])&&hasProp(p[0])):ROWS[S.sc];
+const ROWS={text:[['X','num'],['Y','num'],['Colour','col'],['Text','txt'],['Opacity','num'],['Glow','num'],['Rotation','num'],['Size','num']],
+  rect:[['X','num'],['Y','num'],['Colour','col'],['Width','num'],['Height','num'],['Opacity','num'],['Glow','num'],['Rotation','num']]};
+const USUAL={text:4,rect:5};
+const OWN={text:{Text:'Text',Colour:'White'},rect:{Colour:'Orange'}};
+const FORMULA='SuperchatShowing ? SuperchatAuthor + " sent " + SuperchatAmount : ChatAuthor + ": " + ChatMessage';
+const GROUPS=[['chat','CHAT'],['superchat','SUPER CHAT'],['membership','MEMBERSHIP']];
+let S; let mode='A'; let who='Y'; // Y = Alan's one YouTube node, K = Krondor's node per field let Z=1; // Z shrinks the page to fit a small window
+function fit(){Z=Math.min(1,innerWidth/(who==='Y'?1660:1560),innerHeight/Math.max(715,...(who==='Y'?['#yt','#eng'].map($).filter(Boolean).map(e=>e.offsetTop+e.offsetHeight+60):[0])));document.body.style.zoom=Z;document.body.style.height=innerHeight/Z+'px';}
+function load(sc){
+  const names=sc==='text'?['ChatAuthor','ChatMessage','SuperchatShowing','SuperchatAuthor','SuperchatAmount']:['ChatMessage'];
+  S={sc,plug:true,on:new Set(sc==='text'?names:['ChatMessage','ChatShowing']),grp:{chat:true,superchat:who==='K',membership:false},ytpos:{x:14,y:14},engMoved:false,engram:true,E:mkE(),all:false,loose:sc==='text'?[...names]:[],rows:sc==='text'?{Text:{f:FORMULA}}:{},open:new Set(sc==='text'?['Text']:[]),units:{X:'fit',Y:'fit'},
+    nodes:names.map((n,i)=>({n,x:14,y:14+i*92})),
+    pos:{syn:{x:300,y:14},eng:{x:14,y:sc==='text'?500:150},nn:{x:768,y:14},viz:{x:768,y:170}}};
+  if(who==='Y'){S.ytpos.y=S.pos.syn.y=S.pos.nn.y=30;S.pos.viz.y=186;S.pos.eng={x:312,y:30};S.pos.syn.x=650;S.pos.nn.x=S.pos.viz.x=1108;}
+}
+
+/* ---------- a small stand-in for StarCalc ---------- */
+function evalF(f,names){
+  const toks=f.match(/"[^"]*"|[A-Za-z_]\w*|\d+(\.\d+)?|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!]|\s+|./g)||[]; const args=[],vals=[];
+  for(const t of toks){ if(/^[A-Za-z_]/.test(t)){ if(t==='true'||t==='false') continue; if(!names.has(t)) return {err:`${t} is not on this Synapse`}; if(!args.includes(t)){args.push(t);vals.push(V[t]);} }
+    else if(!/^("|\d|\s|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!]$)/.test(t)) return {err:`"${t}" is not understood here`}; }
+  try{const v=Function(...args,'"use strict";return ('+f+')')(...vals);return {v};}catch(e){return {err:'this formula is not finished'};}
+}
+const draws=()=>S.engram; // what gives the Synapse something to draw
+const looseNow=()=>who==='Y'?(S.plug?[...S.on]:[]):mode==='C'?[]:S.loose;
+const names=()=>new Set([...looseNow(),...Object.values(S.rows).map(r=>r.sig).filter(Boolean)]);
+const formulaOf=(field,type)=>{const r=S.rows[field];if(!r)return null;if(r.f!==undefined)return r.f;const t=TYPE[r.sig];return type==='num'&&t==='bool'?`(${r.sig} ? 1 : 0)`:(r.inv?'-':'')+r.sig;};
+function val(field){const def=rowDefs().find(r=>r[0]===field);if(!def)return undefined;const f=formulaOf(field,def[1]);if(!f)return undefined;const e=evalF(f,names());return e.err?undefined:e.v;}
+
+/* ---------- nodes ---------- */
+const host=$('#nodes'), canvas=$('#canvas');
+function shell(id,title,kind,tint,tag,p,extra){const d=document.createElement('div');d.className='node';d.id=id;d.style.left=p.x+'px';d.style.top=p.y+'px';
+  d.innerHTML=`<div class="title" style="background:${tint}"><span>${esc(title)}</span><span class="kindtag" style="color:${tag}">${kind}</span>${extra||''}</div><div class="nbody"></div>`;
+  d.querySelector('.title').addEventListener('pointerdown',ev=>{if(ev.target.closest('.piece'))return;const sx=ev.clientX/Z-p.x,sy=ev.clientY/Z-p.y;
+    const mv=e=>{p.x=e.clientX/Z-sx;p.y=e.clientY/Z-sy;d.style.left=p.x+'px';d.style.top=p.y+'px';wires();};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};addEventListener('pointermove',mv);addEventListener('pointerup',up);});
+  host.appendChild(d);return d;}
+function render(){
+  host.innerHTML='';document.body.classList.toggle('alan',who==='Y');
+  if(who==='Y'){youtube();engramY();}else S.nodes.forEach(n=>{const d=shell('n_'+n.n,'YouTube '+FIELD[n.n],'SIGNAL','#6b3a12','#ffd9b0',n);const b=d.querySelector('.nbody');b.classList.add('out');
+    b.innerHTML=(n.n.endsWith('Showing')?'<span class="sum">true for 5 s after each</span>':'')+piece(TYPE[n.n],n.n,n.n);});
+  if(who==='K'){const eng=shell('eng',S.sc==='text'?'Chat words':'New Rectangle','ENGRAM','#6b5a12','#f3e6a3',S.pos.eng);
+  eng.querySelector('.nbody').classList.add('out');eng.querySelector('.nbody').innerHTML=`<span class="sum">${S.sc==='text'?'Text':'Rectangle'}</span>`+piece('eng',S.sc==='text'?'Chat words':'New Rectangle','eng');}
+  synapse();
+  const live=draws()&&names().size, nn=shell('nn','Chat layer','NEURONODE','#1f5a33','#d6dce4',S.pos.nn,`<span class="badge" style="color:${live?'#4fc56b':'#8fa0ad'}">${live?'LIVE':'STATIC'}</span>`);
+  nn.querySelector('.nbody').innerHTML=(draws()?slotHtml('draw','Chat Synapse',true,{attrs:'id="ds"'}):slotHtml('draw',who==='Y'?'drop a Synapse here':'drop an Engram or Synapse here',false,{socket:true}))+`<div style="align-self:flex-end">${piece('layer','Chat layer','layer')}</div>`;
+  const vz=shell('viz','Chat Vizlet','VIZLET','#7a2e1a','#d6dce4',S.pos.viz);
+  vz.querySelector('.nbody').innerHTML=slotHtml('layer','Chat layer',true,{attrs:'id="ls"'})+slotHtml('layer','drop a NeuroNode here',false,{socket:true});
+  $$('.seg span').forEach(s=>s.classList.toggle('on',s.dataset.v===({mode,who,scene:S.sc}[s.parentElement.id])));
+  fit(); note(); live_(); requestAnimationFrame(wires);
+}
+/* Alan's YouTube node: one Plugin, laid out like his Engram node */
+function youtube(){
+  const d=shell('yt','YouTube','PLUGIN','#6b3a12','#ffd9b0',S.ytpos);d.classList.add('yt');const b=d.querySelector('.nbody');
+  b.innerHTML='<div style="align-self:flex-end">'+piece('sig','YouTube','yt')+'</div>'+GROUPS.map(([g,t])=>{const fs=FIELDS.filter(f=>f[0].startsWith(g+'.')),n=fs.filter(f=>S.on.has(pn(f[0]))).length;
+    return `<div class="esec"><div class="ehead" data-g="${g}">${S.grp[g]?'⏷':'⏵'} ${t}${!S.grp[g]&&n?` <span class="weak" style="font-weight:400">(${n} in Synapse)</span>`:''}</div>${S.grp[g]?`<div style="padding-left:12px"><div class="yrow" style="height:13px"><span></span><span></span><span class="enh" style="margin-left:-14px">In Synapse</span></div>${fs.map(([f,ty])=>{const k=pn(f),w=f.split('.')[1];
+      return `<div class="yrow"><span>${w[0].toUpperCase()+w.slice(1)}</span><span class="yv"><i class="dot" style="background:${TC[ty]}"></i><span class="fv" data-n="${k}"></span>${w==='showing'?`<span style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Stays on this many seconds after each one">for <input class="te" data-sec="${k}" value="${SECS[k]}"> s</span>`:''}</span><span class="tgl ${S.on.has(k)?'on':''}" data-on="${k}" title="${S.on.has(k)?'Shown':'Not shown'} in the Synapse (click to switch)"><i></i></span></div>`;}).join('')}</div>`:''}</div>`;}).join('');
+  b.querySelectorAll('[data-g]').forEach(h=>h.onclick=()=>{S.grp[h.dataset.g]=!S.grp[h.dataset.g];render();});
+  b.querySelectorAll('[data-on]').forEach(t=>t.onclick=()=>{const k=t.dataset.on;if(S.on.has(k)){S.on.delete(k);dropSig(k);}else S.on.add(k);render();});
+  b.querySelectorAll('[data-sec]').forEach(i=>i.onchange=()=>{const n=Math.round(+i.value);if(n>=1&&n<=600)SECS[i.dataset.sec]=n;render();});
+}
+function engramY(){
+  const E=S.E,d=shell('eng',E.name,'ENGRAM','#6b5a12','#f3e6a3',S.pos.eng);d.classList.add('ey');const b=d.querySelector('.nbody');
+  const tg=(k,c='')=>`<span class="tgl ${c} ${E.on.has(k)?'on':''}" data-eon="${k}" title="${E.on.has(k)?'Shown':'Not shown'} as a row in the Synapse (click to switch)"><i></i></span>`;
+  const row=(k,l,ctl,t='')=>`<div class="yrow er"><span title="${t}">${l}</span><span>${ctl}</span>${k?tg(k):'<span></span>'}</div>`;
+  const num=k=>`<input class="te" data-en="${k}" value="${E[k]}">`,col=k=>`<input type="color" class="ecol" data-ec="${k}" value="${E[k]}">`,chk=k=>`<input type="checkbox" data-eb="${k}" ${E[k]?'checked':''}>`;
+  const btn=(k,v,h,t,c='')=>`<span class="stb ${E[k]===v?'on':''}" data-es="${k}" data-v="${v}" title="${t}" style="${c}">${h}</span>`;
+  const head='<div class="yrow er" style="height:13px"><span></span><span></span><span class="enh" style="margin-left:-14px">In Synapse</span></div>';
+  const sec=(k,t,h)=>`<div class="esec"><div class="ehead" data-eo="${k}">${E.open[k]?'⏷':'⏵'} ${t}</div>${E.open[k]?`<div style="padding-left:12px">${h}</div>`:''}</div>`;
+  const al=k=>`<svg width="16" height="12" stroke="currentColor" stroke-width="1.6">${[14,8,11].map((w,i)=>{const x=k==='left'?1:k==='right'?15-w:8-w/2;return `<path d="M${x} ${2+i*4}h${w}"/>`;}).join('')}</svg>`;
+  const line=n=>`<svg width="24" height="10"><line x1="2" y1="5" x2="22" y2="5" stroke="currentColor" stroke-width="2.4" ${{Solid:'',Dashed:'stroke-dasharray="5 3"',Dotted:'stroke-dasharray="1 4" stroke-linecap="round"'}[n]}/></svg>`;
+  const T=isText();
+  b.innerHTML=`<div class="engtop"><span class="viscomp"><input type="checkbox" data-eb="Visible" ${E.Visible?'checked':''}>Visible ${tg('Visible','sm')}</span>${piece('eng',E.name,'eng')}</div>`
+   +sec('draws','WHAT IT DRAWS',head+row('Shape','Shape',`<select data-esel="1">${['Text box','Rectangle','Circle'].map(n=>`<option ${n===E.Shape?'selected':''}>${n}</option>`).join('')}<option disabled>… and the other shapes</option></select>`)
+     +(T?row('Text','Text',`<input class="te" data-et="Text" style="width:110px" value="${esc(E.Text)}">`,'Its own words, shown while nothing drives the Text row in the Synapse')
+       +row('X','Position X',num('X'),'Fit: 0 = centre, 1 = right edge')+row('Y','Position Y',num('Y'),'Fit: 0 = centre, 1 = bottom edge')+row('Size','Size',num('Size'),'8 to 72')+row('Width','Width',num('Width'),'In pixels; 0 = as wide as the Vizlet. Long lines wrap inside it.')
+       +row('','Style',`<span class="stpick">${[['b','B','Bold','font-weight:800'],['i','I','Italic','font-style:italic'],['u','U','Underline','text-decoration:underline'],['s','S','Strikethrough','text-decoration:line-through']].map(([k,l,t,c])=>`<span class="stb ${E[k]?'on':''}" data-ef="${k}" title="${t}" style="${c}">${l}</span>`).join('')}</span>`)
+       +row('','Lines align',`<span class="stpick">${['left','center','right'].map(k=>btn('align',k,al(k),k==='center'?'Centre':k[0].toUpperCase()+k.slice(1))).join('')}</span>`)
+       +row('','Lines grow',`<span class="stpick">${[['up','↑','Up: the last line stays put, older lines rise'],['both','↕','Both ways'],['down','↓','Down: the first line stays put']].map(([k,l,t])=>btn('grow',k,l,t)).join('')}</span>`)
+       +`<div style="display:flex;flex-wrap:wrap;gap:4px;padding:4px 0">${['Segoe UI','Georgia','Consolas','Impact','Comic Sans MS'].map(n=>btn('font',n,n,'Font',`font-family:'${n}'`)).join('')}</div>`
+     :row('X','Position X',num('X'))+row('Y','Position Y',num('Y'))+row('Width','Width',num('Width'))+row('Height','Height',num('Height'))))
+   +sec('look','LOOK',head+row('Fill','Fill',chk('Fill'))+row('Colour','Fill colour',col('Colour'))+row('FillAlpha','Fill alpha',num('FillAlpha'))+row('OutlineOn','Outline',chk('OutlineOn'))+row('Outline','Outline thickness',num('Outline'))
+     +row('OutlineAlign','Outline alignment',`<span class="alpick">${[['Inside',25],['Centre',50],['Outside',75]].map(([n,x])=>`<span class="adot ${E.OutlineAlign===n?'on':''}" data-es="OutlineAlign" data-v="${n}" style="left:${x}%" title="${n}"></span>`).join('')}</span>`)
+     +row('OutlineStyle','Outline style',`<span class="stpick">${['Solid','Dashed','Dotted'].map(n=>btn('OutlineStyle',n,line(n),n)).join('')}</span>`)+row('DashSpacing','Dash spacing',num('DashSpacing'))+row('OutlineColour','Outline colour',col('OutlineColour'))+row('OutlineAlpha','Outline alpha',num('OutlineAlpha')))
+   +sec('pivot','PIVOT',`<div style="display:flex;gap:12px;align-items:center"><div class="pivgrid">${[-1,0,1].map(y=>[-1,0,1].map(x=>`<span class="pdot ${E.PivotX===x&&E.PivotY===y?'on':''}" data-px="${x}" data-py="${y}" style="left:${(x+1)*50}%;top:${(y+1)*50}%"></span>`).join('')).join('')}</div><div style="flex:1" class="pv">${head}${row('PivotX','X',num('PivotX'))}${row('PivotY','Y',num('PivotY'))}</div></div>`)
+   +sec('starcalc','STARCALC (read only)',T?'<div class="weak" style="font-size:11px">A text box has no shape formula. It is drawn from its words and its font.</div>':`<pre class="sc">${E.Shape==='Circle'?'x = cos(t * 2 * pi) * Width / 2\ny = sin(t * 2 * pi) * Height / 2':'four straight sides, Width by Height'}</pre>`);
+  const q=(a,f)=>b.querySelectorAll('['+a+']').forEach(f);
+  q('data-eo',h=>h.onclick=()=>{E.open[h.dataset.eo]=!E.open[h.dataset.eo];render();});
+  q('data-eon',t=>t.onclick=()=>{const k=t.dataset.eon;if(E.on.has(k)){E.on.delete(k);delete S.rows[k];S.open.delete(k);}else E.on.add(k);render();});
+  q('data-en',i=>i.onchange=()=>{const n=parseFloat(i.value),k=i.dataset.en;if(isFinite(n))E[k]=k==='Size'?Math.min(72,Math.max(8,n)):/Alpha/.test(k)?Math.min(1,Math.max(0,n)):/Pivot|^[XY]$/.test(k)?n:Math.max(0,n);render();});
+  q('data-et',i=>i.onchange=()=>{E.Text=i.value;render();});q('data-ec',i=>i.onchange=()=>{E[i.dataset.ec]=i.value;render();});q('data-eb',i=>i.onchange=()=>{E[i.dataset.eb]=i.checked;render();});
+  q('data-es',x=>x.onclick=()=>{E[x.dataset.es]=x.dataset.v;render();});q('data-ef',x=>x.onclick=()=>{E[x.dataset.ef]=!E[x.dataset.ef];render();});
+  q('data-px',x=>x.onclick=()=>{E.PivotX=+x.dataset.px;E.PivotY=+x.dataset.py;render();});
+  b.querySelector('[data-esel]').onchange=e=>{E.Shape=e.target.value;E.name='New '+E.Shape.replace('box','Box');E.Width=isText()?0:140;Object.keys(S.rows).forEach(k=>{if(!hasProp(k))delete S.rows[k];});render();};
+}
+function dropSig(k){Object.keys(S.rows).forEach(f=>{const w=S.rows[f];if(w.sig&&(!k||w.sig===k))w.f===undefined?delete S.rows[f]:delete w.sig;});}
+function synapse(){
+  const kind=!draws()?'SYNAPSE':names().size?'SENSORY SYNAPSE':'MOTOR SYNAPSE';
+  const d=shell('syn','Chat Synapse',kind,{SYNAPSE:'#3a4552','SENSORY SYNAPSE':'#1c5e6b','MOTOR SYNAPSE':'#5a3f7a'}[kind],'#8fe3ef',S.pos.syn,draws()?`<span style="margin-left:auto;padding-right:10px">${piece('draw','Chat Synapse','draw')}</span>`:'');
+  const b=d.querySelector('.nbody');b.className='synbody';b.innerHTML='<div class="side" id="sl" style="width:345px"></div><div class="side"><div class="ocol"><small>Output</small><span class="round nohit">#</span><span class="round nohit">'+I.power+'</span><span class="round nohit">'+I.wheel+'</span><span class="round nohit">A</span></div></div>';
+  const L=b.querySelector('#sl');
+  if(draws()){const box=document.createElement('div');box.className='box';box.style.borderColor=TC.eng;box.innerHTML=`<div class="boxhead" style="color:${TC.eng}">${who==='Y'?'Synapse properties':'Engram properties'}</div>`;
+    const all=rowDefs();all.forEach((r,i)=>{if(who==='K'&&!S.all&&i>=USUAL[S.sc]&&!S.rows[r[0]])return;rowEl(box,r);});
+    if(who==='K'){const more=document.createElement('div');more.className='viewbtns';more.innerHTML=`<span class="ebtn">${S.all?'− Fewer':'+ More ('+all.slice(USUAL[S.sc]).map(r=>r[0].toLowerCase()).join(', ')+')'}</span>`;more.firstChild.onclick=()=>{S.all=!S.all;render();};box.appendChild(more);}else if(!all.length)box.insertAdjacentHTML('beforeend','<div class="emptyhint">Switch on a property in the Engram node.</div>');L.appendChild(box);
+  } else L.insertAdjacentHTML('beforeend','<div class="emptyhint">Nothing to draw yet. '+(who==='Y'?'Drop an Engram to get its properties.':'Drop an Engram to get its properties, or add outputs to use this as a constants Synapse.')+'</div>');
+  const e=document.createElement('div');e.style.cssText='display:flex;flex-direction:column;gap:4px;margin-top:4px;align-items:flex-start';
+  e.innerHTML=(S.engram?slotHtml('eng',who==='Y'?S.E.name:S.sc==='text'?'Chat words':'New Rectangle',true,{x:true,attrs:'id="en"'}):'')+slotHtml('eng','drop an Engram here',false,{socket:true,attrs:'id="engsock"'});
+  const x=e.querySelector('.x');if(x)x.onclick=()=>{S.engram=false;if(who==='K')S.rows={};render();};L.appendChild(e);
+  if(who==='Y'){ // the YouTube notch, and what its In Synapse switches let in
+    const o=document.createElement('div');o.id='loose';
+    if(!S.plug)o.innerHTML='<div style="margin-top:4px">'+slotHtml('sig','drop a Plugin here',false,{socket:true,attrs:'id="ytsock"'})+'</div>';
+    else{o.className='inbox';o.style.borderColor=TC.sig;const list=FIELDS.map(f=>pn(f[0])).filter(k=>S.on.has(k));
+      o.innerHTML=slotHtml('sig','YouTube',true,{x:true,attrs:'id="ytn"'})+`<div class="ins">${list.map(k=>{const u=(draws()?rowDefs():[]).filter(([f,t])=>new RegExp('\\b'+k+'\\b').test(formulaOf(f,t)||'')).map(x=>x[0]);return `<div class="inrow" data-chip="${k}" title="Drag onto a row above, or use its name in a formula"><i class="dot" style="background:${TC[TYPE[k]]}"></i><span>${k}</span><span class="use ${u.length?'yes':''}">${u.length?'drives '+u.join(', '):'not used yet'}</span></div>`;}).join('')||'<span class="emptyhint">Nothing switched on. Use the In Synapse switches on the YouTube node.</span>'}</div>`;
+      const x=o.querySelector('.x');x.title='Unplug YouTube';x.onclick=()=>{S.plug=false;dropSig();render();};}
+    L.appendChild(o);return;
+  }
+  /* Krondor's addition: other inputs + "drop a Signal or value here" */
+  if(mode!=='C'&&(mode==='A'||S.loose.length||drag)){
+    const o=document.createElement('div');o.className='loosebox mark';o.id='loose';
+    o.innerHTML=`<span class="caption" style="margin:0">Other inputs, read by formulas</span>`+S.loose.map(n=>slotHtml(TYPE[n],n,!!S.nodes.find(k=>k.n===n),{x:true,attrs:`data-loose="${n}"`})).join('')
+      +(mode==='A'||drag?slotHtml('txt','drop a Signal or value here',false,{socket:true,attrs:'id="valsock"'}):'');
+    o.querySelectorAll('[data-loose]').forEach(p=>{const x=p.querySelector('.x');x.title='Remove this input';x.onclick=()=>{S.loose=S.loose.filter(n=>n!==p.dataset.loose);render();};});
+    L.appendChild(o);
+  }
+}
+function rowEl(box,[f,type]){
+  const r=S.rows[f],d=document.createElement('div');d.className='prow';d.dataset.field=f;
+  const t=r&&r.sig?TYPE[r.sig]:type;
+  const btn=f==='X'||f==='Y'?`<span class="round nohit">${f==='X'?I.dblH:I.dblV}</span>`:f==='Colour'&&who==='Y'?`<span class="round nohit"><span style="display:block;width:16px;height:16px;border-radius:50%;background:${S.E.Colour};border:1px solid #999"></span></span>`
+    :f==='Colour'?`<span class="round nohit"><span style="display:block;width:16px;height:16px;border-radius:50%;background:conic-gradient(#e31b1b 0 50%,#3b82f6 0)"></span></span>`:`<span class="lbl" ${who==='Y'?'style="width:104px"':''}>${LAB(f)}</span>`;
+  const drive=r&&r.sig&&r.f===undefined?`<span class="chip" style="background:${dark(TC[t])};border-color:${TC[t]}"><span class="n">${r.sig}</span><span class="x" title="Unplug">×</span></span>`:r&&r.f!==undefined?`<span class="fxchip">ƒ ${esc(r.f.split(/\s+/).slice(0,3).join(' '))} …</span>`:who==='Y'?`<span class="ownval">${type==='col'?`<span class="ovsw" style="background:${S.E[f]}"></span>`:typeof S.E[f]==='boolean'?(S.E[f]?'on':'off'):esc(S.E[f])} <i>from ${esc(S.E.name)}</i></span>`:'<span class="nosig">No Signal Connected</span>';
+  d.innerHTML=`${holeSvg(t,!!(r&&r.sig),'#1b1b1b')}<div class="grow">${btn}${drive}</div>${S.units[f]?`<span class="square">${S.units[f]==='fit'?I.fit:I.px}</span>`:''}<span class="ebtn fx ${S.open.has(f)?'on':''}" title="Show or change the formula">ƒ</span>`;
+  const x=d.querySelector('.x');if(x)x.onclick=()=>{delete S.rows[f];render();};
+  const u=d.querySelector('.square');if(u){u.title=S.units[f]==='fit'?'Fit: 1 = edge of NeuroNode':'Pixels: 1 = 1 pixel from centre';u.onclick=()=>{S.units[f]=S.units[f]==='fit'?'px':'fit';render();};}
+  d.querySelector('.fx').onclick=()=>{S.open.has(f)?S.open.delete(f):S.open.add(f);render();};
+  box.appendChild(d);
+  if(S.open.has(f)){const cur=formulaOf(f,type)||'',bad=cur&&evalF(cur,names()).err;if(bad)d.classList.add('bad');
+    const l=document.createElement('div');l.className='fline';l.innerHTML=`<span style="padding-top:4px">${f} =</span><textarea class="te" spellcheck="false" rows="${cur.length>80?3:cur.length>38?2:1}" style="flex:1;${bad?'color:var(--bad)':''}">${esc(cur)}</textarea>`;
+    const a=l.querySelector('textarea');a.onchange=()=>{const v=a.value.replace(/\s*\n\s*/g,' ').trim(),old=S.rows[f]||{};if(!v){old.sig?delete old.f:delete S.rows[f];}else S.rows[f]={...old,f:v};render();};
+    a.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();a.blur();}};
+    box.appendChild(l);if(bad)box.insertAdjacentHTML('beforeend',`<div class="err">${esc(bad)}</div>`);}
+}
+
+/* ---------- live parts ---------- */
+function live(){live_();}
+function live_(){
+  $$('.fv').forEach(e=>{const n=e.dataset.n,v=V[n];e.textContent=TYPE[n]==='bool'?(v?'● on':'○ off'):v===''?'–':v;e.style.color=v===true?TC.bool:'';});
+  const d=$('#drawn');if(!draws()){d.style.display='none';return;}d.style.display='flex';if(who==='Y')return drawY(d);
+  const C={X:0,Y:0,Opacity:1,Size:20,Width:0,align:'center'};const num=(f,def)=>{const v=val(f);return typeof v==='number'&&isFinite(v)?v:typeof v==='boolean'?+v:def;};
+  const cx=152+Math.max(-1,Math.min(1,num('X',C.X)/(S.units.X==='fit'?1:152)))*152, cy=100+Math.max(-1,Math.min(1,num('Y',C.Y)/(S.units.Y==='fit'?1:100)))*100;
+  const st=d.style;st.opacity=Math.max(0,Math.min(1,num('Opacity',C.Opacity)));
+  if(S.sc==='text'){const t=val('Text');d.textContent=t===undefined?'Text':String(t);st.width='290px';st.height='auto';st.background='none';st.width='290px';st.height='auto';st.background='none';st.color='#fff';st.font=`600 ${num('Size',20)||20}px Inter,"Segoe UI",sans-serif`;st.textAlign=st.justifyContent='center';st.textDecoration='none';st.textShadow='2px 2px 0 rgba(0,0,0,.6)';st.border=st.borderRadius=st.webkitTextStroke='';}
+  else{d.textContent='';st.justifyContent='center';st.width=num('Width',170)+'px';st.height=num('Height',64)+'px';st.background='#ff7a1a';}
+  st.left=cx+'px';st.top=cy+'px';st.transform=`translate(-50%,-50%) rotate(${num('Rotation',0)}deg)`;
+}
+function drawY(d){
+  const E=S.E,st=d.style,g=k=>{const v=S.E.on.has(k)&&hasProp(k)?val(k):undefined;return v===undefined?E[k]:v;},N=k=>{const v=+g(k);return isFinite(v)?v:E[k];};
+  const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`;};
+  if(!g('Visible')){st.display='none';return;}
+  const fill=g('Fill')?rgba(E.Colour,N('FillAlpha')):'transparent',ow=g('OutlineOn')?Math.max(0,N('Outline')):0,oc=rgba(E.OutlineColour,N('OutlineAlpha')),px=N('PivotX'),py=N('PivotY');
+  st.opacity=1;const at=(k,h)=>h+Math.max(-1,Math.min(1,N(k)/(S.units[k]==='fit'?1:h)))*h;st.left=at('X',152)+'px';st.top=at('Y',100)+'px';st.textShadow='none';st.background='none';st.border='';st.borderRadius='';st.webkitTextStroke='';st.outline='';
+  let ty=-(py+1)*50;
+  if(isText()){d.textContent=String(g('Text'));const w=N('Width')>0?N('Width'):304,x=at('X',152),L=Math.max(0,x-(px+1)/2*w),R=Math.min(304,x+(1-px)/2*w); // the box stops at the window's edges
+    st.width=Math.max(20,R-L-10)+'px';st.left=L+5+'px';st.height='auto';st.color=fill;st.font=`${E.i?'italic ':''}${E.b?600:400} ${Math.min(72,Math.max(8,N('Size')))}px "${E.font}","Segoe UI",sans-serif`;
+    st.textDecoration=[E.u&&'underline',E.s&&'line-through'].filter(Boolean).join(' ')||'none';st.textAlign=E.align;st.justifyContent={left:'flex-start',center:'center',right:'flex-end'}[E.align];
+    if(ow){st.webkitTextStroke=ow*(E.OutlineAlign==='Outside'?2:1)+'px '+oc;st.paintOrder=E.OutlineAlign==='Outside'?'stroke fill':'normal';}
+    if(E.grow!=='both')ty=E.grow==='up'?-100:0;}
+  else{d.textContent='';st.width=N('Width')+'px';st.height=N('Height')+'px';st.background=fill;st.borderRadius=E.Shape==='Circle'?'50%':'0';if(ow){st.outline=`${ow}px ${E.OutlineStyle.toLowerCase()} ${oc}`;st.outlineOffset={Inside:-ow,Centre:-ow/2,Outside:0}[E.OutlineAlign]+'px';}}
+  st.transform=`translate(${isText()?0:-(px+1)*50}%,${ty}%)`;
+}
+function note(){
+  if(who==='Y'){$('#note').innerHTML='<div class="tryb"><span class="ebtn" data-t="chat">Try chat line</span><span class="ebtn" data-t="sup">Try Super Chat</span><span class="ebtn" data-t="mem">Try membership</span></div><b>Your version.</b> The YouTube Plugin brings the words. The Engram, set to <b>Text box</b>, says how they look. The Synapse joins them.<ul><li>The <b>Text</b> row in the Synapse says which YouTube pieces go in the text box. Drag one there from the YouTube box, or write a formula.</li><li>Change the font, colour or outline on the Engram and watch the Vizlet.</li><li>Try the other choices under <b>Shape</b>. A Rectangle or Circle has no Text row.</li></ul>';$$('#note [data-t]').forEach(b=>b.onclick=()=>tryIt[b.dataset.t]());return;}
+  const spot={A:'<b>A, as Krondor built it.</b> The orange outline marks what he added: a list called "Other inputs, read by formulas" and a spot that is always there. (The outline is only in this mockup.)',
+    B:'<b>B.</b> The spot is hidden until you drag a Signal. Start dragging one to see it appear. Values already dropped stay listed.',
+    C:'<b>C, your December 17 rule.</b> Signals go only onto rows, one each. '+(S.sc==='text'?'The Text row turns red, because its formula reads values that have no way in.':'Chat text has nowhere to go here.')}[mode];
+  const ex=mode==='C'&&S.sc==='text'?'<li>One value can still go straight onto the Text row: open ƒ, clear the formula, then drag <b>ChatMessage</b> onto that row.</li><li>Joining the author and the message, or swapping in a Super Chat, needs more than one value.</li>'
+    :mode==='C'?'<li>Drag <b>ChatMessage</b> onto a row: each one refuses it, because no row here takes text.</li>'
+    :S.sc==='text'?'<li>Press <b>Try chat line</b>, then <b>Try Super Chat</b>. The words swap for five seconds, then the chat line comes back.</li><li>One formula on the Text row does that, and it reads all five dropped values.</li>'
+    :'<li>Drag <b>ChatMessage</b> onto a row: each one refuses it, because no row here takes text.</li><li>Drag it onto the drop spot: it goes in, but nothing shows yet, because a Rectangle draws no words. That is question 3.</li>';
+  $('#note').innerHTML=spot+'<ul>'+ex+'<li>You can drag any field from the left list too.</li></ul>';
+}
+function leftPanel(){
+  const Y=who==='Y';$('#left').innerHTML=`<h4>${Y?'PLUGIN':'SIGNALS'}: YOUTUBE</h4>`+'<div class="tryb"><span class="ebtn" data-t="chat">Try chat line</span><span class="ebtn" data-t="sup">Try Super Chat</span><span class="ebtn" data-t="mem">Try membership</span></div>'
+    +(Y?`<div class="frow" data-n="yt" style="height:30px"><span class="dot" style="background:${TC.sig}"></span><span class="fn">YouTube</span><span class="weak">15 items</span></div>`:FIELDS.map(([f,t])=>`<div class="frow" data-n="${pn(f)}"><span class="dot" style="background:${TC[t]}"></span><span class="fn">${f}</span><span class="fv" data-n="${pn(f)}"></span></div>`).join(''))
+    +'<div class="weak" style="margin-top:12px;line-height:1.45">'+(Y?'Drag YouTube onto the Synapse to plug it in. Its live values show on its node.':'Drag a field onto the graph or onto the Synapse.')+' The Try buttons send made-up events.</div>';
+  $$('#left [data-t]').forEach(b=>b.onclick=()=>tryIt[b.dataset.t]());
+}
+
+/* ---------- wires ---------- */
+const at=(el,side)=>{const c=canvas.getBoundingClientRect(),b=el.getBoundingClientRect();return {x:((side==='r'?b.right:b.left+7*Z)-c.left)/Z,y:(b.top+b.height/2-c.top)/Z};};
+function wires(){let h='';const go=(id,slot,col,ants)=>{const p=$(`#nodes [data-piece="${id}"] .nib`),q=slot&&slot.querySelector('.hole');if(p&&q)h+=curve(at(p,'r'),at(q,'l'),col,ants);};
+  const yp=$('#nodes [data-piece="yt"] .nib'),yn=$('#ytn .hole'),en=$('#eng');
+  if(who==='Y'&&yp&&yn&&en){const a=at(yp,'r'),q=at(yn,'l'),l=S.pos.eng.x,z=l+en.offsetWidth; // over the Engram when it sits between the two
+    if(l>=a.x&&z<q.x-20&&S.pos.eng.y>16){const x1=a.x+9,x2=z+18,t=Math.max(9,S.pos.eng.y-14),c=8;h+=`<path class="wire-ants" stroke-dasharray="7 6" d="M${a.x} ${a.y} Q${x1} ${a.y} ${x1} ${a.y-c} V${t+c} Q${x1} ${t} ${x1+c} ${t} H${x2-c} Q${x2} ${t} ${x2} ${t+c} V${q.y-c} Q${x2} ${q.y} ${x2+c} ${q.y} H${q.x}" fill="none" stroke="${TC.sig}" stroke-width="2.5"/>`;}
+    else go('yt',$('#ytn'),TC.sig,true);}
+  else go('yt',$('#ytn'),TC.sig,true);
+  $$('[data-loose]').forEach(s=>go(s.dataset.loose,s,TC[TYPE[s.dataset.loose]],true));
+  $$('.prow').forEach(r=>{const w=S.rows[r.dataset.field];if(w&&w.sig)go(w.sig,r,TC[TYPE[w.sig]],true);});
+  go('eng',$('#en'),TC.eng);go('draw',$('#ds'),TC.draw);go('layer',$('#ls'),TC.layer);$('#wires').innerHTML=h;}
+addEventListener('resize',()=>{fit();wires();});
+
+/* ---------- drag and drop ---------- */
+let drag=null;
+document.addEventListener('pointerdown',ev=>{
+  if(ev.target.closest('.x'))return;const p=ev.target.closest('#nodes .piece.out'),f=ev.target.closest('.frow'),c=ev.target.closest('[data-chip]');
+  if(p&&(p.dataset.kind==='draw'||p.dataset.kind==='layer'))return;if(!p&&!f&&!c)return;ev.preventDefault();
+  const n=p?p.dataset.piece:f?f.dataset.n:c.dataset.chip,kind=p?p.dataset.kind:n==='yt'?'sig':TYPE[n];const w=document.createElement('div');w.innerHTML=p?p.outerHTML:piece(kind,n==='yt'?'YouTube':n,'');const g=w.firstChild;g.classList.add('ghost');g.removeAttribute('data-piece');document.body.appendChild(g);
+  drag={n,kind,g,fromList:!!f};if(who==='K'&&mode==='B'&&kind!=='eng')render();mv(ev);});
+function under(ev){const el=document.elementFromPoint(ev.clientX,ev.clientY);if(!el)return null;const sy=el.closest('#syn');
+  if(!sy)return el.closest('#canvas')?{t:'canvas'}:null;const r=el.closest('.prow');if(r)return {t:'row',el:r};
+  if(el.closest('#loose')&&$('#ytsock'))return {t:'yt',el:$('#ytsock')};if(el.closest('#loose')&&$('#valsock'))return {t:'val',el:$('#valsock')};if(el.closest('#engsock'))return {t:'eng',el:$('#engsock')};return {t:'syn'};}
+function mv(ev){if(!drag)return;drag.g.style.left=ev.clientX/Z+'px';drag.g.style.top=ev.clientY/Z+'px';$$('.hot').forEach(e=>e.classList.remove('hot'));const u=under(ev);if(u&&u.el)u.el.classList.add('hot');}
+addEventListener('pointermove',mv);
+addEventListener('pointerup',ev=>{if(!drag)return;const u=under(ev),{n,kind,fromList}=drag;drag.g.remove();drag=null;let msg='';
+  const has=()=>S.nodes.find(k=>k.n===n);
+  const ensure=()=>{if(who==='K'&&!has()){const y=S.nodes.reduce((m,k)=>k.x<200?Math.max(m,k.y+92):m,14);S.nodes.push({n,x:y>470?150:14,y:y>470?60+S.nodes.length*20:y});if(y<=470&&S.pos.eng.x<200&&S.pos.eng.y<y+92)S.pos.eng.y=y+92;}};
+  const spot=who==='Y'||mode==='C'?'':' or onto "drop a Signal or value here"';
+  if(kind==='eng'){if(u&&u.t==='eng')S.engram=true;else if(u&&u.t!=='canvas')msg='An Engram goes into "drop an Engram here"';}
+  else if(kind==='sig'){if(u&&u.t!=='canvas'){if(S.plug&&u.t==='row')msg='YouTube is already plugged in. Drag one of its items from the YouTube box onto a row';S.plug=true;}}
+  else if(u&&u.t==='row'){const f=u.el.dataset.field,type=rowDefs().find(r=>r[0]===f)[1];const ok=type===kind||(type==='num'&&kind==='bool');
+    if(ok){ensure();S.rows[f]={sig:n};}else msg=`${n} refused: the ${LAB(f)} row takes ${{num:'a number or on/off',col:'a colour',txt:'text'}[type]}`;}
+  else if(u&&u.t==='val'){ensure();if(!S.loose.includes(n))S.loose.push(n);}
+  else if(u&&u.t==='eng')msg='This takes an Engram. A Signal or a value goes onto a row'+spot;
+  else if(u&&u.t==='syn')msg='A Signal or a value goes onto one of the rows'+spot;
+  else if(u&&u.t==='canvas'&&who==='K'&&fromList&&!has()){const c=canvas.getBoundingClientRect();S.nodes.push({n,x:(ev.clientX-c.left)/Z-40,y:(ev.clientY-c.top)/Z-15});}
+  render();if(msg)toast(msg);});
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',4500);}
+$('#scene').onclick=e=>{if(e.target.dataset.v){load(e.target.dataset.v);render();}};
+$('#who').onclick=e=>{if(e.target.dataset.v){who=e.target.dataset.v;load('text');leftPanel();render();}};
+$('#mode').onclick=e=>{if(e.target.dataset.v){mode=e.target.dataset.v;render();}};
+fit();leftPanel();load('text');render();tryIt.chat();
+</script>
+</body>
+</html>
