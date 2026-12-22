@@ -479,7 +479,7 @@ after 0.01. D9 (formats change freely before 1.0) still holds; the version numbe
 ## D29. Model slice 1 plan: wires in the Vizlet, Engram size, script = locals, and four UI asks
 
 *Alan, 2026-12-05, answering Krondor's "Model slice 1 plan, after D26 to D28". The full replies are in
-[Model-Slice-1-Plan-Answers-2026-12-05.md](Model-Slice-1-Plan-Answers-2026-12-05.md).*
+[Model-Slice-1-Plan-Answers-2026-12-05.md](decisions/Model-Slice-1-Plan-Answers-2026-12-05.md).*
 
 - **The Vizlet graph holds every wire,** the Draw wire included, plus node positions, the layer order and groups.
   The NeuroNode stores nothing about what feeds it. Every part of a graph has an id. *Replaces Alan's earlier answer
@@ -572,10 +572,10 @@ windows are no longer eframe viewports; they are StarVizion's own windows, drawn
 ## D33. Engram shapes are formulas; Synapses drive their settings
 
 *Alan, 2026-12-06, answering Krondor's slot questions and build picks:
-[StarCalc-Slot-Answers-2026-12-06.md](StarCalc-Slot-Answers-2026-12-06.md),
-[Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md) (Pick 3, Engram changes) and the Matrix
-follow-ups in [StarCalc-Slot-Followups-2026-12-06.md](StarCalc-Slot-Followups-2026-12-06.md), then his answers to the shape
-questions in [Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md).*
+[StarCalc-Slot-Answers-2026-12-06.md](decisions/StarCalc-Slot-Answers-2026-12-06.md),
+[Build-Pick-Answers-2026-12-06.md](decisions/Build-Pick-Answers-2026-12-06.md) (Pick 3, Engram changes) and the Matrix
+follow-ups in [StarCalc-Slot-Followups-2026-12-06.md](decisions/StarCalc-Slot-Followups-2026-12-06.md), then his answers to the shape
+questions in [Shape-Answers-2026-12-06.md](decisions/Shape-Answers-2026-12-06.md).*
 
 - **A shape is a formula with settings.** An Engram holds a shape: a path its formula draws, with named settings (an
   Ellipse's Width and Height, a Polygon's number of Sides). The shape picker is a **library of
@@ -631,7 +631,7 @@ from a Synapse and End caps set on the Engram only. Grid comes later.
 
 ## D34. Panels dock, tab or tear off; the Synapse editor is script only
 
-*Alan, 2026-12-06, in [Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md), Synapse editor and panels.*
+*Alan, 2026-12-06, in [Shape-Answers-2026-12-06.md](decisions/Shape-Answers-2026-12-06.md), Synapse editor and panels.*
 
 - **Every panel can dock, sit in tabs, or tear off** as a floating window onto another monitor: Signals, Selected
   Node, the Synapse editor, Output Log and Problems. The layout is remembered between sessions.
@@ -657,7 +657,7 @@ planned.
 ## D35. Build picks: inputs name themselves, names are unique, files carry two versions
 
 *Alan, 2026-12-06, answering Krondor's eight build picks in
-[Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md). Pick 3 and the Engram answers are in D33, the
+[Build-Pick-Answers-2026-12-06.md](decisions/Build-Pick-Answers-2026-12-06.md). Pick 3 and the Engram answers are in D33, the
 SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
 
 - **Synapse inputs name themselves (Pick 2).** Wiring a Signal onto a Synapse, or onto its "+ add input", creates the
@@ -713,7 +713,7 @@ go straight into a NeuroNode's Draw pin, as D26 had it.
   compatibility is not kept (D9), so anything can break.
 
 **What it changes:** Pick 4 of D35 ("Engrams wire only to Synapses", in
-[Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md)) is reversed and D26's rule stands. The Model
+[Build-Pick-Answers-2026-12-06.md](decisions/Build-Pick-Answers-2026-12-06.md)) is reversed and D26's rule stands. The Model
 brief's open question on how 0.01 draws its presets is settled: StarCalc slice 6 stays off the Path to 0.01 unless a
 preset needs its formula. D28's and D35's "an older format is upgraded on load" does not cover these Engram files.
 
@@ -721,7 +721,7 @@ preset needs its formula. D28's and D35's "an older format is upgraded on load" 
 
 *Krondor, 2026-12-11, Model slice 5. Confirmed by Alan the same day, every point as built, and the preset starting
 values in `vizlet-and-node-system.md` with them
-([Model5-StarCalc-Answers-2026-12-11.md](Model5-StarCalc-Answers-2026-12-11.md), answers 1 to 6).*
+([Model5-StarCalc-Answers-2026-12-11.md](decisions/Model5-StarCalc-Answers-2026-12-11.md), answers 1 to 6).*
 
 - **The shared format version goes to 2** (D28). Engrams and Synapse slots changed shape with D33, so files with the
   new layout carry a new number instead of sharing format 1 with the old one, which could cause strange problems
@@ -758,7 +758,7 @@ covers plugins only: StarVizion and modified versions of it stay under the GPL.
 
 ## D39. `rising()` and `dark()`: the details StarCalc slices 4 and 5 needed
 
-*Alan, 2026-12-11, answers 7 to 10 in [Model5-StarCalc-Answers-2026-12-11.md](Model5-StarCalc-Answers-2026-12-11.md).*
+*Alan, 2026-12-11, answers 7 to 10 in [Model5-StarCalc-Answers-2026-12-11.md](decisions/Model5-StarCalc-Answers-2026-12-11.md).*
 
 - **`rising()` is false on its first frame,** even if the value is already on. It fires only when it has seen the
   value go from off to on, so opening a Vizlet with a button held is not a press.
@@ -793,7 +793,7 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 ## D41. Engram slots: memory per Engram, a missing setting fails one Engram, a gradient is kept
 
 *Alan, 2026-12-11, answering the questions for StarCalc slice 5b
-([StarCalc-5b-Answers-2026-12-11.md](StarCalc-5b-Answers-2026-12-11.md), 1A 2A 3B).*
+([StarCalc-5b-Answers-2026-12-11.md](decisions/StarCalc-5b-Answers-2026-12-11.md), 1A 2A 3B).*
 
 - **Each Engram has its own memory** for the `smooth()` and `rising()` calls in a slot. A slot runs once per Engram
   on the Object pins, so a shared memory would move once per Engram each frame.
@@ -1018,7 +1018,7 @@ windows. winit 0.30.13 implements click-through on X11 (an empty input shape), s
 
 ## D48. The Synapse node: Engram properties box, Outputs box, Fit and Pixels
 
-*Alan, 2026-12-17, answering the 13d questions ([Synapse-Answers-2026-12-17.md](Synapse-Answers-2026-12-17.md)).
+*Alan, 2026-12-17, answering the 13d questions ([Synapse-Answers-2026-12-17.md](decisions/Synapse-Answers-2026-12-17.md)).
 Visual reference: [the Synapse mockup](mockups/Synapse-Mockup.html) (was Mockup E; one file, updated in place, Alan 2026-12-19), which replaces Mockup C; its nibs, colours and `* 200`
 are stand-ins, and the app keeps the nibs and notches of D43. Built in Render and editor slices 13d (names), 13e (the
 boxes) and 13f (pickers, outline, ants), all before 5b.*
@@ -1084,7 +1084,7 @@ reads "drop a NeuroNode here".
 **What it changes:** D33's slot list becomes the Engram properties box; D43's Signal socket, "drag a pin onto a slot
 box" and the SENSORY / MOTOR / PLAIN badges; "Normalised" in D33, `signals-and-synapses.md` and `ui-layout.md` (the
 stored value keeps its name until 13e). Undo (D24, Render slice 7) is not part of these slices; where it goes is asked in
-`Questions-for-Alan-13d.md`.
+`decisions/Questions-for-Alan-13d.md`.
 
 **Stored as built in 13e** (*Claude, 2026-12-17*, within D48): a row keeps no copy of its Signal. A Signal or a
 Synapse's value dropped on a row becomes an ordinary value input of the Synapse, wired as before, and

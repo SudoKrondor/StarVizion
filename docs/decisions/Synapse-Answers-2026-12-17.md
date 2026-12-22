@@ -1,6 +1,6 @@
 # Answers: the Synapse node, Engram properties and Outputs boxes (13d to 13f)
 
-*Alan, 2026-12-17, answering [Questions-for-Alan-13d.md](Questions-for-Alan-13d.md). Recorded as [D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels). The visual reference is [Mockup E, now the Synapse mockup](mockups/Synapse-Mockup.html), which replaces Mockup C; its nib shapes, colours and the `* 200` are stand-ins, and the app keeps its own nibs and notches.*
+*Alan, 2026-12-17, answering [Questions-for-Alan-13d.md](Questions-for-Alan-13d.md). Recorded as [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels). The visual reference is [Mockup E, now the Synapse mockup](../mockups/Synapse-Mockup.html), which replaces Mockup C; its nib shapes, colours and the `* 200` are stand-ins, and the app keeps its own nibs and notches.*
 
 Alan's text, as given:
 

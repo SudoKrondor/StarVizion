@@ -8,7 +8,7 @@ proposal, not yet agreed with Krondor. His docs are linked for depth; this doc d
 D20 to D24, [signals-and-synapses.md](signals-and-synapses.md), [ui-layout.md](ui-layout.md) and the node, StarCalc,
 HoloFrame and window docs. Where this doc and a design doc differ, the design doc wins. This doc stays as the record
 of why. The 0.01 build slices are in the [build plan](build-plan/README.md#path-to-001); what changed is listed in
-[Alignment-Changes-2026-12-04.md](Alignment-Changes-2026-12-04.md).
+[Alignment-Changes-2026-12-04.md](decisions/Alignment-Changes-2026-12-04.md).
 
 **How to read this.** Each section starts with a short **TLDR**, then the detail. **Decided** means Alan has settled
 it. **⚠ Conflict** means it changes something Krondor has written. **❓ Open** means it still needs an answer, and
@@ -16,7 +16,7 @@ every open question is collected again at the end.
 
 Related: [signals-and-synapses.md](signals-and-synapses.md) (the design doc these decisions became; it replaced the
 earlier Synapse-Doc-Additions.md proposal, deleted 2026-12-04) and
-[Socket-Questions-for-Krondor.md](Socket-Questions-for-Krondor.md) (the socket questions).
+[Socket-Questions-for-Krondor.md](decisions/Socket-Questions-for-Krondor.md) (the socket questions).
 
 ---
 
@@ -83,7 +83,7 @@ identity (VID/PID, serial, path) is still available. D13's "one interface in `cr
 **❓ Open (transport, Krondor's call).** Alan is not sure socket vs file-watch vs plugin is right and wants
 Krondor to decide what is best. If a socket is part of it: transport, who is the server, message format,
 handshake and naming, rates, two-way traffic and
-what each app sends in v1. All 17 questions are in [Socket-Questions-for-Krondor.md](Socket-Questions-for-Krondor.md).
+what each app sends in v1. All 17 questions are in [Socket-Questions-for-Krondor.md](decisions/Socket-Questions-for-Krondor.md).
 
 **❓ Open (how app data arrives).** Krondor's [D8 and D12](DECISIONS.md) route Elite Intel and
 FrameShift data through bundled `.svplugin` WebAssembly plugins, and D8 lists "apps feeding StarVizion directly over a
@@ -439,7 +439,7 @@ hot-plug and disconnect behavior; "StarCalc knows no game" (D7); the render-thre
 ### Open questions for the sit-down
 
 1. **App transport (Krondor's call):** plugin, socket, file-watch or a mix (C8). If a socket is used, the 17
-   questions in [Socket-Questions-for-Krondor.md](Socket-Questions-for-Krondor.md).
+   questions in [Socket-Questions-for-Krondor.md](decisions/Socket-Questions-for-Krondor.md).
 2. **Axis range:** confirm the one standard range (−1..1 or 0..1).
 3. **App data types:** do app Signals use all four StarCalc types, or only button and axis?
 4. **Trackpads:** per-finger X/Y plus touch? Check real device data first.

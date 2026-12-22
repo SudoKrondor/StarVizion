@@ -45,7 +45,7 @@ open. Krondor's material that does not conflict stays as he wrote it. The defini
 | `docs/mockups/StarVizion_Mockup.html` | **Deleted** (Alan, answer 10). Git history keeps it |
 | `docs/StarVizion-Data-Flow.md` | Status note (decisions now in the design docs; this is the reasoning record); D13 conflict marked resolved; axis range picked −1..1 (to confirm); CortexUnit resolved and **C7 row removed**; HoloFrame UI question answered; build-first list points to SDL3 and the slices. *Also contains the uncommitted edits from 2026-12-03/04 that were already in the working tree* |
 | `docs/Synapse-Doc-Additions.md` | **Deleted** (Alan, answer 16); its content lives in `signals-and-synapses.md` and the design docs |
-| `docs/Socket-Questions-for-Krondor.md` | "named signal" → Signals are numbered for controllers, named by the app for app data |
+| `docs/decisions/Socket-Questions-for-Krondor.md` | "named signal" → Signals are numbered for controllers, named by the app for app data |
 | `docs/mockups/StarVizion_Mockup_v2_Graph.html` | Vizlet Window panel: "Output: Desktop / Desktop+" replaced by D18's two switches, **Overlay** and **Capture window**, with the capture background; size note now says windows have no OS resize handles. Checked in a browser: no errors. *Also contains the uncommitted mockup edits already in the working tree* |
 
 ## Alan's answers (2026-12-04, morning) and what was done

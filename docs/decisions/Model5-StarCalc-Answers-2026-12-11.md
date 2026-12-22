@@ -3,8 +3,8 @@
 Alan's reply on Matrix: `1A 2A 3A 4A 5A 6A 7A 8A 9A 10A`. Every pick was ours.
 
 Part 1 confirms the calls Krondor made while building Model slice 5
-([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). Part 2 settles the StarCalc brief's
-two open questions ([D39](DECISIONS.md#d39-rising-and-dark-the-details-starcalc-slices-4-and-5-needed)).
+([D37](../DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). Part 2 settles the StarCalc brief's
+two open questions ([D39](../DECISIONS.md#d39-rising-and-dark-the-details-starcalc-slices-4-and-5-needed)).
 
 ## Part 1: calls made in Model slice 5
 

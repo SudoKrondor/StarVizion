@@ -46,7 +46,7 @@ Gaps the design doc still leaves. Each is settled in the slice named, and the an
 `docs/starcalc-expression-engine.md` with its date before the question is removed here.
 
 None at the moment. The three slice 5b questions were answered by Alan on 2026-12-11 (D41,
-[answers](../StarCalc-5b-Answers-2026-12-11.md)) and are in the design doc; on 2026-12-12 he confirmed that answer 3
+[answers](../decisions/StarCalc-5b-Answers-2026-12-11.md)) and are in the design doc; on 2026-12-12 he confirmed that answer 3
 holds for every slot, as built.
 `rising()`'s first frame and branch rule, and `dark()`'s formula and range, were settled by Alan on 2026-12-11 (D39)
 and are in the design doc.
@@ -157,7 +157,7 @@ Hand-off notes, newest first:
     slice 5 adds it with `engram.<name>`.
 
 - 2026-12-06 (docs, not a slice): **the slot questions are settled** in [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan; his answers and the Matrix
-  follow-ups are in `docs/StarCalc-Slot-Answers-2026-12-06.md` and `docs/StarCalc-Slot-Followups-2026-12-06.md`).
+  follow-ups are in `docs/decisions/StarCalc-Slot-Answers-2026-12-06.md` and `docs/decisions/StarCalc-Slot-Followups-2026-12-06.md`).
   Recorded in `starcalc-expression-engine.md` (Names are strict, Locals do not remember, Helper Functions, Reserved
   Names) and `signals-and-synapses.md` (Engrams and slots). What it means here:
   - Slot formulas read inputs by their variable, as plain names (`Axis1`). The only dotted name is `engram.<name>`,
@@ -168,7 +168,7 @@ Hand-off notes, newest first:
     setting may share a name with a function (an Arrow's `Length` and `length()`): `engram.Length` is not a call, and a
     slot's name is never a variable, so nothing clashes.
   - No self-remembering locals: a local never reads its own last value.
-  - Later the same night (`docs/Shape-Answers-2026-12-06.md`): names are one word with capitals (`engram.OuterRadius`,
+  - Later the same night (`docs/decisions/Shape-Answers-2026-12-06.md`): names are one word with capitals (`engram.OuterRadius`,
     like input variables), and angles typed into slots are degrees; StarCalc's own functions stay in radians, so
     nothing changes in the evaluator.
   - New functions: `rising(onoff)` in slice 4 (it keeps state per call site, as `smooth()` does) and `length(x, y)`
@@ -188,7 +188,7 @@ Hand-off notes, newest first:
   - Slot units (−1..1 from the centre, `signals-and-synapses.md`, Open).
   - The slots are stored in `starvizion_model::Slots` (seven, `fill` for Bars), the Script view as the Synapse's
     locals (`Synapse::locals`), and input defaults as literals (`ValueInput::default`).
-  - 2026-12-06: Alan answered all five ([answers](../StarCalc-Slot-Answers-2026-12-06.md)).
+  - 2026-12-06: Alan answered all five ([answers](../decisions/StarCalc-Slot-Answers-2026-12-06.md)).
 
 - 2026-12-04 (Render and editor slice 9, not a StarCalc slice): `CompiledExpr::reads_time()` (now `ticks()`) was added for the
   proof-of-concept Vizlet: whether an expression reads `time` or `deltaTime`, counting branches not taken. Slice 5's

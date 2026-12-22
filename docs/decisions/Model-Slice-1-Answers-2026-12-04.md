@@ -159,4 +159,4 @@ Open `docs/mockups/StarVizion_Mockup_v2_Graph.html` in a browser, from this bran
 - **Briefs:**
   - `docs/build-plan/model.md`: slices 1 and 2 rewritten.
   - `docs/build-plan/render.md`: note on slices 3 and 4, mode visibility in 0.01.
-- **Change log:** `docs/Alignment-Changes-2026-12-04.md`.
+- **Change log:** `docs/decisions/Alignment-Changes-2026-12-04.md`.

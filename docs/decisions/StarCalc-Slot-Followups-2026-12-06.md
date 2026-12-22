@@ -2,7 +2,7 @@
 
 Krondor asked these in Matrix after [StarCalc-Slot-Answers-2026-12-06.md](StarCalc-Slot-Answers-2026-12-06.md) and
 [Build-Pick-Answers-2026-12-06.md](Build-Pick-Answers-2026-12-06.md); Alan answered the same evening. Recorded in
-[D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings).
+[D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings).
 
 ## Round 1
 
@@ -57,7 +57,7 @@ Cross, X, Arrow, Chevron, Crosshair, Tick marks, Bracket corners, Heart.
 Alan first gave settings for each of the 31 shapes, then folded them into 14 shapes whose settings cover the rest
 ("Ellipse: Width, Height (equal = circle)", "Polygon: ... (4 sides = diamond, 6 = hexagon)", "Arrow: ... Shaft on/off
 (off = chevron)"). Every shape still gets: Fill on/off, Outline thickness, Colour, Glow, Anchor X/Y. The 14 shapes and
-their settings are in the [Shape Presets](vizlet-and-node-system.md#shape-presets) table, as Alan listed them.
+their settings are in the [Shape Presets](../vizlet-and-node-system.md#shape-presets) table, as Alan listed them.
 
 ## The shape questions
 

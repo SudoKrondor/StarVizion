@@ -1,7 +1,7 @@
 # Plan: Synapse copies
 
 *Asked by Alan, 2026-12-18. Plan only: nothing is built until the questions in
-`docs/Questions-for-Alan-Copies.md` are answered. The answers go into a new D51 in `docs/DECISIONS.md`.*
+`docs/decisions/Questions-for-Alan-Copies.md` are answered. The answers go into a new D51 in `docs/DECISIONS.md`.*
 
 ## What it is
 

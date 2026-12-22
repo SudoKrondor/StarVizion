@@ -81,8 +81,8 @@ Hand-off notes, newest first:
     and the graph view is rebuilt every frame (item 10). The review's other items are still open.
 
 - 2026-12-17, slice 13d built (to be checked by Alan).
-  - Decided (Alan, 2026-12-17, answering `Questions-for-Alan-13d.md`): the Synapse node of Mockup E, recorded in
-    [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) and `Synapse-Answers-2026-12-17.md`; 13d, 13e and 13f all come before 5b. The old 13d's "drag a pin
+  - Decided (Alan, 2026-12-17, answering `docs/decisions/Questions-for-Alan-13d.md`): the Synapse node of Mockup E, recorded in
+    [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) and `docs/decisions/Synapse-Answers-2026-12-17.md`; 13d, 13e and 13f all come before 5b. The old 13d's "drag a pin
     onto a slot box" is dropped. Notes added to `ui-layout.md` and `signals-and-synapses.md`. Mockup E is in
     `docs/mockups/Synapse-Mockup.html` (was Mockup E). Undo (slice 7) is not in these slices; proposed after 5b (question 4).
   - Built that way: kind tags (`graph_view::Kind`) replace the PLAIN, MOTOR and SENSORY badges; a NeuroNode keeps
@@ -93,7 +93,7 @@ Hand-off notes, newest first:
     (blank: back to `Axis1`), the item, the output (as a StarCalc name) or an unwired input (`node_panel::rename_input`,
     formulas following). Pieces now have stable ids per Vizlet, so the tests click them.
     `GraphEditor::show` takes the device names mutably.
-  - Not done, waiting for Alan (`Questions-for-Alan-13d.md`, "New questions"): the NeuroNode's tag, a name the
+  - Not done, waiting for Alan (`docs/decisions/Questions-for-Alan-13d.md`, "New questions"): the NeuroNode's tag, a name the
     Library already has (allowed today, as in the panel), renaming a title after creation (only in the panel and on
     the piece today).
   - To check (Alan): + Synapse, + Engram, + NeuroNode open their titles with the name selected, Escape keeps it; click
@@ -280,7 +280,7 @@ Hand-off notes, newest first:
   - For slice 5: slots apply to an Engram through `Slots::settings_for`; X and Y place the size anchor, Rotation
     turns around `Anchors::pivot()`.
 
-- 2026-12-06 (docs, not a slice): Alan's `docs/Shape-Answers-2026-12-06.md`.
+- 2026-12-06 (docs, not a slice): Alan's `docs/decisions/Shape-Answers-2026-12-06.md`.
   - **[D34](../DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)**: every panel docks, tabs or tears off onto another monitor, and the layout is remembered. The
     Synapse editor is script only (no Visual mode), with live values per line and insertable blocks. Both need
     slices of their own here, not yet written. Checked for Alan: multiple viewports already work with OpenGL on
@@ -305,7 +305,7 @@ Hand-off notes, newest first:
   dropdowns are still to place in a slice here. Slice 5 now also waits for Model slice 5.
 
 - 2026-12-06: Alan answered Krondor's eight build picks, the Engram shape and anchor questions, the D28 file-version
-  question and D32 ([answers](../Build-Pick-Answers-2026-12-06.md)).
+  question and D32 ([answers](../decisions/Build-Pick-Answers-2026-12-06.md)).
 
 - 2026-12-05, slice 4 built (Krondor's plan; checks below are pending).
   - Decided (Krondor and Alan, **D32**): Windows draws with OpenGL (eframe's glow), Linux keeps wgpu. wgpu's DX12
@@ -541,7 +541,7 @@ Done when: on/off opens and closes windows; Delete removes the files after confi
 
 ### 7. Undo and redo: todo
 
-*Proposed (Claude, 2026-12-17; Alan to confirm, `Questions-for-Alan-13d.md`): after 5b, before release. The 13d to
+*Proposed (Claude, 2026-12-17; Alan to confirm, `docs/decisions/Questions-for-Alan-13d.md`): after 5b, before release. The 13d to
 13f slices do not need it, and every edit they add goes through `Edits`, where a history would take its snapshots.*
 
 Produces: a session edit history (snapshots of the changed item are fine at first), Ctrl+Z / Ctrl+Y and the top-bar
@@ -680,7 +680,7 @@ Alan's answers to the new 13d questions where they touch it.
 Done when: the user builds the two-axis dot on rows only and a constants Synapse feeds a formula (the user checks);
 tests on the headless graph bench for rows, outputs, × and the kinds.
 
-As built: `Plan-13d-13f.md`, "13e as built"; open questions in `Questions-for-Alan-13e.md`.
+As built: `Plan-13d-13f.md`, "13e as built"; open questions in `docs/decisions/Questions-for-Alan-13e.md`.
 
 ### 13f. Pickers, outline and ants: todo
 
