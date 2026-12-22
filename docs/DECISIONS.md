@@ -1020,7 +1020,7 @@ windows. winit 0.30.13 implements click-through on X11 (an empty input shape), s
 ## D48. The Synapse node: Engram properties box, Outputs box, Fit and Pixels
 
 *Alan, 2026-12-17, answering the 13d questions ([Synapse-Answers-2026-12-17.md](decisions/Synapse-Answers-2026-12-17.md)).
-Visual reference: [the Synapse mockup](mockups/Synapse-Mockup.html) (was Mockup E; one file, updated in place, Alan 2026-12-19), which replaces Mockup C; its nibs, colours and `* 200`
+Visual reference: [the StarVizion graph editor mockup](mockups/StarVizion_Graph_Editor.html) (was Mockup E, then Synapse-Mockup.html; one file, updated in place, Alan 2026-12-19), which replaces Mockup C; its nibs, colours and `* 200`
 are stand-ins, and the app keeps the nibs and notches of D43. Built in Render and editor slices 13d (names), 13e (the
 boxes) and 13f (pickers, outline, ants), all before 5b.*
 

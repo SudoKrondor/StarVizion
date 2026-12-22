@@ -124,7 +124,7 @@ Hand-off notes, newest first:
   - Decided (Alan, 2026-12-17, answering `docs/decisions/Questions-for-Alan-13d.md`): the Synapse node of Mockup E, recorded in
     [D48](../DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) and `docs/decisions/Synapse-Answers-2026-12-17.md`; 13d, 13e and 13f all come before 5b. The old 13d's "drag a pin
     onto a slot box" is dropped. Notes added to `ui-layout.md` and `signals-and-synapses.md`. Mockup E is in
-    `docs/mockups/Synapse-Mockup.html` (was Mockup E). Undo (slice 7) is not in these slices; proposed after 5b (question 4).
+    `docs/mockups/StarVizion_Graph_Editor.html` (was Mockup E, then Synapse-Mockup.html). Undo (slice 7) is not in these slices; proposed after 5b (question 4).
   - Built that way: kind tags (`graph_view::Kind`) replace the PLAIN, MOTOR and SENSORY badges; a NeuroNode keeps
     LIVE or STATIC after its tag (question 1 of the new ones). Each pin carries `name_of`, what clicking its name
     renames; a filled slot's is the plugged piece's. The click opens `pieces::show_field` in place of the name; a
