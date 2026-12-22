@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>StarVizion – Synapse, working mockup (refresh to see changes)</title>
+<title>StarVizion – Graph editor, working mockup (refresh to see changes)</title>
 <style>
   :root{
     --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
@@ -12,7 +12,7 @@
   }
   *{box-sizing:border-box}
   body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:#1b1b1b;user-select:none}
-  header{padding:8px 16px;background:#202020;border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:baseline}
+  header{white-space:nowrap;overflow:hidden;padding:8px 16px;background:#202020;border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:baseline}
   header h1{font-size:15px;margin:0;color:var(--strong)}
   header span{font-size:12px;color:var(--weak)}
   #app{display:flex;height:calc(100vh - 38px)}
@@ -70,7 +70,7 @@
   .fxchip{font-family:Consolas,monospace;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .chip{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 4px 0 8px;border-radius:4px;color:#fff;border:1.5px solid;white-space:nowrap;cursor:grab;max-width:100%;overflow:hidden}
   .chip span.n{overflow:hidden;text-overflow:ellipsis}
-  .ebtn{background:var(--btn);color:var(--text);border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap;flex:none}
+  .ebtn{background:var(--btn);color:var(--text);border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:none}
   .ebtn:hover{background:var(--btnhi)}
   .ebtn.on{background:var(--sel);color:#fff}
   .fx{font-style:italic;font-family:Georgia,serif}
@@ -148,21 +148,34 @@
   .tgl i{position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#9a9a9a;transition:left .12s}
   .tgl.on{background:var(--sel);border-color:#2a8fbf}.tgl.on i{left:16px;background:#fff}
   .engtop{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-  .engtop .piece{min-width:0;max-width:calc(100% - 110px)}
+  .engtop .piece{min-width:0;max-width:calc(100% - 170px)}
+  .edbtn{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px}
+  .edbtn svg{width:12px;height:12px}
   .engtop .piece .n{overflow:hidden;text-overflow:ellipsis}
   .viscomp{display:flex;align-items:center;gap:4px;flex:none;font-size:11px;color:var(--weak)}
   .viscomp input{margin:0}
-  .sqpull{margin-left:auto;width:34px;height:34px;border-radius:5px;background:#5a2418;border:1.5px solid #e07a5f;display:grid;place-items:center;cursor:grab;flex:none;
-          box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(0,0,0,.35),0 2px 0 #2a120c;outline:1px solid rgba(255,255,255,.55);outline-offset:-4px}
-  .sqpull svg{width:20px;height:20px}
-  .sqpull.ghost{opacity:.9}
+  .pbtns{display:flex;flex-wrap:wrap;gap:5px;padding:3px 6px 3px 14px}
+  .pbtn{display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:4px;border:1.5px solid;color:#fff;font-size:11.5px;cursor:grab;white-space:nowrap;
+        box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 1px 0 #000}
+  .pbtn:hover{filter:brightness(1.35)}
+  .prow.empty{border:1px dashed #555;background:transparent}
+  .prow.viz{height:28px}.prow.viz .lbl{width:88px}
+  .usedby{margin-left:auto;font-size:11px;font-style:italic;color:#7fd39a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.usedby.no{color:var(--weak)}
+  .fline textarea.te{flex:1;resize:none;line-height:1.45}
+  .res{padding:0 6px 2px 58px;font-size:12px;color:#7fd39a;overflow-wrap:anywhere}.res.bad{color:var(--bad)}
+  .ytr{display:grid;grid-template-columns:62px minmax(0,1fr) 34px;gap:6px;align-items:center;height:22px}
+  .ytr .yv{display:flex;align-items:center;gap:5px;min-width:0;color:var(--weak);font-size:12px}.ytr .fv{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ytr .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .wbtn{width:auto;min-width:26px;padding:0 6px;font-size:12px}
   .tgl.sm{width:24px;height:13px;border-radius:7px}.tgl.sm i{width:7px;height:7px;top:2px;left:2px}.tgl.sm.on i{left:13px}
 </style>
 </head>
 <body>
 <header>
-  <h1>Synapse mockup (one of each node; Engram properties on the Engram node)</h1>
-  <span>Pull the Vizlet's small square "Vizlet Properties" tile onto empty graph space for its Width and Height pieces; drag Signal, Width/Height and output pieces onto property rows; drag Engrams onto "drop an Engram here". Click a node to show it in the Selected Node pane.</span>
+  <a class="ebtn" href="StarVizion_Start_Screen.html">← Start screen</a>
+  <h1>StarVizion graph editor</h1>
+  <span style="display:inline-flex;gap:6px;flex:none"><span class="ebtn" data-try="chat">Try chat line</span><span class="ebtn" data-try="sup">Try Super Chat</span><span class="ebtn" data-try="mem">Try membership</span></span>
+  <span style="overflow:hidden;text-overflow:ellipsis">Drag a YouTube button from the Synapse's Text row into the "Text =" box to build the formula. The Try buttons send made-up YouTube events. Click a node to show it in the Selected Node pane.</span>
 </header>
 <div id="app">
   <div id="canvas"><svg id="wires"></svg><div id="nodes"></div><div id="toast"></div></div>
@@ -174,7 +187,7 @@
 </div>
 <script>
 /* ---------- colours, nibs ---------- */
-const TC={num:'#3d9bff',bool:'#ffb31a',txt:'#ff6fb5',col:'#ff7f6b',eng:'#4fc56b',draw:'#a86bff',layer:'#f2c14e',glia:'#2ec4b6',kin:'#c77dff',vprop:'#e07a5f'};
+const TC={num:'#3d9bff',bool:'#ffb31a',txt:'#ff6fb5',col:'#ff7f6b',eng:'#4fc56b',draw:'#a86bff',layer:'#f2c14e',glia:'#2ec4b6',kin:'#c77dff',plug:'#ff8a3d'};
 const dark=h=>{const n=parseInt(h.slice(1),16);const f=v=>Math.round(v*0.32);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
 const TYPE_NAME={num:'Number',bool:'On/off',col:'Colour',txt:'Text'};
 const DEFV={num:'0',bool:'off',col:'White',txt:'""'};
@@ -203,7 +216,6 @@ const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'
 
 /* ---------- icons ---------- */
 const I={
- vprops:`<svg viewBox="0 0 20 20" fill="none" stroke="#f6c7b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><path d="M2.5 6.5h15M6 12h8M6 12l1.6-1.6M6 12l1.6 1.6M14 12l-1.6-1.6M14 12l-1.6 1.6"/></svg>`,
  dblH:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12M2 8l3-3M2 8l3 3M14 8l-3-3M14 8l-3 3"/></svg>`,
  dblV:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v12M8 2L5 5M8 2l3 3M8 14l-3-3M8 14l3-3"/></svg>`,
  power:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round"><path d="M5 4.5a5 5 0 1 0 6 0"/><path d="M8 2v6"/></svg>`,
@@ -223,6 +235,7 @@ const disc=c=>`<span style="display:block;width:16px;height:16px;border-radius:5
 /* ---------- Engram fields (synapse_check::engram_fields, preset settings) ---------- */
 const SETTINGS={circle:[['Width','num'],['Height','num']],
   square:[['Width','num'],['Height','num'],['RoundedCorners','bool'],['CornerRadius','num']],
+  text:[['Text','txt'],['Size','num'],['Width','num']],
   line:[['Thickness','num'],['BendAmount','num'],['Dashed','bool'],['DashLength','num'],['GapLength','num']]};
 const BASE=[['X','num'],['Y','num'],['Colour','col'],['Glow','num'],['Opacity','num'],['Rotation','num'],['Text','txt'],['Fill','bool']];
 const ORDER={X:0,Y:1,Colour:2,Glow:3,Opacity:4,Rotation:5,Text:6};
@@ -264,18 +277,18 @@ const REFUSAL={col:'Fill colour takes a colour for now; a button or an axis on i
 const SOURCES={ // every piece that can go on a row
   LateralThrust:{type:'num',from:'signal'},Throttle:{type:'num',from:'signal'},Button3:{type:'bool',from:'signal'},
   VizletWidth:{type:'num',from:'vizlet'},VizletHeight:{type:'num',from:'vizlet'}};
-function mkSyn(id,name,engrams,left,top){return {id,name,engrams,rows:{},rowsView:'usual',units:{X:'fit',Y:'fit'},outputs:[],locals:[],objectsExtra:0,width:null,left,top,fxOpen:new Set(),edOpen:new Set(),glia:[],kin:[]};}
+function mkSyn(id,name,engrams,left,top){return {id,name,engrams,rows:{},rowsView:'usual',units:{X:'fit',Y:'fit'},outputs:[],locals:[],objectsExtra:0,width:null,left,top,fxOpen:new Set(),edOpen:new Set(),glia:[],kin:[],plug:[]};}
 const S={
-  syns:[mkSyn('s1','position dot',[],700,20)],
+  syns:[mkSyn('s1','chat text',[],950,20)],
   sel:'s1', tab:'node',
   viz:{name:'Stick Vizlet',onTop:true,click:false,locked:false,openAtStart:false,x:100,y:100,w:400,h:300},
   pos:{}
 };
-const SHAPES={Circle:'circle',Square:'square',Line:'line'};
-const SET_DEF={circle:{Width:20,Height:20},square:{Width:40,Height:40,RoundedCorners:false,CornerRadius:6},line:{Thickness:2,BendAmount:0,Dashed:false,DashLength:6,GapLength:4}};
-const ENG={name:'New Circle',preset:'Circle',shape:'circle',settings:{...SET_DEF.circle},endCaps:'flat',
+const SHAPES={'Text box':'text',Circle:'circle',Square:'square',Line:'line'};
+const SET_DEF={text:{Text:'Text',Size:20,Width:0},circle:{Width:20,Height:20},square:{Width:40,Height:40,RoundedCorners:false,CornerRadius:6},line:{Thickness:2,BendAmount:0,Dashed:false,DashLength:6,GapLength:4}};
+const ENG={name:'New Text Box',preset:'Text box',shape:'text',settings:{...SET_DEF.text},words:{b:true,i:false,u:false,s:false,align:'center',grow:'both',font:'Segoe UI'},endCaps:'flat',
   look:{fill:true,colour:'#ffffff',alpha:1,outlineOn:false,outline:0,outlineAlign:'Centre',outlineStyle:'Solid',dashSpacing:4,outlineColour:'#ffffff',outlineAlpha:1,shown:true},pivot:{x:0,y:0},
-  enabled:new Set(['Colour']),open:{draws:true,used:true,look:true,pivot:true,starcalc:true,effects:true}};
+  enabled:new Set(['Text','Colour']),open:{draws:true,used:true,look:true,pivot:true,starcalc:false,effects:true}};
 S.syns[0].engrams.push(ENG);
 const ADD={
   kin:{title:'KINESIS',tint:'#4a2f6b',tag:'#e2ccff',
@@ -285,7 +298,7 @@ const ADD={
   glia:{title:'GLIA',tint:'#14514a',tag:'#b8f2ea',
     groups:[
       {k:'glow',t:'GLOW',open:true,props:[['Glow','num'],['GlowColour','col'],['GlowSize','num']],note:'A soft light around the outside. Amount 0 = off; size in pixels.'},
-      {k:'blending',t:'OPACITY AND BLENDING',open:true,props:[['Opacity','num'],['BlendMode','txt'],['EdgeFade','num']],note:'Opacity is the whole drawing (0 see-through, 1 solid). Edge fade softens the edges, in pixels.'},
+      {k:'blending',t:'OPACITY AND BLENDING',open:false,props:[['Opacity','num'],['BlendMode','txt'],['EdgeFade','num']],note:'Opacity is the whole drawing (0 see-through, 1 solid). Edge fade softens the edges, in pixels.'},
       {k:'inner',t:'INNER GLOW',open:false,props:[['InnerGlow','num'],['InnerGlowColour','col'],['InnerGlowSize','num']],note:'Light along the inside of the edge.'},
       {k:'shadow',t:'DROP SHADOW',open:false,props:[['ShadowX','num'],['ShadowY','num'],['ShadowBlur','num'],['ShadowColour','col'],['ShadowAlpha','num']],note:'A copy behind the drawing, offset in pixels (Y down).'},
       {k:'blur',t:'BLUR',open:false,props:[['Blur','num']],note:'Blurs the whole drawing, in pixels.'},
@@ -300,14 +313,50 @@ S.syns[0].kin.push(KIN);
 S.syns[0].glia.push(GLIA);
 S.syns[0].rows.X={input:{name:'LateralThrust',type:'num'},inverted:false,formula:null};
 S.syns[0].rows.Y={input:{name:'Throttle',type:'num'},inverted:true,formula:null};
+/* ---------- the YouTube plugin (Alan 2026-12-21: one Plugin node, items as rows with In Synapse) ---------- */
+const YTF=[['chat.author','txt'],['chat.message','txt'],['chat.count','num'],['chat.showing','bool'],
+  ['superchat.author','txt'],['superchat.message','txt'],['superchat.amount','txt'],['superchat.tier','num'],['superchat.count','num'],['superchat.showing','bool'],
+  ['membership.author','txt'],['membership.kind','txt'],['membership.message','txt'],['membership.count','num'],['membership.showing','bool']];
+const pn=f=>f.split('.').map(w=>w[0].toUpperCase()+w.slice(1)).join('');
+const YT={name:'YouTube',type:Object.fromEntries(YTF.map(([f,t])=>[pn(f),t])),v:Object.fromEntries(YTF.map(([f,t])=>[pn(f),t==='txt'?'':t==='num'?0:false])),
+  on:new Set(['ChatAuthor','ChatMessage','SuperchatAuthor','SuperchatMessage','SuperchatAmount','SuperchatShowing']),open:{chat:true,superchat:true,membership:false},secs:{ChatShowing:5,SuperchatShowing:5,MembershipShowing:5}};
+const TRY={chat:[['StarVizion test','o7 Commander!'],['NightOwl','How long have you been flying this route?'],['Pixel_Pilot','lol'],['Émilie','Bonne chance ! 🚀']],
+  sup:[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill. Keep streaming!','$50.00',5],['Whale','Buy yourself a new ship!','$500.00',7]],
+  mem:[['StarVizion test','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone']]};
+const tryN={chat:0,sup:0,mem:0},tryT={};
+function tryIt(k){const e=TRY[k][tryN[k]++%TRY[k].length],P={chat:'Chat',sup:'Superchat',mem:'Membership'}[k],v=YT.v;
+  v[P+'Author']=e[0];v[P+'Message']=e[1];v[P+'Count']++;if(k==='sup'){v.SuperchatAmount=e[2];v.SuperchatTier=e[3];}if(k==='mem')v.MembershipKind=e[2];
+  v[P+'Showing']=true;clearTimeout(tryT[P]);tryT[P]=setTimeout(()=>{v[P+'Showing']=false;live();},YT.secs[P+'Showing']*1000);live();}
+S.syns[0].plug.push(YT);
+S.syns[0].rows.Text={input:null,inverted:false,formula:'SuperchatShowing ? SuperchatAuthor + " sent " + SuperchatAmount : ChatAuthor + ": " + ChatMessage'};
+S.syns[0].fxOpen.add('Text');
+/* a small stand-in for StarCalc: enough to show what a formula gives */
+const VIZN={VizletWidth:'w',VizletHeight:'h'};
+const nameIn=(n,f)=>new RegExp('\\b'+n+'\\b').test(String(f||'').replace(/"[^"]*"/g,''));
+function known(s){const m={VizletWidth:S.viz.w,VizletHeight:S.viz.h};if(s.plug.length)YT.on.forEach(n=>m[n]=YT.v[n]);
+  Object.values(s.rows).forEach(r=>{if(r.input&&!(r.input.name in m))m[r.input.name]=r.input.type==='bool'?false:r.input.type==='txt'?'':0;});return m;}
+function evalF(s,f){const m=known(s),toks=String(f).match(/"[^"]*"|[A-Za-z_]\w*|\d+(\.\d+)?|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!]|\s+|./g)||[],a=[],v=[];
+  for(const t of toks){if(/^[A-Za-z_]/.test(t)){if(t==='true'||t==='false')continue;const o=s.outputs.find(o=>o.name===t),l=s.locals.find(l=>l.name===t);
+      if(!(t in m)&&!o&&!l)return {err:YT.type[t]?(s.plug.length?`${t} is switched off in the YouTube node`:`${t} needs the YouTube plugin plugged in`):`${t} is not on this Synapse`};
+      if(!a.includes(t)){a.push(t);v.push(t in m?m[t]:0);}}
+    else if(!/^("[^"]*"|\d.*|\s+|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!])$/.test(t))return {err:t==='"'?'a " is missing':`"${t}" is not understood here`};}
+  try{return {v:Function(...a,'"use strict";return ('+f+')')(...v)};}catch(e){return {err:'this formula is not finished'};}}
+const usersOf=(s,n)=>[...propertyRows(s).filter(r=>r.drive!=='none'&&nameIn(n,r.formula)).map(r=>r.label),...s.outputs.filter(o=>nameIn(n,o.expr)).map(o=>o.name),...s.locals.filter(l=>nameIn(n,l.expr)).map(l=>l.name)];
+/* drops a name into a formula at `at`, joined with + where it needs it */
+function insertName(f,at,n){f=String(f||'');if(at==null||at>f.length)at=f.length;
+  if((f.slice(0,at).match(/"/g)||[]).length%2){const e=f.indexOf('"',at);at=e<0?f.length:e+1;} // never inside "words"
+  while(at>0&&at<f.length&&/\w/.test(f[at-1])&&/\w/.test(f[at]))at++;
+  const a=f.slice(0,at).trimEnd(),b=f.slice(at).trimStart(),pre=a?(/[\w")]$/.test(a)?a+' + ':a+' '):'',post=b?(/^[\w"(]/.test(b)?' + '+b:' '+b):'';
+  return {f:pre+n+post,at:(pre+n).length};}
 const synOf=id=>S.syns.find(s=>s.id===id);
 const outSource=name=>{for(const s of S.syns){const o=s.outputs.find(o=>o.name===name);if(o)return {type:o.type,from:'output',syn:s.id};}return null;};
 const ENG_PROPS={Shape:'txt',Fill:'bool',Colour:'col',FillAlpha:'num',Outline:'num',OutlineColour:'col',OutlineAlpha:'num',Visible:'bool',OutlineOn:'bool',OutlineAlign:'txt',OutlineStyle:'txt',DashSpacing:'num',PivotX:'num',PivotY:'num'};
 const engSource=name=>{if(ENG_PROPS[name])return {type:ENG_PROPS[name],from:'engram'};if(typeof ENG!=='undefined'&&name in ENG.settings)return {type:typeof ENG.settings[name]==='boolean'?'bool':'num',from:'engram'};return null;};
-const srcOf=name=>SOURCES[name]||outSource(name)||engSource(name);
+const srcOf=name=>SOURCES[name]||(YT.type[name]?{type:YT.type[name],from:'plugin'}:null)||outSource(name)||engSource(name);
 function kindOf(s){ if(!s.engrams.length) return 'SYNAPSE';
-  return Object.values(s.rows).some(r=>r.input&&srcOf(r.input.name)?.from==='signal')?'SENSORY SYNAPSE':'MOTOR SYNAPSE'; }
+  return Object.values(s.rows).some(r=>r.input&&['signal','plugin'].includes(srcOf(r.input.name)?.from))||(s.plug.length&&[...YT.on].some(n=>usersOf(s,n).length))?'SENSORY SYNAPSE':'MOTOR SYNAPSE'; }
 const TINT={'SYNAPSE':'#3a4552','SENSORY SYNAPSE':'#1c5e6b','MOTOR SYNAPSE':'#5a3f7a'};
+let Z=1; // the graph shrinks to fit the window
 
 /* ---------- static nodes ---------- */
 const STATIC=[
@@ -315,7 +364,8 @@ const STATIC=[
   {id:'n_th',x:375,y:100,title:'Throttle (LV)',kind:'SIGNAL',tint:'#6b3a12',tag:'#ffd9b0',piece:['num','Throttle']},
   {id:'n_b3',x:375,y:180,title:'Button 3 (LV)',kind:'SIGNAL',tint:'#6b3a12',tag:'#ffd9b0',piece:['bool','Button3']},
 ];
-STATIC.forEach(n=>S.pos[n.id]={x:n.x,y:n.y}); S.pos.nn={x:1160,y:20}; S.pos.viz={x:1160,y:270}; S.pos.eng={x:15,y:15}; S.pos.kin={x:375,y:265}; S.pos.glia={x:375,y:655}; S.pos.eng2={x:720,y:500};
+STATIC.forEach(n=>S.pos[n.id]={x:n.x,y:n.y}); S.pos.nn={x:1405,y:20}; S.pos.viz={x:1405,y:330}; S.pos.yt={x:650,y:20}; S.pos.eng={x:15,y:15}; S.pos.kin={x:375,y:265}; S.pos.glia={x:650,y:480}; S.pos.eng2={x:375,y:706};
+const moved=new Set(); // nodes the user dragged no longer steer the fit
 S.nnEng=['Grid Square']; // Engrams plugged straight into the NeuroNode (any number; Alan 2026-12-21)
 
 /* ---------- render ---------- */
@@ -328,9 +378,13 @@ function render(){
     const p=d.querySelector('.piece'); p.dataset.kind=n.piece[0]; p.dataset.shape=n.shape||''; host.appendChild(d);});
   host.appendChild(renderEngram()); host.appendChild(renderAdd('kin')); host.appendChild(renderAdd('glia'));
   S.syns.forEach(s=>host.appendChild(renderSyn(s)));
-  host.appendChild(renderEng2()); host.appendChild(renderNeuro()); host.appendChild(renderViz()); if(S.vprops) host.appendChild(renderVprops());
-  renderPane(); requestAnimationFrame(drawWires);
+  host.appendChild(renderEng2()); host.appendChild(renderNeuro()); host.appendChild(renderViz()); const yt=renderYT(); host.appendChild(yt);
+  if(!moved.has('glia')&&!moved.has('yt')){const g=document.getElementById('glia');S.pos.glia.y=yt.offsetTop+yt.offsetHeight+16;g.style.top=S.pos.glia.y+'px';}
+  live(); fitGraph(); renderPane(); requestAnimationFrame(drawWires);
 }
+function fitGraph(){const c=document.getElementById('canvas');let w=0,h=0;host.style.zoom=1;
+  [...host.children].forEach(n=>{if(moved.has(n.id))return;w=Math.max(w,n.offsetLeft+n.offsetWidth);h=Math.max(h,n.offsetTop+n.offsetHeight);});
+  Z=Math.max(.5,Math.min(1,c.clientWidth/(w+14),c.clientHeight/(h+12)));host.style.zoom=Z;}
 function nodeShell(id,title,kind,tint,tag,badge){
   const d=document.createElement('div'); d.className='node'+(S.sel===id?' selected':''); d.id=id; d.style.left=S.pos[id].x+'px'; d.style.top=S.pos[id].y+'px';
   d.innerHTML=`<div class="title" style="background:${tint}"><span class="tname" title="Double-click to rename">${esc(title)}</span><span class="kindtag" style="color:${tag}">${kind}</span>${badge||''}</div><div class="nbody"></div>`;
@@ -338,11 +392,11 @@ function nodeShell(id,title,kind,tint,tag,badge){
 }
 function hookMove(d,id){
   d.querySelector('.title').addEventListener('pointerdown',ev=>{ if(ev.target.closest('.piece')) return;
-    const sx=ev.clientX,sy=ev.clientY,ox=d.offsetLeft,oy=d.offsetTop;
-    const mv=e=>{d.style.left=ox+e.clientX-sx+'px';d.style.top=oy+e.clientY-sy+'px';const p=(synOf(id)||S.pos[id]);p.left!==undefined?(p.left=d.offsetLeft,p.top=d.offsetTop):(p.x=d.offsetLeft,p.y=d.offsetTop);drawWires();};
+    const p=synOf(id)||S.pos[id],L=p.left!==undefined,ox=L?p.left:p.x,oy=L?p.top:p.y,sx=ev.clientX,sy=ev.clientY;
+    const mv=e=>{moved.add(id);const x=ox+(e.clientX-sx)/Z,y=oy+(e.clientY-sy)/Z;const n=document.getElementById(id);n.style.left=x+'px';n.style.top=y+'px';if(L){p.left=x;p.top=y;}else{p.x=x;p.y=y;}drawWires();};
     const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
     addEventListener('pointermove',mv);addEventListener('pointerup',up);});
-  d.addEventListener('pointerdown',ev=>{ if(ev.target.closest('input,textarea,select,label,.ehead,.round,.square,.ebtn,.x,.gwrap,.stb,.tgl')) return; if(S.sel!==id){S.sel=id;S.tab=id==='viz'?'window':'node';setTimeout(render,0);} });
+  d.addEventListener('pointerdown',ev=>{ if(ev.target.closest('input,textarea,select,label,.ehead,.round,.square,.ebtn,.x,.gwrap,.stb,.tgl,.pbtn,.adot,.pdot')) return; if(S.sel!==id){S.sel=id;S.tab=id==='viz'?'window':'node';setTimeout(render,0);} });
 }
 function tipOn(el,t){el.addEventListener('pointerenter',e=>showTip(typeof t==='function'?t():t,e));el.addEventListener('pointermove',e=>showTip(typeof t==='function'?t():t,e));el.addEventListener('pointerleave',hideTip);}
 
@@ -350,9 +404,9 @@ function renderSyn(s){
   const kind=kindOf(s), rows=propertyRows(s), hasEng=s.engrams.length>0;
   const node=document.createElement('div'); node.className='node'+(S.sel===s.id?' selected':''); node.id=s.id; node.style.left=s.left+'px'; node.style.top=s.top+'px';
   node.innerHTML=`<div class="title" style="background:${TINT[kind]}"><span class="tname" title="Double-click to rename">${esc(s.name)}</span><span class="kindtag" style="color:#8fe3ef">${kind}</span>
-     ${hasEng?`<span style="margin-left:auto;padding-right:10px">${pieceHtml('draw',s.name,{id:'draw_'+s.id})}</span>`:''}</div>
+     ${editBtn()}${hasEng?`<span style="padding-right:10px">${pieceHtml('draw',s.name,{id:'draw_'+s.id})}</span>`:''}</div>
      <div class="synbody"><div class="side left"></div><div class="side right"></div></div><div class="resize" title="Drag to resize (only Synapses resize)"></div>`;
-  hookMove(node,s.id);
+  hookMove(node,s.id); hookEdit(node,'Open this Synapse in the Synapse editor',()=>`Synapse-Editor-Mockup.html?name=${encodeURIComponent(s.name)}`);
   const left=node.querySelector('.left'), right=node.querySelector('.right');
   /* right side first: its width decides the left's */
   if(s.outputs.length){
@@ -387,12 +441,15 @@ function renderSyn(s){
   right.appendChild(col);
 
   /* left side */
+  const box=document.createElement('div'); box.className='box'; box.style.borderColor=TC.eng;
+  box.innerHTML=`<div class="boxhead" style="color:${TC.eng}">Synapse properties</div>`; left.appendChild(box);
+  Object.keys(VIZN).forEach(n=>box.appendChild(vizRow(n,usersOf(s,n))));
+  if(s.plug.length&&!(hasEng&&rows.some(w=>w.field==='Text'&&shownIn(w,s.rowsView)))) box.appendChild(pluginButtons());
   if(hasEng){
-    const box=document.createElement('div'); box.className='box'; box.style.borderColor=TC.eng;
-    box.innerHTML=`<div class="boxhead" style="color:${TC.eng}">Synapse properties</div>`;
     rows.forEach(row=>{
       if(!shownIn(row,s.rowsView)) return;
       box.appendChild(propertyRow(s,row));
+      if(row.field==='Text'&&s.plug.length) box.appendChild(pluginButtons());
       if(s.fxOpen.has(row.field)) box.appendChild(formulaLine(s,row));
     });
     if(s.rowsView==='filled'&&!rows.some(inUse)){const n=document.createElement('div');n.className='emptyhint';n.style.fontStyle='italic';n.textContent='No rows in use yet';box.appendChild(n);}
@@ -403,7 +460,7 @@ function renderSyn(s){
     tipOn(vb.children[1],'Show only the rows in use: with a Signal, a value or a typed formula on them.\nClick again to show every row.');
     vb.children[0].onclick=()=>{s.rowsView=s.rowsView==='all'?'usual':'all';render();};
     vb.children[1].onclick=()=>{s.rowsView=s.rowsView==='filled'?'all':'filled';render();};
-    box.appendChild(vb); left.appendChild(box);
+    box.appendChild(vb);
   } else {
     const h=document.createElement('div'); h.className='emptyhint';
     h.textContent='Nothing to draw yet. Drop an Engram to get its properties, or add outputs to use this as a constants Synapse.'; left.appendChild(h);
@@ -422,18 +479,31 @@ function renderSyn(s){
     left.appendChild(gl);
   });
 
+  const pl=document.createElement('div'); pl.dataset.plugdrop=s.id; pl.style.cssText='margin-top:6px';
+  pl.innerHTML=s.plug.length?slotHtml('plug',YT.name,true,{x:true,attrs:'data-plugnotch="1"'}):slotHtml('plug','drop a Plugin here',false,{socket:true,attrs:'data-plugsocket="1"'});
+  const px=pl.querySelector('.x'); if(px){px.title='Unplug this Plugin';px.onclick=()=>{s.plug=[];Object.keys(YT.type).forEach(n=>Object.keys(s.rows).forEach(f=>{if(s.rows[f].input?.name===n)unplug(s,f);}));render();};}
+  left.appendChild(pl);
+
   /* widths: Outputs side as wide as it needs, properties side gets the rest (330, at least 180) */
   host.appendChild(node);
-  const rw=right.getBoundingClientRect().width;
+  host.style.zoom=1; const rw=right.getBoundingClientRect().width;
   const propW=s.width===null?330:Math.max(180,s.width-rw-6);
   left.style.width=propW+'px';
   node.remove();
   node.querySelector('.resize').addEventListener('pointerdown',ev=>{ev.stopPropagation();const sx=ev.clientX,w0=propW+rw+6;
-    const mv=e=>{s.width=Math.max(180+rw+6,w0+e.clientX-sx);render();};
+    const mv=e=>{s.width=Math.max(180+rw+6,w0+(e.clientX-sx)/Z);render();};
     const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
     addEventListener('pointermove',mv);addEventListener('pointerup',up);});
   return node;
 }
+/* Vizlet Width / Vizlet Height: known to every Synapse and NeuroNode (Alan 2026-12-21); an empty slot until something uses them */
+function vizRow(n,users){const d=document.createElement('div'),u=users.length>0;d.className='prow viz'+(u?'':' empty');d.dataset.viz=n;
+  d.innerHTML=`${holeSvg('num',u,'#1b1b1b')}<div class="grow"><span class="lbl">${n==='VizletWidth'?'Vizlet Width':'Vizlet Height'}</span><span class="pbtn" data-field-name="${n}" data-kind="num" style="background:${dark(TC.num)};border-color:${TC.num}">${S.viz[VIZN[n]]}</span><span class="usedby ${u?'':'no'}">${u?'used by '+esc(users.join(', ')):'not used'}</span></div>`;
+  tipOn(d,`${n}: the Vizlet's ${n==='VizletWidth'?'width':'height'} now, in pixels.\nDrag the number onto a row, or into a formula, or type ${n}.`);return d;}
+/* one draggable button for each YouTube item switched on */
+function pluginButtons(){const d=document.createElement('div');d.className='pbtns';
+  d.innerHTML=YTF.map(([f,t])=>[pn(f),t]).filter(([n])=>YT.on.has(n)).map(([n,t])=>`<span class="pbtn" data-field-name="${n}" data-kind="${t}" style="background:${dark(TC[t])};border-color:${TC[t]}">${n}</span>`).join('')||'<span class="emptyhint">Switch items on in the YouTube node to get their buttons here.</span>';
+  d.querySelectorAll('.pbtn').forEach(b=>tipOn(b,()=>`${b.dataset.fieldName}: ${YT.v[b.dataset.fieldName]===''?'(nothing yet)':YT.v[b.dataset.fieldName]}\nDrag into the formula, or double-click to add it at the end.`));return d;}
 function sw(e){const v=String(e).trim().toLowerCase();return v==='on'||v==='true'?true:v==='off'||v==='false'?false:null;}
 function ownValue(s,f){
   for(const k of ['kin','glia']) if(ADD[k].props.some(p=>p[0]===f)){const g=s[k][0];return g?{v:g.fx[f],from:g.name}:{from:'?'};}
@@ -473,9 +543,12 @@ function propertyRow(s,row){
   return d;
 }
 function formulaLine(s,row){
+  if(row.field==='Text'){const w=document.createElement('div'),f=row.formula||'';
+    w.innerHTML=`<div class="fline" style="align-items:flex-start"><span style="padding-top:4px">Text =</span><textarea class="te" data-fsyn="${s.id}" data-ffield="Text" spellcheck="false" rows="${Math.max(2,Math.min(6,Math.ceil(f.length/34)))}" placeholder="drag a button here, or type a formula">${esc(f)}</textarea></div><div class="res" data-res="${s.id}"></div>`;
+    const a=w.querySelector('textarea');commitText(a,v=>setRowFormula(row,v.replace(/\s*\n\s*/g,' ')));a.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();a.blur();}});return w;}
   const d=document.createElement('div'); d.className='fline';
   const notes=[]; if(row.typed) notes.push('changed by hand'); if(row.units) notes.push(row.units==='fit'?'fit':'px');
-  d.innerHTML=`<span>${row.field} =</span><input class="te" style="flex:1" spellcheck="false" value="${esc(row.formula||'')}">${notes.length?`<small>(${notes.join(', ')})</small>`:''}`;
+  d.innerHTML=`<span>${row.field} =</span><input class="te" style="flex:1" data-fsyn="${s.id}" data-ffield="${row.field}" spellcheck="false" value="${esc(row.formula||'')}">${notes.length?`<small>(${notes.join(', ')})</small>`:''}`;
   commitText(d.querySelector('input'),v=>{setRowFormula(row,v);});
   return d;
 }
@@ -497,8 +570,9 @@ function renderEngram(){
   const b=d.querySelector('.nbody'); b.style.width='360px'; b.style.alignItems='stretch';
   // one compact line under the title: Visible tick + its In Synapse switch on the left, the pull-off piece on the right
   const pw=document.createElement('div'); pw.className='engtop';
-  pw.innerHTML=`<span class="viscomp"><input type="checkbox" data-vis="1" ${ENG.look.shown?'checked':''}><span class="vl">Visible</span><span class="tgl sm ${ENG.enabled.has('Visible')?'on':''}" data-visen="1"><i></i></span></span>`+pieceHtml('eng',ENG.name,{id:ENG.name});
+  pw.innerHTML=`<span class="viscomp"><input type="checkbox" data-vis="1" ${ENG.look.shown?'checked':''}><span class="vl">Visible</span><span class="tgl sm ${ENG.enabled.has('Visible')?'on':''}" data-visen="1"><i></i></span></span>`+editBtn()+pieceHtml('eng',ENG.name,{id:ENG.name});
   const pc=pw.querySelector('.piece'); pc.dataset.kind='eng'; b.appendChild(pw);
+  hookEdit(pw,ENG_TIP,()=>engUrl({'Text box':'Text'}[ENG.preset]||ENG.preset,ENG.name));
   const vc=pw.querySelector('[data-vis]'); tipOn(vc,'Visible: unticked, nothing of this Engram is drawn');
   vc.onchange=()=>{ENG.look.shown=vc.checked;render();};
   const vt=pw.querySelector('[data-visen]'); tipOn(vt,()=>`Visible: ${ENG.enabled.has('Visible')?'shown':'not shown'} as a row in the Synapse (click to switch)`);
@@ -574,7 +648,7 @@ y = lerp(StartY, EndY, t) + sin(t * pi) * BendAmount
   return hl(F[E.shape]||'');
 }
 function engramBody(b,inPane){
-  const E=ENG, sec=(k,t,html)=>`<div class="esec"><div class="ehead" data-open="${k}">${E.open[k]?'⏷':'⏵'} ${t}</div>${E.open[k]?`<div class="ebody">${html}</div>`:''}</div>`;
+  const E=ENG, W=E.words, sec=(k,t,html)=>`<div class="esec"><div class="ehead" data-open="${k}">${E.open[k]?'⏷':'⏵'} ${t}</div>${E.open[k]?`<div class="ebody">${html}</div>`:''}</div>`;
   const num=(k,v,step)=>`<input class="te enum" data-k="${k}" value="${v}" style="width:64px">`;
   const colr=(k,v)=>`<input type="color" data-k="${k}" value="${v}" class="ecol">`;
   const pick=(k,opts,v)=>`<select data-k="${k}" class="epick">${opts.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
@@ -587,21 +661,29 @@ function engramBody(b,inPane){
   const pull=(name)=>inPane?'':`<span class="tgl ${E.enabled.has(name)?'on':''}" data-en="${name}" title="${E.enabled.has(name)?'Shown':'Not shown'} as a row in the Synapse (click to switch)"><i></i></span>`;
   const head=inPane?'':'<span></span><span></span><span class="enh">In Synapse</span>';
   const grid=inPane?'eg':'eg eg3';
-  const settingRows=Object.entries(E.settings).map(([n,v])=>`<span class="mono">${n}</span>${typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v)}${pull(n)}`).join('');
+  const settingRows=Object.entries(E.settings).map(([n,v])=>`<span class="mono">${n}</span>${typeof v==='string'?`<input class="te etxt" data-k="set.${n}" value="${esc(v)}" style="width:130px" title="Its own words, shown while nothing drives the Text row">`:typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v)}${pull(n)}`).join('');
+  const wb=(k,v,h,t,c='')=>`<span class="stb wbtn ${W[k]===v||(v===true&&W[k])?'on':''}" data-w="${k}" data-wv="${v}" title="${t}" style="${c}">${h}</span>`,gap=inPane?'':'<span></span>';
+  const lines=k=>`<svg width="16" height="12" stroke="currentColor" stroke-width="1.6">${[14,8,11].map((w,i)=>{const x=k==='left'?1:k==='right'?15-w:8-w/2;return `<path d="M${x} ${2+i*4}h${w}"/>`;}).join('')}</svg>`;
+  const wordRows=`<span>Style</span><span class="stpick">${wb('b',true,'B','Bold','font-weight:800')+wb('i',true,'I','Italic','font-style:italic')+wb('u',true,'U','Underline','text-decoration:underline')+wb('s',true,'S','Strikethrough','text-decoration:line-through')}</span>${gap}
+    <span>Lines align</span><span class="stpick">${['left','center','right'].map(k=>wb('align',k,lines(k),k==='center'?'Centre':k[0].toUpperCase()+k.slice(1))).join('')}</span>${gap}
+    <span>Lines grow</span><span class="stpick">${wb('grow','up','↑','Up: the last line stays put, older lines rise')+wb('grow','both','↕','Both ways')+wb('grow','down','↓','Down: the first line stays put')}</span>${gap}
+    <span>Font</span><span class="stpick" style="flex-wrap:wrap;grid-column:2/-1">${['Segoe UI','Georgia','Consolas','Impact','Comic Sans MS'].map(n=>wb('font',n,n,n,`font-family:'${n}'`)).join('')}</span>`;
   b.insertAdjacentHTML('beforeend',
     (!inPane?'':`<div class="${grid}" style="margin:2px 0 4px">${head}<span title="Unticked, nothing of this Engram is drawn">Visible</span>${chk('look.shown',E.look.shown)}${pull('Visible')}</div>`)+
-    sec('draws','WHAT IT DRAWS',`<div class="${grid}">${head}<span>Shape</span><select data-k="preset">${Object.keys(SHAPES).map(n=>`<option ${n===E.preset?'selected':''}>${n}</option>`).join('')}<option disabled>… 30 more presets</option></select>${pull('Shape')}${settingRows}
+    sec('draws','WHAT IT DRAWS',`<div class="${grid}">${head}<span>Shape</span><select data-k="preset">${Object.keys(SHAPES).map(n=>`<option ${n===E.preset?'selected':''}>${n}</option>`).join('')}<option disabled>… 29 more presets</option></select>${pull('Shape')}${settingRows}${E.shape==='text'?wordRows:''}
       ${E.shape==='line'?`<span>End caps</span><span>${['flat','round','square'].map(c=>`<label><input type="radio" name="caps${inPane?'p':'n'}" data-cap="${c}" ${E.endCaps===c?'checked':''}>${c}</label>`).join(' ')}</span>${inPane?'':'<span></span>'}`:''}</div>
-      ${E.shape==='line'?'<div class="weak">Its points are placed in the Engram editor, which comes later.</div>':''}<div class="weak">Settings are in logical pixels and degrees (0 right, 90 down).</div>`)+
+      ${E.shape==='line'?'<div class="weak">Its points are placed in the Engram editor, which comes later.</div>':''}<div class="weak">${E.shape==='text'?'Width 0 = as wide as the Vizlet; long lines wrap.':'Settings are in logical pixels and degrees (0 right, 90 down).'}</div>`)+
     (!inPane?'':sec('used','USED BY',`<div class="eg"><span>Feeds</span><span>${used.length?esc(used.join(', ')):'(nothing wired)'}</span></div><div class="weak">One Engram can feed several Synapses. Each changes its own copy.</div>`))+
     sec('look','LOOK',`<div class="${grid}">${head}<span>Fill</span>${chk('look.fill',E.look.fill)}${pull('Fill')}<span>Fill colour</span>${colr('look.colour',E.look.colour)}${pull('Colour')}<span title="0 = see-through, 1 = solid">Fill alpha</span>${num('look.alpha',E.look.alpha)}${pull('FillAlpha')}<span>Outline</span>${chk('look.outlineOn',E.look.outlineOn)}${pull('OutlineOn')}<span>Outline thickness</span>${num('look.outline',E.look.outline)}${pull('Outline')}<span title="Where the line sits on the shape's edge">Outline alignment</span>${alignPick(E.look.outlineAlign)}${pull('OutlineAlign')}<span>Outline style</span>${stylePick(E.look.outlineStyle)}${pull('OutlineStyle')}<span title="Gap between dashes or dots, in pixels">Dash spacing</span>${num('look.dashSpacing',E.look.dashSpacing)}${pull('DashSpacing')}<span>Outline colour</span>${colr('look.outlineColour',E.look.outlineColour)}${pull('OutlineColour')}<span title="0 = see-through, 1 = solid">Outline alpha</span>${num('look.outlineAlpha',E.look.outlineAlpha)}${pull('OutlineAlpha')}</div>`)+
     sec('pivot','PIVOT',`<div class="pivwrap"><div class="pivgrid" title="Quick picks: corners, edge middles, centre">${[-1,0,1].map(y=>[-1,0,1].map(x=>`<span class="pdot ${E.pivot.x===x&&E.pivot.y===y?'on':''}" data-px="${x}" data-py="${y}" style="left:${(x+1)*50}%;top:${(y+1)*50}%" title="${x},${y}"></span>`).join('')).join('')}</div>
       <div class="${grid}" style="align-self:center;flex:1">${head}<span>X</span><input class="te pnum" data-p="x" value="${E.pivot.x}" style="width:64px">${pull('PivotX')}<span>Y</span><input class="te pnum" data-p="y" value="${E.pivot.y}" style="width:64px">${pull('PivotY')}</div></div>
       <div class="weak">The point the shape moves, turns and resizes around (like Unreal's pivot). −1..1 is the shape's own box, 0, 0 its centre, Y down. Type any value, even outside the box (a needle swinging round a point); then no dot is lit.</div>`)+
-    sec('starcalc','STARCALC (read only)',`<pre class="sc">${starcalcOf(E)}</pre><div class="weak">The formula behind the ${esc(E.preset)} preset: a Parametric shape, swept by <code>t</code> from 0 to 1. Its settings are the variables (now ${Object.entries(E.settings).filter(([n,v])=>typeof v==='number').map(([n,v])=>n+' = '+v).join(', ')||'none'}). Read only for now. A sketch: preset formulas come with StarCalc slice 6.</div>`)+
+    sec('starcalc','STARCALC (read only)',E.shape==='text'?'<div class="weak">A text box has no shape formula. It is drawn from its words and its font.</div>':`<pre class="sc">${starcalcOf(E)}</pre><div class="weak">The formula behind the ${esc(E.preset)} preset: a Parametric shape, swept by <code>t</code> from 0 to 1. Its settings are the variables (now ${Object.entries(E.settings).filter(([n,v])=>typeof v==='number').map(([n,v])=>n+' = '+v).join(', ')||'none'}). Read only for now. A sketch: preset formulas come with StarCalc slice 6.</div>`)+
     '');;
   const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set')E.settings[f]=v;else E[g][f]=v;render();};
   b.querySelectorAll('[data-en]').forEach(t=>t.onclick=()=>{const k=t.dataset.en;if(E.enabled.has(k)){E.enabled.delete(k);S.syns.forEach(s=>{if(s.rows[k])unplug(s,k);});}else E.enabled.add(k);hideTip();render();});
+  b.querySelectorAll('[data-w]').forEach(x=>x.onclick=()=>{const k=x.dataset.w,v=x.dataset.wv;W[k]=v==='true'?!W[k]:v;render();});
+  b.querySelectorAll('input.etxt').forEach(i=>commitText(i,v=>set(i.dataset.k,v)));
   b.querySelectorAll('.pdot').forEach(d=>d.onclick=()=>{E.pivot={x:+d.dataset.px,y:+d.dataset.py};render();});
   b.querySelectorAll('input.pnum').forEach(i=>commitText(i,v=>{const n=parseFloat(v);if(isFinite(n))E.pivot[i.dataset.p]=n;render();}));
   b.querySelectorAll('[data-open]').forEach(h=>h.onclick=()=>{E.open[h.dataset.open]=!E.open[h.dataset.open];render();});
@@ -613,14 +695,14 @@ function engramBody(b,inPane){
   b.querySelectorAll('select.epick').forEach(i=>i.onchange=()=>set(i.dataset.k,i.value));
   b.querySelectorAll('[data-cap]').forEach(i=>i.onchange=()=>{E.endCaps=i.dataset.cap;render();});
   const sel=b.querySelector('select[data-k=preset]');
-  if(sel) sel.onchange=()=>{E.preset=sel.value;E.shape=SHAPES[sel.value];E.name='New '+sel.value;E.settings={...SET_DEF[E.shape]};[...E.enabled].forEach(k=>{if(!engramProps(E).some(f=>f[0]===k))E.enabled.delete(k);});S.syns.forEach(pruneRows);render();};
+  if(sel) sel.onchange=()=>{E.preset=sel.value;E.shape=SHAPES[sel.value];E.name='New '+sel.value.replace('box','Box');E.settings={...SET_DEF[E.shape]};[...E.enabled].forEach(k=>{if(!engramProps(E).some(f=>f[0]===k))E.enabled.delete(k);});S.syns.forEach(pruneRows);render();};
 }
 function renderNeuro(){
   const fed=S.syns.find(s=>s.id==='s1'&&s.engrams.length);
   const live=fed&&kindOf(fed)==='SENSORY SYNAPSE';
   const d=nodeShell('nn','Stick Layer','NEURONODE','#1f5a33','#d6dce4',`<span class="badge" style="color:${live?'#4fc56b':'#8fa0ad'}">${live?'LIVE':'STATIC'}</span>`);
   const b=d.querySelector('.nbody'); b.dataset.nnengdrop='1';
-  b.innerHTML=(fed?slotHtml('draw','position dot',true,{attrs:'data-drawslot="1"'}):'')
+  b.innerHTML=(fed?slotHtml('draw',fed.name,true,{attrs:'data-drawslot="1"'}):'')
     +S.nnEng.map(n=>slotHtml('eng',n,true,{x:true,attrs:`data-nneng="${esc(n)}"`})).join('')
     +slotHtml('draw',S.nnEng.length?'drop another Engram or a Synapse here':'drop Engrams or a Synapse here',false,{socket:true,attrs:'data-nnsocket="1"'})+`<div style="align-self:flex-end">${pieceHtml('layer','Stick Layer',{id:'layer_nn'})}</div>`;
   b.querySelectorAll('[data-nneng]').forEach(n=>{const x=n.querySelector('.x');x.title='Unplug this Engram';x.onclick=ev=>{ev.stopPropagation();S.nnEng=S.nnEng.filter(k=>k!==n.dataset.nneng);render();};});
@@ -629,11 +711,19 @@ function renderNeuro(){
 /* a second, plain Engram so the NeuroNode can show several Engrams plugged straight in (its details are left out) */
 function renderEng2(){
   const d=nodeShell('eng2','Grid Square','ENGRAM','#6b5a12','#f3e6a3');
-  const b=d.querySelector('.nbody'); b.style.width='220px'; b.style.alignItems='stretch';
-  b.innerHTML=`<div style="align-self:flex-end">${pieceHtml('eng','Grid Square',{id:'Grid Square'})}</div><div class="weak" style="font-size:11px">Square, 300 × 300, outline only. A second Engram for this demo; its properties are left out here.</div>`;
-  b.querySelector('.piece').dataset.kind='eng';
+  const b=d.querySelector('.nbody'); b.style.width='280px'; b.style.alignItems='stretch';
+  b.innerHTML=`<div class="engtop">${editBtn()}${pieceHtml('eng','Grid Square',{id:'Grid Square'})}</div><div class="weak" style="font-size:11px">Square, 300 × 300, outline only. A second Engram for this demo; its properties are left out here.</div>`;
+  b.querySelector('.piece').dataset.kind='eng'; hookEdit(b,ENG_TIP,()=>engUrl('Square','Grid Square'));
   return d;
 }
+/* Edit: changes this page to the node's own editor (Engram-Mockup.html or Synapse-Editor-Mockup.html); both have a button back here */
+const ENG_TIP='Open this Engram in the Engram editor';
+const engUrl=(preset,name)=>`Engram-Mockup.html?preset=${encodeURIComponent(preset)}&name=${encodeURIComponent(name)}`;
+const editBtn=()=>`<span class="ebtn edbtn" data-edit="1"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 10l.6-2.6L8.4 1.6l2 2L4.6 9.4z"/><path d="M7.2 2.8l2 2"/></svg>Edit</span>`;
+function hookEdit(root,tipText,url){const e=root.querySelector('[data-edit]');if(!e)return;
+  tipOn(e,tipText);
+  e.addEventListener('pointerdown',ev=>ev.stopPropagation());
+  e.onclick=ev=>{ev.stopPropagation();hideTip();location.href=url();};}
 function renderViz(){
   const v=S.viz;
   const d=nodeShell('viz',v.name,'VIZLET','#7a2e1a','#d6dce4');
@@ -643,26 +733,29 @@ function renderViz(){
   b.innerHTML=`<div class="vrow">${SWS.map(([k])=>`<span class="round ${v[k]?'on':''}" data-sw="${k}">${k==='locked'?(v.locked?I.lockC:I.lockO):SWS.find(x=>x[0]===k)[3]}</span>`).join('')}</div>
     <div class="vrow"><span title="X: the window's left edge, in pixels from the left of the main screen">X</span><input class="te" data-n="x" value="${v.x}"><span title="Y: the window's top edge, in pixels from the top of the main screen">Y</span><input class="te" data-n="y" value="${v.y}"></div>
     ${slotHtml('layer','Stick Layer',true,{attrs:'data-layerslot="1"'})}${slotHtml('layer','drop a NeuroNode here',false,{socket:true})}
-    <div class="vrow"><span title="Width: the window's width in pixels">W</span><input class="te" data-n="w" value="${v.w}"><span title="Height: the window's height in pixels">H</span><input class="te" data-n="h" value="${v.h}"><span class="sqpull" data-piece="vprops">${I.vprops}</span></div>`;
+    <div class="vrow"><span title="Width: the window's width in pixels">W</span><input class="te" data-n="w" value="${v.w}"><span title="Height: the window's height in pixels">H</span><input class="te" data-n="h" value="${v.h}"></div>`;
   b.querySelectorAll('[data-sw]').forEach(x=>{const k=x.dataset.sw,def=SWS.find(y=>y[0]===k);tipOn(x,()=>`${def[1]}: ${v[k]?'on':'off'}\n${def[2]}`);x.onclick=()=>{v[k]=!v[k];hideTip();render();};});
   b.querySelectorAll('input[data-n]').forEach(inp=>commitText(inp,val=>{const n=parseFloat(val);const k=inp.dataset.n;if(isFinite(n)&&(!(k==='w'||k==='h')||n>0))v[k]=n;render();}));
-  const vp=b.querySelector('[data-piece=vprops]');
-  tipOn(vp,S.vprops?'Vizlet Properties: already in the graph (pull again to move its node there)':'Vizlet Properties: pull off and drop on empty graph space.\nMakes a Vizlet Properties node with Width and Height pieces\n(nibs on the right) to feed a Synapse.');
-  vp.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();hideTip();startDrag(ev,{name:'vprops',kind:'vprop'},vp.cloneNode(true));});
   return d;
 }
-/* Vizlet Properties node: made by pulling the Vizlet's one "Vizlet Properties" piece off onto the graph */
-function renderVprops(){
-  const v=S.viz;
-  const d=nodeShell('vp',v.name+' properties','VIZLET PROPERTIES','#5a2418','#f6c7b8');
-  const b=d.querySelector('.nbody'); b.style.minWidth='220px'; b.style.alignItems='stretch';
-  b.innerHTML=`<div class="vrow" style="justify-content:space-between;width:100%"><span class="weak" style="font-size:11px">From the Vizlet <b style="color:#ddd">${esc(v.name)}</b></span><span class="x" title="Remove this node (unplugs Width and Height wherever they are used)">×</span></div>
-    <div class="vrow" style="justify-content:flex-end"><span class="weak" title="The Vizlet's width now, in pixels">${v.w}</span>${pieceHtml('num','VizletWidth',{id:'VizletWidth'})}</div>
-    <div class="vrow" style="justify-content:flex-end"><span class="weak" title="The Vizlet's height now, in pixels">${v.h}</span>${pieceHtml('num','VizletHeight',{id:'VizletHeight'})}</div>`;
-  b.querySelectorAll('.piece.out').forEach(p=>p.dataset.kind='num');
-  const x=b.querySelector('.x');
-  x.onclick=ev=>{ev.stopPropagation();S.vprops=false;unplugEverywhere('VizletWidth');unplugEverywhere('VizletHeight');if(S.sel==='vp')S.sel='viz';render();};
+function renderYT(){
+  const d=nodeShell('yt',YT.name,'PLUGIN','#6b3a12','#ffd9b0');const b=d.querySelector('.nbody');b.style.width='276px';b.style.alignItems='stretch';b.style.gap='3px';
+  b.innerHTML=`<div style="align-self:flex-end">${pieceHtml('plug',YT.name,{id:'yt'})}</div>`+[['chat','CHAT'],['superchat','SUPER CHAT'],['membership','MEMBERSHIP']].map(([g,t])=>{const fs=YTF.filter(f=>f[0].startsWith(g+'.')),n=fs.filter(f=>YT.on.has(pn(f[0]))).length;
+    return `<div class="esec"><div class="ehead" data-g="${g}">${YT.open[g]?'⏷':'⏵'} ${t}${!YT.open[g]&&n?` <span class="weak" style="font-weight:400">(${n} in Synapse)</span>`:''}</div>${YT.open[g]?`<div style="padding-left:12px"><div class="ytr" style="height:13px"><span></span><span></span><span class="enh" style="margin-left:-14px">In Synapse</span></div>${fs.map(([f,ty])=>{const k=pn(f),w=f.split('.')[1];
+      return `<div class="ytr"><span>${w[0].toUpperCase()+w.slice(1)}</span><span class="yv"><i class="dot" style="background:${TC[ty]}"></i><span class="fv" data-yv="${k}"></span>${w==='showing'?`<span style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Stays on this many seconds after each one">for <input class="te" data-sec="${k}" value="${YT.secs[k]}" style="width:34px;padding:1px 4px"> s</span>`:''}</span><span class="tgl ${YT.on.has(k)?'on':''}" data-yon="${k}" title="${YT.on.has(k)?'Shown':'Not shown'} in the Synapse (click to switch)"><i></i></span></div>`;}).join('')}</div>`:''}</div>`;}).join('');
+  b.querySelector('.piece').dataset.kind='plug';
+  b.querySelectorAll('[data-g]').forEach(h=>h.onclick=()=>{YT.open[h.dataset.g]=!YT.open[h.dataset.g];render();});
+  b.querySelectorAll('[data-yon]').forEach(t=>t.onclick=()=>{const k=t.dataset.yon;if(YT.on.has(k)){YT.on.delete(k);unplugEverywhere(k);}else YT.on.add(k);hideTip();render();});
+  b.querySelectorAll('[data-sec]').forEach(i=>commitText(i,v=>{const n=Math.round(+v);if(n>=1&&n<=600)YT.secs[i.dataset.sec]=n;render();}));
   return d;
+}
+/* values that change by themselves: YouTube's items and what the Text formula gives */
+function live(){
+  document.querySelectorAll('[data-yv]').forEach(e=>{const n=e.dataset.yv,v=YT.v[n];e.textContent=typeof v==='boolean'?(v?'● on':'○ off'):v===''?'–':v;e.style.color=v===true?TC.bool:'';});
+  document.querySelectorAll('[data-res]').forEach(e=>{const s=synOf(e.dataset.res),row=propertyRows(s).find(x=>x.field==='Text'),f=row&&row.formula;const o=f?evalF(s,f):null;
+    e.classList.toggle('bad',!!(o&&o.err));e.textContent=!o?`shows its own words: ${ENG.settings.Text}`:o.err?o.err:'= '+(o.v===''?'(nothing yet)':o.v);
+    const a=e.parentElement.querySelector('textarea');a.style.height='auto';a.style.height=a.scrollHeight+2+'px';a.classList.toggle('wrong',!!(o&&o.err));a.style.color=o&&o.err?'var(--bad)':'';
+    e.parentElement.parentElement.querySelector('.prow[data-field=Text]')?.classList.toggle('bad',!!(o&&o.err));});
 }
 
 /* ---------- Selected Node / Vizlet Window pane ---------- */
@@ -718,8 +811,12 @@ function paneWindow(p){const v=S.viz;
   p.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=()=>{v[c.dataset.k]=c.checked;render();});
   p.querySelectorAll('input[data-n]').forEach(inp=>commitText(inp,val=>{const n=parseFloat(val);const k=inp.dataset.n;if(isFinite(n)&&(!(k==='w'||k==='h')||n>0))v[k]=n;render();}));
 }
-function legend(){return `<div class="legend"><b>Latest change (Alan, 2026-12-19):</b> one Signal set, one Engram, one Synapse, one NeuroNode, one Vizlet. The Engram node lists What it draws, Look and Pivot (Used by and Effects removed; the Selected Node pane still shows the app's full list). Its own pull-off piece sits just under its title bar. <b>Visible</b> (was Shown: the whole Engram drawn or not) now sits on the same line as the pull-off piece, compact on the left with its own small In Synapse switch, so the piece's name has room and the lists below move up (Alan, 2026-12-21), and LOOK has an <b>Outline</b> on/off tick, <b>Outline alignment</b> (three dots over the edge: inside, on it, outside; the shaded side is the shape), <b>Outline style</b> (three buttons showing solid, dashed, dotted) and <b>Dash spacing</b>. A read-only <b>StarCalc</b> section shows the formula behind the current preset, its settings as variables. Each property has an <b>In Synapse</b> switch: only the switched-on ones appear as rows in the Synapse it plugs into (Fill colour is on to start). <b>Kinesis</b> (Alan, 2026-12-20): Position X and Y, Rotation and Scale X and Y moved off the Synapse into their own <b>Kinesis</b> node, which plugs into the Synapse under its Engram (cross-shaped nib, a proposal). It has the same In Synapse switches; Position X and Y are on to start, so the Synapse no longer has rows of its own. An unwired row shows the value it gets from its Kinesis, Engram or Glia (e.g. <i>4 from New Glia</i>), not "No Signal Connected": a Signal is never needed. Its list is now called <b>Synapse properties</b> (was Engram properties), since Kinesis, Engram and Glia all feed it. <b>Glia</b> (Alan, 2026-12-20): Effects (glow, glow colour, whole-object opacity, blend mode, edge fade; edge line and colour dropped as they repeat the Engram's outline), plus inner glow, drop shadow, blur, colour tint, gradient, pulse and flicker, each in its own group that rolls up moved off the Engram into their own <b>Glia</b> node, which plugs into the Synapse under its Engram (diamond nib, a proposal). It has the same In Synapse switches; Glow is on to start. Switching a property off unplugs anything on its row. <b>Vizlet Properties</b> (Alan, 2026-12-21): the Vizlet node's two VizletWidth / VizletHeight pull-offs (nibs on the wrong side for feeding a Synapse) are now ONE small square <b>Vizlet Properties</b> pull-off beside the W and H boxes. Drop it on empty graph space and it makes a <b>Vizlet Properties</b> node you can place before a Synapse, with VizletWidth and VizletHeight pieces whose nibs are on the RIGHT, ready to drop on Synapse rows (× on the node removes it and unplugs them). The W and H boxes stay on the Vizlet node. <b>NeuroNode takes any number of Engrams</b> (Alan, 2026-12-21): Engrams plug straight into a NeuroNode, as many as you like (a second plain Engram, Grid Square, is added to show it); each gets its own notch with × and a dashed notch takes the next. A Synapse still plugs in as before. Anchors are now one <b>Pivot</b> (Alan, 2026-12-20): the point the shape moves, turns and resizes around. <b>Opacity is gone from the Engram</b> (Alan, 2026-12-20): the fill and outline colours each have their own <b>alpha</b> (0 see-through, 1 solid). Whole-object opacity now lives on the Glia. The Pivot has a 9-dot quick picker plus typed X and Y, each with its own In Synapse switch.<br><br><b>Changed from E (to match the app):</b> dark theme and the app's colours and jigsaw nibs; "+ More" is now two buttons, <b>More</b> and <b>Filled only</b>; "Output" is a narrow dashed column with four stacked buttons; the Outputs side is only as wide as it needs and the Engram properties side gets the rest (330, at least 180, resize from the corner); empty rows read "No Signal Connected"; X/Y rows have the Fit / Pixels button beside ƒ; the Vizlet node has its switch row, X/Y, W/H boxes and VizletWidth / VizletHeight pieces; the side pane is the Selected Node pane with Locals.<br><br>
-  <b>Not built in the app yet, so not here:</b> colour picker, number-kind picker, text style flyout, outline row and its picker (Render 13f); icons for Glow, Opacity, Rotation and the other rows (they show their name); Copies box (D51 plan); gradient outputs.</div>`;}
+function legend(){return `<div class="legend"><b>Latest change (Alan, 2026-12-21):</b><br>
+  <b>Vizlet Width and Height</b> are the first two rows of every Synapse, and only the Synapse has them. They are an empty slot until something uses them. The Vizlet Properties node and its button are gone.<br><br>
+  <b>YouTube</b> is one Plugin node that plugs into the Synapse. Its In Synapse switches choose which buttons show on the Text row. Drag a button into "Text =" to build the formula; it joins with + by itself. The line under the box shows what the formula gives now.<br><br>
+  <b>Edit (Alan, 2026-12-22):</b> each Engram node has an <b>Edit</b> button between Visible and its pull-off piece. It changes the page to the Engram editor, on that Engram's shape: shapes, the node, a preview and an editable StarCalc with a pieces picker. On this graph node StarCalc stays read only. The Synapse has its <b>Edit</b> button in the title bar, before its pull-off piece; it changes the page to the Synapse editor. Both editors have a button back here.<br><br>
+  <b>Engram:</b> Shape has a Text box choice, with its words, size, width, style and font. Colour, outline and pivot stay in Look and Pivot. Position stays on Kinesis.<br><br>
+  <b>Not built in the app yet:</b> this whole page is a design; the app still has its December 19 Synapse.</div>`;}
 
 /* ---------- wires ---------- */
 const canvas=document.getElementById('canvas');
@@ -730,16 +827,26 @@ function drawWires(){let h='';
   S.syns.forEach(s=>{const node=document.getElementById(s.id);if(!node)return;
     node.querySelectorAll('[data-engnotch]').forEach(n=>{const p=pieceEl(n.dataset.engnotch);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC.eng);});
     node.querySelectorAll('.prow').forEach(r=>{const row=s.rows[r.dataset.field];if(!row||!row.input)return;const p=pieceEl(row.input.name);const lo=p&&p.classList.contains('left');if(p)h+=curve(pt(p.querySelector('.nib'),lo?'l0':'r'),pt(r.querySelector('.hole'),'l'),TC[row.input.type],srcOf(row.input.name)?.from==='signal',lo);});
+    const pg=node.querySelector('[data-plugnotch]'),pp=pieceEl('yt');if(pg&&pp)h+=curve(pt(pp.querySelector('.nib'),'r'),pt(pg.querySelector('.hole'),'l'),TC.plug,true);
     node.querySelectorAll('[data-addnotch]').forEach(n=>{const k=n.dataset.addnotch.split(':')[0];const p=pieceEl(n.dataset.addnotch);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC[k]);});
   });
   const dp=pieceEl('draw_s1'),ds=document.querySelector('[data-drawslot]');if(dp&&ds)h+=curve(pt(dp.querySelector('.nib'),'r'),pt(ds.querySelector('.hole'),'l'),TC.draw);
   document.querySelectorAll('[data-nneng]').forEach(n=>{const p=pieceEl(n.dataset.nneng);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC.eng);});
   const lp=pieceEl('layer_nn'),ls=document.querySelector('[data-layerslot]');if(lp&&ls)h+=curve(pt(lp.querySelector('.nib'),'r'),pt(ls.querySelector('.hole'),'l'),TC.layer);
   document.getElementById('wires').innerHTML=h;}
-addEventListener('resize',drawWires);
+addEventListener('resize',()=>{fitGraph();drawWires();});
 
 /* ---------- drag and drop ---------- */
 let drag=null;
+document.addEventListener('pointerdown',ev=>{const b=ev.target.closest('.pbtn[data-field-name]');if(!b)return;ev.preventDefault();ev.stopPropagation();hideTip();
+  if(document.activeElement&&document.activeElement.matches('input,textarea'))document.activeElement.blur();
+  const x=ev.clientX,y=ev.clientY,g=b.cloneNode(true);g.style.zoom=Z;
+  const mv=e=>{if(Math.hypot(e.clientX-x,e.clientY-y)<4)return;stop();startDrag(e,{name:b.dataset.fieldName,kind:b.dataset.kind,field:true},g);};
+  const stop=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',stop);};addEventListener('pointermove',mv);addEventListener('pointerup',stop);});
+document.addEventListener('dblclick',ev=>{const b=ev.target.closest('.pbtns .pbtn');if(b&&b.closest('.box').querySelector('.prow[data-field=Text]'))addToFormula(synOf(b.closest('.node').id),'Text',b.dataset.fieldName,null);});
+function addToFormula(s,field,name,at){const row=propertyRows(s).find(r=>r.field===field);if(!row)return;const o=insertName(row.formula,at,name);s.fxOpen.add(field);setRowFormula(row,o.f);
+  const el=document.querySelector(`[data-fsyn="${s.id}"][data-ffield="${field}"]`);if(el){el.focus();el.setSelectionRange(o.at,o.at);}}
+function caretAt(el,x,y){const p=document.caretPositionFromPoint&&document.caretPositionFromPoint(x,y);return p&&(p.offsetNode===el||el.contains(p.offsetNode))?p.offset:el.value.length;}
 document.addEventListener('pointerdown',ev=>{
   const pc=ev.target.closest('#nodes .piece.out[data-piece]'); if(!pc||ev.target.closest('.x')) return;
   const kind=pc.dataset.kind; if(!kind||kind==='draw'||kind==='layer') return;
@@ -748,22 +855,25 @@ document.addEventListener('pointerdown',ev=>{
 function startDrag(ev,info,ghostEl){ghostEl.classList.add('ghost');document.body.appendChild(ghostEl);drag={...info,ghost:ghostEl};move(ev);}
 function targetAt(x,y){drag.ghost.style.display='none';const el=document.elementFromPoint(x,y);drag.ghost.style.display='';if(!el)return null;
   if(ADD[drag.kind]){const l=[...document.querySelectorAll(`[data-addkind=${drag.kind}]`)].find(x=>x.contains(el));return l?{type:'add',k:drag.kind,syn:l.dataset.adddrop,el:l.querySelector('[data-addsocket]')||l}:null;}
-  if(drag.kind==='vprop') return canvas.contains(el)&&!el.closest('.node')?{type:'canvas'}:null;
+  if(drag.kind==='plug'){const n=el.closest('.node'),l=n&&n.querySelector('[data-plugdrop]');return l?{type:'plug',syn:n.id,el:l.querySelector('[data-plugsocket]')||l}:null;}
+  if(drag.field){const f=el.closest('[data-ffield]');if(f)return {type:'formula',syn:f.dataset.fsyn,field:f.dataset.ffield,el:f,at:caretAt(f,x,y)};}
+  if(el.closest('.prow[data-viz]')) return {type:'viz'};
   if(drag.kind==='eng'&&el.closest('[data-nnengdrop]')) return {type:'nneng',el:document.querySelector('[data-nnsocket]')};
   if(drag.kind==='eng'){const l=el.closest('[data-engdrop]');return l?{type:'eng',syn:l.dataset.engdrop,el:l.querySelector('[data-engsocket]')}:null;}
   const row=el.closest('.prow');if(row)return {type:'row',syn:row.dataset.syn,field:row.dataset.field,el:row};
   const n=el.closest('.node');return n&&synOf(n.id)?{type:'node',syn:n.id}:null;}
 function clearHot(){document.querySelectorAll('.hot').forEach(e=>e.classList.remove('hot'));}
-function move(ev){if(!drag)return;drag.ghost.style.left=ev.clientX+'px';drag.ghost.style.top=ev.clientY+'px';clearHot();const t=targetAt(ev.clientX,ev.clientY);if(t&&t.el)t.el.classList.add('hot');}
+function move(ev){if(!drag)return;drag.ghost.style.left=ev.clientX+'px';drag.ghost.style.top=ev.clientY+'px';clearHot();const t=targetAt(ev.clientX,ev.clientY);if(t&&t.el)t.el.classList.add('hot');if(t&&t.type==='formula'){t.el.focus();t.el.setSelectionRange(t.at,t.at);}}
 addEventListener('pointermove',move);
 addEventListener('pointerup',ev=>{
   if(!drag)return; const t=targetAt(ev.clientX,ev.clientY); clearHot(); drag.ghost.remove();
-  if(t&&t.type==='canvas'){const c=canvas.getBoundingClientRect();S.pos.vp={x:Math.round(ev.clientX-c.left-20),y:Math.round(ev.clientY-c.top-15)};S.vprops=true;S.sel='vp';drag=null;render();return;}
-  if(drag.kind==='vprop'&&!t) toast('Drop Vizlet Properties on empty graph space to make its node');
   if(t){const s=t.syn?synOf(t.syn):null;
     if(t.type==='nneng'){ if(!S.nnEng.includes(drag.name)) S.nnEng.push(drag.name); else toast(drag.name+' is already plugged into this NeuroNode'); }
     else if(t.type==='eng'){ if(drag.name!==ENG.name) toast('Only '+ENG.name+' is built out for Synapses in this mockup'); else if(!s.engrams.includes(ENG)) s.engrams.push(ENG); }
     else if(t.type==='add'){ if(!s[t.k].includes(ADD[t.k].obj)) s[t.k].push(ADD[t.k].obj); }
+    else if(t.type==='plug'){ s.plug=[YT]; }
+    else if(t.type==='viz'){ if(!drag.field) toast('Vizlet Width and Height come from the Vizlet. Drag their number onto a row to use them.'); }
+    else if(t.type==='formula'||(drag.field&&t.type==='row'&&t.field==='Text')){const d=drag;drag=null;addToFormula(s,t.field,d.name,t.type==='formula'?t.at:null);return;}
     else if(t.type==='row'){const row=propertyRows(s).find(r=>r.field===t.field);
       if(autoFormula(row.type,drag.kind,drag.name,false)===null){toast(`${drag.name} refused: ${REFUSAL[row.type]}`);}
       else Object.assign(s.rows[t.field],{input:{name:drag.name,type:drag.kind},inverted:false,formula:null});}
@@ -777,12 +887,13 @@ function showTip(t,e){tip.textContent=t;tip.style.display='block';tip.style.left
 function hideTip(){tip.style.display='none';}
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3500);}
 const app=document.getElementById('app');
-const setFold=f=>{app.classList.toggle('folded',f);try{localStorage.setItem('svPaneFolded',f?'1':'');}catch(e){}requestAnimationFrame(drawWires);};
+const setFold=f=>{app.classList.toggle('folded',f);try{localStorage.setItem('svPaneFolded',f?'1':'');}catch(e){}fitGraph();requestAnimationFrame(drawWires);};
 document.getElementById('foldpane').onclick=()=>setFold(true);
 document.getElementById('rail').onclick=()=>setFold(false);
 try{if(localStorage.getItem('svPaneFolded'))app.classList.add('folded');}catch(e){}
+document.querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>tryIt(b.dataset.try));
 document.querySelectorAll('.tabsbar span[data-t]').forEach(t=>t.onclick=()=>{S.tab=t.dataset.t;renderPane();});
-render();
+render(); tryIt('chat');
 </script>
 </body>
 </html>

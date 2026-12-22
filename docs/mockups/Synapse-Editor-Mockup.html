@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StarVizion – Synapse editor, working mockup (refresh to see changes)</title>
+<style>
+  :root{
+    --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
+    --btn:#3c3c3c; --btnhi:#4a4a4a; --sel:#005c80; --edit:#0a0a0a; --ink:#1d2330; --face:#f4f5f7; --only:#e09a3a; --hot:#7cc4ff; --bad:#ff6b6b; --ok:#7fd39a;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;overflow:hidden}
+  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:#1b1b1b;user-select:none}
+  header{height:38px;padding:0 16px;background:#202020;border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:center}
+  header h1{font-size:15px;margin:0;color:var(--strong);white-space:nowrap}
+  header .sub{font-size:12px;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .hbtn,.ebtn{background:var(--btn);color:var(--text);border-radius:3px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:none}
+  .hbtn{padding:3px 10px}.ebtn{padding:2px 8px;font-size:12px}
+  .hbtn:hover,.ebtn:hover{background:var(--btnhi)} .hbtn.on,.ebtn.on{background:var(--sel);color:#fff}
+  #app{display:flex;height:calc(100vh - 38px)}
+  .weak{color:var(--weak);font-size:11px;line-height:1.35}
+  input.te{background:var(--edit);color:#ddd;border:1px solid var(--edge);border-radius:3px;font:12px Consolas,monospace;padding:1px 5px;outline:none;min-width:0;height:19px}
+  input.te:focus{border-color:var(--sel)}
+  .tgl{justify-self:center;display:inline-block;width:26px;height:14px;border-radius:8px;background:#3c3c3c;border:1px solid #555;position:relative;cursor:pointer;flex:none}
+  .tgl i{position:absolute;left:2px;top:2px;width:8px;height:8px;border-radius:50%;background:#9a9a9a;transition:left .12s}
+  .tgl.on{background:var(--sel);border-color:#2a8fbf}.tgl.on i{left:14px;background:#fff}
+  .stpick{display:inline-flex;gap:3px;flex-wrap:wrap}
+  .stb{display:grid;place-items:center;height:19px;padding:0 6px;border-radius:3px;background:var(--btn);color:#cfcfcf;cursor:pointer;font-size:11px;white-space:nowrap}
+  .stb:hover{background:var(--btnhi)}.stb.on{background:var(--sel);color:#fff}
+
+  /* left: what is attached, and the picked one's fields */
+  #left{width:312px;flex:none;border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:6px 10px 8px;overflow:hidden}
+  .lhead{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin:5px 0 3px;display:flex;justify-content:space-between}
+  .lhead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .tile{position:relative;height:clamp(40px,6.2vh,54px);border:1px solid #2e2e2e;border-radius:4px;background:#202020;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer;overflow:hidden;padding:2px 2px 3px;color:#8a8a8a}
+  .tile:hover{border-color:#666}
+  .tile.on{color:#fff;background:var(--tb);border-color:var(--tc)}
+  .tile.open{outline:2px solid var(--hot);outline-offset:-1px}
+  .tile .ic{flex:1;min-height:0;width:100%;display:grid;place-items:center;padding-right:0;opacity:.45}.tile.on .ic{opacity:1}
+  .tile .ic svg{height:100%;max-height:26px;width:44px}
+  .tile b{font-weight:400;font-size:10px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .tile .tgl{position:absolute;right:3px;top:3px;transform:scale(.75);transform-origin:100% 0}
+  #fields{flex:1;min-height:0;margin-top:9px;border:1px solid var(--edge);border-radius:6px;background:var(--node);overflow:hidden;display:flex;flex-direction:column}
+  #fields .title{border-radius:5px 5px 0 0;cursor:default;padding:4px 10px}
+  #fbody{padding:3px 10px;flex:1;min-height:0;overflow:hidden}
+  .title{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px 5px 0 0;color:#fff;font-weight:600;white-space:nowrap}
+  .kindtag{font-size:10px;letter-spacing:.14em;font-weight:600;opacity:.85}
+  .esec{border-top:1px solid #2e2e2e;padding:2px 0}.esec:first-child{border-top:none}
+  .ehead{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--strong);cursor:pointer;padding:2px 0;display:flex;gap:5px;align-items:center}
+  .ehead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
+  .eg{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding-left:10px;font-size:12px}
+  .eg>*{min-height:19px;display:flex;align-items:center}.eg>.tgl{min-height:0;display:inline-block}
+  .eg input[type=checkbox]{margin:0;min-height:0;justify-self:start}
+  .enh{white-space:nowrap;font-size:10px;color:var(--weak);min-height:12px!important}
+  .ecol{width:36px;height:18px;border:none;padding:0;background:none;cursor:pointer}
+  .val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cfcfcf}
+
+  /* centre: the Synapse node */
+  #canvas{position:relative;flex:none;width:clamp(330px,27vw,440px);overflow:hidden;background:var(--canvas);background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:20px 20px}
+  #nodewrap{position:absolute;left:14px;top:14px}
+  .node{background:var(--node);border:1px solid var(--edge);border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,.5);outline:2px solid var(--sel);outline-offset:1px;width:max-content}
+  .piece{position:relative;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:4px;color:#fff;white-space:nowrap;border:1.5px solid;font-weight:400}
+  .piece.out{margin-right:14px}.piece.in{padding-left:18px}
+  .piece.socket{border-style:dashed;background:transparent!important;color:var(--weak)}
+  .piece svg.nib{position:absolute;right:-14px;top:50%;transform:translateY(-50%);overflow:visible}
+  svg.hole{position:absolute;left:-1px;top:50%;transform:translateY(-50%);overflow:visible}
+  .x{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.25);display:grid;place-items:center;font-size:10px;cursor:pointer;flex:none;color:#fff}
+  .x:hover{background:rgba(255,255,255,.45)}
+  .synbody{display:flex;gap:6px;align-items:flex-start;padding:8px 10px 10px}
+  .box{border:1.5px solid #4fc56b;border-radius:6px;padding:2px 4px 4px;display:flex;flex-direction:column;gap:4px;width:344px}
+  .boxhead{font-size:11px;font-weight:700;display:flex;justify-content:space-between}
+  .prow{position:relative;display:flex;align-items:center;gap:6px;height:32px;background:var(--row);border-radius:4px;padding:0 6px 0 20px;cursor:pointer}
+  .prow:hover{background:#2d2d2d}
+  .prow.sel{background:#0d2c3a;outline:1.5px solid #2a8fbf}
+  .prow.hot,.piece.hot{outline:2px solid var(--hot)}
+  .prow.bad{outline:1.5px solid var(--bad)}
+  .prow .grow{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}
+  .prow.viz{height:26px;cursor:default}.prow.viz.empty{border:1px dashed #555;background:transparent}
+  .lbl{width:74px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+  .onlyn{font-size:10px;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;max-width:78px}
+  .fxchip{font-family:Consolas,monospace;font-size:12px;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .own{font-size:11px;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .now{font:11px Consolas,monospace;color:var(--ok);max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none;display:inline-flex;align-items:center}
+  .now.bad{color:var(--bad)}
+  .swt{display:inline-block;width:18px;height:12px;border:1px solid #888;border-radius:2px}
+  .chip{display:inline-flex;align-items:center;gap:6px;height:21px;padding:0 4px 0 8px;border-radius:4px;color:#fff;border:1.5px solid;white-space:nowrap;overflow:hidden}
+  .round{width:24px;height:24px;border-radius:50%;background:var(--face);border:2px solid var(--ink);display:grid;place-items:center;flex:none;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.18),0 2px 0 #6b7280;transform:translateY(-1px);font-weight:700;color:var(--ink);font-size:13px}
+  .round svg{width:16px;height:16px}.round.on{background:var(--ink);color:#fff}.round.on svg *{stroke:#fff}
+  .square{width:18px;height:18px;border-radius:3px;background:var(--face);border:1.5px solid var(--ink);display:grid;place-items:center;flex:none;cursor:pointer;box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(0,0,0,.18),0 2px 0 #6b7280;transform:translateY(-1px)}
+  .square svg{width:13px;height:13px}
+  .ocol{border:1px dashed #6a6a6a;border-radius:3px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:4px}
+  .ocol small{color:var(--weak);font-size:11px}
+  .usedby{margin-left:auto;font-size:11px;font-style:italic;color:var(--ok);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.usedby.no{color:var(--weak)}
+  .emptyhint{font-size:11px;color:var(--weak);line-height:1.4;padding:4px 6px}
+
+  /* right: preview, try it, formula */
+  #right{flex:1;min-width:0;border-left:1px solid var(--edge);display:flex;flex-direction:column;overflow:hidden}
+  .modebar{display:flex;gap:6px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--edge);white-space:nowrap;overflow:hidden}
+  .modebar b{font-size:11px;letter-spacing:.08em;color:var(--strong)}
+  .modebar .lab{font-size:11px;color:var(--weak);margin-left:auto;display:flex;gap:4px;align-items:center}
+  .modebar input.te{width:46px}
+  #drawwrap{flex:1;min-height:110px;position:relative;background:#0c0c0c}
+  #draw{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #drawmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--weak);pointer-events:none;text-align:center}
+  #try{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:5px 12px;border-top:1px solid var(--edge);font-size:12px;min-height:31px}
+  #try b{font-size:11px;letter-spacing:.08em;color:var(--strong)}
+  .sl{display:inline-flex;align-items:center;gap:6px}.sl input[type=range]{width:86px;height:14px;margin:0;accent-color:#3d9bff}
+  .sl .v{font:11px Consolas,monospace;width:36px;color:#ddd}
+  .hold{cursor:pointer;border:1.5px solid #ffb31a;background:#523909;color:#fff;border-radius:4px;padding:1px 8px}.hold.down{background:#ffb31a;color:#000}
+  .tabsbar{display:flex;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);flex:none;white-space:nowrap}
+  .tabsbar span{padding:6px 12px;cursor:pointer;color:var(--weak);font-size:11px;font-weight:700;letter-spacing:.06em}
+  .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:#232323}
+  .tabsbar i{margin-left:auto;padding:6px 12px;font-size:11px;color:var(--weak);font-style:normal;overflow:hidden;text-overflow:ellipsis}
+  #bottom{flex:none;height:49%;padding:7px 12px 9px;display:flex;gap:10px;overflow:hidden}
+  .fed{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+  .fhead{display:flex;align-items:center;gap:6px;white-space:nowrap;min-height:22px}
+  .fhead .nm{font:700 14px Consolas,monospace;color:#fff}.fhead .nm input{font:700 14px Consolas,monospace;width:110px;height:22px}
+  .fhead .weak{overflow:hidden;text-overflow:ellipsis;flex:1}
+  .fbox{position:relative;flex:1;min-height:40px;border:1px solid var(--edge);border-radius:4px;background:var(--edit)}
+  .fbox.wrong{border-color:var(--bad)}.fbox.hot{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot)}
+  .fbox pre,.fbox textarea{position:absolute;inset:0;margin:0;width:100%;height:100%;padding:9px 11px;border:0;font:16px/1.6 Consolas,monospace;letter-spacing:0;white-space:pre-wrap;overflow-wrap:break-word;overflow:auto;scrollbar-width:none;tab-size:2}
+  .fbox pre{color:#cfcfcf;pointer-events:none}
+  .fbox textarea{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:none;user-select:text}
+  .fbox textarea::placeholder{color:#666}.fbox textarea::selection{background:rgba(60,150,220,.45)}
+  .fbox .nmk{border-radius:3px;box-shadow:0 0 0 1px}
+  .fbox .hol{color:#fff;background:#5a4312;border-radius:3px;box-shadow:0 0 0 1px #e0a53a}
+  .fbox .unk{color:var(--bad);text-decoration:underline wavy}
+  .res{font:13px/1.45 Consolas,monospace;color:var(--ok);max-height:80px;overflow:hidden;flex:none}
+  .res .bad{color:var(--bad)}.res .w{color:var(--weak);font-family:Inter,"Segoe UI",sans-serif;font-size:11px}
+  .res div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .picker{width:46%;max-width:430px;flex:none;border:1px solid var(--edge);border-radius:5px;background:#181818;padding:4px 8px 5px;display:flex;flex-direction:column;overflow:hidden}
+  #pin{flex:1;min-height:0;overflow:hidden}
+  .ph{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin:5px 0 2px}
+  .chips{display:flex;flex-wrap:wrap;gap:3px}
+  .pchip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 7px;border-radius:9px;border:1.3px solid;font:11px Consolas,monospace;color:#fff;cursor:grab;white-space:nowrap}
+  .pchip:hover{filter:brightness(1.35)}
+  .pchip.fn{border-radius:3px;border-color:#8a8a8a;background:#2c2c2c;color:#ddd}
+  #pdesc{border-top:1px solid #2e2e2e;padding-top:4px;font-size:11px;line-height:1.35;color:#cfcfcf;height:36px;overflow:hidden;flex:none;white-space:pre-line}
+  .ghost{position:fixed;pointer-events:none;z-index:80;opacity:.95;transform:translate(-50%,-140%);box-shadow:0 4px 12px #000}
+  #allf{flex:1;min-width:0;overflow:hidden}
+  .aline{display:grid;grid-template-columns:128px minmax(0,1fr) minmax(0,190px) 16px;gap:10px;align-items:center;height:25px;padding:0 8px;border-radius:4px;cursor:pointer;font:12px Consolas,monospace}
+  .aline:nth-child(odd){background:#212121}.aline:hover{background:#0d2c3a}
+  .aline>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.aline .n{color:#fff}.aline .r{color:var(--ok)}.aline .r.bad{color:var(--bad)}
+  #tip{position:fixed;z-index:90;background:#0a0a0a;border:1px solid var(--edge);color:#ddd;font-size:12px;padding:5px 8px;border-radius:4px;pointer-events:none;display:none;white-space:pre-line;max-width:340px}
+  #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#3a1f1f;border:1px solid var(--bad);color:#ffd0d0;padding:7px 12px;border-radius:5px;z-index:85;display:none}
+  #notes{position:fixed;right:16px;top:46px;width:600px;z-index:70;background:#202020;border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:12px 14px;font-size:12px;line-height:1.45;display:none}
+  #notes b,#notes h3{color:var(--strong)}#notes h3{margin:0 0 6px;font-size:13px}#notes ul{margin:4px 0 8px;padding-left:18px}
+</style>
+</head>
+<body>
+<header>
+  <a class="hbtn" href="StarVizion_Graph_Editor.html">← Graph editor</a>
+  <h1 id="edtitle"></h1>
+  <span class="sub">Switch on at left what is plugged into the Synapse. Its fields become rows. Click a row, then drag pieces into the big box to build its formula.</span>
+  <span class="hbtn" id="notesbtn">Notes</span>
+</header>
+<div id="app">
+  <aside id="left"><div id="tilesets"></div><div id="fields"></div></aside>
+  <div id="canvas"><div id="nodewrap"></div></div>
+  <main id="right">
+    <div class="modebar" id="modebar"></div>
+    <div id="drawwrap"><svg id="draw"></svg><div id="drawmsg"></div></div>
+    <div id="try"></div>
+    <div class="tabsbar" id="tabs"></div>
+    <div id="bottom"></div>
+  </main>
+</div>
+<div id="tip"></div><div id="toast"></div>
+<div id="notes">
+  <h3>Notes (Alan, 2026-12-21)</h3>
+  <b>What this is.</b> A closer look at one Synapse, the partner of the Engram editor, opened by Edit on a Synapse in the graph editor. In the app the left side would not exist: what is plugged in on the graph decides it. Here the switches stand in for the graph.
+  <ul>
+    <li><b>Left:</b> Signals, Engrams, Kinesis, Glia and the YouTube plugin. Click one to plug it in and see its fields; the small switch unplugs it. Its <b>In Synapse</b> switches decide which fields become rows, as on the graph. Several Engrams can be on at once.</li>
+    <li><b>Middle:</b> the Synapse node as on the graph, with what each row gives now in green. Vizlet Width and Height are always first.</li>
+    <li><b>Formula:</b> drag a piece into the big box, drop it on a row, or double-click it. Pieces join with + by themselves. A function arrives with gold gaps such as <span style="font-family:Consolas">‹value›</span>: drop a piece on a gap to fill it. Double-clicking a function with text selected wraps it round that text.</li>
+    <li><b>Preview:</b> the Vizlet window, or Close up. Signals move by themselves until you take hold of their slider.</li>
+  </ul>
+  <b>From the StarCalc design doc:</b> the functions, signs, <span style="font-family:Consolas">time</span>, colours typed as #RRGGBB, and <span style="font-family:Consolas">engram.Width</span> for an Engram's own value.<br>
+  <b>My choices, to check:</b>
+  <ul>
+    <li>Kinesis and Glia own values are also written <span style="font-family:Consolas">engram.X</span>, <span style="font-family:Consolas">engram.Glow</span>.</li>
+    <li>A Signal dropped on a colour row blends from the Engram's colour to red; change the red in the box. A button dropped on a row of choices flips between the first two.</li>
+    <li>All formulas tab, with named steps (locals) above the rows, and Outputs on the node as on the graph.</li>
+    <li>The Text fields follow the Engram editor (FontSize, TypeWriter...). The graph editor's Text box still lists Size and Width.</li>
+  </ul>
+  <span class="weak">Outline alignment is not drawn in the preview. Glia's gradient stops are edited on its node, so they are only shown here. Click Notes again to close.</span>
+</div>
+<script>
+/* ---------- helpers ---------- */
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const f2=n=>+(+n).toFixed(2), R=d=>d*Math.PI/180;
+const TC={num:'#3d9bff',bool:'#ffb31a',txt:'#ff6fb5',col:'#ff7f6b',eng:'#4fc56b',draw:'#a86bff',glia:'#2ec4b6',kin:'#c77dff',plug:'#ff8a3d'};
+const TYPEW={num:'a number',bool:'on/off',txt:'text',col:'a colour'};
+const dark=h=>{const n=parseInt(h.slice(1),16),f=v=>Math.round(v*0.32);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
+const tip=$('#tip');
+function showTip(t,e){tip.textContent=t;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-6)+'px';tip.style.top=Math.min(e.clientY+16,innerHeight-tip.offsetHeight-6)+'px';}
+function hideTip(){tip.style.display='none';}
+document.addEventListener('pointermove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(t&&!drag)showTip(t.dataset.tip,e);else hideTip();});
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3500);}
+function commitText(el,fn){const o=el.value;el.addEventListener('keydown',e=>{if(e.key==='Enter')el.blur();if(e.key==='Escape'){el.value=o;el.blur();}});el.addEventListener('change',()=>{if(el.value!==o)fn(el.value);});}
+function nibPath(t,s=14){const m=s/2,nw=0.3*s/2,nl=0.22*s,neck=`M0 ${m-nw} L${nl} ${m-nw} `;
+  if(t==='eng') return neck+`L${nl} ${m-0.45*s} L${s} ${m-0.45*s} L${s} ${m+0.45*s} L${nl} ${m+0.45*s} L${nl} ${m+nw} L0 ${m+nw}Z`;
+  if(t==='kin'){const cx=(nl+s)/2,a=nw;return `M0 ${m-a} L${cx-a} ${m-a} L${cx-a} ${m-0.45*s} L${cx+a} ${m-0.45*s} L${cx+a} ${m-a} L${s} ${m-a} L${s} ${m+a} L${cx+a} ${m+a} L${cx+a} ${m+0.45*s} L${cx-a} ${m+0.45*s} L${cx-a} ${m+a} L0 ${m+a}Z`;}
+  if(t==='glia') return neck+`L${nl} ${m-0.18*s} L${(nl+s)/2} ${m-0.45*s} L${s} ${m} L${(nl+s)/2} ${m+0.45*s} L${nl} ${m+0.18*s} L${nl} ${m+nw} L0 ${m+nw}Z`;
+  if(t==='draw') return neck+`L${nl} ${m-0.45*s} L${s} ${m} L${nl} ${m+0.45*s} L${nl} ${m+nw} L0 ${m+nw}Z`;
+  const r=0.39*s;return neck+`A${r} ${r} 0 1 1 ${nl} ${m+nw} L0 ${m+nw}Z`;}
+const hole=(t,on)=>`<svg class="hole" width="14" height="14"><path d="${nibPath(t)}" fill="${on?TC[t]:'#1b1b1b'}" stroke="${TC[t]}" stroke-width="1.2"/></svg>`;
+const outPiece=(t,n,x='')=>`<span class="piece out" style="background:${dark(TC[t])};border-color:${TC[t]}">${x}${esc(n)}<svg class="nib" width="14" height="14"><path d="${nibPath(t)}" fill="${dark(TC[t])}" stroke="${TC[t]}" stroke-width="1.5"/></svg></span>`;
+const slot=(t,n,on,id)=>`<span class="piece in ${on?'':'socket'}" style="${on?`background:${dark(TC[t])};`:''}border-color:${TC[t]}">${hole(t,on)}${esc(n)}${on?`<span class="x" data-unplug="${id}" data-tip="Unplug">×</span>`:''}</span>`;
+const I={dblH:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12M2 8l3-3M2 8l3 3M14 8l-3-3M14 8l-3 3"/></svg>`,
+ dblV:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v12M8 2L5 5M8 2l3 3M8 14l-3-3M8 14l3-3"/></svg>`,
+ power:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round"><path d="M5 4.5a5 5 0 1 0 6 0"/><path d="M8 2v6"/></svg>`,
+ fit:`<svg viewBox="0 0 13 13" fill="none" stroke="#1d2330" stroke-width="1.1" stroke-linecap="round"><rect x=".8" y=".8" width="11.4" height="11.4" rx="1"/><path d="M6.5 6.5V2.5M6.5 6.5v4M6.5 6.5h-4M6.5 6.5h4M6.5 6.5L3.5 3.5M6.5 6.5l3-3M6.5 6.5l-3 3M6.5 6.5l3 3"/></svg>`,
+ px:`<svg viewBox="0 0 13 13" fill="#1d2330">${[2,5,8,11].map(y=>[2,5,8,11].map(x=>`<circle cx="${x}" cy="${y}" r="1"/>`).join('')).join('')}</svg>`,
+ wheel:`<span style="display:block;width:16px;height:16px;border-radius:50%;background:conic-gradient(#e31b1b,#f2c018,#22a052,#18b8c9,#3b82f6,#7c4ddb,#e0479e,#e31b1b)"></span>`};
+
+/* ---------- fields: [name, type, label, choices] ---------- */
+const LOOK=[['Fill','bool','Fill'],['Colour','col','Fill colour'],['FillAlpha','num','Fill alpha'],['OutlineOn','bool','Outline'],['Outline','num','Outline thickness'],['OutlineAlign','txt','Outline alignment',['Inside','Centre','Outside']],['OutlineStyle','txt','Outline style',['Solid','Dashed','Dotted']],['DashSpacing','num','Dash spacing'],['OutlineColour','col','Outline colour'],['OutlineAlpha','num','Outline alpha']];
+const LOOK0={Visible:true,Fill:true,Colour:'#ffffff',FillAlpha:1,OutlineOn:false,Outline:2,OutlineAlign:'Centre',OutlineStyle:'Solid',DashSpacing:4,OutlineColour:'#ffffff',OutlineAlpha:1,PivotX:0,PivotY:0};
+const n_=(...a)=>a.map(x=>[x,'num',x]);
+function mkE(id,label,preset,colour,draws,own,on){return {id,kind:'eng',label,name:'New '+label,preset,on:false,open:'draws',en:new Set(on),v:{...LOOK0,Colour:colour,...own},
+  groups:[['draws','WHAT IT DRAWS',[['Visible','bool','Visible'],...draws]],['look','LOOK',LOOK],['pivot','PIVOT',[['PivotX','num','Pivot X'],['PivotY','num','Pivot Y']]]]};}
+const ENGS=[
+ mkE('text','Text Box','Text','#ffffff',[['Text','txt','Text'],['Alignment','txt','Alignment',['Left','Centre','Right']],['FontSize','num','FontSize'],['Bold','bool','Bold'],['Italic','bool','Italic'],['TypeWriter','bool','TypeWriter'],['TypeWriterSpeed','num','TypeWriterSpeed']],{Text:'Text',Alignment:'Centre',FontSize:20,Bold:true,Italic:false,TypeWriter:false,TypeWriterSpeed:20},['Text','Colour']),
+ mkE('circle','Circle','Circle','#4fb3ff',n_('Width','Height'),{Width:60,Height:60},['Width','Height','Colour']),
+ mkE('square','Square','Square','#7fd39a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:60,Height:60,RoundedCorners:false,CornerRadius:10},['Width','Height','Colour']),
+ mkE('bar','Bar','Bar','#ffb31a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:140,Height:16,RoundedCorners:false,CornerRadius:6,PivotX:-1},['Width','Colour']),
+ mkE('star','Star','Star','#f2c14e',n_('PointCount','OuterRadius','InnerRadius','StartAngle'),{PointCount:5,OuterRadius:40,InnerRadius:16,StartAngle:270},['InnerRadius','Colour']),
+ mkE('arc','Arc','Arc','#2ec4b6',n_('Radius','StartAngle','Sweep','Thickness'),{Radius:50,StartAngle:135,Sweep:270,Thickness:8},['Sweep','Colour']),
+ mkE('line','Line','Line','#ff7f6b',[...n_('Thickness','BendAmount'),['Dashed','bool','Dashed'],...n_('DashLength','GapLength')],{Thickness:3,BendAmount:0,Dashed:false,DashLength:6,GapLength:4},['BendAmount','Colour']),
+ mkE('grid','Grid','Grid','#3b6f8f',[...n_('Width','Height','Columns','Rows','Thickness'),['Border','bool','Border']],{Width:300,Height:200,Columns:6,Rows:4,Thickness:1,Border:true},['Width','Height']),
+];
+const KIN={id:'kin',kind:'kin',label:'Kinesis',name:'New Kinesis',on:false,open:'moves',en:new Set(['X','Y']),v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1},
+  groups:[['moves','MOVES',[['X','num','Position X'],['Y','num','Position Y'],['Rotation','num','Rotation'],['ScaleX','num','Scale X'],['ScaleY','num','Scale Y']]]]};
+const STOPS=[[0,'#ff3b3b'],[.3,'#ffb31a'],[.65,'#3dd68c'],[1,'#3d9bff']];
+const GLIA={id:'glia',kind:'glia',label:'Glia',name:'New Glia',on:false,open:'glow',en:new Set(['Glow']),
+  v:{Glow:4,GlowColour:'#7fd4ff',GlowSize:8,Opacity:1,BlendMode:'Normal',EdgeFade:0,InnerGlow:0,InnerGlowColour:'#ffffff',InnerGlowSize:4,ShadowX:3,ShadowY:3,ShadowBlur:4,ShadowColour:'#000000',ShadowAlpha:0,Blur:0,TintColour:'#ff7f6b',TintAmount:0,GradientType:'Linear',GradientAngle:0,GradientAmount:0,PulseSpeed:1,PulseAmount:0,Flicker:0},
+  groups:[['glow','GLOW',[['Glow','num','Glow amount'],['GlowColour','col','Glow colour'],['GlowSize','num','Glow size']]],
+   ['blending','OPACITY AND BLENDING',[['Opacity','num','Opacity'],['BlendMode','txt','Blend mode',['Normal','Add','Screen','Multiply']],['EdgeFade','num','Edge fade']]],
+   ['inner','INNER GLOW',[['InnerGlow','num','Inner glow amount'],['InnerGlowColour','col','Inner glow colour'],['InnerGlowSize','num','Inner glow size']]],
+   ['shadow','DROP SHADOW',[['ShadowX','num','Shadow offset X'],['ShadowY','num','Shadow offset Y'],['ShadowBlur','num','Shadow blur'],['ShadowColour','col','Shadow colour'],['ShadowAlpha','num','Shadow alpha']]],
+   ['blur','BLUR',[['Blur','num','Blur']]],['tint','COLOUR TINT',[['TintColour','col','Tint colour'],['TintAmount','num','Tint amount']]],
+   ['gradient','GRADIENT',[['GradientType','txt','Gradient type',['Linear','Radial']],['GradientAngle','num','Gradient angle'],['GradientAmount','num','Gradient amount']]],
+   ['pulse','PULSE AND FLICKER',[['PulseSpeed','num','Pulse speed'],['PulseAmount','num','Pulse amount'],['Flicker','num','Flicker']]]]};
+const pn=f=>f.split('.').map(w=>w[0].toUpperCase()+w.slice(1)).join('');
+const yf=(g,l)=>l.map(([f,t])=>[pn(g+'.'+f),t,f[0].toUpperCase()+f.slice(1)]);
+const YT={id:'yt',kind:'plug',label:'YouTube',name:'YouTube',on:false,open:'superchat',en:new Set(['ChatAuthor','ChatMessage','SuperchatAuthor','SuperchatMessage','SuperchatAmount','SuperchatShowing']),v:{},
+  groups:[['chat','CHAT',yf('chat',[['author','txt'],['message','txt'],['count','num'],['showing','bool']])],
+   ['superchat','SUPER CHAT',yf('superchat',[['author','txt'],['message','txt'],['amount','txt'],['tier','num'],['count','num'],['showing','bool']])],
+   ['membership','MEMBERSHIP',yf('membership',[['author','txt'],['kind','txt'],['message','txt'],['count','num'],['showing','bool']])]]};
+const fieldsOf=o=>o.groups.flatMap(g=>g[2]);
+fieldsOf(YT).forEach(([n,t])=>YT.v[n]=t==='txt'?'':t==='num'?0:false);
+const SIG=[['LateralThrust','num',1.1,0],['Throttle','num',.7,1.2],['Roll','num',1.7,2.5],['Button3','bool',0,0]].map(([name,type,sp,ph])=>({id:'sig_'+name,kind:type,label:name,name,type,on:false,auto:true,sp,ph,v:type==='num'?0:false}));
+const ITEMS=[...SIG,...ENGS,KIN,GLIA,YT], item=id=>ITEMS.find(i=>i.id===id);
+const HEAD={eng:['ENGRAM','#6b5a12','#f3e6a3'],kin:['KINESIS','#4a2f6b','#e2ccff'],glia:['GLIA','#14514a','#b8f2ea'],plug:['PLUGIN','#6b3a12','#ffd9b0']};
+
+/* ---------- state ---------- */
+const S={name:'chat text',rows:{},units:{X:'fit',Y:'fit'},locals:[],outs:[],sel:{k:'row',f:'Text'},open:'text',tab:'one',filled:false,view:'viz',vw:400,vh:300,ghost:false};
+['sig_LateralThrust','sig_Throttle','text','kin','glia','yt'].forEach(i=>item(i).on=true);
+const rowOf=f=>S.rows[f]||(S.rows[f]={input:null,inv:false,formula:null});
+rowOf('X').input='LateralThrust'; Object.assign(rowOf('Y'),{input:'Throttle',inv:true});
+rowOf('Text').formula='SuperchatShowing ? SuperchatAuthor + " sent " + SuperchatAmount : ChatAuthor + ": " + ChatMessage';
+const engsOn=()=>ENGS.filter(e=>e.on);
+function rowList(){ // Kinesis, then Engrams, then Glia: every field switched on
+  const E=engsOn(),out=[];if(!E.length)return out;
+  const add=(o,who)=>fieldsOf(o).forEach(([f,type,label,ch])=>{if(!o.en.has(f))return;let r=out.find(x=>x.f===f);if(!r)out.push(r={f,type,label,ch,who:[]});r.who.push(...who);});
+  if(KIN.on)add(KIN,E);E.forEach(e=>add(e,[e]));if(GLIA.on)add(GLIA,E);
+  out.forEach(r=>{r.r=rowOf(r.f);r.only=r.who.length<E.length?r.who.map(e=>e.label).join(', ')+' only':'';r.formula=r.r.formula!=null?r.r.formula:r.r.input?autoF(r,r.r.input,r.r.inv):null;});
+  return out;}
+const ownObj=f=>KIN.v[f]!==undefined?KIN:GLIA.v[f]!==undefined?GLIA:null;
+const own=(e,f)=>(ownObj(f)||e).v[f];
+function names(upto=S.locals.length){ // every name a formula may use, with its type
+  const m={VizletWidth:'num',VizletHeight:'num',time:'num',deltaTime:'num',pi:'num',e:'num'};
+  SIG.filter(s=>s.on).forEach(s=>m[s.name]=s.type);if(YT.on)fieldsOf(YT).forEach(([n,t])=>{if(YT.en.has(n))m[n]=t;});
+  S.locals.slice(0,upto).forEach(l=>m[l.name]=l.type||'num');return m;}
+function autoF(row,n,inv){const p=names()[n]||SIG.find(s=>s.name===n)?.type||fieldsOf(YT).find(x=>x[0]===n)?.[1],t=row.type,m=inv?'-':'';
+  if(row.ch)return p==='bool'?`${n} ? "${row.ch[1]}" : "${row.ch[0]}"`:null;
+  if(t==='num')return p==='num'?m+n:p==='bool'?m+`(${n} ? 1 : 0)`:null;
+  if(t==='bool')return p==='bool'?n:p==='num'?`${n} > 0`:null;
+  if(t==='col')return p==='num'?`lerp(engram.${row.f}, #FF4040, ${n})`:p==='bool'?`${n} ? #FF4040 : engram.${row.f}`:null;
+  return p==='txt'?n:p==='num'?`format(${n}, 2)`:p==='bool'?`${n} ? "on" : "off"`:null;}
+
+/* ---------- a small StarCalc: parser and evaluator ---------- */
+class Col{constructor(h){this.h=h.toLowerCase();}}
+const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
+const chan=c=>[1,3,5,7].map(i=>i<c.h.length?parseInt(c.h.slice(i,i+2),16)/255:1);
+const mkCol=a=>new Col('#'+a.slice(0,3).map(hex).join('')+(a[3]<1?hex(a[3]):''));
+const typeOf=v=>v instanceof Col?'col':typeof v==='number'?'num':typeof v==='boolean'?'bool':'txt';
+const TOK=/\s+|"(?:[^"\\]|\\.)*"|#[0-9a-fA-F]+|‹[^›]*›|engram\.[A-Za-z_]\w*|[A-Za-z_]\w*|\d*\.?\d+(?:[eE][-+]?\d+)?|==|!=|<=|>=|&&|\|\||[-+*\/%^?:()<>!,]|[^]/g;
+const FN={ // name: [argument types, function, template, description]
+ map:['nnnnn',(v,a,b,c,d)=>c+(v-a)/(b-a)*(d-c),'map(‹value›, -1, 1, ‹low›, ‹high›)','map: turns one range into another. An axis (−1 to 1) into 10 to 200, for example.'],
+ lerp:['??n',null,'lerp(‹from›, ‹to›, ‹amount›)','lerp: blends from one number or colour to another. Amount 0 = from, 1 = to.'],
+ smooth:['nn',null,'smooth(‹value›, 3)','smooth: takes the jerks out. 0 = none, 10 = slow and floaty.'],
+ clamp:['nnn',(v,a,b)=>{if(a>b)throw 'clamp: the lowest is above the highest';return Math.min(b,Math.max(a,v));},'clamp(‹value›, ‹min›, ‹max›)','clamp: never lets a value go below min or above max.'],
+ rising:['b',null,'rising(‹on/off›)','rising: on for one moment, when something goes from off to on.'],
+ length:['nn',Math.hypot,'length(‹x›, ‹y›)','length: how far a stick is pushed, in any direction.'],
+ format:['nn',(v,d)=>v.toFixed(Math.max(0,Math.min(10,Math.round(d)))),'format(‹number›, 0)','format: a number as text, with this many decimals.'],
+ dark:['cn',(c,a)=>{const q=chan(c),k=1-Math.max(0,Math.min(1,a));return mkCol([q[0]*k,q[1]*k,q[2]*k,q[3]]);},'dark(‹colour›, 0.5)','dark: a darker shade. 0 = unchanged, 1 = black.'],
+ rgba:['nnnn',(...a)=>mkCol(a),'rgba(‹red›, ‹green›, ‹blue›, 1)','rgba: makes a colour from red, green, blue and alpha, each 0 to 1.'],
+ sin:['n',Math.sin,'sin(‹angle›)','sin: a smooth wave from −1 to 1. sin(time) sways by itself.'],cos:['n',Math.cos,'cos(‹angle›)','cos: the same wave as sin, a quarter turn ahead.'],
+ tan:['n',Math.tan,'tan(‹angle›)','tan: tangent of an angle in radians.'],atan2:['nn',Math.atan2,'deg(atan2(‹y›, ‹x›))','atan2: the angle a stick points, y first. In deg(...) it is ready for Rotation.'],
+ deg:['n',v=>v*180/Math.PI,'deg(‹radians›)','deg: radians to degrees.'],rad:['n',v=>v*Math.PI/180,'rad(‹degrees›)','rad: degrees to radians, for sin and cos.'],
+ abs:['n',Math.abs,'abs(‹value›)','abs: drops the minus sign, so both directions count the same.'],sign:['n',Math.sign,'sign(‹value›)','sign: −1, 0 or 1.'],
+ min:['n+',Math.min,'min(‹a›, ‹b›)','min: the smaller one.'],max:['n+',Math.max,'max(‹a›, ‹b›)','max: the bigger one.'],
+ round:['n',v=>Math.sign(v)*Math.round(Math.abs(v)),'round(‹value›)','round: to the nearest whole number.'],floor:['n',Math.floor,'floor(‹value›)','floor: down to a whole number.'],ceiling:['n',Math.ceil,'ceiling(‹value›)','ceiling: up to a whole number.'],
+ sqrt:['n',Math.sqrt,'sqrt(‹value›)','sqrt: square root.'],exp:['n',Math.exp,'exp(‹value›)','exp: e to the power of a value.'],ln:['n',Math.log,'ln(‹value›)','ln: natural logarithm.'],log10:['n',Math.log10,'log10(‹value›)','log10: logarithm, base 10.']};
+const cache=new Map();
+function parse(src){if(cache.has(src))return cache.get(src);let r;try{r={ast:parse_(src)};}catch(x){r={err:String(x.message||x)};}if(cache.size>600)cache.clear();cache.set(src,r);return r;}
+function parse_(src){
+  const T=(src.match(TOK)||[]).filter(t=>/\S/.test(t));let i=0,id=0;
+  const BP={'?':1,'||':2,'&&':3,'==':4,'!=':4,'<':5,'<=':5,'>':5,'>=':5,'+':6,'-':6,'*':7,'/':7,'%':7,'^':9};
+  const want=t=>{if(T[i]!==t)throw T[i]===undefined?`not finished: a ${t} is missing`:`a ${t} should come before ${T[i]}`;i++;};
+  function prim(){const t=T[i++];if(t===undefined)throw 'not finished: something is missing at the end';
+    if(t[0]==='‹')throw `fill the gap ${t}: drop a piece on it`;
+    if(t[0]==='"'){if(t.length<2)throw 'a " is missing';return {k:'lit',v:t.slice(1,-1).replace(/\\n/g,'\n').replace(/\\(.)/g,'$1')};}
+    if(t[0]==='#'){if(t.length!==7&&t.length!==9)throw `${t} is not a colour: # and 6 letters or digits`;return {k:'lit',v:new Col(t)};}
+    if(/^[\d.]/.test(t)){const n=Number(t);if(!isFinite(n))throw `${t} is not a number`;return {k:'lit',v:n};}
+    if(t==='('){const e=ex(0);want(')');return e;}
+    if(t==='-'||t==='!')return {k:'un',o:t,a:ex(8)};
+    if(t==='true'||t==='false')return {k:'lit',v:t==='true'};
+    if(/^engram\./.test(t))return {k:'own',f:t.slice(7)};
+    if(/^[A-Za-z_]/.test(t)){if(T[i]!=='('){if(FN[t])throw `${t} needs brackets: ${t}(...)`;return {k:'name',n:t};}
+      if(!FN[t])throw `${t} is not a function`;i++;const a=[];if(T[i]!==')'){for(;;){a.push(ex(0));if(T[i]===','){i++;continue;}break;}}want(')');
+      const sig=FN[t][0],ok=sig==='n+'?a.length>=2:a.length===sig.length;if(!ok)throw `${t} takes ${sig==='n+'?'two or more':sig.length} value${sig.length===1?'':'s'}, not ${a.length}`;return {k:'call',n:t,a,id:id++};}
+    throw i>1?`something is missing before ${t}`:`a formula can't start with ${t}`;}
+  function ex(min){let l=prim();for(;;){const o=T[i],bp=BP[o];if(bp===undefined||bp<min)return l;i++;
+      if(o==='?'){const a=ex(1);want(':');l={k:'if',c:l,a,b:ex(1)};}
+      else l={k:'bin',o,l,r:ex(o==='^'?8:bp+1)};}}
+  const e=ex(0);if(i<T.length)throw `a sign is missing before ${T[i]}`;return e;}
+function run(n,X){ // X = {env, e: Engram, mem, dt, field}
+  const need=(v,t,w)=>{if(typeOf(v)!==t)throw `${w} needs ${TYPEW[t]}, not ${TYPEW[typeOf(v)]}`;return v;};
+  const fin=v=>{if(typeof v==='number'&&!isFinite(v))throw 'divided by zero, or not a real number';return v;};
+  switch(n.k){
+  case 'lit':return n.v;
+  case 'name':if(!(n.n in X.env))throw X.why(n.n);{const v=X.env[n.n];if(v&&v.err)throw `${n.n} has a mistake`;return v;}
+  case 'own':{if(!X.e)throw 'engram. works in the rows only, not in a step or an output';const v=own(X.e,n.f);if(v===undefined)throw `${X.e.name} has no ${n.f}`;return typeof v==='string'&&v[0]==='#'?new Col(v):v;}
+  case 'un':{const v=run(n.a,X);return n.o==='-'?-need(v,'num','−'):!need(v,'bool','!');}
+  case 'if':return run(need(run(n.c,X),'bool','the part before ?')?n.a:n.b,X);
+  case 'bin':{const o=n.o,a=run(n.l,X);if(o==='&&')return need(a,'bool','&&')&&need(run(n.r,X),'bool','&&');if(o==='||')return need(a,'bool','||')||need(run(n.r,X),'bool','||');
+    const b=run(n.r,X);if(o==='=='||o==='!='){const s=typeOf(a)===typeOf(b)&&(a instanceof Col?a.h===b.h:a===b);return o==='=='?s:!s;}
+    if(o==='+'&&(typeOf(a)==='txt'||typeOf(b)==='txt')){const s=v=>typeOf(v)==='num'?String(f2(v)):typeOf(v)==='bool'?(v?'on':'off'):v instanceof Col?v.h:v;return s(a)+s(b);}
+    need(a,'num',o);need(b,'num',o);
+    return fin(o==='+'?a+b:o==='-'?a-b:o==='*'?a*b:o==='/'?a/b:o==='%'?a%b:o==='^'?a**b:o==='<'?a<b:o==='<='?a<=b:o==='>'?a>b:a>=b);}
+  case 'call':{const [sig,fn]=FN[n.n],a=n.a.map(x=>run(x,X)),ty={n:'num',b:'bool',c:'col'};
+    a.forEach((v,i)=>{const c=sig==='n+'?'n':sig[i];if(ty[c])need(v,ty[c],n.n);});
+    if(n.n==='lerp'){if(typeOf(a[0])==='col'&&typeOf(a[1])==='col'){const p=chan(a[0]),q=chan(a[1]),u=Math.max(0,Math.min(1,a[2]));return mkCol(p.map((v,i)=>v+(q[i]-v)*u));}need(a[0],'num','lerp');need(a[1],'num','lerp');return fin(a[0]+(a[1]-a[0])*a[2]);}
+    if(n.n==='smooth'){const k=n.id;if(!(k in X.mem))X.mem[k]=a[0];else{const tau=Math.max(0,Math.min(10,a[1]))*.1;X.mem[k]=tau?X.mem[k]+(a[0]-X.mem[k])*(1-Math.exp(-X.dt/tau)):a[0];}return X.mem[k];}
+    if(n.n==='rising'){const was=X.mem[n.id];X.mem[n.id]=a[0];return was===false&&a[0]===true;}
+    return fin(fn(...a));}
+  }}
+const MEM={};
+function calc(f,key,type,env,e,dt){const p=parse(f);if(p.err)return {err:p.err};
+  const mk=key+'|'+f+'|'+(e?e.id:'');MEM[mk]=MEM[mk]||{};
+  try{const v=run(p.ast,{env,e,dt,mem:MEM[mk],why});if(type&&typeOf(v)!==type&&!(type==='txt'&&typeOf(v)==='num'))return {err:`this needs ${TYPEW[type]}; the formula gives ${TYPEW[typeOf(v)]}`};return {v:type==='txt'&&typeof v==='number'?String(f2(v)):v};}
+  catch(x){return {err:typeof x==='string'?x:'something is wrong in this formula'};}}
+function why(n){if(SIG.some(s=>s.name===n))return `${n} is not plugged in (Signals, at left)`;
+  if(fieldsOf(YT).some(x=>x[0]===n))return YT.on?`${n} is switched off on the YouTube node`:`${n} needs the YouTube plugin`;
+  if(S.locals.some(l=>l.name===n))return `${n} is a step below this one; only steps above can be used`;
+  if(ownObj(n)||ENGS.some(e=>n in e.v))return `write engram.${n} for its own value`;return `${n} is not on this Synapse`;}
+
+/* ---------- one frame: signals -> steps -> outputs -> rows ---------- */
+let T0=performance.now(),last=T0,OUT={},LAST=null;
+function frame(){const now=performance.now(),time=(now-T0)/1000,dt=Math.min(.2,(now-last)/1000);last=now;
+  SIG.forEach(s=>{if(s.on&&s.auto&&s.type==='num')s.v=Math.sin(time*s.sp+s.ph)*.6;});
+  const env={VizletWidth:S.vw,VizletHeight:S.vh,time,deltaTime:dt,pi:Math.PI,e:Math.E},res={};
+  SIG.filter(s=>s.on).forEach(s=>env[s.name]=s.v);if(YT.on)YT.en.forEach(n=>env[n]=YT.v[n]);
+  S.locals.forEach(l=>{const r=calc(l.expr,'L'+l.name,null,env,null,dt);res['L:'+l.name]=r;env[l.name]=r.err?{err:1}:r.v;if(!r.err)l.type=typeOf(r.v);});
+  S.outs.forEach(o=>res['O:'+o.name]=calc(o.expr,'O'+o.name,o.type,env,null,dt));
+  const E=engsOn(),fin=new Map(E.map(e=>[e,{...e.v,...(KIN.on?KIN.v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1}),...(GLIA.on?GLIA.v:{})}]));
+  rowList().forEach(r=>{const list=[];r.who.forEach(e=>{const q=r.formula!=null?calc(r.formula,'R'+r.f,r.type,env,e,dt):{v:own(e,r.f),own:true};
+      if(r.ch&&!q.err&&!r.ch.includes(q.v))q.err=`choose one of ${r.ch.map(c=>'"'+c+'"').join(', ')}`;
+      if(!q.err)fin.get(e)[r.f]=q.v instanceof Col?q.v.h:q.v;list.push({e,...q});});res['R:'+r.f]=list;});
+  return LAST={env,res,fin,time};}
+const show=v=>v instanceof Col||(typeof v==='string'&&/^#[0-9a-f]{6,8}$/i.test(v))?`<span class="swt" style="background:${v.h||v}"></span>&nbsp;${v.h||v}`:typeof v==='number'?(Math.abs(v)<10?v.toFixed(2):String(Math.round(v*10)/10)):typeof v==='boolean'?(v?'on':'off'):v===''?'(empty)':esc(v);
+
+/* ---------- drawing ---------- */
+function shape(e,v){const L=v,fa=L.FillAlpha,fill=L.Fill?`fill="${L.Colour}" fill-opacity="${fa}"`:'fill="none"',o=Math.max(0,L.Outline),ds=Math.max(.1,L.DashSpacing);
+  const dash=L.OutlineStyle==='Dashed'?`stroke-dasharray="${o*3} ${ds}"`:L.OutlineStyle==='Dotted'?`stroke-dasharray="0.1 ${ds+o}" stroke-linecap="round"`:'';
+  const st=`${fill} ${L.OutlineOn&&o?`stroke="${L.OutlineColour}" stroke-opacity="${L.OutlineAlpha}" stroke-width="${o}" stroke-linejoin="round" ${dash}`:''}`;
+  const ln=(w,x='')=>`fill="none" stroke="${L.Colour}" stroke-opacity="${L.Fill?fa:0}" stroke-width="${Math.max(0,w)}" ${x}`,W=Math.abs(v.Width),H=Math.abs(v.Height);
+  switch(e.id){
+  case 'text':{let s=String(v.Text);if(v.TypeWriter)s=s.slice(0,Math.floor((performance.now()-T0)/1000*Math.max(0,v.TypeWriterSpeed))%(s.length+12));const an={Left:'start',Centre:'middle',Right:'end'}[v.Alignment];
+    const wd=textW(String(v.Text),v),x=v.Alignment==='Left'?-wd/2:v.Alignment==='Right'?wd/2:0;return `<text x="${x}" text-anchor="${an}" dominant-baseline="central" font-family="Segoe UI,Inter,sans-serif" font-size="${Math.max(0,v.FontSize)}" font-weight="${v.Bold?700:400}" font-style="${v.Italic?'italic':'normal'}" ${st}>${esc(s)}</text>`;}
+  case 'circle':return `<ellipse rx="${W/2}" ry="${H/2}" ${st}/>`;
+  case 'square':case 'bar':return `<rect x="${-W/2}" y="${-H/2}" width="${W}" height="${H}" rx="${v.RoundedCorners?Math.max(0,v.CornerRadius):0}" ${st}/>`;
+  case 'star':{const n=Math.max(2,Math.min(100,Math.round(v.PointCount)));return `<polygon points="${[...Array(n*2)].map((_,i)=>{const a=R(v.StartAngle+180*i/n),r=i%2?v.InnerRadius:v.OuterRadius;return f2(Math.cos(a)*r)+','+f2(Math.sin(a)*r);}).join(' ')}" ${st}/>`;}
+  case 'arc':{const r=Math.max(0,v.Radius),q=Math.max(0,r-Math.max(0,v.Thickness)),sw=Math.max(-359.9,Math.min(359.9,v.Sweep)),a=R(v.StartAngle),b=R(v.StartAngle+sw),g=Math.abs(sw)>180?1:0,d=sw>0?1:0,P=(k,t)=>f2(Math.cos(t)*k)+' '+f2(Math.sin(t)*k);
+    return `<path d="M${P(r,a)}A${r} ${r} 0 ${g} ${d} ${P(r,b)}L${P(q,b)}A${q} ${q} 0 ${g} ${1-d} ${P(q,a)}Z" ${st}/>`;}
+  case 'line':return `<path d="M-60 0Q0 ${-2*v.BendAmount} 60 0" ${ln(v.Thickness,`stroke-linecap="round" ${v.Dashed?`stroke-dasharray="${Math.max(.1,v.DashLength)} ${Math.max(0,v.GapLength)}"`:''}`)}/>`;
+  case 'grid':{const c=Math.max(1,Math.min(100,Math.round(v.Columns))),r=Math.max(1,Math.min(100,Math.round(v.Rows)));let d='';for(let i=0;i<=c;i++)if(v.Border||(i&&i<c))d+=`M${f2(-W/2+W*i/c)} ${-H/2}V${H/2}`;for(let j=0;j<=r;j++)if(v.Border||(j&&j<r))d+=`M${-W/2} ${f2(-H/2+H*j/r)}H${W/2}`;return `<path d="${d}" ${ln(v.Thickness)}/>`;}
+  }}
+const mctx=document.createElement('canvas').getContext('2d');
+function textW(s,v){mctx.font=`${v.Italic?'italic ':''}${v.Bold?700:400} ${Math.max(1,v.FontSize)}px "Segoe UI",Inter,sans-serif`;return mctx.measureText(s).width;}
+function boxOf(e,v){return e.id==='text'?[textW(String(v.Text),v),v.FontSize*1.2]:e.id==='star'?[v.OuterRadius*2,v.OuterRadius*2]:e.id==='arc'?[v.Radius*2,v.Radius*2]:e.id==='line'?[120,0]:[Math.abs(v.Width),Math.abs(v.Height)];}
+function drawOne(e,v,i,time,close){
+  if(!v.Visible)return '';
+  const [bw,bh]=boxOf(e,v),px=v.PivotX*bw/2,py=v.PivotY*bh/2,cl=(a,m)=>Math.max(-m,Math.min(m,a));
+  const X=close?0:cl(S.units.X==='fit'?v.X*S.vw/2:v.X,S.vw/2),Y=close?0:cl(S.units.Y==='fit'?v.Y*S.vh/2:v.Y,S.vh/2);
+  let inner=shape(e,v),defs='',filt='',op=1,mode='';
+  if(GLIA.on){const g=v,id='f'+i,s=x=>Math.max(0,x)/2;let F='',r='SourceGraphic';
+    if(g.GradientAmount>0){const a=R(g.GradientAngle),st=STOPS.map(([p,c])=>`<stop offset="${p}" stop-color="${c}"/>`).join(''),hw=bw/2||1,hh=bh/2||1,k=Math.abs(Math.cos(a))*hw+Math.abs(Math.sin(a))*hh;
+      defs+=g.GradientType==='Radial'?`<radialGradient id="g${i}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${Math.max(hw,hh)}">${st}</radialGradient>`:`<linearGradient id="g${i}" gradientUnits="userSpaceOnUse" x1="${-Math.cos(a)*k}" y1="${-Math.sin(a)*k}" x2="${Math.cos(a)*k}" y2="${Math.sin(a)*k}">${st}</linearGradient>`;
+      inner+=`<g opacity="${Math.min(1,g.GradientAmount)}">${shape(e,{...v,Colour:`url(#g${i})`,OutlineOn:false})}</g>`;}
+    const flood=(c,src,out,k)=>`<feFlood flood-color="${c}" flood-opacity="1"/><feComposite in2="${src}" operator="in"/><feComponentTransfer result="${out}"><feFuncA type="linear" slope="${Math.max(0,k)}"/></feComponentTransfer>`;
+    if(g.TintAmount>0){const a=Math.min(1,g.TintAmount);F+=flood(g.TintColour,'SourceAlpha','tn',1)+`<feComposite in="${r}" in2="tn" operator="arithmetic" k2="${1-a}" k3="${a}" result="r1"/>`;r='r1';}
+    if(g.InnerGlow>0){F+=`<feComponentTransfer in="SourceAlpha"><feFuncA type="table" tableValues="1 0"/></feComponentTransfer><feGaussianBlur stdDeviation="${s(g.InnerGlowSize)}" result="ib"/>`+flood(g.InnerGlowColour,'ib','ig0',g.InnerGlow*1.6)+`<feComposite in="ig0" in2="SourceAlpha" operator="in" result="ig"/><feMerge result="r2"><feMergeNode in="${r}"/><feMergeNode in="ig"/></feMerge>`;r='r2';}
+    if(g.EdgeFade>0){F+=`<feMorphology in="SourceAlpha" operator="erode" radius="${s(g.EdgeFade)}"/><feGaussianBlur stdDeviation="${s(g.EdgeFade)}" result="ef"/><feComposite in="${r}" in2="ef" operator="in" result="r3"/>`;r='r3';}
+    if(g.Blur>0){F+=`<feGaussianBlur in="${r}" stdDeviation="${s(g.Blur)}" result="r4"/>`;r='r4';}
+    const under=[];
+    if(g.ShadowAlpha>0){F+=`<feGaussianBlur in="SourceAlpha" stdDeviation="${s(g.ShadowBlur)}"/><feOffset dx="${g.ShadowX}" dy="${g.ShadowY}" result="sb"/>`+flood(g.ShadowColour,'sb','sh',Math.min(1,g.ShadowAlpha));under.push('sh');}
+    if(g.Glow>0){F+=`<feGaussianBlur in="SourceAlpha" stdDeviation="${s(g.GlowSize)}" result="gb"/>`+flood(g.GlowColour,'gb','gl',g.Glow*.4);under.push('gl');}
+    if(F){F+=`<feMerge>${[...under,r].map(x=>`<feMergeNode in="${x}"/>`).join('')}</feMerge>`;const w=Math.max(bw,40)*.6+60,h=Math.max(bh,40)*.6+60;defs+=`<filter id="${id}" filterUnits="userSpaceOnUse" x="${-w}" y="${-h}" width="${2*w}" height="${2*h}" color-interpolation-filters="sRGB">${F}</filter>`;filt=`filter="url(#${id})"`;}
+    op=Math.max(0,Math.min(1,g.Opacity))*(1-Math.max(0,Math.min(1,g.PulseAmount))*(.5+.5*Math.sin(time*g.PulseSpeed*2*Math.PI)))*(1-Math.max(0,Math.min(1,g.Flicker))*(Math.abs(Math.sin(Math.floor(time*14)*78.233)*43758.5)%1));
+    mode={Add:'plus-lighter',Screen:'screen',Multiply:'multiply'}[g.BlendMode]||'';}
+  return `<defs>${defs}</defs><g transform="translate(${f2(X)} ${f2(Y)}) rotate(${f2(v.Rotation)}) scale(${v.ScaleX} ${v.ScaleY}) translate(${f2(-px)} ${f2(-py)})" opacity="${op}" ${mode?`style="mix-blend-mode:${mode}"`:''}><g ${filt}>${inner}</g></g>`;}
+function draw(F){const svg=$('#draw'),close=S.view==='close',E=engsOn(),r=svg.getBoundingClientRect(),asp=r.width/Math.max(1,r.height);
+  let w=S.vw*1.06,h=S.vh*1.06;if(close){w=60;h=40;E.forEach(e=>{const [a,b]=boxOf(e,e.id==='text'?F.fin.get(e):e.v),p=1+Math.max(Math.abs(e.v.PivotX),Math.abs(e.v.PivotY));w=Math.max(w,a*p*1.25+30);h=Math.max(h,b*p*1.25+30);});}
+  if(w/h<asp)w=h*asp;else h=w/asp;
+  if(close){OUT.cw=OUT.cw?Math.max(w,OUT.cw*.98):w;h=OUT.cw/asp;w=OUT.cw;} // no jumping while words change
+  svg.setAttribute('viewBox',`${-w/2} ${-h/2} ${w} ${h}`);
+  const gh=S.ghost?E.map(e=>{const v={...e.v,FillAlpha:.22,OutlineAlpha:.22},[a,b]=boxOf(e,v);return `<g transform="translate(${-v.PivotX*a/2} ${-v.PivotY*b/2})">${shape(e,v)}</g>`;}).join(''):'';
+  svg.innerHTML=(close?`<defs><pattern id="px" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#1d1d1d" stroke-width=".4"/></pattern></defs><rect x="-3000" y="-3000" width="6000" height="6000" fill="url(#px)"/>`
+     :`<defs><clipPath id="vc"><rect x="${-S.vw/2}" y="${-S.vh/2}" width="${S.vw}" height="${S.vh}"/></clipPath></defs><rect x="${-S.vw/2}" y="${-S.vh/2}" width="${S.vw}" height="${S.vh}" fill="#050608" stroke="#7a2e1a" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
+    +`<path d="M-5 0H5M0 -5V5" stroke="#ffb31a" stroke-width="1" opacity=".5" vector-effect="non-scaling-stroke"/><g ${close?'':'clip-path="url(#vc)"'}>${gh}${[...E].reverse().map((e,i)=>drawOne(e,F.fin.get(e),i,F.time,close)).join('')}</g>`;
+  $('#drawmsg').textContent=E.length?'':'Nothing to draw yet. Switch on an Engram at left.';}
+
+/* ---------- left ---------- */
+const ICON={num:'<svg viewBox="0 0 44 26"><path d="M6 13h32M6 13l5-5M6 13l5 5M38 13l-5-5M38 13l-5 5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',bool:'<svg viewBox="0 0 44 26"><circle cx="22" cy="13" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="22" cy="13" r="4" fill="currentColor"/></svg>',
+ kin:'<svg viewBox="0 0 44 26"><path d="M22 2v22M10 13h24M22 2l-3 4M22 2l3 4M22 24l-3-4M22 24l3-4M10 13l4-3M10 13l4 3M34 13l-4-3M34 13l-4 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+ glia:'<svg viewBox="0 0 44 26"><circle cx="22" cy="13" r="4.5" fill="currentColor"/><circle cx="22" cy="13" r="8" fill="none" stroke="currentColor" opacity=".6" stroke-width="2"/><circle cx="22" cy="13" r="11.5" fill="none" stroke="currentColor" opacity=".3" stroke-width="2"/></svg>',
+ plug:'<svg viewBox="0 0 44 26"><rect x="9" y="4" width="26" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M19 9l8 4-8 4z" fill="currentColor"/></svg>'};
+function tileIcon(o){if(o.kind!=='eng')return ICON[o.kind];const v={...o.v,Colour:'#fff',PivotX:0,PivotY:0};if(o.id==='text')v.Text='Abc';if(o.id==='line')Object.assign(v,{Thickness:8,BendAmount:18});if(o.id==='grid')v.Thickness=5;if(o.id==='bar')v.Height=26;if(o.id==='arc')v.Thickness=14;
+  let [w,h]=boxOf(o,v);if(o.id==='line')h=50;w*=1.12;h*=1.12;return `<svg viewBox="${-w/2} ${-h/2} ${w} ${h}">${shape(o,v)}</svg>`;}
+function renderLeft(){
+  const set=(t,sub,list)=>`<div class="lhead">${t}<i>${sub}</i></div><div class="tiles">${list.map(o=>`<div class="tile ${o.on?'on':''} ${S.open===o.id&&o.on?'open':''}" data-tile="${o.id}" style="--tc:${TC[o.kind]};--tb:${dark(TC[o.kind])}" data-tip="${o.on?(o.groups?'Click to see its fields below. The small switch unplugs it.':'Plugged in. Click to unplug.'):'Click to plug it into the Synapse.'}"><span class="ic">${tileIcon(o)}</span><b>${esc(o.label)}</b><span class="tgl ${o.on?'on':''}" data-sw="${o.id}"><i></i></span></div>`).join('')}</div>`;
+  $('#tilesets').innerHTML=set('SIGNALS','plugged into the Synapse',SIG)+set('ENGRAMS','any number',ENGS)+set('KINESIS, GLIA, PLUGINS','',[KIN,GLIA,YT]);
+  $$('[data-tile]').forEach(t=>t.onclick=ev=>{const o=item(t.dataset.tile);if(ev.target.closest('.tgl')||!o.groups)return plug(o,!o.on);S.open=o.id;if(!o.on)plug(o,true);else renderLeft();});
+  renderFields();}
+function plug(o,on){o.on=on;if(on){if(o.groups)S.open=o.id;}else{Object.values(S.rows).forEach(r=>{if(o.type&&r.input===o.name&&r.formula==null){r.input=null;r.inv=false;}else if(o===YT&&r.input&&r.input in YT.v&&r.formula==null)r.input=null;});if(S.open===o.id)S.open=(ITEMS.find(i=>i.groups&&i.on)||{}).id;}
+  OUT.cw=0;fixSel();if(on&&o.kind!=='plug'&&o.groups&&S.sel.k==='row'){const f=fieldsOf(o).find(x=>o.en.has(x[0]));if(f&&!rowList().some(r=>r.f===S.sel.f&&r.formula!=null))S.sel={k:'row',f:f[0]};}renderAll();}
+function fixSel(){const R_=rowList(),s=S.sel;if(s.k==='row'&&!R_.some(r=>r.f===s.f))S.sel={k:'row',f:(R_.find(r=>r.formula!=null)||R_[0]||{}).f};
+  if(s.k==='local'&&!S.locals[s.i]||s.k==='out'&&!S.outs[s.i])S.sel={k:'row',f:(R_[0]||{}).f};}
+function renderFields(){const o=item(S.open),h=$('#fields');
+  if(!o||!o.on||!o.groups){h.innerHTML='<div class="emptyhint" style="padding:12px">Plug in an Engram, Kinesis, Glia or YouTube above, and its fields show here with their In Synapse switches.</div>';return;}
+  const [k,tint,tag]=HEAD[o.kind],yt=o===YT;
+  h.innerHTML=`<div class="title" style="background:${tint}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</span><span class="kindtag" style="color:${tag}">${k}</span>${o.kind==='eng'?`<span class="ebtn" style="margin-left:auto;font-weight:400;font-size:11px" data-edit="1" data-tip="Open this Engram in the Engram editor">Edit</span>`:''}</div><div id="fbody">${o.groups.map(([g,t,fs])=>{const n=fs.filter(f=>o.en.has(f[0])).length,op=o.open===g;
+    return `<div class="esec"><div class="ehead" data-g="${g}">${op?'⏷':'⏵'} ${t} ${n&&!op?`<i>(${n} in Synapse)</i>`:''}</div>${op?`<div class="eg"><span class="enh"></span><span class="enh"></span><span class="enh">In Synapse</span>${g==='gradient'?`<span>Stops</span><span><span style="flex:1;height:11px;border:1px solid #555;border-radius:3px;background:linear-gradient(90deg,${STOPS.map(([p,c])=>c+' '+p*100+'%').join(',')})"></span></span><span class="weak" style="justify-self:center" data-tip="Stops are edited on the Glia node">–</span>`:''}${fs.map(([f,ty,l,ch])=>`<span>${esc(l)}</span>${ctl(o,f,ty,ch,yt)}<span class="tgl ${o.en.has(f)?'on':''}" data-en="${f}" data-tip="${yt?'On: a piece for formulas, at right':'On: a row in the Synapse'}"><i></i></span>`).join('')}</div>`:''}</div>`;}).join('')}</div>`;
+  const re=()=>{OUT.cw=0;renderLeft();renderNode();renderEditor();};
+  h.querySelectorAll('[data-g]').forEach(x=>x.onclick=()=>{o.open=o.open===x.dataset.g?'':x.dataset.g;renderFields();});
+  h.querySelectorAll('[data-en]').forEach(x=>x.onclick=()=>{const f=x.dataset.en;if(o.en.has(f)){o.en.delete(f);fixSel();}else{o.en.add(f);if(!yt)S.sel={k:'row',f};}renderAll();});
+  h.querySelectorAll('input.te').forEach(i=>commitText(i,v=>{const f=i.dataset.f;if(i.dataset.t==='num'){const n=parseFloat(v);if(isFinite(n))o.v[f]=n;}else o.v[f]=v;re();}));
+  h.querySelectorAll('input[type=checkbox]').forEach(i=>i.onchange=()=>{o.v[i.dataset.f]=i.checked;re();});
+  h.querySelectorAll('input[type=color]').forEach(i=>i.oninput=()=>{o.v[i.dataset.f]=i.value;renderNode();});
+  h.querySelectorAll('[data-ch]').forEach(i=>i.onclick=()=>{o.v[i.dataset.f]=i.dataset.ch;re();});
+  const ed=h.querySelector('[data-edit]');if(ed)ed.onclick=()=>{location.href=`Engram-Mockup.html?preset=${encodeURIComponent(o.preset)}&name=${encodeURIComponent(o.name)}`;};}
+function ctl(o,f,t,ch,ro){const v=o.v[f];if(ro)return `<span class="val" data-yv="${f}"></span>`;
+  if(ch)return `<span class="stpick" style="gap:2px">${ch.map(c=>`<span class="stb ${v===c?'on':''}" data-f="${f}" data-ch="${c}" style="padding:0 4px;font-size:10px">${c}</span>`).join('')}</span>`;
+  if(t==='bool')return `<input type="checkbox" data-f="${f}" ${v?'checked':''}>`;if(t==='col')return `<input type="color" class="ecol" data-f="${f}" value="${v}">`;
+  return `<input class="te" data-f="${f}" data-t="${t}" value="${esc(v)}" style="width:${t==='txt'?110:58}px">`;}
+
+/* ---------- the Synapse node ---------- */
+const users=n=>{const q=f=>f!=null&&(f.replace(/"[^"]*"/g,'').match(/[\w.]+/g)||[]).includes(n);return [...rowList().filter(r=>q(r.formula)).map(r=>r.label),...S.locals.filter(l=>q(l.expr)).map(l=>l.name),...S.outs.filter(o=>q(o.expr)).map(o=>o.name)];};
+function kindNow(){if(!engsOn().length)return ['SYNAPSE','#3a4552'];return [...SIG.map(s=>s.name),...YT.en].some(n=>users(n).length)?['SENSORY SYNAPSE','#1c5e6b']:['MOTOR SYNAPSE','#5a3f7a'];}
+function renderNode(){
+  const [kind,tint]=kindNow(),R_=rowList(),E=engsOn(),shown=S.filled?R_.filter(r=>r.formula!=null):R_;
+  const cols=Math.max(1,Math.ceil(shown.length/24)),per=Math.ceil(shown.length/cols);
+  const viz=n=>{const u=users(n);return `<div class="prow viz ${u.length?'':'empty'}">${hole('num',u.length>0)}<div class="grow"><span class="lbl">${n==='VizletWidth'?'Vizlet Width':'Vizlet Height'}</span><span class="pchip" data-ins="${n}" data-type="num" style="background:${dark(TC.num)};border-color:${TC.num}">${n==='VizletWidth'?S.vw:S.vh}</span><span class="usedby ${u.length?'':'no'}">${u.length?'used by '+esc(u.join(', ')):'not used'}</span></div></div>`;};
+  const row=r=>{const f=r.f,xy=f==='X'||f==='Y',pl=r.r.input&&r.r.formula==null,ty=pl?(names()[r.r.input]||r.type):r.type;
+    return `<div class="prow ${S.sel.k==='row'&&S.sel.f===f?'sel':''}" data-row="${f}">${hole(ty,pl)}<div class="grow">${xy?`<span class="round ${r.r.inv?'on':''}" data-inv="${f}" data-tip="${r.label}: ${r.r.inv?'Inverted':'Normal'}">${f==='X'?I.dblH:I.dblV}</span>`:`<span class="lbl" data-tip="${esc(r.label)}">${esc(r.label)}</span>`}
+     ${pl?`<span class="chip" style="background:${dark(TC[ty])};border-color:${TC[ty]}">${esc(r.r.input)}<span class="x" data-clear="${f}" data-tip="Unplug">×</span></span>`:r.formula!=null?`<span class="fxchip">ƒ ${esc(r.formula)}</span>`:`<span class="own">own value</span>`}${r.only?`<span class="onlyn">${esc(r.only)}</span>`:''}</div><span class="now" data-now="${f}"></span>${xy?`<span class="square" data-unit="${f}" data-tip="${S.units[f]==='fit'?'Fit: 1 = the edge of the window':'Pixels: 1 = 1 pixel from the centre'}">${S.units[f]==='fit'?I.fit:I.px}</span>`:''}</div>`;};
+  $('#nodewrap').innerHTML=`<div class="node"><div class="title" style="background:${tint}"><span id="synname" data-tip="Double-click to rename">${esc(S.name)}</span><span class="kindtag" style="color:#8fe3ef">${kind}</span>${E.length?`<span style="margin-left:auto">${outPiece('draw',S.name)}</span>`:''}</div>
+   <div class="synbody"><div><div class="box" style="width:${344*cols}px"><div class="boxhead" style="color:#4fc56b"><span>Synapse properties</span>${R_.length?`<span class="ebtn ${S.filled?'on':''}" id="filled" style="font-weight:400;font-size:10px;padding:0 6px" data-tip="Show only the rows with a Signal or a formula">Filled only</span>`:''}</div>${viz('VizletWidth')}${viz('VizletHeight')}${shown.length?`<div style="display:grid;gap:4px;grid-auto-flow:column;grid-template-rows:repeat(${per},auto);grid-auto-columns:minmax(0,1fr)">${shown.map(row).join('')}</div>`:''}${E.length?R_.length?'':'<div class="emptyhint">Turn on In Synapse for a field at left to get its row here.</div>':'<div class="emptyhint">Nothing to draw yet. Plug in an Engram at left to get its properties.</div>'}</div>
+   <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;width:344px">${E.map(e=>slot('eng',e.name,true,e.id)).join('')||slot('eng','an Engram goes here',false)}${[KIN,GLIA,YT].map(o=>o.on?slot(o.kind,o.name,true,o.id):'').join('')}</div></div>
+   <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end">${S.outs.map((o,i)=>`<div class="prow ${S.sel.k==='out'&&S.sel.i===i?'sel':''}" data-out="${i}" style="padding-left:6px;padding-right:0"><span class="now" data-onow="${i}"></span>${outPiece(o.type,o.name,`<span class="x" data-rmout="${i}">×</span>`)}</div>`).join('')}
+    <div class="ocol"><small>Output</small>${[['num','#','number'],['bool',I.power,'on/off'],['col',I.wheel,'colour'],['txt','A','text']].map(([t,m,n])=>`<span class="round" data-addout="${t}" data-tip="New ${n} output, for another Synapse to use">${m}</span>`).join('')}</div></div></div></div>`;
+  const W=$('#nodewrap'),c=$('#canvas'),stop=(q,fn)=>W.querySelectorAll(q).forEach(x=>x.addEventListener('click',ev=>{ev.stopPropagation();fn(x);}));
+  W.style.zoom=1;const nd=W.firstChild;W.style.zoom=Math.max(.25,Math.min(1.15,(c.clientWidth-30)/nd.offsetWidth,(c.clientHeight-30)/nd.offsetHeight));
+  stop('[data-inv]',x=>{const r=rowOf(x.dataset.inv);r.inv=!r.inv;if(r.formula!=null){const m=r.formula.match(/^-\(([^]*)\)$/);r.formula=m?m[1]:`-(${r.formula})`;}renderNode();renderEditor();});
+  stop('[data-unit]',x=>{const f=x.dataset.unit;S.units[f]=S.units[f]==='fit'?'px':'fit';renderNode();renderEditor();});
+  stop('[data-clear]',x=>{clearRow(x.dataset.clear);});
+  stop('[data-unplug]',x=>plug(item(x.dataset.unplug),false));
+  stop('[data-rmout]',x=>{S.outs.splice(+x.dataset.rmout,1);fixSel();renderNode();renderEditor();});
+  stop('[data-addout]',x=>{const t=x.dataset.addout;let k=1;while(S.outs.some(o=>o.name==='Out'+k))k++;S.outs.push({name:'Out'+k,type:t,expr:{num:'0',bool:'false',col:'#FFFFFF',txt:'""'}[t]});pick({k:'out',i:S.outs.length-1});});
+  W.querySelectorAll('[data-row]').forEach(x=>x.onclick=()=>pick({k:'row',f:x.dataset.row}));
+  W.querySelectorAll('[data-out]').forEach(x=>x.onclick=()=>pick({k:'out',i:+x.dataset.out}));
+  if($('#filled'))$('#filled').onclick=()=>{S.filled=!S.filled;renderNode();};
+  $('#synname').ondblclick=()=>{const el=$('#synname');el.innerHTML=`<input class="te" value="${esc(S.name)}" style="width:120px">`;const i=el.firstChild;i.focus();i.select();i.onkeydown=e=>{if(e.key==='Enter')i.blur();};i.onblur=()=>{S.name=i.value.trim()||S.name;renderNode();title();};};}
+function clearRow(f){Object.assign(rowOf(f),{input:null,inv:false,formula:null});renderNode();renderEditor();}
+function pick(s){S.sel=s;S.tab='one';renderNode();renderEditor();}
+const title=()=>$('#edtitle').textContent='Synapse editor: '+S.name;
+
+/* ---------- preview bar and Try it ---------- */
+function renderBars(){
+  $('#modebar').innerHTML=`<b>PREVIEW</b><span class="stpick" style="margin-left:6px;flex-wrap:nowrap">${[['viz','In the Vizlet window'],['close','Close up']].map(([k,l])=>`<span class="stb ${S.view===k?'on':''}" data-view="${k}">${l}</span>`).join('')}<span class="stb ${S.ghost?'on':''}" id="ghost" data-tip="Also shows the Engram as stored, faint, in the centre">Show the Engram's own look</span></span><span class="lab">Vizlet W <input class="te" data-vz="vw" value="${S.vw}"> H <input class="te" data-vz="vh" value="${S.vh}"></span>`;
+  $$('[data-view]').forEach(x=>x.onclick=()=>{S.view=x.dataset.view;OUT.cw=0;renderBars();});$('#ghost').onclick=()=>{S.ghost=!S.ghost;renderBars();};
+  $$('[data-vz]').forEach(i=>commitText(i,v=>{const n=parseFloat(v);if(isFinite(n)&&n>=40)S[i.dataset.vz]=Math.min(4000,n);renderBars();renderNode();}));
+  const on=SIG.filter(s=>s.on);
+  $('#try').innerHTML=`<b>TRY IT</b>${on.map(s=>s.type==='num'?`<span class="sl"><span>${s.name}</span><input type="range" min="-1" max="1" step="0.01" data-sl="${s.name}"><span class="v" data-sv="${s.name}"></span><span class="stb ${s.auto?'on':''}" data-auto="${s.name}" data-tip="On: it moves by itself. Take the slider to move it yourself.">moves</span></span>`:`<span class="hold ${s.v?'down':''}" data-hold="${s.name}">hold ${s.name}</span>`).join('')}${YT.on?`<span class="stpick">${[['chat','chat line'],['superchat','Super Chat'],['membership','membership']].map(([k,l])=>`<span class="stb" data-ev="${k}">Send a ${l}</span>`).join('')}</span>`:''}${!on.length&&!YT.on?'<span class="weak">Plug in a Signal or YouTube at left to get something to play with. Without one, use time.</span>':''}`;
+  $$('[data-sl]').forEach(i=>{const s=SIG.find(x=>x.name===i.dataset.sl);i.value=s.v;i.oninput=()=>{s.v=+i.value;if(s.auto){s.auto=false;$(`[data-auto=${s.name}]`).classList.remove('on');}};});
+  $$('[data-auto]').forEach(b=>b.onclick=()=>{const s=SIG.find(x=>x.name===b.dataset.auto);s.auto=!s.auto;if(!s.auto)s.v=0;renderBars();});
+  $$('[data-hold]').forEach(b=>{const s=SIG.find(x=>x.name===b.dataset.hold);b.onpointerdown=()=>{s.v=true;b.classList.add('down');addEventListener('pointerup',()=>{s.v=false;$$('[data-hold]').forEach(x=>x.classList.remove('down'));},{once:true});};});
+  $$('[data-ev]').forEach(b=>b.onclick=()=>send(b.dataset.ev));}
+const EV={chat:[['StarVizion test','o7 Commander!'],['NightOwl','Which route is this?'],['Pixel_Pilot','lol']],superchat:[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill.','$50.00',5]],membership:[['StarVizion test','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone']]},evN={},evT={};
+function send(k){const P=pn(k),v=YT.v,e=EV[k][(evN[k]=(evN[k]??-1)+1)%EV[k].length];v[P+'Author']=e[0];v[P+'Message']=e[1];v[P+'Count']++;if(k==='superchat'){v.SuperchatAmount=e[2];v.SuperchatTier=e[3];}if(k==='membership')v.MembershipKind=e[2];v[P+'Showing']=true;clearTimeout(evT[k]);evT[k]=setTimeout(()=>v[P+'Showing']=false,5000);}
+
+/* ---------- formula ---------- */
+function target(){const s=S.sel; // what the big box edits
+  if(s.k==='row'){const r=rowList().find(x=>x.f===s.f);if(!r)return null;
+    return {k:'row',name:r.f,type:r.type,row:r,f:r.formula||'',up:S.locals.length,desc:`${r.label}: takes ${r.ch?r.ch.map(c=>'"'+c+'"').join(', '):TYPEW[r.type]}. ${r.r.formula==null&&!r.r.input?'':'Empty = '+(r.who.length>1?'each Engram keeps its own value.':'it keeps its own value.')}`,set:v=>{const a=r.r.input?autoF(r,r.r.input,r.r.inv):null;if(v.trim()===''){Object.assign(r.r,{input:null,inv:false,formula:null});}else r.r.formula=v.trim()===a?null:v;}};}
+  const L=s.k==='local'?S.locals:S.outs,o=L[s.i];if(!o)return null;
+  return {k:s.k,name:o.name,obj:o,type:s.k==='out'?o.type:null,f:o.expr,up:s.k==='local'?s.i:S.locals.length,desc:s.k==='local'?'A named step. Every row, output and later step can use its name.':`An output: another Synapse can use it. Gives ${TYPEW[o.type]}.`,set:v=>o.expr=v};}
+function hl(f,up){const N=names(up),kin=t=>`<span class="nmk" style="background:${dark(TC[t])};color:#fff;box-shadow:0 0 0 1px ${TC[t]}">`;
+  return (f.match(TOK)||[]).map((t,i,a)=>{const x=esc(t);if(t[0]==='‹'&&t.length>1)return `<span class="hol">${x}</span>`;if(t[0]==='"')return `<span style="color:#ff9fce">${x}</span>`;
+    if(/^#[0-9a-f]{6,8}$/i.test(t))return `<span style="border-bottom:3px solid ${t}">${x}</span>`;
+    if(/^engram\./.test(t)){const f0=t.slice(7),o=ownObj(f0)||ENGS.find(e=>e.on&&f0 in e.v);if(!o)return `<span class="unk">${x}</span>`;return kin(fieldsOf(o).find(q=>q[0]===f0)[1])+x+'</span>';}
+    if(/^[A-Za-z_]/.test(t)){if(t==='true'||t==='false')return `<span style="color:#ffcf70">${x}</span>`;if(FN[t]&&!(t in N))return `<span style="color:#dcdcaa">${x}</span>`;return t in N?kin(N[t])+x+'</span>':`<span class="unk">${x}</span>`;}
+    return /^[\d.]/.test(t)?`<span style="color:#b5cea8">${x}</span>`:x;}).join('')+'\n';}
+function renderEditor(){
+  const g=target();$('#tabs').innerHTML=`<span class="${S.tab==='one'?'on':''}" data-tab="one">FORMULA${g?': '+esc(g.k==='row'?g.row.label:g.name).toUpperCase():''}</span><span class="${S.tab==='all'?'on':''}" data-tab="all">ALL FORMULAS</span><i>${S.tab==='one'?'click a row on the node to change which one this is':'click a line to work on it'}</i>`;
+  $$('[data-tab]').forEach(x=>x.onclick=()=>{S.tab=x.dataset.tab;renderEditor();});
+  const B=$('#bottom');if(S.tab==='all')return renderAllF(B);
+  if(!g){B.innerHTML='<div class="emptyhint">No row to work on yet. Plug in an Engram and turn on In Synapse for one of its fields.</div>';return;}
+  const xy=g.k==='row'&&(g.name==='X'||g.name==='Y');
+  B.innerHTML=`<div class="fed"><div class="fhead"><span class="nm">${g.k==='row'?esc(g.name):`<input class="te" id="fname" value="${esc(g.name)}">`} =</span><span class="weak">${esc(g.desc)}</span>
+     ${xy?`<span class="stpick" style="flex-wrap:nowrap">${[['fit','Fit','1 = the edge of the window'],['px','Pixels','1 = 1 pixel from the centre']].map(([k,l,t])=>`<span class="stb ${S.units[g.name]===k?'on':''}" data-u="${k}" data-tip="${l}: ${t}">${l}</span>`).join('')}</span>`:''}<span class="ebtn" id="clr">${g.k==='row'?'Clear':'Remove'}</span></div>
+    <div class="fbox" id="fbox"><pre id="fhl"></pre><textarea id="fta" spellcheck="false" placeholder="${g.k==='row'?`Empty: ${g.row.who.slice(0,2).map(e=>{const v=own(e,g.name);return esc(e.name+' uses '+(typeof v==='boolean'?(v?'on':'off'):v));}).join(', ')+(g.row.who.length>2?' and so on':'')}.\nDrag a piece in from the right, or type.`:'Drag a piece in from the right, or type.'}">${esc(g.f)}</textarea></div>
+    <div class="res" id="fres"></div></div><div class="picker"><div id="pin"></div><div id="pdesc"></div></div>`;
+  const ta=$('#fta'),paint=()=>{$('#fhl').innerHTML=hl(ta.value,g.up);$('#fhl').scrollTop=ta.scrollTop;};paint();
+  ta.oninput=()=>{const c=target();if(c)c.set(ta.value);paint();renderNode();};ta.onscroll=()=>$('#fhl').scrollTop=ta.scrollTop;
+  ta.onclick=()=>{if(ta.selectionStart!==ta.selectionEnd)return;const q=gapAt(ta.value,ta.selectionStart);if(q)ta.setSelectionRange(...q);};
+  $('#clr').onclick=()=>{if(g.k==='row')clearRow(g.name);else{(g.k==='local'?S.locals:S.outs).splice(S.sel.i,1);fixSel();renderNode();renderEditor();}};
+  B.querySelectorAll('[data-u]').forEach(x=>x.onclick=()=>{S.units[g.name]=x.dataset.u;renderNode();renderEditor();});
+  const nm=$('#fname');if(nm)commitText(nm,v=>{v=v.trim().replace(/\W+/g,'_');if(!/^[A-Za-z_]/.test(v)||v in names()||FN[v]||v==='engram'||v==='t'||S.outs.some(o=>o.name===v)){toast(v?`${v} can't be used as a name here`:'It needs a name');renderEditor();return;}
+    const re=new RegExp('(?<![\\w."])'+g.name+'(?!\\w)','g'),fix=f=>f==null?f:f.replace(re,v);if(g.k==='local'){Object.values(S.rows).forEach(r=>{r.formula=fix(r.formula);if(r.input===g.name)r.input=v;});[...S.locals,...S.outs].forEach(o=>o.expr=fix(o.expr));}g.obj.name=v;renderNode();renderEditor();});
+  renderPicker(g);}
+const PAL=['#FF4040','#F07A1A','#F2C018','#22A052','#18B8C9','#3B82F6','#7C4DDB','#E0479E','#FFFFFF','#1D2330'];
+const REST='Hover a piece to see what it does. Drag it into the box or onto a row, or double-click it.';
+function renderPicker(g){
+  const N=names(g.up),c=(n,t,d,txt=n,sty='')=>`<span class="pchip ${t==='fn'?'fn':''}" data-ins="${esc(txt)}" data-type="${t}" data-d="${esc(d)}" style="${t==='fn'?'':`background:${dark(TC[t])};border-color:${TC[t]};`}${sty}">${n[0]==='<'&&n[1]?n:esc(n)}</span>`;
+  const grp=(h,l)=>l.length?`<div class="ph">${h}</div><div class="chips">${l.join('')}</div>`:'';
+  const fn=(...a)=>a.map(n=>c(n,'fn',FN[n][3],FN[n][2]));
+  const row=g.row,ownF=g.k==='row'?rowList().filter(r=>r.who.some(e=>row.who.includes(e))):[];
+  $('#pin').innerHTML=(row&&row.ch?grp('CHOICES FOR THIS ROW',row.ch.map(x=>c('"'+x+'"','txt',`One of the choices for ${row.label}.`))):'')
+   +(g.type==='col'?grp('COLOURS',PAL.map(p=>`<span class="pchip" data-ins="${p}" data-type="col" data-d="The colour ${p}. Drag it in, then change the letters and digits for any other colour." style="background:${p};border-color:#aaa;width:26px"></span>`)):'')
+   +grp('SIGNALS',SIG.filter(s=>s.on).map(s=>c(s.name,s.type,`${s.name}: a Signal. ${s.type==='num'?'A number from −1 to 1.':'On while the button is held.'}`)))
+   +(YT.on?grp('YOUTUBE',fieldsOf(YT).filter(f=>YT.en.has(f[0])).map(([n,t])=>c(n,t,`${n}: ${TYPEW[t]} from the YouTube plugin.`))):'')
+   +grp('NAMED STEPS',S.locals.slice(0,g.up).map(l=>c(l.name,l.type||'num',`${l.name}: a step you made. = ${l.expr}`)))
+   +grp('VIZLET AND TIME',[c('VizletWidth','num',"VizletWidth: the window's width in pixels."),c('VizletHeight','num',"VizletHeight: the window's height in pixels."),c('time','num','time: seconds since the Vizlet opened. Makes things move by themselves.')])
+   +grp(ownF.length>14?`OWN VALUES <span class="ebtn" id="ownall" style="font-size:10px;padding:0 6px;letter-spacing:0;font-weight:400">${S.ownAll?'Back to functions and signs':`Show all ${ownF.length}`}</span>`:'OWN VALUES',(ownF.length>14&&!S.ownAll?ownF.filter(r=>r.f===g.name):ownF).map(r=>c('engram.'+r.f,r.type,`engram.${r.f}: the value ${r.label} has before this Synapse changes it.`)))
+   +(S.ownAll&&ownF.length>14?'':grp('FUNCTIONS',[c('if','fn','if: when the first part is on, use the second, otherwise the third.','‹on/off› ? ‹then› : ‹else›'),...fn('map','lerp','smooth','clamp','rising','length','format','dark','rgba','sin','cos','tan','atan2','deg','rad','abs','sign','min','max','round','floor','ceiling','sqrt','exp','ln','log10')])
+   +grp('SIGNS',[['+','plus, or joins text'],['-','minus'],['*','times'],['/','divided by'],['%','what is left after dividing'],['^','to the power of'],['(','open bracket'],[')','close bracket'],['>','bigger than'],['<','smaller than'],['>=','bigger or the same'],['<=','smaller or the same'],['==','the same as'],['!=','not the same as'],['&&','and: both are on'],['||','or: at least one is on'],['!','not: turns on into off'],['" "','your own words: type them between the marks']].map(([s,d])=>c(s,'fn',`${s}   ${d}`,s))));
+  $('#pdesc').textContent=REST;const oa=$('#ownall');if(oa)oa.onclick=()=>{S.ownAll=!S.ownAll;renderPicker(target());};
+  const p=$('#pin');p.style.zoom=1;for(let z=1;p.scrollHeight>p.clientHeight+1&&z>.6;){z-=.04;p.style.zoom=z;}}
+document.addEventListener('pointerover',e=>{const c=e.target.closest&&e.target.closest('.picker .pchip'),d=$('#pdesc');if(d&&!drag)d.textContent=c?c.dataset.d:REST;});
+function renderAllF(B){
+  const line=(n,f,key,attr,rm='')=>`<div class="aline" ${attr}><span class="n">${esc(n)} =</span><span>${f==null?'<span style="color:var(--weak)">own value</span>':esc(f)}</span><span class="r" data-ar="${esc(key)}"></span>${rm}</div>`;
+  B.innerHTML=`<div id="allf"><div class="lhead" style="margin-top:0"><span>NAMED STEPS <i>worked out first, top to bottom</i></span><span class="ebtn" id="addl" style="font-weight:400;letter-spacing:0;font-size:11px">+ Add a step</span></div><div>${S.locals.map((l,i)=>line(l.name,l.expr,'L:'+l.name,`data-gol="${i}"`,`<span class="x" data-rml="${i}">×</span>`)).join('')||'<div class="weak" style="padding:2px 8px">None. Use one when the same piece of a formula is needed in several rows.</div>'}</div>
+   ${S.outs.length?`<div class="lhead">OUTPUTS</div><div>${S.outs.map((o,i)=>line(o.name,o.expr,'O:'+o.name,`data-goo="${i}"`)).join('')}</div>`:''}<div class="lhead">ROWS</div><div style="display:grid;gap:0 10px;grid-template-columns:repeat(${Math.min(3,Math.ceil(rowList().length/14)||1)},minmax(0,1fr))">${rowList().map(r=>line(r.f,r.formula,'R:'+r.f,`data-gor="${r.f}"`)).join('')||'<div class="weak" style="padding:2px 8px">No rows yet.</div>'}</div></div>`;
+  B.querySelectorAll('[data-gor]').forEach(x=>x.onclick=()=>pick({k:'row',f:x.dataset.gor}));B.querySelectorAll('[data-gol]').forEach(x=>x.onclick=()=>pick({k:'local',i:+x.dataset.gol}));B.querySelectorAll('[data-goo]').forEach(x=>x.onclick=()=>pick({k:'out',i:+x.dataset.goo}));
+  B.querySelectorAll('[data-rml]').forEach(x=>x.onclick=ev=>{ev.stopPropagation();S.locals.splice(+x.dataset.rml,1);fixSel();renderNode();renderEditor();});
+  $('#addl').onclick=()=>{let k=1;while(('step'+k) in names())k++;S.locals.push({name:'step'+k,expr:'0',type:'num'});pick({k:'local',i:S.locals.length-1});};
+  const a=$('#allf');a.style.zoom=1;for(let z=1;a.scrollHeight>a.clientHeight+1&&z>.5;){z-=.05;a.style.zoom=z;}}
+
+/* ---------- putting pieces in ---------- */
+function gapAt(f,at){for(const m of f.matchAll(/‹[^›]*›/g))if(at>=m.index&&at<=m.index+m[0].length)return [m.index,m.index+m[0].length];return null;}
+function putIn(ta,ins,type,at){ // at = a drop place, or null for the cursor / selection
+  let f=ta.value,a=at??ta.selectionStart,b=at??ta.selectionEnd,put=ins;const isFn=type==='fn',sign=isFn&&!/‹/.test(ins)&&ins!=='" "',gap=a===b?gapAt(f,a):null;
+  if(gap)[a,b]=gap;
+  if(a!==b&&!gap&&isFn&&!sign&&!/^‹[^›]*›$/.test(f.slice(a,b))){let n=0;put=ins.replace(/‹[^›]*›/,m=>n++?m:f.slice(a,b));} // wrap the selection
+  else if(a===b){
+    if((f.slice(0,a).replace(/\\"/g,'__').match(/"/g)||[]).length%2){const e=f.indexOf('"',a);a=e<0?f.length:e+1;}
+    while(a>0&&a<f.length&&/[\w.]/.test(f[a-1])&&/[\w.]/.test(f[a]))a++;b=a;
+    const L=f.slice(0,a),Rr=f.slice(a),operand=/[\w")›]\s*$/.test(L),next=/^\s*[\w"(#‹]/.test(Rr);
+    if(sign){put=(L&&!/\s$/.test(L)&&!'()!'.includes(ins)?' ':'')+ins+('()!'.includes(ins)?'':' ');if('()!'.includes(ins)&&next)put=ins;}
+    else{put=(operand?(/\s$/.test(L)?'+ ':' + '):L&&!/[\s(!-]$/.test(L)?' ':'')+ins+(next?(/^\s/.test(Rr)?' +':' + '):'');}
+  }
+  ta.focus();ta.setSelectionRange(a,b);document.execCommand('insertText',false,put); // keeps Ctrl+Z working
+  const g=/‹[^›]*›/.exec(ta.value.slice(a,a+put.length))||(gap?/‹[^›]*›/.exec(ta.value.slice(a)):null);
+  if(g)ta.setSelectionRange(a+g.index,a+g.index+g[0].length);else if(ins==='" "')ta.setSelectionRange(a+put.indexOf('"')+1,a+put.indexOf('"')+2);}
+let drag=null;
+document.addEventListener('pointerdown',ev=>{const c=ev.target.closest('.pchip[data-ins]');if(!c||ev.button)return;ev.preventDefault();hideTip();
+  const x=ev.clientX,y=ev.clientY,mv=e=>{if(!drag){if(Math.hypot(e.clientX-x,e.clientY-y)<4)return;const g=c.cloneNode(true);if(/^Vizlet/.test(c.dataset.ins))g.textContent=c.dataset.ins;g.classList.add('ghost');document.body.appendChild(g);drag={g,ins:c.dataset.ins,type:c.dataset.type};}
+    drag.g.style.left=e.clientX+'px';drag.g.style.top=e.clientY+'px';$$('.hot').forEach(h=>h.classList.remove('hot'));const t=dropAt(e);if(t){t.el.classList.add('hot');if(t.at!=null){const q=gapAt($('#fta').value,t.at);$('#fta').focus();$('#fta').setSelectionRange(...(q||[t.at,t.at]));}}};
+  const up=e=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(!drag)return;const d=drag,t=dropAt(e);drag=null;d.g.remove();$$('.hot').forEach(h=>h.classList.remove('hot'));
+    if(!t)return;if(t.at!=null)putIn($('#fta'),d.ins,d.type,t.at);else dropRow(t.f,d);};
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);});
+function dropAt(e){const el=document.elementFromPoint(e.clientX,e.clientY);if(!el)return null;const b=el.closest('#fbox');
+  if(b){const ta=$('#fta'),p=document.caretPositionFromPoint&&document.caretPositionFromPoint(e.clientX,e.clientY);return {el:b,at:p&&(p.offsetNode===ta||ta.contains(p.offsetNode))?p.offset:ta.value.length};}
+  const r=el.closest('[data-row]');return r?{el:r,f:r.dataset.row}:null;}
+function dropRow(f,d){const r=rowList().find(x=>x.f===f);S.sel={k:'row',f};S.tab='one';
+  const plain=d.ins in names()&&!r.r.formula&&!(r.type==='txt'&&!r.ch&&r.formula!=null);
+  if(plain){if(autoF(r,d.ins,false)==null)toast(`${d.ins} is ${TYPEW[d.type]}; ${r.label} takes ${r.ch?'one of its choices':TYPEW[r.type]}`);else Object.assign(r.r,{input:d.ins,inv:false,formula:null});renderNode();renderEditor();}
+  else{renderNode();renderEditor();const ta=$('#fta');putIn(ta,d.ins,d.type,ta.value.length);}}
+document.addEventListener('dblclick',ev=>{const c=ev.target.closest('.pchip[data-ins]'),ta=$('#fta');if(c&&ta)putIn(ta,c.dataset.ins,c.dataset.type,null);});
+
+/* ---------- live ---------- */
+function live(){const F=frame();draw(F);
+  const setH=(el,h,bad)=>{if(el._h!==h){el._h=h;el.innerHTML=h;}el.classList.toggle('bad',!!bad);};
+  const sum=l=>{const e=l.find(q=>q.err);return e?['mistake',1]:[l.length>1&&new Set(l.map(q=>q.v instanceof Col?q.v.h:q.v)).size>1?'each differs':show(l[0].v),0];};
+  $$('[data-now]').forEach(el=>{const l=F.res['R:'+el.dataset.now];if(!l)return;const [h,b]=sum(l);setH(el,h,b);el.closest('.prow').classList.toggle('bad',!!b);});
+  $$('[data-onow]').forEach(el=>{const o=S.outs[+el.dataset.onow],r=o&&F.res['O:'+o.name];if(r)setH(el,r.err?'mistake':show(r.v),r.err);});
+  $$('[data-yv]').forEach(el=>{const v=YT.v[el.dataset.yv];setH(el,v===''?'–':show(v));});
+  SIG.filter(s=>s.on&&s.type==='num').forEach(s=>{const i=$(`[data-sl=${s.name}]`),t=$(`[data-sv=${s.name}]`);if(i&&s.auto)i.value=s.v;if(t)t.textContent=s.v.toFixed(2);});
+  $$('[data-ar]').forEach(el=>{const r=F.res[el.dataset.ar];if(!r)return;const l=Array.isArray(r)?r:[r],e=l.find(q=>q.err);setH(el,e?esc(e.err):'= '+sum(l)[0],e);});
+  const fr=$('#fres'),g=fr&&target();if(g){const r=g.k==='row'?F.res['R:'+g.name]:[F.res[(g.k==='local'?'L:':'O:')+g.name]];
+    if(r&&r[0]){const many=r.length>1;setH(fr,r.slice(0,3).map(q=>`<div class="${q.err?'bad':''}">${many?`<span class="w">${esc(q.e.name)}</span> `:''}${q.err?esc(q.err):'= '+show(q.v)}${q.own?' <span class="w">its own value</span>':''}</div>`).join('')+(r.length>3?`<div class="w">and ${r.length-3} more</div>`:''));$('#fbox').classList.toggle('wrong',r.some(q=>q.err));}}}
+function renderAll(){title();renderLeft();renderNode();renderBars();renderEditor();}
+addEventListener('resize',()=>{renderNode();renderEditor();});
+$('#notesbtn').onclick=()=>{const n=$('#notes'),on=n.style.display!=='block';n.style.display=on?'block':'none';$('#notesbtn').classList.toggle('on',on);};
+{const nm=new URLSearchParams(location.search).get('name');if(nm)S.name=nm;}
+send('chat');renderAll();
+let lastDraw=0;(function loop(t){requestAnimationFrame(loop);if(t-lastDraw>30){lastDraw=t;live();}})(0);
+</script>
+</body>
+</html>
