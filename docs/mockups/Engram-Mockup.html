@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StarVizion – Engram shape editor, working mockup (refresh to see changes)</title>
+<style>
+  :root{
+    --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
+    --btn:#3c3c3c; --btnhi:#4a4a4a; --sel:#005c80; --edit:#0a0a0a; --eng:#4fc56b; --only:#e09a3a; --bad:#ff6b6b; --new:#7cc4ff;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;overflow:hidden}
+  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:#1b1b1b;user-select:none}
+  header{height:38px;padding:0 16px;background:#202020;border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:center}
+  header h1{font-size:15px;margin:0;color:var(--strong);white-space:nowrap}
+  header span:not(.hbtn){font-size:12px;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .hbtn{background:var(--btn);color:var(--text);border-radius:3px;padding:3px 10px;cursor:pointer;white-space:nowrap}
+  .hbtn:hover{background:var(--btnhi)} .hbtn.on{background:var(--sel);color:#fff}
+  #app{display:flex;height:calc(100vh - 38px)}
+
+  /* left: shape library */
+  #lib{width:318px;flex:none;border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:8px 10px;gap:4px;overflow:hidden}
+  .lhead{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin-top:4px;display:flex;justify-content:space-between}
+  .lhead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
+  .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+  .tile{position:relative;height:clamp(38px,calc((100vh - 200px) / 10),60px);border:1px solid #2e2e2e;border-radius:4px;background:#202020;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;padding:2px}
+  .tile:hover{border-color:#666;background:#262626}
+  .tile.on{border-color:var(--sel);background:#0d2c3a}
+  .tile svg{flex:1;width:100%;min-height:0}
+  .tile b{font-weight:400;font-size:9.5px;line-height:1.1;color:#cfcfcf;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .tile.later{opacity:.35;cursor:not-allowed}
+  .tile .newtag{position:absolute;top:1px;right:2px;font-size:8px;font-weight:700;color:var(--new);letter-spacing:.06em}
+  .libnote{font-size:11px;color:var(--weak);line-height:1.35;margin-top:auto}
+
+  /* centre: graph canvas with the Engram node */
+  #canvas{position:relative;flex:none;width:430px;overflow:hidden;background:var(--canvas);
+          background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:20px 20px}
+  .node{position:absolute;background:var(--node);border:1px solid var(--edge);border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,.5);z-index:2}
+  .node.selected{outline:2px solid var(--sel);outline-offset:1px}
+  .title{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px 5px 0 0;color:#fff;font-weight:600;cursor:move;white-space:nowrap}
+  .kindtag{font-size:10px;letter-spacing:.14em;font-weight:600;opacity:.85}
+  .nbody{padding:8px 10px 10px;display:flex;flex-direction:column;gap:5px;align-items:stretch;width:372px}
+  .piece{position:relative;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:4px;color:#fff;white-space:nowrap;cursor:grab;border:1.5px solid}
+  .piece.out{margin-right:14px}
+  .piece svg.nib{position:absolute;right:-14px;top:50%;transform:translateY(-50%);overflow:visible}
+  .engtop{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .engtop .piece{min-width:0;max-width:calc(100% - 110px)}
+  .engtop .piece .n{overflow:hidden;text-overflow:ellipsis}
+  .viscomp{display:flex;align-items:center;gap:4px;flex:none;font-size:11px;color:var(--weak)}
+  .viscomp input{margin:0}
+  .esec{border-top:1px solid #2e2e2e;padding:3px 0}
+  .ehead{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--strong);cursor:pointer;padding:2px 0}
+  .ehead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
+  .ebody{padding:3px 0 2px 12px}
+  .eg{display:grid;grid-template-columns:auto 1fr auto;gap:3px 8px;align-items:center;margin-bottom:3px;min-height:0}
+  .eg>span:nth-child(3n+1){white-space:nowrap}
+  .enh{white-space:nowrap;font-size:10px;color:var(--weak);letter-spacing:.04em;text-align:center}
+  .mono{font-family:Consolas,monospace;color:#ddd}
+  .weak{color:var(--weak);font-size:11px;line-height:1.35}
+  input.te,textarea.te,select.te{background:var(--edit);color:#ddd;border:1px solid var(--edge);border-radius:3px;font:12px Consolas,monospace;padding:2px 5px;outline:none;min-width:0}
+  input.te:focus,textarea.te:focus{border-color:var(--sel)}
+  input.te.num{width:64px}
+  .pair{display:flex;gap:4px;align-items:center}.pair input.te{width:52px}.pair small{color:var(--weak)}
+  .ecol{width:40px;height:20px;border:none;padding:0;background:none;cursor:pointer}
+  .tgl{justify-self:center;width:30px;height:16px;border-radius:8px;background:#3c3c3c;border:1px solid #555;position:relative;cursor:pointer}
+  .tgl i{position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#9a9a9a;transition:left .12s}
+  .tgl.on{background:var(--sel);border-color:#2a8fbf}.tgl.on i{left:16px;background:#fff}
+  .tgl.sm{width:24px;height:13px;border-radius:7px}.tgl.sm i{width:7px;height:7px;top:2px;left:2px}.tgl.sm.on i{left:13px}
+  .notgl{justify-self:center;font-size:10px;color:#555}
+  .stpick{display:inline-flex;gap:3px;flex-wrap:wrap}
+  .stb{display:grid;place-items:center;min-width:32px;height:20px;padding:0 5px;border-radius:3px;background:var(--btn);color:#cfcfcf;cursor:pointer;font-size:11px}
+  .stb:hover{background:var(--btnhi)}.stb.on{background:var(--sel);color:#fff}
+  .shapechip{display:inline-flex;align-items:center;gap:6px;color:#fff}
+  .shapechip svg{width:22px;height:16px}
+  .shapechip i{font-style:normal;color:var(--weak);font-size:11px}
+  .pivwrap{display:flex;gap:18px;align-items:center;margin:4px 0 6px}
+  .pivgrid{position:relative;width:62px;height:62px;margin:7px;border:1.5px solid #6a6a6a;border-radius:2px;flex:none}
+  .pdot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#2a2a2a;border:1.5px solid #9a9a9a;cursor:pointer}
+  .pdot:hover{border-color:#fff}.pdot.on{background:var(--sel);border-color:#fff}
+  .alpick{position:relative;display:inline-block;width:80px;height:20px;border-radius:3px;background:linear-gradient(90deg,#3a4a3e 0 50%,transparent 50%);border:1px solid #3c3c3c}
+  .alpick::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:#cfcfcf}
+  .adot{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:#1b1b1b;border:1.5px solid #9a9a9a;cursor:pointer;z-index:1}
+  .adot:hover{border-color:#fff}.adot.on{background:var(--sel);border-color:#fff}
+  .sc{margin:2px 0 4px;padding:6px 8px;background:var(--edit);border:1px solid var(--edge);border-radius:3px;font:11px/1.45 Consolas,monospace;color:#cfcfcf;white-space:pre-wrap;word-break:break-word;user-select:text;overflow:hidden}
+  .sc b{color:#ffb86b;font-weight:400}
+  .sc em{color:#6a9955;font-style:normal}
+
+  /* right: draw area + StarCalc */
+  #right{flex:1;min-width:480px;border-left:1px solid var(--edge);display:flex;flex-direction:column;overflow:hidden}
+  .phead{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--edge);font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--strong)}
+  .phead i{font-style:normal;font-weight:400;letter-spacing:0;color:var(--weak);margin-left:auto}
+  #drawwrap{flex:1;min-height:160px;position:relative;background:#0c0c0c}
+  #draw{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #drawhint{padding:5px 12px;font-size:11px;color:var(--weak);border-bottom:1px solid var(--edge);min-height:26px}
+  #scpanel{padding:6px 12px 10px;flex:none;max-height:38%;display:flex;flex-direction:column;overflow:hidden}
+  #scpanel .sc{flex:1;min-height:0}
+  .fxrow{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+  .fxrow span{font:12px Consolas,monospace;color:#ffb86b;width:30px}
+  .fxrow input{flex:1}
+  .handle{cursor:move}
+  .modebar{display:flex;gap:4px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+  .modebar .lab{font-size:11px;color:var(--weak);margin-left:auto;display:flex;gap:4px;align-items:center}
+  .modebar input.te{width:48px}
+  .tabsbar{display:flex;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+  .tabsbar span{padding:6px 12px;cursor:pointer;color:var(--weak);font-size:11px;font-weight:700;letter-spacing:.06em}
+  .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:#232323}
+  .tabsbar i{margin-left:auto;padding:6px 12px;font-size:11px;color:var(--weak);font-style:normal}
+  #bottom{flex:none;height:42%;padding:6px 12px 8px;display:flex;flex-direction:column;overflow:hidden;font-size:12px;line-height:1.4}
+  #bottom .sc{flex:1;min-height:0}
+  .drv{display:grid;grid-template-columns:120px 1fr;gap:3px 8px;align-items:center;margin:2px 0 6px}
+  .drv .n{font-family:Consolas,monospace;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .recipe{border:1px solid #2f4a5a;background:#0f1c24;border-radius:5px;padding:6px 8px;margin:4px 0}
+  .recipe b{color:#cfe8ff}
+  .gobtn{display:inline-block;background:var(--sel);color:#fff;border-radius:3px;padding:2px 8px;cursor:pointer;margin-top:3px}
+  .gobtn:hover{filter:brightness(1.2)}
+  .prop{color:#7cc4ff;font-weight:700}
+  #tip{position:fixed;z-index:60;background:#0a0a0a;border:1px solid var(--edge);color:#ddd;font-size:12px;padding:5px 8px;border-radius:4px;pointer-events:none;display:none;white-space:pre;max-width:420px}
+  #notes{position:fixed;right:16px;top:46px;width:560px;max-height:calc(100vh - 60px);overflow:hidden;z-index:70;background:#202020;border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:12px 14px;font-size:12px;line-height:1.5;display:none}
+  #notes b{color:var(--strong)} #notes h3{margin:0 0 6px;font-size:13px;color:var(--strong)}
+  #notes ul{margin:4px 0 8px;padding-left:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Engram mockup: what it draws</h1>
+  <span>Pick a shape at left. Change its settings on the Engram node. Drag the pivot (and Line / Path points) in the draw area at right.</span>
+  <span class="hbtn" id="notesbtn">Notes</span>
+</header>
+<div id="app">
+  <aside id="lib"></aside>
+  <div id="canvas"><div id="nodes"></div></div>
+  <aside id="right">
+    <div class="phead">PREVIEW <i id="zoom"></i></div>
+    <div class="modebar" id="modebar"></div>
+    <div id="drawwrap"><svg id="draw"></svg></div>
+    <div id="drawhint"></div>
+    <div class="tabsbar" id="tabs"></div>
+    <div id="bottom"></div>
+  </aside>
+</div>
+<div id="tip"></div>
+<div id="notes">
+  <h3>Notes (Alan, 2026-12-21)</h3>
+  <b>What this is.</b> A mockup of the Engram on its own, about its shape: what it draws. The Engram node matches the one in Synapse-Mockup.html (Visible and its In Synapse switch on the pull-off line, an In Synapse switch per property, LOOK, PIVOT, read-only STARCALC). In this mockup only one section on the node is open at a time, so the page fits the window.
+  <ul>
+    <li><b>Every shape the app draws today</b> (crates/model/src/preset.rs): the 15 shapes (Ellipse, Rectangle, Triangle, Polygon, Trapezoid, Star, Line, Path, Arc, Cross, Arrow, Crosshair, Tick marks, Bracket corners, Heart), Text, and the 20 familiar names that are those shapes with set values (Circle, Bar, Hexagon, Ring, Chevron...). Settings and starting values are the code's.</li>
+    <li><b>Kinds:</b> Formula (the 13 formula shapes), Points (Line = exactly two points, Start and End; Path = any number, Closed on/off), Text, and new here <b>Grid</b>. <b>Custom formula</b> is the Parametric primitive from the docs: you type x and y in t. Bitmap is greyed out: later.</li>
+    <li><b>Grid (new, Alan 12-21):</b> its own type with three styles as buttons: Lines, Dots, Polar (rings and spokes; Width and Height can differ, so it can be an oval radar). Columns, Rows, Subdivisions (fainter lines inside each cell), Border, Centre lines. The docs had Grid as "later"; nothing of it is in the code yet.</li>
+    <li><b>Line and Path points</b> are placed in the draw area (drag a point; for Path click empty space to add one, right-click a point to remove it). Start / End have no In Synapse switch: moving single points from a Synapse is "later" in the docs. End caps is Engram-only (D33 Q5).</li>
+    <li><b>Pivot:</b> the orange marker in the draw area. Drag it, or use the 9-dot picker or typed X / Y on the node. The dashed box is the shape's own box (−1..1). The Bar preset starts with its pivot on the left edge, as in the code.</li>
+    <li><b>StarCalc</b> shows the formula behind the preset, read only, with its settings as variables (sketches: preset formulas come with StarCalc slice 6). Only Custom formula is typed in.</li>
+    <li>Line-only shapes (Line, open Path, Crosshair, Tick marks, Bracket corners, Grid) draw their line in the Fill colour in this mockup. Polygon's corner radius and Outline alignment are not drawn in the preview.</li>
+    <li><b>Preview, three ways</b> (buttons over the preview): <i>Engram alone</i> (zoomed to fit, with its box and pivot); <i>Straight into a NeuroNode</i> (inside a Vizlet window you size with W and H, drawn as stored, never changes); <i>Through a Synapse</i> (each property with In Synapse on gets a demo driver: Axis 1, a stick that wobbles by itself; Time; VizletWidth / VizletHeight; Button 1; chat text). The tabs under the preview explain each and list ideas per shape.</li>
+    <li><b>Grid background, the question this mockup is for.</b> Way A works with today's rules: Grid into a Synapse whose Width and Height rows take VizletWidth and VizletHeight. Way B is a proposal: a Grid <b>Size</b> switch, Pixels or <b>Fill</b> (always covers its NeuroNode), so it plugs straight in. A second proposal, <b>Cells</b>: Count (cells stretch with the window) or Size (cells stay e.g. 20 px and more appear). Both are marked NEW? on the node. "Show me" buttons on the Into a NeuroNode tab set them up.</li>
+    <li>No Glia, Kinesis or Synapse node here: they stay in Synapse-Mockup.html.</li>
+  </ul>
+  <span class="weak">Click Notes again to close.</span>
+</div>
+<script>
+/* ---------- helpers ---------- */
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const R=d=>d*Math.PI/180, f2=n=>+(+n).toFixed(2);
+const tip=document.getElementById('tip');
+function showTip(t,e){tip.textContent=t;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-430)+'px';tip.style.top=e.clientY+16+'px';}
+function hideTip(){tip.style.display='none';}
+function tipOn(el,t){el.addEventListener('pointerenter',e=>showTip(typeof t==='function'?t():t,e));el.addEventListener('pointermove',e=>showTip(typeof t==='function'?t():t,e));el.addEventListener('pointerleave',hideTip);}
+const TC={eng:'#4fc56b'};
+const dark=h=>{const n=parseInt(h.slice(1),16);const f=v=>Math.round(v*0.32);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
+function nibPath(s=14){const m=s/2,nw=0.3*s/2,nl=0.22*s;
+  return `M0 ${m-nw} L${nl} ${m-nw} L${nl} ${m-0.42*s} Q${nl} ${m-0.45*s} ${nl+2} ${m-0.45*s} L${s-2} ${m-0.45*s} Q${s} ${m-0.45*s} ${s} ${m-0.42*s+2} L${s} ${m+0.42*s-2} Q${s} ${m+0.45*s} ${s-2} ${m+0.45*s} L${nl+2} ${m+0.45*s} Q${nl} ${m+0.45*s} ${nl} ${m+0.42*s} L${nl} ${m+nw} L0 ${m+nw}Z`;}
+const pieceHtml=name=>`<span class="piece out" style="background:${dark(TC.eng)};border-color:${TC.eng}" title="Pull off onto a Synapse or NeuroNode"><span class="n">${esc(name)}</span><svg class="nib" width="14" height="14"><path d="${nibPath()}" fill="${dark(TC.eng)}" stroke="${TC.eng}" stroke-width="1.5"/></svg></span>`;
+function commitText(el,fn){const orig=el.value;
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'&&el.tagName==='INPUT')el.blur(); if(e.key==='Escape'){el.value=orig;el.blur();}});
+  el.addEventListener('change',()=>{if(el.value!==orig)fn(el.value);});}
+
+/* ---------- shapes and their settings (from crates/model/src/preset.rs) ---------- */
+const KIND={Ellipse:'Formula',Rectangle:'Formula',Triangle:'Formula',Polygon:'Formula',Trapezoid:'Formula',Star:'Formula',Line:'Points',Path:'Points',Arc:'Formula',Cross:'Formula',Arrow:'Formula',Crosshair:'Formula',TickMarks:'Formula',BracketCorners:'Formula',Heart:'Formula',Text:'Text',Grid:'Grid',Custom:'Formula (typed)'};
+const OWN={
+  Ellipse:{Width:20,Height:20},
+  Rectangle:{Width:40,Height:40,RoundedCorners:false,CornerRadius:6},
+  Triangle:{Width:40,Height:40,TopPointPosition:0},
+  Polygon:{Sides:6,Width:40,Height:40,StartAngle:270,CornerRadius:0},
+  Trapezoid:{BottomWidth:60,TopWidth:30,Height:30,TopOffset:0},
+  Star:{PointCount:5,OuterRadius:20,InnerRadius:8,StartAngle:270},
+  Line:{Thickness:2,BendAmount:0,Dashed:false,DashLength:6,GapLength:4},
+  Path:{Thickness:2,Closed:false,Dashed:false,DashLength:6,GapLength:4},
+  Arc:{Radius:20,StartAngle:0,Sweep:270,Thickness:4},
+  Cross:{ArmLength:20,ArmThickness:4,Angle:0},
+  Arrow:{Length:40,HeadWidth:16,HeadLength:12,Shaft:true,ShaftThickness:4},
+  Crosshair:{ArmLength:12,Thickness:2,CentreGap:4,CentreDot:false},
+  TickMarks:{Count:9,Radius:40,TickLength:6,Thickness:2,StartAngle:135,Sweep:270},
+  BracketCorners:{Width:60,Height:40,CornerArmLength:10,Thickness:2},
+  Heart:{Size:30,WidthToHeightRatio:1},
+  Text:{FontSize:16,Bold:false,Italic:false,TypeWriter:false,TypeWriterSpeed:20},
+  Grid:{Width:120,Height:120,Columns:6,Rows:6,CellWidth:20,CellHeight:20,Subdivisions:0,Rings:4,Spokes:8,StartAngle:270,Thickness:1,DotSize:2,Border:true,CentreLines:false},
+  Custom:{Steps:200,Closed:true},
+};
+function gridShows(e){const size=e.gridSize==='Fill'?[]:['Width','Height'],cells=e.gridCells==='Size'?['CellWidth','CellHeight']:['Columns','Rows'];
+  return {Lines:[...size,...cells,'Subdivisions','Thickness','Border','CentreLines'],Dots:[...size,...cells,'DotSize','Border'],
+          Polar:[...size,'Rings','Spokes','StartAngle','Thickness','Border','CentreLines']}[e.grid];}
+const LINE0=()=>({start:{x:-30,y:0},end:{x:30,y:0}}), PATH0=()=>[{x:-30,y:10},{x:0,y:-10},{x:30,y:10}];
+const P=(name,shape,changes={},extra={})=>({name,shape,changes,...extra});
+const GROUPS=[
+ ['Shapes','15 in the app',[P('Ellipse','Ellipse'),P('Rectangle','Rectangle'),P('Triangle','Triangle'),P('Polygon','Polygon'),P('Trapezoid','Trapezoid'),P('Star','Star'),P('Line','Line'),P('Path','Path'),P('Arc','Arc'),P('Cross','Cross'),P('Arrow','Arrow'),P('Crosshair','Crosshair'),P('Tick marks','TickMarks'),P('Bracket corners','BracketCorners'),P('Heart','Heart')]],
+ ['Familiar names','20 in the app: a shape with set values',[P('Circle','Ellipse'),P('Square','Rectangle'),P('Rounded rectangle','Rectangle',{Width:60,Height:30,RoundedCorners:true,CornerRadius:8}),P('Capsule','Rectangle',{Width:60,Height:20,RoundedCorners:true,CornerRadius:10}),P('Bar','Rectangle',{Width:100,Height:10},{pivot:{x:-1,y:0}}),
+   P('Equal-sided triangle','Triangle',{Height:35}),P('Right triangle','Triangle',{TopPointPosition:-1}),P('Diamond','Polygon',{Sides:4,Width:30}),P('Hexagon','Polygon'),P('Parallelogram','Trapezoid',{BottomWidth:50,TopWidth:50,TopOffset:15}),
+   P('Curve','Line',{BendAmount:20}),P('Dashed line','Line',{Dashed:true}),P('Polyline','Path'),P('Closed outline','Path',{Closed:true}),P('Half circle','Arc',{StartAngle:180,Sweep:180}),
+   P('Ring','Arc',{Sweep:360}),P('Pie wedge','Arc',{StartAngle:270,Sweep:90,Thickness:20}),P('Arc band','Arc',{Sweep:120,Thickness:10}),P('X','Cross',{Angle:45}),P('Chevron','Arrow',{Shaft:false})]],
+ ['Text, grid and formula','',[P('Text','Text'),P('Grid','Grid',{},{grid:'Lines',isNew:true}),P('Dot grid','Grid',{Columns:8,Rows:8},{grid:'Dots',isNew:true}),P('Polar grid','Grid',{},{grid:'Polar',isNew:true}),P('Radar','Grid',{Width:160,Height:100,Rings:3,Spokes:12,CentreLines:true},{grid:'Polar',isNew:true}),P('Custom formula','Custom'),P('Bitmap','Bitmap',{},{later:true})]],
+];
+const ALLP=GROUPS.flatMap(g=>g[2]);
+const presetNamed=n=>ALLP.find(p=>p.name===n);
+
+/* ---------- the Engram ---------- */
+const E={name:'New Circle',preset:'Circle',shape:'Ellipse',settings:{...OWN.Ellipse},line:LINE0(),path:PATH0(),endCaps:'Round',grid:'Lines',gridSize:'Pixels',gridCells:'Count',
+  text:{content:'SHIELDS 100%',font:'Segoe UI',align:'Centre'},
+  fx:{x:'cos(t * 2 * pi) * 40 * (1 + 0.25 * sin(t * 12 * pi))',y:'sin(t * 2 * pi) * 40 * (1 + 0.25 * sin(t * 12 * pi))'},
+  look:{shown:true,fill:true,colour:'#4fb3ff',alpha:1,outlineOn:false,outline:2,outlineAlign:'Centre',outlineStyle:'Solid',dashSpacing:4,outlineColour:'#ffffff',outlineAlpha:1},
+  pivot:{x:0,y:0},enabled:new Set(['Colour']),open:'draws'};
+function applyPreset(p,e){
+  e.preset=p.name; e.shape=p.shape; e.settings={...OWN[p.shape],...p.changes};
+  e.line=LINE0(); e.path=PATH0(); if(p.grid){e.grid=p.grid;e.gridSize='Pixels';e.gridCells='Count';} e.pivot=p.pivot?{...p.pivot}:{x:0,y:0};
+}
+
+/* ---------- geometry: SVG for a shape (centre 0,0; y down; degrees, 0 right, 90 down) ---------- */
+function geometry(e,look){
+  const s=e.settings, L=look, fillC=L.fill?L.colour:'none', fa=L.alpha;
+  const dash={Solid:'',Dashed:`stroke-dasharray="${(L.outline||1)*3} ${L.dashSpacing}"`,Dotted:`stroke-dasharray="0.1 ${L.dashSpacing+(L.outline||1)}" stroke-linecap="round"`}[L.outlineStyle];
+  const outline=L.outlineOn&&L.outline>0?`stroke="${L.outlineColour}" stroke-opacity="${L.outlineAlpha}" stroke-width="${L.outline}" stroke-linejoin="round" ${dash}`:'stroke="none"';
+  const solid=`fill="${fillC}" fill-opacity="${fa}" ${outline}`;
+  const lineSt=(w,extra='')=>`fill="none" stroke="${L.colour}" stroke-opacity="${fa}" stroke-width="${w}" ${extra}`;
+  const pts=a=>a.map(p=>f2(p[0])+','+f2(p[1])).join(' ');
+  const num=(k,lo,hi)=>Math.max(lo,Math.min(hi,Math.round(s[k])));
+  switch(e.shape){
+  case 'Ellipse': return `<ellipse rx="${s.Width/2}" ry="${s.Height/2}" ${solid}/>`;
+  case 'Rectangle': return `<rect x="${-s.Width/2}" y="${-s.Height/2}" width="${s.Width}" height="${s.Height}" rx="${s.RoundedCorners?s.CornerRadius:0}" ${solid}/>`;
+  case 'Triangle': return `<polygon points="${pts([[-s.Width/2,s.Height/2],[s.Width/2,s.Height/2],[s.TopPointPosition*s.Width/2,-s.Height/2]])}" ${solid}/>`;
+  case 'Polygon':{const n=num('Sides',3,100);return `<polygon points="${pts([...Array(n)].map((_,i)=>{const a=R(s.StartAngle+360*i/n);return [Math.cos(a)*s.Width/2,Math.sin(a)*s.Height/2];}))}" ${solid}/>`;}
+  case 'Trapezoid': return `<polygon points="${pts([[-s.BottomWidth/2,s.Height/2],[s.BottomWidth/2,s.Height/2],[s.TopOffset+s.TopWidth/2,-s.Height/2],[s.TopOffset-s.TopWidth/2,-s.Height/2]])}" ${solid}/>`;
+  case 'Star':{const n=num('PointCount',2,100);return `<polygon points="${pts([...Array(n*2)].map((_,i)=>{const a=R(s.StartAngle+180*i/n),r=i%2?s.InnerRadius:s.OuterRadius;return [Math.cos(a)*r,Math.sin(a)*r];}))}" ${solid}/>`;}
+  case 'Line':{const a=e.line.start,b=e.line.end,dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;
+    const cx=(a.x+b.x)/2+dy/l*s.BendAmount*2, cy=(a.y+b.y)/2-dx/l*s.BendAmount*2;
+    return `<path d="M${a.x} ${a.y} Q${f2(cx)} ${f2(cy)} ${b.x} ${b.y}" ${lineSt(s.Thickness,`stroke-linecap="${{Flat:'butt',Round:'round',Square:'square'}[e.endCaps]}" ${s.Dashed?`stroke-dasharray="${s.DashLength} ${s.GapLength}"`:''}`)}/>`;}
+  case 'Path':{const p=pts(e.path.map(q=>[q.x,q.y])),d=s.Dashed?`stroke-dasharray="${s.DashLength} ${s.GapLength}"`:'';
+    return s.Closed?`<polygon points="${p}" fill="${fillC}" fill-opacity="${fa}" stroke="${L.outlineOn?L.outlineColour:L.colour}" stroke-width="${s.Thickness}" stroke-linejoin="round" ${d}/>`
+                   :`<polyline points="${p}" ${lineSt(s.Thickness,`stroke-linejoin="round" stroke-linecap="round" ${d}`)}/>`;}
+  case 'Arc':{const r2=s.Radius,r1=Math.max(0,s.Radius-s.Thickness),sw=Math.max(-360,Math.min(360,s.Sweep));
+    if(Math.abs(sw)>=360) return `<path fill-rule="evenodd" d="M${r2} 0A${r2} ${r2} 0 1 1 ${-r2} 0A${r2} ${r2} 0 1 1 ${r2} 0Z${r1>0?`M${r1} 0A${r1} ${r1} 0 1 0 ${-r1} 0A${r1} ${r1} 0 1 0 ${r1} 0Z`:''}" ${solid}/>`;
+    const a0=R(s.StartAngle),a1=R(s.StartAngle+sw),big=Math.abs(sw)>180?1:0,sd=sw>0?1:0,P_=(r,a)=>f2(Math.cos(a)*r)+' '+f2(Math.sin(a)*r);
+    return `<path d="M${P_(r2,a0)}A${r2} ${r2} 0 ${big} ${sd} ${P_(r2,a1)}${r1>0?`L${P_(r1,a1)}A${r1} ${r1} 0 ${big} ${1-sd} ${P_(r1,a0)}`:'L0 0'}Z" ${solid}/>`;}
+  case 'Cross':{const a=s.ArmLength,t=s.ArmThickness;return `<g transform="rotate(${s.Angle})"><path d="M${-a} ${-t/2}H${-t/2}V${-a}H${t/2}V${-t/2}H${a}V${t/2}H${t/2}V${a}H${-t/2}V${t/2}H${-a}Z" ${solid}/></g>`;}
+  case 'Arrow':{const l=s.Length/2,hw=s.HeadWidth/2,hl=s.HeadLength,st=s.ShaftThickness/2;
+    return s.Shaft?`<polygon points="${pts([[-l,-st],[l-hl,-st],[l-hl,-hw],[l,0],[l-hl,hw],[l-hl,st],[-l,st]])}" ${solid}/>`
+                  :`<polygon points="${pts([[-hl/2,-hw],[hl/2,0],[-hl/2,hw]])}" ${solid}/>`;}
+  case 'Crosshair':{const g=s.CentreGap,a=s.ArmLength+g;return `<path d="M${g} 0H${a}M${-g} 0H${-a}M0 ${g}V${a}M0 ${-g}V${-a}" ${lineSt(s.Thickness)}/>${s.CentreDot?`<circle r="${s.Thickness*1.2}" fill="${L.colour}" fill-opacity="${fa}"/>`:''}`;}
+  case 'TickMarks':{const n=num('Count',1,100),full=Math.abs(s.Sweep)>=360;let d='';
+    for(let i=0;i<n;i++){const a=R(s.StartAngle+s.Sweep*i/(full||n<2?n:n-1)),c=Math.cos(a),sn=Math.sin(a);d+=`M${f2(c*(s.Radius-s.TickLength))} ${f2(sn*(s.Radius-s.TickLength))}L${f2(c*s.Radius)} ${f2(sn*s.Radius)}`;}
+    return `<path d="${d}" ${lineSt(s.Thickness,'stroke-linecap="butt"')}/>`;}
+  case 'BracketCorners':{const w=s.Width/2,h=s.Height/2,a=s.CornerArmLength;
+    return `<path d="M${-w} ${-h+a}V${-h}H${-w+a}M${w-a} ${-h}H${w}V${-h+a}M${w} ${h-a}V${h}H${w-a}M${-w+a} ${h}H${-w}V${h-a}" ${lineSt(s.Thickness,'stroke-linejoin="miter"')}/>`;}
+  case 'Heart':{const k=s.Size/30;return `<polygon points="${pts([...Array(72)].map((_,i)=>{const t=i/72*2*Math.PI;return [16*Math.sin(t)**3*k*s.WidthToHeightRatio,-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))*k-2*k];}))}" ${solid}/>`;}
+  case 'Text':{const an={Left:'start',Centre:'middle',Right:'end'}[e.text.align];
+    return `<text class="tw" text-anchor="${an}" dominant-baseline="central" font-family="${esc(e.text.font)}" font-size="${s.FontSize}" font-weight="${s.Bold?700:400}" font-style="${s.Italic?'italic':'normal'}" ${solid}>${esc(e.text.content)}</text>`;}
+  case 'Grid':return gridSvg(e,L);
+  case 'Custom':{let fx,fy;try{fx=mathFn(e.fx.x);fy=mathFn(e.fx.y);}catch(err){return '';}
+    const n=Math.max(3,Math.min(2000,Math.round(s.Steps))),a=[];for(let i=0;i<=n;i++){const t=i/n;const x=fx(t),y=fy(t);if(isFinite(x)&&isFinite(y))a.push([x,y]);}
+    return s.Closed?`<polygon points="${pts(a)}" ${solid}/>`:`<polyline points="${pts(a)}" ${lineSt(2,'stroke-linejoin="round"')}/>`;}
+  }
+  return '';
+}
+function gridSvg(e,L){
+  const s=e.settings,fill=e.gridSize==='Fill'&&e.fillBox,w=(fill?e.fillBox.w:s.Width)/2,h=(fill?e.fillBox.h:s.Height)/2,th=s.Thickness,c=L.colour,a=L.alpha;
+  const st=(o,wid)=>`fill="none" stroke="${c}" stroke-opacity="${o}" stroke-width="${wid}"`;
+  const bySize=e.gridCells==='Size'&&e.grid!=='Polar';
+  const C=bySize?Math.max(1,Math.min(400,Math.floor(2*w/Math.max(2,s.CellWidth)))):Math.max(1,Math.min(100,Math.round(s.Columns))),Rw=bySize?Math.max(1,Math.min(400,Math.floor(2*h/Math.max(2,s.CellHeight)))):Math.max(1,Math.min(100,Math.round(s.Rows)));
+  if(bySize){ // fixed cell size, lines from the centre outward, edge lines where the grid ends
+    const cw=Math.max(2,s.CellWidth),ch=Math.max(2,s.CellHeight),xs=[],ys=[];
+    for(let x=0;x<=w+0.01;x+=cw){xs.push(x);if(x)xs.push(-x);} for(let y=0;y<=h+0.01;y+=ch){ys.push(y);if(y)ys.push(-y);}
+    if(e.grid==='Dots'){let d='';xs.forEach(x=>ys.forEach(y=>{d+=`<circle cx="${f2(x)}" cy="${f2(y)}" r="${s.DotSize/2}"/>`;}));return `<g fill="${c}" fill-opacity="${a}">${d}</g>`;}
+    let d='';xs.forEach(x=>{d+=`M${f2(x)} ${-h}V${h}`;});ys.forEach(y=>{d+=`M${-w} ${f2(y)}H${w}`;});
+    const sub=Math.max(0,Math.min(20,Math.round(s.Subdivisions)));let mi='';
+    if(sub>0){const sx=cw/(sub+1),sy=ch/(sub+1);for(let x=sx;x<=w;x+=sx){if(Math.abs(x/cw-Math.round(x/cw))<1e-6)continue;mi+=`M${f2(x)} ${-h}V${h}M${f2(-x)} ${-h}V${h}`;}for(let y=sy;y<=h;y+=sy){if(Math.abs(y/ch-Math.round(y/ch))<1e-6)continue;mi+=`M${-w} ${f2(y)}H${w}M${-w} ${f2(-y)}H${w}`;}}
+    return `${mi?`<path d="${mi}" ${st(a*0.35,th*0.5)}/>`:''}<path d="${d}" ${st(a,th)}/>${s.Border?`<rect x="${-w}" y="${-h}" width="${2*w}" height="${2*h}" ${st(a,th)}/>`:''}${s.CentreLines?`<path d="M${-w} 0H${w}M0 ${-h}V${h}" ${st(a,th*2)}/>`:''}`;
+  }
+  let major='',minor='',centre='';
+  if(e.grid==='Polar'){
+    const rings=Math.max(1,Math.min(100,Math.round(s.Rings))),sp=Math.max(0,Math.min(100,Math.round(s.Spokes)));
+    for(let k=1;k<=rings;k++){if(k===rings&&!s.Border)continue;major+=`<ellipse rx="${f2(w*k/rings)}" ry="${f2(h*k/rings)}"/>`;}
+    let d='';for(let i=0;i<sp;i++){const an=R(s.StartAngle+360*i/sp);d+=`M0 0L${f2(Math.cos(an)*w)} ${f2(Math.sin(an)*h)}`;}
+    if(s.CentreLines) centre=`<path d="M${-w} 0H${w}M0 ${-h}V${h}" ${st(a,th*2)}/>`;
+    return `<g ${st(a,th)}>${major}</g><path d="${d}" ${st(a*0.6,th)}/>${centre}`;
+  }
+  if(e.grid==='Dots'){let d='';for(let i=0;i<=C;i++)for(let j=0;j<=Rw;j++){const edge=i===0||j===0||i===C||j===Rw;if(edge&&!s.Border)continue;
+      d+=`<circle cx="${f2(-w+2*w*i/C)}" cy="${f2(-h+2*h*j/Rw)}" r="${s.DotSize/2}"/>`;}
+    return `<g fill="${c}" fill-opacity="${a}">${d}</g>`;}
+  const sub=Math.max(0,Math.min(20,Math.round(s.Subdivisions)));
+  for(let i=0;i<=C;i++){const x=f2(-w+2*w*i/C);if((i===0||i===C)&&!s.Border)continue;major+=`M${x} ${-h}V${h}`;}
+  for(let j=0;j<=Rw;j++){const y=f2(-h+2*h*j/Rw);if((j===0||j===Rw)&&!s.Border)continue;major+=`M${-w} ${y}H${w}`;}
+  if(sub>0){for(let i=0;i<C*(sub+1);i++){if(i%(sub+1)===0)continue;const x=f2(-w+2*w*i/(C*(sub+1)));minor+=`M${x} ${-h}V${h}`;}
+            for(let j=0;j<Rw*(sub+1);j++){if(j%(sub+1)===0)continue;const y=f2(-h+2*h*j/(Rw*(sub+1)));minor+=`M${-w} ${y}H${w}`;}}
+  if(s.CentreLines) centre=`<path d="M${-w} 0H${w}M0 ${-h}V${h}" ${st(a,th*2)}/>`;
+  return `${minor?`<path d="${minor}" ${st(a*0.35,th*0.5)}/>`:''}<path d="${major}" ${st(a,th)}/>${centre}`;
+}
+function mathFn(src){ // mockup-only evaluator for the Custom formula's x and y (StarCalc-like words)
+  if(/[^0-9a-zA-Z_+\-*/%().,\s^?:<>=!&|]/.test(src)) throw 'bad';
+  const words=src.match(/[a-zA-Z_]+/g)||[], ok=['t','pi','sin','cos','tan','abs','sqrt','min','max','floor','pow','atan2','exp','log'];
+  if(words.some(w=>!ok.includes(w)))throw 'bad';
+  const f=new Function('t','pi','sin','cos','tan','abs','sqrt','min','max','floor','pow','atan2','exp','log','return ('+src.replace(/\^/g,'**')+');');
+  const M=Math;return t=>f(t,M.PI,M.sin,M.cos,M.tan,M.abs,M.sqrt,M.min,M.max,M.floor,M.pow,M.atan2,M.exp,M.log);
+}
+
+/* ---------- StarCalc text for each shape (read only; sketches) ---------- */
+function starcalc(e){
+  const s=e.settings;
+  const F={
+   Ellipse:`x = cos(t * 2 * pi) * Width / 2
+y = sin(t * 2 * pi) * Height / 2`,
+   Rectangle:`side = floor(t * 4)          <em>// walk the 4 sides</em>
+u = t * 4 - side
+x = side == 0 ? (2 * u - 1) * Width / 2
+  : side == 1 ? Width / 2
+  : side == 2 ? (1 - 2 * u) * Width / 2 : -Width / 2
+y = side == 0 ? -Height / 2
+  : side == 1 ? (2 * u - 1) * Height / 2
+  : side == 2 ? Height / 2 : (1 - 2 * u) * Height / 2
+<em>// RoundedCorners + CornerRadius round the corners</em>`,
+   Triangle:`<em>// corners: bottom left, bottom right, top point</em>
+A = (-Width / 2,  Height / 2)
+B = ( Width / 2,  Height / 2)
+C = (TopPointPosition * Width / 2, -Height / 2)
+x, y = walk(A, B, C, t)`,
+   Polygon:`i = floor(t * Sides)
+a = StartAngle + 360 * i / Sides
+x = cos(rad(a)) * Width / 2     <em>// corners on the ellipse</em>
+y = sin(rad(a)) * Height / 2    <em>// inside the box</em>
+<em>// CornerRadius rounds each corner</em>`,
+   Trapezoid:`A = (-BottomWidth / 2,  Height / 2)
+B = ( BottomWidth / 2,  Height / 2)
+C = (TopOffset + TopWidth / 2, -Height / 2)
+D = (TopOffset - TopWidth / 2, -Height / 2)
+x, y = walk(A, B, C, D, t)`,
+   Star:`i = floor(t * PointCount * 2)
+r = i % 2 == 0 ? OuterRadius : InnerRadius
+a = StartAngle + 180 * i / PointCount
+x = cos(rad(a)) * r
+y = sin(rad(a)) * r`,
+   Arc:`a = StartAngle + Sweep * t
+x = cos(rad(a)) * Radius        <em>// outer edge</em>
+y = sin(rad(a)) * Radius
+<em>// band inward by Thickness (= Radius: a pie wedge)</em>`,
+   Cross:`<em>// two bars of 2 * ArmLength by ArmThickness,</em>
+<em>// one turned 90°, both turned by Angle</em>
+bar(2 * ArmLength, ArmThickness, Angle)
+bar(2 * ArmLength, ArmThickness, Angle + 90)`,
+   Arrow:`<em>// along x, tip on the right</em>
+shaft = Shaft ? bar(Length - HeadLength, ShaftThickness) : none
+head  = triangle(HeadLength, HeadWidth) at x = Length / 2`,
+   Crosshair:`<em>// four arms from CentreGap out to CentreGap + ArmLength</em>
+arm(0)  arm(90)  arm(180)  arm(270), width Thickness
+dot = CentreDot ? circle(Thickness) : none`,
+   TickMarks:`i = 0 .. Count - 1
+a = StartAngle + Sweep * i / (Count - 1)
+from (Radius - TickLength) to Radius along a, width Thickness`,
+   BracketCorners:`<em>// an L at each corner of Width by Height</em>
+corner(±Width / 2, ±Height / 2, CornerArmLength), width Thickness`,
+   Heart:`k = Size / 30
+x = 16 * sin(t * 2 * pi)^3 * k * WidthToHeightRatio
+y = -(13 * cos(t * 2 * pi) - 5 * cos(2 * t * 2 * pi)
+      - 2 * cos(3 * t * 2 * pi) - cos(4 * t * 2 * pi)) * k`,
+  };
+  const hl=t=>t.replace(/(<em>.*?<\/em>)|\b([A-Z][A-Za-z]+)\b/g,(m,c,w)=>c?c:(w in s?`<b>${w}</b>`:w));
+  if(F[e.shape]) return {txt:hl(F[e.shape]),note:`A Formula shape, swept by t from 0 to 1. Its settings are the variables (now ${Object.entries(s).filter(([n,v])=>typeof v==='number').map(([n,v])=>n+' = '+v).join(', ')}). Read only. A sketch: preset formulas come with StarCalc slice 6.`};
+  if(e.shape==='Line') return {txt:`<em>// a Points shape, not a formula: exactly two points</em>
+Start = (${e.line.start.x}, ${e.line.start.y})
+End   = (${e.line.end.x}, ${e.line.end.y})
+<em>// BendAmount bows it (+ = left / up), Thickness,</em>
+<em>// Dashed (DashLength, GapLength), End caps ${e.endCaps}</em>`,note:'Points are placed in the draw area. Read only.'};
+  if(e.shape==='Path') return {txt:`<em>// a Points shape, not a formula: ${e.path.length} points</em>
+${e.path.map((p,i)=>`P${i+1} = (${p.x}, ${p.y})`).join('\n')}
+<em>// Closed ${s.Closed?'on: last joins first, can be filled':'off'}</em>`,note:'Points are placed in the draw area. Read only.'};
+  if(e.shape==='Text') return {txt:`<em>// a Text shape, not a formula</em>
+words = "${esc(e.text.content)}"   <em>// or a Synapse's Text row</em>
+font  = ${esc(e.text.font)}, ${s.FontSize} px${s.Bold?', bold':''}${s.Italic?', italic':''}, ${e.text.align.toLowerCase()}
+${s.TypeWriter?`<em>// type-writer: ${s.TypeWriterSpeed} characters a second</em>`:''}`,note:'Read only.'};
+  if(e.shape==='Grid'){const g=e.grid;return {txt:g==='Polar'?`<em>// Grid (new kind, Polar): drawn natively</em>
+ring k = 1 .. <b>Rings</b>: ellipse(k / Rings * <b>Width</b> / 2, k / Rings * <b>Height</b> / 2)
+spoke i = 0 .. <b>Spokes</b> - 1:
+  a = <b>StartAngle</b> + 360 * i / Spokes
+  line from (0, 0) to (cos(rad(a)) * Width / 2, sin(rad(a)) * Height / 2)`
+  :`<em>// Grid (new kind, ${g}): drawn natively</em>
+column i = 0 .. <b>Columns</b>: x = -Width / 2 + i * <b>Width</b> / Columns
+row    j = 0 .. <b>Rows</b>:    y = -Height / 2 + j * <b>Height</b> / Rows
+${g==='Dots'?'dot at each (x, y), size <b>DotSize</b>':'<b>Subdivisions</b> fainter lines inside each cell'}`,note:'A proposal: Grid is not in the code yet. Read only.'};}
+  return {txt:'',note:''};
+}
+
+/* ---------- library ---------- */
+const LOOK_TILE={fill:true,colour:'#cfd6df',alpha:.85,outlineOn:false,outline:0,outlineStyle:'Solid',dashSpacing:4,outlineColour:'#fff',outlineAlpha:1};
+function fitSvg(svg,pad){const g=svg.querySelector('g.fit');if(!g)return;let b;try{b=g.getBBox();}catch(x){return;}
+  const w=Math.max(b.width,8),h=Math.max(b.height,8),p=Math.max(w,h)*pad;svg.setAttribute('viewBox',`${b.x+b.width/2-w/2-p} ${b.y+b.height/2-h/2-p} ${w+2*p} ${h+2*p}`);}
+function renderLib(){
+  const lib=document.getElementById('lib');
+  lib.innerHTML=GROUPS.map(([t,sub,ps])=>`<div class="lhead">${t.toUpperCase()}<i>${sub}</i></div><div class="tiles">${ps.map(p=>`<div class="tile ${p.later?'later':''} ${E.preset===p.name?'on':''}" data-p="${esc(p.name)}">${p.isNew?'<span class="newtag">NEW</span>':''}<svg preserveAspectRatio="xMidYMid meet"><g class="fit"></g></svg><b>${esc(p.name)}</b></div>`).join('')}</div>`).join('')
+   +`<div class="libnote">Click a shape to use it. A familiar name is a shape with set values (Bar is a Rectangle 100 × 10 with its pivot on the left), so the node shows the shape's own settings. Switching keeps the Look.</div>`;
+  lib.querySelectorAll('.tile').forEach(el=>{const p=presetNamed(el.dataset.p);
+    if(p.later){el.querySelector('g').innerHTML=`<rect x="-14" y="-10" width="28" height="20" rx="2" fill="none" stroke="#cfd6df" stroke-width="2"/><path d="M-12 8l8-9 6 6 4-4 8 7" fill="none" stroke="#cfd6df" stroke-width="2"/>`;fitSvg(el.querySelector('svg'),.12);
+      tipOn(el,'Bitmap: an image file. Comes later.');return;}
+    const e={shape:p.shape,settings:{...OWN[p.shape],...p.changes},line:LINE0(),path:PATH0(),endCaps:'Round',grid:p.grid||'Lines',text:{content:'Abc',font:'Segoe UI',align:'Centre'},fx:E.fx};
+    if(p.shape==='Text') e.settings.FontSize=22;
+    if(p.shape==='Grid'){e.settings.Thickness=Math.max(e.settings.Width,e.settings.Height)/40;e.settings.DotSize=Math.max(e.settings.Width,e.settings.Height)/18;}
+    const lk={...LOOK_TILE}; if(['Line','Path','Crosshair','TickMarks','BracketCorners'].includes(p.shape)) e.settings.Thickness=Math.max(3,(e.settings.Thickness||2)*1.6);
+    el.querySelector('g').innerHTML=geometry(e,lk); fitSvg(el.querySelector('svg'),.12);
+    tipOn(el,()=>`${p.name}${p.name!==shapeLabel(p.shape)?` = ${shapeLabel(p.shape)}`:''}${Object.keys(p.changes).length?` with ${Object.entries(p.changes).map(([k,v])=>k+' '+(v===true?'on':v===false?'off':v)).join(', ')}`:''}${p.grid?` (style ${p.grid})`:''}\nKind: ${KIND[p.shape]}${p.isNew?'\nNew in this mockup, not in the app yet':''}`);
+    el.onclick=()=>{applyPreset(p,E);E.name='New '+p.name;pruneEnabled();renderAll();};});
+}
+const shapeLabel=sh=>({TickMarks:'Tick marks',BracketCorners:'Bracket corners',Custom:'Custom formula'}[sh]||sh);
+const words=n=>n.replace(/([A-Z])/g,(m,c,i)=>i?' '+c.toLowerCase():c);
+
+/* ---------- the Engram node ---------- */
+function visibleSettings(e){const all=Object.keys(e.settings);return e.shape==='Grid'?gridShows(e):all;}
+function nodeProps(e){return ['Visible','Shape',...visibleSettings(e),...(e.shape==='Text'?['Text','Alignment']:[]),'Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha','PivotX','PivotY'];}
+function pruneEnabled(){[...E.enabled].forEach(k=>{if(!nodeProps(E).includes(k))E.enabled.delete(k);});}
+function renderNode(){
+  const host=document.getElementById('nodes'); host.innerHTML='';
+  const d=document.createElement('div'); d.className='node selected'; d.style.left=NODEPOS.x+'px'; d.style.top=NODEPOS.y+'px';
+  d.innerHTML=`<div class="title" style="background:#6b5a12"><span class="tname">${esc(E.name)}</span><span class="kindtag" style="color:#f3e6a3">ENGRAM</span></div><div class="nbody"></div>`;
+  const b=d.querySelector('.nbody');
+  const top=document.createElement('div'); top.className='engtop';
+  top.innerHTML=`<span class="viscomp"><input type="checkbox" data-vis="1" ${E.look.shown?'checked':''}><span>Visible</span><span class="tgl sm ${E.enabled.has('Visible')?'on':''}" data-en="Visible"><i></i></span></span>${pieceHtml(E.name)}`;
+  b.appendChild(top);
+  const body=document.createElement('div'); engramBody(body); b.appendChild(body);
+  host.appendChild(d);
+  const vc=top.querySelector('[data-vis]'); tipOn(vc,'Visible: unticked, nothing of this Engram is drawn'); vc.onchange=()=>{E.look.shown=vc.checked;renderAll();};
+  d.querySelector('.title').addEventListener('pointerdown',ev=>{const sx=ev.clientX,sy=ev.clientY,ox=NODEPOS.x,oy=NODEPOS.y;
+    const mv=e=>{NODEPOS.x=ox+e.clientX-sx;NODEPOS.y=oy+e.clientY-sy;d.style.left=NODEPOS.x+'px';d.style.top=NODEPOS.y+'px';};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};addEventListener('pointermove',mv);addEventListener('pointerup',up);});
+  bindToggles(d);
+}
+const NODEPOS={x:24,y:20};
+function engramBody(b){
+  const e=E,s=e.settings;
+  const sec=(k,t,html,extra='')=>`<div class="esec"><div class="ehead" data-open="${k}">${e.open===k?'⏷':'⏵'} ${t}${extra}</div>${e.open===k?`<div class="ebody">${html}</div>`:''}</div>`;
+  const pull=n=>`<span class="tgl ${e.enabled.has(n)?'on':''}" data-en="${n}"><i></i></span>`;
+  const none=why=>`<span class="notgl" title="${esc(why)}">–</span>`;
+  const head='<span></span><span></span><span class="enh">In Synapse</span>';
+  const num=(k,v)=>`<input class="te num" data-k="${k}" value="${v}">`;
+  const chk=(k,v)=>`<input type="checkbox" data-k="${k}" ${v?'checked':''}>`;
+  const colr=(k,v)=>`<input type="color" data-k="${k}" value="${v}" class="ecol">`;
+  const btns=(attr,opts,v)=>`<span class="stpick">${opts.map(o=>`<span class="stb ${v===o?'on':''}" data-${attr}="${o}">${o}</span>`).join('')}</span>`;
+  // WHAT IT DRAWS
+  let rows=`<span>Shape</span><span class="shapechip"><svg class="mini" preserveAspectRatio="xMidYMid meet"><g class="fit"></g></svg>${esc(e.preset)}${e.preset!==shapeLabel(e.shape)?` <i>(${shapeLabel(e.shape)})</i>`:''}</span>${pull('Shape')}`;
+  rows+=`<span>Kind</span><span class="weak" style="font-size:12px">${KIND[e.shape]}</span>${none('What sort of shape this is; set by the shape')}`;
+  if(e.shape==='Grid'){rows+=`<span>Style</span>${btns('grid',['Lines','Dots','Polar'],e.grid)}${pull('GridStyle')}
+     <span title="Proposal: how big the grid is">Size <b style="color:var(--new);font-size:9px">NEW?</b></span>${btns('gsize',['Pixels','Fill'],e.gridSize)}${none('Proposal. Pixels: Width × Height, like every Engram. Fill: the grid always covers its NeuroNode (the whole Vizlet window), so no Synapse is needed for a background.')}`;
+     if(e.grid!=='Polar') rows+=`<span title="Proposal: fixed number of cells, or fixed cell size">Cells <b style="color:var(--new);font-size:9px">NEW?</b></span>${btns('gcells',['Count','Size'],e.gridCells)}${none('Proposal. Count: Columns × Rows, cells stretch with the grid. Size: each cell is CellWidth × CellHeight px, and more cells appear as the grid grows.')}`;}
+  if(e.shape==='Text') rows+=`<span>Words</span><input class="te" data-text="content" value="${esc(e.text.content)}" style="width:100%">${pull('Text')}
+     <span>Font</span><select class="te" data-text="font">${['Segoe UI','Consolas','Georgia','Eurostile','Orbitron'].map(f=>`<option ${f===e.text.font?'selected':''}>${f}</option>`).join('')}</select>${none('Set on the Engram only')}
+     <span>Alignment</span>${btns('align',['Left','Centre','Right'],e.text.align)}${pull('Alignment')}`;
+  if(e.shape==='Line') rows+=`<span>Start</span><span class="pair"><small>X</small><input class="te" data-pt="start.x" value="${e.line.start.x}"><small>Y</small><input class="te" data-pt="start.y" value="${e.line.start.y}"></span>${none('Moving single points from a Synapse comes later')}
+     <span>End</span><span class="pair"><small>X</small><input class="te" data-pt="end.x" value="${e.line.end.x}"><small>Y</small><input class="te" data-pt="end.y" value="${e.line.end.y}"></span>${none('Moving single points from a Synapse comes later')}`;
+  if(e.shape==='Path') rows+=`<span>Points</span><span class="weak" style="font-size:12px">${e.path.length}: place them in the draw area</span>${none('Moving single points from a Synapse comes later')}`;
+  visibleSettings(e).forEach(n=>{const v=s[n];rows+=`<span class="mono">${n}</span>${typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v)}${pull(n)}`;});
+  if(e.shape==='Line') rows+=`<span>End caps</span>${btns('cap',['Flat','Round','Square'],e.endCaps)}${none('Set on the Engram only (D33)')}`;
+  if(e.shape==='Custom') rows+=`<span></span><span class="weak">Type x and y under STARCALC at right.</span><span></span>`;
+  const drawNote=e.shape==='Grid'?'Grid is new (Alan 12-21), not in the app. Polar with Width ≠ Height gives an oval radar. Size and Cells are proposals: see Into a NeuroNode at right.':'Settings are in logical pixels and degrees (0 right, 90 down).';
+  const lk=e.look;
+  const alignPick=v=>`<span class="alpick">${[['Inside',25],['Centre',50],['Outside',75]].map(([n,x])=>`<span class="adot ${v===n?'on':''}" data-oalign="${n}" style="left:${x}%" title="${n}"></span>`).join('')}</span>`;
+  const sline={Solid:'',Dashed:'stroke-dasharray="5 3"',Dotted:'stroke-dasharray="1 3" stroke-linecap="round"'};
+  const stylePick=v=>`<span class="stpick">${['Solid','Dashed','Dotted'].map(n=>`<span class="stb ${v===n?'on':''}" data-ostyle="${n}" title="${n}"><svg width="26" height="10"><line x1="2" y1="5" x2="24" y2="5" stroke="currentColor" stroke-width="2.4" ${sline[n]}/></svg></span>`).join('')}</span>`;
+  const enabledIn=list=>list.filter(n=>e.enabled.has(n)).length;
+  const lookList=['Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha'];
+  const tag=n=>e.open!==n&&n?'':'';
+  const sum=list=>{const k=enabledIn(list);return k?` <i>(${k} in Synapse)</i>`:'';};
+  b.innerHTML=
+    sec('draws','WHAT IT DRAWS',`<div class="eg">${head}${rows}</div><div class="weak">${drawNote}</div>`,sum(['Shape','GridStyle','Text','Alignment',...visibleSettings(e)]))+
+    sec('look','LOOK',`<div class="eg">${head}<span>Fill</span>${chk('look.fill',lk.fill)}${pull('Fill')}<span>Fill colour</span>${colr('look.colour',lk.colour)}${pull('Colour')}<span title="0 = see-through, 1 = solid">Fill alpha</span>${num('look.alpha',lk.alpha)}${pull('FillAlpha')}<span>Outline</span>${chk('look.outlineOn',lk.outlineOn)}${pull('OutlineOn')}<span>Outline thickness</span>${num('look.outline',lk.outline)}${pull('Outline')}<span>Outline alignment</span>${alignPick(lk.outlineAlign)}${pull('OutlineAlign')}<span>Outline style</span>${stylePick(lk.outlineStyle)}${pull('OutlineStyle')}<span>Dash spacing</span>${num('look.dashSpacing',lk.dashSpacing)}${pull('DashSpacing')}<span>Outline colour</span>${colr('look.outlineColour',lk.outlineColour)}${pull('OutlineColour')}<span>Outline alpha</span>${num('look.outlineAlpha',lk.outlineAlpha)}${pull('OutlineAlpha')}</div>`,sum(lookList))+
+    sec('pivot','PIVOT',`<div class="pivwrap"><div class="pivgrid" title="Quick picks: corners, edge middles, centre">${[-1,0,1].map(y=>[-1,0,1].map(x=>`<span class="pdot ${e.pivot.x===x&&e.pivot.y===y?'on':''}" data-px="${x}" data-py="${y}" style="left:${(x+1)*50}%;top:${(y+1)*50}%"></span>`).join('')).join('')}</div>
+      <div class="eg" style="flex:1">${head}<span>X</span><input class="te num" data-p="x" value="${e.pivot.x}">${pull('PivotX')}<span>Y</span><input class="te num" data-p="y" value="${e.pivot.y}">${pull('PivotY')}</div></div>
+      <div class="weak">The point the shape moves, turns and resizes around. −1..1 is the shape's own box, 0, 0 its centre, Y down. Any value, even outside the box. Also draggable in the draw area.</div>`,sum(['PivotX','PivotY'])+` <i>${e.pivot.x}, ${e.pivot.y}</i>`)+
+    sec('starcalc','STARCALC (read only)',`<div class="weak">Shown in full under the preview, on the StarCalc tab.</div>`);
+  // mini icon of the shape
+  const mini=b.querySelector('svg.mini g'); if(mini){mini.innerHTML=geometry({...E,settings:{...E.settings,...(['Line','Path','Crosshair','TickMarks','BracketCorners'].includes(E.shape)?{Thickness:Math.max(4,E.settings.Thickness*2)}:{})}},{...LOOK_TILE,colour:'#fff'});}
+  // events
+  const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set')E.settings[f]=v;else E.look[f]=v;renderAll();};
+  b.querySelectorAll('[data-open]').forEach(h=>h.onclick=()=>{E.open=E.open===h.dataset.open?'':h.dataset.open;renderAll();});
+  b.querySelectorAll('input.te[data-k]').forEach(i=>commitText(i,v=>{const n=parseFloat(v);if(isFinite(n))set(i.dataset.k,n);else renderAll();}));
+  b.querySelectorAll('input[type=checkbox][data-k]').forEach(i=>i.onchange=()=>set(i.dataset.k,i.checked));
+  b.querySelectorAll('input[type=color][data-k]').forEach(i=>i.onchange=()=>set(i.dataset.k,i.value));
+  b.querySelectorAll('[data-oalign]').forEach(x=>x.onclick=()=>{E.look.outlineAlign=x.dataset.oalign;renderAll();});
+  b.querySelectorAll('[data-ostyle]').forEach(x=>x.onclick=()=>{E.look.outlineStyle=x.dataset.ostyle;renderAll();});
+  b.querySelectorAll('[data-grid]').forEach(x=>x.onclick=()=>{E.grid=x.dataset.grid;pruneEnabled();renderAll();});
+  b.querySelectorAll('[data-gsize]').forEach(x=>x.onclick=()=>{E.gridSize=x.dataset.gsize;pruneEnabled();renderAll();});
+  b.querySelectorAll('[data-gcells]').forEach(x=>x.onclick=()=>{E.gridCells=x.dataset.gcells;pruneEnabled();renderAll();});
+  b.querySelectorAll('[data-align]').forEach(x=>x.onclick=()=>{E.text.align=x.dataset.align;renderAll();});
+  b.querySelectorAll('[data-cap]').forEach(x=>x.onclick=()=>{E.endCaps=x.dataset.cap;renderAll();});
+  b.querySelectorAll('[data-text]').forEach(i=>{if(i.tagName==='SELECT')i.onchange=()=>{E.text.font=i.value;renderAll();};else commitText(i,v=>{E.text.content=v;renderAll();});});
+  b.querySelectorAll('[data-pt]').forEach(i=>commitText(i,v=>{const n=parseFloat(v);const [p,c]=i.dataset.pt.split('.');if(isFinite(n))E.line[p][c]=n;renderAll();}));
+  b.querySelectorAll('.pdot').forEach(x=>x.onclick=()=>{E.pivot={x:+x.dataset.px,y:+x.dataset.py};renderAll();});
+  b.querySelectorAll('input[data-p]').forEach(i=>commitText(i,v=>{const n=parseFloat(v);if(isFinite(n))E.pivot[i.dataset.p]=n;renderAll();}));
+}
+function bindToggles(root){
+  root.querySelectorAll('.tgl[data-en]').forEach(t=>{const n=t.dataset.en;
+    tipOn(t,()=>`${n==='GridStyle'?'Style':n}: ${E.enabled.has(n)?'shown':'not shown'} as a row in the Synapse (click to switch)`);
+    t.onclick=ev=>{ev.stopPropagation();E.enabled.has(n)?E.enabled.delete(n):E.enabled.add(n);hideTip();renderAll();};});
+  root.querySelectorAll('.notgl').forEach(t=>tipOn(t,t.title));
+  root.querySelectorAll('.notgl').forEach(t=>t.removeAttribute('title'));
+  const mini=root.querySelector('svg.mini'); if(mini) fitSvg(mini,.1);
+}
+
+/* ---------- preview ---------- */
+const UI={view:'Engram',vw:480,vh:270,tab:'syn',drive:{},t0:performance.now()};
+let frozenVB=null, twTimer=null, anim=null;
+const ANGLE=n=>/Angle|Sweep/.test(n);
+function propType(n){if(n==='Colour'||n==='OutlineColour')return 'col';if(n==='Text')return 'txt';if(['Shape','GridStyle','Alignment','OutlineAlign','OutlineStyle'].includes(n))return 'pick';
+  const lk={Visible:'bool',Fill:'bool',OutlineOn:'bool'};if(lk[n])return lk[n];if(n in E.settings)return typeof E.settings[n]==='boolean'?'bool':'num';return 'num';}
+const DRIVES={num:['Own','Axis 1','Time','VizletWidth','VizletHeight'],bool:['Own','Button 1'],col:['Own','Axis 1'],txt:['Own','Chat text'],pick:['Own']};
+const LOOKKEY={Fill:'fill',Colour:'colour',FillAlpha:'alpha',OutlineOn:'outlineOn',Outline:'outline',DashSpacing:'dashSpacing',OutlineColour:'outlineColour',OutlineAlpha:'outlineAlpha',Visible:'shown'};
+const CHAT=['o7 commander','SHIELDS 100%','Fuel low','Docking granted'];
+function signals(){const t=(performance.now()-UI.t0)/1000;return {t,axis:Math.sin(t*1.3)*0.9,button:Math.floor(t)%2===0};}
+function mixCol(a,b,k){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const A=p(a),B=p(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*k).toString(16).padStart(2,'0')).join('');}
+function driven(){ // a copy of the Engram with the demo Synapse rows applied
+  const e={...E,settings:{...E.settings},look:{...E.look},text:{...E.text},pivot:{...E.pivot}},sg=signals();
+  if(UI.view!=='Synapse')return e;
+  E.enabled.forEach(n=>{const d=UI.drive[n]||'Own';if(d==='Own')return;
+    const get=()=>n in LOOKKEY?e.look[LOOKKEY[n]]:n==='PivotX'?e.pivot.x:n==='PivotY'?e.pivot.y:e.settings[n];
+    const put=v=>{if(n in LOOKKEY)e.look[LOOKKEY[n]]=v;else if(n==='PivotX')e.pivot.x=v;else if(n==='PivotY')e.pivot.y=v;else if(n==='Text')e.text.content=v;else e.settings[n]=v;};
+    const base=get();
+    if(d==='Axis 1') put(propType(n)==='col'?mixCol(base,'#ff4040',(sg.axis+1)/2):ANGLE(n)?base+90*sg.axis:base*(1+0.6*sg.axis));
+    else if(d==='Time') put(ANGLE(n)?base+60*sg.t:base*(1+0.5*Math.sin(sg.t*2)));
+    else if(d==='VizletWidth') put(UI.vw); else if(d==='VizletHeight') put(UI.vh);
+    else if(d==='Button 1') put(sg.button); else if(d==='Chat text') put(CHAT[Math.floor(sg.t/2)%CHAT.length]);});
+  return e;
+}
+function shapeBox(e,g){
+  let b; try{b=g.getBBox();}catch(x){b={x:-10,y:-10,width:20,height:20};}
+  if(e.shape==='Line'||e.shape==='Path'){const ps=e.shape==='Line'?[e.line.start,e.line.end]:e.path,xs=ps.map(p=>p.x),ys=ps.map(p=>p.y);
+    if(!(e.shape==='Line'&&e.settings.BendAmount)) b={x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)};}
+  if(e.shape==='Grid'&&e.gridSize==='Fill') b={x:-UI.vw/2,y:-UI.vh/2,width:UI.vw,height:UI.vh};
+  else if(e.shape==='Grid'||['Ellipse','Rectangle','Triangle','Polygon','BracketCorners'].includes(e.shape)){const w=e.settings.Width,h=e.settings.Height;if(w&&h)b={x:-w/2,y:-h/2,width:w,height:h};}
+  return b;
+}
+function renderModebar(){
+  const m=document.getElementById('modebar');const sg=signals();
+  m.innerHTML=`<span class="stpick">${[['Engram','Engram alone'],['NeuroNode','Straight into a NeuroNode'],['Synapse','Through a Synapse']].map(([k,l])=>`<span class="stb ${UI.view===k?'on':''}" data-view="${k}">${l}</span>`).join('')}</span>
+    ${UI.view==='Engram'?'':`<span class="lab">Vizlet W <input class="te" data-vz="vw" value="${UI.vw}"> H <input class="te" data-vz="vh" value="${UI.vh}"></span>`}`;
+  m.querySelectorAll('[data-view]').forEach(x=>x.onclick=()=>{UI.view=x.dataset.view;renderAll();});
+  m.querySelectorAll('[data-vz]').forEach(i=>commitText(i,v=>{const n=parseFloat(v);if(isFinite(n)&&n>=40)UI[i.dataset.vz]=Math.min(4000,n);renderAll();}));
+}
+function renderDraw(){
+  const svg=document.getElementById('draw'), inViz=UI.view!=='Engram';
+  const e=driven(); if(inViz) e.fillBox={w:UI.vw,h:UI.vh};
+  const look=e.look.shown?e.look:{...e.look,alpha:0,outlineAlpha:0};
+  svg.innerHTML=`<defs><pattern id="px" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#1d1d1d" stroke-width="0.4"/></pattern>
+    <clipPath id="vclip"><rect x="${-UI.vw/2}" y="${-UI.vh/2}" width="${UI.vw}" height="${UI.vh}"/></clipPath></defs>
+    <rect id="bg" x="-5000" y="-5000" width="10000" height="10000" fill="url(#px)"/>
+    ${inViz?`<rect x="${-UI.vw/2}" y="${-UI.vh/2}" width="${UI.vw}" height="${UI.vh}" fill="#050608" stroke="#7a2e1a" stroke-width="2" vector-effect="non-scaling-stroke"/>`
+           :`<path d="M-5000 0H5000M0 -5000V5000" stroke="#2a2a2a" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`}
+    <g ${inViz?'clip-path="url(#vclip)"':''}><g class="fit" id="shape">${geometry(e,look)}</g></g><g id="box"></g><g id="handles"></g>`;
+  const g=svg.querySelector('#shape'), b=shapeBox(e,g);
+  const bw=Math.max(b.width,1),bh=Math.max(b.height,1),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const px=cx+e.pivot.x*bw/2, py=cy+e.pivot.y*bh/2;
+  if(inViz && !(e.shape==='Grid'&&e.gridSize==='Fill')) g.setAttribute('transform',`translate(${-px} ${-py})`); // the pivot sits at the window centre (X, Y = 0, 0)
+  const r=svg.getBoundingClientRect(),asp=r.width/Math.max(r.height,1);
+  if(!frozenVB){let minx,maxx,miny,maxy;
+    if(inViz){minx=-UI.vw/2;maxx=UI.vw/2;miny=-UI.vh/2;maxy=UI.vh/2;}
+    else{minx=Math.min(b.x,px);maxx=Math.max(b.x+b.width,px);miny=Math.min(b.y,py);maxy=Math.max(b.y+b.height,py);}
+    const w=Math.max(maxx-minx,20),h=Math.max(maxy-miny,20);let vw=w*(inViz?1.08:1.5),vh=h*(inViz?1.08:1.5); if(vw/vh<asp)vw=vh*asp;else vh=vw/asp;
+    svg.setAttribute('viewBox',`${(minx+maxx)/2-vw/2} ${(miny+maxy)/2-vh/2} ${vw} ${vh}`);
+    document.getElementById('zoom').textContent=inViz?`Vizlet window ${UI.vw} × ${UI.vh} px, shown at ${Math.round(r.width/vw*100)}%`:`zoom ${Math.round(r.width/vw*100)}% (fits the shape) · grid squares are 10 px`;}
+  const sc=1/currentScale(svg), H=svg.querySelector('#handles');
+  if(!inViz){
+    svg.querySelector('#box').innerHTML=`<rect x="${b.x}" y="${b.y}" width="${bw}" height="${bh}" fill="none" stroke="#6a6a6a" stroke-width="${sc}" stroke-dasharray="${4*sc} ${3*sc}"/>`
+      +[-1,0,1].flatMap(y=>[-1,0,1].map(x=>`<circle cx="${cx+x*bw/2}" cy="${cy+y*bh/2}" r="${2*sc}" fill="#6a6a6a"/>`)).join('');
+    let hh='';
+    if(E.shape==='Line') hh+=[['start','S'],['end','E']].map(([k,l])=>`<g class="handle" data-h="${k}"><circle cx="${E.line[k].x}" cy="${E.line[k].y}" r="${5*sc}" fill="#0c0c0c" stroke="#7cc4ff" stroke-width="${1.5*sc}"/><text x="${E.line[k].x+7*sc}" y="${E.line[k].y-7*sc}" font-size="${10*sc}" fill="#7cc4ff">${l}</text></g>`).join('');
+    if(E.shape==='Path') hh+=E.path.map((p,i)=>`<g class="handle" data-i="${i}"><circle cx="${p.x}" cy="${p.y}" r="${5*sc}" fill="#0c0c0c" stroke="#7cc4ff" stroke-width="${1.5*sc}"/><text x="${p.x+7*sc}" y="${p.y-7*sc}" font-size="${10*sc}" fill="#7cc4ff">${i+1}</text></g>`).join('');
+    hh+=`<g class="handle" id="pivot"><circle cx="${px}" cy="${py}" r="${6*sc}" fill="none" stroke="#ffb31a" stroke-width="${2*sc}"/><path d="M${px-10*sc} ${py}H${px+10*sc}M${px} ${py-10*sc}V${py+10*sc}" stroke="#ffb31a" stroke-width="${1.5*sc}"/></g>`;
+    H.innerHTML=hh;
+    const toSvg=ev=>{const p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());};
+    const drag=(ev,fn)=>{ev.preventDefault();ev.stopPropagation();frozenVB=true;
+      const mv=e2=>{fn(toSvg(e2));renderDraw();};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);frozenVB=null;renderAll();};
+      addEventListener('pointermove',mv);addEventListener('pointerup',up);};
+    const snap=v=>{const r2=Math.round(v*20)/20;return Math.abs(r2-Math.round(r2))<0.08?Math.round(r2):r2;};
+    H.querySelector('#pivot').addEventListener('pointerdown',ev=>drag(ev,p=>{E.pivot={x:snap((p.x-cx)/(bw/2)),y:snap((p.y-cy)/(bh/2))};}));
+    H.querySelectorAll('[data-h]').forEach(el=>el.addEventListener('pointerdown',ev=>drag(ev,p=>{E.line[el.dataset.h]={x:Math.round(p.x),y:Math.round(p.y)};})));
+    H.querySelectorAll('[data-i]').forEach(el=>{const i=+el.dataset.i;
+      el.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;drag(ev,p=>{E.path[i]={x:Math.round(p.x),y:Math.round(p.y)};});});
+      el.addEventListener('contextmenu',ev=>{ev.preventDefault();if(E.path.length>2){E.path.splice(i,1);renderAll();}});});
+    svg.onpointerdown=ev=>{if(E.shape!=='Path'||ev.button!==0||ev.target.closest('.handle'))return;const p=toSvg(ev);E.path.push({x:Math.round(p.x),y:Math.round(p.y)});renderAll();};
+  } else { svg.onpointerdown=null;
+    H.innerHTML=`<path d="M${-8*sc} 0H${8*sc}M0 ${-8*sc}V${8*sc}" stroke="#ffb31a" stroke-width="${1.2*sc}" opacity=".7"/>`; }
+  svg.oncontextmenu=ev=>ev.preventDefault();
+  // hint under the preview
+  const sg=signals(), live=UI.view==='Synapse'&&[...E.enabled].some(n=>(UI.drive[n]||'Own')!=='Own');
+  const hint=UI.view==='NeuroNode'?(E.shape==='Grid'&&E.gridSize==='Fill'?'Straight into a NeuroNode with Size = Fill: the grid covers the whole window. Change W and H above to see it follow.':'Straight into a NeuroNode: drawn as stored, its pivot on the window centre, never changes. Its size is in pixels, so it does not follow the window.')
+    :UI.view==='Synapse'?(live?`Through a Synapse, live: Axis 1 = ${sg.axis.toFixed(2)}, Button 1 = ${sg.button?'on':'off'}. The orange cross is the Synapse's X, Y = 0, 0.`:'Through a Synapse: pick what drives each row under Into a Synapse below (switch a property\'s In Synapse on first).')
+    :({Line:'Drag S and E to place the two points. Orange = pivot.',Path:'Drag a point to move it. Click empty space to add a point at the end. Right-click a point to remove it. Orange = pivot.',
+       Custom:'The shape comes from the x and y typed under StarCalc. Orange = pivot.'}[E.shape]||'Drag the orange pivot. The dashed box is the shape\'s own box (−1..1); its 9 grey dots are the quick picks.');
+  document.getElementById('drawhint').textContent=(E.look.shown?'':'Visible is off: nothing is drawn. ')+hint;
+  // type-writer and live Synapse animation
+  clearInterval(twTimer); cancelAnimationFrame(anim);
+  if(E.shape==='Text'&&e.settings.TypeWriter&&e.look.shown){const t=svg.querySelector('text.tw'),full=e.text.content;let k=0;
+    twTimer=setInterval(()=>{k=(k+1)%(full.length+8);t.textContent=full.slice(0,Math.min(k,full.length));},1000/Math.max(1,e.settings.TypeWriterSpeed));}
+  else if(live&&!frozenVB) anim=requestAnimationFrame(renderDraw);
+}
+function currentScale(svg){const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal;return vb&&vb.width?r.width/vb.width:1;}
+
+/* ---------- bottom tabs: Into a Synapse | Into a NeuroNode | StarCalc ---------- */
+const IDEAS={
+ Grid:'Columns / Rows or CellWidth ← Axis 1: zoom the grid. Width / Height ← VizletWidth / VizletHeight: the grid fills the window. Polar StartAngle ← Time: a turning radar. Colour ← an alert Signal (red when Elite Intel says so). Visible ← a button: grid on and off.',
+ Ellipse:'Width ← one axis, Height ← another: a blob that stretches with the stick. FillAlpha ← throttle: fades in.',
+ Rectangle:'Width ← throttle with the pivot on the left: a bar (that is the Bar preset). CornerRadius ← axis: square to round.',
+ Triangle:'TopPointPosition ← an axis: the point leans left and right.',
+ Polygon:'Sides ← an axis (3 to 12): the shape morphs. StartAngle ← Time: it spins.',
+ Trapezoid:'TopOffset ← an axis: leans. TopWidth ← throttle: narrows to a point.',
+ Star:'InnerRadius ← an axis: a star that pulses. PointCount ← a button: 5 or 8 points.',
+ Line:'Thickness ← throttle. BendAmount ← an axis: the line bows. Dashed ← a button.',
+ Path:'Closed ← a button: outline open or shut. Thickness ← an axis. (Moving single points comes later.)',
+ Arc:'Sweep ← throttle: a gauge that fills. StartAngle ← Time: a spinner. Thickness ← an axis: ring to pie wedge.',
+ Cross:'Angle ← Time: it spins (+ to X). ArmLength ← an axis: grows.',
+ Arrow:'Length ← an axis: a pointer that reaches. Shaft ← a button: arrow or chevron.',
+ Crosshair:'CentreGap ← an axis: the crosshair spreads apart, like a gun sight. CentreDot ← a button.',
+ TickMarks:'Count ← an axis. Pair it with an Arc on the same Synapse: a dial with ticks.',
+ BracketCorners:'Width / Height ← VizletWidth / VizletHeight: target brackets around the whole window. CornerArmLength ← an axis.',
+ Heart:'Size ← Time: a heartbeat.',
+ Text:'Words ← a text Signal (chat, Elite Intel): live text in this Engram\'s font. Colour ← alert. TypeWriter ← a button.',
+ Custom:'Its settings (Steps, Closed) can be driven. Driving the variables inside x and y comes with StarCalc.'};
+function renderBottom(){
+  const T=document.getElementById('tabs');
+  T.innerHTML=[['syn','INTO A SYNAPSE'],['nn','INTO A NEURONODE'],['sc','STARCALC']].map(([k,l])=>`<span class="${UI.tab===k?'on':''}" data-tab="${k}">${l}</span>`).join('')+`<i>${UI.tab==='sc'?(E.shape==='Custom'?'typed in (Custom formula)':'read only'):''}</i>`;
+  T.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>{UI.tab=x.dataset.tab;renderBottom();});
+  const B=document.getElementById('bottom');
+  if(UI.tab==='sc') return renderStarcalc(B);
+  if(UI.tab==='syn'){
+    const props=nodeProps(E).filter(n=>E.enabled.has(n));
+    B.innerHTML=`<div class="weak" style="font-size:12px">Each property with <b style="color:#ddd">In Synapse</b> on becomes a row on the Synapse it plugs into; a Signal, a Vizlet size or a formula then drives it. Pick a demo driver below and the preview shows it (<span class="gobtn" data-go="syn" style="margin:0;padding:0 6px">Through a Synapse</span>).</div>
+      <div class="drv">${props.length?props.map(n=>{const t=propType(n);return `<span class="n" title="${esc(n)}">${n==='GridStyle'?'Style':n}</span><span class="stpick">${DRIVES[t].map(d=>`<span class="stb ${(UI.drive[n]||'Own')===d?'on':''}" data-drv="${n}" data-d="${d}">${d==='Own'?'Own value':d}</span>`).join('')}${t==='pick'?'<span class="weak" style="align-self:center">a typed formula can pick</span>':''}</span>`;}).join('')
+        :'<span class="weak" style="grid-column:1/-1">Nothing is switched on yet: turn on In Synapse for a property on the node.</span>'}</div>
+      <div><span class="prop">Ideas for ${esc(shapeLabel(E.shape))}:</span> ${esc(IDEAS[E.shape]||'')}</div>
+      <div class="weak" style="margin-top:4px">Position, rotation and scale come from Kinesis; glow, shadow and gradient from Glia (Synapse mockup). Axis 1 here is a demo stick that wobbles by itself; Time counts seconds.</div>`;
+    B.querySelectorAll('[data-drv]').forEach(x=>x.onclick=()=>{UI.drive[x.dataset.drv]=x.dataset.d;if(x.dataset.d!=='Own')UI.view='Synapse';renderAll();});
+  } else {
+    const grid=E.shape==='Grid';
+    B.innerHTML=`<div><span class="prop">Straight into a NeuroNode:</span> drawn as stored, its pivot on the centre of the window, and it never changes (no Signals reach it). A NeuroNode takes any number of Engrams (Alan 12-21), so a background is one more Engram plugged in. Sizes are pixels, so it does not grow with the window.</div>
+      ${grid?`<div class="prop" style="margin-top:6px">A grid background: two ways</div>
+      <div class="recipe"><b>A. Today's rules.</b> Grid → Synapse with Width ← VizletWidth and Height ← VizletHeight (from the Vizlet Properties node) → NeuroNode. Works, but needs a Synapse just to fill the window. <span class="gobtn" data-go="A">Show me</span></div>
+      <div class="recipe"><b>B. Proposal: Grid Size = Fill.</b> The Grid always covers its NeuroNode (the whole window). Plug it straight in, no Synapse. <span class="gobtn" data-go="B">Show me</span></div>
+      <div class="weak" style="font-size:12px">Then <b style="color:#ddd">Cells</b>: <i>Count</i> keeps Columns × Rows and stretches the cells with the window; <i>Size</i> keeps each cell CellWidth × CellHeight px and adds cells as the window grows. Change the Vizlet W and H above the preview to compare.</div>`
+      :`<div class="weak" style="margin-top:6px">Pick a Grid at left to see the two ways to build a grid background.</div>`}`;
+  }
+  B.querySelectorAll('[data-go]').forEach(x=>x.onclick=()=>{const k=x.dataset.go;
+    if(k==='syn'){UI.view='Synapse';renderAll();return;}
+    if(E.shape!=='Grid'){applyPreset(presetNamed('Grid'),E);E.name='New Grid';}
+    if(k==='A'){E.gridSize='Pixels';['Width','Height'].forEach(n=>E.enabled.add(n));UI.drive.Width='VizletWidth';UI.drive.Height='VizletHeight';UI.view='Synapse';UI.tab='syn';}
+    else{E.gridSize='Fill';E.gridCells='Size';pruneEnabled();UI.view='NeuroNode';}
+    renderAll();});
+}
+function renderStarcalc(p){
+  if(E.shape==='Custom'){
+    let bad='';try{mathFn(E.fx.x);mathFn(E.fx.y);}catch(x){bad='One of the formulas can\'t be read (mockup knows t, pi, sin, cos, tan, abs, sqrt, min, max, floor, pow, atan2, exp, log).';}
+    p.innerHTML=`<div class="fxrow"><span>x =</span><input class="te" data-fx="x" value="${esc(E.fx.x)}" spellcheck="false"></div><div class="fxrow"><span>y =</span><input class="te" data-fx="y" value="${esc(E.fx.y)}" spellcheck="false"></div>
+      <div class="weak">${bad?`<span style="color:var(--bad)">${bad}</span>`:`t runs from 0 to 1 in <b style="color:#ddd">Steps</b> steps; <b style="color:#ddd">Closed</b> joins the ends so it can be filled. The Parametric primitive from the docs: anything you can write as x and y of t.`}</div>`;
+    p.querySelectorAll('[data-fx]').forEach(i=>{if(bad)i.style.color='var(--bad)';commitText(i,v=>{E.fx[i.dataset.fx]=v;renderAll();});});return;}
+  const s=starcalc(E); p.innerHTML=`<pre class="sc">${s.txt}</pre><div class="weak">${s.note}</div>`;
+}
+
+/* ---------- all ---------- */
+function renderAll(){renderLib();renderNode();renderModebar();renderDraw();renderBottom();}
+document.getElementById('notesbtn').onclick=()=>{const n=document.getElementById('notes'),on=n.style.display!=='block';n.style.display=on?'block':'none';document.getElementById('notesbtn').classList.toggle('on',on);};
+addEventListener('resize',()=>renderDraw());
+applyPreset(presetNamed('Circle'),E);E.settings={Width:60,Height:60};
+renderAll();
+</script>
+</body>
+</html>

@@ -3,10 +3,10 @@
 *Claude, 2026-12-17. Kept up to date as the slices go.*
 
 ## Status
-- Answers recorded: `Synapse-Answers-2026-12-17.md`, D48, notes in `ui-layout.md` and `signals-and-synapses.md`, the brief (`build-plan/render.md`). Mockup E copied to `mockups/Synapse-Mockup-E.html`.
+- Answers recorded: `decisions/Synapse-Answers-2026-12-17.md`, D48, notes in `ui-layout.md` and `signals-and-synapses.md`, the brief (`build-plan/render.md`). Mockup E copied to `mockups/Synapse-Mockup-E.html`.
 - **13d, names: built and committed 2026-12-17.**
 - **13e, the Engram properties box and the Outputs box: built 2026-12-17**, fmt, clippy and tests pass. Waiting for
-  Alan's check and commit, and the answers in `Questions-for-Alan-13e.md`.
+  Alan's check and commit, and the answers in `decisions/Questions-for-Alan-13e.md`.
 - 13f, pickers, outline and ants: after 13e.
 - Undo (slice 7): proposed after 5b, question 4.
 
@@ -68,15 +68,15 @@
   leaving the row, × on a notch, Out1 / Out2 and × on an output unplugging the row it fed, the chip's click against
   drag, the kinds, the row formulas, wrong formulas per Engram.
 
-## Open questions (in `Questions-for-Alan-13e.md`)
+## Open questions (in `decisions/Questions-for-Alan-13e.md`)
 - 1 How a constants Synapse feeds another. 2 Driven rows under "+ More". 3 Inputs on no row. 4 A Signal on a colour
   row before 13f.
 
-## Open questions (in `Questions-for-Alan-13d.md`, "New questions")
+## Open questions (in `decisions/Questions-for-Alan-13d.md`, "New questions")
 - 1 NeuroNode tag. 2 A name the Library already has. 4 Where Undo goes.
 - 3 Renaming a title after creation: Alan chose A, double-click (2026-12-18). Built: a double-click on any node's
   title opens it for typing, Enter or a click away keeps it, Escape drops it; a Signal's title renames the Signal on
   its device, the Vizlet node's title renames the Vizlet as its tab does. A drag on the title still moves the node.
 
 ## Next: 13f
-- Starts after Alan has checked and committed 13e, and answered `Questions-for-Alan-13e.md`.
+- Starts after Alan has checked and committed 13e, and answered `decisions/Questions-for-Alan-13e.md`.

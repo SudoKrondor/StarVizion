@@ -111,7 +111,7 @@ Hand-off notes, newest first:
     Engram. A shape is a preset (a formula with named settings), with two anchors.
   - `Slots` becomes X and Y, each with a Units choice, then Rotation, Colour, Glow, Opacity and Text, plus the shape
     settings by name.
-  - Later the same night Alan answered the shape questions (`docs/Shape-Answers-2026-12-06.md`): 15 shapes (Path split
+  - Later the same night Alan answered the shape questions (`docs/decisions/Shape-Answers-2026-12-06.md`): 15 shapes (Path split
     from Line), familiar names as presets, names with capitals (`OuterRadius`), angles in degrees, on/off settings
     drivable, two anchors (size anchor and rotation pivot), Opacity on every Engram, and a gradient of up to 5 stops
     that lives on the Engram only. All are in `vizlet-and-node-system.md` (Engrams, Shape Presets) and D33.
@@ -173,7 +173,7 @@ Hand-off notes, newest first:
   rule: never adopt a recommendation by default, even on small coding details; show Alan what is suggested and why,
   so he can decide.
 - 2026-12-05 (Alan, D29): **all nine decisions of Krondor's slice 1 plan accepted**
-  ([answers](../Model-Slice-1-Plan-Answers-2026-12-05.md)). Every wire, the Draw wire included, lives in the Vizlet
+  ([answers](../decisions/Model-Slice-1-Plan-Answers-2026-12-05.md)). Every wire, the Draw wire included, lives in the Vizlet
   graph (replaces Alan's earlier question 1 answer); Engram size = main measure, and a Synapse must also drive a
   Bar's fill (how is Krondor's call); `jiff` for dates; script = locals; `#RRGGBBAA`; opaque mode ids; white and
   empty text defaults; layer order = ordered NeuroNode list, first = top; groups don't nest. The slice text below is

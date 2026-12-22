@@ -128,4 +128,4 @@ show him what you pick and why:
   - `docs/holoframes-and-persistence.md`: wires, positions, layer order and groups in the Vizlet.
   - `docs/ui-layout.md`: Synapse editor, colour picker, game-mode list.
 - **Brief:** `docs/build-plan/model.md`, note at the top of the slices.
-- **Change log:** `docs/Alignment-Changes-2026-12-04.md`.
+- **Change log:** `docs/decisions/Alignment-Changes-2026-12-04.md`.

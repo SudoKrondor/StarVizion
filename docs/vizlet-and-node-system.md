@@ -148,7 +148,7 @@ The familiar names change only what differs: **Circle** (an Ellipse), **Square**
 
 A Path's points are placed in a small drawing area in the Engram editor. Text (font and its attributes, a type-writer effect with its speed; see [Text Properties](#text-properties)) and, later, Bitmap are shape kinds of their own, not formula shapes. **Grid** comes later, not in the first set; Paths placed by a Motor Synapse stand in until then.
 
-**Settled with Alan, 2026-12-06** ([Shape-Answers-2026-12-06.md](Shape-Answers-2026-12-06.md)):
+**Settled with Alan, 2026-12-06** ([Shape-Answers-2026-12-06.md](decisions/Shape-Answers-2026-12-06.md)):
 - **Names in formulas** are the setting's label in one word with capitals, the same rule as input variables: "Outer radius" is `OuterRadius`, read as `engram.OuterRadius`.
 - **Angles are degrees** wherever a user types one, in Engram settings and in slots: 0 points right, 90 down, 180 left, 270 up (clockwise). StarCalc's `sin()` and the rest stay in radians; `deg()` and `rad()` convert.
 - **On/off settings can be driven** by a Synapse (Fill, Rounded corners, Dashed, Closed, Shaft, Centre dot), so shapes can animate. End caps is a choice set on the Engram only.

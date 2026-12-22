@@ -1,7 +1,7 @@
 # StarCalc slice 5b (Engram slots): Alan's answers (2026-12-11)
 
 Alan's reply on Matrix: `1A 2A 3B`. Recorded in
-[D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept).
+[D41](../DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept).
 
 1. **`smooth()` and `rising()` in a slot: A.** Each Engram gets its own memory for the slot's `smooth()` and
    `rising()`, so `X = smooth(Axis1, 3)` works the same with one Engram on the Object pins or five.
