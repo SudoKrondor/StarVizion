@@ -162,6 +162,7 @@
     <li><b>Editing a preset's formula makes it a custom shape</b> (Alan 12-22): the shape becomes "Custom formula (from Star)", its Star settings stay as the formula's variables, and a <b>Back to Star</b> button throws the edits away. That button is my addition.</li>
     <li><b>VizletWidth and VizletHeight</b> (Alan 12-22): an Engram can use them, in its formula and in its number boxes (VizletWidth, VizletHeight / 2...). They are names you use, not extra rows. A NeuroNode still never knows the Vizlet's size. So a grid fills the window by typing VizletWidth / VizletHeight into Width / Height; the earlier "Size: Fill" switch is gone. <b>Cells</b> (Count or Size) is still a proposal.</li>
     <li>Crosshair, Tick marks, Bracket corners, Line, Path, Text and Grid are drawn natively (several strokes, points or text), so their StarCalc view stays read only. <span class="mono">walkx</span> / <span class="mono">walky</span> (walk along corners) is a mockup helper, not a StarCalc decision.</li>
+    <li><b>Text box and Text canvas</b> (Alan 12-22) are two shapes. Text box: a label, its words typed here; it can go straight into a NeuroNode. Text canvas: no words here, only a Canvas switch (on by default); a formula in the Synapse makes its text. The other text settings are the same. The typewriter is on Kinesis, with the other transitions.</li>
     <li><b>Preview, three ways:</b> Engram alone; Straight into a NeuroNode (inside a Vizlet window, W and H above the preview); Through a Synapse (demo drivers for properties with In Synapse on).</li>
     <li>Line-only shapes draw their line in the Fill colour in this mockup. Polygon's corner radius and Outline alignment are not drawn in the preview.</li>
   </ul>
@@ -202,7 +203,7 @@ const OWN={
   TickMarks:{Count:9,Radius:40,TickLength:6,Thickness:2,StartAngle:135,Sweep:270},
   BracketCorners:{Width:60,Height:40,CornerArmLength:10,Thickness:2},
   Heart:{Size:30,WidthToHeightRatio:1},
-  Text:{FontSize:16,Bold:false,Italic:false,TypeWriter:false,TypeWriterSpeed:20},
+  Text:{FontSize:16,Bold:false,Italic:false},
   Grid:{Width:120,Height:120,Columns:6,Rows:6,CellWidth:20,CellHeight:20,Subdivisions:0,Rings:4,Spokes:8,StartAngle:270,Thickness:1,DotSize:2,Border:true,CentreLines:false},
   Custom:{Size:40,Wobble:0.25,Petals:6,Steps:240,Closed:true},
 };
@@ -217,7 +218,7 @@ const GROUPS=[
    P('Equal-sided triangle','Triangle',{Height:35}),P('Right triangle','Triangle',{TopPointPosition:-1}),P('Diamond','Polygon',{Sides:4,Width:30}),P('Hexagon','Polygon'),P('Parallelogram','Trapezoid',{BottomWidth:50,TopWidth:50,TopOffset:15}),
    P('Curve','Line',{BendAmount:20}),P('Dashed line','Line',{Dashed:true}),P('Polyline','Path'),P('Closed outline','Path',{Closed:true}),P('Half circle','Arc',{StartAngle:180,Sweep:180}),
    P('Ring','Arc',{Sweep:360}),P('Pie wedge','Arc',{StartAngle:270,Sweep:90,Thickness:20}),P('Arc band','Arc',{Sweep:120,Thickness:10}),P('X','Cross',{Angle:45}),P('Chevron','Arrow',{Shaft:false})]],
- ['Text, grid and formula','',[P('Text','Text'),P('Grid','Grid',{},{grid:'Lines',isNew:true}),P('Dot grid','Grid',{Columns:8,Rows:8},{grid:'Dots',isNew:true}),P('Polar grid','Grid',{},{grid:'Polar',isNew:true}),P('Radar','Grid',{Width:160,Height:100,Rings:3,Spokes:12,CentreLines:true},{grid:'Polar',isNew:true}),P('Custom formula','Custom'),P('Bitmap','Bitmap',{},{later:true})]],
+ ['Text, grid and formula','',[P('Text box','Text'),P('Text canvas','Text',{},{canvas:true}),P('Grid','Grid',{},{grid:'Lines',isNew:true}),P('Dot grid','Grid',{Columns:8,Rows:8},{grid:'Dots',isNew:true}),P('Polar grid','Grid',{},{grid:'Polar',isNew:true}),P('Radar','Grid',{Width:160,Height:100,Rings:3,Spokes:12,CentreLines:true},{grid:'Polar',isNew:true}),P('Custom formula','Custom'),P('Bitmap','Bitmap',{},{later:true})]],
 ];
 const ALLP=GROUPS.flatMap(g=>g[2]);
 const presetNamed=n=>ALLP.find(p=>p.name===n);
@@ -229,7 +230,7 @@ const E={name:'New Circle',preset:'Circle',shape:'Ellipse',settings:{...OWN.Elli
   look:{shown:true,fill:true,colour:'#4fb3ff',alpha:1,outlineOn:false,outline:2,outlineAlign:'Centre',outlineStyle:'Solid',dashSpacing:4,outlineColour:'#ffffff',outlineAlpha:1},
   pivot:{x:0,y:0},enabled:new Set(['Colour']),open:'draws'};
 function applyPreset(p,e){
-  e.preset=p.name; e.shape=p.shape; e.settings={...OWN[p.shape],...p.changes};
+  e.preset=p.name; e.shape=p.shape; e.canvas=!!p.canvas; if(e.canvas&&e.enabled) e.enabled.add('Canvas'); e.settings={...OWN[p.shape],...p.changes};
   e.line=LINE0(); e.path=PATH0(); if(p.grid){e.grid=p.grid;e.gridCells='Count';} e.code=null; e.pivot=p.pivot?{...p.pivot}:{x:0,y:0};
 }
 
@@ -361,7 +362,7 @@ function geometry(e,look){
     return `<path d="M${-w} ${-h+a}V${-h}H${-w+a}M${w-a} ${-h}H${w}V${-h+a}M${w} ${h-a}V${h}H${w-a}M${-w+a} ${h}H${-w}V${h-a}" ${lineSt(s.Thickness,'stroke-linejoin="miter"')}/>`;}
   case 'Heart':{const k=s.Size/30;return `<polygon points="${pts([...Array(72)].map((_,i)=>{const t=i/72*2*Math.PI;return [16*Math.sin(t)**3*k*s.WidthToHeightRatio,-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))*k-2*k];}))}" ${solid}/>`;}
   case 'Text':{const an={Left:'start',Centre:'middle',Right:'end'}[e.text.align];
-    return `<text class="tw" text-anchor="${an}" dominant-baseline="central" font-family="${esc(e.text.font)}" font-size="${s.FontSize}" font-weight="${s.Bold?700:400}" font-style="${s.Italic?'italic':'normal'}" ${solid}>${esc(e.text.content)}</text>`;}
+    return `<text class="tw" text-anchor="${an}" dominant-baseline="central" font-family="${esc(e.text.font)}" font-size="${s.FontSize}" font-weight="${s.Bold?700:400}" font-style="${s.Italic?'italic':'normal'}" ${solid}>${esc(e.text.content)}</text>${e.frame?'<rect x="-25" y="-15" width="50" height="30" rx="3" fill="none" stroke="#cfd6df" stroke-width="1.5" stroke-dasharray="4 3"/>':''}`;}
   case 'Grid':return gridSvg(e,L);
   case 'Custom':{let fn,V=calcVars(e);try{fn=compileCalc(formulaOf(e),Object.keys(V));}catch(err){return '';}
     const n=Math.max(3,Math.min(2000,Math.round(s.Steps))),a=[];for(let i=0;i<n+(s.Closed?0:1);i++){const t=i/n;let q;try{q=fn(V,t);}catch(x){return '';}if(isFinite(q[0])&&isFinite(q[1]))a.push(q);}
@@ -480,9 +481,9 @@ End   = (${e.line.end.x}, ${e.line.end.y})
 ${e.path.map((p,i)=>`P${i+1} = (${p.x}, ${p.y})`).join('\n')}
 <em>// Closed ${s.Closed?'on: last joins first, can be filled':'off'}</em>`,note:'Points are placed in the draw area. Read only.'};
   if(e.shape==='Text') return {txt:`<em>// a Text shape, not a formula</em>
-words = "${esc(e.text.content)}"   <em>// or a Synapse's Text row</em>
+${e.canvas?'<em>// Text canvas: no words here. The Canvas formula in the Synapse makes them</em>':`words = "${esc(e.text.content)}"`}
 font  = ${esc(e.text.font)}, ${s.FontSize} px${s.Bold?', bold':''}${s.Italic?', italic':''}, ${e.text.align.toLowerCase()}
-${s.TypeWriter?`<em>// type-writer: ${s.TypeWriterSpeed} characters a second</em>`:''}`,note:'Read only.'};
+<em>// typewriter and the other effects: on Kinesis</em>`,note:'Read only.'};
   if(e.shape==='Grid'){const g=e.grid;return {txt:g==='Polar'?`<em>// Grid (new kind, Polar): drawn natively</em>
 ring k = 1 .. <b>Rings</b>: ellipse(k / Rings * <b>Width</b> / 2, k / Rings * <b>Height</b> / 2)
 spoke i = 0 .. <b>Spokes</b> - 1:
@@ -507,7 +508,7 @@ function renderLib(){
     if(p.later){el.querySelector('g').innerHTML=`<rect x="-14" y="-10" width="28" height="20" rx="2" fill="none" stroke="#cfd6df" stroke-width="2"/><path d="M-12 8l8-9 6 6 4-4 8 7" fill="none" stroke="#cfd6df" stroke-width="2"/>`;fitSvg(el.querySelector('svg'),.12);
       tipOn(el,'Bitmap: an image file. Comes later.');return;}
     const e={shape:p.shape,settings:{...OWN[p.shape],...p.changes},line:LINE0(),path:PATH0(),endCaps:'Round',grid:p.grid||'Lines',text:{content:'Abc',font:'Segoe UI',align:'Centre'},fx:E.fx};
-    if(p.shape==='Text') e.settings.FontSize=22;
+    if(p.shape==='Text') e.settings.FontSize=22; e.frame=!!p.canvas;
     if(p.shape==='Grid'){e.settings.Thickness=Math.max(e.settings.Width,e.settings.Height)/40;e.settings.DotSize=Math.max(e.settings.Width,e.settings.Height)/18;}
     const lk={...LOOK_TILE}; if(['Line','Path','Crosshair','TickMarks','BracketCorners'].includes(p.shape)) e.settings.Thickness=Math.max(3,(e.settings.Thickness||2)*1.6);
     el.querySelector('g').innerHTML=geometry(e,lk); fitSvg(el.querySelector('svg'),.12);
@@ -519,7 +520,7 @@ const words=n=>n.replace(/([A-Z])/g,(m,c,i)=>i?' '+c.toLowerCase():c);
 
 /* ---------- the Engram node ---------- */
 function visibleSettings(e){const all=Object.keys(e.settings);return e.shape==='Grid'?gridShows(e):all;}
-function nodeProps(e){return ['Visible','Shape',...visibleSettings(e),...(e.shape==='Text'?['Text','Alignment']:[]),'Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha','PivotX','PivotY'];}
+function nodeProps(e){return ['Visible','Shape',...visibleSettings(e),...(e.shape==='Text'?[e.canvas?'Canvas':'Text','Alignment']:[]),'Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha','PivotX','PivotY'];}
 function pruneEnabled(){[...E.enabled].forEach(k=>{if(!nodeProps(E).includes(k))E.enabled.delete(k);});}
 function renderNode(){
   const host=document.getElementById('nodes'); host.innerHTML='';
@@ -554,7 +555,7 @@ function engramBody(b){
   if(e.shape==='Grid'){rows+=`<span>Style</span>${btns('grid',['Lines','Dots','Polar'],e.grid)}${pull('GridStyle')}
      `;
      if(e.grid!=='Polar') rows+=`<span title="Proposal: fixed number of cells, or fixed cell size">Cells <b style="color:var(--new);font-size:9px">NEW?</b></span>${btns('gcells',['Count','Size'],e.gridCells)}${none('Proposal. Count: Columns × Rows, cells stretch with the grid. Size: each cell is CellWidth × CellHeight px, and more cells appear as the grid grows.')}`;}
-  if(e.shape==='Text') rows+=`<span>Words</span><input class="te" data-text="content" value="${esc(e.text.content)}" style="width:100%">${pull('Text')}
+  if(e.shape==='Text') rows+=`${e.canvas?`<span>Canvas</span><span></span>${pull('Canvas')}`:`<span>Text</span><input class="te" data-text="content" value="${esc(e.text.content)}" style="width:100%">${pull('Text')}`}
      <span>Font</span><select class="te" data-text="font">${['Segoe UI','Consolas','Georgia','Eurostile','Orbitron'].map(f=>`<option ${f===e.text.font?'selected':''}>${f}</option>`).join('')}</select>${none('Set on the Engram only')}
      <span>Alignment</span>${btns('align',['Left','Centre','Right'],e.text.align)}${pull('Alignment')}`;
   if(e.shape==='Line') rows+=`<span>Start</span><span class="pair"><small>X</small><input class="te" data-pt="start.x" value="${e.line.start.x}"><small>Y</small><input class="te" data-pt="start.y" value="${e.line.start.y}"></span>${none('Moving single points from a Synapse comes later')}
@@ -573,7 +574,7 @@ function engramBody(b){
   const tag=n=>e.open!==n&&n?'':'';
   const sum=list=>{const k=enabledIn(list);return k?` <i>(${k} in Synapse)</i>`:'';};
   b.innerHTML=
-    sec('draws','WHAT IT DRAWS',`<div class="eg">${head}${rows}</div><div class="weak">${drawNote}</div>`,sum(['Shape','GridStyle','Text','Alignment',...visibleSettings(e)]))+
+    sec('draws','WHAT IT DRAWS',`<div class="eg">${head}${rows}</div><div class="weak">${drawNote}</div>`,sum(['Shape','GridStyle','Text','Canvas','Alignment',...visibleSettings(e)]))+
     sec('look','LOOK',`<div class="eg">${head}<span>Fill</span>${chk('look.fill',lk.fill)}${pull('Fill')}<span>Fill colour</span>${colr('look.colour',lk.colour)}${pull('Colour')}<span title="0 = see-through, 1 = solid">Fill alpha</span>${num('look.alpha',lk.alpha)}${pull('FillAlpha')}<span>Outline</span>${chk('look.outlineOn',lk.outlineOn)}${pull('OutlineOn')}<span>Outline thickness</span>${num('look.outline',lk.outline)}${pull('Outline')}<span>Outline alignment</span>${alignPick(lk.outlineAlign)}${pull('OutlineAlign')}<span>Outline style</span>${stylePick(lk.outlineStyle)}${pull('OutlineStyle')}<span>Dash spacing</span>${num('look.dashSpacing',lk.dashSpacing)}${pull('DashSpacing')}<span>Outline colour</span>${colr('look.outlineColour',lk.outlineColour)}${pull('OutlineColour')}<span>Outline alpha</span>${num('look.outlineAlpha',lk.outlineAlpha)}${pull('OutlineAlpha')}</div>`,sum(lookList))+
     sec('pivot','PIVOT',`<div class="pivwrap"><div class="pivgrid" title="Quick picks: corners, edge middles, centre">${[-1,0,1].map(y=>[-1,0,1].map(x=>`<span class="pdot ${e.pivot.x===x&&e.pivot.y===y?'on':''}" data-px="${x}" data-py="${y}" style="left:${(x+1)*50}%;top:${(y+1)*50}%"></span>`).join('')).join('')}</div>
       <div class="eg" style="flex:1">${head}<span>X</span><input class="te num" data-p="x" value="${e.pivot.x}">${pull('PivotX')}<span>Y</span><input class="te num" data-p="y" value="${e.pivot.y}">${pull('PivotY')}</div></div>
@@ -602,7 +603,7 @@ function engramBody(b){
 }
 function bindToggles(root){
   root.querySelectorAll('.tgl[data-en]').forEach(t=>{const n=t.dataset.en;
-    tipOn(t,()=>`${n==='GridStyle'?'Style':n}: ${E.enabled.has(n)?'shown':'not shown'} as a row in the Synapse (click to switch)`);
+    tipOn(t,()=>n==='Canvas'?(E.enabled.has(n)?'On: the canvas is in the Synapse, where a formula makes its text (click to switch)':'Off: the canvas is not in the Synapse, so it stays empty (click to switch)'):`${n==='GridStyle'?'Style':n}: ${E.enabled.has(n)?'shown':'not shown'} as a row in the Synapse (click to switch)`);
     t.onclick=ev=>{ev.stopPropagation();E.enabled.has(n)?E.enabled.delete(n):E.enabled.add(n);hideTip();renderAll();};});
   root.querySelectorAll('.notgl').forEach(t=>tipOn(t,t.title));
   root.querySelectorAll('.notgl').forEach(t=>t.removeAttribute('title'));
@@ -611,9 +612,9 @@ function bindToggles(root){
 
 /* ---------- preview ---------- */
 const UI={view:'Engram',vw:480,vh:270,tab:'sc',drive:{},t0:performance.now()};
-let frozenVB=null, twTimer=null, anim=null;
+let frozenVB=null, anim=null;
 const ANGLE=n=>/Angle|Sweep/.test(n);
-function propType(n){if(n==='Colour'||n==='OutlineColour')return 'col';if(n==='Text')return 'txt';if(['Shape','GridStyle','Alignment','OutlineAlign','OutlineStyle'].includes(n))return 'pick';
+function propType(n){if(n==='Colour'||n==='OutlineColour')return 'col';if(n==='Text'||n==='Canvas')return 'txt';if(['Shape','GridStyle','Alignment','OutlineAlign','OutlineStyle'].includes(n))return 'pick';
   const lk={Visible:'bool',Fill:'bool',OutlineOn:'bool'};if(lk[n])return lk[n];if(n in E.settings)return typeof E.settings[n]==='boolean'?'bool':'num';return 'num';}
 const DRIVES={num:['Own','Axis 1','Time','VizletWidth','VizletHeight'],bool:['Own','Button 1'],col:['Own','Axis 1'],txt:['Own','Chat text'],pick:['Own']};
 const LOOKKEY={Fill:'fill',Colour:'colour',FillAlpha:'alpha',OutlineOn:'outlineOn',Outline:'outline',DashSpacing:'dashSpacing',OutlineColour:'outlineColour',OutlineAlpha:'outlineAlpha',Visible:'shown'};
@@ -622,10 +623,11 @@ function signals(){const t=(performance.now()-UI.t0)/1000;return {t,axis:Math.si
 function mixCol(a,b,k){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const A=p(a),B=p(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*k).toString(16).padStart(2,'0')).join('');}
 function driven(){ // a copy of the Engram with the demo Synapse rows applied
   const e={...resolved(E),look:{...E.look},text:{...E.text},pivot:{...E.pivot}},sg=signals();
+  if(E.canvas){e.text.content=UI.view==='Engram'?'Sample':'';if(UI.view==='Engram')e.look.alpha*=.35;} // no words of its own
   if(UI.view!=='Synapse')return e;
   E.enabled.forEach(n=>{const d=UI.drive[n]||'Own';if(d==='Own')return;
     const get=()=>n in LOOKKEY?e.look[LOOKKEY[n]]:n==='PivotX'?e.pivot.x:n==='PivotY'?e.pivot.y:e.settings[n];
-    const put=v=>{if(n in LOOKKEY)e.look[LOOKKEY[n]]=v;else if(n==='PivotX')e.pivot.x=v;else if(n==='PivotY')e.pivot.y=v;else if(n==='Text')e.text.content=v;else e.settings[n]=v;};
+    const put=v=>{if(n in LOOKKEY)e.look[LOOKKEY[n]]=v;else if(n==='PivotX')e.pivot.x=v;else if(n==='PivotY')e.pivot.y=v;else if(n==='Text'||n==='Canvas')e.text.content=v;else e.settings[n]=v;};
     const base=get();
     if(d==='Axis 1') put(propType(n)==='col'?mixCol(base,'#ff4040',(sg.axis+1)/2):ANGLE(n)?base+90*sg.axis:base*(1+0.6*sg.axis));
     else if(d==='Time') put(ANGLE(n)?base+60*sg.t:base*(1+0.5*Math.sin(sg.t*2)));
@@ -697,12 +699,11 @@ function renderDraw(){
     :UI.view==='Synapse'?(live?`Through a Synapse, live: Axis 1 = ${sg.axis.toFixed(2)}, Button 1 = ${sg.button?'on':'off'}. The orange cross is the Synapse's X, Y = 0, 0.`:'Through a Synapse: pick what drives each row under Into a Synapse below (switch a property\'s In Synapse on first).')
     :({Line:'Drag S and E to place the two points. Orange = pivot.',Path:'Drag a point to move it. Click empty space to add a point at the end. Right-click a point to remove it. Orange = pivot.',
        Custom:'The shape comes from the x and y typed under StarCalc. Orange = pivot.'}[E.shape]||'Drag the orange pivot. The dashed box is the shape\'s own box (−1..1); its 9 grey dots are the quick picks.');
-  document.getElementById('drawhint').textContent=(E.look.shown?'':'Visible is off: nothing is drawn. ')+hint;
-  // type-writer and live Synapse animation
-  clearInterval(twTimer); cancelAnimationFrame(anim);
-  if(E.shape==='Text'&&e.settings.TypeWriter&&e.look.shown){const t=svg.querySelector('text.tw'),full=e.text.content;let k=0;
-    twTimer=setInterval(()=>{k=(k+1)%(full.length+8);t.textContent=full.slice(0,Math.min(k,full.length));},1000/Math.max(1,e.settings.TypeWriterSpeed));}
-  else if(live&&!frozenVB) anim=requestAnimationFrame(renderDraw);
+  const canv=E.canvas&&{Engram:'"Sample" is only here to show the font and size. A Text canvas has no words of its own.',NeuroNode:'Straight into a NeuroNode a Text canvas draws nothing, because its text comes from a Synapse. For a label, use Text box.',Synapse:E.enabled.has('Canvas')?(live?'':'The canvas is empty. Pick Chat text for Canvas under Into a Synapse below.'):'Canvas is off: nothing is drawn.'}[UI.view];
+  document.getElementById('drawhint').textContent=(E.look.shown?'':'Visible is off: nothing is drawn. ')+(canv||hint);
+  // live Synapse animation
+  cancelAnimationFrame(anim);
+  if(live&&!frozenVB) anim=requestAnimationFrame(renderDraw);
 }
 function currentScale(svg){const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal;return vb&&vb.width?r.width/vb.width:1;}
 
@@ -724,7 +725,7 @@ const IDEAS={
  TickMarks:'Count ← an axis. Pair it with an Arc on the same Synapse: a dial with ticks.',
  BracketCorners:'Width / Height ← VizletWidth / VizletHeight: target brackets around the whole window. CornerArmLength ← an axis.',
  Heart:'Size ← Time: a heartbeat.',
- Text:'Words ← a text Signal (chat, Elite Intel): live text in this Engram\'s font. Colour ← alert. TypeWriter ← a button.',
+ Text:'Text canvas: chat or Elite Intel text, built by the Canvas formula in the Synapse. Text box: a label. Colour ← alert.',
  Custom:'Its settings (Size, Wobble, Petals...) can be driven from a Synapse, and the formula reads them. Wobble ← an axis: the petals grow with the stick.'};
 function renderBottom(){
   const T=document.getElementById('tabs');
@@ -735,10 +736,10 @@ function renderBottom(){
   if(UI.tab==='syn'){
     const props=nodeProps(E).filter(n=>E.enabled.has(n));
     B.innerHTML=`<div class="weak" style="font-size:12px">Each property with <b style="color:#ddd">In Synapse</b> on becomes a row on the Synapse it plugs into; a Signal, a Vizlet size or a formula then drives it. Pick a demo driver below and the preview shows it (<span class="gobtn" data-go="syn" style="margin:0;padding:0 6px">Through a Synapse</span>).</div>
-      <div class="drv">${props.length?props.map(n=>{const t=propType(n);return `<span class="n" title="${esc(n)}">${n==='GridStyle'?'Style':n}</span><span class="stpick">${DRIVES[t].map(d=>`<span class="stb ${(UI.drive[n]||'Own')===d?'on':''}" data-drv="${n}" data-d="${d}">${d==='Own'?'Own value':d}</span>`).join('')}${t==='pick'?'<span class="weak" style="align-self:center">a typed formula can pick</span>':''}</span>`;}).join('')
+      <div class="drv">${props.length?props.map(n=>{const t=propType(n);return `<span class="n" title="${esc(n)}">${n==='GridStyle'?'Style':n}</span><span class="stpick">${DRIVES[t].map(d=>`<span class="stb ${(UI.drive[n]||'Own')===d?'on':''}" data-drv="${n}" data-d="${d}">${d==='Own'?(n==='Canvas'?'Empty':'Own value'):d}</span>`).join('')}${t==='pick'?'<span class="weak" style="align-self:center">a typed formula can pick</span>':''}</span>`;}).join('')
         :'<span class="weak" style="grid-column:1/-1">Nothing is switched on yet: turn on In Synapse for a property on the node.</span>'}</div>
       <div><span class="prop">Ideas for ${esc(shapeLabel(E.shape))}:</span> ${esc(IDEAS[E.shape]||'')}</div>
-      <div class="weak" style="margin-top:4px">Position, rotation and scale come from Kinesis; glow, shadow and gradient from Glia (graph editor mockup). Axis 1 here is a demo stick that wobbles by itself; Time counts seconds.</div>`;
+      <div class="weak" style="margin-top:4px">Position, rotation, scale, transitions (typewriter, fade in, slide in) and animations (wave, shake, scroll) come from Kinesis; glow, shadow and gradient from Glia (graph editor mockup). Axis 1 here is a demo stick that wobbles by itself; Time counts seconds.</div>`;
     B.querySelectorAll('[data-drv]').forEach(x=>x.onclick=()=>{UI.drive[x.dataset.drv]=x.dataset.d;if(x.dataset.d!=='Own')UI.view='Synapse';renderAll();});
   } else {
     const grid=E.shape==='Grid';
@@ -798,7 +799,7 @@ function bindPicker(p,ta){
 function renderAll(){document.getElementById('edtitle').textContent='Engram editor: '+E.name;renderLib();renderNode();renderModebar();renderDraw();renderBottom();}
 document.getElementById('notesbtn').onclick=()=>{const n=document.getElementById('notes'),on=n.style.display!=='block';n.style.display=on?'block':'none';document.getElementById('notesbtn').classList.toggle('on',on);};
 addEventListener('resize',()=>renderDraw());
-{const q=new URLSearchParams(location.search),pn=q.get('preset'),nm=q.get('name');
+{const q=new URLSearchParams(location.search),pn=q.get('preset')==='Text'?'Text box':q.get('preset'),nm=q.get('name');
  const pr=presetNamed(pn||'')||presetNamed('Circle');applyPreset(pr,E);if(!pn)E.settings={Width:60,Height:60};E.name=nm||('New '+pr.name);}
 document.getElementById('edtitle').textContent='Engram editor';
 renderAll();

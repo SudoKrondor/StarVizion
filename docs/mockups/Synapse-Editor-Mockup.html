@@ -176,13 +176,15 @@
     <li><b>Formula:</b> drag a piece into the big box, drop it on a row, or double-click it. Pieces join with + by themselves. A function arrives with gold gaps such as <span style="font-family:Consolas">‹value›</span>: drop a piece on a gap to fill it. Double-clicking a function with text selected wraps it round that text.</li>
     <li><b>Preview:</b> the Vizlet window, or Close up. Signals move by themselves until you take hold of their slider.</li>
   </ul>
+  <b>Kinesis (Alan, 2026-12-22):</b> Transform, Transitions (how it arrives and leaves) and Animations (what it keeps doing). They combine, and each setting has its In Synapse switch. Transitions play when the drawing appears and, on text, when its words change. Typewriter and Scroll long lines work on text only; on other shapes Fade in and Wave act on the whole drawing. A line scrolls only when it is wider than the Vizlet (send chat lines until the long one comes). Pulse and flicker stay on Glia, because they change the light, not the movement.<br>
+  <b>Text Box and Text Canvas (Alan, 2026-12-22):</b> a Text Box is a label with its own words. A Text Canvas has none: its Canvas formula starts empty here, and only what you put in it is drawn. The two never mix.<br>
   <b>From the StarCalc design doc:</b> the functions, signs, <span style="font-family:Consolas">time</span>, colours typed as #RRGGBB, and <span style="font-family:Consolas">engram.Width</span> for an Engram's own value.<br>
   <b>My choices, to check:</b>
   <ul>
     <li>Kinesis and Glia own values are also written <span style="font-family:Consolas">engram.X</span>, <span style="font-family:Consolas">engram.Glow</span>.</li>
     <li>A Signal dropped on a colour row blends from the Engram's colour to red; change the red in the box. A button dropped on a row of choices flips between the first two.</li>
     <li>All formulas tab, with named steps (locals) above the rows, and Outputs on the node as on the graph.</li>
-    <li>The Text fields follow the Engram editor (FontSize, TypeWriter...). The graph editor's Text box still lists Size and Width.</li>
+    <li>The Text fields follow the Engram editor (FontSize, Bold...). The graph editor's Text box still lists Size and Width.</li>
   </ul>
   <span class="weak">Outline alignment is not drawn in the preview. Glia's gradient stops are edited on its node, so they are only shown here. Click Notes again to close.</span>
 </div>
@@ -222,8 +224,10 @@ const LOOK0={Visible:true,Fill:true,Colour:'#ffffff',FillAlpha:1,OutlineOn:false
 const n_=(...a)=>a.map(x=>[x,'num',x]);
 function mkE(id,label,preset,colour,draws,own,on){return {id,kind:'eng',label,name:'New '+label,preset,on:false,open:'draws',en:new Set(on),v:{...LOOK0,Colour:colour,...own},
   groups:[['draws','WHAT IT DRAWS',[['Visible','bool','Visible'],...draws]],['look','LOOK',LOOK],['pivot','PIVOT',[['PivotX','num','Pivot X'],['PivotY','num','Pivot Y']]]]};}
+const isTxt=e=>e.id==='text'||e.id==='canvas',wordsOf=(e,v)=>String((e.id==='canvas'?v.Canvas:v.Text)??'');
 const ENGS=[
- mkE('text','Text Box','Text','#ffffff',[['Text','txt','Text'],['Alignment','txt','Alignment',['Left','Centre','Right']],['FontSize','num','FontSize'],['Bold','bool','Bold'],['Italic','bool','Italic'],['TypeWriter','bool','TypeWriter'],['TypeWriterSpeed','num','TypeWriterSpeed']],{Text:'Text',Alignment:'Centre',FontSize:20,Bold:true,Italic:false,TypeWriter:false,TypeWriterSpeed:20},['Text','Colour']),
+ mkE('text','Text Box','Text box','#ffffff',[['Text','txt','Text'],['Alignment','txt','Alignment',['Left','Centre','Right']],['FontSize','num','FontSize'],['Bold','bool','Bold'],['Italic','bool','Italic']],{Text:'Text',Alignment:'Centre',FontSize:20,Bold:true,Italic:false},['Text','Colour']),
+ mkE('canvas','Text Canvas','Text canvas','#ffffff',[['Canvas','txt','Canvas'],['Alignment','txt','Alignment',['Left','Centre','Right']],['FontSize','num','FontSize'],['Bold','bool','Bold'],['Italic','bool','Italic']],{Canvas:'',Alignment:'Centre',FontSize:20,Bold:true,Italic:false},['Canvas','Colour']),
  mkE('circle','Circle','Circle','#4fb3ff',n_('Width','Height'),{Width:60,Height:60},['Width','Height','Colour']),
  mkE('square','Square','Square','#7fd39a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:60,Height:60,RoundedCorners:false,CornerRadius:10},['Width','Height','Colour']),
  mkE('bar','Bar','Bar','#ffb31a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:140,Height:16,RoundedCorners:false,CornerRadius:6,PivotX:-1},['Width','Colour']),
@@ -232,8 +236,12 @@ const ENGS=[
  mkE('line','Line','Line','#ff7f6b',[...n_('Thickness','BendAmount'),['Dashed','bool','Dashed'],...n_('DashLength','GapLength')],{Thickness:3,BendAmount:0,Dashed:false,DashLength:6,GapLength:4},['BendAmount','Colour']),
  mkE('grid','Grid','Grid','#3b6f8f',[...n_('Width','Height','Columns','Rows','Thickness'),['Border','bool','Border']],{Width:300,Height:200,Columns:6,Rows:4,Thickness:1,Border:true},['Width','Height']),
 ];
-const KIN={id:'kin',kind:'kin',label:'Kinesis',name:'New Kinesis',on:false,open:'moves',en:new Set(['X','Y']),v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1},
-  groups:[['moves','MOVES',[['X','num','Position X'],['Y','num','Position Y'],['Rotation','num','Rotation'],['ScaleX','num','Scale X'],['ScaleY','num','Scale Y']]]]};
+const KIN={id:'kin',kind:'kin',label:'Kinesis',name:'New Kinesis',on:false,open:'transitions',en:new Set(['X','Y']),v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1,TypeWriter:true,TypeWriterSpeed:20,FadeIn:false,FadeInTime:0.5,SlideIn:false,SlideFrom:'Left',SlideInTime:0.5,LeaveSame:false,Wave:false,WaveHeight:4,WaveSpeed:1,Shake:false,ShakeAmount:2,ScrollLong:false,ScrollSpeed:60},
+  groups:[['transform','TRANSFORM',[['X','num','Position X'],['Y','num','Position Y'],['Rotation','num','Rotation'],['ScaleX','num','Scale X'],['ScaleY','num','Scale Y']]],
+   ['transitions','TRANSITIONS',[['TypeWriter','bool','Typewriter'],['TypeWriterSpeed','num','Letters a second'],['FadeIn','bool','Fade in'],['FadeInTime','num','Fade seconds'],['SlideIn','bool','Slide in'],['SlideFrom','txt','Slide from',['Left','Right','Top','Bottom']],['SlideInTime','num','Slide seconds'],['LeaveSame','bool','Leave the same way']]],
+   ['animations','ANIMATIONS',[['Wave','bool','Wave'],['WaveHeight','num','Wave height'],['WaveSpeed','num','Wave speed'],['Shake','bool','Shake'],['ShakeAmount','num','Shake amount'],['ScrollLong','bool','Scroll long lines'],['ScrollSpeed','num','Scroll speed']]]]};
+const DEP={TypeWriterSpeed:'TypeWriter',FadeInTime:'FadeIn',SlideFrom:'SlideIn',SlideInTime:'SlideIn',WaveHeight:'Wave',WaveSpeed:'Wave',ShakeAmount:'Shake',ScrollSpeed:'ScrollLong'}; // an effect's settings show once it is on
+const TEXTONLY=new Set(['TypeWriter','ScrollLong']);
 const STOPS=[[0,'#ff3b3b'],[.3,'#ffb31a'],[.65,'#3dd68c'],[1,'#3d9bff']];
 const GLIA={id:'glia',kind:'glia',label:'Glia',name:'New Glia',on:false,open:'glow',en:new Set(['Glow']),
   v:{Glow:4,GlowColour:'#7fd4ff',GlowSize:8,Opacity:1,BlendMode:'Normal',EdgeFade:0,InnerGlow:0,InnerGlowColour:'#ffffff',InnerGlowSize:4,ShadowX:3,ShadowY:3,ShadowBlur:4,ShadowColour:'#000000',ShadowAlpha:0,Blur:0,TintColour:'#ff7f6b',TintAmount:0,GradientType:'Linear',GradientAngle:0,GradientAmount:0,PulseSpeed:1,PulseAmount:0,Flicker:0},
@@ -257,11 +265,11 @@ const ITEMS=[...SIG,...ENGS,KIN,GLIA,YT], item=id=>ITEMS.find(i=>i.id===id);
 const HEAD={eng:['ENGRAM','#6b5a12','#f3e6a3'],kin:['KINESIS','#4a2f6b','#e2ccff'],glia:['GLIA','#14514a','#b8f2ea'],plug:['PLUGIN','#6b3a12','#ffd9b0']};
 
 /* ---------- state ---------- */
-const S={name:'chat text',rows:{},units:{X:'fit',Y:'fit'},locals:[],outs:[],sel:{k:'row',f:'Text'},open:'text',tab:'one',filled:false,view:'viz',vw:400,vh:300,ghost:false};
-['sig_LateralThrust','sig_Throttle','text','kin','glia','yt'].forEach(i=>item(i).on=true);
+const S={name:'chat text',rows:{},units:{X:'fit',Y:'fit'},locals:[],outs:[],sel:{k:'row',f:'Canvas'},open:'canvas',hide:false,tab:'one',filled:false,view:'viz',vw:400,vh:300,ghost:false};
+['sig_LateralThrust','sig_Throttle','canvas','kin','glia','yt'].forEach(i=>item(i).on=true);
 const rowOf=f=>S.rows[f]||(S.rows[f]={input:null,inv:false,formula:null});
 rowOf('X').input='LateralThrust'; Object.assign(rowOf('Y'),{input:'Throttle',inv:true});
-rowOf('Text').formula='SuperchatShowing ? SuperchatAuthor + " sent " + SuperchatAmount : ChatAuthor + ": " + ChatMessage';
+// the Canvas formula starts empty
 const engsOn=()=>ENGS.filter(e=>e.on);
 function rowList(){ // Kinesis, then Engrams, then Glia: every field switched on
   const E=engsOn(),out=[];if(!E.length)return out;
@@ -381,8 +389,10 @@ function shape(e,v){const L=v,fa=L.FillAlpha,fill=L.Fill?`fill="${L.Colour}" fil
   const st=`${fill} ${L.OutlineOn&&o?`stroke="${L.OutlineColour}" stroke-opacity="${L.OutlineAlpha}" stroke-width="${o}" stroke-linejoin="round" ${dash}`:''}`;
   const ln=(w,x='')=>`fill="none" stroke="${L.Colour}" stroke-opacity="${L.Fill?fa:0}" stroke-width="${Math.max(0,w)}" ${x}`,W=Math.abs(v.Width),H=Math.abs(v.Height);
   switch(e.id){
-  case 'text':{let s=String(v.Text);if(v.TypeWriter)s=s.slice(0,Math.floor((performance.now()-T0)/1000*Math.max(0,v.TypeWriterSpeed))%(s.length+12));const an={Left:'start',Centre:'middle',Right:'end'}[v.Alignment];
-    const wd=textW(String(v.Text),v),x=v.Alignment==='Left'?-wd/2:v.Alignment==='Right'?wd/2:0;return `<text x="${x}" text-anchor="${an}" dominant-baseline="central" font-family="Segoe UI,Inter,sans-serif" font-size="${Math.max(0,v.FontSize)}" font-weight="${v.Bold?700:400}" font-style="${v.Italic?'italic':'normal'}" ${st}>${esc(s)}</text>`;}
+  case 'text':case 'canvas':{const s=wordsOf(e,v),x=v._fx,wd=textW(s,v),at=`dominant-baseline="central" font-family="Segoe UI,Inter,sans-serif" font-size="${Math.max(0,v.FontSize)}" font-weight="${v.Bold?700:400}" font-style="${v.Italic?'italic':'normal'}" ${st}`;
+    if(!x||!(v.TypeWriter||v.FadeIn||v.Wave)){const an={Left:'start',Centre:'middle',Right:'end'}[v.Alignment];return `<text x="${v.Alignment==='Left'?-wd/2:v.Alignment==='Right'?wd/2:0}" text-anchor="${an}" ${at}>${esc(s)}</text>`;}
+    const c=[...s];let pre='';return c.map((ch,i)=>{const px=-wd/2+textW(pre,v);pre+=ch;if(ch===' ')return '';const a=letterIn(v,x.age,i,c.length);if(a<=0)return '';
+      return `<text x="${f2(px)}" y="${v.Wave?f2(waveAt(v,x.time,i)):0}" ${a<1?`opacity="${f2(a)}"`:''} ${at}>${esc(ch)}</text>`;}).join('');}
   case 'circle':return `<ellipse rx="${W/2}" ry="${H/2}" ${st}/>`;
   case 'square':case 'bar':return `<rect x="${-W/2}" y="${-H/2}" width="${W}" height="${H}" rx="${v.RoundedCorners?Math.max(0,v.CornerRadius):0}" ${st}/>`;
   case 'star':{const n=Math.max(2,Math.min(100,Math.round(v.PointCount)));return `<polygon points="${[...Array(n*2)].map((_,i)=>{const a=R(v.StartAngle+180*i/n),r=i%2?v.InnerRadius:v.OuterRadius;return f2(Math.cos(a)*r)+','+f2(Math.sin(a)*r);}).join(' ')}" ${st}/>`;}
@@ -393,11 +403,29 @@ function shape(e,v){const L=v,fa=L.FillAlpha,fill=L.Fill?`fill="${L.Colour}" fil
   }}
 const mctx=document.createElement('canvas').getContext('2d');
 function textW(s,v){mctx.font=`${v.Italic?'italic ':''}${v.Bold?700:400} ${Math.max(1,v.FontSize)}px "Segoe UI",Inter,sans-serif`;return mctx.measureText(s).width;}
-function boxOf(e,v){return e.id==='text'?[textW(String(v.Text),v),v.FontSize*1.2]:e.id==='star'?[v.OuterRadius*2,v.OuterRadius*2]:e.id==='arc'?[v.Radius*2,v.Radius*2]:e.id==='line'?[120,0]:[Math.abs(v.Width),Math.abs(v.Height)];}
+function boxOf(e,v){return isTxt(e)?[textW(wordsOf(e,v),v),v.FontSize*1.2]:e.id==='star'?[v.OuterRadius*2,v.OuterRadius*2]:e.id==='arc'?[v.Radius*2,v.Radius*2]:e.id==='line'?[120,0]:[Math.abs(v.Width),Math.abs(v.Height)];}
+/* transitions and animations (Kinesis). age = seconds since it arrived, or since its words changed */
+const FXS={},n0=x=>Math.max(0,x);
+const waveAt=(v,t,i)=>Math.sin(t*v.WaveSpeed*2*Math.PI-i*.55)*v.WaveHeight;
+function letterIn(v,age,i,n){const T=n0(v.FadeInTime),born=v.TypeWriter?(i+1)/Math.max(.1,v.TypeWriterSpeed):v.FadeIn?i/Math.max(1,n)*T*.7:0;
+  if(!v.FadeIn)return age>=born?1:0;const d=v.TypeWriter?T:T*.3;return d?Math.max(0,Math.min(1,(age-born)/d)):age>=born?1:0;}
+function fxLen(e,v){const n=[...wordsOf(e,v)].length,t=isTxt(e);
+  return Math.max(v.FadeIn?n0(v.FadeInTime):0,v.SlideIn?n0(v.SlideInTime):0,t&&v.TypeWriter?n/Math.max(.1,v.TypeWriterSpeed)+(v.FadeIn?n0(v.FadeInTime):0):0);}
+function fxAge(e,v,time){ // null = nothing to draw
+  const seen=v.Visible&&!S.hide,key=[isTxt(e)?wordsOf(e,v):'',v.TypeWriter,v.FadeIn,v.SlideIn,v.SlideFrom].join('|'),m=FXS[e.id]||(FXS[e.id]={seen:false,key,t0:time,t1:-1e9});
+  if(seen&&(!m.seen||m.key!==key))m.t0=time;if(!seen&&m.seen)m.t1=time;m.seen=seen;if(seen)m.key=key;
+  if(seen)return time-m.t0;if(!v.LeaveSame)return null;const left=fxLen(e,v)-(time-m.t1);return left>0?left:null;}
 function drawOne(e,v,i,time,close){
-  if(!v.Visible)return '';
+  const age=fxAge(e,v,time);if(age===null)return '';
+  v._fx={age,time};
   const [bw,bh]=boxOf(e,v),px=v.PivotX*bw/2,py=v.PivotY*bh/2,cl=(a,m)=>Math.max(-m,Math.min(m,a));
-  const X=close?0:cl(S.units.X==='fit'?v.X*S.vw/2:v.X,S.vw/2),Y=close?0:cl(S.units.Y==='fit'?v.Y*S.vh/2:v.Y,S.vh/2);
+  let X=close?0:cl(S.units.X==='fit'?v.X*S.vw/2:v.X,S.vw/2),Y=close?0:cl(S.units.Y==='fit'?v.Y*S.vh/2:v.Y,S.vh/2);
+  if(v.SlideIn){const u=v.SlideInTime>0?Math.min(1,age/v.SlideInTime):1,k=(1-u)**3,w=bw*Math.abs(v.ScaleX)/2,h=bh*Math.abs(v.ScaleY)/2,H=OUT.cw?OUT.cw/2:S.vw/2,f=v.SlideFrom;
+    if(f==='Left')X-=k*((close?H:S.vw/2)+w+X);if(f==='Right')X+=k*((close?H:S.vw/2)+w-X);if(f==='Top')Y-=k*((close?H/2:S.vh/2)+h+Y);if(f==='Bottom')Y+=k*((close?H/2:S.vh/2)+h-Y);}
+  if(v.ScrollLong&&isTxt(e)&&!close){const w=bw*Math.abs(v.ScaleX);if(w>S.vw)X=S.vw/2+w/2-(age*n0(v.ScrollSpeed))%(w+S.vw);}
+  if(v.Shake){const r=k=>(Math.abs(Math.sin(Math.floor(time*24)*k+i)*43758.5)%1*2-1)*v.ShakeAmount;X+=r(12.9);Y+=r(78.2);}
+  if(!isTxt(e)&&v.Wave)Y+=waveAt(v,time,0);
+  const fadeAll=!isTxt(e)&&v.FadeIn?(v.FadeInTime>0?Math.min(1,age/v.FadeInTime):1):1;
   let inner=shape(e,v),defs='',filt='',op=1,mode='';
   if(GLIA.on){const g=v,id='f'+i,s=x=>Math.max(0,x)/2;let F='',r='SourceGraphic';
     if(g.GradientAmount>0){const a=R(g.GradientAngle),st=STOPS.map(([p,c])=>`<stop offset="${p}" stop-color="${c}"/>`).join(''),hw=bw/2||1,hh=bh/2||1,k=Math.abs(Math.cos(a))*hw+Math.abs(Math.sin(a))*hh;
@@ -414,9 +442,10 @@ function drawOne(e,v,i,time,close){
     if(F){F+=`<feMerge>${[...under,r].map(x=>`<feMergeNode in="${x}"/>`).join('')}</feMerge>`;const w=Math.max(bw,40)*.6+60,h=Math.max(bh,40)*.6+60;defs+=`<filter id="${id}" filterUnits="userSpaceOnUse" x="${-w}" y="${-h}" width="${2*w}" height="${2*h}" color-interpolation-filters="sRGB">${F}</filter>`;filt=`filter="url(#${id})"`;}
     op=Math.max(0,Math.min(1,g.Opacity))*(1-Math.max(0,Math.min(1,g.PulseAmount))*(.5+.5*Math.sin(time*g.PulseSpeed*2*Math.PI)))*(1-Math.max(0,Math.min(1,g.Flicker))*(Math.abs(Math.sin(Math.floor(time*14)*78.233)*43758.5)%1));
     mode={Add:'plus-lighter',Screen:'screen',Multiply:'multiply'}[g.BlendMode]||'';}
+  op*=fadeAll;
   return `<defs>${defs}</defs><g transform="translate(${f2(X)} ${f2(Y)}) rotate(${f2(v.Rotation)}) scale(${v.ScaleX} ${v.ScaleY}) translate(${f2(-px)} ${f2(-py)})" opacity="${op}" ${mode?`style="mix-blend-mode:${mode}"`:''}><g ${filt}>${inner}</g></g>`;}
 function draw(F){const svg=$('#draw'),close=S.view==='close',E=engsOn(),r=svg.getBoundingClientRect(),asp=r.width/Math.max(1,r.height);
-  let w=S.vw*1.06,h=S.vh*1.06;if(close){w=60;h=40;E.forEach(e=>{const [a,b]=boxOf(e,e.id==='text'?F.fin.get(e):e.v),p=1+Math.max(Math.abs(e.v.PivotX),Math.abs(e.v.PivotY));w=Math.max(w,a*p*1.25+30);h=Math.max(h,b*p*1.25+30);});}
+  let w=S.vw*1.06,h=S.vh*1.06;if(close){w=60;h=40;E.forEach(e=>{const [a,b]=boxOf(e,isTxt(e)?F.fin.get(e):e.v),p=1+Math.max(Math.abs(e.v.PivotX),Math.abs(e.v.PivotY));w=Math.max(w,a*p*1.25+30);h=Math.max(h,b*p*1.25+30);});}
   if(w/h<asp)w=h*asp;else h=w/asp;
   if(close){OUT.cw=OUT.cw?Math.max(w,OUT.cw*.98):w;h=OUT.cw/asp;w=OUT.cw;} // no jumping while words change
   svg.setAttribute('viewBox',`${-w/2} ${-h/2} ${w} ${h}`);
@@ -431,7 +460,7 @@ const ICON={num:'<svg viewBox="0 0 44 26"><path d="M6 13h32M6 13l5-5M6 13l5 5M38
  kin:'<svg viewBox="0 0 44 26"><path d="M22 2v22M10 13h24M22 2l-3 4M22 2l3 4M22 24l-3-4M22 24l3-4M10 13l4-3M10 13l4 3M34 13l-4-3M34 13l-4 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
  glia:'<svg viewBox="0 0 44 26"><circle cx="22" cy="13" r="4.5" fill="currentColor"/><circle cx="22" cy="13" r="8" fill="none" stroke="currentColor" opacity=".6" stroke-width="2"/><circle cx="22" cy="13" r="11.5" fill="none" stroke="currentColor" opacity=".3" stroke-width="2"/></svg>',
  plug:'<svg viewBox="0 0 44 26"><rect x="9" y="4" width="26" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M19 9l8 4-8 4z" fill="currentColor"/></svg>'};
-function tileIcon(o){if(o.kind!=='eng')return ICON[o.kind];const v={...o.v,Colour:'#fff',PivotX:0,PivotY:0};if(o.id==='text')v.Text='Abc';if(o.id==='line')Object.assign(v,{Thickness:8,BendAmount:18});if(o.id==='grid')v.Thickness=5;if(o.id==='bar')v.Height=26;if(o.id==='arc')v.Thickness=14;
+function tileIcon(o){if(o.kind!=='eng')return ICON[o.kind];const v={...o.v,Colour:'#fff',PivotX:0,PivotY:0};if(isTxt(o))v[o.id==='canvas'?'Canvas':'Text']=o.id==='canvas'?'“ … ”':'Abc';if(o.id==='line')Object.assign(v,{Thickness:8,BendAmount:18});if(o.id==='grid')v.Thickness=5;if(o.id==='bar')v.Height=26;if(o.id==='arc')v.Thickness=14;
   let [w,h]=boxOf(o,v);if(o.id==='line')h=50;w*=1.12;h*=1.12;return `<svg viewBox="${-w/2} ${-h/2} ${w} ${h}">${shape(o,v)}</svg>`;}
 function renderLeft(){
   const set=(t,sub,list)=>`<div class="lhead">${t}<i>${sub}</i></div><div class="tiles">${list.map(o=>`<div class="tile ${o.on?'on':''} ${S.open===o.id&&o.on?'open':''}" data-tile="${o.id}" style="--tc:${TC[o.kind]};--tb:${dark(TC[o.kind])}" data-tip="${o.on?(o.groups?'Click to see its fields below. The small switch unplugs it.':'Plugged in. Click to unplug.'):'Click to plug it into the Synapse.'}"><span class="ic">${tileIcon(o)}</span><b>${esc(o.label)}</b><span class="tgl ${o.on?'on':''}" data-sw="${o.id}"><i></i></span></div>`).join('')}</div>`;
@@ -446,16 +475,16 @@ function renderFields(){const o=item(S.open),h=$('#fields');
   if(!o||!o.on||!o.groups){h.innerHTML='<div class="emptyhint" style="padding:12px">Plug in an Engram, Kinesis, Glia or YouTube above, and its fields show here with their In Synapse switches.</div>';return;}
   const [k,tint,tag]=HEAD[o.kind],yt=o===YT;
   h.innerHTML=`<div class="title" style="background:${tint}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</span><span class="kindtag" style="color:${tag}">${k}</span>${o.kind==='eng'?`<span class="ebtn" style="margin-left:auto;font-weight:400;font-size:11px" data-edit="1" data-tip="Open this Engram in the Engram editor">Edit</span>`:''}</div><div id="fbody">${o.groups.map(([g,t,fs])=>{const n=fs.filter(f=>o.en.has(f[0])).length,op=o.open===g;
-    return `<div class="esec"><div class="ehead" data-g="${g}">${op?'⏷':'⏵'} ${t} ${n&&!op?`<i>(${n} in Synapse)</i>`:''}</div>${op?`<div class="eg"><span class="enh"></span><span class="enh"></span><span class="enh">In Synapse</span>${g==='gradient'?`<span>Stops</span><span><span style="flex:1;height:11px;border:1px solid #555;border-radius:3px;background:linear-gradient(90deg,${STOPS.map(([p,c])=>c+' '+p*100+'%').join(',')})"></span></span><span class="weak" style="justify-self:center" data-tip="Stops are edited on the Glia node">–</span>`:''}${fs.map(([f,ty,l,ch])=>`<span>${esc(l)}</span>${ctl(o,f,ty,ch,yt)}<span class="tgl ${o.en.has(f)?'on':''}" data-en="${f}" data-tip="${yt?'On: a piece for formulas, at right':'On: a row in the Synapse'}"><i></i></span>`).join('')}</div>`:''}</div>`;}).join('')}</div>`;
+    return `<div class="esec"><div class="ehead" data-g="${g}">${op?'⏷':'⏵'} ${t} ${n&&!op?`<i>(${n} in Synapse)</i>`:''}</div>${op?`<div class="eg"><span class="enh"></span><span class="enh"></span><span class="enh">In Synapse</span>${g==='gradient'?`<span>Stops</span><span><span style="flex:1;height:11px;border:1px solid #555;border-radius:3px;background:linear-gradient(90deg,${STOPS.map(([p,c])=>c+' '+p*100+'%').join(',')})"></span></span><span class="weak" style="justify-self:center" data-tip="Stops are edited on the Glia node">–</span>`:''}${fs.filter(([f])=>!DEP[f]||!(DEP[f] in o.v)||o.v[DEP[f]]||o.en.has(DEP[f])||o.en.has(f)).map(([f,ty,l,ch])=>`<span${DEP[f]?' style="padding-left:12px;color:var(--weak)"':''}>${esc(l)}${TEXTONLY.has(f)?' <i class="weak" style="font-size:10px;margin-left:4px">text only</i>':''}</span>${ctl(o,f,ty,ch,yt)}<span class="tgl ${o.en.has(f)?'on':''}" data-en="${f}" data-tip="${yt?'On: a piece for formulas, at right':f==='Canvas'?'On: the canvas is here in the Synapse, and a formula makes its text. Off: it stays empty.':'On: a row in the Synapse'}"><i></i></span>`).join('')}</div>`:''}</div>`;}).join('')}</div>`;
   const re=()=>{OUT.cw=0;renderLeft();renderNode();renderEditor();};
   h.querySelectorAll('[data-g]').forEach(x=>x.onclick=()=>{o.open=o.open===x.dataset.g?'':x.dataset.g;renderFields();});
   h.querySelectorAll('[data-en]').forEach(x=>x.onclick=()=>{const f=x.dataset.en;if(o.en.has(f)){o.en.delete(f);fixSel();}else{o.en.add(f);if(!yt)S.sel={k:'row',f};}renderAll();});
   h.querySelectorAll('input.te').forEach(i=>commitText(i,v=>{const f=i.dataset.f;if(i.dataset.t==='num'){const n=parseFloat(v);if(isFinite(n))o.v[f]=n;}else o.v[f]=v;re();}));
-  h.querySelectorAll('input[type=checkbox]').forEach(i=>i.onchange=()=>{o.v[i.dataset.f]=i.checked;re();});
+  h.querySelectorAll('input[type=checkbox]').forEach(i=>i.onchange=()=>{o.v[i.dataset.f]=i.checked;re();if(o===KIN)$$('[data-row]').length&&renderFields();});
   h.querySelectorAll('input[type=color]').forEach(i=>i.oninput=()=>{o.v[i.dataset.f]=i.value;renderNode();});
   h.querySelectorAll('[data-ch]').forEach(i=>i.onclick=()=>{o.v[i.dataset.f]=i.dataset.ch;re();});
   const ed=h.querySelector('[data-edit]');if(ed)ed.onclick=()=>{location.href=`Engram-Mockup.html?preset=${encodeURIComponent(o.preset)}&name=${encodeURIComponent(o.name)}`;};}
-function ctl(o,f,t,ch,ro){const v=o.v[f];if(ro)return `<span class="val" data-yv="${f}"></span>`;
+function ctl(o,f,t,ch,ro){const v=o.v[f];if(f==='Canvas')return '<span></span>';if(ro)return `<span class="val" data-yv="${f}"></span>`;
   if(ch)return `<span class="stpick" style="gap:2px">${ch.map(c=>`<span class="stb ${v===c?'on':''}" data-f="${f}" data-ch="${c}" style="padding:0 4px;font-size:10px">${c}</span>`).join('')}</span>`;
   if(t==='bool')return `<input type="checkbox" data-f="${f}" ${v?'checked':''}>`;if(t==='col')return `<input type="color" class="ecol" data-f="${f}" value="${v}">`;
   return `<input class="te" data-f="${f}" data-t="${t}" value="${esc(v)}" style="width:${t==='txt'?110:58}px">`;}
@@ -469,7 +498,7 @@ function renderNode(){
   const viz=n=>{const u=users(n);return `<div class="prow viz ${u.length?'':'empty'}">${hole('num',u.length>0)}<div class="grow"><span class="lbl">${n==='VizletWidth'?'Vizlet Width':'Vizlet Height'}</span><span class="pchip" data-ins="${n}" data-type="num" style="background:${dark(TC.num)};border-color:${TC.num}">${n==='VizletWidth'?S.vw:S.vh}</span><span class="usedby ${u.length?'':'no'}">${u.length?'used by '+esc(u.join(', ')):'not used'}</span></div></div>`;};
   const row=r=>{const f=r.f,xy=f==='X'||f==='Y',pl=r.r.input&&r.r.formula==null,ty=pl?(names()[r.r.input]||r.type):r.type;
     return `<div class="prow ${S.sel.k==='row'&&S.sel.f===f?'sel':''}" data-row="${f}">${hole(ty,pl)}<div class="grow">${xy?`<span class="round ${r.r.inv?'on':''}" data-inv="${f}" data-tip="${r.label}: ${r.r.inv?'Inverted':'Normal'}">${f==='X'?I.dblH:I.dblV}</span>`:`<span class="lbl" data-tip="${esc(r.label)}">${esc(r.label)}</span>`}
-     ${pl?`<span class="chip" style="background:${dark(TC[ty])};border-color:${TC[ty]}">${esc(r.r.input)}<span class="x" data-clear="${f}" data-tip="Unplug">×</span></span>`:r.formula!=null?`<span class="fxchip">ƒ ${esc(r.formula)}</span>`:`<span class="own">own value</span>`}${r.only?`<span class="onlyn">${esc(r.only)}</span>`:''}</div><span class="now" data-now="${f}"></span>${xy?`<span class="square" data-unit="${f}" data-tip="${S.units[f]==='fit'?'Fit: 1 = the edge of the window':'Pixels: 1 = 1 pixel from the centre'}">${S.units[f]==='fit'?I.fit:I.px}</span>`:''}</div>`;};
+     ${pl?`<span class="chip" style="background:${dark(TC[ty])};border-color:${TC[ty]}">${esc(r.r.input)}<span class="x" data-clear="${f}" data-tip="Unplug">×</span></span>`:r.formula!=null?`<span class="fxchip">ƒ ${esc(r.formula)}</span>`:`<span class="own">${f==='Canvas'?'empty':'own value'}</span>`}${r.only?`<span class="onlyn">${esc(r.only)}</span>`:''}</div><span class="now" data-now="${f}"></span>${xy?`<span class="square" data-unit="${f}" data-tip="${S.units[f]==='fit'?'Fit: 1 = the edge of the window':'Pixels: 1 = 1 pixel from the centre'}">${S.units[f]==='fit'?I.fit:I.px}</span>`:''}</div>`;};
   $('#nodewrap').innerHTML=`<div class="node"><div class="title" style="background:${tint}"><span id="synname" data-tip="Double-click to rename">${esc(S.name)}</span><span class="kindtag" style="color:#8fe3ef">${kind}</span>${E.length?`<span style="margin-left:auto">${outPiece('draw',S.name)}</span>`:''}</div>
    <div class="synbody"><div><div class="box" style="width:${344*cols}px"><div class="boxhead" style="color:#4fc56b"><span>Synapse properties</span>${R_.length?`<span class="ebtn ${S.filled?'on':''}" id="filled" style="font-weight:400;font-size:10px;padding:0 6px" data-tip="Show only the rows with a Signal or a formula">Filled only</span>`:''}</div>${viz('VizletWidth')}${viz('VizletHeight')}${shown.length?`<div style="display:grid;gap:4px;grid-auto-flow:column;grid-template-rows:repeat(${per},auto);grid-auto-columns:minmax(0,1fr)">${shown.map(row).join('')}</div>`:''}${E.length?R_.length?'':'<div class="emptyhint">Turn on In Synapse for a field at left to get its row here.</div>':'<div class="emptyhint">Nothing to draw yet. Plug in an Engram at left to get its properties.</div>'}</div>
    <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;width:344px">${E.map(e=>slot('eng',e.name,true,e.id)).join('')||slot('eng','an Engram goes here',false)}${[KIN,GLIA,YT].map(o=>o.on?slot(o.kind,o.name,true,o.id):'').join('')}</div></div>
@@ -497,18 +526,19 @@ function renderBars(){
   $$('[data-view]').forEach(x=>x.onclick=()=>{S.view=x.dataset.view;OUT.cw=0;renderBars();});$('#ghost').onclick=()=>{S.ghost=!S.ghost;renderBars();};
   $$('[data-vz]').forEach(i=>commitText(i,v=>{const n=parseFloat(v);if(isFinite(n)&&n>=40)S[i.dataset.vz]=Math.min(4000,n);renderBars();renderNode();}));
   const on=SIG.filter(s=>s.on);
-  $('#try').innerHTML=`<b>TRY IT</b>${on.map(s=>s.type==='num'?`<span class="sl"><span>${s.name}</span><input type="range" min="-1" max="1" step="0.01" data-sl="${s.name}"><span class="v" data-sv="${s.name}"></span><span class="stb ${s.auto?'on':''}" data-auto="${s.name}" data-tip="On: it moves by itself. Take the slider to move it yourself.">moves</span></span>`:`<span class="hold ${s.v?'down':''}" data-hold="${s.name}">hold ${s.name}</span>`).join('')}${YT.on?`<span class="stpick">${[['chat','chat line'],['superchat','Super Chat'],['membership','membership']].map(([k,l])=>`<span class="stb" data-ev="${k}">Send a ${l}</span>`).join('')}</span>`:''}${!on.length&&!YT.on?'<span class="weak">Plug in a Signal or YouTube at left to get something to play with. Without one, use time.</span>':''}`;
+  $('#try').innerHTML=`<b>TRY IT</b>${KIN.on?`<span class="stpick" style="flex-wrap:nowrap"><span class="stb" id="again" data-tip="Plays the transitions again">Play again</span><span class="stb ${S.hide?'on':''}" id="hide" data-tip="Hides the drawing, to see how it leaves. Click again to bring it back.">Hide</span></span>`:''}${on.map(s=>s.type==='num'?`<span class="sl"><span>${s.name}</span><input type="range" min="-1" max="1" step="0.01" data-sl="${s.name}"><span class="v" data-sv="${s.name}"></span><span class="stb ${s.auto?'on':''}" data-auto="${s.name}" data-tip="On: it moves by itself. Take the slider to move it yourself.">moves</span></span>`:`<span class="hold ${s.v?'down':''}" data-hold="${s.name}">hold ${s.name}</span>`).join('')}${YT.on?`<span class="stpick">${[['chat','chat line'],['superchat','Super Chat'],['membership','membership']].map(([k,l])=>`<span class="stb" data-ev="${k}">Send a ${l}</span>`).join('')}</span>`:''}${!on.length&&!YT.on?'<span class="weak">Plug in a Signal or YouTube at left to get something to play with. Without one, use time.</span>':''}`;
   $$('[data-sl]').forEach(i=>{const s=SIG.find(x=>x.name===i.dataset.sl);i.value=s.v;i.oninput=()=>{s.v=+i.value;if(s.auto){s.auto=false;$(`[data-auto=${s.name}]`).classList.remove('on');}};});
   $$('[data-auto]').forEach(b=>b.onclick=()=>{const s=SIG.find(x=>x.name===b.dataset.auto);s.auto=!s.auto;if(!s.auto)s.v=0;renderBars();});
   $$('[data-hold]').forEach(b=>{const s=SIG.find(x=>x.name===b.dataset.hold);b.onpointerdown=()=>{s.v=true;b.classList.add('down');addEventListener('pointerup',()=>{s.v=false;$$('[data-hold]').forEach(x=>x.classList.remove('down'));},{once:true});};});
+  if($('#again')){$('#again').onclick=()=>{S.hide=false;Object.values(FXS).forEach(m=>m.seen=false);renderBars();};$('#hide').onclick=()=>{S.hide=!S.hide;renderBars();};}
   $$('[data-ev]').forEach(b=>b.onclick=()=>send(b.dataset.ev));}
-const EV={chat:[['StarVizion test','o7 Commander!'],['NightOwl','Which route is this?'],['Pixel_Pilot','lol']],superchat:[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill.','$50.00',5]],membership:[['StarVizion test','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone']]},evN={},evT={};
+const EV={chat:[['CmdrVega','o7 Commander!'],['NightOwl','Which route is this?'],['Long_Range_Larry','I have been flying toward the galactic core for three weeks and I only just noticed the landing gear is still down'],['Pixel_Pilot','lol']],superchat:[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill.','$50.00',5]],membership:[['CmdrVega','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone']]},evN={},evT={};
 function send(k){const P=pn(k),v=YT.v,e=EV[k][(evN[k]=(evN[k]??-1)+1)%EV[k].length];v[P+'Author']=e[0];v[P+'Message']=e[1];v[P+'Count']++;if(k==='superchat'){v.SuperchatAmount=e[2];v.SuperchatTier=e[3];}if(k==='membership')v.MembershipKind=e[2];v[P+'Showing']=true;clearTimeout(evT[k]);evT[k]=setTimeout(()=>v[P+'Showing']=false,5000);}
 
 /* ---------- formula ---------- */
 function target(){const s=S.sel; // what the big box edits
   if(s.k==='row'){const r=rowList().find(x=>x.f===s.f);if(!r)return null;
-    return {k:'row',name:r.f,type:r.type,row:r,f:r.formula||'',up:S.locals.length,desc:`${r.label}: takes ${r.ch?r.ch.map(c=>'"'+c+'"').join(', '):TYPEW[r.type]}. ${r.r.formula==null&&!r.r.input?'':'Empty = '+(r.who.length>1?'each Engram keeps its own value.':'it keeps its own value.')}`,set:v=>{const a=r.r.input?autoF(r,r.r.input,r.r.inv):null;if(v.trim()===''){Object.assign(r.r,{input:null,inv:false,formula:null});}else r.r.formula=v.trim()===a?null:v;}};}
+    return {k:'row',name:r.f,type:r.type,row:r,f:r.formula||'',up:S.locals.length,desc:`${r.label}: takes ${r.ch?r.ch.map(c=>'"'+c+'"').join(', '):TYPEW[r.type]}. ${r.f==='Canvas'?'Empty = nothing is drawn.':r.r.formula==null&&!r.r.input?'':'Empty = '+(r.who.length>1?'each Engram keeps its own value.':'it keeps its own value.')}`,set:v=>{const a=r.r.input?autoF(r,r.r.input,r.r.inv):null;if(v.trim()===''){Object.assign(r.r,{input:null,inv:false,formula:null});}else r.r.formula=v.trim()===a?null:v;}};}
   const L=s.k==='local'?S.locals:S.outs,o=L[s.i];if(!o)return null;
   return {k:s.k,name:o.name,obj:o,type:s.k==='out'?o.type:null,f:o.expr,up:s.k==='local'?s.i:S.locals.length,desc:s.k==='local'?'A named step. Every row, output and later step can use its name.':`An output: another Synapse can use it. Gives ${TYPEW[o.type]}.`,set:v=>o.expr=v};}
 function hl(f,up){const N=names(up),kin=t=>`<span class="nmk" style="background:${dark(TC[t])};color:#fff;box-shadow:0 0 0 1px ${TC[t]}">`;
@@ -525,7 +555,7 @@ function renderEditor(){
   const xy=g.k==='row'&&(g.name==='X'||g.name==='Y');
   B.innerHTML=`<div class="fed"><div class="fhead"><span class="nm">${g.k==='row'?esc(g.name):`<input class="te" id="fname" value="${esc(g.name)}">`} =</span><span class="weak">${esc(g.desc)}</span>
      ${xy?`<span class="stpick" style="flex-wrap:nowrap">${[['fit','Fit','1 = the edge of the window'],['px','Pixels','1 = 1 pixel from the centre']].map(([k,l,t])=>`<span class="stb ${S.units[g.name]===k?'on':''}" data-u="${k}" data-tip="${l}: ${t}">${l}</span>`).join('')}</span>`:''}<span class="ebtn" id="clr">${g.k==='row'?'Clear':'Remove'}</span></div>
-    <div class="fbox" id="fbox"><pre id="fhl"></pre><textarea id="fta" spellcheck="false" placeholder="${g.k==='row'?`Empty: ${g.row.who.slice(0,2).map(e=>{const v=own(e,g.name);return esc(e.name+' uses '+(typeof v==='boolean'?(v?'on':'off'):v));}).join(', ')+(g.row.who.length>2?' and so on':'')}.\nDrag a piece in from the right, or type.`:'Drag a piece in from the right, or type.'}">${esc(g.f)}</textarea></div>
+    <div class="fbox" id="fbox"><pre id="fhl"></pre><textarea id="fta" spellcheck="false" placeholder="${g.name==='Canvas'?'Empty: nothing is drawn yet.\nDrag pieces in from the right, or type.':g.k==='row'?`Empty: ${g.row.who.slice(0,2).map(e=>{const v=own(e,g.name);return esc(e.name+' uses '+(typeof v==='boolean'?(v?'on':'off'):v));}).join(', ')+(g.row.who.length>2?' and so on':'')}.\nDrag a piece in from the right, or type.`:'Drag a piece in from the right, or type.'}">${esc(g.f)}</textarea></div>
     <div class="res" id="fres"></div></div><div class="picker"><div id="pin"></div><div id="pdesc"></div></div>`;
   const ta=$('#fta'),paint=()=>{$('#fhl').innerHTML=hl(ta.value,g.up);$('#fhl').scrollTop=ta.scrollTop;};paint();
   ta.oninput=()=>{const c=target();if(c)c.set(ta.value);paint();renderNode();};ta.onscroll=()=>$('#fhl').scrollTop=ta.scrollTop;
@@ -541,7 +571,7 @@ function renderPicker(g){
   const N=names(g.up),c=(n,t,d,txt=n,sty='')=>`<span class="pchip ${t==='fn'?'fn':''}" data-ins="${esc(txt)}" data-type="${t}" data-d="${esc(d)}" style="${t==='fn'?'':`background:${dark(TC[t])};border-color:${TC[t]};`}${sty}">${n[0]==='<'&&n[1]?n:esc(n)}</span>`;
   const grp=(h,l)=>l.length?`<div class="ph">${h}</div><div class="chips">${l.join('')}</div>`:'';
   const fn=(...a)=>a.map(n=>c(n,'fn',FN[n][3],FN[n][2]));
-  const row=g.row,ownF=g.k==='row'?rowList().filter(r=>r.who.some(e=>row.who.includes(e))):[];
+  const row=g.row,ownF=g.k==='row'?rowList().filter(r=>r.f!=='Canvas'&&r.who.some(e=>row.who.includes(e))):[];
   $('#pin').innerHTML=(row&&row.ch?grp('CHOICES FOR THIS ROW',row.ch.map(x=>c('"'+x+'"','txt',`One of the choices for ${row.label}.`))):'')
    +(g.type==='col'?grp('COLOURS',PAL.map(p=>`<span class="pchip" data-ins="${p}" data-type="col" data-d="The colour ${p}. Drag it in, then change the letters and digits for any other colour." style="background:${p};border-color:#aaa;width:26px"></span>`)):'')
    +grp('SIGNALS',SIG.filter(s=>s.on).map(s=>c(s.name,s.type,`${s.name}: a Signal. ${s.type==='num'?'A number from −1 to 1.':'On while the button is held.'}`)))
@@ -555,7 +585,7 @@ function renderPicker(g){
   const p=$('#pin');p.style.zoom=1;for(let z=1;p.scrollHeight>p.clientHeight+1&&z>.6;){z-=.04;p.style.zoom=z;}}
 document.addEventListener('pointerover',e=>{const c=e.target.closest&&e.target.closest('.picker .pchip'),d=$('#pdesc');if(d&&!drag)d.textContent=c?c.dataset.d:REST;});
 function renderAllF(B){
-  const line=(n,f,key,attr,rm='')=>`<div class="aline" ${attr}><span class="n">${esc(n)} =</span><span>${f==null?'<span style="color:var(--weak)">own value</span>':esc(f)}</span><span class="r" data-ar="${esc(key)}"></span>${rm}</div>`;
+  const line=(n,f,key,attr,rm='')=>`<div class="aline" ${attr}><span class="n">${esc(n)} =</span><span>${f==null?`<span style="color:var(--weak)">${n==='Canvas'?'empty':'own value'}</span>`:esc(f)}</span><span class="r" data-ar="${esc(key)}"></span>${rm}</div>`;
   B.innerHTML=`<div id="allf"><div class="lhead" style="margin-top:0"><span>NAMED STEPS <i>worked out first, top to bottom</i></span><span class="ebtn" id="addl" style="font-weight:400;letter-spacing:0;font-size:11px">+ Add a step</span></div><div>${S.locals.map((l,i)=>line(l.name,l.expr,'L:'+l.name,`data-gol="${i}"`,`<span class="x" data-rml="${i}">×</span>`)).join('')||'<div class="weak" style="padding:2px 8px">None. Use one when the same piece of a formula is needed in several rows.</div>'}</div>
    ${S.outs.length?`<div class="lhead">OUTPUTS</div><div>${S.outs.map((o,i)=>line(o.name,o.expr,'O:'+o.name,`data-goo="${i}"`)).join('')}</div>`:''}<div class="lhead">ROWS</div><div style="display:grid;gap:0 10px;grid-template-columns:repeat(${Math.min(3,Math.ceil(rowList().length/14)||1)},minmax(0,1fr))">${rowList().map(r=>line(r.f,r.formula,'R:'+r.f,`data-gor="${r.f}"`)).join('')||'<div class="weak" style="padding:2px 8px">No rows yet.</div>'}</div></div>`;
   B.querySelectorAll('[data-gor]').forEach(x=>x.onclick=()=>pick({k:'row',f:x.dataset.gor}));B.querySelectorAll('[data-gol]').forEach(x=>x.onclick=()=>pick({k:'local',i:+x.dataset.gol}));B.querySelectorAll('[data-goo]').forEach(x=>x.onclick=()=>pick({k:'out',i:+x.dataset.goo}));
@@ -605,7 +635,7 @@ function live(){const F=frame();draw(F);
   SIG.filter(s=>s.on&&s.type==='num').forEach(s=>{const i=$(`[data-sl=${s.name}]`),t=$(`[data-sv=${s.name}]`);if(i&&s.auto)i.value=s.v;if(t)t.textContent=s.v.toFixed(2);});
   $$('[data-ar]').forEach(el=>{const r=F.res[el.dataset.ar];if(!r)return;const l=Array.isArray(r)?r:[r],e=l.find(q=>q.err);setH(el,e?esc(e.err):'= '+sum(l)[0],e);});
   const fr=$('#fres'),g=fr&&target();if(g){const r=g.k==='row'?F.res['R:'+g.name]:[F.res[(g.k==='local'?'L:':'O:')+g.name]];
-    if(r&&r[0]){const many=r.length>1;setH(fr,r.slice(0,3).map(q=>`<div class="${q.err?'bad':''}">${many?`<span class="w">${esc(q.e.name)}</span> `:''}${q.err?esc(q.err):'= '+show(q.v)}${q.own?' <span class="w">its own value</span>':''}</div>`).join('')+(r.length>3?`<div class="w">and ${r.length-3} more</div>`:''));$('#fbox').classList.toggle('wrong',r.some(q=>q.err));}}}
+    if(r&&r[0]){const many=r.length>1;setH(fr,r.slice(0,3).map(q=>`<div class="${q.err?'bad':''}">${many?`<span class="w">${esc(q.e.name)}</span> `:''}${q.err?esc(q.err):'= '+show(q.v)}${q.own&&g.name!=='Canvas'?' <span class="w">its own value</span>':''}</div>`).join('')+(r.length>3?`<div class="w">and ${r.length-3} more</div>`:''));$('#fbox').classList.toggle('wrong',r.some(q=>q.err));}}}
 function renderAll(){title();renderLeft();renderNode();renderBars();renderEditor();}
 addEventListener('resize',()=>{renderNode();renderEditor();});
 $('#notesbtn').onclick=()=>{const n=$('#notes'),on=n.style.display!=='block';n.style.display=on?'block':'none';$('#notesbtn').classList.toggle('on',on);};

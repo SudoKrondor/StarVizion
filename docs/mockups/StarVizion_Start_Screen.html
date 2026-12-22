@@ -19,15 +19,20 @@
   .titlebar .wbtn.close:hover { background: #e81123; color: #fff; }
   /* Top bar: STARVIZION | LIBRARY EDITOR ... saved, undo, redo, gear */
   .topbar { height: 26px; display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid #d0d0d0; font-size: 12.5px; }
-  .tab { padding: 2px 8px; border-radius: 6px; margin-right: 14px; cursor: pointer; color: #333; letter-spacing: .2px; text-decoration: none; }
+  .tab { padding: 2px 8px; border-radius: 6px; margin-right: 14px; cursor: pointer; color: #333; letter-spacing: .2px; }
   .tab.active { background: #90d1ff; color: #0a4a8a; }
   .tab:not(.active):hover { background: #e4e4e4; }
   .topbar .spacer { flex: 1; }
   .saved { font-size: 12px; color: #444; margin-right: 8px; }
   .ibtn { width: 22px; height: 20px; border-radius: 4px; background: #e6e6e6; margin-left: 13px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #888; cursor: default; }
   .ibtn.gear { color: #222; }
+  /* The two views share the same space: Library (three columns) and Editor (StarVizion_Graph_Editor.html, embedded) */
+  .views { flex: 1; min-height: 0; position: relative; }
+  .views > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .views > .off { visibility: hidden; }
+  #editor { border: none; background: #141414; }
   /* Three columns: Vizlets, HoloFrames, Library */
-  .cols { flex: 1; display: flex; min-height: 0; }
+  .cols { display: flex; }
   .col { flex: 1; padding: 0 8px; border-right: 1px solid #d0d0d0; min-width: 0; }
   .col:last-child { border-right: none; }
   .col h2 { font-weight: 400; font-size: 17px; color: #444; margin: 0; padding: 2px 0 3px; border-bottom: 1px solid #d0d0d0; letter-spacing: .2px; }
@@ -83,8 +88,8 @@
   </div>
 
   <div class="topbar">
-    <span class="tab active">LIBRARY</span>
-    <a class="tab" href="StarVizion_Graph_Editor.html" title="Open the graph editor">EDITOR</a>
+    <span class="tab active" id="t-library">LIBRARY</span>
+    <span class="tab" id="t-editor">EDITOR</span>
     <span class="spacer"></span>
     <span class="saved">&#10003; All changes saved</span>
     <span class="ibtn" title="Undo (Ctrl+Z)">&#8634;</span>
@@ -92,7 +97,8 @@
     <span class="ibtn gear" title="Settings">&#9881;</span>
   </div>
 
-  <div class="cols">
+  <div class="views">
+  <div class="cols" id="v-library">
     <div class="col">
       <h2>Vizlets</h2>
       <div class="grid">
@@ -131,6 +137,8 @@
     <div class="row shelfrow" id="s-groups" style="display:none"><div class="tcard" title="Stick to Dot"><svg width="104" height="80" viewBox="0 0 104 80"><rect width="104" height="80" fill="#eef2f6"/><rect x="4" y="14" width="30" height="14" rx="3" fill="#fff" stroke="#3a9be0" stroke-width="1.5"/><text x="19.0" y="24" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Axis 1</text><rect x="4" y="50" width="30" height="14" rx="3" fill="#fff" stroke="#3a9be0" stroke-width="1.5"/><text x="19.0" y="60" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Axis 2</text><rect x="40" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#a5c" stroke-width="1.5"/><text x="55.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Synapse</text><rect x="76" y="32" width="26" height="14" rx="3" fill="#fff" stroke="#4a4" stroke-width="1.5"/><text x="89.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Dot</text><path d="M34 21 C44 21 30 39 40 39" fill="none" stroke="#888" stroke-width="1.2"/><path d="M34 57 C44 57 30 39 40 39" fill="none" stroke="#888" stroke-width="1.2"/><path d="M70 39 C80 39 66 39 76 39" fill="none" stroke="#888" stroke-width="1.2"/></svg><span class="kind t">GROUP</span><div class="tname">Stick to Dot</div></div><div class="tcard" title="Axis to Bar"><svg width="104" height="80" viewBox="0 0 104 80"><rect width="104" height="80" fill="#eef2f6"/><rect x="4" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#3a9be0" stroke-width="1.5"/><text x="19.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Axis 3</text><rect x="40" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#a5c" stroke-width="1.5"/><text x="55.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Grow W</text><rect x="76" y="32" width="26" height="14" rx="3" fill="#fff" stroke="#d90" stroke-width="1.5"/><text x="89.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Bar</text><path d="M34 39 C44 39 30 39 40 39" fill="none" stroke="#888" stroke-width="1.2"/><path d="M70 39 C80 39 66 39 76 39" fill="none" stroke="#888" stroke-width="1.2"/></svg><span class="kind t">GROUP</span><div class="tname">Axis to Bar</div></div><div class="tcard" title="Button Lamp"><svg width="104" height="80" viewBox="0 0 104 80"><rect width="104" height="80" fill="#eef2f6"/><rect x="4" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#3a9be0" stroke-width="1.5"/><text x="19.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Btn 5</text><rect x="40" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#a5c" stroke-width="1.5"/><text x="55.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">On/Off</text><rect x="76" y="32" width="26" height="14" rx="3" fill="#fff" stroke="#d33" stroke-width="1.5"/><text x="89.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Lamp</text><path d="M34 39 C44 39 30 39 40 39" fill="none" stroke="#888" stroke-width="1.2"/><path d="M70 39 C80 39 66 39 76 39" fill="none" stroke="#888" stroke-width="1.2"/></svg><span class="kind t">GROUP</span><div class="tname">Button Lamp</div></div><div class="tcard" title="Breathing Glow"><svg width="104" height="80" viewBox="0 0 104 80"><rect width="104" height="80" fill="#eef2f6"/><rect x="20" y="14" width="64" height="14" rx="3" fill="#fff" stroke="#c5a" stroke-width="1.5"/><text x="52.0" y="24" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Motor Synapse</text><rect x="20" y="50" width="64" height="14" rx="3" fill="#fff" stroke="#4a4" stroke-width="1.5"/><text x="52.0" y="60" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Glow pulse</text><line x1="52" y1="28" x2="52" y2="50" stroke="#888" stroke-width="1.2"/></svg><span class="kind t">GROUP</span><div class="tname">Breathing Glow</div></div><div class="tcard" title="Chat Lines"><svg width="104" height="80" viewBox="0 0 104 80"><rect width="104" height="80" fill="#eef2f6"/><rect x="4" y="14" width="30" height="14" rx="3" fill="#fff" stroke="#3a9be0" stroke-width="1.5"/><text x="19.0" y="24" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Text</text><rect x="40" y="14" width="30" height="14" rx="3" fill="#fff" stroke="#a5c" stroke-width="1.5"/><text x="55.0" y="24" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Scroll</text><rect x="4" y="50" width="30" height="14" rx="3" fill="#fff" stroke="#d90" stroke-width="1.5"/><text x="19.0" y="60" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Label</text><rect x="76" y="32" width="26" height="14" rx="3" fill="#fff" stroke="#4a4" stroke-width="1.5"/><text x="89.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Chat</text><path d="M34 21 C44 21 30 21 40 21" fill="none" stroke="#888" stroke-width="1.2"/><path d="M34 57 C44 57 30 21 40 21" fill="none" stroke="#888" stroke-width="1.2"/><path d="M70 21 C80 21 66 39 76 39" fill="none" stroke="#888" stroke-width="1.2"/></svg><span class="kind t">GROUP</span><div class="tname">Chat Lines</div></div><div class="tcard" title="Axis to Needle"><svg width="104" height="80" viewBox="0 0 104 80"><rect width="104" height="80" fill="#eef2f6"/><rect x="4" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#3a9be0" stroke-width="1.5"/><text x="19.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Axis 4</text><rect x="40" y="32" width="30" height="14" rx="3" fill="#fff" stroke="#a5c" stroke-width="1.5"/><text x="55.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Rotate</text><rect x="76" y="32" width="26" height="14" rx="3" fill="#fff" stroke="#4a4" stroke-width="1.5"/><text x="89.0" y="42" font-size="7" text-anchor="middle" fill="#333" font-family="sans-serif">Needle</text><path d="M34 39 C44 39 30 39 40 39" fill="none" stroke="#888" stroke-width="1.2"/><path d="M70 39 C80 39 66 39 76 39" fill="none" stroke="#888" stroke-width="1.2"/></svg><span class="kind t">GROUP</span><div class="tname">Axis to Needle</div></div></div>
     </div>
   </div>
+  <iframe class="off" id="editor" title="Graph editor"></iframe>
+  </div>
 
   <div class="bpanel" id="p-log">
     <h2>Output Log</h2>
@@ -148,6 +156,19 @@
 
 </div>
 <script>
+  // LIBRARY / EDITOR: swap the view in place. The editor loads the first time it is opened and then stays as it was left.
+  function showView(editor) {
+    var frame = document.getElementById('editor');
+    if (editor && !frame.getAttribute('src')) frame.src = 'StarVizion_Graph_Editor.html';
+    frame.classList.toggle('off', !editor);
+    document.getElementById('v-library').classList.toggle('off', editor);
+    document.getElementById('t-editor').classList.toggle('active', editor);
+    document.getElementById('t-library').classList.toggle('active', !editor);
+    try { history.replaceState(null, '', editor ? '#editor' : '#library'); } catch (e) {} // a refresh stays on the same tab
+  }
+  document.getElementById('t-library').onclick = function () { showView(false); };
+  document.getElementById('t-editor').onclick = function () { showView(true); };
+  if (location.hash === '#editor') showView(true);
   document.querySelectorAll('.libbar').forEach(function (bar) {
     bar.addEventListener('click', function (e) {
       if (!e.target.classList.contains('chip')) return;
@@ -164,6 +185,7 @@
     });
   });
   var v1 = document.getElementById('v1');
+  v1.addEventListener('dblclick', function (e) { if (!e.target.classList.contains('play') && !e.target.classList.contains('more')) showView(true); });
   v1.addEventListener('click', function (e) {
     if (e.target.classList.contains('play')) {
       v1.classList.toggle('running');
