@@ -16,10 +16,10 @@
   header h1{font-size:15px;margin:0;color:var(--strong)}
   header span{font-size:12px;color:var(--weak)}
   #app{display:flex;height:calc(100vh - 38px)}
-  #canvas{position:relative;flex:1;overflow:hidden;background:var(--canvas);
+  #canvas{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--canvas);
           background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:20px 20px}
   #wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
-  #side{width:390px;background:#1b1b1b;border-left:1px solid var(--edge);overflow:auto;z-index:3;display:flex;flex-direction:column}
+  #side{width:clamp(320px,20.4vw,390px);flex:none;background:#1b1b1b;border-left:1px solid var(--edge);overflow:auto;z-index:3;display:flex;flex-direction:column}
   .ownval{color:#cfcfcf;font-size:12px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}.ownval i{color:var(--weak);font-size:11px}
   .ovsw{display:inline-block;width:14px;height:12px;border:1px solid #777;border-radius:2px}
   .tabsbar{display:flex;border-bottom:1px solid var(--edge)}
@@ -28,7 +28,42 @@
   #rail:hover{color:var(--strong);background:#232323}
   #rail b{writing-mode:vertical-rl;font-weight:400;font-size:12px;letter-spacing:.5px}
   #app.folded #side{display:none}#app.folded #rail{display:flex}
-  .tabsbar span{padding:8px 14px;cursor:pointer;color:var(--weak)}
+  #railL{display:none;width:26px;background:#1b1b1b;border-right:1px solid var(--edge);cursor:pointer;color:var(--weak);flex-direction:column;align-items:center;padding-top:8px;gap:10px}
+  #railL:hover{color:var(--strong);background:#232323}#railL b{writing-mode:vertical-rl;font-weight:400;font-size:12px;letter-spacing:.5px}
+  #app.foldedL #left{display:none}#app.foldedL #railL{display:flex}
+  .emb header{display:none}.emb #app{height:100vh}
+  #pane.lib{display:flex;flex-direction:column;min-height:0;padding-top:2px}#pane.lib .lb{flex:1}
+
+  /* left pane: devices and plugins, as in the app */
+  #left{width:264px;flex:none;background:#1b1b1b;border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:8px 10px 0;gap:6px;z-index:3;min-height:0}
+  #left h2{margin:0;font-size:16px;font-weight:400;color:var(--strong);display:flex;align-items:baseline;gap:8px}
+  #left h2 i{font-style:normal;font-size:12px;color:var(--weak)}#left h2 .fold{margin-left:auto;font-size:15px;color:var(--weak);cursor:pointer;padding:0 4px}#left h2 .fold:hover{color:var(--strong)}
+  #left input.te{width:100%;font-family:inherit}
+  .lhd{font-size:10.5px;letter-spacing:.08em;color:var(--weak);margin-top:2px}
+  .dtabs{display:flex;flex-wrap:wrap;gap:4px}
+  .dtab{padding:2px 8px;border-radius:3px;cursor:pointer;color:var(--text)}.dtab:hover{background:var(--btn)}.dtab.on{background:var(--sel);color:#fff}
+  .dtab i,.stat i{font-style:normal;font-size:9px;margin-right:5px;vertical-align:1px}.live i{color:#4cc36e}.off i{color:#8a8a8a}
+  #src{border-top:1px solid var(--edge);padding-top:8px;display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
+  #src b{color:var(--strong);font-weight:600}
+  #sigs{flex:1;min-height:0;overflow-y:auto;margin-right:-6px;padding:2px 6px 8px 0}
+  .sig{display:flex;align-items:center;gap:8px;height:22px;padding:0 4px;border-radius:3px;cursor:grab}.sig:hover{background:#2a2a2a}.sig.fix{cursor:default}
+  .sig .nm{width:92px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sig .bar{width:70px;height:8px;border-radius:2px;background:#0a0a0a;flex:none;overflow:hidden}.sig .bar i{display:block;height:100%;background:var(--num)}
+  .sig .vv{font:12px Consolas,monospace;margin-left:auto;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sig .vv.on{color:#4cc36e;font-weight:700}
+
+  /* centre: toolbar, one tab per open Vizlet, the graph */
+  #mid{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
+  .tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px 0}
+  .tb{background:var(--btn);color:var(--text);border-radius:3px;padding:3px 9px;cursor:pointer;white-space:nowrap}.tb:hover,.tb.on{background:var(--btnhi);color:#fff}
+  .dis{opacity:.4;pointer-events:none}
+  #vtabs{display:flex;gap:2px;height:28px;margin-top:7px;padding:0 10px;border-bottom:1px solid var(--edge);overflow:hidden}
+  .vtab{display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-radius:4px 4px 0 0;background:#222;color:var(--weak);cursor:pointer;white-space:nowrap}
+  .vtab.on{background:#333;color:var(--strong)}.vtab .x{padding:0 4px;border-radius:3px}.vtab .x:hover{background:#555}
+  #tplpop{position:absolute;left:10px;top:36px;width:min(560px,calc(100% - 20px));z-index:45;background:#202020;border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:10px 12px 12px;display:none}
+  #tplpop.show{display:block}#tplpop .lb-grid{margin-top:8px;max-height:calc(100vh - 170px)}
+  #blank,#note{position:absolute;color:var(--weak);text-align:center;pointer-events:none}
+  #blank{inset:0;display:none;place-items:center;font-size:14px;line-height:1.6;padding:20px}#note{left:0;right:0;bottom:12px;font-size:12px}
+  .tabsbar span{white-space:nowrap;padding:8px 11px;cursor:pointer;color:var(--weak)}
   .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:#232323}
   #pane{padding:10px 12px;flex:1}
 
@@ -171,20 +206,33 @@
 </style>
 </head>
 <body>
+<script src="StarVizion_Library.js"></script>
+<script>if(window!==window.top)document.body.classList.add('emb'); /* inside the start screen: no header, its LIBRARY tab goes back */</script>
 <header>
   <a class="ebtn" id="tostart" href="StarVizion_Start_Screen.html">← Start screen</a>
   <h1>StarVizion graph editor</h1>
-  <span style="display:inline-flex;gap:6px;flex:none"><span class="ebtn" data-try="chat">Try chat line</span><span class="ebtn" data-try="sup">Try Super Chat</span><span class="ebtn" data-try="mem">Try membership</span></span>
-  <span style="overflow:hidden;text-overflow:ellipsis">Drag a YouTube button from the Synapse's Canvas row into the "Canvas =" box to build the formula. The Try buttons send made-up YouTube events. Click a node to show it in the Selected Node pane.</span>
 </header>
-<script>if(window!==window.top)document.getElementById('tostart').remove(); /* inside the start screen its LIBRARY tab does this */</script>
 <div id="app">
-  <div id="canvas"><svg id="wires"></svg><div id="nodes"></div><div id="toast"></div></div>
+  <aside id="left">
+    <h2>Signals <i id="count"></i><span class="fold" id="foldleft" title="Hide this pane (click the strip on the left to bring it back)">«</span></h2>
+    <input class="te" id="find" placeholder="Search signals" spellcheck="false">
+    <div class="lhd">DEVICES</div><div class="dtabs" id="devs"></div>
+    <div class="lhd">PLUGINS</div><div class="dtabs" id="plugs"></div>
+    <div id="src"></div>
+  </aside>
+  <div id="railL" title="Show the Signals pane">»<b>Signals · Devices · Plugins</b></div>
+  <main id="mid">
+    <div class="tools"><span class="tb" id="newviz">+ New Vizlet</span><span class="tb" id="newtpl">+ New Vizlet from template</span></div>
+    <div class="tools" id="adds"><span class="weak">Add to the graph:</span></div>
+    <div id="vtabs"></div>
+    <div id="tplpop"><b style="color:#fff">New Vizlet from template</b><div class="weak">Double-click one, or press its +, to make your own Vizlet from it.</div><div class="lb lb-dark"><div class="lb-grid"></div></div></div>
+    <div id="canvas"><svg id="wires"></svg><div id="nodes"></div><div id="blank"></div><div id="note"></div><div id="toast"></div></div>
+  </main>
   <aside id="side">
-    <div class="tabsbar"><span data-t="node" class="on">Selected Node</span><span data-t="window">Vizlet Window</span><span class="fold" id="foldpane" title="Hide the pane (click the strip on the right to bring it back)">»</span></div>
+    <div class="tabsbar"><span data-t="lib">Library</span><span data-t="node">Selected Node</span><span data-t="window">Vizlet Window</span><span class="fold" id="foldpane" title="Hide the pane (click the strip on the right to bring it back)">»</span></div>
     <div id="pane"></div>
   </aside>
-  <div id="rail" title="Show the Selected Node pane">«<b>Selected Node · Vizlet Window</b></div>
+  <div id="rail" title="Show the Library, Selected Node and Vizlet Window pane">«<b>Library · Selected Node · Vizlet Window</b></div>
 </div>
 <script>
 /* ---------- colours, nibs ---------- */
@@ -277,9 +325,15 @@ const REFUSAL={col:'Fill colour takes a colour for now; a button or an axis on i
 
 /* ---------- state ---------- */
 const SOURCES={ // every piece that can go on a row
-  LateralThrust:{type:'num',from:'signal'},Throttle:{type:'num',from:'signal'},Button3:{type:'bool',from:'signal'},
   VizletWidth:{type:'num',from:'vizlet'},VizletHeight:{type:'num',from:'vizlet'}};
 function mkSyn(id,name,engrams,left,top){return {id,name,engrams,rows:{},rowsView:'usual',units:{X:'fit',Y:'fit'},outputs:[],locals:[],objectsExtra:0,width:null,left,top,fxOpen:new Set(),edOpen:new Set(),glia:[],kin:[],plug:[]};}
+/* made-up devices: name of each Signal, its number, and the piece it makes */
+const DEVS=[
+  {id:'LV',model:'Left flight stick',vid:'VID 1209 · PID 0001 · serial A01',sigs:[['LateralThrust','Axis 1'],['Throttle','Axis 2'],['VerticalThrust','Axis 3'],['','Axis 4'],['','Button 1'],['','Button 2'],['','Button 3'],['','Button 4'],['','Button 5'],['','Button 6']]},
+  {id:'RV',model:'Right flight stick',vid:'VID 1209 · PID 0002 · serial B07',sigs:[['Roll','Axis 1'],['Pitch','Axis 2'],['Yaw','Axis 3'],['','Axis 4'],['Trigger','Button 1'],['','Button 2'],['','Button 3'],['','Button 4']]}];
+const SIGS={};
+DEVS.forEach((d,di)=>d.sigs=d.sigs.map(([nm,num],i)=>{const base=nm||num.replace(' ',''),piece=SIGS[base]?base+'_2':base,type=num.startsWith('Axis')?'num':'bool';
+  SOURCES[piece]={type,from:'signal'};return SIGS[piece]={piece,type,label:nm||num,num,title:`${nm||num} (${d.id})`,p:di*3+i*1.7,v:0};}));
 const S={
   syns:[mkSyn('s1','chat text',[],950,20)],
   sel:'s1', tab:'node',
@@ -325,25 +379,39 @@ const YTF=[['chat.author','txt'],['chat.message','txt'],['chat.count','num'],['c
   ['superchat.author','txt'],['superchat.message','txt'],['superchat.amount','txt'],['superchat.tier','num'],['superchat.count','num'],['superchat.showing','bool'],
   ['membership.author','txt'],['membership.kind','txt'],['membership.message','txt'],['membership.count','num'],['membership.showing','bool']];
 const pn=f=>f.split('.').map(w=>w[0].toUpperCase()+w.slice(1)).join('');
-const YT={name:'YouTube',type:Object.fromEntries(YTF.map(([f,t])=>[pn(f),t])),v:Object.fromEntries(YTF.map(([f,t])=>[pn(f),t==='txt'?'':t==='num'?0:false])),
+const YT={id:'yt',name:'YouTube',groups:[['chat','CHAT'],['superchat','SUPER CHAT'],['membership','MEMBERSHIP']],items:YTF.map(([f,t])=>[pn(f),t,...f.split('.')]),
+  name2:'YouTube live chat',where:'Stream address or video id',key:'YouTube Data API key',tries:[['chat','Try chat line'],['sup','Try Super Chat'],['mem','Try membership']],
+  type:Object.fromEntries(YTF.map(([f,t])=>[pn(f),t])),v:Object.fromEntries(YTF.map(([f,t])=>[pn(f),t==='txt'?'':t==='num'?0:false])),
   on:new Set(['ChatAuthor','ChatMessage','SuperchatAuthor','SuperchatMessage','SuperchatAmount','SuperchatShowing']),open:{chat:true,superchat:true,membership:false},secs:{ChatShowing:5,SuperchatShowing:5,MembershipShowing:5}};
 const TRY={chat:[['CmdrVega','o7 Commander!'],['NightOwl','How long have you been flying this route?'],['Pixel_Pilot','lol'],['Émilie','Bonne chance ! 🚀']],
   sup:[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill. Keep streaming!','$50.00',5],['Whale','Buy yourself a new ship!','$500.00',7]],
   mem:[['CmdrVega','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone']]};
-const tryN={chat:0,sup:0,mem:0},tryT={};
-function tryIt(k){const e=TRY[k][tryN[k]++%TRY[k].length],P={chat:'Chat',sup:'Superchat',mem:'Membership'}[k],v=YT.v;
-  v[P+'Author']=e[0];v[P+'Message']=e[1];v[P+'Count']++;if(k==='sup'){v.SuperchatAmount=e[2];v.SuperchatTier=e[3];}if(k==='mem')v.MembershipKind=e[2];
-  v[P+'Showing']=true;clearTimeout(tryT[P]);tryT[P]=setTimeout(()=>{v[P+'Showing']=false;live();},YT.secs[P+'Showing']*1000);live();}
+/* Twitch: the same kind of node, with what Twitch has (its items are a guess until there is a Twitch plugin) */
+const TWF=[['chat.author','txt'],['chat.message','txt'],['chat.count','num'],['chat.showing','bool'],
+  ['cheer.author','txt'],['cheer.message','txt'],['cheer.bits','num'],['cheer.count','num'],['cheer.showing','bool'],
+  ['subscription.author','txt'],['subscription.kind','txt'],['subscription.message','txt'],['subscription.count','num'],['subscription.showing','bool']];
+const twn=f=>'Twitch'+pn(f);
+const TW={id:'tw',name:'Twitch',groups:[['chat','CHAT'],['cheer','CHEER'],['subscription','SUBSCRIPTION']],items:TWF.map(([f,t])=>[twn(f),t,...f.split('.')]),
+  name2:'Twitch chat',where:'Channel name',key:'Twitch sign-in',tries:[['tchat','Try chat line'],['cheer','Try cheer'],['sub','Try subscription']],
+  type:Object.fromEntries(TWF.map(([f,t])=>[twn(f),t])),v:Object.fromEntries(TWF.map(([f,t])=>[twn(f),t==='txt'?'':t==='num'?0:false])),
+  on:new Set(['TwitchChatAuthor','TwitchChatMessage']),open:{chat:true,cheer:false,subscription:false},secs:{TwitchChatShowing:5,TwitchCheerShowing:5,TwitchSubscriptionShowing:5}};
+const PLUGS={yt:YT,tw:TW},PL=[YT,TW],plugOf=n=>PL.find(p=>n in p.type),onOf=s=>s.plug.flatMap(p=>[...p.on]);
+Object.assign(TRY,{tchat:[['Kestrel','hey all'],['JunoFlies','nice run!'],['Rook','o7']],cheer:[['JunoFlies','Take my bits!',100],['Moss','For the hull repairs',500]],sub:[['Kestrel','Glad to be here','New subscriber'],['Rook','6 months already','Renewed']]});
+const TRYP={chat:[YT,'Chat'],sup:[YT,'Superchat'],mem:[YT,'Membership'],tchat:[TW,'TwitchChat'],cheer:[TW,'TwitchCheer'],sub:[TW,'TwitchSubscription']};
+const tryN={chat:0,sup:0,mem:0,tchat:0,cheer:0,sub:0},tryT={};
+function tryIt(k){const e=TRY[k][tryN[k]++%TRY[k].length],[G,P]=TRYP[k],v=G.v;
+  v[P+'Author']=e[0];v[P+'Message']=e[1];v[P+'Count']++;if(k==='sup'){v.SuperchatAmount=e[2];v.SuperchatTier=e[3];}if(k==='mem'||k==='sub')v[P+'Kind']=e[2];if(k==='cheer')v[P+'Bits']=e[2];
+  v[P+'Showing']=true;clearTimeout(tryT[P]);tryT[P]=setTimeout(()=>{v[P+'Showing']=false;live();},G.secs[P+'Showing']*1000);live();}
 S.syns[0].plug.push(YT);
 S.syns[0].fxOpen.add('Canvas'); // its formula starts empty
 /* a small stand-in for StarCalc: enough to show what a formula gives */
 const VIZN={VizletWidth:'w',VizletHeight:'h'};
 const nameIn=(n,f)=>new RegExp('\\b'+n+'\\b').test(String(f||'').replace(/"[^"]*"/g,''));
-function known(s){const m={VizletWidth:S.viz.w,VizletHeight:S.viz.h};if(s.plug.length)YT.on.forEach(n=>m[n]=YT.v[n]);
+function known(s){const m={VizletWidth:S.viz.w,VizletHeight:S.viz.h};s.plug.forEach(p=>p.on.forEach(n=>m[n]=p.v[n]));
   Object.values(s.rows).forEach(r=>{if(r.input&&!(r.input.name in m))m[r.input.name]=r.input.type==='bool'?false:r.input.type==='txt'?'':0;});return m;}
 function evalF(s,f){const m=known(s),toks=String(f).match(/"[^"]*"|[A-Za-z_]\w*|\d+(\.\d+)?|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!]|\s+|./g)||[],a=[],v=[];
   for(const t of toks){if(/^[A-Za-z_]/.test(t)){if(t==='true'||t==='false')continue;const o=s.outputs.find(o=>o.name===t),l=s.locals.find(l=>l.name===t);
-      if(!(t in m)&&!o&&!l)return {err:YT.type[t]?(s.plug.length?`${t} is switched off in the YouTube node`:`${t} needs the YouTube plugin plugged in`):`${t} is not on this Synapse`};
+      if(!(t in m)&&!o&&!l)return {err:plugOf(t)?(s.plug.includes(plugOf(t))?`${t} is switched off in the ${plugOf(t).name} node`:`${t} needs the ${plugOf(t).name} plugin plugged in`):`${t} is not on this Synapse`};
       if(!a.includes(t)){a.push(t);v.push(t in m?m[t]:0);}}
     else if(!/^("[^"]*"|\d.*|\s+|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!])$/.test(t))return {err:t==='"'?'a " is missing':`"${t}" is not understood here`};}
   try{return {v:Function(...a,'"use strict";return ('+f+')')(...v)};}catch(e){return {err:'this formula is not finished'};}}
@@ -358,39 +426,43 @@ const synOf=id=>S.syns.find(s=>s.id===id);
 const outSource=name=>{for(const s of S.syns){const o=s.outputs.find(o=>o.name===name);if(o)return {type:o.type,from:'output',syn:s.id};}return null;};
 const ENG_PROPS={Shape:'txt',Fill:'bool',Colour:'col',FillAlpha:'num',Outline:'num',OutlineColour:'col',OutlineAlpha:'num',Visible:'bool',OutlineOn:'bool',OutlineAlign:'txt',OutlineStyle:'txt',DashSpacing:'num',PivotX:'num',PivotY:'num'};
 const engSource=name=>{if(ENG_PROPS[name])return {type:ENG_PROPS[name],from:'engram'};if(typeof ENG!=='undefined'&&name in ENG.settings&&name!=='Canvas')return {type:typeof ENG.settings[name]==='boolean'?'bool':'num',from:'engram'};return null;};
-const srcOf=name=>SOURCES[name]||(YT.type[name]?{type:YT.type[name],from:'plugin'}:null)||outSource(name)||engSource(name);
+const srcOf=name=>SOURCES[name]||(plugOf(name)?{type:plugOf(name).type[name],from:'plugin'}:null)||outSource(name)||engSource(name);
 function kindOf(s){ if(!s.engrams.length) return 'SYNAPSE';
-  return Object.values(s.rows).some(r=>r.input&&['signal','plugin'].includes(srcOf(r.input.name)?.from))||(s.plug.length&&[...YT.on].some(n=>usersOf(s,n).length))?'SENSORY SYNAPSE':'MOTOR SYNAPSE'; }
+  return Object.values(s.rows).some(r=>r.input&&['signal','plugin'].includes(srcOf(r.input.name)?.from))||onOf(s).some(n=>usersOf(s,n).length)?'SENSORY SYNAPSE':'MOTOR SYNAPSE'; }
 const TINT={'SYNAPSE':'#3a4552','SENSORY SYNAPSE':'#1c5e6b','MOTOR SYNAPSE':'#5a3f7a'};
 let Z=1; // the graph shrinks to fit the window
 
 /* ---------- static nodes ---------- */
-const STATIC=[
-  {id:'n_lt',x:375,y:20,title:'LateralThrust (LV)',kind:'SIGNAL',tint:'#6b3a12',tag:'#ffd9b0',piece:['num','LateralThrust']},
-  {id:'n_th',x:375,y:100,title:'Throttle (LV)',kind:'SIGNAL',tint:'#6b3a12',tag:'#ffd9b0',piece:['num','Throttle']},
-  {id:'n_b3',x:375,y:180,title:'Button 3 (LV)',kind:'SIGNAL',tint:'#6b3a12',tag:'#ffd9b0',piece:['bool','Button3']},
-];
-STATIC.forEach(n=>S.pos[n.id]={x:n.x,y:n.y}); S.pos.nn={x:1405,y:20}; S.pos.viz={x:1405,y:330}; S.pos.yt={x:650,y:20}; S.pos.eng={x:15,y:15}; S.pos.kin={x:375,y:265}; S.pos.glia={x:650,y:480}; S.pos.eng2={x:1405,y:530};
+const inG=id=>S.has.has(id);
+Object.assign(S,{sigs:['LateralThrust','Throttle','Button3'],has:new Set(['eng','kin','glia','eng2','nn','viz','yt']),extras:[],nnName:'Stick Layer',nnSyn:'s1',layerOn:true,note:''});
+S.sigs.forEach((n,i)=>S.pos['n_'+n]={x:375,y:20+80*i});
+Object.assign(S.pos,{nn:{x:1405,y:20},viz:{x:1405,y:330},yt:{x:650,y:20},tw:{x:650,y:400},eng:{x:15,y:15},kin:{x:375,y:265},glia:{x:650,y:480},eng2:{x:1405,y:530}});
 const moved=new Set(); // nodes the user dragged no longer steer the fit
 S.nnEng=['Grid Square']; // Engrams plugged straight into the NeuroNode (any number; Alan 2026-12-21)
 
 /* ---------- render ---------- */
+let cur=null,redrawLib=()=>{}; // the open Vizlet's id; null = the blank editor
 const host=document.getElementById('nodes');
 function render(){
   hideTip(); host.innerHTML='';
-  STATIC.forEach(n=>{const d=nodeShell(n.id,n.title,n.kind,n.tint,n.tag);
+  renderTabs();
+  if(!cur){document.getElementById('wires').innerHTML='';renderPane();return;}
+  S.sigs.forEach(n=>{const g=SIGS[n],d=nodeShell('n_'+n,g.title,'SIGNAL','#6b3a12','#ffd9b0');
     d.querySelector('.nbody').classList.add('out');
-    d.querySelector('.nbody').innerHTML=pieceHtml(n.piece[0],n.piece[1],{id:n.piece[1]});
-    const p=d.querySelector('.piece'); p.dataset.kind=n.piece[0]; p.dataset.shape=n.shape||''; host.appendChild(d);});
-  host.appendChild(renderEngram()); host.appendChild(renderAdd('kin')); host.appendChild(renderAdd('glia'));
+    d.querySelector('.nbody').innerHTML=pieceHtml(g.type,n,{id:n});
+    const p=d.querySelector('.piece'); p.dataset.kind=g.type; p.dataset.shape=''; host.appendChild(d);});
+  if(inG('eng'))host.appendChild(renderEngram()); if(inG('kin'))host.appendChild(renderAdd('kin')); if(inG('glia'))host.appendChild(renderAdd('glia'));
   S.syns.forEach(s=>host.appendChild(renderSyn(s)));
-  host.appendChild(renderEng2()); host.appendChild(renderNeuro()); host.appendChild(renderViz()); const yt=renderYT(); host.appendChild(yt);
-  if(!moved.has('glia')&&!moved.has('yt')){const g=document.getElementById('glia');S.pos.glia.y=yt.offsetTop+yt.offsetHeight+16;g.style.top=S.pos.glia.y+'px';}
+  if(inG('eng2'))host.appendChild(renderEng2()); if(inG('nn'))host.appendChild(renderNeuro()); host.appendChild(renderViz());
+  PL.forEach(p=>{if(inG(p.id))host.appendChild(renderPlug(p));});
+  S.extras.forEach(x=>host.appendChild(renderExtra(x)));
+  const stack=['yt','tw','glia'].filter(inG);
+  if(!stack.some(k=>moved.has(k))){let y=20;stack.forEach(k=>{const n=document.getElementById(k);S.pos[k].y=y;n.style.top=y+'px';y+=n.offsetHeight+16;});}
   live(); fitGraph(); renderPane(); requestAnimationFrame(drawWires);
 }
 function fitGraph(){const c=document.getElementById('canvas');let w=0,h=0;host.style.zoom=1;
   [...host.children].forEach(n=>{if(moved.has(n.id))return;w=Math.max(w,n.offsetLeft+n.offsetWidth);h=Math.max(h,n.offsetTop+n.offsetHeight);});
-  Z=Math.max(.5,Math.min(1,c.clientWidth/(w+14),c.clientHeight/(h+12)));host.style.zoom=Z;}
+  Z=Math.max(.35,Math.min(1,c.clientWidth/(w+14),c.clientHeight/(h+12)));host.style.zoom=Z;}
 function nodeShell(id,title,kind,tint,tag,badge){
   const d=document.createElement('div'); d.className='node'+(S.sel===id?' selected':''); d.id=id; d.style.left=S.pos[id].x+'px'; d.style.top=S.pos[id].y+'px';
   d.innerHTML=`<div class="title" style="background:${tint}"><span class="tname" title="Double-click to rename">${esc(title)}</span><span class="kindtag" style="color:${tag}">${kind}</span>${badge||''}</div><div class="nbody"></div>`;
@@ -450,12 +522,12 @@ function renderSyn(s){
   const box=document.createElement('div'); box.className='box'; box.style.borderColor=TC.eng;
   box.innerHTML=`<div class="boxhead" style="color:${TC.eng}">Synapse properties</div>`; left.appendChild(box);
   Object.keys(VIZN).forEach(n=>box.appendChild(vizRow(n,usersOf(s,n))));
-  if(s.plug.length&&!(hasEng&&rows.some(w=>w.field==='Canvas'&&shownIn(w,s.rowsView)))) box.appendChild(pluginButtons());
+  if(s.plug.length&&!(hasEng&&rows.some(w=>w.field==='Canvas'&&shownIn(w,s.rowsView)))) box.appendChild(pluginButtons(s));
   if(hasEng){
     rows.forEach(row=>{
       if(!shownIn(row,s.rowsView)) return;
       box.appendChild(propertyRow(s,row));
-      if(row.field==='Canvas'&&s.plug.length) box.appendChild(pluginButtons());
+      if(row.field==='Canvas'&&s.plug.length) box.appendChild(pluginButtons(s));
       if(s.fxOpen.has(row.field)) box.appendChild(formulaLine(s,row));
     });
     if(s.rowsView==='filled'&&!rows.some(inUse)){const n=document.createElement('div');n.className='emptyhint';n.style.fontStyle='italic';n.textContent='No rows in use yet';box.appendChild(n);}
@@ -486,8 +558,8 @@ function renderSyn(s){
   });
 
   const pl=document.createElement('div'); pl.dataset.plugdrop=s.id; pl.style.cssText='margin-top:6px';
-  pl.innerHTML=s.plug.length?slotHtml('plug',YT.name,true,{x:true,attrs:'data-plugnotch="1"'}):slotHtml('plug','drop a Plugin here',false,{socket:true,attrs:'data-plugsocket="1"'});
-  const px=pl.querySelector('.x'); if(px){px.title='Unplug this Plugin';px.onclick=()=>{s.plug=[];Object.keys(YT.type).forEach(n=>Object.keys(s.rows).forEach(f=>{if(s.rows[f].input?.name===n)unplug(s,f);}));render();};}
+  pl.innerHTML=s.plug.length?s.plug.map(p=>`<div style="margin-bottom:4px">${slotHtml('plug',p.name,true,{x:true,attrs:`data-plugnotch="${p.id}"`})}</div>`).join(''):slotHtml('plug','drop a Plugin here',false,{socket:true,attrs:'data-plugsocket="1"'});
+  pl.querySelectorAll('[data-plugnotch]').forEach(n=>{const p=PLUGS[n.dataset.plugnotch],px=n.querySelector('.x');px.title='Unplug this Plugin';px.onclick=()=>{s.plug=s.plug.filter(q=>q!==p);Object.keys(p.type).forEach(n=>Object.keys(s.rows).forEach(f=>{if(s.rows[f].input?.name===n)unplug(s,f);}));render();};});
   left.appendChild(pl);
 
   /* widths: Outputs side as wide as it needs, properties side gets the rest (330, at least 180) */
@@ -507,9 +579,9 @@ function vizRow(n,users){const d=document.createElement('div'),u=users.length>0;
   d.innerHTML=`${holeSvg('num',u,'#1b1b1b')}<div class="grow"><span class="lbl">${n==='VizletWidth'?'Vizlet Width':'Vizlet Height'}</span><span class="pbtn" data-field-name="${n}" data-kind="num" style="background:${dark(TC.num)};border-color:${TC.num}">${S.viz[VIZN[n]]}</span><span class="usedby ${u?'':'no'}">${u?'used by '+esc(users.join(', ')):'not used'}</span></div>`;
   tipOn(d,`${n}: the Vizlet's ${n==='VizletWidth'?'width':'height'} now, in pixels.\nDrag the number onto a row, or into a formula, or type ${n}.`);return d;}
 /* one draggable button for each YouTube item switched on */
-function pluginButtons(){const d=document.createElement('div');d.className='pbtns';
-  d.innerHTML=YTF.map(([f,t])=>[pn(f),t]).filter(([n])=>YT.on.has(n)).map(([n,t])=>`<span class="pbtn" data-field-name="${n}" data-kind="${t}" style="background:${dark(TC[t])};border-color:${TC[t]}">${n}</span>`).join('')||'<span class="emptyhint">Switch items on in the YouTube node to get their buttons here.</span>';
-  d.querySelectorAll('.pbtn').forEach(b=>tipOn(b,()=>`${b.dataset.fieldName}: ${YT.v[b.dataset.fieldName]===''?'(nothing yet)':YT.v[b.dataset.fieldName]}\nDrag into the formula, or double-click to add it at the end.`));return d;}
+function pluginButtons(s){const d=document.createElement('div');d.className='pbtns';
+  d.innerHTML=s.plug.flatMap(p=>p.items.filter(([n])=>p.on.has(n))).map(([n,t])=>`<span class="pbtn" data-field-name="${n}" data-kind="${t}" style="background:${dark(TC[t])};border-color:${TC[t]}">${n}</span>`).join('')||'<span class="emptyhint">Switch items on in the '+esc(s.plug.map(p=>p.name).join(' or '))+' node to get their buttons here.</span>';
+  d.querySelectorAll('.pbtn').forEach(b=>tipOn(b,()=>`${b.dataset.fieldName}: ${(v=>v===''?'(nothing yet)':v)(plugOf(b.dataset.fieldName).v[b.dataset.fieldName])}\nDrag into the formula, or double-click to add it at the end.`));return d;}
 function sw(e){const v=String(e).trim().toLowerCase();return v==='on'||v==='true'?true:v==='off'||v==='false'?false:null;}
 function ownValue(s,f){
   for(const k of ['kin','glia']) if(ADD[k].props.some(p=>p[0]===f)){const g=s[k][0];return g?{v:g.fx[f],from:g.name}:{from:'?'};}
@@ -710,13 +782,13 @@ function engramBody(b,inPane){
     if(E.shape==='canvas')E.enabled.add('Canvas');if(E.shape==='text')E.enabled.add('Text');S.syns.forEach(s=>{s.keptText=null;s.fxOpen.delete('Text');s.fxOpen.add('Canvas');if(s.rowsView==='filled')s.rowsView='usual';});[...E.enabled].forEach(k=>{if(!engramProps(E).some(f=>f[0]===k))E.enabled.delete(k);});S.syns.forEach(pruneRows);render();};
 }
 function renderNeuro(){
-  const fed=S.syns.find(s=>s.id==='s1'&&s.engrams.length);
+  const fed=S.syns.find(s=>s.id===S.nnSyn&&s.engrams.length);
   const live=fed&&kindOf(fed)==='SENSORY SYNAPSE';
-  const d=nodeShell('nn','Stick Layer','NEURONODE','#1f5a33','#d6dce4',`<span class="badge" style="color:${live?'#4fc56b':'#8fa0ad'}">${live?'LIVE':'STATIC'}</span>`);
+  const d=nodeShell('nn',S.nnName,'NEURONODE','#1f5a33','#d6dce4',`<span class="badge" style="color:${live?'#4fc56b':'#8fa0ad'}">${live?'LIVE':'STATIC'}</span>`);
   const b=d.querySelector('.nbody'); b.dataset.nnengdrop='1';
   b.innerHTML=(fed?slotHtml('draw',fed.name,true,{attrs:'data-drawslot="1"'}):'')
     +S.nnEng.map(n=>slotHtml('eng',n,true,{x:true,attrs:`data-nneng="${esc(n)}"`})).join('')
-    +slotHtml('draw',S.nnEng.length?'drop another Engram or a Synapse here':'drop Engrams or a Synapse here',false,{socket:true,attrs:'data-nnsocket="1"'})+`<div style="align-self:flex-end">${pieceHtml('layer','Stick Layer',{id:'layer_nn'})}</div>`;
+    +slotHtml('draw',S.nnEng.length?'drop another Engram or a Synapse here':'drop Engrams or a Synapse here',false,{socket:true,attrs:'data-nnsocket="1"'})+`<div style="align-self:flex-end">${pieceHtml('layer',S.nnName,{id:'layer_nn'})}</div>`;
   b.querySelectorAll('[data-nneng]').forEach(n=>{const x=n.querySelector('.x');x.title='Unplug this Engram';x.onclick=ev=>{ev.stopPropagation();S.nnEng=S.nnEng.filter(k=>k!==n.dataset.nneng);render();};});
   return d;
 }
@@ -728,6 +800,12 @@ function renderEng2(){
   b.querySelector('.piece').dataset.kind='eng'; hookEdit(b,ENG_TIP,()=>engUrl('Square','Grid Square'));
   return d;
 }
+/* a second Engram, Kinesis, Glia or NeuroNode in one graph: its settings are left out, like Grid Square's */
+const XK={eng:['Engram','ENGRAM','#6b5a12','#f3e6a3'],kin:['Kinesis','KINESIS','#4a2f6b','#e2ccff'],glia:['Glia','GLIA','#14514a','#b8f2ea'],nn:['NeuroNode','NEURONODE','#1f5a33','#d6dce4']};
+function renderExtra(x){const [w,K,tint,tag]=XK[x.kind],d=nodeShell(x.id,x.name,K,tint,tag),b=d.querySelector('.nbody'); b.style.width='280px'; b.style.alignItems='stretch';
+  b.innerHTML=`<div class="engtop" style="justify-content:flex-end">${x.kind==='eng'?editBtn():''}${pieceHtml(x.kind==='nn'?'layer':x.kind,x.name,{id:x.name})}</div><div class="weak" style="font-size:11px">Another ${w} in this graph. This mockup leaves its settings out${x.kind==='eng'?'; it plugs into the NeuroNode':', and it does not plug in'}.</div>`;
+  if(x.kind==='eng'){b.querySelector('.piece').dataset.kind='eng';hookEdit(b,ENG_TIP,()=>engUrl('Circle',x.name));}
+  return d;}
 /* Edit: changes this page to the node's own editor (Engram-Mockup.html or Synapse-Editor-Mockup.html); both have a button back here */
 const ENG_TIP='Open this Engram in the Engram editor';
 const engUrl=(preset,name)=>`Engram-Mockup.html?preset=${encodeURIComponent(preset)}&name=${encodeURIComponent(name)}`;
@@ -735,7 +813,7 @@ const editBtn=()=>`<span class="ebtn edbtn" data-edit="1"><svg viewBox="0 0 12 1
 function hookEdit(root,tipText,url){const e=root.querySelector('[data-edit]');if(!e)return;
   tipOn(e,tipText);
   e.addEventListener('pointerdown',ev=>ev.stopPropagation());
-  e.onclick=ev=>{ev.stopPropagation();hideTip();location.href=url();};}
+  e.onclick=ev=>{ev.stopPropagation();hideTip();keep();location.href=url();};}
 function renderViz(){
   const v=S.viz;
   const d=nodeShell('viz',v.name,'VIZLET','#7a2e1a','#d6dce4');
@@ -744,26 +822,26 @@ function renderViz(){
     ['locked','Locked','The window cannot be dragged.',null],['openAtStart','Open when StarVizion starts','The window opens by itself.',I.play]];
   b.innerHTML=`<div class="vrow">${SWS.map(([k])=>`<span class="round ${v[k]?'on':''}" data-sw="${k}">${k==='locked'?(v.locked?I.lockC:I.lockO):SWS.find(x=>x[0]===k)[3]}</span>`).join('')}</div>
     <div class="vrow"><span title="X: the window's left edge, in pixels from the left of the main screen">X</span><input class="te" data-n="x" value="${v.x}"><span title="Y: the window's top edge, in pixels from the top of the main screen">Y</span><input class="te" data-n="y" value="${v.y}"></div>
-    ${slotHtml('layer','Stick Layer',true,{attrs:'data-layerslot="1"'})}${slotHtml('layer','drop a NeuroNode here',false,{socket:true})}
+    ${inG('nn')&&S.layerOn?slotHtml('layer',S.nnName,true,{attrs:'data-layerslot="1"'}):''}${slotHtml('layer','drop a NeuroNode here',false,{socket:true,attrs:'data-layersocket="1"'})}
     <div class="vrow"><span title="Width: the window's width in pixels">W</span><input class="te" data-n="w" value="${v.w}"><span title="Height: the window's height in pixels">H</span><input class="te" data-n="h" value="${v.h}"></div>`;
   b.querySelectorAll('[data-sw]').forEach(x=>{const k=x.dataset.sw,def=SWS.find(y=>y[0]===k);tipOn(x,()=>`${def[1]}: ${v[k]?'on':'off'}\n${def[2]}`);x.onclick=()=>{v[k]=!v[k];hideTip();render();};});
   b.querySelectorAll('input[data-n]').forEach(inp=>commitText(inp,val=>{const n=parseFloat(val);const k=inp.dataset.n;if(isFinite(n)&&(!(k==='w'||k==='h')||n>0))v[k]=n;render();}));
   return d;
 }
-function renderYT(){
-  const d=nodeShell('yt',YT.name,'PLUGIN','#6b3a12','#ffd9b0');const b=d.querySelector('.nbody');b.style.width='276px';b.style.alignItems='stretch';b.style.gap='3px';
-  b.innerHTML=`<div style="align-self:flex-end">${pieceHtml('plug',YT.name,{id:'yt'})}</div>`+[['chat','CHAT'],['superchat','SUPER CHAT'],['membership','MEMBERSHIP']].map(([g,t])=>{const fs=YTF.filter(f=>f[0].startsWith(g+'.')),n=fs.filter(f=>YT.on.has(pn(f[0]))).length;
-    return `<div class="esec"><div class="ehead" data-g="${g}">${YT.open[g]?'⏷':'⏵'} ${t}${!YT.open[g]&&n?` <span class="weak" style="font-weight:400">(${n} in Synapse)</span>`:''}</div>${YT.open[g]?`<div style="padding-left:12px"><div class="ytr" style="height:13px"><span></span><span></span><span class="enh" style="margin-left:-14px">In Synapse</span></div>${fs.map(([f,ty])=>{const k=pn(f),w=f.split('.')[1];
-      return `<div class="ytr"><span>${w[0].toUpperCase()+w.slice(1)}</span><span class="yv"><i class="dot" style="background:${TC[ty]}"></i><span class="fv" data-yv="${k}"></span>${w==='showing'?`<span style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Stays on this many seconds after each one">for <input class="te" data-sec="${k}" value="${YT.secs[k]}" style="width:34px;padding:1px 4px"> s</span>`:''}</span><span class="tgl ${YT.on.has(k)?'on':''}" data-yon="${k}" title="${YT.on.has(k)?'Shown':'Not shown'} in the Synapse (click to switch)"><i></i></span></div>`;}).join('')}</div>`:''}</div>`;}).join('');
+function renderPlug(P){
+  const d=nodeShell(P.id,P.name,'PLUGIN','#6b3a12','#ffd9b0');const b=d.querySelector('.nbody');b.style.width='276px';b.style.alignItems='stretch';b.style.gap='3px';
+  b.innerHTML=`<div style="align-self:flex-end">${pieceHtml('plug',P.name,{id:P.id})}</div>`+P.groups.map(([g,t])=>{const fs=P.items.filter(f=>f[2]===g),n=fs.filter(f=>P.on.has(f[0])).length;
+    return `<div class="esec"><div class="ehead" data-g="${g}">${P.open[g]?'⏷':'⏵'} ${t}${!P.open[g]&&n?` <span class="weak" style="font-weight:400">(${n} in Synapse)</span>`:''}</div>${P.open[g]?`<div style="padding-left:12px"><div class="ytr" style="height:13px"><span></span><span></span><span class="enh" style="margin-left:-14px">In Synapse</span></div>${fs.map(([k,ty,,w])=>{
+      return `<div class="ytr"><span>${w[0].toUpperCase()+w.slice(1)}</span><span class="yv"><i class="dot" style="background:${TC[ty]}"></i><span class="fv" data-yv="${k}"></span>${w==='showing'?`<span style="display:inline-flex;align-items:center;gap:3px;margin-left:auto" title="Stays on this many seconds after each one">for <input class="te" data-sec="${k}" value="${P.secs[k]}" style="width:34px;padding:1px 4px"> s</span>`:''}</span><span class="tgl ${P.on.has(k)?'on':''}" data-yon="${k}" title="${P.on.has(k)?'Shown':'Not shown'} in the Synapse (click to switch)"><i></i></span></div>`;}).join('')}</div>`:''}</div>`;}).join('');
   b.querySelector('.piece').dataset.kind='plug';
-  b.querySelectorAll('[data-g]').forEach(h=>h.onclick=()=>{YT.open[h.dataset.g]=!YT.open[h.dataset.g];render();});
-  b.querySelectorAll('[data-yon]').forEach(t=>t.onclick=()=>{const k=t.dataset.yon;if(YT.on.has(k)){YT.on.delete(k);unplugEverywhere(k);}else YT.on.add(k);hideTip();render();});
-  b.querySelectorAll('[data-sec]').forEach(i=>commitText(i,v=>{const n=Math.round(+v);if(n>=1&&n<=600)YT.secs[i.dataset.sec]=n;render();}));
+  b.querySelectorAll('[data-g]').forEach(h=>h.onclick=()=>{P.open[h.dataset.g]=!P.open[h.dataset.g];render();});
+  b.querySelectorAll('[data-yon]').forEach(t=>t.onclick=()=>{const k=t.dataset.yon;if(P.on.has(k)){P.on.delete(k);unplugEverywhere(k);}else P.on.add(k);hideTip();render();});
+  b.querySelectorAll('[data-sec]').forEach(i=>commitText(i,v=>{const n=Math.round(+v);if(n>=1&&n<=600)P.secs[i.dataset.sec]=n;render();}));
   return d;
 }
 /* values that change by themselves: YouTube's items and what the Text formula gives */
 function live(){
-  document.querySelectorAll('[data-yv]').forEach(e=>{const n=e.dataset.yv,v=YT.v[n];e.textContent=typeof v==='boolean'?(v?'● on':'○ off'):v===''?'–':v;e.style.color=v===true?TC.bool:'';});
+  document.querySelectorAll('[data-yv]').forEach(e=>{const n=e.dataset.yv,v=plugOf(n).v[n];e.textContent=typeof v==='boolean'?(v?'● on':'○ off'):v===''?'–':v;e.style.color=v===true?TC.bool:'';});
   document.querySelectorAll('[data-res]').forEach(e=>{const s=synOf(e.dataset.res),row=propertyRows(s).find(x=>x.field==='Canvas'),f=row&&row.formula;const o=f?evalF(s,f):null;
     e.classList.toggle('bad',!!(o&&o.err));e.textContent=!o?'empty: nothing is drawn yet':o.err?o.err:'= '+(o.v===''?'(nothing yet)':o.v);
     const a=e.parentElement.querySelector('textarea');a.style.height='auto';a.style.height=a.scrollHeight+2+'px';a.classList.toggle('wrong',!!(o&&o.err));a.style.color=o&&o.err?'var(--bad)':'';
@@ -773,7 +851,10 @@ function live(){
 /* ---------- Selected Node / Vizlet Window pane ---------- */
 function renderPane(){
   document.querySelectorAll('.tabsbar span[data-t]').forEach(t=>t.classList.toggle('on',t.dataset.t===S.tab));
-  const p=document.getElementById('pane'); p.innerHTML='';
+  const p=document.getElementById('pane'); p.className=S.tab==='lib'?'lib':'';
+  if(S.tab==='lib'){if(!p.querySelector('.lb')){p.innerHTML='';const d=document.createElement('div');p.appendChild(d);redrawLib=mountLib(d);}return;}
+  p.innerHTML='';
+  if(!cur){p.innerHTML=`<div class="weak">${S.tab==='window'?'No Vizlet is open.':'Nothing is selected: no Vizlet is open.'}</div>`;return;}
   if(S.tab==='window') return paneWindow(p);
   if(S.sel==='eng'){p.innerHTML='<div class="card"><b style="color:#f3e6a3">ENGRAM</b><span style="color:#fff">'+esc(ENG.name)+'</span></div>';const w=document.createElement('div');engramBody(w,true);p.appendChild(w);p.insertAdjacentHTML('beforeend','<div class="weak" style="margin-top:8px">The same lists as on the Engram node; the two stay in step.</div>'+legend());return;}
   if(ADD[S.sel]){const A=ADD[S.sel];p.innerHTML=`<div class="card"><b style="color:${A.tag}">${A.title}</b><span style="color:#fff">${esc(A.obj.name)}</span></div>`;const w=document.createElement('div');addBody(S.sel,w,true);p.appendChild(w);p.insertAdjacentHTML('beforeend',legend());return;}
@@ -824,11 +905,12 @@ function paneWindow(p){const v=S.viz;
   p.querySelectorAll('input[data-n]').forEach(inp=>commitText(inp,val=>{const n=parseFloat(val);const k=inp.dataset.n;if(isFinite(n)&&(!(k==='w'||k==='h')||n>0))v[k]=n;render();}));
 }
 function legend(){return `<div class="legend"><b>Latest change (Alan, 2026-12-22):</b><br>
+  <b>Layout like the app.</b> Left: devices and plugins; drag a Signal or a plugin onto the graph. Top: New Vizlet, New Vizlet from template, and a button for each kind of node. Each open Vizlet has a tab. Right: a Library tab comes first.<br><br>
   <b>Kinesis</b> has three groups. Transform (was Moves): position, rotation, scale. Transitions: how the drawing arrives and leaves. Animations: what it keeps doing. They combine, and each has its In Synapse switch. An effect's settings show once it is on. The Synapse editor's preview plays them.<br><br>
   <b>Text box and Text canvas</b> are two choices under Shape. A Text box is a label: you type its words on the Engram, and it can plug straight into a NeuroNode. A Text canvas has no words of its own: with its Canvas switch on, the Synapse shows an empty "Canvas =" box, and only what you put there is drawn. Use it for text from plugins.<br><br>
   <b>Vizlet Width and Height</b> are the first two rows of every Synapse, and only the Synapse has them. They are an empty slot until something uses them. The Vizlet Properties node and its button are gone.<br><br>
   <b>YouTube</b> is one Plugin node that plugs into the Synapse. Its In Synapse switches choose which buttons show in the Synapse. Drag a button into "Canvas =" to build the formula; it joins with + by itself. The line under the box shows what the formula gives now.<br><br>
-  <b>Edit (Alan, 2026-12-22):</b> each Engram node has an <b>Edit</b> button between Visible and its pull-off piece. It changes the page to the Engram editor, on that Engram's shape: shapes, the node, a preview and an editable StarCalc with a pieces picker. On this graph node StarCalc stays read only. The Synapse has its <b>Edit</b> button in the title bar, before its pull-off piece; it changes the page to the Synapse editor. Both editors have a button back here.<br><br>
+  <b>Edit (Alan, 2026-12-22):</b> each Engram node has an <b>Edit</b> button between Visible and its pull-off piece. It opens the Engram editor, on that Engram's shape: shapes, the node, a preview and an editable StarCalc with a pieces picker. On this graph node StarCalc stays read only. The Synapse has its <b>Edit</b> button in the title bar, before its pull-off piece; it opens the Synapse editor. Both editors have a button back here.<br><br>
   <b>Engram:</b> Both text shapes have the same size, width, style, line and font settings. Colour, outline and pivot stay in Look and Pivot. Position and the typewriter are on Kinesis.<br><br>
   <b>Not built in the app yet:</b> this whole page is a design; the app still has its December 19 Synapse.</div>`;}
 
@@ -841,10 +923,10 @@ function drawWires(){let h='';
   S.syns.forEach(s=>{const node=document.getElementById(s.id);if(!node)return;
     node.querySelectorAll('[data-engnotch]').forEach(n=>{const p=pieceEl(n.dataset.engnotch);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC.eng);});
     node.querySelectorAll('.prow').forEach(r=>{const row=s.rows[r.dataset.field];if(!row||!row.input)return;const p=pieceEl(row.input.name);const lo=p&&p.classList.contains('left');if(p)h+=curve(pt(p.querySelector('.nib'),lo?'l0':'r'),pt(r.querySelector('.hole'),'l'),TC[row.input.type],srcOf(row.input.name)?.from==='signal',lo);});
-    const pg=node.querySelector('[data-plugnotch]'),pp=pieceEl('yt');if(pg&&pp)h+=curve(pt(pp.querySelector('.nib'),'r'),pt(pg.querySelector('.hole'),'l'),TC.plug,true);
+    node.querySelectorAll('[data-plugnotch]').forEach(pg=>{const pp=pieceEl(pg.dataset.plugnotch);if(pp)h+=curve(pt(pp.querySelector('.nib'),'r'),pt(pg.querySelector('.hole'),'l'),TC.plug,true);});
     node.querySelectorAll('[data-addnotch]').forEach(n=>{const k=n.dataset.addnotch.split(':')[0];const p=pieceEl(n.dataset.addnotch);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC[k]);});
   });
-  const dp=pieceEl('draw_s1'),ds=document.querySelector('[data-drawslot]');if(dp&&ds)h+=curve(pt(dp.querySelector('.nib'),'r'),pt(ds.querySelector('.hole'),'l'),TC.draw);
+  const dp=pieceEl('draw_'+S.nnSyn),ds=document.querySelector('[data-drawslot]');if(dp&&ds)h+=curve(pt(dp.querySelector('.nib'),'r'),pt(ds.querySelector('.hole'),'l'),TC.draw);
   document.querySelectorAll('[data-nneng]').forEach(n=>{const p=pieceEl(n.dataset.nneng);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC.eng);});
   const lp=pieceEl('layer_nn'),ls=document.querySelector('[data-layerslot]');if(lp&&ls)h+=curve(pt(lp.querySelector('.nib'),'r'),pt(ls.querySelector('.hole'),'l'),TC.layer);
   document.getElementById('wires').innerHTML=h;}
@@ -863,19 +945,22 @@ function addToFormula(s,field,name,at){const row=propertyRows(s).find(r=>r.field
 function caretAt(el,x,y){const p=document.caretPositionFromPoint&&document.caretPositionFromPoint(x,y);return p&&(p.offsetNode===el||el.contains(p.offsetNode))?p.offset:el.value.length;}
 document.addEventListener('pointerdown',ev=>{
   const pc=ev.target.closest('#nodes .piece.out[data-piece]'); if(!pc||ev.target.closest('.x')) return;
-  const kind=pc.dataset.kind; if(!kind||kind==='draw'||kind==='layer') return;
+  const id=pc.dataset.piece,kind=pc.dataset.kind||(id.startsWith('draw_')?'draw':id==='layer_nn'?'layer':''); if(!kind) return;
   ev.preventDefault(); startDrag(ev,{name:pc.dataset.piece,kind,shape:pc.dataset.shape},pc.cloneNode(true));
 });
 function startDrag(ev,info,ghostEl){ghostEl.classList.add('ghost');document.body.appendChild(ghostEl);drag={...info,ghost:ghostEl};move(ev);}
 function targetAt(x,y){drag.ghost.style.display='none';const el=document.elementFromPoint(x,y);drag.ghost.style.display='';if(!el)return null;
   if(ADD[drag.kind]){const l=[...document.querySelectorAll(`[data-addkind=${drag.kind}]`)].find(x=>x.contains(el));return l?{type:'add',k:drag.kind,syn:l.dataset.adddrop,el:l.querySelector('[data-addsocket]')||l}:null;}
-  if(drag.kind==='plug'){const n=el.closest('.node'),l=n&&n.querySelector('[data-plugdrop]');return l?{type:'plug',syn:n.id,el:l.querySelector('[data-plugsocket]')||l}:null;}
+  const bare=()=>drag.panel&&el.closest('#canvas')&&cur?{type:'canvas'}:null;
+  if(drag.kind==='plug'){const n=el.closest('.node'),l=n&&n.querySelector('[data-plugdrop]');return l?{type:'plug',syn:n.id,el:l.querySelector('[data-plugsocket]')||l}:bare();}
+  if(drag.kind==='draw')return el.closest('[data-nnengdrop]')?{type:'nndraw',el:document.querySelector('[data-nnsocket]')}:null;
+  if(drag.kind==='layer')return el.closest('#viz')?{type:'layer',el:document.querySelector('#viz [data-layersocket]')}:null;
   if(drag.field){const f=el.closest('[data-ffield]');if(f)return {type:'formula',syn:f.dataset.fsyn,field:f.dataset.ffield,el:f,at:caretAt(f,x,y)};}
   if(el.closest('.prow[data-viz]')) return {type:'viz'};
   if(drag.kind==='eng'&&el.closest('[data-nnengdrop]')) return {type:'nneng',el:document.querySelector('[data-nnsocket]')};
   if(drag.kind==='eng'){const l=el.closest('[data-engdrop]');return l?{type:'eng',syn:l.dataset.engdrop,el:l.querySelector('[data-engsocket]')}:null;}
   const row=el.closest('.prow');if(row)return {type:'row',syn:row.dataset.syn,field:row.dataset.field,el:row};
-  const n=el.closest('.node');return n&&synOf(n.id)?{type:'node',syn:n.id}:null;}
+  const n=el.closest('.node');return n&&synOf(n.id)?{type:'node',syn:n.id}:bare();}
 function clearHot(){document.querySelectorAll('.hot').forEach(e=>e.classList.remove('hot'));}
 function move(ev){if(!drag)return;drag.ghost.style.left=ev.clientX+'px';drag.ghost.style.top=ev.clientY+'px';clearHot();const t=targetAt(ev.clientX,ev.clientY);if(t&&t.el)t.el.classList.add('hot');if(t&&t.type==='formula'){t.el.focus();t.el.setSelectionRange(t.at,t.at);}}
 addEventListener('pointermove',move);
@@ -885,12 +970,17 @@ addEventListener('pointerup',ev=>{
     if(t.type==='nneng'){ if(!S.nnEng.includes(drag.name)) S.nnEng.push(drag.name); else toast(drag.name+' is already plugged into this NeuroNode'); }
     else if(t.type==='eng'){ if(drag.name!==ENG.name) toast('Only '+ENG.name+' is built out for Synapses in this mockup'); else if(!s.engrams.includes(ENG)) s.engrams.push(ENG); }
     else if(t.type==='add'){ if(!s[t.k].includes(ADD[t.k].obj)) s[t.k].push(ADD[t.k].obj); }
-    else if(t.type==='plug'){ s.plug=[YT]; }
+    else if(t.type==='plug'){ const p=PLUGS[drag.name]; if(drag.panel)putPlug(p); if(!s.plug.includes(p)) s.plug.push(p); }
+    else if(t.type==='nndraw'){ S.nnSyn=drag.name.slice(5); }
+    else if(t.type==='layer'){ S.layerOn=true; }
+    else if(t.type==='canvas'){ const c=canvas.getBoundingClientRect(),at={x:(ev.clientX-c.left)/Z-40,y:(ev.clientY-c.top)/Z-15};
+      if(drag.kind==='plug'){ if(inG(drag.name)) toast(PLUGS[drag.name].name+' is already in this graph; the mockup draws one of each plugin'); else putPlug(PLUGS[drag.name],at); }
+      else if(S.sigs.includes(drag.name)) toast(drag.name+' is already in this graph'); else putSig(drag.name,at); }
     else if(t.type==='viz'){ if(!drag.field) toast('Vizlet Width and Height come from the Vizlet. Drag their number onto a row to use them.'); }
     else if(t.type==='formula'||(drag.field&&t.type==='row'&&t.field==='Canvas')){const d=drag;drag=null;addToFormula(s,t.field,d.name,t.type==='formula'?t.at:null);return;}
     else if(t.type==='row'){const row=propertyRows(s).find(r=>r.field===t.field);
-      if(autoFormula(row.type,drag.kind,drag.name,false)===null){toast(`${drag.name} refused: ${REFUSAL[row.type]}`);}
-      else Object.assign(s.rows[t.field],{input:{name:drag.name,type:drag.kind},inverted:false,formula:null});}
+      if(autoFormula(row.type,drag.kind,drag.name,false)===null){toast(`${drag.name} refused: ${REFUSAL[row.type]}`);drag=null;return;}
+      else {if(drag.panel)putSig(drag.name);Object.assign(s.rows[t.field],{input:{name:drag.name,type:drag.kind},inverted:false,formula:null});}}
     else if(t.type==='node'&&s.rowsView==='filled'){ s.rowsView='all'; }}
   drag=null; render();
 });
@@ -900,14 +990,115 @@ const tip=document.createElement('div');tip.id='tip';document.body.appendChild(t
 function showTip(t,e){tip.textContent=t;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-300)+'px';tip.style.top=e.clientY+16+'px';}
 function hideTip(){tip.style.display='none';}
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3500);}
-const app=document.getElementById('app');
+const app=document.getElementById('app'),$id=x=>document.getElementById(x);
 const setFold=f=>{app.classList.toggle('folded',f);try{localStorage.setItem('svPaneFolded',f?'1':'');}catch(e){}fitGraph();requestAnimationFrame(drawWires);};
 document.getElementById('foldpane').onclick=()=>setFold(true);
 document.getElementById('rail').onclick=()=>setFold(false);
 try{if(localStorage.getItem('svPaneFolded'))app.classList.add('folded');}catch(e){}
-document.querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>tryIt(b.dataset.try));
 document.querySelectorAll('.tabsbar span[data-t]').forEach(t=>t.onclick=()=>{S.tab=t.dataset.t;renderPane();});
-render(); tryIt('chat');
+
+/* ---------- Vizlets: one graph each, one tab for each open one ---------- */
+const enc=o=>JSON.parse(JSON.stringify(o,(k,v)=>v instanceof Set?{$s:[...v]}:v));
+const dec=v=>Array.isArray(v)?v.map(dec):v&&typeof v==='object'?(v.$s?new Set(v.$s):Object.fromEntries(Object.entries(v).map(([k,x])=>[k,dec(x)]))):v;
+const KEEP=['sel','viz','pos','nnEng','nnSyn','nnName','layerOn','sigs','has','extras','note'];
+function snap(){const o={};KEEP.forEach(k=>o[k]=S[k]);
+  return enc({S:o,syns:S.syns.map(s=>({...s,engrams:s.engrams.length,kin:s.kin.length,glia:s.glia.length,plug:s.plug.map(p=>p.id)})),E:ENG,K:KIN,G:GLIA,P:PL.map(p=>({on:p.on,open:p.open})),moved});}
+function load(d){d=dec(d);Object.assign(S,d.S);const put=(o,v)=>{Object.keys(o).forEach(k=>delete o[k]);Object.assign(o,v);};put(ENG,d.E);put(KIN,d.K);put(GLIA,d.G);
+  PL.forEach((p,i)=>Object.assign(p,d.P[i]));moved.clear();d.moved.forEach(m=>moved.add(m));
+  S.syns=d.syns.map(s=>({...s,engrams:s.engrams?[ENG]:[],kin:s.kin?[KIN]:[],glia:s.glia?[GLIA]:[],plug:s.plug.map(i=>PLUGS[i])}));}
+const DEMO=snap(), V={demo:{id:'demo',name:SV_LIB.demo.name,tpl:'demo',snap:DEMO}}; let tabs=[];
+/* a new Vizlet's graph: only its Vizlet node */
+function blankGraph(name){const d=dec(DEMO);d.syns=[];Object.assign(d.S,{sel:'viz',nnEng:[],nnSyn:null,nnName:'New NeuroNode',layerOn:false,sigs:[],has:new Set(['viz']),extras:[],note:''});d.S.viz.name=name;
+  Object.assign(d.E,{name:'New Circle',preset:'Circle',shape:'circle',settings:{...SET_DEF.circle},enabled:new Set(['Colour'])});d.E.look.colour='#ff9a1a';d.K.fx.TypeWriter=false;return d;}
+const CHATS={'YouTube Chat':[['yt'],'ChatAuthor + ": " + ChatMessage'],'Twitch Chat':[['tw'],'TwitchChatAuthor + ": " + TwitchChatMessage'],
+  'Streaming Chat':[['yt','tw'],'TwitchChatShowing ? TwitchChatAuthor + ": " + TwitchChatMessage : ChatAuthor + ": " + ChatMessage']};
+function graphOf(tpl,name){const d=blankGraph(name),c=CHATS[tpl];
+  if(!tpl)return enc(d);
+  d.S.has.add('nn');d.S.layerOn=true;d.S.nnName=tpl+' Layer';
+  if(!c){d.S.note='The mockup does not draw the inside of this template. The three chat templates and Stick Vizlet have their whole graph.';return enc(d);}
+  ['eng','kin',...c[0]].forEach(k=>d.S.has.add(k));
+  const e=dec(DEMO).E;Object.assign(d.E,e,{name:'Chat Text'});d.K=dec(DEMO).K;d.K.name='Chat Moves';d.K.enabled=new Set();
+  const y=mkSyn('s1',tpl,1,950,20);y.kin=1;y.glia=0;y.plug=c[0];y.rows={Canvas:{input:null,inverted:false,formula:c[1]}};y.fxOpen.add('Canvas');
+  d.syns=[y];d.S.sel='s1';d.S.nnSyn='s1';
+  d.P[0]={on:new Set(['ChatAuthor','ChatMessage']),open:{chat:true,superchat:false,membership:false}};d.P[1]={on:new Set(['TwitchChatAuthor','TwitchChatMessage','TwitchChatShowing']),open:{chat:true,cheer:false,subscription:false}};
+  return enc(d);}
+const names=()=>Object.values(V).map(v=>v.name), tell=m=>{if(window!==window.top)parent.postMessage(m,'*');};
+function show(id){if(cur)V[cur].snap=snap();cur=id;if(id){const v=V[id];if(!v.snap)v.snap=graphOf(v.tpl,v.name);load(v.snap);S.viz.name=v.name;if(!tabs.includes(id))tabs.push(id);if(S.syns.length)S.tab='node';}else S.tab='lib';render();}
+function make(tpl){const id='e'+Date.now().toString(36)+Object.keys(V).length,name=SV_LIB.freeName(tpl||'New Vizlet',names(),!tpl);V[id]={id,name,tpl};tell({sv:'made',viz:{id,name,tpl}});show(id);redrawLib();}
+function closeTab(id){const i=tabs.indexOf(id);if(id===cur){V[id].snap=snap();cur=null;}tabs.splice(i,1);if(!cur)show(tabs[Math.min(i,tabs.length-1)]||null);else renderTabs();}
+function rename(id,n){n=n.trim();if(n&&n!==V[id].name){V[id].name=n;if(id===cur)S.viz.name=n;tell({sv:'renamed',id,name:n});redrawLib();}render();}
+function renderTabs(){const h=$id('vtabs');h.innerHTML='';
+  tabs.forEach(id=>{const t=document.createElement('span');t.className='vtab'+(id===cur?' on':'');t.title='Double-click to rename';t.innerHTML=`<span>${esc(V[id].name)}</span><span class="x" title="Close this tab (the Vizlet stays in your Library)">×</span>`;
+    t.querySelector('.x').onclick=e=>{e.stopPropagation();closeTab(id);};
+    t.onclick=e=>{if(id!==cur)show(id);else if(e.detail===2){t.innerHTML=`<input class="te" value="${esc(V[id].name)}" style="width:130px">`;const i=t.firstChild;i.focus();i.select();i.onclick=x=>x.stopPropagation();
+      let done=false;const end=ok=>{if(done)return;done=true;ok?rename(id,i.value):renderTabs();};i.onkeydown=x=>{if(x.key==='Enter')end(true);if(x.key==='Escape')end(false);};i.onblur=()=>end(true);}};
+    h.appendChild(t);});
+  $id('adds').classList.toggle('dis',!cur);
+  $id('blank').style.display=cur?'none':'grid';$id('blank').innerHTML='<div>No Vizlet is open.<br>Pick a template or one of your Vizlets in the Library on the right, or press + New Vizlet.</div>';
+  $id('note').textContent=cur?S.note:'';}
+const mountLib=el=>SV_LIB.mount(el,{dark:true,user:()=>Object.values(V).map(v=>({id:v.id,name:v.name,kind:'VIZLET',svg:SV_LIB.svgOf(v.tpl)})),
+  tip:(x,shelf,own)=>own?'Double-click to open it.':shelf==='vizlets'?'Double-click to make your own Vizlet from it.':shelf==='nodes'?'Double-click to add it to the open graph.':'Groups are not built out in this mockup.',
+  use:(x,shelf,own)=>{if(own)return show(x.id);if(shelf==='vizlets')return make(x.name);
+    if(shelf==='groups')return toast('Groups are not built out in this mockup');if(!cur)return toast('Open a Vizlet first');addNode({SYNAPSE:'syn',NEURONODE:'nn',ENGRAM:'eng'}[x.kind],x.name);}});
+
+/* ---------- toolbar ---------- */
+let more=0;
+function addNode(k,name){ // the first of each kind is the full node; more of them are plain, except Synapses
+  const c=canvas.getBoundingClientRect(),mid=()=>{const n=more++%6;return {x:c.width/Z/2-140+n*26,y:c.height/Z/2-60+n*26};};
+  const named=b=>SV_LIB.freeName(b,[ENG.name,KIN.name,GLIA.name,S.nnName,...S.syns.map(s=>s.name),...S.extras.map(x=>x.name)]);
+  if(k==='syn'){const id='s'+(S.syns.reduce((m,s)=>Math.max(m,+s.id.slice(1)),0)+1),first=!S.syns.length,p=first?{x:950,y:20}:mid();S.syns.push(mkSyn(id,named(name||'New Synapse'),[],p.x,p.y));if(!first)moved.add(id);S.sel=id;}
+  else if(!inG(k)){S.has.add(k);S.sel=k;if(name&&k==='nn')S.nnName=name;if(name&&k==='eng')ENG.name=name;}
+  else{const id='x'+Date.now().toString(36)+more;S.pos[id]=mid();moved.add(id);S.extras.push({id,kind:k,name:named(name||'New '+XK[k][0])});S.sel=id;}
+  S.note='';if(S.tab==='window')S.tab='node';render();}
+[['eng','Engram'],['syn','Synapse'],['glia','Glia'],['kin','Kinesis'],['nn','NeuroNode']].forEach(([k,n])=>{const b=document.createElement('span');b.className='tb';b.textContent='+ '+n;b.dataset.add=k;b.onclick=()=>addNode(k);$id('adds').appendChild(b);});
+const pop=f=>{$id('tplpop').classList.toggle('show',f);$id('newtpl').classList.toggle('on',f);};
+$id('newviz').onclick=()=>{pop(false);make(null);};
+$id('newtpl').onclick=()=>pop(!$id('tplpop').classList.contains('show'));
+SV_LIB.vizlets.forEach(v=>$id('tplpop').querySelector('.lb-grid').appendChild(SV_LIB.card(v,'Double-click to make your own Vizlet from it.',()=>{pop(false);make(v.name);})));
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#tplpop,#newtpl'))pop(false);});
+
+/* ---------- left pane: devices and plugins ---------- */
+let src='LV',find='';const conn={yt:false,tw:false};
+function putSig(n,at){if(S.sigs.includes(n))return;S.sigs.push(n);const i=S.sigs.length-1;S.pos['n_'+n]=at||(i<3?{x:375,y:20+80*i}:{x:375,y:740+80*(i-3)});if(at)moved.add('n_'+n);}
+function putPlug(p,at){if(inG(p.id))return;S.has.add(p.id);if(at){S.pos[p.id]=at;moved.add(p.id);}}
+function renderLeft(){
+  $id('count').textContent=`${DEVS.length} devices, ${PL.length} plugins`;
+  const tab=(id,n,live)=>`<span class="dtab ${id===src?'on':''} ${live?'live':'off'}" data-src="${id}"><i>⏺</i>${n}</span>`;
+  $id('devs').innerHTML=DEVS.map(d=>tab(d.id,d.id,true)).join('');$id('plugs').innerHTML=PL.map(p=>tab(p.id,p.name,conn[p.id])).join('');
+  document.querySelectorAll('#left [data-src]').forEach(t=>t.onclick=()=>{src=t.dataset.src;renderLeft();});
+  const b=$id('src'),d=DEVS.find(x=>x.id===src),P=PLUGS[src],hit=(...a)=>a.some(x=>x.toLowerCase().includes(find));
+  if(d){b.innerHTML=`<b>${d.model}</b><input class="te" value="${d.id}" readonly title="Your name for this device"><span class="weak" style="font-size:11px">${d.vid}</span><span class="stat live" style="color:#4cc36e;font-size:12px"><i>⏺</i>connected</span>
+    <div id="sigs">${d.sigs.filter(g=>hit(g.label,g.num)).map(g=>`<div class="sig" data-sig="${g.piece}"><span class="nm">${g.label}</span>${g.type==='num'?'<span class="bar"><i></i></span>':''}<span class="vv"></span></div>`).join('')||'<span class="weak">Nothing matches.</span>'}</div>`;
+    b.querySelectorAll('.sig').forEach(r=>{const g=SIGS[r.dataset.sig];tipOn(r,`${g.num}. Drag it onto the graph, or onto a row of a Synapse.`);
+      grab(r,()=>[{name:g.piece,kind:g.type,panel:true},pieceHtml(g.type,g.piece,{id:g.piece})]);});
+  }else{const on=conn[P.id];b.innerHTML=`<b>${P.name2}</b><span class="weak" style="font-size:11px">Drag it onto the graph to get its node:</span><span id="plugpiece">${pieceHtml('plug',P.name,{id:P.id})}</span>
+    <input class="te" placeholder="${P.key}" type="password" ${on?'disabled':''}><input class="te" placeholder="${P.where}" ${on?'disabled':''}>
+    <div class="pr" style="margin:0"><span class="ebtn" id="conn">${on?'Disconnect':'Connect'}</span><span class="stat ${on?'live':'off'}" style="font-size:12px"><i>⏺</i>${on?'connected (pretend)':'not connected'}</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px">${P.tries.map(([k,l])=>`<span class="ebtn" data-try="${k}" style="font-size:11.5px">${l}</span>`).join('')}</div>
+    <div id="sigs">${P.groups.map(([g,t])=>{const l=P.items.filter(x=>x[2]===g&&hit(g+' '+x[3],x[0]));return l.length?`<div class="lhd" style="margin-top:6px">${t}</div>`+l.map(([k,,,w])=>`<div class="sig fix"><span class="nm">${w[0].toUpperCase()+w.slice(1)}</span><span class="vv" data-yv="${k}"></span></div>`).join(''):'';}).join('')}</div>`;
+    $id('conn').onclick=()=>{conn[P.id]=!on;renderLeft();};b.querySelectorAll('[data-try]').forEach(t=>t.onclick=()=>tryIt(t.dataset.try));
+    grab(b.querySelector('.piece'),()=>[{name:P.id,kind:'plug',panel:true},pieceHtml('plug',P.name,{id:P.id})]);live();}
+  tick();}
+function grab(el,what){el.addEventListener('pointerdown',ev=>{ev.preventDefault();const x=ev.clientX,y=ev.clientY;
+  const mv=e=>{if(Math.hypot(e.clientX-x,e.clientY-y)<4)return;stop();hideTip();if(!cur){toast('Open a Vizlet first');return;}const [info,h]=what(),w=document.createElement('div');w.innerHTML=h;startDrag(e,info,w.firstChild);};
+  const stop=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',stop);};addEventListener('pointermove',mv);addEventListener('pointerup',stop);});}
+function tick(){const t=performance.now()/1000;document.querySelectorAll('.sig[data-sig]').forEach(r=>{const g=SIGS[r.dataset.sig],v=r.querySelector('.vv');
+  if(g.type==='num'){const a=Math.sin(t*.7+g.p)*.8;r.querySelector('.bar i').style.width=(a+1)*50+'%';v.textContent=(a<0?'-':'+')+Math.abs(a).toFixed(2);}
+  else{const on=Math.sin(t*.9+g.p)>.8;v.textContent=on?'ON':'off';v.classList.toggle('on',on);}});}
+setInterval(tick,100);
+$id('find').oninput=e=>{find=e.target.value.trim().toLowerCase();renderLeft();};
+const setFoldL=f=>{app.classList.toggle('foldedL',f);fitGraph();requestAnimationFrame(drawWires);};
+$id('foldleft').onclick=()=>setFoldL(true);$id('railL').onclick=()=>setFoldL(false);
+
+/* ---------- start: blank inside the start screen, the demo on its own, or as it was after Edit ---------- */
+function keep(){V[cur].snap=snap();try{sessionStorage.setItem('svGraph',JSON.stringify({V,tabs,cur,tab:S.tab}));}catch(e){}}
+let back=null;if(location.hash==='#back'){try{back=JSON.parse(sessionStorage.getItem('svGraph'));}catch(e){}try{history.replaceState(null,'',location.pathname);}catch(e){}}
+addEventListener('message',e=>{const m=e.data;if(!m||m.sv!=='vizlets'||e.source!==parent)return;
+  m.list.forEach(v=>{if(V[v.id])V[v.id].name=v.name;else V[v.id]={...v};});if(m.open)show(m.open);redrawLib();});
+renderLeft();tryIt('chat');tryIt('tchat');
+if(back){Object.assign(V,back.V);tabs=back.tabs;const c=back.cur,t=back.tab;show(c);S.tab=t;renderPane();}
+else show(window===window.top?'demo':null);
+tell({sv:'ready'});
 </script>
 </body>
 </html>
