@@ -7,6 +7,12 @@ fresh from the brief, not from conversation history.
 
 Start a session with `/next-slice <section>`.
 
+## Version numbers
+
+*Alan, 2026-12-22.* StarVizion's version is now **0.5** (`0.5.0` in the workspace `Cargo.toml`). Older notes that call
+it 0.01, here and in the other docs, are out of date. "v1.0" in a branch name means the release we are working
+toward, not the app's current version.
+
 ## The routine
 
 1. **Check the branch.** `git fetch` and `git status -sb`. If the branch is behind its remote, pull first
