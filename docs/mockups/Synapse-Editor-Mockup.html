@@ -10,31 +10,31 @@
   }
   *{box-sizing:border-box}
   html,body{height:100%;overflow:hidden}
-  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:#1b1b1b;user-select:none}
-  header{height:38px;padding:0 16px;background:#202020;border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:center}
+  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:var(--panel);user-select:none}
+  header{height:38px;padding:0 16px;background:var(--panel2);border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:center}
   header h1{font-size:15px;margin:0;color:var(--strong);white-space:nowrap}
   header .sub{font-size:12px;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
   .hbtn,.ebtn{background:var(--btn);color:var(--text);border-radius:3px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:none}
   .hbtn{padding:3px 10px}.ebtn{padding:2px 8px;font-size:12px}
-  .hbtn:hover,.ebtn:hover{background:var(--btnhi)} .hbtn.on,.ebtn.on{background:var(--sel);color:#fff}
+  .hbtn:hover,.ebtn:hover{background:var(--btnhi)} .hbtn.on,.ebtn.on{background:var(--sel);color:var(--onsel)}
   #app{display:flex;height:calc(100vh - 38px)}
   .weak{color:var(--weak);font-size:11px;line-height:1.35}
-  input.te{background:var(--edit);color:#ddd;border:1px solid var(--edge);border-radius:3px;font:12px Consolas,monospace;padding:1px 5px;outline:none;min-width:0;height:19px}
+  input.te{background:var(--edit);color:var(--soft);border:1px solid var(--edge);border-radius:3px;font:12px Consolas,monospace;padding:1px 5px;outline:none;min-width:0;height:19px}
   input.te:focus{border-color:var(--sel)}
-  .tgl{justify-self:center;display:inline-block;width:26px;height:14px;border-radius:8px;background:#3c3c3c;border:1px solid #555;position:relative;cursor:pointer;flex:none}
-  .tgl i{position:absolute;left:2px;top:2px;width:8px;height:8px;border-radius:50%;background:#9a9a9a;transition:left .12s}
-  .tgl.on{background:var(--sel);border-color:#2a8fbf}.tgl.on i{left:14px;background:#fff}
+  .tgl{justify-self:center;display:inline-block;width:26px;height:14px;border-radius:8px;background:var(--btn);border:1px solid var(--rim);position:relative;cursor:pointer;flex:none}
+  .tgl i{position:absolute;left:2px;top:2px;width:8px;height:8px;border-radius:50%;background:var(--knob);transition:left .12s}
+  .tgl.on{background:var(--sel);border-color:var(--selrim)}.tgl.on i{left:14px;background:var(--onsel)}
   .stpick{display:inline-flex;gap:3px;flex-wrap:wrap}
-  .stb{display:grid;place-items:center;height:19px;padding:0 6px;border-radius:3px;background:var(--btn);color:#cfcfcf;cursor:pointer;font-size:11px;white-space:nowrap}
-  .stb:hover{background:var(--btnhi)}.stb.on{background:var(--sel);color:#fff}
+  .stb{display:grid;place-items:center;height:19px;padding:0 6px;border-radius:3px;background:var(--btn);color:var(--soft);cursor:pointer;font-size:11px;white-space:nowrap}
+  .stb:hover{background:var(--btnhi)}.stb.on{background:var(--sel);color:var(--onsel)}
 
   /* left: what is attached, and the picked one's fields */
   #left{width:312px;flex:none;border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:6px 10px 8px;overflow:hidden}
   .lhead{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin:5px 0 3px;display:flex;justify-content:space-between}
   .lhead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
-  .tile{position:relative;height:clamp(40px,6.2vh,54px);border:1px solid #2e2e2e;border-radius:4px;background:#202020;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer;overflow:hidden;padding:2px 2px 3px;color:#8a8a8a}
-  .tile:hover{border-color:#666}
+  .tile{position:relative;height:clamp(40px,6.2vh,54px);border:1px solid var(--line);border-radius:4px;background:var(--panel2);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;cursor:pointer;overflow:hidden;padding:2px 2px 3px;color:var(--knob)}
+  .tile:hover{border-color:var(--rim)}
   .tile.on{color:#fff;background:var(--tb);border-color:var(--tc)}
   .tile.open{outline:2px solid var(--hot);outline-offset:-1px}
   .tile .ic{flex:1;min-height:0;width:100%;display:grid;place-items:center;padding-right:0;opacity:.45}.tile.on .ic{opacity:1}
@@ -46,20 +46,24 @@
   #fbody{padding:3px 10px;flex:1;min-height:0;overflow:hidden}
   .title{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px 5px 0 0;color:#fff;font-weight:600;white-space:nowrap}
   .kindtag{font-size:10px;letter-spacing:.14em;font-weight:600;opacity:.85}
-  .esec{border-top:1px solid #2e2e2e;padding:2px 0}.esec:first-child{border-top:none}
+  .esec{border-top:1px solid var(--line);padding:2px 0}.esec:first-child{border-top:none}
   .ehead{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--strong);cursor:pointer;padding:2px 0;display:flex;gap:5px;align-items:center}
   .ehead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
   .eg{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding-left:10px;font-size:12px}
+  .pivrow{display:flex;align-items:center;gap:12px;padding:2px 8px 4px 12px;font-size:11px}
+  .pivgrid{position:relative;width:44px;height:44px;margin:6px;border:1.5px solid var(--rim);border-radius:2px;flex:none}
+  .pdot{position:absolute;width:11px;height:11px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--hover);border:1.5px solid var(--knob);cursor:pointer}
+  .pdot:hover{border-color:var(--strong)}.pdot.on{background:var(--sel);border-color:var(--strong)}
   .eg>*{min-height:19px;display:flex;align-items:center}.eg>.tgl{min-height:0;display:inline-block}
   .eg input[type=checkbox]{margin:0;min-height:0;justify-self:start}
   .enh{white-space:nowrap;font-size:10px;color:var(--weak);min-height:12px!important}
   .ecol{width:36px;height:18px;border:none;padding:0;background:none;cursor:pointer}
-  .val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cfcfcf}
+  .val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
 
   /* centre: the Synapse node */
   #canvas{position:relative;flex:none;width:clamp(330px,27vw,440px);overflow:hidden;background:var(--canvas);background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:20px 20px}
   #nodewrap{position:absolute;left:14px;top:14px}
-  .node{background:var(--node);border:1px solid var(--edge);border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,.5);outline:2px solid var(--sel);outline-offset:1px;width:max-content}
+  .node{background:var(--node);border:1px solid var(--edge);border-radius:6px;box-shadow:0 3px 10px var(--shade);outline:2px solid var(--sel);outline-offset:1px;width:max-content}
   .piece{position:relative;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:4px;color:#fff;white-space:nowrap;border:1.5px solid;font-weight:400}
   .piece.out{margin-right:14px}.piece.in{padding-left:18px}
   .piece.socket{border-style:dashed;background:transparent!important;color:var(--weak)}
@@ -68,28 +72,28 @@
   .x{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.25);display:grid;place-items:center;font-size:10px;cursor:pointer;flex:none;color:#fff}
   .x:hover{background:rgba(255,255,255,.45)}
   .synbody{display:flex;gap:6px;align-items:flex-start;padding:8px 10px 10px}
-  .box{border:1.5px solid #4fc56b;border-radius:6px;padding:2px 4px 4px;display:flex;flex-direction:column;gap:4px;width:344px}
+  .box{border:1.5px solid var(--eng);border-radius:6px;padding:2px 4px 4px;display:flex;flex-direction:column;gap:4px;width:344px}
   .boxhead{font-size:11px;font-weight:700;display:flex;justify-content:space-between}
   .prow{position:relative;display:flex;align-items:center;gap:6px;height:32px;background:var(--row);border-radius:4px;padding:0 6px 0 20px;cursor:pointer}
-  .prow:hover{background:#2d2d2d}
-  .prow.sel{background:#0d2c3a;outline:1.5px solid #2a8fbf}
+  .prow:hover{background:var(--hover)}
+  .prow.sel{background:var(--pick);outline:1.5px solid var(--selrim)}
   .prow.hot,.piece.hot{outline:2px solid var(--hot)}
   .prow.bad{outline:1.5px solid var(--bad)}
   .prow .grow{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden}
-  .prow.viz{height:26px;cursor:default}.prow.viz.empty{border:1px dashed #555;background:transparent}
+  .prow.viz{height:26px;cursor:default}.prow.viz.empty{border:1px dashed var(--rim);background:transparent}
   .lbl{width:74px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
   .onlyn{font-size:10px;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;max-width:78px}
   .fxchip{font-family:Consolas,monospace;font-size:12px;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .own{font-size:11px;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .now{font:11px Consolas,monospace;color:var(--ok);max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none;display:inline-flex;align-items:center}
   .now.bad{color:var(--bad)}
-  .swt{display:inline-block;width:18px;height:12px;border:1px solid #888;border-radius:2px}
+  .swt{display:inline-block;width:18px;height:12px;border:1px solid var(--rim);border-radius:2px}
   .chip{display:inline-flex;align-items:center;gap:6px;height:21px;padding:0 4px 0 8px;border-radius:4px;color:#fff;border:1.5px solid;white-space:nowrap;overflow:hidden}
   .round{width:24px;height:24px;border-radius:50%;background:var(--face);border:2px solid var(--ink);display:grid;place-items:center;flex:none;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,0,0,.18),0 2px 0 #6b7280;transform:translateY(-1px);font-weight:700;color:var(--ink);font-size:13px}
   .round svg{width:16px;height:16px}.round.on{background:var(--ink);color:#fff}.round.on svg *{stroke:#fff}
   .square{width:18px;height:18px;border-radius:3px;background:var(--face);border:1.5px solid var(--ink);display:grid;place-items:center;flex:none;cursor:pointer;box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(0,0,0,.18),0 2px 0 #6b7280;transform:translateY(-1px)}
   .square svg{width:13px;height:13px}
-  .ocol{border:1px dashed #6a6a6a;border-radius:3px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:4px}
+  .ocol{border:1px dashed var(--rim);border-radius:3px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:4px}
   .ocol small{color:var(--weak);font-size:11px}
   .usedby{margin-left:auto;font-size:11px;font-style:italic;color:var(--ok);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.usedby.no{color:var(--weak)}
   .emptyhint{font-size:11px;color:var(--weak);line-height:1.4;padding:4px 6px}
@@ -99,60 +103,65 @@
   .modebar{display:flex;gap:6px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--edge);white-space:nowrap;overflow:hidden}
   .modebar b{font-size:11px;letter-spacing:.08em;color:var(--strong)}
   .modebar .lab{font-size:11px;color:var(--weak);margin-left:auto;display:flex;gap:4px;align-items:center}
-  .modebar input.te{width:46px}
+  .modebar input.te{width:56px}
   #drawwrap{flex:1;min-height:110px;position:relative;background:#0c0c0c}
   #draw{position:absolute;inset:0;width:100%;height:100%;display:block}
   #drawmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--weak);pointer-events:none;text-align:center}
   #try{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:5px 12px;border-top:1px solid var(--edge);font-size:12px;min-height:31px}
   #try b{font-size:11px;letter-spacing:.08em;color:var(--strong)}
   .sl{display:inline-flex;align-items:center;gap:6px}.sl input[type=range]{width:86px;height:14px;margin:0;accent-color:#3d9bff}
-  .sl .v{font:11px Consolas,monospace;width:36px;color:#ddd}
+  .sl .v{font:11px Consolas,monospace;width:36px;color:var(--soft)}
   .hold{cursor:pointer;border:1.5px solid #ffb31a;background:#523909;color:#fff;border-radius:4px;padding:1px 8px}.hold.down{background:#ffb31a;color:#000}
   .tabsbar{display:flex;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);flex:none;white-space:nowrap}
   .tabsbar span{padding:6px 12px;cursor:pointer;color:var(--weak);font-size:11px;font-weight:700;letter-spacing:.06em}
-  .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:#232323}
+  .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:var(--hover)}
   .tabsbar i{margin-left:auto;padding:6px 12px;font-size:11px;color:var(--weak);font-style:normal;overflow:hidden;text-overflow:ellipsis}
   #bottom{flex:none;height:49%;padding:7px 12px 9px;display:flex;gap:10px;overflow:hidden}
   .fed{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
   .fhead{display:flex;align-items:center;gap:6px;white-space:nowrap;min-height:22px}
-  .fhead .nm{font:700 14px Consolas,monospace;color:#fff}.fhead .nm input{font:700 14px Consolas,monospace;width:110px;height:22px}
+  .fhead .nm{font:700 14px Consolas,monospace;color:var(--strong)}.fhead .nm input{font:700 14px Consolas,monospace;width:110px;height:22px}
   .fhead .weak{overflow:hidden;text-overflow:ellipsis;flex:1}
-  .fbox{position:relative;flex:1;min-height:40px;border:1px solid var(--edge);border-radius:4px;background:var(--edit)}
+  .fbox{--g:clamp(84px,8.5vw,160px);position:relative;flex:1;min-height:40px;border:1px solid var(--edge);border-radius:4px;background:var(--edit)}
   .fbox.wrong{border-color:var(--bad)}.fbox.hot{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot)}
-  .fbox pre,.fbox textarea{position:absolute;inset:0;margin:0;width:100%;height:100%;padding:9px 11px;border:0;font:16px/1.6 Consolas,monospace;letter-spacing:0;white-space:pre-wrap;overflow-wrap:break-word;overflow:auto;scrollbar-width:none;tab-size:2}
-  .fbox pre{color:#cfcfcf;pointer-events:none}
-  .fbox textarea{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:none;user-select:text}
-  .fbox textarea::placeholder{color:#666}.fbox textarea::selection{background:rgba(60,150,220,.45)}
+  .fbox pre,.fbox textarea{position:absolute;inset:0;margin:0;width:100%;height:100%;padding:9px calc(var(--g) + 16px) 9px 11px;border:0;font:15px/1.65 Consolas,monospace;letter-spacing:0;white-space:pre-wrap;overflow-wrap:break-word;overflow:auto;scrollbar-width:none;tab-size:2}
+  .fbox pre{color:var(--soft);pointer-events:none}
+  .fbox textarea{background:transparent;color:transparent;caret-color:var(--strong);resize:none;outline:none;user-select:text}
+  .fbox textarea::placeholder{color:var(--rim)}.fbox textarea::selection{background:rgba(60,150,220,.45)}
+  .fbox::after{content:"";position:absolute;top:0;bottom:0;right:calc(var(--g) + 8px);border-left:1px solid var(--line);pointer-events:none}
+  .ln{position:relative;margin:0 calc(-1*var(--g) - 16px) 0 -11px;padding:0 calc(var(--g) + 16px) 0 11px}.ln.cur{background:var(--pick)}.ln.off{opacity:.45}
+  .lnm{color:var(--strong);font-weight:400}.k-row{color:var(--c-row)}.k-step{color:var(--hot)}.k-out{color:var(--c-out)}.k-bad{color:var(--bad)}
+  .lr{position:absolute;right:8px;top:0;width:calc(var(--g) - 8px);font-size:12px;line-height:24.75px;height:24.75px;color:var(--ok);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lr.bad{color:var(--bad)}.lr i{color:var(--weak)}
   .fbox .nmk{border-radius:3px;box-shadow:0 0 0 1px}
   .fbox .hol{color:#fff;background:#5a4312;border-radius:3px;box-shadow:0 0 0 1px #e0a53a}
   .fbox .unk{color:var(--bad);text-decoration:underline wavy}
   .res{font:13px/1.45 Consolas,monospace;color:var(--ok);max-height:80px;overflow:hidden;flex:none}
   .res .bad{color:var(--bad)}.res .w{color:var(--weak);font-family:Inter,"Segoe UI",sans-serif;font-size:11px}
   .res div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .picker{width:46%;max-width:430px;flex:none;border:1px solid var(--edge);border-radius:5px;background:#181818;padding:4px 8px 5px;display:flex;flex-direction:column;overflow:hidden}
-  #pin{flex:1;min-height:0;overflow:hidden}
+  .picker{width:43%;max-width:430px;flex:none;border:1px solid var(--edge);border-radius:5px;background:var(--panel2);padding:4px 8px 5px;display:flex;flex-direction:column;overflow:hidden}
+  #pin{flex:1;min-height:0;overflow:hidden auto;scrollbar-width:thin}
   .ph{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin:5px 0 2px}
   .chips{display:flex;flex-wrap:wrap;gap:3px}
   .pchip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 7px;border-radius:9px;border:1.3px solid;font:11px Consolas,monospace;color:#fff;cursor:grab;white-space:nowrap}
   .pchip:hover{filter:brightness(1.35)}
-  .pchip.fn{border-radius:3px;border-color:#8a8a8a;background:#2c2c2c;color:#ddd}
-  #pdesc{border-top:1px solid #2e2e2e;padding-top:4px;font-size:11px;line-height:1.35;color:#cfcfcf;height:36px;overflow:hidden;flex:none;white-space:pre-line}
+  .pchip.fn{border-radius:3px;border-color:var(--knob);background:var(--chip);color:var(--soft)}
+  #pdesc{border-top:1px solid var(--line);padding-top:4px;font-size:11px;line-height:1.35;color:var(--soft);height:36px;overflow:hidden;flex:none;white-space:pre-line}
   .ghost{position:fixed;pointer-events:none;z-index:80;opacity:.95;transform:translate(-50%,-140%);box-shadow:0 4px 12px #000}
   #allf{flex:1;min-width:0;overflow:hidden}
   .aline{display:grid;grid-template-columns:128px minmax(0,1fr) minmax(0,190px) 16px;gap:10px;align-items:center;height:25px;padding:0 8px;border-radius:4px;cursor:pointer;font:12px Consolas,monospace}
-  .aline:nth-child(odd){background:#212121}.aline:hover{background:#0d2c3a}
-  .aline>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.aline .n{color:#fff}.aline .r{color:var(--ok)}.aline .r.bad{color:var(--bad)}
-  #tip{position:fixed;z-index:90;background:#0a0a0a;border:1px solid var(--edge);color:#ddd;font-size:12px;padding:5px 8px;border-radius:4px;pointer-events:none;display:none;white-space:pre-line;max-width:340px}
+  .aline:nth-child(odd){background:var(--panel2)}.aline:hover{background:var(--pick)}
+  .aline>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.aline .n{color:var(--strong)}.aline .r{color:var(--ok)}.aline .r.bad{color:var(--bad)}
+  #tip{position:fixed;z-index:90;background:var(--edit);border:1px solid var(--edge);color:var(--soft);font-size:12px;padding:5px 8px;border-radius:4px;pointer-events:none;display:none;white-space:pre-line;max-width:340px}
   #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#3a1f1f;border:1px solid var(--bad);color:#ffd0d0;padding:7px 12px;border-radius:5px;z-index:85;display:none}
-  #notes{position:fixed;right:16px;top:46px;width:600px;z-index:70;background:#202020;border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:12px 14px;font-size:12px;line-height:1.45;display:none}
+  #notes{position:fixed;right:16px;top:46px;width:600px;z-index:70;background:var(--panel2);border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:12px 14px;font-size:12px;line-height:1.45;display:none}
   #notes b,#notes h3{color:var(--strong)}#notes h3{margin:0 0 6px;font-size:13px}#notes ul{margin:4px 0 8px;padding-left:18px}
 </style>
+<script src="StarVizion_Common.js"></script>
 </head>
 <body>
 <header>
   <a class="hbtn" href="StarVizion_Graph_Editor.html#back">← Graph editor</a>
   <h1 id="edtitle"></h1>
-  <span class="sub">Switch on at left what is plugged into the Synapse. Its fields become rows. Click a row, then drag pieces into the big box to build its formula.</span>
+  <span class="sub">Switch on at left what is plugged into the Synapse. Its fields become rows. In StarCalc every row is a line: drag its name in to start one, then drag pieces into the formula.</span>
   <span class="hbtn" id="notesbtn">Notes</span>
 </header>
 <div id="app">
@@ -173,7 +182,10 @@
   <ul>
     <li><b>Left:</b> Signals, Engrams, Kinesis, Glia and the YouTube plugin. Click one to plug it in and see its fields; the small switch unplugs it. Its <b>In Synapse</b> switches decide which fields become rows, as on the graph. Several Engrams can be on at once.</li>
     <li><b>Middle:</b> the Synapse node as on the graph, with what each row gives now in green. Vizlet Width and Height are always first.</li>
-    <li><b>Formula:</b> drag a piece into the big box, drop it on a row, or double-click it. Pieces join with + by themselves. A function arrives with gold gaps such as <span style="font-family:Consolas">‹value›</span>: drop a piece on a gap to fill it. Double-clicking a function with text selected wraps it round that text.</li>
+    <li><b>StarCalc (Alan, 2026-12-22):</b> one box for the whole Synapse, there whatever is plugged in. Each line is a property, = and its formula, with its result at the right. A property dragged onto an empty line (or below the last one) writes itself with the value from its box, such as <span style="font-family:Consolas">Sweep = 270</span>. Dragged into a formula it is <span style="font-family:Consolas">engram.Sweep</span>, its own value. Any other name you type makes a named step. The pane always has everything plugged in, all functions and all signs. A function's gold gaps are filled by dropping pieces on them.</li>
+    <li><b>Not the same as the Engram editor:</b> changing a value here changes only what this Synapse draws. The Engram's box keeps its own value, because one Engram can feed several Synapses. Until you change it, a line follows its box.</li>
+    <li><b>Copies (Alan, 2026-12-22):</b> the last row on the node switches them on. They are written in StarCalc with everything else: an Engram's name * how many, and under it, with a space in front, the lines for its copies only. A line with no space in front holds for everything. Any property of what is plugged in can differ for each copy, effects too, such as Glow = 2 * copy. The copies go back to the graph with the Synapse.</li>
+    <li><b>Opened from the graph:</b> it starts with what is plugged into that Synapse there. The other StarCalc lines you write here are kept for the next time you press Edit, but the rows on the graph do not show them yet.</li>
     <li><b>Preview:</b> the Vizlet window, or Close up. Signals move by themselves until you take hold of their slider.</li>
   </ul>
   <b>Kinesis (Alan, 2026-12-22):</b> Transform, Transitions (how it arrives and leaves) and Animations (what it keeps doing). They combine, and each setting has its In Synapse switch. Transitions play when the drawing appears and, on text, when its words change. Typewriter and Scroll long lines work on text only; on other shapes Fade in and Wave act on the whole drawing. A line scrolls only when it is wider than the Vizlet (send chat lines until the long one comes). Pulse and flicker stay on Glia, because they change the light, not the movement.<br>
@@ -182,7 +194,7 @@
   <b>My choices, to check:</b>
   <ul>
     <li>Kinesis and Glia own values are also written <span style="font-family:Consolas">engram.X</span>, <span style="font-family:Consolas">engram.Glow</span>.</li>
-    <li>A Signal dropped on a colour row blends from the Engram's colour to red; change the red in the box. A button dropped on a row of choices flips between the first two.</li>
+    <li>A Signal dropped on a colour row blends from the Engram's colour to red; change the red in its line. A button dropped on a row of choices flips between the first two.</li>
     <li>All formulas tab, with named steps (locals) above the rows, and Outputs on the node as on the graph.</li>
     <li>The Text fields follow the Engram editor (FontSize, Bold...). The graph editor's Text box still lists Size and Width.</li>
   </ul>
@@ -193,22 +205,22 @@
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 const f2=n=>+(+n).toFixed(2), R=d=>d*Math.PI/180;
-const TC={num:'#3d9bff',bool:'#ffb31a',txt:'#ff6fb5',col:'#ff7f6b',eng:'#4fc56b',draw:'#a86bff',glia:'#2ec4b6',kin:'#c77dff',plug:'#ff8a3d'};
+const TC=SV_UI.colours({num:'#3d9bff',bool:'#ffb31a',txt:'#ff6fb5',col:'#ff7f6b',eng:'#4fc56b',draw:'#a86bff',glia:'#2ec4b6',kin:'#c77dff',plug:'#ff8a3d'}); // follow the theme
 const TYPEW={num:'a number',bool:'on/off',txt:'text',col:'a colour'};
-const dark=h=>{const n=parseInt(h.slice(1),16),f=v=>Math.round(v*0.32);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
+const dark=h=>{const n=parseInt(h.slice(1),16),q=SV_UI.fill(),f=v=>Math.round(v*q);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
 const tip=$('#tip');
 function showTip(t,e){tip.textContent=t;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-6)+'px';tip.style.top=Math.min(e.clientY+16,innerHeight-tip.offsetHeight-6)+'px';}
 function hideTip(){tip.style.display='none';}
 document.addEventListener('pointermove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(t&&!drag)showTip(t.dataset.tip,e);else hideTip();});
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3500);}
-function commitText(el,fn){const o=el.value;el.addEventListener('keydown',e=>{if(e.key==='Enter')el.blur();if(e.key==='Escape'){el.value=o;el.blur();}});el.addEventListener('change',()=>{if(el.value!==o)fn(el.value);});}
+function commitText(el,fn){let o=el.value;el.addEventListener('keydown',e=>{if(e.key==='Enter')el.blur();if(e.key==='Escape'){el.value=o;el.blur();}});el.addEventListener('change',()=>{if(el.value!==o){o=el.value;fn(o);}});}
 function nibPath(t,s=14){const m=s/2,nw=0.3*s/2,nl=0.22*s,neck=`M0 ${m-nw} L${nl} ${m-nw} `;
   if(t==='eng') return neck+`L${nl} ${m-0.45*s} L${s} ${m-0.45*s} L${s} ${m+0.45*s} L${nl} ${m+0.45*s} L${nl} ${m+nw} L0 ${m+nw}Z`;
   if(t==='kin'){const cx=(nl+s)/2,a=nw;return `M0 ${m-a} L${cx-a} ${m-a} L${cx-a} ${m-0.45*s} L${cx+a} ${m-0.45*s} L${cx+a} ${m-a} L${s} ${m-a} L${s} ${m+a} L${cx+a} ${m+a} L${cx+a} ${m+0.45*s} L${cx-a} ${m+0.45*s} L${cx-a} ${m+a} L0 ${m+a}Z`;}
   if(t==='glia') return neck+`L${nl} ${m-0.18*s} L${(nl+s)/2} ${m-0.45*s} L${s} ${m} L${(nl+s)/2} ${m+0.45*s} L${nl} ${m+0.18*s} L${nl} ${m+nw} L0 ${m+nw}Z`;
   if(t==='draw') return neck+`L${nl} ${m-0.45*s} L${s} ${m} L${nl} ${m+0.45*s} L${nl} ${m+nw} L0 ${m+nw}Z`;
   const r=0.39*s;return neck+`A${r} ${r} 0 1 1 ${nl} ${m+nw} L0 ${m+nw}Z`;}
-const hole=(t,on)=>`<svg class="hole" width="14" height="14"><path d="${nibPath(t)}" fill="${on?TC[t]:'#1b1b1b'}" stroke="${TC[t]}" stroke-width="1.2"/></svg>`;
+const hole=(t,on)=>`<svg class="hole" width="14" height="14"><path d="${nibPath(t)}" fill="${on?TC[t]:'var(--node)'}" stroke="${TC[t]}" stroke-width="1.2"/></svg>`;
 const outPiece=(t,n,x='')=>`<span class="piece out" style="background:${dark(TC[t])};border-color:${TC[t]}">${x}${esc(n)}<svg class="nib" width="14" height="14"><path d="${nibPath(t)}" fill="${dark(TC[t])}" stroke="${TC[t]}" stroke-width="1.5"/></svg></span>`;
 const slot=(t,n,on,id)=>`<span class="piece in ${on?'':'socket'}" style="${on?`background:${dark(TC[t])};`:''}border-color:${TC[t]}">${hole(t,on)}${esc(n)}${on?`<span class="x" data-unplug="${id}" data-tip="Unplug">×</span>`:''}</span>`;
 const I={dblH:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12M2 8l3-3M2 8l3 3M14 8l-3-3M14 8l-3 3"/></svg>`,
@@ -220,24 +232,25 @@ const I={dblH:`<svg viewBox="0 0 16 16" fill="none" stroke="#1d2330" stroke-widt
 
 /* ---------- fields: [name, type, label, choices] ---------- */
 const LOOK=[['Fill','bool','Fill'],['Colour','col','Fill colour'],['FillAlpha','num','Fill alpha'],['OutlineOn','bool','Outline'],['Outline','num','Outline thickness'],['OutlineAlign','txt','Outline alignment',['Inside','Centre','Outside']],['OutlineStyle','txt','Outline style',['Solid','Dashed','Dotted']],['DashSpacing','num','Dash spacing'],['OutlineColour','col','Outline colour'],['OutlineAlpha','num','Outline alpha']];
-const LOOK0={Visible:true,Fill:true,Colour:'#ffffff',FillAlpha:1,OutlineOn:false,Outline:2,OutlineAlign:'Centre',OutlineStyle:'Solid',DashSpacing:4,OutlineColour:'#ffffff',OutlineAlpha:1,PivotX:0,PivotY:0};
+const LOOK0={Visible:true,Fill:true,Colour:'#ffffff',FillAlpha:1,OutlineOn:false,Outline:2,OutlineAlign:'Centre',OutlineStyle:'Solid',DashSpacing:4,OutlineColour:'#ffffff',OutlineAlpha:1};
 const n_=(...a)=>a.map(x=>[x,'num',x]);
 function mkE(id,label,preset,colour,draws,own,on){return {id,kind:'eng',label,name:'New '+label,preset,on:false,open:'draws',en:new Set(on),v:{...LOOK0,Colour:colour,...own},
-  groups:[['draws','WHAT IT DRAWS',[['Visible','bool','Visible'],...draws]],['look','LOOK',LOOK],['pivot','PIVOT',[['PivotX','num','Pivot X'],['PivotY','num','Pivot Y']]]]};}
-const isTxt=e=>e.id==='text'||e.id==='canvas',wordsOf=(e,v)=>String((e.id==='canvas'?v.Canvas:v.Text)??'');
+  groups:[['draws','WHAT IT DRAWS',[['Visible','bool','Visible'],...draws]],['look','LOOK',LOOK]]};}
+const shOf=e=>e.sh||e.id,isTxt=e=>shOf(e)==='text'||shOf(e)==='canvas',wordsOf=(e,v)=>String((shOf(e)==='canvas'?v.Canvas:v.Text)??'');
 const ENGS=[
  mkE('text','Text Box','Text box','#ffffff',[['Text','txt','Text'],['Alignment','txt','Alignment',['Left','Centre','Right']],['FontSize','num','FontSize'],['Bold','bool','Bold'],['Italic','bool','Italic']],{Text:'Text',Alignment:'Centre',FontSize:20,Bold:true,Italic:false},['Text','Colour']),
  mkE('canvas','Text Canvas','Text canvas','#ffffff',[['Canvas','txt','Canvas'],['Alignment','txt','Alignment',['Left','Centre','Right']],['FontSize','num','FontSize'],['Bold','bool','Bold'],['Italic','bool','Italic']],{Canvas:'',Alignment:'Centre',FontSize:20,Bold:true,Italic:false},['Canvas','Colour']),
  mkE('circle','Circle','Circle','#4fb3ff',n_('Width','Height'),{Width:60,Height:60},['Width','Height','Colour']),
  mkE('square','Square','Square','#7fd39a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:60,Height:60,RoundedCorners:false,CornerRadius:10},['Width','Height','Colour']),
- mkE('bar','Bar','Bar','#ffb31a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:140,Height:16,RoundedCorners:false,CornerRadius:6,PivotX:-1},['Width','Colour']),
+ mkE('bar','Bar','Bar','#ffb31a',[...n_('Width','Height'),['RoundedCorners','bool','RoundedCorners'],['CornerRadius','num','CornerRadius']],{Width:140,Height:16,RoundedCorners:false,CornerRadius:6},['Width','Colour']),
  mkE('star','Star','Star','#f2c14e',n_('PointCount','OuterRadius','InnerRadius','StartAngle'),{PointCount:5,OuterRadius:40,InnerRadius:16,StartAngle:270},['InnerRadius','Colour']),
  mkE('arc','Arc','Arc','#2ec4b6',n_('Radius','StartAngle','Sweep','Thickness'),{Radius:50,StartAngle:135,Sweep:270,Thickness:8},['Sweep','Colour']),
  mkE('line','Line','Line','#ff7f6b',[...n_('Thickness','BendAmount'),['Dashed','bool','Dashed'],...n_('DashLength','GapLength')],{Thickness:3,BendAmount:0,Dashed:false,DashLength:6,GapLength:4},['BendAmount','Colour']),
  mkE('grid','Grid','Grid','#3b6f8f',[...n_('Width','Height','Columns','Rows','Thickness'),['Border','bool','Border']],{Width:300,Height:200,Columns:6,Rows:4,Thickness:1,Border:true},['Width','Height']),
 ];
-const KIN={id:'kin',kind:'kin',label:'Kinesis',name:'New Kinesis',on:false,open:'transitions',en:new Set(['X','Y']),v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1,TypeWriter:true,TypeWriterSpeed:20,FadeIn:false,FadeInTime:0.5,SlideIn:false,SlideFrom:'Left',SlideInTime:0.5,LeaveSame:false,Wave:false,WaveHeight:4,WaveSpeed:1,Shake:false,ShakeAmount:2,ScrollLong:false,ScrollSpeed:60},
+const KIN={id:'kin',kind:'kin',label:'Kinesis',name:'New Kinesis',on:false,open:'transitions',en:new Set(['X','Y']),v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1,PivotX:0,PivotY:0,TypeWriter:true,TypeWriterSpeed:20,FadeIn:false,FadeInTime:0.5,SlideIn:false,SlideFrom:'Left',SlideInTime:0.5,LeaveSame:false,Wave:false,WaveHeight:4,WaveSpeed:1,Shake:false,ShakeAmount:2,ScrollLong:false,ScrollSpeed:60},
   groups:[['transform','TRANSFORM',[['X','num','Position X'],['Y','num','Position Y'],['Rotation','num','Rotation'],['ScaleX','num','Scale X'],['ScaleY','num','Scale Y']]],
+   ['pivot','PIVOT',[['PivotX','num','Pivot X'],['PivotY','num','Pivot Y']]],
    ['transitions','TRANSITIONS',[['TypeWriter','bool','Typewriter'],['TypeWriterSpeed','num','Letters a second'],['FadeIn','bool','Fade in'],['FadeInTime','num','Fade seconds'],['SlideIn','bool','Slide in'],['SlideFrom','txt','Slide from',['Left','Right','Top','Bottom']],['SlideInTime','num','Slide seconds'],['LeaveSame','bool','Leave the same way']]],
    ['animations','ANIMATIONS',[['Wave','bool','Wave'],['WaveHeight','num','Wave height'],['WaveSpeed','num','Wave speed'],['Shake','bool','Shake'],['ShakeAmount','num','Shake amount'],['ScrollLong','bool','Scroll long lines'],['ScrollSpeed','num','Scroll speed']]]]};
 const DEP={TypeWriterSpeed:'TypeWriter',FadeInTime:'FadeIn',SlideFrom:'SlideIn',SlideInTime:'SlideIn',WaveHeight:'Wave',WaveSpeed:'Wave',ShakeAmount:'Shake',ScrollSpeed:'ScrollLong'}; // an effect's settings show once it is on
@@ -265,17 +278,57 @@ const ITEMS=[...SIG,...ENGS,KIN,GLIA,YT], item=id=>ITEMS.find(i=>i.id===id);
 const HEAD={eng:['ENGRAM','#6b5a12','#f3e6a3'],kin:['KINESIS','#4a2f6b','#e2ccff'],glia:['GLIA','#14514a','#b8f2ea'],plug:['PLUGIN','#6b3a12','#ffd9b0']};
 
 /* ---------- state ---------- */
-const S={name:'chat text',rows:{},units:{X:'fit',Y:'fit'},locals:[],outs:[],sel:{k:'row',f:'Canvas'},open:'canvas',hide:false,tab:'one',filled:false,view:'viz',vw:400,vh:300,ghost:false};
+const S={name:'chat text',rows:{},units:{X:'fit',Y:'fit'},locals:[],outs:[],open:'canvas',hide:false,tab:'one',filled:false,view:'viz',vw:400,vh:300,ghost:false};
 ['sig_LateralThrust','sig_Throttle','canvas','kin','glia','yt'].forEach(i=>item(i).on=true);
-const rowOf=f=>S.rows[f]||(S.rows[f]={input:null,inv:false,formula:null});
-rowOf('X').input='LateralThrust'; Object.assign(rowOf('Y'),{input:'Throttle',inv:true});
-// the Canvas formula starts empty
+/* ---------- the StarCalc text: every line is  Name = formula ---------- */
+S.src='X = LateralThrust\nY = -Throttle\nCanvas = '; // the Canvas formula starts empty
+S.cur='Canvas'; S.st=[];
+const HEADL=/^\s*([A-Za-z_]\w*)\s*=(?!=)[ \t]*/;
+const ALLF=()=>[...ENGS,KIN,GLIA].flatMap(o=>fieldsOf(o).map(f=>[f[0],o]));
+const rowOf=f=>S.rows[f]||{input:null,inv:false,formula:null};
+function sync(){ // text -> rows, steps and outputs
+  const st=[],lines=S.src.split('\n'),R_=baseRows(),seen=new Set();let pos=0;
+  mSplit(lines);lines.forEach((l,i)=>{if(S.inb[i]>=0){pos+=l.length+1;return;}const m=l.match(HEADL);
+    if(m)st.push({name:m[1],i,l0:i,l1:i,a:pos,h:pos+m[0].length,b:pos+l.length});
+    else if(l.trim()){const p=st[st.length-1];if(p&&!p.bad){p.l1=i;p.b=pos+l.length;}else st.push({name:'',l0:i,l1:i,a:pos,h:pos,b:pos+l.length,bad:'start the line with a name and =, such as Sweep = 270'});}
+    pos+=l.length+1;});
+  const known=new Set(ALLF().map(f=>f[0])),taken=n=>FN[n]||['engram','t','time','deltaTime','pi','e','true','false','VizletWidth','VizletHeight'].includes(n)||SIG.some(s=>s.name===n)||n in YT.v;
+  S.outs.forEach(o=>{if(!st.some(s=>s.name===o.name)){const s=st.find(s=>s.l0===o.line&&!s.bad&&!known.has(s.name)&&!taken(s.name)&&!S.outs.some(q=>q.name===s.name));if(s)o.name=s.name;}}); // a name typed over
+  const old=S.locals;S.rows={};S.locals=[];
+  st.forEach(s=>{if(s.bad)return;s.expr=S.src.slice(s.h,s.b).trim();
+    if(seen.has(s.name)){s.bad=`${s.name} already has a line above; only one is used`;return;}seen.add(s.name);
+    const out=S.outs.find(o=>o.name===s.name);
+    if(R_.some(r=>r.f===s.name))s.k='row';
+    else if(known.has(s.name)){const o=ALLF().find(f=>f[0]===s.name&&f[1].on);s.k='off';s.why=o?`switch on In Synapse for ${s.name} on ${o[1].name}`:`nothing plugged in has ${s.name}`;}
+    else if(out){s.k='out';out.expr=s.expr||DEFX[out.type];out.line=s.l0;}
+    else if(s.name==='OffsetX'||s.name==='OffsetY')s.bad=`${s.name} moves copies: put it under an Engram, such as New Circle * 4, with a space in front`;
+    else if(taken(s.name))s.bad=`${s.name} is already a name in StarCalc; pick another`;
+    else{s.k='step';S.locals.push({name:s.name,expr:s.expr||'0',type:old.find(l=>l.name===s.name)?.type||'num'});s.up=S.locals.length-1;}});
+  S.outs.forEach(o=>{if(!st.some(s=>s.k==='out'&&s.name===o.name))o.expr=DEFX[o.type];});
+  st.filter(s=>s.k==='row'&&s.expr).forEach(s=>{const r=R_.find(x=>x.f===s.name);let hit=null; // a bare Signal or item counts as plugged in
+    [...SIG.map(x=>x.name),...Object.keys(YT.v),...Object.keys(names())].some(n=>[false,true].some(inv=>s.expr.includes(n)&&autoF(r,n,inv)===s.expr&&(hit={input:n,inv,formula:null})));
+    S.rows[s.name]=hit||{input:null,inv:/^-/.test(s.expr)&&/^-(\([^]*\)|[\w.]+)$/.test(s.expr),formula:s.expr};});
+  S.st=st;mSave();}
+const DEFX={num:'0',bool:'false',col:'#FFFFFF',txt:'""'};
+const lit=v=>typeof v==='string'?(/^#[0-9a-f]{6,8}$/i.test(v)?v.toUpperCase():JSON.stringify(v)):String(v);
+function valueOf(f){ // what a new line for this property starts with: the value in its box
+  if(f==='Canvas')return '';const r=baseRows().find(x=>x.f===f),l=r?[...new Set(r.who.map(e=>lit(own(e,f))))]:[];return l.length===1?l[0]:'engram.'+f;}
+const stOf=n=>S.st.find(s=>s.name===n&&!s.bad);
+function editSrc(a,b,t,sel){ // change the text; through the box when it is open, so Ctrl+Z works
+  const ta=$('#fta');if(ta){ta.focus();ta.setSelectionRange(a,b);if(t!==''||a!==b)document.execCommand(t===''?'delete':'insertText',false,t===''?undefined:t);if(sel)ta.setSelectionRange(...sel);curLine();}
+  else{S.src=S.src.slice(0,a)+t+S.src.slice(b);sync();renderNode();}}
+function setLine(n,x){ // x = the formula, null = take the line out
+  const s=stOf(n);if(x===null){if(!s)return;const last=s.b>=S.src.length;editSrc(last?Math.max(0,s.a-1):s.a,last?s.b:s.b+1,'');return;}
+  if(s){editSrc(s.h,s.b,x,[s.h+x.length,s.h+x.length]);return;}
+  const ms=mStart();if(ms>=0){const gap=ms&&!/\n\n$/.test(S.src.slice(0,ms))?'':ms?'\n':'',q=ms-gap.length,h=q+n.length+3;editSrc(q,q,`${n} = ${x}\n`+(gap||!/^$/.test(S.src.slice(0,ms))&&/\n\n$/.test(S.src.slice(0,ms))?'':'\n'),[h,h+x.length]);return;} // above the blocks
+  const pre=S.src&&!S.src.endsWith('\n')?'\n':'',at=S.src.length,h=at+pre.length+n.length+3;editSrc(at,at,`${pre}${n} = ${x}`,[h,h+x.length]);}
 const engsOn=()=>ENGS.filter(e=>e.on);
-function rowList(){ // Kinesis, then Engrams, then Glia: every field switched on
+function baseRows(){ // Kinesis, then Engrams, then Glia: every field switched on
   const E=engsOn(),out=[];if(!E.length)return out;
   const add=(o,who)=>fieldsOf(o).forEach(([f,type,label,ch])=>{if(!o.en.has(f))return;let r=out.find(x=>x.f===f);if(!r)out.push(r={f,type,label,ch,who:[]});r.who.push(...who);});
   if(KIN.on)add(KIN,E);E.forEach(e=>add(e,[e]));if(GLIA.on)add(GLIA,E);
-  out.forEach(r=>{r.r=rowOf(r.f);r.only=r.who.length<E.length?r.who.map(e=>e.label).join(', ')+' only':'';r.formula=r.r.formula!=null?r.r.formula:r.r.input?autoF(r,r.r.input,r.r.inv):null;});
+  out.forEach(r=>r.only=r.who.length<E.length?r.who.map(e=>e.label).join(', ')+' only':'');return out;}
+function rowList(){const out=baseRows();out.forEach(r=>{r.r=rowOf(r.f);r.formula=r.r.formula!=null?r.r.formula:r.r.input?autoF(r,r.r.input,r.r.inv):null;});
   return out;}
 const ownObj=f=>KIN.v[f]!==undefined?KIN:GLIA.v[f]!==undefined?GLIA:null;
 const own=(e,f)=>(ownObj(f)||e).v[f];
@@ -313,6 +366,7 @@ const FN={ // name: [argument types, function, template, description]
  abs:['n',Math.abs,'abs(‹value›)','abs: drops the minus sign, so both directions count the same.'],sign:['n',Math.sign,'sign(‹value›)','sign: −1, 0 or 1.'],
  min:['n+',Math.min,'min(‹a›, ‹b›)','min: the smaller one.'],max:['n+',Math.max,'max(‹a›, ‹b›)','max: the bigger one.'],
  round:['n',v=>Math.sign(v)*Math.round(Math.abs(v)),'round(‹value›)','round: to the nearest whole number.'],floor:['n',Math.floor,'floor(‹value›)','floor: down to a whole number.'],ceiling:['n',Math.ceil,'ceiling(‹value›)','ceiling: up to a whole number.'],
+ spread:['nnn',(i,n,d)=>(i-(n+1)/2)*d/n,'spread(‹which›, ‹how many›, ‹distance›)','spread: spaces things evenly over a distance, centred.'],
  sqrt:['n',Math.sqrt,'sqrt(‹value›)','sqrt: square root.'],exp:['n',Math.exp,'exp(‹value›)','exp: e to the power of a value.'],ln:['n',Math.log,'ln(‹value›)','ln: natural logarithm.'],log10:['n',Math.log10,'log10(‹value›)','log10: logarithm, base 10.']};
 const cache=new Map();
 function parse(src){if(cache.has(src))return cache.get(src);let r;try{r={ast:parse_(src)};}catch(x){r={err:String(x.message||x)};}if(cache.size>600)cache.clear();cache.set(src,r);return r;}
@@ -343,7 +397,7 @@ function run(n,X){ // X = {env, e: Engram, mem, dt, field}
   switch(n.k){
   case 'lit':return n.v;
   case 'name':if(!(n.n in X.env))throw X.why(n.n);{const v=X.env[n.n];if(v&&v.err)throw `${n.n} has a mistake`;return v;}
-  case 'own':{if(!X.e)throw 'engram. works in the rows only, not in a step or an output';const v=own(X.e,n.f);if(v===undefined)throw `${X.e.name} has no ${n.f}`;return typeof v==='string'&&v[0]==='#'?new Col(v):v;}
+  case 'own':{if(X.e&&X.e.own){const v=X.e.own[n.f];if(v===undefined)throw `${X.e.name} has no ${n.f}`;return typeof v==='string'&&v[0]==='#'?new Col(v):v;}if(!X.e)throw 'engram. works in the rows only, not in a step or an output';const v=own(X.e,n.f);if(v===undefined)throw `${X.e.name} has no ${n.f}`;return typeof v==='string'&&v[0]==='#'?new Col(v):v;}
   case 'un':{const v=run(n.a,X);return n.o==='-'?-need(v,'num','−'):!need(v,'bool','!');}
   case 'if':return run(need(run(n.c,X),'bool','the part before ?')?n.a:n.b,X);
   case 'bin':{const o=n.o,a=run(n.l,X);if(o==='&&')return need(a,'bool','&&')&&need(run(n.r,X),'bool','&&');if(o==='||')return need(a,'bool','||')||need(run(n.r,X),'bool','||');
@@ -359,11 +413,11 @@ function run(n,X){ // X = {env, e: Engram, mem, dt, field}
     return fin(fn(...a));}
   }}
 const MEM={};
-function calc(f,key,type,env,e,dt){const p=parse(f);if(p.err)return {err:p.err};
+function calc(f,key,type,env,e,dt,wy){const p=parse(f);if(p.err)return {err:p.err};
   const mk=key+'|'+f+'|'+(e?e.id:'');MEM[mk]=MEM[mk]||{};
-  try{const v=run(p.ast,{env,e,dt,mem:MEM[mk],why});if(type&&typeOf(v)!==type&&!(type==='txt'&&typeOf(v)==='num'))return {err:`this needs ${TYPEW[type]}; the formula gives ${TYPEW[typeOf(v)]}`};return {v:type==='txt'&&typeof v==='number'?String(f2(v)):v};}
+  try{const v=run(p.ast,{env,e,dt,mem:MEM[mk],why:wy||why});if(type&&typeOf(v)!==type&&!(type==='txt'&&typeOf(v)==='num'))return {err:`this needs ${TYPEW[type]}; the formula gives ${TYPEW[typeOf(v)]}`};return {v:type==='txt'&&typeof v==='number'?String(f2(v)):v};}
   catch(x){return {err:typeof x==='string'?x:'something is wrong in this formula'};}}
-function why(n){if(SIG.some(s=>s.name===n))return `${n} is not plugged in (Signals, at left)`;
+function why(n){if(n in MWT)return `${n} works only in the lines under an Engram, such as New Circle * 4`;if(SIG.some(s=>s.name===n))return `${n} is not plugged in (Signals, at left)`;
   if(fieldsOf(YT).some(x=>x[0]===n))return YT.on?`${n} is switched off on the YouTube node`:`${n} needs the YouTube plugin`;
   if(S.locals.some(l=>l.name===n))return `${n} is a step below this one; only steps above can be used`;
   if(ownObj(n)||ENGS.some(e=>n in e.v))return `write engram.${n} for its own value`;return `${n} is not on this Synapse`;}
@@ -376,19 +430,161 @@ function frame(){const now=performance.now(),time=(now-T0)/1000,dt=Math.min(.2,(
   SIG.filter(s=>s.on).forEach(s=>env[s.name]=s.v);if(YT.on)YT.en.forEach(n=>env[n]=YT.v[n]);
   S.locals.forEach(l=>{const r=calc(l.expr,'L'+l.name,null,env,null,dt);res['L:'+l.name]=r;env[l.name]=r.err?{err:1}:r.v;if(!r.err)l.type=typeOf(r.v);});
   S.outs.forEach(o=>res['O:'+o.name]=calc(o.expr,'O'+o.name,o.type,env,null,dt));
-  const E=engsOn(),fin=new Map(E.map(e=>[e,{...e.v,...(KIN.on?KIN.v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1}),...(GLIA.on?GLIA.v:{})}]));
+  const E=engsOn(),fin=new Map(E.map(e=>[e,{...e.v,...(KIN.on?KIN.v:{X:0,Y:0,Rotation:0,ScaleX:1,ScaleY:1,PivotX:0,PivotY:0}),...(GLIA.on?GLIA.v:{})}]));
   rowList().forEach(r=>{const list=[];r.who.forEach(e=>{const q=r.formula!=null?calc(r.formula,'R'+r.f,r.type,env,e,dt):{v:own(e,r.f),own:true};
       if(r.ch&&!q.err&&!r.ch.includes(q.v))q.err=`choose one of ${r.ch.map(c=>'"'+c+'"').join(', ')}`;
       if(!q.err)fin.get(e)[r.f]=q.v instanceof Col?q.v.h:q.v;list.push({e,...q});});res['R:'+r.f]=list;});
-  return LAST={env,res,fin,time};}
+  return LAST={env,res,fin,time,mult:mFrame(env,fin,dt)};}
 const show=v=>v instanceof Col||(typeof v==='string'&&/^#[0-9a-f]{6,8}$/i.test(v))?`<span class="swt" style="background:${v.h||v}"></span>&nbsp;${v.h||v}`:typeof v==='number'?(Math.abs(v)<10?v.toFixed(2):String(Math.round(v*10)/10)):typeof v==='boolean'?(v?'on':'off'):v===''?'(empty)':esc(v);
+
+/* ---------- Copies: blocks in the StarCalc text (Alan, 2026-12-22: not in a tab of their own), written as in the graph editor's Multiplier box ----------
+     New Circle * 4            a count, or (across, down) for a grid
+       OffsetX = spread(column, columns, VizletWidth)     a line with a space in front belongs to those copies only */
+const MAXC=100;S.mult={on:false,text:''};S.inb=[];S.nb=0; // text = the blocks alone, on the same line numbers as S.src
+const MWT={copy:'copy: the number of this copy, 1 for the first.',copies:'copies: how many copies this Engram has.',column:'column: which column this copy is in, 1 at the left.',columns:'columns: how many across. A plain count is one row, so it is the same as copies.',row:'row: which row this copy is in, 1 at the top.',rows:'rows: how many down. A plain count is 1 row.'};
+const SPX='spread(column, columns, VizletWidth)',SPY='spread(row, rows, VizletHeight)';
+const MPROP=[['OffsetX','num','moves this copy across, in pixels, from where Kinesis puts them all'],['OffsetY','num','moves this copy down, in pixels, from where Kinesis puts them all'],['Rotation','num','turns this copy, in degrees'],['ScaleX','num','stretches this copy across. 1 = as it is'],['ScaleY','num','stretches this copy down. 1 = as it is']];
+const MOWN={OffsetX:0,OffsetY:0,Rotation:0,ScaleX:1,ScaleY:1},KFX=()=>KIN.on?fieldsOf(KIN).filter(([f])=>!/^(X|Y|Rotation|Scale.|LeaveSame)$/.test(f)):[],mProps=e=>[...MPROP,...fieldsOf(e),...KFX(),...(GLIA.on?fieldsOf(GLIA):[])];
+const HEADM=/^([A-Za-z][^=]*?)\s*\*\s*(\d*|\(.*)\s*$/;
+/* which lines are blocks: an Engram's name * how many with no space in front, then every line under it that has one */
+function mSplit(lines){let on=-1,prev='';S.inb=lines.map((l,i)=>{const t=l.trim();if(!t)return on;
+    if(!/^\s/.test(l)){const m=t.match(HEADM),nm=m?m[1]:t,eng=ENGS.some(e=>e.name===nm);
+      if(eng||(m&&!(m[1] in names())&&!/[-+*\/%^(,?:<>=&|!]\s*$/.test(prev)&&!/^engram\./.test(m[1])))on=i;else on=-1;}
+    prev=t;return on;});
+  S.mult.text=lines.map((l,i)=>S.inb[i]>=0?l:'').join('\n');const n=S.inb.filter((b,i)=>b===i).length;
+  if(n&&S.nb===0&&document.activeElement===$('#fta')){S.mult.on=true;} // typing the first block switches Copies on
+  S.nb=n;}
+const mStart=()=>{const i=S.inb.findIndex(b=>b>=0);return i<0?-1:S.src.split('\n').slice(0,i).reduce((n,l)=>n+l.length+1,0);}; // where the blocks begin
+const mTidy=t=>t.split('\n').map(l=>{const q=l.trim();return !q?'':/^[A-Za-z_]\w*\s*=(?!=)/.test(q)?'  '+q:q;}).join('\n').trim();
+const mOnly=()=>S.mult.text.split('\n').filter(l=>l.trim()).map((l,i)=>(i&&!/^\s/.test(l)?'\n':'')+l.trimEnd()).join('\n');
+const inF=(n,x)=>(x.replace(/"[^"]*"/g,'').match(/[\w.]+/g)||[]).includes(n);
+const mOver=n=>n in MWT||FN[n]||['engram','t','time','deltaTime','pi','e','true','false','VizletWidth','VizletHeight'].includes(n)||SIG.some(s=>s.name===n)||n in YT.v;
+/* reads the box: the blocks, and the first thing that is wrong */
+function mParse(text){const B=[],E=engsOn();let b=null,err=null;const bad=(i,m)=>{if(!err)err={i,m};};
+  text.split('\n').forEach((raw,i)=>{const t=raw.trim();if(!t)return;
+    if(!/^[A-Za-z_]\w*\s*=(?!=)/.test(t)){const h=t.match(/^(.+?)\s*\*\s*(.*)$/),nm=(h?h[1]:t).trim(),e=E.find(x=>x.name===nm);b=null;
+      if(!h)return bad(i,e?`write how many: ${nm} * 4`:`"${t}" is not a line I know. Write Name = formula, or an Engram's name * how many`);
+      if(!e)return bad(i,`${nm} is not plugged into this Synapse`);
+      if(B.some(x=>x.e===e))return bad(i,`${nm} has a block already`);
+      const c=h[2].match(/^(\d+)$/),g=h[2].match(/^\(\s*(\d+)\s*,\s*(\d+)\s*\)$/);
+      if(!c&&!g)return bad(i,`how many is a plain number, as in ${nm} * 4, or a grid, as in ${nm} * (5, 3)`);
+      const n=g?g[1]*g[2]:+c[1];if(n<1||n>MAXC)return bad(i,`${n} copies of ${nm}: it can be 1 to ${MAXC}`);
+      B.push(b={e,name:nm,n,grid:!!g,cols:g?+g[1]:n,rows:g?+g[2]:1,lines:[],i});return;}
+    if(!b)return bad(i,"start with an Engram: drag its button in, or type its name * 4");
+    const m=t.match(/^(\w+)\s*=\s*(.*)$/),n=m[1],x=m[2].trim(),p=mProps(b.e).find(q=>q[0]===n);
+    if(n==='X'||n==='Y')return bad(i,`use Offset${n} here. It moves each copy, in pixels, from where Kinesis puts them all`);
+    if(!x)return bad(i,`${n} needs a formula after the =`);
+    if(mOver(n))return bad(i,`${n} already means something, so it can't be set here`);
+    if(n==='LeaveSame')return bad(i,'copies leave together: put LeaveSame on a line of its own, with no space in front');
+    if(!p&&(n in GLIA.v||n in KIN.v))return bad(i,`${n} needs a ${n in GLIA.v?'Glia':'Kinesis'} plugged into this Synapse`);
+    if(!p&&ALLF().some(f=>f[0]===n))return bad(i,`${b.name} has no ${n}`);
+    b.lines.push({i,name:n,x,p});});
+  B.forEach(b=>b.lines.forEach(l=>{if(!l.p&&!b.lines.some(q=>q.i>l.i&&inF(l.name,q.x)))bad(l.i,`${l.name} is not a property of ${b.name}, and no line below uses it`);}));
+  return {B,err};}
+/* works out every copy */
+function mEval(P,env0,fin,dt){const runs=new Map(),vals={};let err=null;
+  const mwhy=b=>n=>n==='X'||n==='Y'?`${n} is not known here. Use a line above it, or Offset${n}`:SIG.some(s=>s.name===n)||fieldsOf(YT).some(f=>f[0]===n)?why(n):`${n} is not known here. A line can use the lines above it`;
+  for(const b of P.B){const e={id:b.e.id,name:b.name,own:{...fin.get(b.e),Rotation:0,ScaleX:1,ScaleY:1}},list=[],wy=mwhy(b);runs.set(b.e,list);
+    for(let c=1;c<=b.n;c++){const env={...env0,copy:c,copies:b.n,column:(c-1)%b.cols+1,columns:b.cols,row:Math.floor((c-1)/b.cols)+1,rows:b.rows},v={};
+      for(const l of b.lines){const r=calc(l.x,`M${l.i}|${c}`,l.p?l.p[1]:null,env,e,dt,wy);
+        if(!r.err&&l.p&&l.p[3]&&!l.p[3].includes(r.v))r.err=`choose one of ${l.p[3].map(c=>'"'+c+'"').join(', ')}`;
+        if(r.err){if(!err||l.i<err.i)err={i:l.i,m:r.err};break;}
+        env[l.name]=r.v;(vals[l.i]=vals[l.i]||[]).push(r.v);if(l.p)v[l.name]=r.v instanceof Col?r.v.h:r.v;}
+      list.push(v);}}
+  return {runs,vals,err};}
+let mGood='';
+function mFrame(env,fin,dt){if(!S.mult.on)return null;const P=mParse(S.mult.text),V=mEval(P,env,fin,dt),err=P.err||V.err;
+  if(!err){mGood=S.mult.text;return {P,V,err,runs:V.runs};}
+  const G=mEval(mParse(mGood),env,fin,dt);return {P,V,err,runs:G.err?new Map():G.runs};} // while a line is wrong, the last good drawing stays
+/* one Engram's copies, ready to draw, and the size they take together */
+function mSet(e,v,C){return C?C.map(({OffsetX:x=0,OffsetY:y=0,Rotation:r=0,ScaleX:sx=1,ScaleY:sy=1,...p})=>({x,y,r,sx,sy,v:{...v,...p}})):null;}
+function mBox(e,v,L){if(!L)return boxOf(e,v);let w=1,h=1;L.forEach(c=>{const [a,b]=boxOf(e,c.v),k=Math.abs(Math.cos(R(c.r))),s=Math.abs(Math.sin(R(c.r))),W=a*Math.abs(c.sx),H=b*Math.abs(c.sy);w=Math.max(w,2*Math.abs(c.x)+W*k+H*s);h=Math.max(h,2*Math.abs(c.y)+W*s+H*k);});return [w,h];}
+const mSum=P=>P.B.map(b=>`${b.grid?b.cols+' × '+b.rows:b.n} ${b.name}`).join(', ');
+function mSwitch(on){S.mult.on=on;S.tab='one';hideTip();if(!$('#fta'))renderEditor();else{curKey='';curLine();}renderNode();mSave();if(on)mGo();}
+function mGo(){ // to the blocks
+  S.tab='one';if(!$('#fta'))renderEditor();const ta=$('#fta'),a=mStart(),e=a<0?ta.value.length:(ta.value.indexOf('\n',a)+1||ta.value.length+1)-1;ta.focus();ta.setSelectionRange(e,e);curLine();}
+const mLineAt=(t,p)=>t.slice(0,p).split('\n').length-1;
+function mBlockAt(i){return S.inb[i]>=0?mParse(S.mult.text).B.find(b=>b.i===S.inb[i])||null:null;}
+const mHere=()=>{const ta=$('#fta');return ta?mLineAt(ta.value,ta.selectionStart):-1;};
+const mTypes=b=>Object.fromEntries([...Object.keys(MWT).map(k=>[k,'num']),...(b?b.lines.map(l=>[l.name,l.p?l.p[1]:'num']):[])]);
+function mHl(l,i,bl){ // one coloured line of a block
+  const b=bl.find(x=>x.i===S.inb[i]),m=l.match(HEADL);
+  if(i===S.inb[i]&&b){const k=b.name.length;return `<span class="nmk" style="background:${dark(TC.eng)};color:#fff;box-shadow:0 0 0 1px ${TC.eng}">${esc(b.name)}</span><span style="color:var(--c-num)">${esc(l.slice(k))}</span>`;}
+  if(!m||!b)return esc(l);const P=mProps(b.e),own=P.some(p=>p[0]===m[1]);
+  return `<span class="lnm k-${own?'row':'step'}">${esc(m[0])}</span>`+hl(l.slice(m[0].length),undefined,{N:{...names(),...mTypes({lines:b.lines.filter(q=>q.i<i)})},p:Object.fromEntries(P.filter(p=>!/^Offset/.test(p[0])).map(p=>[p[0],p[1]]))});}
+/* a piece dropped in the box (at = the place) or double-clicked (at = null) */
+function mPut(d,at,below){const ta=$('#fta'),T=ta.value,ins=(a,b,t)=>{ta.focus();ta.setSelectionRange(a,b);document.execCommand('insertText',false,t);};
+  if(d.m==='eng'){if(mParse(T).B.some(b=>b.name===d.ins))return toast(`${d.ins} has a block already`);
+    const a=T.replace(/\n\s*$/,'').length,t=(a?'\n\n':'')+d.ins+' * 4\n  ';ins(a,T.length,t);if(!S.mult.on){S.mult.on=true;}ta.setSelectionRange(a+t.length-4,a+t.length-3);return fin_();}
+  if(!S.nb)return toast('Drag an Engram in first');
+  const type=d.type,isFn=type==='fn',sign=isFn&&!/‹|spread/.test(d.ins)&&d.ins!=='" "',p=at??ta.selectionStart,i=mLineAt(T,p),L=T.split('\n'),b=mBlockAt(i);if(!b)return toast('Put this in the lines under an Engram, such as '+(mParse(S.mult.text).B[0]?.name||'New Circle')+' * 4');
+  let a=L.slice(0,i).reduce((n,l)=>n+l.length+1,0),e=a+L[i].length;const m=L[i].match(HEADL),full=m&&L[i].slice(m[0].length).trim();
+  const own=n=>n in MOWN?String(MOWN[n]):lit((LAST&&LAST.fin.get(b.e)||b.e.v)[n]);
+  const done=b.lines.find(l=>l.name===d.prop),newLine=t=>{ // a line of its own: here when this one is empty, otherwise under it
+    if(!L[i].trim()&&i>b.i)ins(a,e,'  '+t);else ins(e,e,'\n  '+t);};
+  if(d.prop&&(!m||below||(at===null&&full&&(full===(m[1] in MOWN||b.e.v[m[1]]!==undefined?own(m[1]):null)||!/[-+*\/%^(,?:<>=&|!]\s*$/.test(T.slice(a,p)))&&!gapAt(T,p)))){
+    if(done){const s=L.slice(0,done.i).reduce((n,l)=>n+l.length+1,0)+L[done.i].match(HEADL)[0].length;ta.focus();ta.setSelectionRange(s,s+done.x.length);toast(`${d.prop} already has a line`);return fin_();}
+    const x=own(d.prop);newLine(`${d.prop} = ${x}`);const q=ta.selectionStart;ta.setSelectionRange(q-x.length,q);return fin_();}
+  let put=d.ins;const yl=m?m[1]==='OffsetY':b.lines.some(l=>l.name==='OffsetX');if(d.m==='spread')put=yl?SPY:SPX;
+  if(!m){if(sign)return toast('Start the line with a property first');
+    if(d.m==='spread'){const n=yl?'OffsetY':'OffsetX';if(b.lines.some(l=>l.name===n))return toast('OffsetX and OffsetY both have a line already');newLine(`${n} = ${put}`);return fin_();}
+    let k='Part',n=1;while(b.lines.some(l=>l.name===k))k='Part'+(++n);newLine(`${k} = ${put}`);return fin_();}
+  if(d.prop){if(d.prop===m[1]&&/^Offset/.test(d.prop))return toast(`${d.prop} is this line`);
+    if(b.lines.some(l=>l.name===d.prop&&l.i<i))put=d.prop;else if(/^Offset/.test(d.prop))return toast(`${d.prop} can only start a line of its own here`);else put='engram.'+d.prop;}
+  const h=a+m[0].length;let x=Math.max(h,p),y=Math.max(h,at===null?ta.selectionEnd:p);if(y>e)y=e;
+  if(!sign&&full===(m[1] in MOWN||b.e.v[m[1]]!==undefined?own(m[1]):null)){x=h;y=e;ins(x,y,put);} // still the value it started with: replace it
+  else putIn2(ta,put,isFn,sign,x,y,()=>{});
+  fin_();}
+const fin_=()=>{curKey='';curLine();};
+function mPicks(c,grp){if(!S.mult.on)return '';const b=mBlockAt(mHere()),R_=rowList();
+  return grp('COPIES',[...engsOn().map(e=>`<span class="pchip" data-ins="${esc(e.name)}" data-type="eng" data-m="eng" data-d="${esc(e.name)}: drag it in to make copies of it. The lines under it, with a space in front, are for its copies only." style="background:${dark(TC.eng)};border-color:${TC.eng}">${esc(e.name)}</span>`),
+    ...Object.keys(MWT).map(n=>c(n,'num',MWT[n],n,'data-m="word"')),c('spread','fn','spread(which, how many, distance): spaces copies evenly over a distance, centred. On an OffsetY line it uses row, rows and VizletHeight.',SPX,'data-m="spread"'),
+    ...MPROP.filter(([n])=>b||/^Offset/.test(n)).map(([n,t,l])=>c(n,t,`${n}: ${l}.`,n,`data-prop="${n}" data-m="prop"`))])
+  +(b?grp('MADE FOR THESE COPIES',b.lines.filter(l=>!l.p).map(l=>c(l.name,'num',`${l.name}: made in this block. The lines below it can use it.`))):'');}
+function mLive(F){const M=F.mult,E=engsOn(),once=M?E.filter(e=>!M.P.B.some(b=>b.e===e)).map(e=>e.name):[],put=(el,h,bad)=>{if(el._h!==h){el._h=h;el.innerHTML=h;}el.classList.toggle('bad',!!bad);};
+  $$('[data-msum]').forEach(el=>put(el,!M?(S.nb?'off, its lines are kept':'off'):M.err?'mistake':M.P.B.length?esc(mSum(M.P)):'none yet',M&&M.err));
+  $$('[data-ml]').forEach(el=>{const i=+el.dataset.ml;if(!M)return put(el,S.src.split('\n')[i]?.trim()?'<i>Copies is off</i>':'');const b=M.P.B.find(b=>b.i===i),v=M.V.vals[i];if(M.err&&M.err.i===i)return put(el,'mistake',1);
+    if(b)return put(el,`= ${b.n} ${b.n===1?'copy':'copies'}`);if(!v)return put(el,'');const u=new Set(v.map(q=>q instanceof Col?q.h:q));
+    put(el,u.size===1?'= '+show(v[0]):typeof v[0]==='number'?`${show(Math.min(...v))} to ${show(Math.max(...v))}`:'each differs');});
+  F.mres=M?M.err?{bad:`line ${M.err.i+1}: ${esc(M.err.m)}`}:S.inb[mHere()]>=0?{ok:esc('= '+mSum(M.P)+(once.length?`; ${once.join(', ')} once`:''))}:null:null;}
+
+/* ---------- opened from the graph: start with what is plugged into that Synapse there ---------- */
+let CAME=null; // the Synapse this came from; its copies go back with it, and its lines are kept for the next time
+const mSave=()=>{if(!CAME)return;try{const g=JSON.parse(sessionStorage.getItem('svGraph')),sn=g.V[CAME.v].snap,s=sn.syns.find(s=>s.id===CAME.id),dx=S.mult.on?120:-120;if(!!(s.mult&&s.mult.on)!==S.mult.on&&s.width===null){Object.values(sn.S.pos).forEach(p=>{if(p.x>=s.left+330)p.x+=dx;});sn.syns.forEach(q=>{if(q!==s&&q.left>=s.left+330)q.left+=dx;});} // the Synapse is wider there with Copies on
+  s.mult={on:S.mult.on,text:mOnly()};s.sc={from:CAME.from,src:S.src.split('\n').filter((l,i)=>!(S.inb[i]>=0)).join('\n').trimEnd(),outs:S.outs.map(o=>({name:o.name,type:o.type})),en:CAME.en()};sessionStorage.setItem('svGraph',JSON.stringify(g));}catch(e){}};
+function carry(name){let g;try{g=JSON.parse(sessionStorage.getItem('svGraph'));}catch(e){}const sn=g&&g.cur&&g.V[g.cur]&&g.V[g.cur].snap,s=sn&&sn.syns.find(s=>s.name===name);if(!s)return;
+  const X=sn.S.extras||[],kin=s.kin.map(k=>k===sn.K.name?sn.K:X.find(x=>x.kind==='kin'&&x.name===k)).filter(Boolean),engs=[...new Set([...(s.engrams?[sn.E.name]:[]),...s.also,...kin.map(k=>k.eng)])].filter(n=>n&&(n===sn.E.name||X.some(x=>x.kind==='eng'&&x.name===n)));
+  if(!engs.length)return; // nothing to draw there yet: keep the example
+  ITEMS.forEach(i=>i.on=false);const used=new Set();
+  engs.forEach(n=>{const x=n===sn.E.name?sn.E:X.find(x=>x.kind==='eng'&&x.name===n),sh=x.pts?'path':x.shape||'circle',set={Width:20,Height:20,...x.settings};
+    let e=ENGS.find(e=>e.id===sh);if(!e||used.has(sh)){const o=e;e=mkE(sh+'_'+ENGS.length,o?o.label:sh==='path'?'Path':'Triangle',o?o.preset:sh==='path'?'Path':'Triangle','#fff',o?o.groups[0][2].slice(1):sh==='path'?[]:n_('Width','Height'),o?{...o.v}:{},['Colour']);e.sh=sh;if(sh==='path')e.pts=x.pts;ENGS.push(e);ITEMS.push(e);}used.add(sh);
+    e.name=n;e.on=true;e.label=n.replace(/^New /,'');const L=x.look||{fill:!x.outline&&!x.pts,colour:x.colour||(x.pts?'#9fb4c8':'#ff9a1a'),alpha:1,outlineOn:!!x.outline,outline:x.outline||0,outlineAlign:'Centre',outlineStyle:'Solid',dashSpacing:4,outlineColour:x.colour||'#ffffff',outlineAlpha:1,shown:true};
+    Object.assign(e.v,{Visible:L.shown,Fill:L.fill,Colour:L.colour,FillAlpha:L.alpha,OutlineOn:L.outlineOn,Outline:L.outline,OutlineAlign:L.outlineAlign,OutlineStyle:L.outlineStyle,DashSpacing:L.dashSpacing,OutlineColour:L.outlineColour,OutlineAlpha:L.outlineAlpha});
+    Object.entries(set).forEach(([k,v])=>{const f=k==='Size'?'FontSize':k;if(fieldsOf(e).some(q=>q[0]===f))e.v[f]=v;});
+    if(x.enabled)e.en=new Set((x.enabled.$s||[]).map(f=>f==='Size'?'FontSize':f).filter(f=>fieldsOf(e).some(q=>q[0]===f)));});
+  const add=(o,k)=>{o.on=true;o.name=k.name;Object.keys(o.v).forEach(f=>{if(k.fx[f]!==undefined)o.v[f]=k.fx[f];});o.en=new Set((k.enabled.$s||[]).filter(f=>f in o.v));};
+  if(kin.length)add(KIN,kin[0]);if(s.glia)add(GLIA,sn.G);
+  if(s.plug.includes('yt')){YT.on=true;YT.en=new Set(sn.P[0].on.$s);}
+  if(s.plug.includes('tw')){YT.label=YT.on?'YouTube, Twitch':'Twitch';YT.name=YT.label;if(!YT.on)YT.en=new Set();YT.on=true;const l=sn.P[1].on.$s.map(n=>[n,/Showing$/.test(n)?'bool':/Count$|Bits$|Tier$|Months$/.test(n)?'num':'txt',n.replace(/^Twitch/,'').replace(/(.)([A-Z])/g,'$1 $2')]);
+    YT.groups.push(['twitch','TWITCH',l]);l.forEach(([n,t])=>{YT.en.add(n);YT.v[n]=t==='bool'?true:t==='num'?1:/Author$/.test(n)?'Long_Range_Larry':'hello from Twitch';});}
+  const f=n=>n==='Size'?'FontSize':n,R_=Object.entries(s.rows).map(([k,r])=>[f(k),r]).filter(([k])=>ALLF().some(q=>q[0]===k&&q[1].on)),txt=[...R_.map(([k,r])=>r.formula||(r.input?r.input.name:'')),...s.locals.map(l=>l.expr),...s.outputs.map(o=>o.expr),s.mult?s.mult.text:''].join('\n');
+  SIG.forEach(q=>q.on=inF(q.name,txt));S.units={...s.units};S.vw=sn.S.viz.w;S.vh=sn.S.viz.h;
+  S.outs=s.outputs.map(o=>({name:o.name,type:o.type,expr:o.expr||DEFX[o.type]}));
+  const lines=[...s.locals.map(l=>[l.name,l.expr]),...R_.map(([k,r])=>{const q=ALLF().find(x=>x[0]===k&&x[1].on),d=q&&fieldsOf(q[1]).find(x=>x[0]===k);return [k,r.formula||(r.input?autoF({f:k,type:d[1],ch:d[3]},r.input.name,r.inverted):k==='Canvas'?'':null)];}).filter(l=>l[1]!=null),...S.outs.map(o=>[o.name,o.expr])];
+  S.src=lines.map(([n,x])=>`${n} = ${x}`).join('\n');S.cur=lines.length?lines[lines.length-1][0]:'';S.open=(ITEMS.find(i=>i.groups&&i.on)||{}).id;
+  const from=S.src,OBJ=[...ENGS,KIN,GLIA].filter(o=>o.on);if(s.sc&&s.sc.from===from){ // the lines written here before, as long as the graph's own rows did not change since
+    S.src=s.sc.src;S.outs=s.sc.outs.map(o=>({...o,expr:DEFX[o.type]}));OBJ.forEach(o=>{if(s.sc.en[o.name])o.en=new Set(s.sc.en[o.name]);});}
+  S.mult.on=!!(s.mult&&s.mult.on);const t=mTidy(s.mult&&s.mult.text||'').replace(/(^|[^\w.])(engram\.)?Size\b/gm,(m,a,b)=>a+(b||'')+'FontSize');if(t){S.src+=(S.src?'\n\n':'')+t;if(S.mult.on)S.cur='';}
+  CAME={v:g.cur,id:s.id,from,en:()=>Object.fromEntries(OBJ.map(o=>[o.name,[...o.en]]))};}
 
 /* ---------- drawing ---------- */
 function shape(e,v){const L=v,fa=L.FillAlpha,fill=L.Fill?`fill="${L.Colour}" fill-opacity="${fa}"`:'fill="none"',o=Math.max(0,L.Outline),ds=Math.max(.1,L.DashSpacing);
   const dash=L.OutlineStyle==='Dashed'?`stroke-dasharray="${o*3} ${ds}"`:L.OutlineStyle==='Dotted'?`stroke-dasharray="0.1 ${ds+o}" stroke-linecap="round"`:'';
   const st=`${fill} ${L.OutlineOn&&o?`stroke="${L.OutlineColour}" stroke-opacity="${L.OutlineAlpha}" stroke-width="${o}" stroke-linejoin="round" ${dash}`:''}`;
   const ln=(w,x='')=>`fill="none" stroke="${L.Colour}" stroke-opacity="${L.Fill?fa:0}" stroke-width="${Math.max(0,w)}" ${x}`,W=Math.abs(v.Width),H=Math.abs(v.Height);
-  switch(e.id){
+  switch(shOf(e)){
+  case 'triangle':return `<polygon points="0,${-H/2} ${W/2},${H/2} ${-W/2},${H/2}" ${st}/>`;
+  case 'path':return `<path d="M${ptsOf(e).map(p=>p.join(' ')).join('L')}" fill="none" stroke="${L.Colour}" stroke-opacity="${fa}" stroke-width="3" stroke-linejoin="round"/>`;
   case 'text':case 'canvas':{const s=wordsOf(e,v),x=v._fx,wd=textW(s,v),at=`dominant-baseline="central" font-family="Segoe UI,Inter,sans-serif" font-size="${Math.max(0,v.FontSize)}" font-weight="${v.Bold?700:400}" font-style="${v.Italic?'italic':'normal'}" ${st}`;
     if(!x||!(v.TypeWriter||v.FadeIn||v.Wave)){const an={Left:'start',Centre:'middle',Right:'end'}[v.Alignment];return `<text x="${v.Alignment==='Left'?-wd/2:v.Alignment==='Right'?wd/2:0}" text-anchor="${an}" ${at}>${esc(s)}</text>`;}
     const c=[...s];let pre='';return c.map((ch,i)=>{const px=-wd/2+textW(pre,v);pre+=ch;if(ch===' ')return '';const a=letterIn(v,x.age,i,c.length);if(a<=0)return '';
@@ -403,7 +599,8 @@ function shape(e,v){const L=v,fa=L.FillAlpha,fill=L.Fill?`fill="${L.Colour}" fil
   }}
 const mctx=document.createElement('canvas').getContext('2d');
 function textW(s,v){mctx.font=`${v.Italic?'italic ':''}${v.Bold?700:400} ${Math.max(1,v.FontSize)}px "Segoe UI",Inter,sans-serif`;return mctx.measureText(s).width;}
-function boxOf(e,v){return isTxt(e)?[textW(wordsOf(e,v),v),v.FontSize*1.2]:e.id==='star'?[v.OuterRadius*2,v.OuterRadius*2]:e.id==='arc'?[v.Radius*2,v.Radius*2]:e.id==='line'?[120,0]:[Math.abs(v.Width),Math.abs(v.Height)];}
+const ptsOf=e=>e.pts.map(p=>p.map(f=>Function('VizletWidth','VizletHeight','const tall=VizletHeight>VizletWidth;return '+f)(S.vw,S.vh)));
+function boxOf(e,v){if(e.pts){const P=ptsOf(e);return [0,1].map(i=>2*Math.max(...P.map(p=>Math.abs(p[i]))));}return isTxt(e)?[textW(wordsOf(e,v),v),v.FontSize*1.2]:shOf(e)==='star'?[v.OuterRadius*2,v.OuterRadius*2]:shOf(e)==='arc'?[v.Radius*2,v.Radius*2]:shOf(e)==='line'?[120,0]:[Math.abs(v.Width),Math.abs(v.Height)];}
 /* transitions and animations (Kinesis). age = seconds since it arrived, or since its words changed */
 const FXS={},n0=x=>Math.max(0,x);
 const waveAt=(v,t,i)=>Math.sin(t*v.WaveSpeed*2*Math.PI-i*.55)*v.WaveHeight;
@@ -415,22 +612,26 @@ function fxAge(e,v,time){ // null = nothing to draw
   const seen=v.Visible&&!S.hide,key=[isTxt(e)?wordsOf(e,v):'',v.TypeWriter,v.FadeIn,v.SlideIn,v.SlideFrom].join('|'),m=FXS[e.id]||(FXS[e.id]={seen:false,key,t0:time,t1:-1e9});
   if(seen&&(!m.seen||m.key!==key))m.t0=time;if(!seen&&m.seen)m.t1=time;m.seen=seen;if(seen)m.key=key;
   if(seen)return time-m.t0;if(!v.LeaveSame)return null;const left=fxLen(e,v)-(time-m.t1);return left>0?left:null;}
-function drawOne(e,v,i,time,close){
-  const age=fxAge(e,v,time);if(age===null)return '';
+function drawOne(e,v,i,time,close,C,K){
+  const age=K?K.age:fxAge(e,v,time);if(age===null)return '';
   v._fx={age,time};
+  if(C&&C.some(c=>Object.keys(c).some(k=>k in GLIA.v||(k in KIN.v&&!/^(Rotation|Scale.)$/.test(k))))){ // an effect differs: every copy gets its own effects, inside the same move
+    const [w,h]=boxOf(e,v),cl=(a,m)=>Math.max(-m,Math.min(m,a)),X=close?0:cl(S.units.X==='fit'?v.X*S.vw/2:v.X,S.vw/2),Y=close?0:cl(S.units.Y==='fit'?v.Y*S.vh/2:v.Y,S.vh/2);
+    return `<g transform="translate(${f2(X)} ${f2(Y)}) rotate(${f2(v.Rotation)}) scale(${v.ScaleX} ${v.ScaleY}) translate(${f2(-v.PivotX*w/2)} ${f2(-v.PivotY*h/2)})">${C.map((c,k)=>{const q={...v,PivotX:0,PivotY:0,Rotation:0,ScaleX:1,ScaleY:1,...c};return q.Visible?drawOne(e,q,i+'_'+k,time,close,null,{age,x:c.OffsetX||0,y:c.OffsetY||0,n:k+1}):'';}).join('')}</g>`;}
+  const L=mSet(e,v,C),[gw,gh]=mBox(e,v,L),all=x=>L?L.map((c,k)=>c.v.Visible?`<g transform="translate(${f2(c.x)} ${f2(c.y)}) rotate(${f2(c.r)}) scale(${c.sx} ${c.sy})">${x(c.v,k)}</g>`:'').join(''):x(v,0);
   const [bw,bh]=boxOf(e,v),px=v.PivotX*bw/2,py=v.PivotY*bh/2,cl=(a,m)=>Math.max(-m,Math.min(m,a));
-  let X=close?0:cl(S.units.X==='fit'?v.X*S.vw/2:v.X,S.vw/2),Y=close?0:cl(S.units.Y==='fit'?v.Y*S.vh/2:v.Y,S.vh/2);
-  if(v.SlideIn){const u=v.SlideInTime>0?Math.min(1,age/v.SlideInTime):1,k=(1-u)**3,w=bw*Math.abs(v.ScaleX)/2,h=bh*Math.abs(v.ScaleY)/2,H=OUT.cw?OUT.cw/2:S.vw/2,f=v.SlideFrom;
+  let X=K?K.x:close?0:cl(S.units.X==='fit'?v.X*S.vw/2:v.X,S.vw/2),Y=K?K.y:close?0:cl(S.units.Y==='fit'?v.Y*S.vh/2:v.Y,S.vh/2);
+  if(v.SlideIn){const u=v.SlideInTime>0?Math.min(1,age/v.SlideInTime):1,k=(1-u)**3,w=gw*Math.abs(v.ScaleX)/2,h=gh*Math.abs(v.ScaleY)/2,H=OUT.cw?OUT.cw/2:S.vw/2,f=v.SlideFrom;
     if(f==='Left')X-=k*((close?H:S.vw/2)+w+X);if(f==='Right')X+=k*((close?H:S.vw/2)+w-X);if(f==='Top')Y-=k*((close?H/2:S.vh/2)+h+Y);if(f==='Bottom')Y+=k*((close?H/2:S.vh/2)+h-Y);}
   if(v.ScrollLong&&isTxt(e)&&!close){const w=bw*Math.abs(v.ScaleX);if(w>S.vw)X=S.vw/2+w/2-(age*n0(v.ScrollSpeed))%(w+S.vw);}
-  if(v.Shake){const r=k=>(Math.abs(Math.sin(Math.floor(time*24)*k+i)*43758.5)%1*2-1)*v.ShakeAmount;X+=r(12.9);Y+=r(78.2);}
+  if(v.Shake){const r=k=>(Math.abs(Math.sin(Math.floor(time*24)*k+(K?K.n:i))*43758.5)%1*2-1)*v.ShakeAmount;X+=r(12.9);Y+=r(78.2);}
   if(!isTxt(e)&&v.Wave)Y+=waveAt(v,time,0);
   const fadeAll=!isTxt(e)&&v.FadeIn?(v.FadeInTime>0?Math.min(1,age/v.FadeInTime):1):1;
-  let inner=shape(e,v),defs='',filt='',op=1,mode='';
+  let inner=all(q=>shape(e,q)),defs='',filt='',op=1,mode='';
   if(GLIA.on){const g=v,id='f'+i,s=x=>Math.max(0,x)/2;let F='',r='SourceGraphic';
-    if(g.GradientAmount>0){const a=R(g.GradientAngle),st=STOPS.map(([p,c])=>`<stop offset="${p}" stop-color="${c}"/>`).join(''),hw=bw/2||1,hh=bh/2||1,k=Math.abs(Math.cos(a))*hw+Math.abs(Math.sin(a))*hh;
-      defs+=g.GradientType==='Radial'?`<radialGradient id="g${i}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${Math.max(hw,hh)}">${st}</radialGradient>`:`<linearGradient id="g${i}" gradientUnits="userSpaceOnUse" x1="${-Math.cos(a)*k}" y1="${-Math.sin(a)*k}" x2="${Math.cos(a)*k}" y2="${Math.sin(a)*k}">${st}</linearGradient>`;
-      inner+=`<g opacity="${Math.min(1,g.GradientAmount)}">${shape(e,{...v,Colour:`url(#g${i})`,OutlineOn:false})}</g>`;}
+    if(g.GradientAmount>0){const a=R(g.GradientAngle),st=STOPS.map(([p,c])=>`<stop offset="${p}" stop-color="${c}"/>`).join(''),GR=(k,id)=>{const [w,h]=k?boxOf(e,k.v):[bw,bh],hw=w/2||1,hh=h/2||1,q=Math.abs(Math.cos(a))*hw+Math.abs(Math.sin(a))*hh;return g.GradientType==='Radial'?`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${Math.max(hw,hh)}">${st}</radialGradient>`:`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${-Math.cos(a)*q}" y1="${-Math.sin(a)*q}" x2="${Math.cos(a)*q}" y2="${Math.sin(a)*q}">${st}</linearGradient>`;};
+      defs+=(L||[null]).map((c,n)=>GR(c,`g${i}_${n}`)).join('');
+      inner+=`<g opacity="${Math.min(1,g.GradientAmount)}">${all((q,n)=>shape(e,{...q,Colour:`url(#g${i}_${n})`,OutlineOn:false}))}</g>`;}
     const flood=(c,src,out,k)=>`<feFlood flood-color="${c}" flood-opacity="1"/><feComposite in2="${src}" operator="in"/><feComponentTransfer result="${out}"><feFuncA type="linear" slope="${Math.max(0,k)}"/></feComponentTransfer>`;
     if(g.TintAmount>0){const a=Math.min(1,g.TintAmount);F+=flood(g.TintColour,'SourceAlpha','tn',1)+`<feComposite in="${r}" in2="tn" operator="arithmetic" k2="${1-a}" k3="${a}" result="r1"/>`;r='r1';}
     if(g.InnerGlow>0){F+=`<feComponentTransfer in="SourceAlpha"><feFuncA type="table" tableValues="1 0"/></feComponentTransfer><feGaussianBlur stdDeviation="${s(g.InnerGlowSize)}" result="ib"/>`+flood(g.InnerGlowColour,'ib','ig0',g.InnerGlow*1.6)+`<feComposite in="ig0" in2="SourceAlpha" operator="in" result="ig"/><feMerge result="r2"><feMergeNode in="${r}"/><feMergeNode in="ig"/></feMerge>`;r='r2';}
@@ -439,20 +640,20 @@ function drawOne(e,v,i,time,close){
     const under=[];
     if(g.ShadowAlpha>0){F+=`<feGaussianBlur in="SourceAlpha" stdDeviation="${s(g.ShadowBlur)}"/><feOffset dx="${g.ShadowX}" dy="${g.ShadowY}" result="sb"/>`+flood(g.ShadowColour,'sb','sh',Math.min(1,g.ShadowAlpha));under.push('sh');}
     if(g.Glow>0){F+=`<feGaussianBlur in="SourceAlpha" stdDeviation="${s(g.GlowSize)}" result="gb"/>`+flood(g.GlowColour,'gb','gl',g.Glow*.4);under.push('gl');}
-    if(F){F+=`<feMerge>${[...under,r].map(x=>`<feMergeNode in="${x}"/>`).join('')}</feMerge>`;const w=Math.max(bw,40)*.6+60,h=Math.max(bh,40)*.6+60;defs+=`<filter id="${id}" filterUnits="userSpaceOnUse" x="${-w}" y="${-h}" width="${2*w}" height="${2*h}" color-interpolation-filters="sRGB">${F}</filter>`;filt=`filter="url(#${id})"`;}
+    if(F){F+=`<feMerge>${[...under,r].map(x=>`<feMergeNode in="${x}"/>`).join('')}</feMerge>`;const w=Math.max(gw,40)*.6+60,h=Math.max(gh,40)*.6+60;defs+=`<filter id="${id}" filterUnits="userSpaceOnUse" x="${-w}" y="${-h}" width="${2*w}" height="${2*h}" color-interpolation-filters="sRGB">${F}</filter>`;filt=`filter="url(#${id})"`;}
     op=Math.max(0,Math.min(1,g.Opacity))*(1-Math.max(0,Math.min(1,g.PulseAmount))*(.5+.5*Math.sin(time*g.PulseSpeed*2*Math.PI)))*(1-Math.max(0,Math.min(1,g.Flicker))*(Math.abs(Math.sin(Math.floor(time*14)*78.233)*43758.5)%1));
     mode={Add:'plus-lighter',Screen:'screen',Multiply:'multiply'}[g.BlendMode]||'';}
   op*=fadeAll;
   return `<defs>${defs}</defs><g transform="translate(${f2(X)} ${f2(Y)}) rotate(${f2(v.Rotation)}) scale(${v.ScaleX} ${v.ScaleY}) translate(${f2(-px)} ${f2(-py)})" opacity="${op}" ${mode?`style="mix-blend-mode:${mode}"`:''}><g ${filt}>${inner}</g></g>`;}
-function draw(F){const svg=$('#draw'),close=S.view==='close',E=engsOn(),r=svg.getBoundingClientRect(),asp=r.width/Math.max(1,r.height);
-  let w=S.vw*1.06,h=S.vh*1.06;if(close){w=60;h=40;E.forEach(e=>{const [a,b]=boxOf(e,isTxt(e)?F.fin.get(e):e.v),p=1+Math.max(Math.abs(e.v.PivotX),Math.abs(e.v.PivotY));w=Math.max(w,a*p*1.25+30);h=Math.max(h,b*p*1.25+30);});}
+function draw(F){const copiesOf=e=>F.mult?F.mult.runs.get(e):null,svg=$('#draw'),close=S.view==='close',E=engsOn(),r=svg.getBoundingClientRect(),asp=r.width/Math.max(1,r.height);
+  let w=S.vw*1.06,h=S.vh*1.06;if(close){w=60;h=40;E.forEach(e=>{const C=copiesOf(e),q=isTxt(e)||C?F.fin.get(e):e.v,[a,b]=mBox(e,q,mSet(e,q,C)),p=1+Math.max(Math.abs(F.fin.get(e).PivotX),Math.abs(F.fin.get(e).PivotY));w=Math.max(w,a*p*1.25+30);h=Math.max(h,b*p*1.25+30);});}
   if(w/h<asp)w=h*asp;else h=w/asp;
   if(close){OUT.cw=OUT.cw?Math.max(w,OUT.cw*.98):w;h=OUT.cw/asp;w=OUT.cw;} // no jumping while words change
   svg.setAttribute('viewBox',`${-w/2} ${-h/2} ${w} ${h}`);
-  const gh=S.ghost?E.map(e=>{const v={...e.v,FillAlpha:.22,OutlineAlpha:.22},[a,b]=boxOf(e,v);return `<g transform="translate(${-v.PivotX*a/2} ${-v.PivotY*b/2})">${shape(e,v)}</g>`;}).join(''):'';
+  const gh=S.ghost?E.map(e=>{const v={...e.v,FillAlpha:.22,OutlineAlpha:.22};return `<g>${shape(e,v)}</g>`;}).join(''):'';
   svg.innerHTML=(close?`<defs><pattern id="px" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#1d1d1d" stroke-width=".4"/></pattern></defs><rect x="-3000" y="-3000" width="6000" height="6000" fill="url(#px)"/>`
      :`<defs><clipPath id="vc"><rect x="${-S.vw/2}" y="${-S.vh/2}" width="${S.vw}" height="${S.vh}"/></clipPath></defs><rect x="${-S.vw/2}" y="${-S.vh/2}" width="${S.vw}" height="${S.vh}" fill="#050608" stroke="#7a2e1a" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
-    +`<path d="M-5 0H5M0 -5V5" stroke="#ffb31a" stroke-width="1" opacity=".5" vector-effect="non-scaling-stroke"/><g ${close?'':'clip-path="url(#vc)"'}>${gh}${[...E].reverse().map((e,i)=>drawOne(e,F.fin.get(e),i,F.time,close)).join('')}</g>`;
+    +`<path d="M-5 0H5M0 -5V5" stroke="#ffb31a" stroke-width="1" opacity=".5" vector-effect="non-scaling-stroke"/><g ${close?'':'clip-path="url(#vc)"'}>${gh}${[...E].reverse().map((e,i)=>drawOne(e,F.fin.get(e),i,F.time,close,copiesOf(e))).join('')}</g>`;
   $('#drawmsg').textContent=E.length?'':'Nothing to draw yet. Switch on an Engram at left.';}
 
 /* ---------- left ---------- */
@@ -460,29 +661,33 @@ const ICON={num:'<svg viewBox="0 0 44 26"><path d="M6 13h32M6 13l5-5M6 13l5 5M38
  kin:'<svg viewBox="0 0 44 26"><path d="M22 2v22M10 13h24M22 2l-3 4M22 2l3 4M22 24l-3-4M22 24l3-4M10 13l4-3M10 13l4 3M34 13l-4-3M34 13l-4 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
  glia:'<svg viewBox="0 0 44 26"><circle cx="22" cy="13" r="4.5" fill="currentColor"/><circle cx="22" cy="13" r="8" fill="none" stroke="currentColor" opacity=".6" stroke-width="2"/><circle cx="22" cy="13" r="11.5" fill="none" stroke="currentColor" opacity=".3" stroke-width="2"/></svg>',
  plug:'<svg viewBox="0 0 44 26"><rect x="9" y="4" width="26" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M19 9l8 4-8 4z" fill="currentColor"/></svg>'};
-function tileIcon(o){if(o.kind!=='eng')return ICON[o.kind];const v={...o.v,Colour:'#fff',PivotX:0,PivotY:0};if(isTxt(o))v[o.id==='canvas'?'Canvas':'Text']=o.id==='canvas'?'“ … ”':'Abc';if(o.id==='line')Object.assign(v,{Thickness:8,BendAmount:18});if(o.id==='grid')v.Thickness=5;if(o.id==='bar')v.Height=26;if(o.id==='arc')v.Thickness=14;
-  let [w,h]=boxOf(o,v);if(o.id==='line')h=50;w*=1.12;h*=1.12;return `<svg viewBox="${-w/2} ${-h/2} ${w} ${h}">${shape(o,v)}</svg>`;}
+function tileIcon(o){if(o.kind!=='eng')return ICON[o.kind];const v={...o.v,Colour:'#fff'};if(isTxt(o))v[shOf(o)==='canvas'?'Canvas':'Text']=shOf(o)==='canvas'?'“ … ”':'Abc';if(shOf(o)==='line')Object.assign(v,{Thickness:8,BendAmount:18});if(o.id==='grid')v.Thickness=5;if(o.id==='bar')v.Height=26;if(o.id==='arc')v.Thickness=14;
+  let [w,h]=boxOf(o,v);if(shOf(o)==='line')h=50;w*=1.12;h*=1.12;return `<svg viewBox="${-w/2} ${-h/2} ${w} ${h}">${shape(o,v)}</svg>`;}
 function renderLeft(){
   const set=(t,sub,list)=>`<div class="lhead">${t}<i>${sub}</i></div><div class="tiles">${list.map(o=>`<div class="tile ${o.on?'on':''} ${S.open===o.id&&o.on?'open':''}" data-tile="${o.id}" style="--tc:${TC[o.kind]};--tb:${dark(TC[o.kind])}" data-tip="${o.on?(o.groups?'Click to see its fields below. The small switch unplugs it.':'Plugged in. Click to unplug.'):'Click to plug it into the Synapse.'}"><span class="ic">${tileIcon(o)}</span><b>${esc(o.label)}</b><span class="tgl ${o.on?'on':''}" data-sw="${o.id}"><i></i></span></div>`).join('')}</div>`;
   $('#tilesets').innerHTML=set('SIGNALS','plugged into the Synapse',SIG)+set('ENGRAMS','any number',ENGS)+set('KINESIS, GLIA, PLUGINS','',[KIN,GLIA,YT]);
   $$('[data-tile]').forEach(t=>t.onclick=ev=>{const o=item(t.dataset.tile);if(ev.target.closest('.tgl')||!o.groups)return plug(o,!o.on);S.open=o.id;if(!o.on)plug(o,true);else renderLeft();});
   renderFields();}
-function plug(o,on){o.on=on;if(on){if(o.groups)S.open=o.id;}else{Object.values(S.rows).forEach(r=>{if(o.type&&r.input===o.name&&r.formula==null){r.input=null;r.inv=false;}else if(o===YT&&r.input&&r.input in YT.v&&r.formula==null)r.input=null;});if(S.open===o.id)S.open=(ITEMS.find(i=>i.groups&&i.on)||{}).id;}
-  OUT.cw=0;fixSel();if(on&&o.kind!=='plug'&&o.groups&&S.sel.k==='row'){const f=fieldsOf(o).find(x=>o.en.has(x[0]));if(f&&!rowList().some(r=>r.f===S.sel.f&&r.formula!=null))S.sel={k:'row',f:f[0]};}renderAll();}
-function fixSel(){const R_=rowList(),s=S.sel;if(s.k==='row'&&!R_.some(r=>r.f===s.f))S.sel={k:'row',f:(R_.find(r=>r.formula!=null)||R_[0]||{}).f};
-  if(s.k==='local'&&!S.locals[s.i]||s.k==='out'&&!S.outs[s.i])S.sel={k:'row',f:(R_[0]||{}).f};}
+function plug(o,on){o.on=on;if(on){if(o.groups)S.open=o.id;}else{
+    rowList().filter(r=>r.r.input&&(r.r.input===o.name||(o===YT&&r.r.input in YT.v))).forEach(r=>dropLine(r.f)); // a row that was only this piece
+    if(S.open===o.id)S.open=(ITEMS.find(i=>i.groups&&i.on)||{}).id;}
+  OUT.cw=0;renderAll();}
+function dropLine(n){const s=stOf(n);if(!s)return;const a=S.src.split('\n');a.splice(s.l0,s.l1-s.l0+1);S.src=a.join('\n');const ta=$('#fta');if(ta)ta.value=S.src;sync();}
+function follow(f,was,now){ // a line that only holds the box's value keeps following the box
+  const s=stOf(f);if(s&&s.expr===lit(was)&&f!=='Canvas'){S.src=S.src.slice(0,s.h)+lit(now)+S.src.slice(s.b);const ta=$('#fta');if(ta)ta.value=S.src;sync();}}
 function renderFields(){const o=item(S.open),h=$('#fields');
   if(!o||!o.on||!o.groups){h.innerHTML='<div class="emptyhint" style="padding:12px">Plug in an Engram, Kinesis, Glia or YouTube above, and its fields show here with their In Synapse switches.</div>';return;}
   const [k,tint,tag]=HEAD[o.kind],yt=o===YT;
   h.innerHTML=`<div class="title" style="background:${tint}"><span style="overflow:hidden;text-overflow:ellipsis">${esc(o.name)}</span><span class="kindtag" style="color:${tag}">${k}</span>${o.kind==='eng'?`<span class="ebtn" style="margin-left:auto;font-weight:400;font-size:11px" data-edit="1" data-tip="Open this Engram in the Engram editor">Edit</span>`:''}</div><div id="fbody">${o.groups.map(([g,t,fs])=>{const n=fs.filter(f=>o.en.has(f[0])).length,op=o.open===g;
-    return `<div class="esec"><div class="ehead" data-g="${g}">${op?'⏷':'⏵'} ${t} ${n&&!op?`<i>(${n} in Synapse)</i>`:''}</div>${op?`<div class="eg"><span class="enh"></span><span class="enh"></span><span class="enh">In Synapse</span>${g==='gradient'?`<span>Stops</span><span><span style="flex:1;height:11px;border:1px solid #555;border-radius:3px;background:linear-gradient(90deg,${STOPS.map(([p,c])=>c+' '+p*100+'%').join(',')})"></span></span><span class="weak" style="justify-self:center" data-tip="Stops are edited on the Glia node">–</span>`:''}${fs.filter(([f])=>!DEP[f]||!(DEP[f] in o.v)||o.v[DEP[f]]||o.en.has(DEP[f])||o.en.has(f)).map(([f,ty,l,ch])=>`<span${DEP[f]?' style="padding-left:12px;color:var(--weak)"':''}>${esc(l)}${TEXTONLY.has(f)?' <i class="weak" style="font-size:10px;margin-left:4px">text only</i>':''}</span>${ctl(o,f,ty,ch,yt)}<span class="tgl ${o.en.has(f)?'on':''}" data-en="${f}" data-tip="${yt?'On: a piece for formulas, at right':f==='Canvas'?'On: the canvas is here in the Synapse, and a formula makes its text. Off: it stays empty.':'On: a row in the Synapse'}"><i></i></span>`).join('')}</div>`:''}</div>`;}).join('')}</div>`;
+    return `<div class="esec"><div class="ehead" data-g="${g}">${op?'⏷':'⏵'} ${t} ${n&&!op?`<i>(${n} in Synapse)</i>`:''}</div>${op?`${g==='pivot'?`<div class="pivrow"><div class="pivgrid">${[-1,0,1].map(y=>[-1,0,1].map(x=>`<span class="pdot ${o.v.PivotX===x&&o.v.PivotY===y?'on':''}" data-px="${x}" data-py="${y}" style="left:${(x+1)*50}%;top:${(y+1)*50}%" data-tip="${x}, ${y}"></span>`).join('')).join('')}</div><span class="weak">The point it moves, turns and resizes around. 0, 0 is the centre.</span></div>`:''}<div class="eg"><span class="enh"></span><span class="enh"></span><span class="enh">In Synapse</span>${g==='gradient'?`<span>Stops</span><span><span style="flex:1;height:11px;border:1px solid var(--rim);border-radius:3px;background:linear-gradient(90deg,${STOPS.map(([p,c])=>c+' '+p*100+'%').join(',')})"></span></span><span class="weak" style="justify-self:center" data-tip="Stops are edited on the Glia node">–</span>`:''}${fs.filter(([f])=>!DEP[f]||!(DEP[f] in o.v)||o.v[DEP[f]]||o.en.has(DEP[f])||o.en.has(f)).map(([f,ty,l,ch])=>`<span${DEP[f]?' style="padding-left:12px;color:var(--weak)"':''}>${esc(l)}${TEXTONLY.has(f)?' <i class="weak" style="font-size:10px;margin-left:4px">text only</i>':''}</span>${ctl(o,f,ty,ch,yt)}<span class="tgl ${o.en.has(f)?'on':''}" data-en="${f}" data-tip="${yt?'On: a piece for formulas, at right':f==='Canvas'?'On: the canvas is here in the Synapse, and a formula makes its text. Off: it stays empty.':'On: a row in the Synapse'}"><i></i></span>`).join('')}</div>`:''}</div>`;}).join('')}</div>`;
   const re=()=>{OUT.cw=0;renderLeft();renderNode();renderEditor();};
   h.querySelectorAll('[data-g]').forEach(x=>x.onclick=()=>{o.open=o.open===x.dataset.g?'':x.dataset.g;renderFields();});
-  h.querySelectorAll('[data-en]').forEach(x=>x.onclick=()=>{const f=x.dataset.en;if(o.en.has(f)){o.en.delete(f);fixSel();}else{o.en.add(f);if(!yt)S.sel={k:'row',f};}renderAll();});
-  h.querySelectorAll('input.te').forEach(i=>commitText(i,v=>{const f=i.dataset.f;if(i.dataset.t==='num'){const n=parseFloat(v);if(isFinite(n))o.v[f]=n;}else o.v[f]=v;re();}));
-  h.querySelectorAll('input[type=checkbox]').forEach(i=>i.onchange=()=>{o.v[i.dataset.f]=i.checked;re();if(o===KIN)$$('[data-row]').length&&renderFields();});
-  h.querySelectorAll('input[type=color]').forEach(i=>i.oninput=()=>{o.v[i.dataset.f]=i.value;renderNode();});
-  h.querySelectorAll('[data-ch]').forEach(i=>i.onclick=()=>{o.v[i.dataset.f]=i.dataset.ch;re();});
+  h.querySelectorAll('[data-en]').forEach(x=>x.onclick=()=>{const f=x.dataset.en;o.en.has(f)?o.en.delete(f):o.en.add(f);renderAll();});
+  h.querySelectorAll('input.te').forEach(i=>commitText(i,v=>{const f=i.dataset.f;if(i.dataset.t==='num'){const n=parseFloat(v);if(isFinite(n)){follow(f,o.v[f],n);o.v[f]=n;}}else{follow(f,o.v[f],v);o.v[f]=v;}re();}));
+  h.querySelectorAll('input[type=checkbox]').forEach(i=>i.onchange=()=>{follow(i.dataset.f,o.v[i.dataset.f],i.checked);o.v[i.dataset.f]=i.checked;re();if(o===KIN)$$('[data-row]').length&&renderFields();});
+  h.querySelectorAll('input[type=color]').forEach(i=>i.oninput=()=>{follow(i.dataset.f,o.v[i.dataset.f],i.value);o.v[i.dataset.f]=i.value;renderNode();paint();});
+  h.querySelectorAll('.pdot').forEach(d=>d.onclick=()=>{[['PivotX',+d.dataset.px],['PivotY',+d.dataset.py]].forEach(([f,n])=>{follow(f,o.v[f],n);o.v[f]=n;});re();});
+  h.querySelectorAll('[data-ch]').forEach(i=>i.onclick=()=>{follow(i.dataset.f,o.v[i.dataset.f],i.dataset.ch);o.v[i.dataset.f]=i.dataset.ch;re();});
   const ed=h.querySelector('[data-edit]');if(ed)ed.onclick=()=>{location.href=`Engram-Mockup.html?preset=${encodeURIComponent(o.preset)}&name=${encodeURIComponent(o.name)}`;};}
 function ctl(o,f,t,ch,ro){const v=o.v[f];if(f==='Canvas')return '<span></span>';if(ro)return `<span class="val" data-yv="${f}"></span>`;
   if(ch)return `<span class="stpick" style="gap:2px">${ch.map(c=>`<span class="stb ${v===c?'on':''}" data-f="${f}" data-ch="${c}" style="padding:0 4px;font-size:10px">${c}</span>`).join('')}</span>`;
@@ -490,34 +695,39 @@ function ctl(o,f,t,ch,ro){const v=o.v[f];if(f==='Canvas')return '<span></span>';
   return `<input class="te" data-f="${f}" data-t="${t}" value="${esc(v)}" style="width:${t==='txt'?110:58}px">`;}
 
 /* ---------- the Synapse node ---------- */
-const users=n=>{const q=f=>f!=null&&(f.replace(/"[^"]*"/g,'').match(/[\w.]+/g)||[]).includes(n);return [...rowList().filter(r=>q(r.formula)).map(r=>r.label),...S.locals.filter(l=>q(l.expr)).map(l=>l.name),...S.outs.filter(o=>q(o.expr)).map(o=>o.name)];};
+const users=n=>{const q=f=>f!=null&&(f.replace(/"[^"]*"/g,'').match(/[\w.]+/g)||[]).includes(n);return [...rowList().filter(r=>q(r.formula)).map(r=>r.label),...S.locals.filter(l=>q(l.expr)).map(l=>l.name),...S.outs.filter(o=>q(o.expr)).map(o=>o.name),...(S.mult.on&&q(S.mult.text)?['Copies']:[])];};
 function kindNow(){if(!engsOn().length)return ['SYNAPSE','#3a4552'];return [...SIG.map(s=>s.name),...YT.en].some(n=>users(n).length)?['SENSORY SYNAPSE','#1c5e6b']:['MOTOR SYNAPSE','#5a3f7a'];}
 function renderNode(){
   const [kind,tint]=kindNow(),R_=rowList(),E=engsOn(),shown=S.filled?R_.filter(r=>r.formula!=null):R_;
   const cols=Math.max(1,Math.ceil(shown.length/24)),per=Math.ceil(shown.length/cols);
   const viz=n=>{const u=users(n);return `<div class="prow viz ${u.length?'':'empty'}">${hole('num',u.length>0)}<div class="grow"><span class="lbl">${n==='VizletWidth'?'Vizlet Width':'Vizlet Height'}</span><span class="pchip" data-ins="${n}" data-type="num" style="background:${dark(TC.num)};border-color:${TC.num}">${n==='VizletWidth'?S.vw:S.vh}</span><span class="usedby ${u.length?'':'no'}">${u.length?'used by '+esc(u.join(', ')):'not used'}</span></div></div>`;};
   const row=r=>{const f=r.f,xy=f==='X'||f==='Y',pl=r.r.input&&r.r.formula==null,ty=pl?(names()[r.r.input]||r.type):r.type;
-    return `<div class="prow ${S.sel.k==='row'&&S.sel.f===f?'sel':''}" data-row="${f}">${hole(ty,pl)}<div class="grow">${xy?`<span class="round ${r.r.inv?'on':''}" data-inv="${f}" data-tip="${r.label}: ${r.r.inv?'Inverted':'Normal'}">${f==='X'?I.dblH:I.dblV}</span>`:`<span class="lbl" data-tip="${esc(r.label)}">${esc(r.label)}</span>`}
+    return `<div class="prow ${S.cur===f?'sel':''}" data-row="${f}">${hole(ty,pl)}<div class="grow">${xy?`<span class="round ${r.r.inv?'on':''}" data-inv="${f}" data-tip="${r.label}: ${r.r.inv?'Inverted':'Normal'}">${f==='X'?I.dblH:I.dblV}</span>`:`<span class="lbl" data-tip="${esc(r.label)}">${esc(r.label)}</span>`}
      ${pl?`<span class="chip" style="background:${dark(TC[ty])};border-color:${TC[ty]}">${esc(r.r.input)}<span class="x" data-clear="${f}" data-tip="Unplug">×</span></span>`:r.formula!=null?`<span class="fxchip">ƒ ${esc(r.formula)}</span>`:`<span class="own">${f==='Canvas'?'empty':'own value'}</span>`}${r.only?`<span class="onlyn">${esc(r.only)}</span>`:''}</div><span class="now" data-now="${f}"></span>${xy?`<span class="square" data-unit="${f}" data-tip="${S.units[f]==='fit'?'Fit: 1 = the edge of the window':'Pixels: 1 = 1 pixel from the centre'}">${S.units[f]==='fit'?I.fit:I.px}</span>`:''}</div>`;};
   $('#nodewrap').innerHTML=`<div class="node"><div class="title" style="background:${tint}"><span id="synname" data-tip="Double-click to rename">${esc(S.name)}</span><span class="kindtag" style="color:#8fe3ef">${kind}</span>${E.length?`<span style="margin-left:auto">${outPiece('draw',S.name)}</span>`:''}</div>
-   <div class="synbody"><div><div class="box" style="width:${344*cols}px"><div class="boxhead" style="color:#4fc56b"><span>Synapse properties</span>${R_.length?`<span class="ebtn ${S.filled?'on':''}" id="filled" style="font-weight:400;font-size:10px;padding:0 6px" data-tip="Show only the rows with a Signal or a formula">Filled only</span>`:''}</div>${viz('VizletWidth')}${viz('VizletHeight')}${shown.length?`<div style="display:grid;gap:4px;grid-auto-flow:column;grid-template-rows:repeat(${per},auto);grid-auto-columns:minmax(0,1fr)">${shown.map(row).join('')}</div>`:''}${E.length?R_.length?'':'<div class="emptyhint">Turn on In Synapse for a field at left to get its row here.</div>':'<div class="emptyhint">Nothing to draw yet. Plug in an Engram at left to get its properties.</div>'}</div>
+   <div class="synbody"><div><div class="box" style="width:${344*cols}px"><div class="boxhead" style="color:var(--eng)"><span>Synapse properties</span>${R_.length?`<span class="ebtn ${S.filled?'on':''}" id="filled" style="font-weight:400;font-size:10px;padding:0 6px" data-tip="Show only the rows with a Signal or a formula">Filled only</span>`:''}</div>${viz('VizletWidth')}${viz('VizletHeight')}${shown.length?`<div style="display:grid;gap:4px;grid-auto-flow:column;grid-template-rows:repeat(${per},auto);grid-auto-columns:minmax(0,1fr)">${shown.map(row).join('')}</div>`:''}${E.length?R_.length?'':'<div class="emptyhint">Turn on In Synapse for a field at left to get its row here.</div>':'<div class="emptyhint">Nothing to draw yet. Plug in an Engram at left to get its properties.</div>'}${E.length?`<div class="prow" data-mrow="1" data-tip="Copies: draws an Engram several times, each copy with its own place, size and so on. Click to go to its lines in StarCalc."><div class="grow"><span class="lbl">Copies</span><span class="now" data-msum="1" style="max-width:none;flex:1 1 auto;display:block"></span></div><span class="tgl ${S.mult.on?'on':''}" data-mt="1"><i></i></span></div>`:''}</div>
    <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;width:344px">${E.map(e=>slot('eng',e.name,true,e.id)).join('')||slot('eng','an Engram goes here',false)}${[KIN,GLIA,YT].map(o=>o.on?slot(o.kind,o.name,true,o.id):'').join('')}</div></div>
-   <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end">${S.outs.map((o,i)=>`<div class="prow ${S.sel.k==='out'&&S.sel.i===i?'sel':''}" data-out="${i}" style="padding-left:6px;padding-right:0"><span class="now" data-onow="${i}"></span>${outPiece(o.type,o.name,`<span class="x" data-rmout="${i}">×</span>`)}</div>`).join('')}
+   <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-end">${S.outs.map((o,i)=>`<div class="prow ${S.cur===o.name?'sel':''}" data-out="${i}" style="padding-left:6px;padding-right:0"><span class="now" data-onow="${i}"></span>${outPiece(o.type,o.name,`<span class="x" data-rmout="${i}">×</span>`)}</div>`).join('')}
     <div class="ocol"><small>Output</small>${[['num','#','number'],['bool',I.power,'on/off'],['col',I.wheel,'colour'],['txt','A','text']].map(([t,m,n])=>`<span class="round" data-addout="${t}" data-tip="New ${n} output, for another Synapse to use">${m}</span>`).join('')}</div></div></div></div>`;
   const W=$('#nodewrap'),c=$('#canvas'),stop=(q,fn)=>W.querySelectorAll(q).forEach(x=>x.addEventListener('click',ev=>{ev.stopPropagation();fn(x);}));
   W.style.zoom=1;const nd=W.firstChild;W.style.zoom=Math.max(.25,Math.min(1.15,(c.clientWidth-30)/nd.offsetWidth,(c.clientHeight-30)/nd.offsetHeight));
-  stop('[data-inv]',x=>{const r=rowOf(x.dataset.inv);r.inv=!r.inv;if(r.formula!=null){const m=r.formula.match(/^-\(([^]*)\)$/);r.formula=m?m[1]:`-(${r.formula})`;}renderNode();renderEditor();});
+  stop('[data-mt]',()=>mSwitch(!S.mult.on));W.querySelectorAll('[data-mrow]').forEach(x=>x.onclick=mGo);
+  stop('[data-inv]',x=>{const f=x.dataset.inv,r=rowList().find(q=>q.f===f),v=r.formula??'engram.'+f,m=v.match(/^-(?:\(([^]*)\)|([\w.]+))$/);S.tab='one';if(!$('#fta'))renderEditor();setLine(f,r.r.input?autoF(r,r.r.input,!r.r.inv):m?m[1]??m[2]:/^[\w.]+$/.test(v)?'-'+v:`-(${v})`);});
   stop('[data-unit]',x=>{const f=x.dataset.unit;S.units[f]=S.units[f]==='fit'?'px':'fit';renderNode();renderEditor();});
   stop('[data-clear]',x=>{clearRow(x.dataset.clear);});
   stop('[data-unplug]',x=>plug(item(x.dataset.unplug),false));
-  stop('[data-rmout]',x=>{S.outs.splice(+x.dataset.rmout,1);fixSel();renderNode();renderEditor();});
-  stop('[data-addout]',x=>{const t=x.dataset.addout;let k=1;while(S.outs.some(o=>o.name==='Out'+k))k++;S.outs.push({name:'Out'+k,type:t,expr:{num:'0',bool:'false',col:'#FFFFFF',txt:'""'}[t]});pick({k:'out',i:S.outs.length-1});});
-  W.querySelectorAll('[data-row]').forEach(x=>x.onclick=()=>pick({k:'row',f:x.dataset.row}));
-  W.querySelectorAll('[data-out]').forEach(x=>x.onclick=()=>pick({k:'out',i:+x.dataset.out}));
+  stop('[data-rmout]',x=>{const o=S.outs.splice(+x.dataset.rmout,1)[0];clearRow(o.name);});
+  stop('[data-addout]',x=>{const t=x.dataset.addout;let k=1;while(S.st.some(o=>o.name==='Out'+k)||S.outs.some(o=>o.name==='Out'+k))k++;const n='Out'+k;S.tab='one';if(!$('#fta'))renderEditor();S.outs.push({name:n,type:t,expr:DEFX[t]});setLine(n,DEFX[t]);});
+  W.querySelectorAll('[data-row]').forEach(x=>x.onclick=()=>pick(x.dataset.row));
+  W.querySelectorAll('[data-out]').forEach(x=>x.onclick=()=>pick(S.outs[+x.dataset.out].name));
   if($('#filled'))$('#filled').onclick=()=>{S.filled=!S.filled;renderNode();};
   $('#synname').ondblclick=()=>{const el=$('#synname');el.innerHTML=`<input class="te" value="${esc(S.name)}" style="width:120px">`;const i=el.firstChild;i.focus();i.select();i.onkeydown=e=>{if(e.key==='Enter')i.blur();};i.onblur=()=>{S.name=i.value.trim()||S.name;renderNode();title();};};}
-function clearRow(f){Object.assign(rowOf(f),{input:null,inv:false,formula:null});renderNode();renderEditor();}
-function pick(s){S.sel=s;S.tab='one';renderNode();renderEditor();}
+function clearRow(f){setLine(f,null);renderNode();if(S.tab==='all')renderEditor();}
+function pick(n){ // go to its line; a property without one gets one that holds its own value
+  S.tab='one';if(!$('#fta'))renderEditor();
+  if(S.temp&&S.temp.n!==n){const t=S.temp,s=stOf(t.n);if(s&&s.expr===t.x)setLine(t.n,null);}S.temp=null;
+  const s=stOf(n);if(!s){const x=valueOf(n);setLine(n,x);S.temp={n,x};}else{const ta=$('#fta');ta.focus();ta.setSelectionRange(s.b,s.b);const d=$$('#fhl .ln')[s.l0];if(d)ta.scrollTop=Math.max(0,d.offsetTop-60);}
+  curLine();$$('#tabs [data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab==='one'));}
 const title=()=>$('#edtitle').textContent='Synapse editor: '+S.name;
 
 /* ---------- preview bar and Try it ---------- */
@@ -535,98 +745,123 @@ function renderBars(){
 const EV={chat:[['CmdrVega','o7 Commander!'],['NightOwl','Which route is this?'],['Long_Range_Larry','I have been flying toward the galactic core for three weeks and I only just noticed the landing gear is still down'],['Pixel_Pilot','lol']],superchat:[['NightOwl','Fly safe out there!','$5.00',2],['Big Spender','For the fuel bill.','$50.00',5]],membership:[['CmdrVega','Welcome to Pilots!','New member'],['NightOwl','Member for 12 months','Milestone']]},evN={},evT={};
 function send(k){const P=pn(k),v=YT.v,e=EV[k][(evN[k]=(evN[k]??-1)+1)%EV[k].length];v[P+'Author']=e[0];v[P+'Message']=e[1];v[P+'Count']++;if(k==='superchat'){v.SuperchatAmount=e[2];v.SuperchatTier=e[3];}if(k==='membership')v.MembershipKind=e[2];v[P+'Showing']=true;clearTimeout(evT[k]);evT[k]=setTimeout(()=>v[P+'Showing']=false,5000);}
 
-/* ---------- formula ---------- */
-function target(){const s=S.sel; // what the big box edits
-  if(s.k==='row'){const r=rowList().find(x=>x.f===s.f);if(!r)return null;
-    return {k:'row',name:r.f,type:r.type,row:r,f:r.formula||'',up:S.locals.length,desc:`${r.label}: takes ${r.ch?r.ch.map(c=>'"'+c+'"').join(', '):TYPEW[r.type]}. ${r.f==='Canvas'?'Empty = nothing is drawn.':r.r.formula==null&&!r.r.input?'':'Empty = '+(r.who.length>1?'each Engram keeps its own value.':'it keeps its own value.')}`,set:v=>{const a=r.r.input?autoF(r,r.r.input,r.r.inv):null;if(v.trim()===''){Object.assign(r.r,{input:null,inv:false,formula:null});}else r.r.formula=v.trim()===a?null:v;}};}
-  const L=s.k==='local'?S.locals:S.outs,o=L[s.i];if(!o)return null;
-  return {k:s.k,name:o.name,obj:o,type:s.k==='out'?o.type:null,f:o.expr,up:s.k==='local'?s.i:S.locals.length,desc:s.k==='local'?'A named step. Every row, output and later step can use its name.':`An output: another Synapse can use it. Gives ${TYPEW[o.type]}.`,set:v=>o.expr=v};}
-function hl(f,up){const N=names(up),kin=t=>`<span class="nmk" style="background:${dark(TC[t])};color:#fff;box-shadow:0 0 0 1px ${TC[t]}">`;
-  return (f.match(TOK)||[]).map((t,i,a)=>{const x=esc(t);if(t[0]==='‹'&&t.length>1)return `<span class="hol">${x}</span>`;if(t[0]==='"')return `<span style="color:#ff9fce">${x}</span>`;
+/* ---------- StarCalc: one box for the whole Synapse ---------- */
+function target(){ // the line the cursor is on
+  const s=S.st.find(x=>x.name===S.cur&&!x.bad)||null;if(!s)return null;
+  if(s.k==='row'){const r=rowList().find(x=>x.f===s.name);if(!r)return null;
+    return {k:'row',name:r.f,type:r.type,row:r,desc:`${r.label}: takes ${r.ch?r.ch.map(c=>'"'+c+'"').join(', '):TYPEW[r.type]}. ${r.f==='Canvas'?'Empty = nothing is drawn.':'No line = '+(r.who.length>1?'each Engram keeps its own value.':'it keeps its own value.')}`};}
+  if(s.k==='off')return {k:'off',name:s.name,desc:'Not used now: '+s.why+'.'};
+  if(s.k==='step')return {k:'step',name:s.name,desc:'A named step. The rows, the outputs and the steps below it can use its name.'};
+  const o=S.outs.find(o=>o.name===s.name);return {k:'out',name:s.name,type:o.type,desc:`An output: another Synapse can use it. Gives ${TYPEW[o.type]}.`};}
+function hl(f,up,M){const N=M?M.N:names(up),kin=t=>`<span class="nmk" style="background:${dark(TC[t])};color:#fff;box-shadow:0 0 0 1px ${TC[t]}">`;
+  return (f.match(TOK)||[]).map(t=>{const x=esc(t);if(t[0]==='‹'&&t.length>1)return `<span class="hol">${x}</span>`;if(t[0]==='"')return `<span style="color:var(--c-str)">${x}</span>`;
     if(/^#[0-9a-f]{6,8}$/i.test(t))return `<span style="border-bottom:3px solid ${t}">${x}</span>`;
+    if(M&&/^engram\./.test(t)){const y=M.p[t.slice(7)];return y?kin(y)+x+'</span>':`<span class="unk">${x}</span>`;}
     if(/^engram\./.test(t)){const f0=t.slice(7),o=ownObj(f0)||ENGS.find(e=>e.on&&f0 in e.v);if(!o)return `<span class="unk">${x}</span>`;return kin(fieldsOf(o).find(q=>q[0]===f0)[1])+x+'</span>';}
-    if(/^[A-Za-z_]/.test(t)){if(t==='true'||t==='false')return `<span style="color:#ffcf70">${x}</span>`;if(FN[t]&&!(t in N))return `<span style="color:#dcdcaa">${x}</span>`;return t in N?kin(N[t])+x+'</span>':`<span class="unk">${x}</span>`;}
-    return /^[\d.]/.test(t)?`<span style="color:#b5cea8">${x}</span>`:x;}).join('')+'\n';}
+    if(/^[A-Za-z_]/.test(t)){if(t==='true'||t==='false')return `<span style="color:var(--c-bool)">${x}</span>`;if(FN[t]&&!(t in N))return `<span style="color:var(--c-fn)">${x}</span>`;return t in N?kin(N[t])+x+'</span>':`<span class="unk">${x}</span>`;}
+    return /^[\d.]/.test(t)?`<span style="color:var(--c-num)">${x}</span>`:x;}).join('');}
+function hlAll(){const bl=S.nb?mParse(S.mult.text).B:[],at=mHere();return S.src.split('\n').map((l,i)=>{if(S.inb[i]>=0)return `<div class="ln ${i===at?'cur':''} ${S.mult.on?'':'off'}">${mHl(l,i,bl)}<span class="lr" data-ml="${i}"></span>&#8203;</div>`;const s=S.st.find(x=>i>=x.l0&&i<=x.l1),h=s&&s.l0===i&&!(s.bad&&!s.name)?(l.match(HEADL)||[''])[0]:'',on=s&&s.name===S.cur&&!s.bad;
+    return `<div class="ln ${on?'cur':''} ${s&&s.k==='off'?'off':''}">${h?`<span class="lnm k-${s.k||'bad'}">${esc(h)}</span>`:''}${s?hl(l.slice(h.length),s.k==='step'?s.up:undefined):esc(l)}${s&&s.l0===i?`<span class="lr" data-lr="${S.st.indexOf(s)}"></span>`:''}&#8203;</div>`;}).join('');}
+let curKey='';
+function paint(){const ta=$('#fta');if(!ta)return;$('#fhl').innerHTML=hlAll();$('#fhl').scrollTop=ta.scrollTop;}
+function head(){const g=target(),xy=g&&g.k==='row'&&(g.name==='X'||g.name==='Y'),H=$('#fhead');if(!H)return;
+  H.innerHTML=g?`<span class="nm">${esc(g.name)}</span><span class="weak">${esc(g.desc)}</span>${xy?`<span class="stpick" style="flex-wrap:nowrap">${[['fit','Fit','1 = the edge of the window'],['px','Pixels','1 = 1 pixel from the centre']].map(([k,l,t])=>`<span class="stb ${S.units[g.name]===k?'on':''}" data-u="${k}" data-tip="${l}: ${t}">${l}</span>`).join('')}</span>`:''}<span class="ebtn" id="clr" data-tip="${g.k==='row'?'Takes this line out, so the property goes back to its own value':'Takes this line out'}">Remove line</span>`
+    :S.inb[mHere()]>=0?`<span class="nm">Copies</span><span class="weak">${S.mult.on?'Lines with a space in front are for the copies of the Engram above them. A line without one holds for everything.':'Copies is off, so these lines do nothing. Its switch is the last row on the node.'}</span>`:'<span class="weak">Every line is a name, =, and a formula. Drag a property onto an empty line to start one.</span>';
+  H.querySelectorAll('[data-u]').forEach(x=>x.onclick=()=>{S.units[g.name]=x.dataset.u;renderNode();head();});
+  if($('#clr'))$('#clr').onclick=()=>{if(g.k==='out')S.outs=S.outs.filter(o=>o.name!==g.name);clearRow(g.name);};}
+function curLine(){ // which line is the cursor on?
+  const ta=$('#fta');if(!ta)return;const p=ta.selectionStart,i=S.src.slice(0,p).split('\n').length-1,s=S.st.find(x=>i>=x.l0&&i<=x.l1),n=s&&!s.bad?s.name:'';
+  const B=mBlockAt(i),key=n+'|'+S.st.map(x=>x.name+x.k).join()+'|'+S.mult.on+(S.inb[i]>=0?'|'+i+(B?B.name+B.lines.map(l=>l.name):''):'')+S.nb;if(n===S.cur&&key===curKey)return;S.cur=n;curKey=key;renderNode();paint();head();renderPicker(target());}
+document.addEventListener('selectionchange',()=>{if(document.activeElement===$('#fta')&&!drag)curLine();});
 function renderEditor(){
-  const g=target();$('#tabs').innerHTML=`<span class="${S.tab==='one'?'on':''}" data-tab="one">FORMULA${g?': '+esc(g.k==='row'?g.row.label:g.name).toUpperCase():''}</span><span class="${S.tab==='all'?'on':''}" data-tab="all">ALL FORMULAS</span><i>${S.tab==='one'?'click a row on the node to change which one this is':'click a line to work on it'}</i>`;
+  sync();$('#tabs').innerHTML=`<span class="${S.tab==='one'?'on':''}" data-tab="one">STARCALC</span><span class="${S.tab==='all'?'on':''}" data-tab="all">ALL FORMULAS</span><i>${S.tab==='one'?'one line for each property this Synapse changes':'click a line to work on it'}</i>`;
   $$('[data-tab]').forEach(x=>x.onclick=()=>{S.tab=x.dataset.tab;renderEditor();});
-  const B=$('#bottom');if(S.tab==='all')return renderAllF(B);
-  if(!g){B.innerHTML='<div class="emptyhint">No row to work on yet. Plug in an Engram and turn on In Synapse for one of its fields.</div>';return;}
-  const xy=g.k==='row'&&(g.name==='X'||g.name==='Y');
-  B.innerHTML=`<div class="fed"><div class="fhead"><span class="nm">${g.k==='row'?esc(g.name):`<input class="te" id="fname" value="${esc(g.name)}">`} =</span><span class="weak">${esc(g.desc)}</span>
-     ${xy?`<span class="stpick" style="flex-wrap:nowrap">${[['fit','Fit','1 = the edge of the window'],['px','Pixels','1 = 1 pixel from the centre']].map(([k,l,t])=>`<span class="stb ${S.units[g.name]===k?'on':''}" data-u="${k}" data-tip="${l}: ${t}">${l}</span>`).join('')}</span>`:''}<span class="ebtn" id="clr">${g.k==='row'?'Clear':'Remove'}</span></div>
-    <div class="fbox" id="fbox"><pre id="fhl"></pre><textarea id="fta" spellcheck="false" placeholder="${g.name==='Canvas'?'Empty: nothing is drawn yet.\nDrag pieces in from the right, or type.':g.k==='row'?`Empty: ${g.row.who.slice(0,2).map(e=>{const v=own(e,g.name);return esc(e.name+' uses '+(typeof v==='boolean'?(v?'on':'off'):v));}).join(', ')+(g.row.who.length>2?' and so on':'')}.\nDrag a piece in from the right, or type.`:'Drag a piece in from the right, or type.'}">${esc(g.f)}</textarea></div>
+  const B=$('#bottom'),old=$('#fta');if(S.tab==='all')return renderAllF(B);
+  if(!old){B.innerHTML=`<div class="fed"><div class="fhead" id="fhead"></div><div class="fbox" id="fbox"><pre id="fhl"></pre><textarea id="fta" spellcheck="false" placeholder="Drag a property in from the right to start a line, then drag pieces into its formula."></textarea></div>
     <div class="res" id="fres"></div></div><div class="picker"><div id="pin"></div><div id="pdesc"></div></div>`;
-  const ta=$('#fta'),paint=()=>{$('#fhl').innerHTML=hl(ta.value,g.up);$('#fhl').scrollTop=ta.scrollTop;};paint();
-  ta.oninput=()=>{const c=target();if(c)c.set(ta.value);paint();renderNode();};ta.onscroll=()=>$('#fhl').scrollTop=ta.scrollTop;
-  ta.onclick=()=>{if(ta.selectionStart!==ta.selectionEnd)return;const q=gapAt(ta.value,ta.selectionStart);if(q)ta.setSelectionRange(...q);};
-  $('#clr').onclick=()=>{if(g.k==='row')clearRow(g.name);else{(g.k==='local'?S.locals:S.outs).splice(S.sel.i,1);fixSel();renderNode();renderEditor();}};
-  B.querySelectorAll('[data-u]').forEach(x=>x.onclick=()=>{S.units[g.name]=x.dataset.u;renderNode();renderEditor();});
-  const nm=$('#fname');if(nm)commitText(nm,v=>{v=v.trim().replace(/\W+/g,'_');if(!/^[A-Za-z_]/.test(v)||v in names()||FN[v]||v==='engram'||v==='t'||S.outs.some(o=>o.name===v)){toast(v?`${v} can't be used as a name here`:'It needs a name');renderEditor();return;}
-    const re=new RegExp('(?<![\\w."])'+g.name+'(?!\\w)','g'),fix=f=>f==null?f:f.replace(re,v);if(g.k==='local'){Object.values(S.rows).forEach(r=>{r.formula=fix(r.formula);if(r.input===g.name)r.input=v;});[...S.locals,...S.outs].forEach(o=>o.expr=fix(o.expr));}g.obj.name=v;renderNode();renderEditor();});
-  renderPicker(g);}
+    const ta=$('#fta');ta.value=S.src;const s=stOf(S.cur);ta.setSelectionRange(s?s.b:S.src.length,s?s.b:S.src.length);
+    ta.onkeydown=e=>{if(e.key!=='Enter'||e.shiftKey)return;const p=ta.selectionStart,i=mLineAt(ta.value,p);if(!(S.inb[i]>=0))return;e.preventDefault();const a=ta.value.lastIndexOf('\n',p-1)+1,l=ta.value.slice(a,p);if(l&&!l.trim()){ta.setSelectionRange(a,p);document.execCommand('delete');}document.execCommand('insertText',false,l.trim()?'\n  ':'\n');}; // Enter on an empty line of a block leaves it
+    ta.oninput=()=>{S.src=ta.value;sync();curKey='';curLine();};ta.onscroll=()=>$('#fhl').scrollTop=ta.scrollTop;
+    ta.onclick=()=>{if(ta.selectionStart!==ta.selectionEnd)return;const q=gapAt(ta.value,ta.selectionStart);if(q)ta.setSelectionRange(...q);};}
+  curKey='';paint();head();renderPicker(target());}
 const PAL=['#FF4040','#F07A1A','#F2C018','#22A052','#18B8C9','#3B82F6','#7C4DDB','#E0479E','#FFFFFF','#1D2330'];
 const REST='Hover a piece to see what it does. Drag it into the box or onto a row, or double-click it.';
-function renderPicker(g){
-  const N=names(g.up),c=(n,t,d,txt=n,sty='')=>`<span class="pchip ${t==='fn'?'fn':''}" data-ins="${esc(txt)}" data-type="${t}" data-d="${esc(d)}" style="${t==='fn'?'':`background:${dark(TC[t])};border-color:${TC[t]};`}${sty}">${n[0]==='<'&&n[1]?n:esc(n)}</span>`;
+function renderPicker(g){if(!$('#pin'))return;
+  const N=names(),c=(n,t,d,txt=n,x='')=>`<span class="pchip ${t==='fn'?'fn':''}" data-ins="${esc(txt)}" data-type="${t}" data-d="${esc(d)}" ${x} style="${t==='fn'?'':`background:${dark(TC[t])};border-color:${TC[t]};`}">${esc(n)}</span>`;
   const grp=(h,l)=>l.length?`<div class="ph">${h}</div><div class="chips">${l.join('')}</div>`:'';
-  const fn=(...a)=>a.map(n=>c(n,'fn',FN[n][3],FN[n][2]));
-  const row=g.row,ownF=g.k==='row'?rowList().filter(r=>r.f!=='Canvas'&&r.who.some(e=>row.who.includes(e))):[];
-  $('#pin').innerHTML=(row&&row.ch?grp('CHOICES FOR THIS ROW',row.ch.map(x=>c('"'+x+'"','txt',`One of the choices for ${row.label}.`))):'')
-   +(g.type==='col'?grp('COLOURS',PAL.map(p=>`<span class="pchip" data-ins="${p}" data-type="col" data-d="The colour ${p}. Drag it in, then change the letters and digits for any other colour." style="background:${p};border-color:#aaa;width:26px"></span>`)):'')
+  const fn=(...a)=>a.map(n=>c(n,'fn',FN[n][3],FN[n][2])),row=g&&g.row,R_=rowList();
+  const src=r=>KIN.v[r.f]!==undefined?'KINESIS':GLIA.v[r.f]!==undefined?'GLIA':'ENGRAM',props=k=>R_.filter(r=>src(r)===k).map(r=>c(r.f,r.type,`${r.f} (${r.label}). On an empty line it starts a line with the value from its box.${r.f==='Canvas'?'':` Inside a formula it is engram.${r.f}, the value before this Synapse changes it.`}`,'engram.'+r.f,`data-prop="${r.f}"`));
+  const many=R_.length>34;
+  const bk=mBlockAt(mHere()),inB=!!bk;
+  $('#pin').innerHTML=mPicks(c,grp)+(row&&row.ch?grp('CHOICES FOR '+esc(row.label).toUpperCase(),row.ch.map(x=>c('"'+x+'"','txt',`One of the choices for ${row.label}.`))):'')
    +grp('SIGNALS',SIG.filter(s=>s.on).map(s=>c(s.name,s.type,`${s.name}: a Signal. ${s.type==='num'?'A number from −1 to 1.':'On while the button is held.'}`)))
    +(YT.on?grp('YOUTUBE',fieldsOf(YT).filter(f=>YT.en.has(f[0])).map(([n,t])=>c(n,t,`${n}: ${TYPEW[t]} from the YouTube plugin.`))):'')
-   +grp('NAMED STEPS',S.locals.slice(0,g.up).map(l=>c(l.name,l.type||'num',`${l.name}: a step you made. = ${l.expr}`)))
    +grp('VIZLET AND TIME',[c('VizletWidth','num',"VizletWidth: the window's width in pixels."),c('VizletHeight','num',"VizletHeight: the window's height in pixels."),c('time','num','time: seconds since the Vizlet opened. Makes things move by themselves.')])
-   +grp(ownF.length>14?`OWN VALUES <span class="ebtn" id="ownall" style="font-size:10px;padding:0 6px;letter-spacing:0;font-weight:400">${S.ownAll?'Back to functions and signs':`Show all ${ownF.length}`}</span>`:'OWN VALUES',(ownF.length>14&&!S.ownAll?ownF.filter(r=>r.f===g.name):ownF).map(r=>c('engram.'+r.f,r.type,`engram.${r.f}: the value ${r.label} has before this Synapse changes it.`)))
-   +(S.ownAll&&ownF.length>14?'':grp('FUNCTIONS',[c('if','fn','if: when the first part is on, use the second, otherwise the third.','‹on/off› ? ‹then› : ‹else›'),...fn('map','lerp','smooth','clamp','rising','length','format','dark','rgba','sin','cos','tan','atan2','deg','rad','abs','sign','min','max','round','floor','ceiling','sqrt','exp','ln','log10')])
-   +grp('SIGNS',[['+','plus, or joins text'],['-','minus'],['*','times'],['/','divided by'],['%','what is left after dividing'],['^','to the power of'],['(','open bracket'],[')','close bracket'],['>','bigger than'],['<','smaller than'],['>=','bigger or the same'],['<=','smaller or the same'],['==','the same as'],['!=','not the same as'],['&&','and: both are on'],['||','or: at least one is on'],['!','not: turns on into off'],['" "','your own words: type them between the marks']].map(([s,d])=>c(s,'fn',`${s}   ${d}`,s))));
-  $('#pdesc').textContent=REST;const oa=$('#ownall');if(oa)oa.onclick=()=>{S.ownAll=!S.ownAll;renderPicker(target());};
-  const p=$('#pin');p.style.zoom=1;for(let z=1;p.scrollHeight>p.clientHeight+1&&z>.6;){z-=.04;p.style.zoom=z;}}
+   +grp('ENGRAM',inB?fieldsOf(bk.e).map(([f,t,l])=>c(f,t,`${f} (${l}). On a line of its own it gives each copy its own value. Inside a formula it is engram.${f}, the value before.`,'engram.'+f,`data-prop="${f}"`)):props('ENGRAM'))+grp('KINESIS',props('KINESIS').filter(h=>!inB||!/data-prop="(X|Y|Rotation|Scale.|LeaveSame)"/.test(h)))+grp('GLIA',props('GLIA'))
+   +grp('NAMED STEPS',S.locals.map(l=>c(l.name,l.type||'num',`${l.name}: a step you made. = ${l.expr}`)))
+   +(inB||R_.some(r=>r.type==='col')?grp('COLOURS',PAL.map(p=>`<span class="pchip" data-ins="${p}" data-type="col" data-d="The colour ${p}. Drag it in, then change the letters and digits for any other colour." style="background:${p};border-color:#aaa;width:24px"></span>`)):'')
+   +grp('FUNCTIONS',[c('if','fn','if: when the first part is on, use the second, otherwise the third.','‹on/off› ? ‹then› : ‹else›'),...fn('map','lerp','smooth','clamp','rising','length','format','dark','rgba','sin','cos','tan','atan2','deg','rad','abs','sign','min','max','round','floor','ceiling','sqrt','exp','ln','log10')])
+   +grp('SIGNS',[['+','plus, or joins text'],['-','minus'],['*','times'],['/','divided by'],['%','what is left after dividing'],['^','to the power of'],['(','open bracket'],[')','close bracket'],['>','bigger than'],['<','smaller than'],['>=','bigger or the same'],['<=','smaller or the same'],['==','the same as'],['!=','not the same as'],['&&','and: both are on'],['||','or: at least one is on'],['!','not: turns on into off'],['" "','your own words: type them between the marks']].map(([s,d])=>c(s,'fn',`${s}   ${d}`,s)));
+  $('#pdesc').textContent=REST;
+  const p=$('#pin');p.style.zoom=1;for(let z=1;p.scrollHeight>p.clientHeight+1&&z>(many?.7:.72);){z-=.03;p.style.zoom=z;}}
 document.addEventListener('pointerover',e=>{const c=e.target.closest&&e.target.closest('.picker .pchip'),d=$('#pdesc');if(d&&!drag)d.textContent=c?c.dataset.d:REST;});
 function renderAllF(B){
   const line=(n,f,key,attr,rm='')=>`<div class="aline" ${attr}><span class="n">${esc(n)} =</span><span>${f==null?`<span style="color:var(--weak)">${n==='Canvas'?'empty':'own value'}</span>`:esc(f)}</span><span class="r" data-ar="${esc(key)}"></span>${rm}</div>`;
   B.innerHTML=`<div id="allf"><div class="lhead" style="margin-top:0"><span>NAMED STEPS <i>worked out first, top to bottom</i></span><span class="ebtn" id="addl" style="font-weight:400;letter-spacing:0;font-size:11px">+ Add a step</span></div><div>${S.locals.map((l,i)=>line(l.name,l.expr,'L:'+l.name,`data-gol="${i}"`,`<span class="x" data-rml="${i}">×</span>`)).join('')||'<div class="weak" style="padding:2px 8px">None. Use one when the same piece of a formula is needed in several rows.</div>'}</div>
-   ${S.outs.length?`<div class="lhead">OUTPUTS</div><div>${S.outs.map((o,i)=>line(o.name,o.expr,'O:'+o.name,`data-goo="${i}"`)).join('')}</div>`:''}<div class="lhead">ROWS</div><div style="display:grid;gap:0 10px;grid-template-columns:repeat(${Math.min(3,Math.ceil(rowList().length/14)||1)},minmax(0,1fr))">${rowList().map(r=>line(r.f,r.formula,'R:'+r.f,`data-gor="${r.f}"`)).join('')||'<div class="weak" style="padding:2px 8px">No rows yet.</div>'}</div></div>`;
-  B.querySelectorAll('[data-gor]').forEach(x=>x.onclick=()=>pick({k:'row',f:x.dataset.gor}));B.querySelectorAll('[data-gol]').forEach(x=>x.onclick=()=>pick({k:'local',i:+x.dataset.gol}));B.querySelectorAll('[data-goo]').forEach(x=>x.onclick=()=>pick({k:'out',i:+x.dataset.goo}));
-  B.querySelectorAll('[data-rml]').forEach(x=>x.onclick=ev=>{ev.stopPropagation();S.locals.splice(+x.dataset.rml,1);fixSel();renderNode();renderEditor();});
-  $('#addl').onclick=()=>{let k=1;while(('step'+k) in names())k++;S.locals.push({name:'step'+k,expr:'0',type:'num'});pick({k:'local',i:S.locals.length-1});};
+   ${S.mult.on&&S.mult.text.trim()?`<div class="lhead">COPIES</div><div>${S.mult.text.split('\n').filter(l=>l.trim()).map(l=>`<div class="aline" data-gom="1" style="grid-template-columns:1fr;white-space:pre"><span>${esc(l)}</span></div>`).join('')}</div>`:''}${S.outs.length?`<div class="lhead">OUTPUTS</div><div>${S.outs.map((o,i)=>line(o.name,o.expr,'O:'+o.name,`data-goo="${i}"`)).join('')}</div>`:''}<div class="lhead">ROWS</div><div style="display:grid;gap:0 10px;grid-template-columns:repeat(${Math.min(3,Math.ceil(rowList().length/14)||1)},minmax(0,1fr))">${rowList().map(r=>line(r.f,r.formula,'R:'+r.f,`data-gor="${r.f}"`)).join('')||'<div class="weak" style="padding:2px 8px">No rows yet.</div>'}</div></div>`;
+  B.querySelectorAll('[data-gom]').forEach(x=>x.onclick=mGo);B.querySelectorAll('[data-gor]').forEach(x=>x.onclick=()=>pick(x.dataset.gor));B.querySelectorAll('[data-gol]').forEach(x=>x.onclick=()=>pick(S.locals[+x.dataset.gol].name));B.querySelectorAll('[data-goo]').forEach(x=>x.onclick=()=>pick(S.outs[+x.dataset.goo].name));
+  B.querySelectorAll('[data-rml]').forEach(x=>x.onclick=ev=>{ev.stopPropagation();dropLine(S.locals[+x.dataset.rml].name);renderNode();renderEditor();});
+  $('#addl').onclick=()=>{let k=1;while(S.st.some(o=>o.name==='step'+k))k++;S.tab='one';S.src=`step${k} = 0`+(S.src?'\n'+S.src:'');renderEditor();const q=stOf('step'+k);$('#fta').focus();$('#fta').setSelectionRange(q.h,q.b);curLine();};
   const a=$('#allf');a.style.zoom=1;for(let z=1;a.scrollHeight>a.clientHeight+1&&z>.5;){z-=.05;a.style.zoom=z;}}
 
 /* ---------- putting pieces in ---------- */
 function gapAt(f,at){for(const m of f.matchAll(/‹[^›]*›/g))if(at>=m.index&&at<=m.index+m[0].length)return [m.index,m.index+m[0].length];return null;}
-function putIn(ta,ins,type,at){ // at = a drop place, or null for the cursor / selection
-  let f=ta.value,a=at??ta.selectionStart,b=at??ta.selectionEnd,put=ins;const isFn=type==='fn',sign=isFn&&!/‹/.test(ins)&&ins!=='" "',gap=a===b?gapAt(f,a):null;
-  if(gap)[a,b]=gap;
+function putIn(ta,d,at){ // at = a drop place, or null for the cursor / selection
+  const f=ta.value;let ins=d.ins,a=at??ta.selectionStart,b=at??ta.selectionEnd,put;const type=d.type,isFn=type==='fn',sign=isFn&&!/‹/.test(ins)&&ins!=='" "';
+  let ls=f.lastIndexOf('\n',a-1)+1,le=f.indexOf('\n',a);if(le<0)le=f.length;const done=()=>{S.src=ta.value;sync();curKey='';curLine();};
+  if(!f.slice(ls,le).trim()){ // an empty line: a property starts it; anything else becomes a named step
+    if(d.prop){const s=stOf(d.prop);if(s){ta.focus();ta.setSelectionRange(s.h,s.b);toast(`${d.prop} already has a line`);return curLine();}
+      const v=valueOf(d.prop);ta.focus();ta.setSelectionRange(ls,le);document.execCommand('insertText',false,`${d.prop} = ${v}`);const h=ls+d.prop.length+3;ta.setSelectionRange(h,h+v.length);return done();}
+    if(sign)return toast('Start the line with a property first');
+    let k=1;while(S.st.some(s=>s.name==='step'+k))k++;ta.focus();ta.setSelectionRange(ls,le);document.execCommand('insertText',false,`step${k} = `);a=b=ta.selectionStart;return putIn2(ta,ins,isFn,sign,a,b,done);}
+  if(d.prop==='Canvas')return toast('Canvas can only start a line of its own');
+  const m=f.slice(ls,le).match(HEADL);if(m&&a<ls+m[0].length)a=b=a===b?le:ls+m[0].length;if(b<a)b=a;
+  putIn2(ta,ins,isFn,sign,a,b,done);}
+function putIn2(ta,ins,isFn,sign,a,b,done){const f=ta.value,ls=f.lastIndexOf('\n',a-1)+1;let le=f.indexOf('\n',b);if(le<0)le=f.length;
+  let put=ins;const gap=a===b?gapAt(f,a):null;if(gap)[a,b]=gap;
   if(a!==b&&!gap&&isFn&&!sign&&!/^‹[^›]*›$/.test(f.slice(a,b))){let n=0;put=ins.replace(/‹[^›]*›/,m=>n++?m:f.slice(a,b));} // wrap the selection
   else if(a===b){
-    if((f.slice(0,a).replace(/\\"/g,'__').match(/"/g)||[]).length%2){const e=f.indexOf('"',a);a=e<0?f.length:e+1;}
-    while(a>0&&a<f.length&&/[\w.]/.test(f[a-1])&&/[\w.]/.test(f[a]))a++;b=a;
-    const L=f.slice(0,a),Rr=f.slice(a),operand=/[\w")›]\s*$/.test(L),next=/^\s*[\w"(#‹]/.test(Rr);
+    if((f.slice(ls,a).replace(/\\"/g,'__').match(/"/g)||[]).length%2){const e=f.indexOf('"',a);a=e<0||e>le?le:e+1;}
+    while(a>ls&&a<le&&/[\w.#]/.test(f[a-1])&&/[\w.]/.test(f[a]))a++;b=a;
+    const L=f.slice(ls,a),Rr=f.slice(a,le),operand=/[\w")›]\s*$/.test(L),next=/^\s*[\w"(#‹]/.test(Rr);
     if(sign){put=(L&&!/\s$/.test(L)&&!'()!'.includes(ins)?' ':'')+ins+('()!'.includes(ins)?'':' ');if('()!'.includes(ins)&&next)put=ins;}
-    else{put=(operand?(/\s$/.test(L)?'+ ':' + '):L&&!/[\s(!-]$/.test(L)?' ':'')+ins+(next?(/^\s/.test(Rr)?' +':' + '):'');}
+    else put=(operand?(/\s$/.test(L)?'+ ':' + '):L&&!/[\s(!-]$/.test(L)?' ':'')+ins+(next?(/^\s/.test(Rr)?' +':' + '):'');
   }
   ta.focus();ta.setSelectionRange(a,b);document.execCommand('insertText',false,put); // keeps Ctrl+Z working
-  const g=/‹[^›]*›/.exec(ta.value.slice(a,a+put.length))||(gap?/‹[^›]*›/.exec(ta.value.slice(a)):null);
-  if(g)ta.setSelectionRange(a+g.index,a+g.index+g[0].length);else if(ins==='" "')ta.setSelectionRange(a+put.indexOf('"')+1,a+put.indexOf('"')+2);}
+  const v=ta.value;let e2=v.indexOf('\n',a);if(e2<0)e2=v.length;
+  const g=/‹[^›]*›/.exec(v.slice(a,a+put.length))||(gap?/‹[^›]*›/.exec(v.slice(a,e2)):null);
+  if(g)ta.setSelectionRange(a+g.index,a+g.index+g[0].length);else if(ins==='" "')ta.setSelectionRange(a+put.indexOf('"')+1,a+put.indexOf('"')+2);done();}
 let drag=null;
 document.addEventListener('pointerdown',ev=>{const c=ev.target.closest('.pchip[data-ins]');if(!c||ev.button)return;ev.preventDefault();hideTip();
-  const x=ev.clientX,y=ev.clientY,mv=e=>{if(!drag){if(Math.hypot(e.clientX-x,e.clientY-y)<4)return;const g=c.cloneNode(true);if(/^Vizlet/.test(c.dataset.ins))g.textContent=c.dataset.ins;g.classList.add('ghost');document.body.appendChild(g);drag={g,ins:c.dataset.ins,type:c.dataset.type};}
+  const x=ev.clientX,y=ev.clientY,mv=e=>{if(!drag){if(Math.hypot(e.clientX-x,e.clientY-y)<4)return;const g=c.cloneNode(true);if(/^Vizlet/.test(c.dataset.ins))g.textContent=c.dataset.ins;g.classList.add('ghost');document.body.appendChild(g);drag={g,ins:c.dataset.ins,type:c.dataset.type,prop:c.dataset.prop,m:c.dataset.m};}
     drag.g.style.left=e.clientX+'px';drag.g.style.top=e.clientY+'px';$$('.hot').forEach(h=>h.classList.remove('hot'));const t=dropAt(e);if(t){t.el.classList.add('hot');if(t.at!=null){const q=gapAt($('#fta').value,t.at);$('#fta').focus();$('#fta').setSelectionRange(...(q||[t.at,t.at]));}}};
   const up=e=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(!drag)return;const d=drag,t=dropAt(e);drag=null;d.g.remove();$$('.hot').forEach(h=>h.classList.remove('hot'));
-    if(!t)return;if(t.at!=null)putIn($('#fta'),d.ins,d.type,t.at);else dropRow(t.f,d);};
+    if(!t)return;if(t.at==null&&d.m)return toast('This goes in the StarCalc box');if(t.at!=null&&(d.m||S.inb[mLineAt($('#fta').value,t.at)]>=0))return mPut(d,t.at,t.below);if(t.at!=null){if(t.below&&d.prop)newLine($('#fta'));putIn($('#fta'),d,t.below&&d.prop?$('#fta').value.length:t.at);}else dropRow(t.f,d);};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);});
+function newLine(ta){if(!ta.value||/\n[ \t]*$/.test(ta.value))return;ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);document.execCommand('insertText',false,'\n');}
 function dropAt(e){const el=document.elementFromPoint(e.clientX,e.clientY);if(!el)return null;const b=el.closest('#fbox');
-  if(b){const ta=$('#fta'),p=document.caretPositionFromPoint&&document.caretPositionFromPoint(e.clientX,e.clientY);return {el:b,at:p&&(p.offsetNode===ta||ta.contains(p.offsetNode))?p.offset:ta.value.length};}
+  if(b){const ta=$('#fta'),p=document.caretPositionFromPoint&&document.caretPositionFromPoint(e.clientX,e.clientY),l=$('#fhl').lastElementChild,below=!l||e.clientY>l.getBoundingClientRect().bottom;
+    return {el:b,below,at:!below&&p&&(p.offsetNode===ta||ta.contains(p.offsetNode))?p.offset:ta.value.length};}
   const r=el.closest('[data-row]');return r?{el:r,f:r.dataset.row}:null;}
-function dropRow(f,d){const r=rowList().find(x=>x.f===f);S.sel={k:'row',f};S.tab='one';
-  const plain=d.ins in names()&&!r.r.formula&&!(r.type==='txt'&&!r.ch&&r.formula!=null);
-  if(plain){if(autoF(r,d.ins,false)==null)toast(`${d.ins} is ${TYPEW[d.type]}; ${r.label} takes ${r.ch?'one of its choices':TYPEW[r.type]}`);else Object.assign(r.r,{input:d.ins,inv:false,formula:null});renderNode();renderEditor();}
-  else{renderNode();renderEditor();const ta=$('#fta');putIn(ta,d.ins,d.type,ta.value.length);}}
-document.addEventListener('dblclick',ev=>{const c=ev.target.closest('.pchip[data-ins]'),ta=$('#fta');if(c&&ta)putIn(ta,c.dataset.ins,c.dataset.type,null);});
-
+function dropRow(f,d){if(d.prop===f)return pick(f);const r=rowList().find(x=>x.f===f),s=stOf(f);S.tab='one';if(!$('#fta'))renderEditor();
+  const fresh=!s||!s.expr||s.expr===valueOf(f)||(r.r.input&&d.ins in names()&&!(r.type==='txt'&&!r.ch)); // nothing worth keeping on the line
+  if(fresh&&d.ins in names()){const x=autoF(r,d.ins,false);if(x==null)return toast(`${d.ins} is ${TYPEW[d.type]}; ${r.label} takes ${r.ch?'one of its choices':TYPEW[r.type]}`);setLine(f,x);const q=stOf(f);$('#fta').setSelectionRange(q.b,q.b);return;}
+  if(fresh)setLine(f,'');const q=stOf(f);putIn($('#fta'),d,q.b);}
+document.addEventListener('dblclick',ev=>{const c=ev.target.closest('.pchip[data-ins]'),ta=$('#fta');if(!c||!ta)return;const d={ins:c.dataset.ins,type:c.dataset.type,prop:c.dataset.prop,m:c.dataset.m};if(d.m||S.inb[mHere()]>=0)return mPut(d,null);
+  if(d.prop&&!stOf(d.prop)&&!gapAt(ta.value,ta.selectionStart)){const i=ta.selectionStart,s=S.st.find(x=>x.name===S.cur);if(!s||(s.expr&&!/[-+*\/%^(,?:<>=&|!]\s*$/.test(ta.value.slice(s.h,i)))){if(S.nb)return setLine(d.prop,valueOf(d.prop));newLine(ta);return putIn(ta,d,ta.value.length);}}
+  putIn(ta,d,null);});
 /* ---------- live ---------- */
-function live(){const F=frame();draw(F);
+function live(){const F=frame();draw(F);mLive(F);
   const setH=(el,h,bad)=>{if(el._h!==h){el._h=h;el.innerHTML=h;}el.classList.toggle('bad',!!bad);};
   const sum=l=>{const e=l.find(q=>q.err);return e?['mistake',1]:[l.length>1&&new Set(l.map(q=>q.v instanceof Col?q.v.h:q.v)).size>1?'each differs':show(l[0].v),0];};
   $$('[data-now]').forEach(el=>{const l=F.res['R:'+el.dataset.now];if(!l)return;const [h,b]=sum(l);setH(el,h,b);el.closest('.prow').classList.toggle('bad',!!b);});
@@ -634,13 +869,17 @@ function live(){const F=frame();draw(F);
   $$('[data-yv]').forEach(el=>{const v=YT.v[el.dataset.yv];setH(el,v===''?'–':show(v));});
   SIG.filter(s=>s.on&&s.type==='num').forEach(s=>{const i=$(`[data-sl=${s.name}]`),t=$(`[data-sv=${s.name}]`);if(i&&s.auto)i.value=s.v;if(t)t.textContent=s.v.toFixed(2);});
   $$('[data-ar]').forEach(el=>{const r=F.res[el.dataset.ar];if(!r)return;const l=Array.isArray(r)?r:[r],e=l.find(q=>q.err);setH(el,e?esc(e.err):'= '+sum(l)[0],e);});
-  const fr=$('#fres'),g=fr&&target();if(g){const r=g.k==='row'?F.res['R:'+g.name]:[F.res[(g.k==='local'?'L:':'O:')+g.name]];
-    if(r&&r[0]){const many=r.length>1;setH(fr,r.slice(0,3).map(q=>`<div class="${q.err?'bad':''}">${many?`<span class="w">${esc(q.e.name)}</span> `:''}${q.err?esc(q.err):'= '+show(q.v)}${q.own&&g.name!=='Canvas'?' <span class="w">its own value</span>':''}</div>`).join('')+(r.length>3?`<div class="w">and ${r.length-3} more</div>`:''));$('#fbox').classList.toggle('wrong',r.some(q=>q.err));}}}
-function renderAll(){title();renderLeft();renderNode();renderBars();renderEditor();}
+  const resOf=q=>q.k==='row'?F.res['R:'+q.name]:q.k==='step'?[F.res['L:'+q.name]]:q.k==='out'?[F.res['O:'+q.name]]:null;
+  $$('[data-lr]').forEach(el=>{const q=S.st[+el.dataset.lr],l=q&&resOf(q);if(!q)return;if(q.bad)return setH(el,'mistake',1);if(!l||!l[0])return setH(el,'<i>not used now</i>');const [h,b]=sum(l);setH(el,b?h:'= '+h,b);});
+  const fr=$('#fres');if(fr){const q=S.st.find(x=>x.name===S.cur&&!x.bad),r=q&&resOf(q),bad=S.st.find(x=>x.bad);let h='',e=false;
+    if(r&&r[0]){const many=r.length>1;e=r.some(q=>q.err);h=r.slice(0,3).map(q=>`<div class="${q.err?'bad':''}">${many?`<span class="w">${esc(q.e.name)}</span> `:''}${q.err?esc(q.err):'= '+show(q.v)}${q.own&&S.cur!=='Canvas'?' <span class="w">its own value</span>':''}</div>`).join('')+(r.length>3?`<div class="w">and ${r.length-3} more</div>`:'');}
+    if(F.mres&&!e&&!bad){h=F.mres.bad?`<div class="bad">${F.mres.bad}</div>`:`<div>${F.mres.ok}</div>`;e=!!F.mres.bad;}
+    if(bad&&!e)h+=`<div class="bad">line ${bad.l0+1}: ${esc(bad.bad)}</div>`;if(fr._h!==h){fr._h=h;fr.innerHTML=h;}$('#fbox').classList.toggle('wrong',e||!!bad);}}
+function renderAll(){sync();title();renderLeft();renderNode();renderBars();renderEditor();}
 addEventListener('resize',()=>{renderNode();renderEditor();});
 $('#notesbtn').onclick=()=>{const n=$('#notes'),on=n.style.display!=='block';n.style.display=on?'block':'none';$('#notesbtn').classList.toggle('on',on);};
-{const nm=new URLSearchParams(location.search).get('name');if(nm)S.name=nm;}
-send('chat');renderAll();
+{const nm=new URLSearchParams(location.search).get('name');if(nm){S.name=nm;carry(nm);}}
+send('chat');renderAll();SV_UI.changed(()=>renderAll());
 let lastDraw=0;(function loop(t){requestAnimationFrame(loop);if(t-lastDraw>30){lastDraw=t;live();}})(0);
 </script>
 </body>

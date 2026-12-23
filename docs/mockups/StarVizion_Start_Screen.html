@@ -5,43 +5,62 @@
 <title>StarVizion - Start Screen Mockup</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #f8f8f8; font-family: "Ubuntu", "Segoe UI", system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--panel); font-family: "Ubuntu", "Segoe UI", system-ui, sans-serif; }
   /* The app window fills the browser view (no scrolling) */
-  .win { width: 100vw; height: 100vh; background: #f8f8f8; color: #3c3c3c;
+  .win { width: 100vw; height: 100vh; background: var(--panel); color: var(--text);
          display: flex; flex-direction: column; font-size: 13px; position: relative; }
   /* Windows title bar */
-  .titlebar { height: 22px; display: flex; align-items: center; background: #f3f3f3; font-size: 12px; color: #000; }
-  .titlebar .icon { width: 13px; height: 13px; margin: 0 6px 0 4px; border: 1.5px solid #222; border-radius: 3px; position: relative; }
-  .titlebar .icon::after { content: ""; position: absolute; left: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid #222; box-sizing: border-box; }
+  .titlebar { height: 22px; display: flex; align-items: center; background: var(--panel2); font-size: 12px; color: var(--strong); }
+  .titlebar .icon { width: 13px; height: 13px; margin: 0 6px 0 4px; border: 1.5px solid var(--strong); border-radius: 3px; position: relative; }
+  .titlebar .icon::after { content: ""; position: absolute; left: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--strong); box-sizing: border-box; }
   .titlebar .title { flex: 1; }
-  .titlebar .wbtn { width: 46px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #111; cursor: default; }
-  .titlebar .wbtn:hover { background: #e5e5e5; }
+  .titlebar .wbtn { width: 46px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--strong); cursor: default; }
+  .titlebar .wbtn:hover { background: var(--hover); }
   .titlebar .wbtn.close:hover { background: #e81123; color: #fff; }
   /* Top bar: STARVIZION | LIBRARY EDITOR ... saved, undo, redo, gear */
-  .topbar { height: 26px; display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid #d0d0d0; font-size: 12.5px; }
-  .tab { padding: 2px 8px; border-radius: 6px; margin-right: 14px; cursor: pointer; color: #333; letter-spacing: .2px; }
-  .tab.active { background: #90d1ff; color: #0a4a8a; }
-  .tab:not(.active):hover { background: #e4e4e4; }
+  .topbar { height: 26px; display: flex; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--edge); font-size: 12.5px; }
+  .tab { padding: 2px 8px; border-radius: 6px; margin-right: 14px; cursor: pointer; color: var(--text); letter-spacing: .2px; }
+  .tab.active { background: var(--sel); color: var(--onsel); }
+  .tab:not(.active):hover { background: var(--hover); }
   .topbar .spacer { flex: 1; }
-  .saved { font-size: 12px; color: #444; margin-right: 8px; }
-  .ibtn { width: 22px; height: 20px; border-radius: 4px; background: #e6e6e6; margin-left: 13px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #888; cursor: default; }
-  .ibtn.gear { color: #222; }
+  .saved { font-size: 12px; color: var(--text); margin-right: 8px; }
+  .ibtn { width: 22px; height: 20px; border-radius: 4px; background: var(--btn); margin-left: 13px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--weak); cursor: default; }
+  .ibtn.gear { color: var(--strong); cursor: pointer; }
+  .ibtn.gear:hover, .ibtn.gear.on { background: var(--btnhi); }
+  /* Settings, over the page */
+  #settings { position: absolute; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: none; place-items: center; }
+  #settings.open { display: grid; }
+  .dlg { width: min(640px, 94vw); background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.5); color: var(--text); outline: none; }
+  .dhead { display: flex; align-items: center; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--edge); font-size: 16px; color: var(--strong); }
+  .dhead button { margin-left: auto; width: 28px; height: 26px; border: none; border-radius: 4px; background: none; color: var(--text); font-size: 13px; cursor: pointer; }
+  .dhead button:hover { background: var(--hover); }
+  .dbody { padding: 12px 16px 16px; }
+  .dbody h3 { margin: 0 0 9px; font-weight: 400; font-size: 14px; color: var(--strong); }
+  .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .theme { display: flex; gap: 11px; align-items: center; text-align: left; padding: 9px; border: 2px solid var(--edge); border-radius: 7px; background: var(--row); color: var(--text); font: inherit; cursor: pointer; }
+  .theme:hover { background: var(--hover); }
+  .theme[aria-checked=true] { border-color: var(--selrim); }
+  .theme:focus-visible, .dhead button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+  .theme svg { width: 92px; height: 62px; flex: none; border-radius: 4px; }
+  .theme b { display: block; font-weight: 600; color: var(--strong); margin-bottom: 3px; }
+  .theme[aria-checked=true] b::after { content: " \2713"; }
+  .theme span { font-size: 11.5px; line-height: 1.35; }
   /* The two views share the same space: Library (three columns) and Editor (StarVizion_Graph_Editor.html, embedded) */
   .views { flex: 1; min-height: 0; position: relative; }
   .views > * { position: absolute; inset: 0; width: 100%; height: 100%; }
   .views > .off { visibility: hidden; }
-  #editor { border: none; background: #141414; }
+  #editor { border: none; background: var(--canvas); }
   /* Three columns: Vizlets, HoloFrames, Library */
   .cols { display: flex; }
-  .col { flex: 1; padding: 0 8px; border-right: 1px solid #d0d0d0; min-width: 0; }
+  .col { flex: 1; padding: 0 8px; border-right: 1px solid var(--edge); min-width: 0; }
   .col:last-child { border-right: none; }
-  .col h2 { font-weight: 400; font-size: 17px; color: #444; margin: 0; padding: 2px 0 3px; border-bottom: 1px solid #d0d0d0; letter-spacing: .2px; }
+  .col h2 { font-weight: 400; font-size: 17px; color: var(--text); margin: 0; padding: 2px 0 3px; border-bottom: 1px solid var(--edge); letter-spacing: .2px; }
   .col.holo h2 { padding-top: 8px; }
-  .hint { font-size: 12px; color: #8a8a8a; margin-top: 5px; }
+  .hint { font-size: 12px; color: var(--weak); margin-top: 5px; }
   /* Vizlet poster cards (Plex-style) */
   .grid { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; }
-  .card { width: 132px; border-radius: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18); overflow: hidden; cursor: pointer; position: relative; }
-  .card.sel { outline: 2px solid #3a9be0; }
+  .card { width: 132px; border-radius: 6px; background: var(--row); box-shadow: 0 1px 3px rgba(0,0,0,.18); overflow: hidden; cursor: pointer; position: relative; }
+  .card.sel { outline: 2px solid var(--selrim); }
   .card .poster { width: 132px; height: 132px; display: block; background: #10161f; position: relative; }
   .card .poster svg { display: block; width: 132px; height: 132px; }
   .card .play { position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; }
@@ -51,27 +70,28 @@
   .card.running .badge { color: #5fe05f; }
   .card .more { position: absolute; right: 6px; top: 5px; color: #ddd; font-size: 13px; padding: 0 4px; border-radius: 3px; }
   .card .more:hover { background: rgba(255,255,255,.2); }
-  .card .name { padding: 5px 7px; font-size: 12.5px; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid #e2e2e2; }
+  .card .name { padding: 5px 7px; font-size: 12.5px; color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--edge); }
   /* Bottom panel (Output Log / Problems) */
-  .bpanel { height: 31vh; min-height: 230px; overflow: hidden; border-top: 1px solid #d0d0d0; padding: 0 8px; display: none; }
+  .bpanel { height: 31vh; min-height: 230px; overflow: hidden; border-top: 1px solid var(--edge); padding: 0 8px; display: none; }
   .bpanel.open { display: block; }
-  .bpanel h2 { font-weight: 400; font-size: 17px; color: #444; margin: 0; padding: 4px 0 0; letter-spacing: .2px; }
-  .bottombar .bt.active { background: #90d1ff; color: #0a4a8a; }
+  .bpanel h2 { font-weight: 400; font-size: 17px; color: var(--text); margin: 0; padding: 4px 0 0; letter-spacing: .2px; }
+  .bottombar .bt.active { background: var(--sel); color: var(--onsel); }
   /* Library column (drawn by StarVizion_Library.js) */
   #library { display: flex; flex-direction: column; }
   #lib { flex: 1; }
-  .holocard { width: 250px; border-radius: 6px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18); padding: 7px 9px 9px; }
-  .holocard b { font-weight: 400; font-size: 13px; color: #222; }
-  .holocard span { display: inline-block; margin: 6px 5px 0 0; padding: 2px 8px; border-radius: 10px; background: #e6e6e6; color: #444; font-size: 11.5px; }
+  .holocard { width: 250px; border-radius: 6px; background: var(--row); box-shadow: 0 1px 3px rgba(0,0,0,.18); padding: 7px 9px 9px; }
+  .holocard b { font-weight: 400; font-size: 13px; color: var(--strong); }
+  .holocard span { display: inline-block; margin: 6px 5px 0 0; padding: 2px 8px; border-radius: 10px; background: var(--btn); color: var(--text); font-size: 11.5px; }
   /* Bottom bar */
-  .bottombar { height: 25px; border-top: 1px solid #d0d0d0; display: flex; align-items: center; padding: 0 8px; font-size: 12.5px; }
-  .bottombar .bt { padding: 2px 8px; margin-right: 7px; color: #333; cursor: pointer; border-radius: 4px; }
-  .bottombar .bt:hover { background: #e4e4e4; }
-  .bottombar .stats { margin-left: auto; color: #8a8a8a; font-size: 12px; }
+  .bottombar { height: 25px; border-top: 1px solid var(--edge); display: flex; align-items: center; padding: 0 8px; font-size: 12.5px; }
+  .bottombar .bt { padding: 2px 8px; margin-right: 7px; color: var(--text); cursor: pointer; border-radius: 4px; }
+  .bottombar .bt:hover { background: var(--hover); }
+  .bottombar .stats { margin-left: auto; color: var(--weak); font-size: 12px; }
 </style>
 </head>
 <body>
 
+<script src="StarVizion_Common.js"></script>
 <script src="StarVizion_Library.js"></script>
 <div class="win">
   <div class="titlebar">
@@ -86,7 +106,7 @@
     <span class="saved">&#10003; All changes saved</span>
     <span class="ibtn" title="Undo (Ctrl+Z)">&#8634;</span>
     <span class="ibtn" title="Redo (Ctrl+Y)">&#8635;</span>
-    <span class="ibtn gear" title="Settings">&#9881;</span>
+    <span class="ibtn gear" id="gear" title="Settings">&#9881;</span>
   </div>
 
   <div class="views">
@@ -122,16 +142,24 @@
     <span class="stats">0 evaluations/s &middot; 0 redraws/s</span>
   </div>
 
+  <div id="settings">
+    <div class="dlg" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
+      <div class="dhead">Settings<button id="setclose" title="Close (Esc)">&#10005;</button></div>
+      <div class="dbody"><h3>Theme</h3><div class="themes" role="radiogroup" aria-label="Theme"></div></div>
+    </div>
+  </div>
+
 </div>
 <script>
   // The user's Vizlets (left column). The graph editor is told about them, and tells us about the ones made there.
   var frame = document.getElementById('editor'), ready = false, toOpen = null, selected = null;
-  var vizlets = [{ id: 'demo', name: SV_LIB.demo.name, tpl: 'demo' }], running = {}, uid = 0;
+  var vizlets = [{ id: 'demo', name: SV_LIB.demo.name, tpl: 'demo' }], running = {}, uid = 0, cortexes = [];
   function tell() { if (ready) { frame.contentWindow.postMessage({ sv: 'vizlets', list: vizlets, open: toOpen }, '*'); toOpen = null; } }
   window.addEventListener('message', function (e) {
     var m = e.data; if (!m || e.source !== frame.contentWindow) return;
     if (m.sv === 'ready') { ready = true; tell(); }
     if (m.sv === 'made') { vizlets.push(m.viz); running[m.viz.id] = true; drawVizlets(); }
+    if (m.sv === 'cortex') { cortexes.push(m.item); drawVizlets(); }
     if (m.sv === 'renamed') { vizlets.forEach(function (v) { if (v.id === m.id) v.name = m.name; }); drawVizlets(); }
   });
   function names() { return vizlets.map(function (v) { return v.name; }); }
@@ -169,9 +197,10 @@
   drawVizlets();
   window.redrawLibrary = SV_LIB.mount(document.getElementById('lib'), {
     holoframes: true,
-    user: function () { return vizlets.map(function (v) { return { id: v.id, name: v.name, kind: 'VIZLET', svg: SV_LIB.svgOf(v.tpl) }; }); },
-    tip: function (x, shelf, own) { return own ? 'Double-click to open it in the editor.' : x.members ? 'Double-click to make this HoloFrame and its Vizlets.' : shelf === 'vizlets' ? 'Double-click to make your own Vizlet from it.' : 'For the graph: use it in the editor.'; },
+    user: function (shelf) { return shelf === 'groups' ? cortexes : vizlets.map(function (v) { return { id: v.id, name: v.name, kind: 'VIZLET', svg: SV_LIB.svgOf(v.tpl) }; }); },
+    tip: function (x, shelf, own) { return shelf === 'groups' ? 'For the graph: use it in the editor.' : own ? 'Double-click to open it in the editor.' : x.members ? 'Double-click to make this HoloFrame and its Vizlets.' : shelf === 'vizlets' ? 'Double-click to make your own Vizlet from it.' : 'For the graph: use it in the editor.'; },
     use: function (x, shelf, own) {
+      if (shelf === 'groups') return;
       if (own) return openVizlet(x.id);
       if (x.members) {
         var made = x.members.map(function (t) { return make(t).name; }), h = document.createElement('div');
@@ -182,6 +211,28 @@
       drawVizlets();
     }
   });
+  // Settings: a dialog over the page. A theme applies at once, also inside the editor.
+  var dlg = document.getElementById('settings'), gear = document.getElementById('gear');
+  function settings(open) { dlg.classList.toggle('open', open); gear.classList.toggle('on', open); if (open) { drawThemes(); dlg.querySelector('[aria-checked=true]').focus(); } }
+  function drawThemes() {
+    document.querySelector('.themes').innerHTML = SV_UI.themes.map(function (t) {
+      var v = t.v, d = function (k) { return t.dash && t.dash[k] ? ' stroke-dasharray="' + t.dash[k] + '"' : ''; };
+      return '<button class="theme" role="radio" aria-checked="' + (t.id === SV_UI.theme()) + '" data-theme-id="' + t.id + '"><svg viewBox="0 0 92 62"><rect width="92" height="62" fill="' + v.canvas + '"/><rect width="92" height="10" fill="' + v.panel2 + '"/><rect x="4" y="2.5" width="18" height="5" rx="2" fill="' + v.sel + '"/>'
+        + '<path d="M30 25C48 25 44 22 60 22" stroke="' + t.tc.num + '" stroke-width="2.5" fill="none"' + d('num') + '/><path d="M30 34C48 34 44 34 60 34" stroke="' + t.tc.bool + '" stroke-width="2.5" fill="none"' + d('bool') + '/><path d="M30 43C48 43 44 46 60 46" stroke="' + t.tc.kin + '" stroke-width="2.5" fill="none"' + d('kin') + '/>'
+        + '<rect x="6" y="18" width="24" height="32" rx="3" fill="' + v.node + '" stroke="' + v.edge + '"/><rect x="60" y="16" width="26" height="36" rx="3" fill="' + v.node + '" stroke="' + v.edge + '"/><path d="M10 25h14M10 34h10M10 43h13M66 22h14M66 34h11M66 46h13" stroke="' + v.text + '" stroke-width="2"/></svg><span><b>' + t.label + '</b>' + t.note + '</span></button>';
+    }).join('');
+  }
+  gear.onclick = function () { settings(true); };
+  document.getElementById('setclose').onclick = function () { settings(false); };
+  dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) settings(false); });
+  dlg.addEventListener('click', function (e) { var t = e.target.closest('[data-theme-id]'); if (t) { SV_UI.set(t.dataset.themeId); settings(true); } });
+  document.addEventListener('keydown', function (e) {
+    if (!dlg.classList.contains('open')) return;
+    if (e.key === 'Escape') return settings(false);
+    var all = [].slice.call(dlg.querySelectorAll('button'));
+    if (e.key === 'Tab') { var i = all.indexOf(document.activeElement); e.preventDefault(); all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus(); }
+  });
+
   // Bottom tabs: click opens that panel across the bottom; click the open one again to close it.
   document.querySelectorAll('.bottombar .bt').forEach(function (b) {
     b.addEventListener('click', function () {
