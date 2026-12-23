@@ -27,7 +27,9 @@ use crate::own_window::{OwnWindowsLink, Wanted};
 use crate::settings_file::LatestSave;
 use serde::{Deserialize, Serialize};
 use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
+use starvizion_render::{Face, TextFont};
 
+use crate::fonts::{self, SystemFonts};
 use crate::runtime::Runtime;
 use crate::settings_file;
 use crate::vizlet_picture::Picture;
@@ -54,6 +56,8 @@ pub struct VizletWindows {
     open: HashMap<VizletId, OpenWindow>,
     /// The windows `own_window.rs` should have open, and what each draws.
     own: OwnWindowsLink,
+    /// The installed fonts the windows' Texts are drawn in.
+    fonts: Arc<SystemFonts>,
 }
 
 /// The shown list as stored.
@@ -94,6 +98,8 @@ pub(crate) struct Shared {
     /// The main window's context, woken when the pilot does something in the window. The window
     /// has an egui context of its own, which would not reach the main one.
     main: OnceLock<egui::Context>,
+    /// The installed fonts its Texts are drawn in, set with `main`.
+    fonts: OnceLock<Arc<SystemFonts>>,
     /// When the window drew its recent frames, and how long each took.
     frames: Mutex<VecDeque<(Instant, Duration)>>,
 }
@@ -158,7 +164,7 @@ impl Shared {
 impl VizletWindows {
     /// Reads which Vizlets were shown when StarVizion last ran. Vizlets no longer in `library`
     /// are left out.
-    pub fn load(library: &Library, own: OwnWindowsLink) -> VizletWindows {
+    pub fn load(library: &Library, own: OwnWindowsLink, fonts: Arc<SystemFonts>) -> VizletWindows {
         let shown_path = settings_file::path(SHOWN_FILE);
         let stored = shown_path
             .as_ref()
@@ -179,6 +185,7 @@ impl VizletWindows {
             shown_save: LatestSave::new(shown_path, "shown Vizlets"),
             open: HashMap::new(),
             own,
+            fonts,
         }
     }
 
@@ -228,6 +235,7 @@ impl VizletWindows {
             });
             window.follow(position(vizlet));
             window.shared.main.get_or_init(|| context.clone());
+            window.shared.fonts.get_or_init(|| Arc::clone(&self.fonts));
             own.insert(
                 id,
                 Wanted {
@@ -336,8 +344,13 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
     let whole_window = ui.max_rect();
     let painter = ui.painter();
     painter.rect_filled(whole_window, 0.0, frame.picture.background);
+    let context = ui.ctx();
+    let face_of = |font: &TextFont| match shared.fonts.get() {
+        Some(installed) => fonts::face(context, installed, font),
+        None => Face::bundled(font),
+    };
     for layer in &frame.picture.layers {
-        starvizion_render::paint(painter, layer);
+        starvizion_render::paint(painter, layer, &face_of);
     }
     let response = ui.interact(
         whole_window,
@@ -454,6 +467,7 @@ mod tests {
             shown_save: LatestSave::new(Err("no folder in tests".to_owned()), "shown Vizlets"),
             open: HashMap::new(),
             own: OwnWindowsLink::default(),
+            fonts: SystemFonts::none(),
         };
         let id = VizletId::generate();
         windows.open.insert(id, open_window());

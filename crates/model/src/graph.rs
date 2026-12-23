@@ -16,8 +16,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DeviceIdentity, EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind, SynapseId,
-    SynapsePin, ValueType,
+    DeviceIdentity, EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind, SourceSignal,
+    SynapseId, SynapsePin, ValueType,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -92,12 +92,14 @@ impl RowsView {
     }
 }
 
-/// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal is stored in
-/// the graph itself.
+/// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal, from a
+/// device or a data source, is stored in the graph itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     Signal(Signal),
+    /// A field of a built-in data source, such as YouTube chat (D53).
+    Source(SourceSignal),
     Synapse(SynapseId),
     Engram(EngramId),
     NeuroNode(NeuroNodeId),
@@ -189,7 +191,7 @@ impl Graph {
         position: GraphPosition,
         library: &Library,
     ) -> Result<NodeId, GraphError> {
-        let is_item = !matches!(kind, NodeKind::Signal(_));
+        let is_item = !matches!(kind, NodeKind::Signal(_) | NodeKind::Source(_));
         if let Some(existing) = self.nodes.iter().find(|node| is_item && node.kind == kind) {
             return Err(GraphError::AlreadyInGraph {
                 node: self.label(existing.id, library),
@@ -412,6 +414,40 @@ impl Graph {
         Ok(())
     }
 
+    /// Sets how long the `showing` data source field at `node` stays true after its event.
+    /// Returns whether anything changed: `false` for another kind of node, or the same seconds.
+    pub fn set_showing_seconds(&mut self, node: NodeId, seconds: std::num::NonZeroU16) -> bool {
+        let Some(signal) = self.source_mut(node) else {
+            return false;
+        };
+        if !signal.is_showing() || signal.showing_seconds == Some(seconds) {
+            return false;
+        }
+        signal.showing_seconds = Some(seconds);
+        true
+    }
+
+    /// Sets how many chat lines the `history` data source field at `node` holds (D56). Returns
+    /// whether anything changed: `false` for another kind of node, or the same count.
+    pub fn set_history_lines(&mut self, node: NodeId, lines: std::num::NonZeroU8) -> bool {
+        let Some(signal) = self.source_mut(node) else {
+            return false;
+        };
+        if !signal.is_history() || signal.history_lines == Some(lines) {
+            return false;
+        }
+        signal.history_lines = Some(lines);
+        true
+    }
+
+    fn source_mut(&mut self, node: NodeId) -> Option<&mut SourceSignal> {
+        let found = self.nodes.iter_mut().find(|found| found.id == node)?;
+        match &mut found.kind {
+            NodeKind::Source(signal) => Some(signal),
+            _ => None,
+        }
+    }
+
     /// This graph with the serials of `devices` saved in the Signals stored without one
     /// ([`DeviceIdentity::lacks_serial_of`]); `None` if there is nothing to save.
     pub fn with_serials<'a>(
@@ -466,6 +502,7 @@ impl Graph {
                     device.product_id()
                 )
             }
+            NodeKind::Source(signal) => signal.label(),
             NodeKind::Synapse(item) => library
                 .synapse(*item)
                 .map_or_else(|| format!("missing Synapse {item}"), |s| s.name.clone()),
@@ -541,6 +578,7 @@ impl Graph {
                 SignalKind::Axis => ValueType::Number,
                 SignalKind::Button => ValueType::Boolean,
             })),
+            (NodeKind::Source(signal), Port::Fixed) => signal.value_type().map(PinType::Value),
             (NodeKind::Engram(_), Port::Fixed) => Some(PinType::Object),
             (NodeKind::Synapse(item), port) => {
                 let synapse = library

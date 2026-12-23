@@ -61,6 +61,10 @@ raw-window-handle = "0.6"
 # dragged (D52, crates/starvizion/src/screen_pointer.rs), and whether an X11 display answers at start. winit already
 # builds this version, so it adds no crate; no features: its pure-Rust connection needs none.
 x11rb = { version = "0.13", default-features = false }
+# WHY: a Text Engram's font family is an installed font, found by name with its bold and italic faces (D55). `fs`
+# reads the font files; `fontconfig` finds Linux's font folders as other apps do. Not `memmap`: it maps files with
+# unsafe code, and a font is read once when first used.
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"] }
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.
@@ -69,7 +73,9 @@ egui-snarl = { version = "0.13", default-features = false }
 # WHY: the Editor's Vizlet tabs split side by side or float (D34, Alan 2026-12-14). 0.22 is the one built on egui
 # 0.37; `serde` so the layout is saved between sessions.
 egui_dock = { version = "0.22", default-features = false, features = ["serde"] }
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
+# WHY: `clipboard` because Ctrl+V, Ctrl+C and Ctrl+X in text fields reach the system clipboard only through it, and
+# turning off eframe's default features drops it (the YouTube tab's key and stream fields could not be pasted into).
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11", "clipboard"] }
 # WHY: eframe does not forward this feature. Without it egui 0.37 bundles only Ubuntu-Light and Hack, which have
 # none of the UI's symbols (⏺, ⚙, ⚠, ▶...), so they drew as empty boxes. Bundled rather than eframe's
 # `system_fonts`, so every machine shows the same glyphs (theme.rs tests them).

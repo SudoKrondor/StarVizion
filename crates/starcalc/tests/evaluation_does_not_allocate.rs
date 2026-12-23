@@ -1,6 +1,6 @@
 //! Evaluating a Synapse again and again allocates nothing, whether its parts succeed or fail,
-//! remember through `smooth()` and `rising()`, keep text, or run slots for several Engrams, one
-//! of them with a gradient and a missing setting (`docs/CODING_STANDARD.md`, Concurrency and the
+//! remember through `smooth()` and `rising()`, keep text, build text with `+` and `format()`, or
+//! run slots for several Engrams, one of them with a gradient and a missing setting (`docs/CODING_STANDARD.md`, Concurrency and the
 //! Render Loop).
 
 use starvizion_starcalc::{
@@ -24,6 +24,10 @@ fn synapse() -> CompiledSynapse {
         ),
         ("broken", "throttle / zero"),
         ("caption", "fire ? label : \"off\""),
+        (
+            "reading",
+            "caption + \": \" + format(throttle * 100, 1) + \"%\"",
+        ),
     ] {
         synapse.add_local(name, source).unwrap();
     }
@@ -39,6 +43,9 @@ fn synapse() -> CompiledSynapse {
             ValueType::Number,
         ),
         ("dark(#FF8800, throttle)", ValueType::Color),
+        ("reading", ValueType::Text),
+        ("reading + \"!\" == \"Speed: 25.0%!\"", ValueType::Boolean),
+        ("format(throttle, 11)", ValueType::Text),
     ] {
         synapse.add_output(source, value_type).unwrap();
     }
@@ -54,7 +61,7 @@ fn synapse() -> CompiledSynapse {
         ("X", "smooth(engram.X + throttle, 3)"),
         ("Width", "rising(fire) ? engram.Width : engram.Width / zero"),
         ("Colour", "fire ? dark(engram.Colour, 0.5) : #FF0000"),
-        ("Text", "caption"),
+        ("Text", "caption + \" \" + format(engram.X, 2)"),
     ] {
         synapse.add_slot(field, source).unwrap();
     }
@@ -90,8 +97,8 @@ fn repeated_evaluation_does_not_allocate() {
         EngramValue::Gradient,
         EngramValue::Missing,
     ];
-    // WHY: the first evaluation copies the caption into the state's text buffers; after that the
-    // buffers are reused.
+    // WHY: the first evaluation writes the texts into the state's buffers; after that the buffers
+    // are reused.
     synapse.evaluate(&inputs, &engrams, clock, &mut state);
 
     let allocations = allocation_counter::measure(|| {
@@ -110,7 +117,10 @@ fn repeated_evaluation_does_not_allocate() {
     assert_eq!(state.output(0), Value::Color(quarter_from_green_to_red));
     assert_eq!(state.output(1), Value::Text("Speed"));
     assert_eq!(state.output_failure(2), Some(EvalError::LocalFailed));
-    assert_eq!(state.slot(0, 3), Some(Value::Text("Speed")));
+    assert_eq!(state.output(5), Value::Text("Speed: 25.0%"));
+    assert_eq!(state.output(6), Value::Boolean(true));
+    assert_eq!(state.output_failure(7), Some(EvalError::FormatDecimals));
+    assert_eq!(state.slot(0, 3), Some(Value::Text("Speed 10.00")));
     assert_eq!(state.slot_failure(0, 1), Some(EvalError::DivisionByZero));
     assert_eq!(state.slot_failure(1, 1), None, "the Engram has no Width");
     assert_eq!(state.slot(1, 2), None, "its gradient");

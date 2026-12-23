@@ -35,16 +35,19 @@ only when something it shows changed.
 | `crates/starvizion/src/graph_view.rs` | `GraphNode`, `Source`, `Kind` (the title's kind tag), `PinRole`, `Nib`, `Socket`, `Piece`, `NameOf` (what a piece's name renames): a Vizlet's graph as egui-snarl shows it, every pin a named piece, slot or socket; `sync` (model → snarl, keeping snarl ids), `read_positions`, `piece`, `drop_edit` (plug, add a pin, place a layer or refuse), `unwire`, `place_layer`, `remove_layer` | 3, 13c, 13d |
 | `crates/starvizion/src/pieces.rs` | `show_field`: the piece with its name being typed (13d); `show`: a pin's name box as the piece, its nib sticking out on the right or its hole cut into the left, by `Nib` and `PinState`, the box dragged to take or pull off the piece; `PieceLook` (egui-snarl's `SnarlPin`), the wire's anchor at the nib's tip or in the hole; the dashed socket; `paint_dragged` | 13c, 13d |
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor`: document tabs in an egui_dock area, split or floating, the graph last clicked in focus (D46), "+ New Vizlet" reported by `take_created`, the toolbar (+ Engram, + Synapse, + NeuroNode, in that order since 2026-12-18), the snarl viewer (pieces, kind tags, badges, summaries), names typed in place (`Naming`: a new node's title, a piece's name after a click) and `rename` (13d), pieces and Signals dropped on slots and sockets (`add_pin`), pulled off by their name, × on a slot, click selection, Delete; `selected_node` (the Selected Node tab, returning `PanelEdits`), a removed pin's wires taken off in its own Vizlet (D44); `vizlet_changed` keeps an open document in step with a change made outside the editor, such as dragging its window | 3, 10, 4, 13d |
-| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `fields_reaching`, `settings_of`, `fed_by`, `feeding` as plain data | 10, Model 5 |
+| `crates/starvizion/src/node_panel.rs` | The Selected Node tab for a Signal, Synapse, Engram, NeuroNode or the Vizlet node; `removed_ports`, `fields_reaching`, `settings_of`, `takes_text`, `fed_by`, `feeding` as plain data; a Text's font picker (installed fonts, with a search field) and the drop shadow's controls | 10, Model 5, D55 |
 | `crates/starvizion/src/synapse_check.rs` | `build`: a Synapse compiled to run, with a `SynapseCheck` of each input's name and default, local, output and slot; `EngramField`, what slots read and drive; `CheckCache`, `formula_name` and `suggest_name` (one word with capitals), `starcalc_type` | 10, Model 5, 5a, 13b |
 | `crates/starvizion/src/pin_names.rs` | `sync`: each wired input named after its source (`vizlet_output_name`: `VizletWidth`, `VizletHeight`), clashes given the device ID or Synapse name in front, the formulas following; `rename_in_formulas`; `piece_name`, a Signal piece's name | 13b, 13c |
 | `crates/starvizion/src/signal_table.rs` | `SignalTable`, `DeviceEntry`: devices in tab order with live values; a replugged device takes back its missing tab; a Signal's value by identity (`tab_of`, `value`) | 2, 9 |
-| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal`, renamed with a double-click | 2, D31, 13a |
+| `crates/starvizion/src/signals_panel.rs` | The Signals panel: device tabs then the YouTube tab, header with the device's name, search, axis bars and button states; device rows are drag sources carrying `DraggedSignal` (a device Signal or a data source field, D53), renamed with a double-click | 2, D31, 13a, D53 |
 | `crates/starvizion/src/device_names.rs` | `DeviceNames`: the user's names for devices and Signals by device identity, one `.svdevice` file per device in `Devices` (D45); `signal_title`, a Signal node's title | 13a |
-| `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields) and the Signals panel's YouTube tab | D31 |
+| `crates/starvizion/src/youtube_chat.rs`, `youtube_tab.rs` | `YouTubeChat` (settings in `youtube.json`, the connection, the fields on its own clock, the Try examples it cycles through, the typed `TestEvent`) and the Signals panel's YouTube tab, whose field rows are drag sources (`DraggedSignal::Source`) | D31, D53 |
+| `crates/starvizion/src/sources.rs` | `SourceFeeds`: what a data source field reads now (a `showing` for its node's seconds) and whether it is still changing with time, so the runtime keeps evaluating it | D53 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `LatestSave`, which writes off the render thread and always ends with the latest value | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`, and at start those set to open when StarVizion starts, D49), the window each should have (title, size, position, always on top, click-through) handed to `own_window.rs` (D47), each window's frames-per-second readout, redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s; a saved position the window did not report itself was typed in, and moves it (`OpenWindow::follow`) | 4 |
-| `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; the capture background | 4, Model 5, 12, 5a |
+| `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; a Text's `TextFont`, the drop shadow, the `TypeWriter`s; the capture background | 4, Model 5, 12, 5a, D55 |
+| `crates/starvizion/src/fonts.rs` | `SystemFonts`: the installed font families, looked for on a thread at start (`fontdb`), faces read on first use; `face`: the face a Text's font is drawn in, in a window's egui context, added to it the first time | D55 |
+| `crates/starvizion/src/typewriter.rs` | `TypeWriters`: how many characters each type-writer Text shows each frame, starting again for other words and carrying on for added ones | D55 |
 | `crates/starvizion/src/runtime.rs` | `Runtime`: each shown Vizlet's graph as steps in evaluation order, run only where a change reaches or something ticks; its `Picture`; the `Problem`s in it. A wire from the Vizlet node reads its window's width or height (`InputSource::Number`, D50) | 5a |
 | `crates/starvizion/src/synapse_step.rs` | `Step`: one Synapse node running: its inputs, the Engrams coming in, its slots' values written to the Engrams going out, its errors | 5a |
 | `crates/starvizion/src/per_second.rs` | `PerSecond`: the bottom bar's evaluations and redraws per second | 5a |
@@ -52,7 +55,7 @@ only when something it shows changed.
 | `crates/starvizion/src/output_log.rs` | `OutputLog` and its `tracing` layer: the last 1000 log lines for the Output Log drawer | 2 |
 | `.run/*.run.xml` | Shared RustRover run configurations: Run starvizion, Test StarVizion, Signals example | 1 |
 | `crates/render/Cargo.toml`, `src/lib.rs` | Crate doc and re-exports; depends on `eframe` for egui's types (a documented choice) | scaffold, 9 |
-| `crates/render/src/layer.rs` | `Layer` (primitive, `Paint`, opacity, `Turn`: an angle around a pivot), `Primitive` (Ellipse, Rectangle, Text, Figure), `Style` (filled or outlined), `Paint` (solid or gradient); `paint` draws any layer (a Text with the painter's fonts, in a gradient's start colour; a gradient by tessellating in white and recolouring) | 9, 4, Model 5, 12 |
+| `crates/render/src/layer.rs` | `Layer` (primitive, `Paint`, opacity, `Turn`: an angle around a pivot, `Shadow`), `Primitive` (Ellipse, Rectangle, Text with its `TextFont` and type-writer `shown` count, Figure), `Style` (filled or outlined), `Paint` (solid or gradient), `Face` (the egui family a font is drawn in, bold and italic faked where it has no face); `paint` draws any layer, its shadow first (a Text in the face `face_of` gives, in a gradient's start colour; a gradient by tessellating in white and recolouring) | 9, 4, Model 5, 12, D55 |
 | `crates/render/src/form.rs` | `Form`: the 13 shapes beyond Ellipse, Rectangle and Text from their settings; `figure` (what it draws, moved to an origin) and `bounds` (the box its anchors sit on) | 12 |
 | `crates/render/src/figure.rs` | `Figure` (areas, a closed Path's inside, strokes), `Caps`, `Dashes`; areas cut into triangles by ear clipping with a feathered rim; dashes and end caps | 12 |
 | `crates/render/src/gradient.rs` | `GradientStop`; a mesh recoloured left to right, each triangle cut at the stops so every stop is exact | 12 |
@@ -68,6 +71,43 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-21 (Krondor's request, not a slice): a Text has a box, its lines aligned and wrapped inside it
+  ([D57](../DECISIONS.md#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)). `vizlet_picture::text_box` gives the box's edges (the new `WrapWidth` setting or
+  the window, placed by the size anchor, stopped at the window); `drawn_layer` sets the Text's anchor to the box's
+  left edge, middle or right edge by its alignment, and `Primitive::Text`'s new `wrap` (egui's
+  `LayoutJob::wrap.max_width`) to the box's width. Engram files missing a setting the shape has gained load with its
+  default (`model/src/engram.rs`, `TryFrom<StoredEngram>`). The Synapse's formula fields were 40 px wide in their
+  grid (a grid cell caps a field's width at last frame's column); each now has a minimum width
+  (`node_panel::formula_field`).
+
+- 2026-12-21 (Krondor's request, not a slice): a basic chat box ([D56](../DECISIONS.md#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes)).
+  - `chat.history` is kept by `ChatFeed` as one text of the latest 50 lines (`feed.rs`, `History`), so a node's
+    line count is a slice of it, with nothing built per frame. The node's count is `SourceSignal::history_lines`,
+    set in the Selected Node panel (`node_panel::SourceEdit`).
+  - A Text of several lines: `render::paint` sets each line by the horizontal alignment (egui's `LayoutJob::halign`,
+    which lays centred lines around x = 0, so the galley's own corner is taken off), and the Text's `TextGrowth` is
+    the vertical part of its `Align2` (`vizlet_picture::text_alignment`).
+  - The type-writer's carry-on also takes whole lines off the front of the old words (`typewriter::carried_over`).
+  - `showing` and `age` go to ten minutes; `showing_seconds` is now a `NonZeroU16` (the file stores a number, so old
+    files load).
+  - To check (Krondor, Linux): Try chat lines fill a chat box growing up; its type-writer types only the new line;
+    a Super Chat shown above it for a few minutes with `superchat.showing` set to 180 s.
+
+- 2026-12-21 (Krondor's request, not a slice): a Text Engram is drawn in its font, bold and italic, with a drop
+  shadow and the type-writer ([D55](../DECISIONS.md#d55-a-text-engram-is-drawn-in-an-installed-font-with-bold-italic-a-drop-shadow-and-a-type-writer)).
+  - New dependency `fontdb` (approved by Krondor): the installed fonts, found once on a "fonts" thread at start
+    (`fonts.rs`). Each Vizlet window's egui context gets a face the first time it draws it (`fonts::face`), and draws
+    that Text in the bundled font for that one frame. `render::paint` now takes a `face_of` function, as only the
+    window knows its fonts.
+  - The type-writer is `typewriter.rs`, run by the runtime every frame after the picture: it sets each Text's
+    `shown` count, and `Runtime::ticks` stays true while a Text is typing. The hidden characters are laid out
+    see-through, so the text never moves.
+  - Found: glow, edge fade and edge line are still not drawn. A faked bold is two copies, so at partial opacity
+    their overlap is a little denser. Reading a large font file (a CJK collection) happens on the window's frame
+    the first time, once.
+  - To check (Krondor, Linux, and Alan, Windows): the font list shows the installed fonts; a Text in an installed
+    font, bold and italic, with a shadow, in a Vizlet window and in OBS; the type-writer on a Try chat line.
 
 - 2026-12-18 (code-integrity review of 43f3d10, not a slice). **Fixed now** (Alan's picks, items 1 and 11):
   - A Vizlet deleted for good never comes back

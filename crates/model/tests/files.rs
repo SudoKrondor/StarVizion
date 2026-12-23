@@ -75,6 +75,29 @@ fn only_a_synapse_showing_other_than_its_usual_rows_says_so_in_the_file() {
 }
 
 #[test]
+fn a_youtube_field_reads_back_with_its_showing_seconds() {
+    let folder = TempFolder::new();
+    let mut stick = StickDot::new();
+    let mut showing = starvizion_model::SourceSignal::new("youtube", "superchat.showing");
+    showing.showing_seconds = std::num::NonZeroU16::new(8);
+    let kind = NodeKind::Source(showing);
+    let library = Library::default();
+    let node = stick
+        .vizlet
+        .graph
+        .add_node(kind.clone(), GraphPosition::default(), &library)
+        .unwrap();
+    save_all(&folder, &stick.items());
+
+    let text = fs::read_to_string(file_ending(&folder, ".svvizlet")).unwrap();
+    assert!(text.contains("\"field\": \"superchat.showing\""), "{text}");
+    let opened = open(&folder);
+
+    let graph = &opened.library.vizlet(stick.vizlet.id()).unwrap().graph;
+    assert_eq!(graph.node(node).unwrap().kind, kind);
+}
+
+#[test]
 fn a_resized_node_reads_back_at_its_size() {
     let folder = TempFolder::new();
     let mut stick = StickDot::new();

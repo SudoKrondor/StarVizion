@@ -5,15 +5,23 @@
 //! The same Synapse in two Vizlets is two steps, as each Vizlet wires it differently.
 
 use starvizion_input::SignalValue;
-use starvizion_model::{Paint, Rgba, SettingValue, Shape, Signal, Synapse, Units};
+use starvizion_model::{Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Units};
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
     ValueType,
 };
 
 use crate::signal_table::SignalTable;
+use crate::sources::SourceFeeds;
 use crate::synapse_check::{self, EngramField, FieldKind, SynapseCheck, filled_slots};
 use crate::vizlet_picture::DrawnEngram;
+
+/// What inputs read: the devices' Signals and the data sources, as they are now.
+#[derive(Debug, Clone, Copy)]
+pub struct Readings<'a> {
+    pub signals: &'a SignalTable,
+    pub sources: SourceFeeds<'a>,
+}
 
 /// Half the window's width and height: what 1 means in a Fit X or Y.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,6 +45,8 @@ pub enum InputSource {
     /// Nothing is wired in.
     Default,
     Signal(Signal),
+    /// A data source's field (D53).
+    Source(SourceSignal),
     /// An earlier step's output.
     Output {
         step: usize,
@@ -179,12 +189,21 @@ impl Step {
         self.compiled.ticks()
     }
 
+    /// Whether an input reads a data source field that changes with time alone, such as an
+    /// `age` still counting (D53): the step needs a frame to see it change.
+    pub fn waits_on_time(&self, sources: &SourceFeeds) -> bool {
+        self.inputs.iter().any(|input| match &input.source {
+            InputSource::Source(signal) => sources.is_changing(signal),
+            _ => false,
+        })
+    }
+
     /// Runs the Synapse if it is new, an input or an incoming Engram changed, or it ticks and
     /// this is a `tick`. Returns whether it ran.
     pub fn run(
         &mut self,
         done: &[Step],
-        signals: &SignalTable,
+        readings: Readings,
         half: HalfWindow,
         clock: Clock,
         tick: bool,
@@ -192,7 +211,7 @@ impl Step {
         self.drawn_changed = false;
         let mut due = self.fresh || (tick && self.ticks());
         for input in &mut self.inputs {
-            due |= input.refresh(done, signals);
+            due |= input.refresh(done, readings);
         }
         due |= self.incoming.iter().any(|source| source.changed(done));
         if !due {
@@ -310,10 +329,12 @@ fn same_engrams(before: &[DrawnEngram], after: &[DrawnEngram]) -> bool {
 
 impl Input {
     /// Reads the source again. Returns whether the value changed.
-    fn refresh(&mut self, done: &[Step], signals: &SignalTable) -> bool {
+    fn refresh(&mut self, done: &[Step], readings: Readings) -> bool {
         let value = match &self.source {
             InputSource::Default => None,
-            InputSource::Signal(signal) => signals
+            InputSource::Source(signal) => readings.sources.value(signal),
+            InputSource::Signal(signal) => readings
+                .signals
                 .value(&signal.device, signal.kind, signal.number)
                 .map(|value| match value {
                     SignalValue::Axis(value) => Value::Number(value),

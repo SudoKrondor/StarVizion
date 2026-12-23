@@ -92,6 +92,14 @@ well as numbers and booleans is open. *YouTube chat's Signals carry text (D31, K
 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)): plugin Signals can carry a colour (Elite Intel sending one to say "look at this"), which a
 colour row takes directly; Signals never carry text style or font.*
 
+### Data Source Signals
+
+*Krondor, 2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)).*
+A built-in data source's field is a Signal on the graph like a device's: dragged from its tab in the Signals panel
+onto the graph or a Synapse's row, its piece named after the field (`SuperchatAuthor`). The graph stores the source
+and the field; the type comes from StarVizion's list of the source's fields. Each kind of event has its latest
+fields, a `count`, an `age` and a `showing`, which make an event last as a held button does.
+
 ### YouTube Chat Signals
 
 *Krondor, 2026-12-05 ([D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)).* The built-in
@@ -103,6 +111,8 @@ disconnect, as a missing device keeps its last values. Text from YouTube is cut 
 | `connected` | boolean | The chat stream is open |
 | `status` | text | `off`, `looking up`, `connected`, `reconnecting` or `ended` |
 | `chat.author`, `chat.message` | text | The latest chat line and who wrote it, without YouTube's `@` |
+| `chat.history` | text | The latest chat lines, `Author: message`, oldest first, one to a line: 5, or what its node is set to, 1 to 50 (D56). Super Chats and membership events are not in it |
+| `chat.count` | number | Rises by one with every chat line |
 | `superchat.author`, `superchat.message` | text | The latest Super Chat or Super Sticker; a sticker has no message |
 | `superchat.amount` | text | What was paid, as the viewer sees it: `$5.00`, `€2.00` |
 | `superchat.tier` | number | YouTube's colour tier: 1 is the cheapest, rising with the amount |
@@ -110,6 +120,8 @@ disconnect, as a missing device keeps its last values. Text from YouTube is cut 
 | `membership.author`, `membership.message` | text | The latest membership event, in YouTube's wording |
 | `membership.kind` | text | `new member` (joined or moved up a level), `milestone` (a member announced N months) or `gifting` (bought memberships for others) |
 | `membership.count` | number | Rises by one with every membership event |
+| `chat.age`, `superchat.age`, `membership.age` | number | Seconds since the latest event of that kind, counting to 600 (ten minutes) and staying there; 600 before the first one (D53, D56) |
+| `chat.showing`, `superchat.showing`, `membership.showing` | boolean | True for a while after each event of that kind, like a held button: 5 s, or what its node is set to, 1 s to 10 minutes (D53, D56) |
 
 Gifted memberships as each viewer receives them are not read: one gift to fifty viewers would be fifty events, and the
 `gifting` event already covers it. Deleted messages, polls and bans are not read either. Chat from before connecting

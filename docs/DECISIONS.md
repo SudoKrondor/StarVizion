@@ -545,6 +545,7 @@ source: these Signals carry text as well as numbers and booleans.
 
 **Not yet:** the fields cannot be dragged onto the graph. A graph's Signal node stores a device Signal (device, kind,
 number); a named, typed source Signal needs a model and file change, and graph evaluation (Render 5) comes first.
+*Done 2026-12-21: [D53](#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing).*
 
 ## D32. OpenGL on Windows; one window per Vizlet
 
@@ -1168,3 +1169,130 @@ KDE can let applications scale themselves (System Settings, Display, Legacy Appl
 
 **Tested** by Krondor on KDE Plasma (Wayland), 2026-12-20: the overlay drags and stays on top. **Not yet tested:**
 on GNOME, which stays best effort (D16), and over a game in fullscreen.
+
+## D53. Data source fields are Signals on the graph; an event lasts through `age` and `showing`
+
+*Krondor, 2026-12-21: streamers and V-tubers will drive Vizlets from YouTube and, next, Twitch, whose events (Super
+Chats, memberships, subs, raids) trigger animations and later sounds. Built by Claude, 2026-12-21. Ends D31's
+"Not yet".*
+
+- **One node kind for every data source:** `NodeKind::Source`, a `SourceSignal` holding the source's id and the
+  field's name (`youtube`, `superchat.author`). The sources and their fields, each with its type, are listed in
+  `starvizion-model` (`DATA_SOURCES`), so a file names a field and never repeats its type. A source or field
+  StarVizion does not have loads, shows "not a field StarVizion has" and gives nothing. Twitch, and later Elite
+  Intel or FrameShift Command, add a list, not a node kind or a file change.
+- **Each platform keeps its own wording:** YouTube's fields say Super Chat and membership, Twitch's will say Bits,
+  sub and raid; they do not mean quite the same. A combined source for streamers on both can come later, as one
+  more source.
+- **To the rest of the chain an event is a button.** The graph has no events (D26), and an event has no release.
+  So each kind of event (chat line, Super Chat, membership) has, besides its latest fields and a `count` rising by
+  one with each:
+  - **`age`:** seconds since the latest one, counting to 60 and staying there, which it also reads before the first
+    one. For fading or moving something after an event (`opacity = 1 - SuperchatAge / 5`).
+  - **`showing`:** true for a while after each one, like a button held that long, so a Synapse built for a button
+    works on an event unchanged. The while is the node's own (1 to 60 s, 5 by default, in the Selected Node panel),
+    saved with the node only when set.
+  A shown Vizlet reading an `age` still counting or a `showing` still true is evaluated every frame until it stops;
+  an idle stream costs nothing.
+- **A field's piece is named after the field** (`SuperchatAuthor`, with `YouTube_` in front for a clash) and is not
+  renamed: it is not the user's to name, as a device Signal is.
+- **Tried without a stream:** "Try chat line", "Try Super Chat" and "Try membership" each feed the next of a few
+  made-up examples, and "Type your own" sends a made-up event with exactly the text typed. None reaches YouTube.
+
+**Open:** a queue, so a burst of events (a raid, then ten gift subs) each shows for its time in turn instead of
+overwriting the last; and sounds, a new capability, probably a node a true/false value fires.
+
+## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
+
+*Krondor, 2026-12-21, building a YouTube chat Vizlet: a chat message had nowhere to go on a Synapse whose Engram is
+a Rectangle, as its rows take only numbers, on/off and colour. "The Synapse should be expanded to take the data sent
+from YouTube/Twitch data nodes so that the users can design visualizations as they like." Built by Claude,
+2026-12-21. Reverses part of [D48](#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels) ("The
+Signal socket … go"); to confirm with Alan.*
+
+- **Every Synapse ends its left side with "drop a Signal or value here".** Any value dropped there, of any type, text
+  included (a device Signal, a data source's field, another Synapse's output), becomes one of the Synapse's inputs,
+  named after it (`ChatMessage`), listed under "Other inputs, read by formulas". It drives no row: any formula of the
+  Synapse reads it, a row's ƒ, a local or an output (`SuperchatShowing ? SuperchatMessage : ChatMessage` on a Text
+  Engram's Text row).
+- **Rows stay as D48 has them:** one Signal per row, the quick way to drive one property. The socket is for what no
+  single row takes, and for a Synapse with no Engram yet.
+- **An Engram or a drawing dropped there is refused**, saying it goes into "drop an Engram here".
+
+*Since StarCalc slice 7 (2026-12-21)* a formula also builds text: `ChatAuthor + ": " + ChatMessage`, or
+`SuperchatAuthor + " sent " + SuperchatAmount`, with `format()` for numbers.
+
+## D55. A Text Engram is drawn in an installed font, with bold, italic, a drop shadow and a type-writer
+
+*Krondor, 2026-12-21, building YouTube chat Vizlets: chat text needs a font that suits the stream, bold and italic,
+and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision 2 overlaps the Glia node in Alan's
+[Synapse mockup](mockups/Synapse-Mockup.html); to go over with Alan.*
+
+1. **The font family is an installed font, picked from a list.** StarVizion looks for the installed fonts once, on
+   a thread of its own at start (`fontdb`; on Linux its `fontconfig` feature finds the font folders as other apps
+   do), and reads a face from disk the first time a Text uses it. Each Vizlet window gets the faces it draws (D47).
+   A font not installed on this computer is drawn in the bundled font, and the Selected Node panel says so under
+   the font.
+2. **Bold and italic use the font's own bold and italic faces.** Where it has none, and always for the bundled font,
+   italic is slanted by egui and bold is drawn twice, a twentieth of the size apart (at least half a point). Bold and
+   Italic stay settings, so a Synapse row can switch them (bold while a Super Chat shows).
+3. **The drop shadow is on the Engram's look, for every shape**, like glow: the drawing again behind it, in one
+   colour whose alpha sets how dark it is, moved X right and Y down in logical pixels. Off by default; switched on
+   it is 2 right, 2 down, black at 60%. A shadow does not blur yet, and a Synapse does not change it yet. The names
+   follow the drop shadow of Alan's Glia proposal (ShadowX, ShadowY, ShadowColour), so it can move into a Glia node.
+4. **The type-writer** (Alan, D33) shows new words a character at a time at `TypeWriterSpeed` characters a second.
+   Words that are not the old ones with more added start again from their first character; words that only add to
+   the old ones carry on from where the old ones had got to. A speed of 0 or less shows the whole text at once. The
+   characters not reached yet keep their place, so the shown ones never move. While it types, the window is drawn
+   every frame; then it stops.
+
+**Not yet:** a soft (blurred) shadow; more text effects (fade in letter by letter, slide in, wave, shake, a scroll
+for long lines), which move each letter on its own and wait for Krondor and Alan to choose them.
+
+## D56. A chat history field, texts of several lines, and events that last up to ten minutes
+
+*Krondor, 2026-12-21, trying a chat Vizlet without a live stream: it showed only the latest line, with no history,
+and a Super Chat could not stay on screen for a few minutes above the chat. Built by Claude, 2026-12-21. Changes
+[D53](#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing): its 60-second limit
+is now ten minutes.*
+
+1. **The chat history is a field of the data source, `chat.history`**: the latest chat lines as one text,
+   `Author: message`, oldest first, one to a line. How many lines is set on its node (1 to 50, 5 by default), as a
+   `showing` field's seconds are. Not on a Synapse, which keeps no memory (D33), and not on an Engram, which is the
+   look only: two Engrams showing one chat would otherwise each keep their own copy. A Twitch source would offer the
+   same field. A line break inside a message becomes a space. Super Chats and membership events are not in it; they
+   have their own fields.
+2. **A Text draws a line for each line break,** each line set left, centre or right by the Text's alignment, and
+   the Text's **Lines grow** says which way more lines go from the point X and Y place: **up** (its last line stays
+   there and older lines rise above it, as a chat box does), **both ways** (the point in its middle, as before) or
+   **down**. Both ways is the default, and is left out of the file.
+3. **A type-writer carries on when a history scrolls:** words whose first lines are gone and whose rest only adds
+   keep what was typed, so only the new line types (D55's rule, extended).
+4. **`showing` lasts up to ten minutes and `age` counts to ten minutes** (600 s), so a Super Chat can stay on screen
+   a few minutes. A Vizlet reading an `age` is evaluated every frame for those ten minutes after an event.
+
+A Super Chat shown on top for a few minutes with the chat below is two Synapses, each with its own Text Engram, in
+one Vizlet: one with the Super Chat's fields and `superchat.showing` set to the minutes wanted, and one with
+`chat.history`. Two, because a Synapse's Text row drives every Text Engram plugged into it.
+
+**Not yet:** each chat line in its own style (the author's name in another colour), which needs one Engram drawn once
+for each line, the copies of the reusable-pieces proposal; a queue that gives each Super Chat its full time instead
+of the next one replacing it at once.
+
+## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
+
+*Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
+its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
+2026-12-21.*
+
+1. **A Text has a box**, as wide as its new **WrapWidth** setting (logical pixels), or the window when that is 0, the
+   default. X and Y place the box by the Engram's size anchor, as they place any shape, and the box stops at the
+   window's edges. Left, centre and right **align its lines inside the box**, and its words **wrap** at the box's
+   edges, so they never run off the window. A narrower WrapWidth makes a chat box narrower than its window. Being a
+   setting, a Synapse row can change it. The box is never narrower than the font size. A turned Text still wraps as
+   if it were not turned. Before this, alignment said which end of the line sat on X and Y.
+2. **A setting a shape gains is added with its default when an older file loads.** An Engram's settings are still
+   checked on load, so an extra, repeated or retyped setting still refuses the file, but a missing one is no longer
+   an error: new settings (WrapWidth now, more text effects later, D55) never stop old Vizlets loading. Changes the
+   loading rule of the Engram rework (Model 5).
+

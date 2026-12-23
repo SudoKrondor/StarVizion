@@ -10,12 +10,13 @@ use std::collections::HashMap;
 
 use starvizion_model::{
     Analysis, CaptureBackground, Endpoint, Engram, Graph, Library, NodeId, NodeKind, PinId, Port,
-    Signal, Synapse, Vizlet, VizletId, WindowSize, Wire,
+    Signal, SourceSignal, Synapse, Vizlet, VizletId, WindowSize, Wire,
 };
 use starvizion_starcalc::Clock;
 
-use crate::signal_table::SignalTable;
-use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Step};
+use crate::sources::SourceFeeds;
+use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Readings, Step};
+use crate::typewriter::TypeWriters;
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
 #[derive(Debug, Default)]
@@ -49,6 +50,10 @@ struct Program {
     started: f64,
     last_tick: Option<f64>,
     picture: Option<Picture>,
+    /// What its type-writer Texts have typed so far.
+    typewriters: TypeWriters,
+    /// A type-writer Text still has characters to show, so the window is drawn every frame.
+    typing: bool,
     /// Why the graph cannot be run at all.
     broken: Option<String>,
 }
@@ -68,6 +73,7 @@ struct Sources {
 #[derive(Debug, PartialEq)]
 enum Item {
     Signal(Signal),
+    Source(SourceSignal),
     Synapse(Option<Synapse>),
     Engram(Option<Engram>),
     NeuroNode { shown: bool },
@@ -86,7 +92,7 @@ impl Runtime {
         &mut self,
         shown: &[VizletId],
         library: &Library,
-        signals: &SignalTable,
+        readings: Readings,
         now: f64,
         tick: bool,
     ) -> u32 {
@@ -102,17 +108,20 @@ impl Runtime {
                 self.programs.insert(id, program);
             }
             let program = self.programs.get_mut(&id).expect("built just above");
-            evaluations += program.run(vizlet, signals, now, tick);
+            evaluations += program.run(vizlet, readings, now, tick);
         }
         self.stale = false;
         evaluations
     }
 
-    /// Whether a shown Vizlet needs evaluating every frame.
-    pub fn ticks(&self) -> bool {
-        self.programs
-            .values()
-            .any(|program| program.steps.iter().any(Step::ticks))
+    /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a data
+    /// source field that is changing with time (an `age` counting, a `showing` still on), or a
+    /// type-writer Text is still typing.
+    pub fn ticks(&self, sources: &SourceFeeds) -> bool {
+        self.programs.values().any(|program| {
+            let mut steps = program.steps.iter();
+            program.typing || steps.any(|step| step.ticks() || step.waits_on_time(sources))
+        })
     }
 
     /// What a shown Vizlet's window draws, as of the last update.
@@ -176,6 +185,8 @@ impl Program {
             started,
             last_tick,
             picture: None,
+            typewriters: TypeWriters::default(),
+            typing: false,
             broken: None,
         };
         match vizlet.graph.analyse(library) {
@@ -252,6 +263,7 @@ impl Program {
         }
         match graph.node(from.node).map(|node| &node.kind) {
             Some(NodeKind::Signal(signal)) => InputSource::Signal(signal.clone()),
+            Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
             Some(NodeKind::Synapse(id)) => {
                 let output = library.synapse(*id).and_then(|synapse| {
                     let mut outputs = synapse.outputs().iter();
@@ -303,7 +315,7 @@ impl Program {
 
     /// Evaluates what changed, and works the picture out again if that reached a layer. Returns
     /// how many Synapses were evaluated.
-    fn run(&mut self, vizlet: &Vizlet, signals: &SignalTable, now: f64, tick: bool) -> u32 {
+    fn run(&mut self, vizlet: &Vizlet, readings: Readings, now: f64, tick: bool) -> u32 {
         let clock = Clock {
             time: now - self.started,
             delta_time: self.last_tick.map_or(0.0, |last| now - last),
@@ -314,12 +326,15 @@ impl Program {
         let mut evaluations = 0;
         for index in 0..self.steps.len() {
             let (done, rest) = self.steps.split_at_mut(index);
-            evaluations += u32::from(rest[0].run(done, signals, self.half, clock, tick));
+            evaluations += u32::from(rest[0].run(done, readings, self.half, clock, tick));
         }
         let steps = &self.steps;
         if self.picture.is_none() || self.layers.iter().any(|layer| layer.changed(steps)) {
             let engrams = self.layers.iter().map(|layer| layer.engram(steps));
             self.picture = Some(vizlet_picture::picture(vizlet, engrams));
+        }
+        if let Some(picture) = &mut self.picture {
+            self.typing = self.typewriters.type_out(picture, now);
         }
         evaluations
     }
@@ -330,6 +345,7 @@ impl Sources {
         let graph = &vizlet.graph;
         let item = |kind: &NodeKind| match kind {
             NodeKind::Signal(signal) => Item::Signal(signal.clone()),
+            NodeKind::Source(signal) => Item::Source(signal.clone()),
             NodeKind::Synapse(id) => Item::Synapse(library.synapse(*id).cloned()),
             NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
             NodeKind::NeuroNode(id) => Item::NeuroNode {
@@ -377,8 +393,10 @@ mod tests {
         ValueType, WindowPosition, WindowSettings,
     };
     use starvizion_render::{Paint, Primitive};
+    use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
 
     use super::*;
+    use crate::signal_table::SignalTable;
 
     fn device() -> DeviceIdentity {
         DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a")
@@ -389,6 +407,8 @@ mod tests {
         vizlet: Vizlet,
         library: Library,
         signals: SignalTable,
+        /// The YouTube chat, on the bench's clock.
+        feed: ChatFeed,
         runtime: Runtime,
         now: f64,
     }
@@ -418,6 +438,7 @@ mod tests {
                 vizlet: Vizlet::new("Test", "", window),
                 library: Library::default(),
                 signals,
+                feed: ChatFeed::default(),
                 runtime: Runtime::default(),
                 now: 10.0,
             }
@@ -507,8 +528,59 @@ mod tests {
         fn update(&mut self, tick: bool) -> u32 {
             self.library.insert_vizlet(self.vizlet.clone());
             let shown = [self.vizlet.id()];
+            let readings = Readings {
+                signals: &self.signals,
+                sources: SourceFeeds {
+                    youtube: &self.feed,
+                    youtube_now: self.now,
+                },
+            };
             self.runtime
-                .update(&shown, &self.library, &self.signals, self.now, tick)
+                .update(&shown, &self.library, readings, self.now, tick)
+        }
+
+        fn sources(&self) -> SourceFeeds<'_> {
+            SourceFeeds {
+                youtube: &self.feed,
+                youtube_now: self.now,
+            }
+        }
+
+        fn ticks(&self) -> bool {
+            self.runtime.ticks(&self.sources())
+        }
+
+        fn super_chat(&mut self) {
+            let message = ChatMessage::SuperChat(SuperChat {
+                author: "Viewer".to_owned(),
+                comment: "o7".to_owned(),
+                amount: "$5.00".to_owned(),
+                tier: 2,
+            });
+            self.feed.receive(message, self.now);
+        }
+
+        /// A circle on a layer, moved in X by `formula` of the input `name` of type
+        /// `value_type`, which the YouTube field `field` feeds.
+        fn moved_by_youtube(
+            &mut self,
+            field: SourceSignal,
+            (name, value_type): (&str, ValueType),
+            formula: &str,
+        ) {
+            let mut synapse = changer("Chat");
+            synapse.add_input(name, value_type);
+            synapse.slots.x = Some(formula.to_owned());
+            synapse.slots.x_units = Units::Pixels;
+            let source = self.add(NodeKind::Source(field));
+            let dot = self.circle(10.0);
+            let node = self.synapse(&synapse);
+            let input = synapse.inputs()[0].id();
+            self.wire((source, Port::Fixed), (node, Port::Pin(input)));
+            self.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+            let layer = self.neuronode(true);
+            self.draw(node, layer);
+            self.layers(vec![layer]);
         }
 
         /// The centre and radius of every circle drawn, back to front.
@@ -624,7 +696,7 @@ mod tests {
         chain(&mut bench, &xy_position(), &[changer("Same")]);
         assert_eq!(bench.frame(), 2);
         assert_eq!(bench.frame(), 0);
-        assert!(!bench.runtime.ticks());
+        assert!(!bench.ticks());
 
         bench.vizlet.window.position.x = 50.0;
         bench.runtime.library_changed();
@@ -701,10 +773,173 @@ mod tests {
         chain(&mut bench, &clock, &[]);
         assert_eq!(bench.frame(), 1);
         assert_eq!(bench.dot().x, 150.0, "time starts at 0");
-        assert!(bench.runtime.ticks());
+        assert!(bench.ticks());
         assert_eq!(bench.frame(), 1);
         assert!((bench.dot().x - 160.0).abs() < 1e-3);
         assert_eq!(bench.update(false), 0, "only a tick runs it again");
+    }
+
+    #[test]
+    fn a_super_chats_age_moves_a_dot_until_it_stops_counting() {
+        let mut bench = Bench::new();
+        let age = SourceSignal::new("youtube", "superchat.age");
+        bench.moved_by_youtube(age, ("Age", ValueType::Number), "Age");
+        bench.frame();
+        assert_eq!(
+            bench.dot().x,
+            300.0,
+            "600 before the first Super Chat, stopped at the window's edge"
+        );
+        assert!(!bench.ticks(), "an idle stream evaluates nothing");
+
+        bench.super_chat();
+        assert_eq!(bench.frame(), 1);
+        assert!((bench.dot().x - 150.1).abs() < 1e-3);
+        assert!(bench.ticks());
+        assert_eq!(bench.frame(), 1, "it runs again as the age counts");
+
+        bench.now += 601.0;
+        bench.frame();
+        assert_eq!(bench.dot().x, 300.0);
+        assert!(!bench.ticks());
+        assert_eq!(bench.frame(), 0);
+    }
+
+    #[test]
+    fn a_chat_history_fills_a_text_with_the_nodes_latest_lines() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text").unwrap();
+        let engram = Engram::new("Chat box", preset, Look::solid(Rgba::WHITE));
+        let text = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(text));
+        let mut synapse = changer("Chat box");
+        let input = synapse.add_input("ChatHistory", ValueType::Text);
+        synapse.slots.text = Some("ChatHistory".to_owned());
+        let node = bench.synapse(&synapse);
+        let mut history = SourceSignal::new("youtube", "chat.history");
+        history.history_lines = std::num::NonZeroU8::new(2);
+        let source = bench.add(NodeKind::Source(history));
+        bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let drawn = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
+                panic!("not text: {:?}", picture.layers[0].primitive);
+            };
+            content.clone()
+        };
+
+        for (author, words) in [("Ann", "hi"), ("Bo", "o7"), ("Cy", "gg")] {
+            let message = ChatMessage::Chat {
+                author: author.to_owned(),
+                text: words.to_owned(),
+            };
+            bench.feed.receive(message, bench.now);
+            bench.frame();
+        }
+        assert_eq!(
+            drawn(&bench),
+            "Bo: o7\nCy: gg",
+            "the node's two latest lines"
+        );
+        assert!(!bench.ticks(), "a history changes only when a line comes");
+    }
+
+    #[test]
+    fn a_chat_line_is_drawn_as_text_and_a_super_chat_takes_its_place_and_stands_out() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text").unwrap();
+        let engram = Engram::new("Chat", preset, Look::solid(Rgba::WHITE));
+        let text = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(text));
+        let mut synapse = changer("Chat line");
+        let wired = [
+            ("chat.author", "ChatAuthor", ValueType::Text),
+            ("chat.message", "ChatMessage", ValueType::Text),
+            ("superchat.author", "SuperchatAuthor", ValueType::Text),
+            ("superchat.amount", "SuperchatAmount", ValueType::Text),
+            ("superchat.tier", "SuperchatTier", ValueType::Number),
+            ("superchat.showing", "SuperchatShowing", ValueType::Boolean),
+        ];
+        let inputs: Vec<PinId> = wired
+            .iter()
+            .map(|&(_, name, value_type)| synapse.add_input(name, value_type))
+            .collect();
+        let fields = wired.map(|(field, ..)| field);
+        synapse.slots.text = Some(
+            "SuperchatShowing \
+             ? SuperchatAuthor + \" sent \" + SuperchatAmount + \" (tier \" + format(SuperchatTier, 0) + \")\" \
+             : ChatAuthor + \": \" + ChatMessage"
+                .to_owned(),
+        );
+        synapse.slots.opacity = Some("SuperchatShowing ? 1 : 0.5".to_owned());
+        let node = bench.synapse(&synapse);
+        for (field, input) in fields.into_iter().zip(inputs) {
+            let source = bench.add(NodeKind::Source(SourceSignal::new("youtube", field)));
+            bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
+        }
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let drawn = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let layer = &picture.layers[0];
+            let Primitive::Text { content, .. } = &layer.primitive else {
+                panic!("not text: {:?}", layer.primitive);
+            };
+            (content.clone(), layer.opacity)
+        };
+
+        bench.feed.receive(
+            ChatMessage::Chat {
+                author: "NightOwl".to_owned(),
+                text: "o7 Commander!".to_owned(),
+            },
+            bench.now,
+        );
+        bench.frame();
+        let chat_line = ("NightOwl: o7 Commander!".to_owned(), 0.5);
+        assert_eq!(drawn(&bench), chat_line);
+
+        bench.super_chat();
+        bench.frame();
+        assert_eq!(
+            drawn(&bench),
+            ("Viewer sent $5.00 (tier 2)".to_owned(), 1.0),
+            "the Super Chat stands out"
+        );
+        bench.now += 6.0;
+        bench.frame();
+        assert_eq!(drawn(&bench), chat_line, "then chat again");
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn showing_holds_like_a_button_for_the_nodes_seconds() {
+        let mut bench = Bench::new();
+        let mut showing = SourceSignal::new("youtube", "superchat.showing");
+        showing.showing_seconds = std::num::NonZeroU16::new(2);
+        let input = ("Showing", ValueType::Boolean);
+        bench.moved_by_youtube(showing, input, "Showing ? 100 : 0");
+        bench.frame();
+        assert_eq!(bench.dot().x, 150.0);
+
+        bench.super_chat();
+        bench.frame();
+        assert_eq!(bench.dot().x, 250.0);
+        assert!(bench.ticks(), "a frame is needed when its seconds are up");
+        bench.now += 1.0;
+        assert_eq!(bench.frame(), 0, "still showing: nothing changed");
+        bench.now += 1.0;
+        bench.frame();
+        assert_eq!(bench.dot().x, 150.0);
+        assert!(!bench.ticks());
     }
 
     #[test]
@@ -808,6 +1043,45 @@ mod tests {
         bench.frame();
         let centre = Pos2::new(150.0, 100.0);
         assert_eq!(bench.circles(), [(centre, 50.0), (centre, 5.0)]);
+    }
+
+    #[test]
+    fn a_type_writer_text_types_its_words_drawing_every_frame_until_done() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text").unwrap();
+        let mut engram = Engram::new("Typed", preset, Look::solid(Rgba::WHITE));
+        engram.text_mut().unwrap().content = "o7 Cmdr".to_owned();
+        for setting in engram.settings_mut() {
+            match setting.name() {
+                "TypeWriter" => setting.set(SettingValue::OnOff(true)).unwrap(),
+                "TypeWriterSpeed" => setting.set(SettingValue::Number(25.0)).unwrap(),
+                _ => {}
+            }
+        }
+        let id = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(id));
+        let layer = bench.neuronode(true);
+        bench.draw(text, layer);
+        bench.layers(vec![layer]);
+        let shown = |bench: &Bench| match &bench.runtime.picture(bench.vizlet.id()).unwrap().layers
+            [0]
+        .primitive
+        {
+            Primitive::Text { shown, .. } => *shown,
+            other => panic!("not text: {other:?}"),
+        };
+
+        bench.frame();
+        assert_eq!(shown(&bench), Some(0));
+        assert!(bench.ticks(), "typing draws every frame");
+        bench.frame();
+        assert_eq!(shown(&bench), Some(2), "a tenth of a second at 25 a second");
+        for _ in 0..3 {
+            bench.frame();
+        }
+        assert_eq!(shown(&bench), None);
+        assert!(!bench.ticks(), "done typing, nothing left to draw");
     }
 
     #[test]

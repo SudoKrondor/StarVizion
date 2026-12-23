@@ -12,16 +12,19 @@ use std::ops::RangeInclusive;
 use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    EndCaps, Engram, Graph, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PRESETS,
-    Paint, PinId, Port, Rgba, SettingValue, ShapeKind, Signal, SignalKind, Slots, Synapse, Text,
-    TextAlignment, Units, ValueType, Vizlet,
+    EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
+    NeuroNode, NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue,
+    Shadow, ShapeKind, Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment,
+    TextGrowth, Units, ValueType, Vizlet,
 };
 
 use crate::device_names::{DeviceNames, numbered};
+use crate::fonts::SystemFonts;
 use crate::pin_names;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
-    EngramField, FieldKind, SynapseCheck, engram_fields, filled_slots, formula_name, suggest_name,
+    EngramField, FieldKind, SynapseCheck, engram_fields, engram_has, filled_slots, formula_name,
+    suggest_name,
 };
 
 /// A Signal: its name, which is the user's to give, where it comes from and its live value.
@@ -78,9 +81,96 @@ pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable, names: &mut D
     ui.weak("A Signal carries no meaning. Wire it into a Sensory Synapse to give it one.");
 }
 
+/// What was changed on a data source field's node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceEdit {
+    /// How long a `showing` field stays true after each event.
+    ShowingSeconds(std::num::NonZeroU16),
+    /// How many chat lines a `history` field holds (D56).
+    HistoryLines(std::num::NonZeroU8),
+}
+
+/// A data source's field (D53): where it comes from, its type, for a `showing` field how many
+/// seconds it stays true after each event and for a `history` field how many lines it holds.
+/// Returns what was changed.
+pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
+    let source = signal
+        .data_source()
+        .map_or_else(|| signal.source.clone(), |source| source.name.to_owned());
+    let type_text = match signal.value_type() {
+        Some(ValueType::Number) => "number",
+        Some(ValueType::Boolean) => "on/off",
+        Some(ValueType::Color) => "colour",
+        Some(ValueType::Text) => "text",
+        None => "not a field StarVizion has",
+    };
+    kind_card(ui, "SIGNAL", |ui| {
+        ui.label(RichText::new(&signal.field).monospace());
+    });
+    section(ui, "SOURCE", |ui| {
+        read_only_rows(
+            ui,
+            "source_signal",
+            &[
+                ("From", source),
+                ("Field", signal.field.clone()),
+                ("Type", type_text.to_owned()),
+            ],
+        );
+    });
+    let mut changed = None;
+    if signal.is_showing() {
+        section(ui, "SHOWING", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("True for");
+                let mut seconds = signal.showing_seconds();
+                let range = 1..=MOST_SHOWING_SECONDS;
+                let edit = egui::DragValue::new(&mut seconds).range(range).suffix(" s");
+                if ui.add(edit).changed() {
+                    changed = std::num::NonZeroU16::new(seconds).map(SourceEdit::ShowingSeconds);
+                }
+                ui.label("after each event");
+            });
+            let seconds = signal.showing_seconds();
+            if seconds >= 60 {
+                ui.weak(format!("{}:{:02} minutes", seconds / 60, seconds % 60));
+            }
+        });
+        ui.weak(
+            "Like a button held down for that long, so a Synapse can show the event, then let it \
+             go. Up to 10 minutes, for a Super Chat that stays on screen.",
+        );
+    } else if signal.is_history() {
+        section(ui, "HISTORY", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("The latest");
+                let mut lines = signal.history_lines();
+                let edit = egui::DragValue::new(&mut lines).range(1..=MOST_HISTORY_LINES);
+                if ui.add(edit).changed() {
+                    changed = std::num::NonZeroU8::new(lines).map(SourceEdit::HistoryLines);
+                }
+                ui.label("chat lines");
+            });
+        });
+        ui.weak(
+            "\"Author: message\", oldest first, one to a line. Wire it to a Synapse's Text with a \
+             Text Engram, and set the Engram's lines to grow up, for a chat box.",
+        );
+    } else if signal.is_age() {
+        ui.weak(
+            "Seconds since the latest event, counting up to 10 minutes (600), which it also reads \
+             before the first one. Good for fading or moving something after an event.",
+        );
+    } else {
+        ui.weak("Its live value is in the Signals panel's YouTube tab.");
+    }
+    changed
+}
+
 /// A Synapse: its name, pins, locals, outputs and, when it takes an Engram, what it changes.
 /// `check` holds the errors of the Synapse as it was before this frame's edit. `settings` names
-/// the shape settings its slots can drive ([`settings_of`]).
+/// the shape settings its slots can drive ([`settings_of`]), and `takes_text` whether a Text Engram
+/// reaches it ([`takes_text`]).
 ///
 /// `wired` holds the inputs something is wired into: those are named by their source
 /// (`pin_names.rs`), so their name cannot be typed here.
@@ -89,6 +179,7 @@ pub fn synapse(
     synapse: &mut Synapse,
     check: &SynapseCheck,
     settings: &[String],
+    takes_text: bool,
     wired: &HashSet<PinId>,
 ) {
     kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
@@ -98,15 +189,16 @@ pub fn synapse(
     section(ui, "OUTPUT PINS", |ui| output_pins(ui, synapse, check));
     if synapse.draws() {
         section(ui, "WHAT IT CHANGES", |ui| {
-            slots(ui, &mut synapse.slots, settings, check)
+            slots(ui, &mut synapse.slots, settings, takes_text, check)
         });
     }
 }
 
 /// An Engram: what it draws, what it feeds, its look and its effects. Plain values, no StarCalc.
-pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String]) {
+/// A Text's font is one of `fonts`.
+pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &SystemFonts) {
     kind_card(ui, "ENGRAM", |ui| name_field(ui, &mut engram.name));
-    section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram));
+    section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram, fonts));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()
@@ -126,7 +218,35 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String]) {
         fraction_row(ui, "Edge line", &mut look.edge_line);
         colour_row(ui, "Edge colour", &mut look.edge_color);
         ui.weak("These are base values. A Synapse's slots can change them.");
+        shadow_rows(ui, &mut look.shadow);
     });
+}
+
+/// The drop shadow: on or off, how far it falls and its colour (D55).
+fn shadow_rows(ui: &mut Ui, shadow: &mut Option<Shadow>) {
+    let mut on = shadow.is_some();
+    if ui.checkbox(&mut on, "Drop shadow").changed() {
+        *shadow = on.then_some(Shadow::DEFAULT);
+    }
+    let Some(shadow) = shadow else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label("Shadow X");
+        ui.add(
+            egui::DragValue::new(&mut shadow.x)
+                .speed(0.25)
+                .range(-100.0..=100.0),
+        );
+        ui.label("Y");
+        ui.add(
+            egui::DragValue::new(&mut shadow.y)
+                .speed(0.25)
+                .range(-100.0..=100.0),
+        );
+    });
+    colour_row(ui, "Shadow colour", &mut shadow.color);
+    ui.weak("Logical pixels right and down. The colour's alpha sets how dark it is.");
 }
 
 /// A NeuroNode: its name, whether it is shown, its mode and what draws on it. `mode` is `None`
@@ -202,6 +322,19 @@ pub fn removed_ports(before: &Synapse, after: &Synapse) -> Vec<Port> {
 /// or through other Synapses' Draw outputs.
 pub fn fields_reaching(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<EngramField> {
     engram_fields(engrams_reaching(graph, synapse, library))
+}
+
+/// Whether a Text Engram reaches the Synapse, so that its Text slot has words to drive.
+pub fn takes_text(graph: &Graph, synapse: NodeId, library: &Library) -> bool {
+    engrams_reaching(graph, synapse, library)
+        .iter()
+        .any(|engram| engram_has(FIELD_TEXT, engram))
+}
+
+/// Whether the Text slot is a formula field, or a line saying it needs a Text Engram.
+fn text_slot_shown(takes_text: bool, formula: Option<&String>) -> bool {
+    // WHY: a stored formula never disappears, even while no Text Engram is plugged in.
+    takes_text || formula.is_some()
 }
 
 /// The fields driven by a setting slot: Fill, then each shape setting, by name.
@@ -448,10 +581,17 @@ fn output_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
     }
 }
 
-/// One formula field per slot, blank keeping the Engram's value; X and Y with their Units. Then
-/// a field per shape setting in `settings`, and for any other setting slot that holds a formula,
-/// so a stored formula never disappears. A slot's error shows on the row below it.
-fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseCheck) {
+/// One formula field per slot, blank keeping the Engram's value; X and Y with their Units; Text
+/// only with a Text Engram, else a line saying so. Then a field per shape setting in `settings`,
+/// and for any other setting slot that holds a formula, so a stored formula never disappears. A
+/// slot's error shows on the row below it.
+fn slots(
+    ui: &mut Ui,
+    slots: &mut Slots,
+    settings: &[String],
+    takes_text: bool,
+    check: &SynapseCheck,
+) {
     let errors: Vec<(String, String)> = filled_slots(slots)
         .into_iter()
         .zip(&check.slots)
@@ -464,23 +604,35 @@ fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseChe
             ui.end_row();
         }
     };
+    // WHY: a grid gives a field only last frame's column width, so a field asking for all the
+    // room stays as narrow as it first was; each is given the room left after the labels.
+    let spacing = ui.spacing().item_spacing.x;
+    let labels = widest(ui, ["Rotation", "Opacity", "Colour"], egui::TextStyle::Body);
+    let width = (ui.available_width() - labels - UNITS_WIDTH - 2.0 * spacing).max(MIN_FIELD_WIDTH);
     egui::Grid::new("slots").num_columns(3).show(ui, |ui| {
-        position_row(ui, "X", &mut slots.x, &mut slots.x_units);
+        position_row(ui, "X", &mut slots.x, &mut slots.x_units, width);
         error_row(ui, "X");
-        position_row(ui, "Y", &mut slots.y, &mut slots.y_units);
+        position_row(ui, "Y", &mut slots.y, &mut slots.y_units, width);
         error_row(ui, "Y");
         for (label, slot) in [
             ("Rotation", &mut slots.rotation),
             ("Colour", &mut slots.color),
             ("Glow", &mut slots.glow),
             ("Opacity", &mut slots.opacity),
-            ("Text", &mut slots.text),
         ] {
             ui.label(label);
-            formula_field(ui, slot);
+            formula_field(ui, slot, width);
             ui.end_row();
             error_row(ui, label);
         }
+        ui.label("Text");
+        if text_slot_shown(takes_text, slots.text.as_ref()) {
+            formula_field(ui, &mut slots.text, width);
+        } else {
+            ui.weak("only a Text Engram draws words: drop one on \"drop an Engram here\"");
+        }
+        ui.end_row();
+        error_row(ui, "Text");
     });
     ui.weak("SHAPE SETTINGS");
     let stored = slots
@@ -489,13 +641,19 @@ fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseChe
         .map(|slot| slot.name.clone())
         .filter(|name| !settings.contains(name));
     let names: Vec<String> = settings.iter().cloned().chain(stored).collect();
+    let labels = widest(
+        ui,
+        names.iter().map(String::as_str),
+        egui::TextStyle::Monospace,
+    );
+    let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
     egui::Grid::new("setting_slots")
         .num_columns(2)
         .show(ui, |ui| {
             for name in names {
                 ui.monospace(&name);
                 let mut formula = slots.setting(&name).map(str::to_owned);
-                if formula_field(ui, &mut formula) {
+                if formula_field(ui, &mut formula, width) {
                     slots.set_setting(&name, formula.as_deref().unwrap_or_default());
                 }
                 ui.end_row();
@@ -508,11 +666,38 @@ fn slots(ui: &mut Ui, slots: &mut Slots, settings: &[String], check: &SynapseChe
     );
 }
 
-fn position_row(ui: &mut Ui, label: &str, slot: &mut Option<String>, units: &mut Units) {
+/// How wide the Fit / Pixels choice beside X and Y is.
+const UNITS_WIDTH: f32 = 90.0;
+
+/// The narrowest a formula field gets in a narrow panel, which then scrolls.
+const MIN_FIELD_WIDTH: f32 = 120.0;
+
+/// How wide the widest of `labels` is in `style`.
+fn widest<'a>(ui: &Ui, labels: impl IntoIterator<Item = &'a str>, style: egui::TextStyle) -> f32 {
+    let font = style.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    labels
+        .into_iter()
+        .map(|label| {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(label.to_owned(), font.clone(), color);
+            galley.size().x
+        })
+        .fold(0.0, f32::max)
+}
+
+fn position_row(
+    ui: &mut Ui,
+    label: &str,
+    slot: &mut Option<String>,
+    units: &mut Units,
+    width: f32,
+) {
     ui.label(label);
-    formula_field(ui, slot);
+    formula_field(ui, slot, width);
     egui::ComboBox::from_id_salt(label)
-        .width(90.0)
+        .width(UNITS_WIDTH)
         .selected_text(units_label(*units))
         .show_ui(ui, |ui| {
             for choice in [Units::Fit, Units::Pixels] {
@@ -529,13 +714,15 @@ fn units_label(units: Units) -> &'static str {
     }
 }
 
-/// A slot's formula field; blank stores `None`. Returns whether it changed.
-fn formula_field(ui: &mut Ui, slot: &mut Option<String>) -> bool {
+/// A slot's formula field, `width` wide; blank stores `None`. Returns whether it changed.
+fn formula_field(ui: &mut Ui, slot: &mut Option<String>, width: f32) -> bool {
     let mut text = slot.clone().unwrap_or_default();
     let field = TextEdit::singleline(&mut text)
         .code_editor()
         .hint_text("keeps Engram value")
-        .desired_width(f32::INFINITY);
+        // WHY: a grid cell caps the desired width at last frame's column; a minimum is kept.
+        .min_size(egui::vec2(width, 0.0))
+        .desired_width(width);
     let changed = ui.add(field).changed();
     if changed {
         *slot = (!text.trim().is_empty()).then_some(text);
@@ -544,7 +731,7 @@ fn formula_field(ui: &mut Ui, slot: &mut Option<String>) -> bool {
 }
 
 /// The preset picked, the shape's settings and the values only that shape has.
-fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
+fn what_it_draws(ui: &mut Ui, engram: &mut Engram, fonts: &SystemFonts) {
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.label("Shape");
@@ -565,7 +752,7 @@ fn what_it_draws(ui: &mut Ui, engram: &mut Engram) {
     }
     setting_rows(ui, engram);
     if let Some(text) = engram.text_mut() {
-        text_values(ui, text);
+        text_values(ui, text, fonts);
     }
     if let Some(line) = engram.line_mut() {
         end_caps(ui, &mut line.end_caps);
@@ -586,7 +773,22 @@ fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
                 let edited = match setting.value() {
                     SettingValue::Number(mut value) => {
                         let range = setting_range(setting.name());
-                        ui.add(egui::DragValue::new(&mut value).speed(0.5).range(range));
+                        let field = egui::DragValue::new(&mut value).speed(0.5).range(range);
+                        let field = if setting.name() == "WrapWidth" {
+                            field.custom_formatter(|value, _| {
+                                if value <= 0.0 {
+                                    "window edge".to_owned()
+                                } else {
+                                    format!("{value}")
+                                }
+                            })
+                        } else {
+                            field
+                        };
+                        let response = ui.add(field);
+                        if let Some(help) = setting_help(setting.name()) {
+                            response.on_hover_text(help);
+                        }
                         SettingValue::Number(value)
                     }
                     SettingValue::OnOff(mut on) => {
@@ -604,6 +806,18 @@ fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
                 ui.end_row();
             }
         });
+}
+
+/// What a setting's field says when hovered; most say nothing more than their name.
+fn setting_help(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "WrapWidth" => {
+            "How wide a line gets before its words go on to the next, in logical pixels. 0 wraps at \
+             the window's edge, so words never run off it."
+        }
+        "TypeWriterSpeed" => "Characters a second. 0 shows the whole text at once.",
+        _ => return None,
+    })
 }
 
 /// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
@@ -625,21 +839,12 @@ fn setting_range(name: &str) -> RangeInclusive<f64> {
     }
 }
 
-fn text_values(ui: &mut Ui, text: &mut Text) {
+fn text_values(ui: &mut Ui, text: &mut Text, fonts: &SystemFonts) {
     ui.horizontal(|ui| {
         ui.label("Text");
         ui.add(TextEdit::singleline(&mut text.content).desired_width(f32::INFINITY));
     });
-    ui.horizontal(|ui| {
-        ui.label("Font");
-        let mut family = text.font_family.clone().unwrap_or_default();
-        let field = TextEdit::singleline(&mut family)
-            .hint_text("bundled font")
-            .desired_width(f32::INFINITY);
-        if ui.add(field).changed() {
-            text.font_family = (!family.trim().is_empty()).then_some(family);
-        }
-    });
+    font_choice(ui, &mut text.font_family, fonts);
     ui.horizontal(|ui| {
         ui.label("Align");
         for (alignment, label) in [
@@ -649,7 +854,27 @@ fn text_values(ui: &mut Ui, text: &mut Text) {
         ] {
             ui.radio_value(&mut text.alignment, alignment, label);
         }
-    });
+    })
+    .response
+    .on_hover_text(
+        "Where the lines sit in the Text's box: as wide as WrapWidth, or the window when that is \
+         0, placed by X and Y.",
+    );
+    ui.horizontal(|ui| {
+        ui.label("Lines grow");
+        for (grows, label) in [
+            (TextGrowth::Up, "up"),
+            (TextGrowth::Both, "both ways"),
+            (TextGrowth::Down, "down"),
+        ] {
+            ui.radio_value(&mut text.grows, grows, label);
+        }
+    })
+    .response
+    .on_hover_text(
+        "For words of several lines, such as a chat history: up keeps the newest line where X and \
+         Y place it, and the older ones rise above it.",
+    );
 }
 
 fn end_caps(ui: &mut Ui, caps: &mut EndCaps) {
@@ -769,6 +994,63 @@ fn remove_button(ui: &mut Ui) -> bool {
     ui.small_button("×").on_hover_text("Remove").clicked()
 }
 
+/// What the font list calls the bundled font.
+const BUNDLED_FONT: &str = "Bundled font";
+
+/// The font picker: the bundled font, then every installed family, narrowed by what is typed in
+/// its search field. A family not installed on this computer says it is drawn in the bundled
+/// font (`docs/vizlet-and-node-system.md`, Text Properties).
+fn font_choice(ui: &mut Ui, family: &mut Option<String>, fonts: &SystemFonts) {
+    ui.horizontal(|ui| {
+        ui.label("Font");
+        let search_id = ui.scope_id().with("font_search");
+        egui::ComboBox::from_id_salt("font_family")
+            .selected_text(family.as_deref().unwrap_or(BUNDLED_FONT))
+            .width(ui.available_width())
+            .height(400.0)
+            // WHY: a click in the search field must not close the list.
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(ui, |ui| {
+                let mut search: String =
+                    ui.data(|data| data.get_temp(search_id)).unwrap_or_default();
+                let field = TextEdit::singleline(&mut search).hint_text("search fonts");
+                if ui.add(field).changed() {
+                    ui.data_mut(|data| data.insert_temp(search_id, search.clone()));
+                }
+                if ui
+                    .selectable_label(family.is_none(), BUNDLED_FONT)
+                    .clicked()
+                {
+                    *family = None;
+                    ui.close();
+                }
+                let Some(installed) = fonts.families() else {
+                    ui.weak("Looking for the installed fonts…");
+                    return;
+                };
+                let search = search.to_lowercase();
+                let matching = installed
+                    .iter()
+                    .filter(|name| name.to_lowercase().contains(&search));
+                for name in matching {
+                    let picked = family.as_deref() == Some(name.as_str());
+                    if ui.selectable_label(picked, name).clicked() {
+                        *family = Some(name.clone());
+                        ui.close();
+                    }
+                }
+            });
+    });
+    if let Some(name) = family.as_deref()
+        && fonts.has(name) == Some(false)
+    {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!("⚠ {name} is not installed on this computer: drawn in the bundled font"),
+        );
+    }
+}
+
 fn error_line(ui: &mut Ui, error: Option<&impl ToString>) {
     if let Some(error) = error {
         ui.colored_label(
@@ -809,12 +1091,90 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::RawInput;
+    use eframe::egui::{Pos2, RawInput, Rect, Vec2};
     use starvizion_model::{Endpoint, GraphPosition, Look, Preset};
 
     use super::*;
     use crate::editor_view::{self, EditorPart, PanelWidths};
     use crate::shell::RightTab;
+
+    #[test]
+    fn the_formula_fields_take_the_width_of_the_panel() {
+        let context = egui::Context::default();
+        let mut filled = Slots::default();
+        let check = SynapseCheck::default();
+        let settings = vec!["TypeWriterSpeed".to_owned()];
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 900.0));
+        // WHY: a grid settles its columns over passes; a field must be wide from the second on.
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                ..RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                slots(ui, &mut filled, &settings, true, &check);
+            });
+            output.textures_delta.clear();
+        }
+        let fields: Vec<Rect> = context.viewport(|viewport| {
+            let widgets = &viewport.prev_pass.widgets;
+            let layers: Vec<_> = widgets.layer_ids().collect();
+            layers
+                .into_iter()
+                .flat_map(|layer| widgets.get_layer(layer))
+                .filter(|widget| widget.sense.senses_drag() && widget.sense.is_focusable())
+                .map(|widget| widget.rect)
+                .collect()
+        });
+        assert_eq!(
+            fields.len(),
+            8,
+            "X, Y, Rotation, Colour, Glow, Opacity, Text, a setting"
+        );
+        for field in &fields {
+            assert!(field.width() > 200.0, "too narrow: {field:?}");
+            assert!(field.right() <= 400.0, "wider than the panel: {field:?}");
+        }
+    }
+
+    #[test]
+    fn the_text_slot_is_a_field_with_a_text_engram_or_a_formula_kept() {
+        let mut graph = Graph::default();
+        let mut library = Library::default();
+        let mut synapse = Synapse::new("Chat");
+        let objects = [synapse.add_object(), synapse.add_object()];
+        let kind = NodeKind::Synapse(synapse.id());
+        library.insert_synapse(synapse);
+        let at = GraphPosition::default();
+        let node = graph.add_node(kind, at, &library).unwrap();
+        let mut plug = |preset: &str, object: PinId| {
+            let look = Look::solid(Rgba::WHITE);
+            let engram = Engram::new(preset, Preset::named(preset).unwrap(), look);
+            let kind = NodeKind::Engram(engram.id());
+            library.insert_engram(engram);
+            let from = graph.add_node(kind, at, &library).unwrap();
+            let fixed = Endpoint {
+                node: from,
+                port: Port::Fixed,
+            };
+            let to = Endpoint {
+                node,
+                port: Port::Pin(object),
+            };
+            graph.connect(fixed, to, &library).unwrap();
+            takes_text(&graph, node, &library)
+        };
+
+        let with_rectangle = plug("Rectangle", objects[0]);
+        assert!(!with_rectangle);
+        assert!(!text_slot_shown(with_rectangle, None));
+        let kept = "ChatMessage".to_owned();
+        assert!(text_slot_shown(with_rectangle, Some(&kept)));
+        assert!(
+            plug("Text", objects[1]),
+            "a Text Engram beside the Rectangle"
+        );
+    }
 
     #[test]
     fn renaming_an_unwired_input_renames_its_formulas() {

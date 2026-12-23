@@ -3,14 +3,18 @@
 //! Synapses changed on them, is the runtime's work (`runtime.rs`).
 //!
 //! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
-//! drawn natively (Render slice 12); the effects are not yet.
+//! drawn natively (Render slice 12), and so are a drop shadow and a Text's font, bold and italic
+//! (D55); glow, edge fade and edge line are not yet. How much a type-writer Text shows is
+//! `typewriter.rs`'s work, each frame.
 
-use eframe::egui::{Align2, Color32, Pos2, Rect, Vec2, pos2};
+use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     CaptureBackground, EndCaps, Engram, Paint, Point, Rgba, SettingValue, Shape, TextAlignment,
-    Vizlet,
+    TextGrowth, Vizlet,
 };
-use starvizion_render::{Caps, Dashes, Form, GradientStop, Layer, Primitive, Style, Turn};
+use starvizion_render::{
+    Caps, Dashes, Form, GradientStop, Layer, Primitive, Shadow, Style, TextFont, Turn,
+};
 
 /// The most sides, points or ticks a shape is drawn with.
 // WHY: a count driven by a Synapse could run away to millions and stall the window's drawing
@@ -29,6 +33,17 @@ pub struct Picture {
     pub layers: Vec<Layer>,
     /// Filled before the layers: transparent, or a capture window's solid colour.
     pub background: Color32,
+    /// The Texts whose type-writer is on.
+    pub typewriters: Vec<TypeWriter>,
+}
+
+/// A Text layer whose words appear a character at a time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypeWriter {
+    /// Its place in [`Picture::layers`].
+    pub layer: usize,
+    /// Characters a second.
+    pub speed: f64,
 }
 
 /// An Engram on its way to a window, as the Synapses before it left it: its stored values with
@@ -61,12 +76,31 @@ impl DrawnEngram {
 pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngram>) -> Picture {
     let size = vizlet.window.size;
     let half = Vec2::new(size.width(), size.height()) / 2.0;
-    Picture {
-        layers: engrams
-            .filter_map(|drawn| drawn_layer(drawn, half))
-            .collect(),
-        background: background(vizlet),
+    let mut layers = Vec::new();
+    let mut typewriters = Vec::new();
+    for drawn in engrams {
+        let Some(layer) = drawn_layer(drawn, half) else {
+            continue;
+        };
+        if let Some(speed) = typewriter_speed(&drawn.engram) {
+            typewriters.push(TypeWriter {
+                layer: layers.len(),
+                speed,
+            });
+        }
+        layers.push(layer);
     }
+    Picture {
+        layers,
+        background: background(vizlet),
+        typewriters,
+    }
+}
+
+/// The type-writer speed of a Text whose type-writer is on.
+fn typewriter_speed(engram: &Engram) -> Option<f64> {
+    let typing = matches!(engram.shape(), Shape::Text(_)) && on_off(engram, "TypeWriter");
+    typing.then(|| f64::from(number(engram, "TypeWriterSpeed")))
 }
 
 /// `drawn` in a window whose centre is `half` from its top left corner. Its size anchor stops at
@@ -75,6 +109,22 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let from_centre = Vec2::new(to_f32(drawn.x), to_f32(drawn.y)).clamp(-half, half);
     let anchor_at = half.to_pos2() + from_centre;
     let mut layer = layer(&drawn.engram, anchor_at)?;
+    if let Primitive::Text {
+        anchor,
+        alignment,
+        size,
+        wrap,
+        ..
+    } = &mut layer.primitive
+    {
+        let (left, right) = text_box(&drawn.engram, anchor.x, *size, half.x * 2.0);
+        anchor.x = match alignment.x() {
+            Align::Min => left,
+            Align::Center => (left + right) / 2.0,
+            Align::Max => right,
+        };
+        *wrap = right - left;
+    }
     let degrees = drawn.rotation.rem_euclid(360.0);
     if degrees != 0.0 {
         layer.turn = Some(Turn {
@@ -83,6 +133,21 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
         });
     }
     Some(layer)
+}
+
+/// The left and right edges of a Text's box (D57): `WrapWidth` wide, or the window's width when
+/// it is 0, placed at `x` by the Engram's size anchor as any shape is, and stopped at the
+/// window's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
+/// Never narrower than the font size, so a word still shows a letter to a line.
+fn text_box(engram: &Engram, x: f32, size: f32, window: f32) -> (f32, f32) {
+    let asked = number(engram, "WrapWidth");
+    let width = if asked > 0.0 { asked } else { window };
+    // WHY: the size anchor runs from -1 (the box's left edge on X) to 1 (its right edge).
+    let anchor = to_f32(engram.anchors.size.x());
+    let left = (x - width * (anchor + 1.0) / 2.0).max(0.0);
+    let right = (left + width).min(window);
+    let left = left.min(right - size).max(0.0);
+    (left, right.max(left + size))
 }
 
 /// Where the rotation pivot of `engram` is with its size anchor at `anchor_at`.
@@ -137,9 +202,16 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         // the centre instead of its anchor (Krondor, 2026-12-11).
         Shape::Text(text) => Primitive::Text {
             anchor: center,
-            alignment: text_alignment(text.alignment),
+            alignment: text_alignment(text.alignment, text.grows),
             content: text.content.clone(),
             size: number(engram, "FontSize"),
+            font: TextFont {
+                family: text.font_family.clone(),
+                bold: on_off(engram, "Bold"),
+                italic: on_off(engram, "Italic"),
+            },
+            shown: None,
+            wrap: f32::INFINITY,
         },
         shape => {
             let form = form(engram, shape);
@@ -154,6 +226,10 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         paint: paint(&look.color),
         opacity: to_f32(look.opacity),
         turn: None,
+        shadow: look.shadow.map(|shadow| Shadow {
+            offset: Vec2::new(to_f32(shadow.x), to_f32(shadow.y)),
+            color: color32(shadow.color),
+        }),
     })
 }
 
@@ -354,13 +430,20 @@ fn color32(color: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
-/// Where the anchor sits on the text: its left end, its middle or its right end.
-fn text_alignment(alignment: TextAlignment) -> Align2 {
-    match alignment {
-        TextAlignment::Left => Align2::LEFT_CENTER,
-        TextAlignment::Center => Align2::CENTER_CENTER,
-        TextAlignment::Right => Align2::RIGHT_CENTER,
-    }
+/// Where the anchor sits on the text: its left end, its middle or its right end, and its bottom
+/// for a Text growing up, its top for one growing down, its middle for one growing both ways.
+fn text_alignment(alignment: TextAlignment, grows: TextGrowth) -> Align2 {
+    let x = match alignment {
+        TextAlignment::Left => Align::LEFT,
+        TextAlignment::Center => Align::Center,
+        TextAlignment::Right => Align::RIGHT,
+    };
+    let y = match grows {
+        TextGrowth::Up => Align::BOTTOM,
+        TextGrowth::Both => Align::Center,
+        TextGrowth::Down => Align::TOP,
+    };
+    Align2([x, y])
 }
 
 #[cfg(test)]
@@ -519,7 +602,123 @@ mod tests {
                 alignment: Align2::CENTER_CENTER,
                 content: "Text".to_owned(),
                 size: 16.0,
+                font: TextFont::default(),
+                shown: None,
+                wrap: f32::INFINITY,
             }
+        );
+    }
+
+    #[test]
+    fn a_texts_box_is_the_window_or_its_wrap_width_placed_by_its_size_anchor() {
+        let mut label = engram("Text", Rgba::WHITE);
+        assert_eq!(
+            text_box(&label, 150.0, 16.0, 300.0),
+            (0.0, 300.0),
+            "the window"
+        );
+        assert_eq!(
+            text_box(&label, 250.0, 16.0, 300.0),
+            (100.0, 300.0),
+            "stopped at the window's edge"
+        );
+        for setting in label.settings_mut() {
+            if setting.name() == "WrapWidth" {
+                setting.set(SettingValue::Number(100.0)).unwrap();
+            }
+        }
+        assert_eq!(text_box(&label, 150.0, 16.0, 300.0), (100.0, 200.0));
+        label.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
+        assert_eq!(
+            text_box(&label, 150.0, 16.0, 300.0),
+            (150.0, 250.0),
+            "its left edge on X"
+        );
+        assert_eq!(
+            text_box(&label, 299.0, 16.0, 300.0),
+            (284.0, 300.0),
+            "a letter still fits"
+        );
+    }
+
+    #[test]
+    fn left_centre_and_right_align_a_texts_lines_inside_its_box() {
+        let mut label = engram("Text", Rgba::WHITE);
+        for setting in label.settings_mut() {
+            if setting.name() == "WrapWidth" {
+                setting.set(SettingValue::Number(200.0)).unwrap();
+            }
+        }
+        let placed = |label: &Engram| {
+            let drawn = DrawnEngram {
+                engram: label.clone(),
+                x: 0.0,
+                y: 0.0,
+                rotation: 0.0,
+            };
+            let layer = drawn_layer(&drawn, Vec2::new(150.0, 100.0)).unwrap();
+            let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
+                panic!("{:?}", layer.primitive);
+            };
+            (anchor.x, wrap)
+        };
+        for (alignment, x) in [
+            (TextAlignment::Left, 50.0),
+            (TextAlignment::Center, 150.0),
+            (TextAlignment::Right, 250.0),
+        ] {
+            label.text_mut().unwrap().alignment = alignment;
+            assert_eq!(placed(&label), (x, 200.0), "{alignment:?}");
+        }
+    }
+
+    #[test]
+    fn a_texts_font_bold_italic_shadow_and_type_writer_reach_its_layer() {
+        let mut label = engram("Text", Rgba::WHITE);
+        label.text_mut().unwrap().font_family = Some("DejaVu Sans".to_owned());
+        for setting in label.settings_mut() {
+            let value = match setting.name() {
+                "Bold" | "Italic" | "TypeWriter" => SettingValue::OnOff(true),
+                "TypeWriterSpeed" => SettingValue::Number(30.0),
+                _ => continue,
+            };
+            setting.set(value).unwrap();
+        }
+        label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
+        let layer = layer(&label, CENTER).unwrap();
+        let Primitive::Text { font, .. } = &layer.primitive else {
+            panic!("{:?}", layer.primitive);
+        };
+        let expected = TextFont {
+            family: Some("DejaVu Sans".to_owned()),
+            bold: true,
+            italic: true,
+        };
+        assert_eq!(*font, expected);
+        assert_eq!(
+            layer.shadow,
+            Some(Shadow {
+                offset: Vec2::new(2.0, 2.0),
+                color: Color32::from_rgba_unmultiplied(0, 0, 0, 153),
+            })
+        );
+        assert_eq!(typewriter_speed(&label), Some(30.0));
+        assert_eq!(typewriter_speed(&engram("Rectangle", Rgba::WHITE)), None);
+    }
+
+    #[test]
+    fn a_text_growing_up_is_anchored_at_its_bottom_and_down_at_its_top() {
+        assert_eq!(
+            text_alignment(TextAlignment::Left, TextGrowth::Up),
+            Align2::LEFT_BOTTOM
+        );
+        assert_eq!(
+            text_alignment(TextAlignment::Center, TextGrowth::Both),
+            Align2::CENTER_CENTER
+        );
+        assert_eq!(
+            text_alignment(TextAlignment::Right, TextGrowth::Down),
+            Align2::RIGHT_TOP
         );
     }
 

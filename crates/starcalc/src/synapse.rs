@@ -778,6 +778,42 @@ mod tests {
     }
 
     #[test]
+    fn a_text_output_that_never_succeeded_is_empty_then_keeps_its_last_good_text() {
+        let mut synapse = builder();
+        synapse
+            .add_output("\"Speed: \" + format(a / b, 1)", Text)
+            .unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(0);
+
+        synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state);
+        assert_eq!(state.output(0), Value::Text(""));
+        assert_eq!(state.output_failure(0), Some(EvalError::DivisionByZero));
+
+        synapse.evaluate(&inputs(1.0, 4.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state);
+        assert_eq!(state.output(0), Value::Text("Speed: 0.3"));
+    }
+
+    #[test]
+    fn a_text_local_built_with_plus_is_read_by_what_comes_after_it() {
+        let mut synapse = SynapseBuilder::new();
+        synapse.add_input("author", Text).unwrap();
+        synapse.add_input("message", Text).unwrap();
+        synapse
+            .add_local("line", "author + \": \" + message")
+            .unwrap();
+        synapse.add_output("line + \"!\"", Text).unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(0);
+
+        let texts = [Value::Text("NightOwl"), Value::Text("o7")];
+        synapse.evaluate(&texts, &[], STILL, &mut state);
+
+        assert_eq!(state.output(0), Value::Text("NightOwl: o7!"));
+    }
+
+    #[test]
     fn smooth_and_rising_remember_across_evaluations() {
         let mut synapse = builder();
         synapse.add_local("pressed", "rising(fire)").unwrap();

@@ -7,6 +7,7 @@
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
@@ -16,6 +17,7 @@ use tracing::Level;
 
 use crate::device_names::DeviceNames;
 use crate::editor_view::{EditorPart, PanelWidths};
+use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
@@ -25,6 +27,7 @@ use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
+use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
@@ -48,6 +51,8 @@ pub struct StarVizionApp {
     graph_editor: GraphEditor,
     /// The windows of the Vizlets switched on.
     windows: VizletWindows,
+    /// The installed fonts a Text Engram can be drawn in, looked for at start.
+    fonts: Arc<SystemFonts>,
     /// Evaluates the shown Vizlets.
     runtime: Runtime,
     started: Instant,
@@ -106,7 +111,8 @@ impl StarVizionApp {
                 (Library::default(), Err(error))
             }
         };
-        let windows = VizletWindows::load(&library, own_windows);
+        let fonts = SystemFonts::search();
+        let windows = VizletWindows::load(&library, own_windows, Arc::clone(&fonts));
         let graph_editor = GraphEditor::restore(layout.tabs.clone(), &library);
         StarVizionApp {
             shell: layout.placement.shell.clone(),
@@ -120,6 +126,7 @@ impl StarVizionApp {
             autosave,
             graph_editor,
             windows,
+            fonts,
             runtime: Runtime::default(),
             started: Instant::now(),
             evaluations: PerSecond::default(),
@@ -182,18 +189,32 @@ impl StarVizionApp {
         }
     }
 
+    /// Renames a Vizlet from the Library view: its open tab and its file take the name too.
+    fn rename_vizlet(&mut self, id: VizletId, name: String) {
+        let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
+            return;
+        };
+        tracing::info!(from = %vizlet.name, to = %name, "Vizlet renamed");
+        vizlet.name = name;
+        self.vizlet_changed(vizlet);
+    }
+
     /// Evaluates what changed in the shown Vizlets and hands their windows what to draw. `tick`
     /// is true once per frame.
     fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
         let now = self.started.elapsed().as_secs_f64();
         let shown = self.windows.shown();
+        let readings = Readings {
+            signals: &self.signals,
+            sources: self.youtube.sources(),
+        };
         let evaluated = self
             .runtime
-            .update(shown, &self.library, &self.signals, now, tick);
+            .update(shown, &self.library, readings, now, tick);
         let redrawn = self.windows.update(context, &self.library, &self.runtime);
         self.evaluations.add(evaluated, now);
         self.redraws.add(redrawn, now);
-        if self.runtime.ticks() {
+        if self.runtime.ticks(&self.youtube.sources()) {
             context.request_repaint();
         } else if self.evaluations.is_settling() || self.redraws.is_settling() {
             // WHY: with nothing left to do no frame would come to show the counts fall to 0.
@@ -335,6 +356,7 @@ impl StarVizionApp {
                     &mut self.library,
                     &self.signals,
                     &mut self.names,
+                    &self.fonts,
                 );
                 changed.extend(edits.items);
                 open_window_tab |= edits.open_window_tab;
@@ -475,6 +497,7 @@ impl eframe::App for StarVizionApp {
                 }
                 Some(LibraryAction::Show(id, shown)) => self.windows.set_shown(id, shown),
                 Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
+                Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
                 None => {}
             },
             View::Editor => self.editor(ui),

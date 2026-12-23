@@ -355,8 +355,8 @@ pub enum EvalError {
     /// A slot read `engram.<name>` for an Engram whose shape has no setting of that name. The slot
     /// fails for that Engram only (Alan, 2026-12-11, D41).
     MissingEngramSetting,
-    /// Something StarCalc compiles but does not evaluate yet: `format()` and joining text (slice 7).
-    NotYetSupported(&'static str),
+    /// `format(number, decimals)` with decimals that are not a whole number from 0 to 10.
+    FormatDecimals,
 }
 
 impl fmt::Display for EvalError {
@@ -374,7 +374,10 @@ impl fmt::Display for EvalError {
             }
             Self::LocalFailed => write!(f, "a local it reads failed"),
             Self::MissingEngramSetting => write!(f, "this Engram has no setting it reads"),
-            Self::NotYetSupported(what) => write!(f, "{what} is not supported yet"),
+            Self::FormatDecimals => write!(
+                f,
+                "`format()` takes a whole number of decimals from 0 to 10"
+            ),
         }
     }
 }

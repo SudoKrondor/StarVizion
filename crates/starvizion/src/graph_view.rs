@@ -23,7 +23,7 @@ use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
     NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, Signal,
-    SignalKind, SynapseKind, ValueType, Vizlet,
+    SignalKind, SourceSignal, SynapseKind, ValueType, Vizlet,
 };
 
 use crate::pin_names;
@@ -205,6 +205,9 @@ pub enum Piece {
 pub enum Socket {
     /// Adds an Object pin: an Engram or another Synapse's drawing.
     Object,
+    /// Adds an input of any value type, text included, named after what is dropped, for the
+    /// Synapse's formulas to read: a data source's field such as a chat message (D54).
+    Value,
 }
 
 /// What a pin is in the model.
@@ -276,6 +279,33 @@ pub struct SignalLabels {
     /// The user's own name for it, which renaming its piece starts from: "Roll (L)", or the
     /// piece's name when it has none.
     pub name: String,
+}
+
+/// How a data source's field is shown (D53). Its names are the field's own: it is not renamed.
+pub fn source_labels(signal: &SourceSignal) -> SignalLabels {
+    let piece = pin_names::source_piece_name(signal);
+    SignalLabels {
+        title: signal.label(),
+        name: piece.clone(),
+        piece,
+    }
+}
+
+/// The line under a data source field's title: how long a `showing` field stays true, how many
+/// lines a `history` holds, or that StarVizion has no such field.
+fn source_summary(signal: &SourceSignal) -> Option<String> {
+    if signal.value_type().is_none() {
+        Some("not a field StarVizion has".to_owned())
+    } else if signal.is_showing() {
+        Some(format!(
+            "true for {} s after each",
+            signal.showing_seconds()
+        ))
+    } else if signal.is_history() {
+        Some(format!("the latest {} lines", signal.history_lines()))
+    } else {
+        None
+    }
 }
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates
@@ -622,6 +652,29 @@ fn describe(
                 size: None,
             }
         }
+        NodeKind::Source(signal) => {
+            let labels = source_labels(signal);
+            let outputs = signal.value_type().map(|value_type| GraphPin {
+                label: labels.piece.clone(),
+                nib: Nib::Value(value_type),
+                role: PinRole::Port(Port::Fixed),
+                socket: false,
+                name_of: None,
+                row: None,
+            });
+            GraphNode {
+                source,
+                title: labels.title,
+                tint: Tint::Signal,
+                kind: Kind::Signal,
+                badge: None,
+                summary: source_summary(signal),
+                inputs: Vec::new(),
+                outputs: outputs.into_iter().collect(),
+                synapse: None,
+                size: None,
+            }
+        }
         NodeKind::Synapse(item) => {
             let Some(synapse) = library.synapse(*item) else {
                 return GraphNode {
@@ -818,6 +871,14 @@ fn synapse_pins(
             row: None,
         });
     }
+    inputs.push(GraphPin {
+        label: "drop a Signal or value here".to_owned(),
+        nib: Nib::Value(ValueType::Text),
+        role: PinRole::Socket(Socket::Value),
+        socket: true,
+        name_of: None,
+        row: None,
+    });
     let mut outputs = vec![half(Nib::Value(ValueType::Number))];
     outputs.extend(synapse.outputs().iter().map(|output| GraphPin {
         label: output.name.clone(),
@@ -886,6 +947,8 @@ fn drawing_slot(graph: &Graph, library: &Library, to: Endpoint, empty: &str) -> 
 fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
     match (&graph.node(from.node)?.kind, from.port) {
         (NodeKind::Signal(signal), _) => Some(NameOf::Signal(signal.clone())),
+        // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
+        (NodeKind::Source(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
         (_, Port::Pin(pin)) => Some(NameOf::Output(from.node, pin)),
         (_, Port::VizletWidth | Port::VizletHeight) => None,
@@ -1065,7 +1128,14 @@ mod tests {
         );
         assert_eq!(xy.inputs[1].row, Some(0));
         let after_rows = &labels(&xy.inputs)[1 + rows.len()..];
-        assert_eq!(after_rows, ["Orange Circle", "drop an Engram here"]);
+        assert_eq!(
+            after_rows,
+            [
+                "Orange Circle",
+                "drop an Engram here",
+                "drop a Signal or value here"
+            ]
+        );
         assert_eq!(labels(&xy.outputs), ["", "XY Position"]);
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
         assert_eq!(
@@ -1143,7 +1213,7 @@ mod tests {
             (&xy_names[..3], &xy_names[circle..]),
             (
                 &[None, Some(NameOf::Signal(signal)), None][..],
-                &[item(chain.circle), None][..]
+                &[item(chain.circle), None, None][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );

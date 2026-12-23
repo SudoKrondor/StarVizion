@@ -14,4 +14,4 @@ mod layer;
 pub use figure::{Caps, Dashes, Figure};
 pub use form::Form;
 pub use gradient::GradientStop;
-pub use layer::{Layer, Paint, Primitive, Style, Turn, paint};
+pub use layer::{Face, Layer, Paint, Primitive, Shadow, Style, TextFont, Turn, paint};

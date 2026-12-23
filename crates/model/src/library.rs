@@ -74,7 +74,7 @@ impl Library {
                 continue;
             }
             let gone = match node.kind {
-                NodeKind::Signal(_) => None,
+                NodeKind::Signal(_) | NodeKind::Source(_) => None,
                 NodeKind::Synapse(item) => {
                     self.synapses.remove(&item).map(|_| ItemId::Synapse(item))
                 }
@@ -127,7 +127,7 @@ impl Library {
     /// and for an item that is not in the library.
     fn copy_item(&mut self, kind: &NodeKind) -> Option<(NodeKind, Item)> {
         match kind {
-            NodeKind::Signal(_) => None,
+            NodeKind::Signal(_) | NodeKind::Source(_) => None,
             NodeKind::Synapse(id) => {
                 let copy = self.synapse(*id)?.duplicate();
                 self.insert_synapse(copy.clone());

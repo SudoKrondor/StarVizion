@@ -5,8 +5,8 @@ use std::num::NonZeroU16;
 
 use starvizion_model::{
     DeviceIdentity, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Signal, SignalKind, Synapse,
-    SynapseKind, ValueType,
+    NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Signal, SignalKind, SourceSignal,
+    Synapse, SynapseKind, ValueType,
 };
 
 /// A library and an empty graph to build in.
@@ -641,4 +641,93 @@ fn a_vizlet_size_wire_is_one_wire_per_input_like_any_other() {
         matches!(again, Err(GraphError::InputTaken { .. })),
         "{again:?}"
     );
+}
+
+#[test]
+fn a_youtube_field_wires_into_an_input_of_its_type_only() {
+    let mut bench = Bench::new();
+    let author = bench.add(NodeKind::Source(SourceSignal::new(
+        "youtube",
+        "superchat.author",
+    )));
+    let mut banner = Synapse::new("Banner");
+    let text = banner.add_input("Author", ValueType::Text);
+    let number = banner.add_input("Amount", ValueType::Number);
+    let node = bench.synapse(banner);
+
+    bench.connect(fixed(author), pin(node, text)).unwrap();
+    let refused = bench.connect(fixed(author), pin(node, number)).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "YouTube superchat.author gives text, but Banner takes a number"
+    );
+    assert_eq!(bench.synapse_kind(node), SynapseKind::Sensory);
+}
+
+#[test]
+fn a_field_can_be_in_a_graph_twice_and_one_it_does_not_have_has_no_output() {
+    let mut bench = Bench::new();
+    let field = || NodeKind::Source(SourceSignal::new("youtube", "chat.message"));
+    bench.add(field());
+    bench.add(field());
+    let unknown = bench.add(NodeKind::Source(SourceSignal::new(
+        "twitch",
+        "raid.viewers",
+    )));
+    let mut synapse = Synapse::new("Raid");
+    let input = synapse.add_input("Viewers", ValueType::Number);
+    let node = bench.synapse(synapse);
+
+    let refused = bench.connect(fixed(unknown), pin(node, input));
+    assert!(
+        matches!(refused, Err(GraphError::NoSuchOutput { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn only_a_showing_field_takes_seconds() {
+    let mut bench = Bench::new();
+    let showing = bench.add(NodeKind::Source(SourceSignal::new(
+        "youtube",
+        "chat.showing",
+    )));
+    let age = bench.add(NodeKind::Source(SourceSignal::new("youtube", "chat.age")));
+    let seconds = std::num::NonZeroU16::new(8).unwrap();
+
+    assert!(bench.graph.set_showing_seconds(showing, seconds));
+    assert!(
+        !bench.graph.set_showing_seconds(showing, seconds),
+        "the same again"
+    );
+    assert!(!bench.graph.set_showing_seconds(age, seconds));
+    let NodeKind::Source(signal) = &bench.graph.node(showing).unwrap().kind else {
+        panic!("a source field");
+    };
+    assert_eq!(signal.showing_seconds(), 8);
+}
+
+#[test]
+fn only_a_history_field_takes_a_line_count() {
+    let mut bench = Bench::new();
+    let history = bench.add(NodeKind::Source(SourceSignal::new(
+        "youtube",
+        "chat.history",
+    )));
+    let message = bench.add(NodeKind::Source(SourceSignal::new(
+        "youtube",
+        "chat.message",
+    )));
+    let lines = std::num::NonZeroU8::new(12).unwrap();
+
+    assert!(bench.graph.set_history_lines(history, lines));
+    assert!(
+        !bench.graph.set_history_lines(history, lines),
+        "the same again"
+    );
+    assert!(!bench.graph.set_history_lines(message, lines));
+    let NodeKind::Source(signal) = &bench.graph.node(history).unwrap().kind else {
+        panic!("a source field");
+    };
+    assert_eq!(signal.history_lines(), 12);
 }

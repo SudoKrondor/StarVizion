@@ -88,10 +88,10 @@ pub fn property_rows(synapse: &Synapse, engrams: &[&Engram]) -> Vec<PropertyRow>
         FIELD_X => 0,
         FIELD_Y => 1,
         FIELD_COLOUR => 2,
-        FIELD_GLOW => 3,
-        FIELD_OPACITY => 4,
-        FIELD_ROTATION => 5,
-        FIELD_TEXT => 6,
+        FIELD_TEXT => 3,
+        FIELD_GLOW => 4,
+        FIELD_OPACITY => 5,
+        FIELD_ROTATION => 6,
         _ => 7,
     };
     let mut fields: Vec<_> = fields.into_iter().enumerate().collect();
@@ -147,7 +147,9 @@ fn row(synapse: &Synapse, field: &str, value_type: ValueType, only: Option<Strin
         field: field.to_owned(),
         label: label(field),
         value_type,
-        main: matches!(field, FIELD_X | FIELD_Y | FIELD_COLOUR),
+        // WHY: words are what a Text Engram is for, so its Text row is never behind "+ More"
+        // (Krondor, 2026-12-21). Only a Text Engram has the row at all.
+        main: matches!(field, FIELD_X | FIELD_Y | FIELD_COLOUR | FIELD_TEXT),
         only,
         drive,
         inverted,
@@ -694,6 +696,17 @@ mod tests {
         assert_eq!(corner.label, "Corner radius");
         assert!(rows.iter().all(|row| row.drive == Drive::NotWired));
         assert_eq!(bench.row("X").units, Some(Units::Fit));
+    }
+
+    #[test]
+    fn a_text_engrams_text_row_is_a_main_row_after_colour() {
+        let bench = bench(&[("Chat", "Text"), ("Box", "Rectangle")]);
+        let rows = bench.rows();
+        let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
+        assert_eq!(&fields[..4], ["X", "Y", "Colour", "Text"]);
+        let text = bench.row("Text");
+        assert!(text.main && text.shown_closed());
+        assert_eq!(text.only.as_deref(), Some("Chat only"));
     }
 
     #[test]

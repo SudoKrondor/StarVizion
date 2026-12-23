@@ -50,15 +50,18 @@ impl CompiledExpr {
         Memory::new(self.smooth_calls, self.rising_calls)
     }
 
-    /// Evaluates the expression against `frame`, without allocating. The value has
-    /// [`CompiledExpr::result_type`]'s type. Its `smooth()` and `rising()` calls read and update
-    /// `memory`; a call in a branch that is not taken leaves its slot as it was.
+    /// Evaluates the expression against `frame`. The value has [`CompiledExpr::result_type`]'s
+    /// type. Its `smooth()` and `rising()` calls read and update `memory`; a call in a branch that
+    /// is not taken leaves its slot as it was. Text it builds with `+` or `format()` is written
+    /// into `memory`'s buffers, which the value borrows, so this allocates only when a text grows
+    /// longer than any before it.
     ///
     /// # Errors
     ///
     /// Returns [`Halt::Failed`] with an [`EvalError`](crate::EvalError) for a runtime failure: division or `%` by
     /// zero, an infinite or NaN result, `clamp` with its minimum above its maximum, a failed local
-    /// it reads, an Engram setting the Engram does not have, or something not evaluated yet.
+    /// it reads, an Engram setting the Engram does not have, or `format()` with decimals that are
+    /// not a whole number from 0 to 10.
     /// Returns [`Halt::KeepEngramValue`] when a slot reads a gradient colour.
     ///
     /// # Panics
@@ -69,13 +72,13 @@ impl CompiledExpr {
     pub(crate) fn evaluate<'a>(
         &'a self,
         frame: &Frame<'a>,
-        memory: &mut Memory,
+        memory: &'a mut Memory,
     ) -> Result<Value<'a>, Halt> {
         assert!(
             memory.fits(self.smooth_calls, self.rising_calls),
             "the memory was made by this expression's `memory()`"
         );
-        evaluate::evaluate(&self.root, frame, memory)
+        evaluate::evaluate(&self.root, self.result_type, frame, memory)
     }
 
     /// Whether the expression is evaluated every frame, not only when an input changes (D22): it

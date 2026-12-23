@@ -1,13 +1,13 @@
 //! A wired input is named by what feeds it (D43): a Signal by its name in the device names, a
-//! Synapse output by its own name. When the source is renamed or replaced, the input and every
+//! data source's field by the field (D53), a Synapse output by its own name. When the source is renamed or replaced, the input and every
 //! formula of its Synapse that reads it follow. Run on the Vizlets that are loaded (a window or
 //! a tab open), so other files are never rewritten for a rename.
 
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port, Signal, Slots, Synapse, Vizlet,
-    file_safe_name,
+    Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port, Signal, Slots, SourceSignal, Synapse,
+    Vizlet, file_safe_name,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
@@ -79,6 +79,7 @@ fn wanted_names(
         };
         let source = match (&from.kind, wire.from.port) {
             (NodeKind::Signal(signal), _) => signal_names(signal, names, table),
+            (NodeKind::Source(signal), _) => Some(source_names(signal)),
             (NodeKind::Synapse(id), Port::Pin(pin)) => library
                 .synapse(*id)
                 .and_then(|source| output_names(source, pin)),
@@ -133,6 +134,25 @@ pub fn piece_name(signal: &Signal, names: &DeviceNames, table: &SignalTable) -> 
         .map(formula_name)
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| formula_name(&own))
+}
+
+/// A data source field's name for a pin, and with its source in front:
+/// `SuperchatAuthor`, `YouTube_SuperchatAuthor`.
+fn source_names(signal: &SourceSignal) -> (String, String) {
+    let plain = source_piece_name(signal);
+    let source = signal.data_source().map_or_else(
+        || formula_name(&signal.source),
+        |source| source.name.to_owned(),
+    );
+    let prefixed = format!("{source}_{plain}");
+    (plain, prefixed)
+}
+
+/// A data source field's piece name, the plain name an input it feeds gets: the field as a
+/// StarCalc name, `superchat.author` as `SuperchatAuthor`. Fields keep their own names: they
+/// are not renamed.
+pub fn source_piece_name(signal: &SourceSignal) -> String {
+    formula_name(&signal.field)
 }
 
 /// A Synapse output's name for a pin, and with its Synapse's name in front.
@@ -477,6 +497,25 @@ mod tests {
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now)[0], "Axis2");
         assert_eq!(now.slots.x.as_deref(), Some("Axis2"));
+    }
+
+    #[test]
+    fn a_youtube_field_names_its_input_after_the_field() {
+        let mut bench = Bench::new();
+        let mut synapse = Synapse::new("Banner");
+        let author = synapse.add_input("In1", ValueType::Text);
+        let showing = synapse.add_input("In2", ValueType::Boolean);
+        let node = bench.synapse(&synapse);
+        let field = |name| NodeKind::Source(SourceSignal::new("youtube", name));
+        let from = bench.add(field("superchat.author"));
+        bench.wire((from, Port::Fixed), (node, author));
+        let from = bench.add(field("superchat.showing"));
+        bench.wire((from, Port::Fixed), (node, showing));
+
+        bench.sync();
+
+        let now = bench.current(&synapse);
+        assert_eq!(input_names(&now), ["SuperchatAuthor", "SuperchatShowing"]);
     }
 
     #[test]

@@ -2,8 +2,11 @@
 //! `smooth()` and `rising()` calls, following the design doc's Language Rules (Runtime failures,
 //! Functions and evaluation) and Helper Functions.
 //!
-//! Evaluation walks the compiled tree on the stack: it allocates nothing and parses nothing. Every
-//! number it produces is checked, so nothing infinite or NaN gets past it.
+//! Evaluation walks the compiled tree on the stack: it parses nothing, and it allocates nothing
+//! once the text it builds fits the buffers its [`Memory`] keeps. Every number it produces is
+//! checked, so nothing infinite or NaN gets past it.
+
+use std::fmt::Write as _;
 
 use crate::color::Color;
 use crate::compile::Node;
@@ -13,8 +16,9 @@ use crate::functions::Function;
 use crate::kept::Kept;
 use crate::parser::{BinaryOp, UnaryOp};
 
-/// A value an expression reads or produces. Text borrows from the expression or the frame, so
-/// handing values around never allocates.
+/// A value an expression reads or produces. Text borrows from the expression, the frame or, for
+/// text the expression builds with `+` or `format()`, the expression's [`Memory`], so handing
+/// values around never allocates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Value<'a> {
     Number(f64),
@@ -76,7 +80,8 @@ pub(crate) struct Frame<'a> {
 }
 
 /// What one expression's `smooth()` and `rising()` calls remember between evaluations: a slot for
-/// each call, fixed when the expression is compiled, so two calls never share one.
+/// each call, fixed when the expression is compiled, so two calls never share one. It also keeps
+/// the buffers the expression builds text in, reused from one evaluation to the next.
 ///
 /// Made by [`CompiledExpr::memory`](crate::CompiledExpr::memory), owned by the caller and handed
 /// to every evaluation of that expression. A fresh memory is each call's first frame.
@@ -86,6 +91,11 @@ pub(crate) struct Memory {
     smoothed: Vec<Option<f64>>,
     /// Whether each `rising()` call's value was on last time, `None` before its first frame.
     was_on: Vec<Option<bool>>,
+    /// The text value of an expression whose result is text; the value borrows from it.
+    text: String,
+    /// Buffers for the two sides of a text `==` or `!=`, each taken out while in use, so a
+    /// comparison nested inside one side takes its own.
+    spare: Vec<String>,
 }
 
 impl Memory {
@@ -93,6 +103,8 @@ impl Memory {
         Self {
             smoothed: vec![None; smooth_calls],
             was_on: vec![None; rising_calls],
+            text: String::new(),
+            spare: Vec::new(),
         }
     }
 
@@ -104,14 +116,33 @@ impl Memory {
 
 type Evaluated<'a> = Result<Value<'a>, Halt>;
 
-/// Evaluates a compiled expression's tree.
+/// Evaluates a compiled expression's tree, whose value has `result_type`. A text value borrows
+/// from `memory`.
 pub(crate) fn evaluate<'a>(
     node: &'a Node,
+    result_type: ValueType,
     frame: &Frame<'a>,
-    memory: &mut Memory,
+    memory: &'a mut Memory,
 ) -> Evaluated<'a> {
-    Evaluation { frame, memory }.value(node)
+    if result_type != ValueType::Text {
+        return Evaluation { frame, memory }.value(node);
+    }
+    // WHY: text is written into the memory's buffer, which keeps its capacity, so building it
+    // allocates only when it grows longer than any before it.
+    let mut text = std::mem::take(&mut memory.text);
+    text.clear();
+    let written = Evaluation {
+        frame,
+        memory: &mut *memory,
+    }
+    .write(node, &mut text);
+    memory.text = text;
+    written?;
+    Ok(Value::Text(&memory.text))
 }
+
+/// The most decimals `format()` takes.
+const MOST_FORMAT_DECIMALS: u8 = 10;
 
 /// The highest `smooth()` speed; a higher one counts as this.
 const MAX_SMOOTH_SPEED: f64 = 10.0;
@@ -145,19 +176,64 @@ impl<'a> Evaluation<'_, 'a> {
                 if_true,
                 if_false,
             } => {
-                // WHY: only the branch picked is evaluated, so a `smooth()` or `rising()` in the
-                // other one keeps its memory as it was (D39).
-                let picked = if self.boolean(condition)? {
-                    if_true
-                } else {
-                    if_false
-                };
+                let picked = self.pick(condition, if_true, if_false)?;
                 self.value(picked)
             }
             Node::Call { function, args } => self.call(*function, args),
             Node::Smooth { slot, value, speed } => self.smooth(*slot, value, speed),
             Node::Rising { slot, value } => self.rising(*slot, value),
         }
+    }
+
+    /// Appends the text `node` gives to `out`. Text is never evaluated on its own: joining,
+    /// `format()` and a picked branch all write into the buffer they are given.
+    fn write(&mut self, node: &'a Node, out: &mut String) -> Result<(), Halt> {
+        match node {
+            Node::Text(text) => out.push_str(text),
+            Node::Variable(variable) => match self.read(*variable)? {
+                Value::Text(text) => out.push_str(text),
+                other => panic!("compiled as text, read {other:?}"),
+            },
+            Node::Binary {
+                op: BinaryOp::Add,
+                left,
+                right,
+                ..
+            } => {
+                self.write(left, out)?;
+                self.write(right, out)?;
+            }
+            Node::Conditional {
+                condition,
+                if_true,
+                if_false,
+            } => {
+                let picked = self.pick(condition, if_true, if_false)?;
+                self.write(picked, out)?;
+            }
+            Node::Call {
+                function: Function::Format,
+                args,
+            } => self.format(args, out)?,
+            other => panic!("compiled as text: {other:?}"),
+        }
+        Ok(())
+    }
+
+    /// The branch of `? :` that `condition` picks.
+    fn pick(
+        &mut self,
+        condition: &'a Node,
+        if_true: &'a Node,
+        if_false: &'a Node,
+    ) -> Result<&'a Node, Halt> {
+        // WHY: only the branch picked is evaluated, so a `smooth()` or `rising()` in the other
+        // one keeps its memory as it was (D39).
+        Ok(if self.boolean(condition)? {
+            if_true
+        } else {
+            if_false
+        })
     }
 
     fn read(&self, variable: Variable) -> Evaluated<'a> {
@@ -219,10 +295,13 @@ impl<'a> Evaluation<'_, 'a> {
         let result = match op {
             BinaryOp::And => self.boolean(left)? && self.boolean(right)?,
             BinaryOp::Or => self.boolean(left)? || self.boolean(right)?,
+            BinaryOp::Equal | BinaryOp::NotEqual if operand_type == ValueType::Text => {
+                self.texts_equal(left, right)? == (op == BinaryOp::Equal)
+            }
             BinaryOp::Equal => self.value(left)? == self.value(right)?,
             BinaryOp::NotEqual => self.value(left)? != self.value(right)?,
             BinaryOp::Add if operand_type == ValueType::Text => {
-                return Err(EvalError::NotYetSupported("joining text").into());
+                unreachable!("joined text is written, never evaluated on its own")
             }
             _ => return arithmetic(op, self.number(left)?, self.number(right)?),
         };
@@ -250,7 +329,7 @@ impl<'a> Evaluation<'_, 'a> {
                 let colour = self.color(colour)?;
                 Ok(Value::Color(colour.darken(self.number(amount)?)))
             }
-            Function::Format => Err(EvalError::NotYetSupported("`format()`").into()),
+            Function::Format => unreachable!("`format()` is written, never evaluated on its own"),
             _ => Ok(Value::Number(finite(self.math(function, args)?)?)),
         }
     }
@@ -334,6 +413,38 @@ impl<'a> Evaluation<'_, 'a> {
         Ok(Value::Boolean(on && was_off))
     }
 
+    /// Whether two texts are the same. Either may be built with `+` or `format()`, so both are
+    /// written out, into spare buffers the memory keeps.
+    fn texts_equal(&mut self, left: &'a Node, right: &'a Node) -> Result<bool, Halt> {
+        let mut left_text = self.spare();
+        let mut right_text = self.spare();
+        let written = self
+            .write(left, &mut left_text)
+            .and_then(|()| self.write(right, &mut right_text));
+        let equal = left_text == right_text;
+        self.memory.spare.push(left_text);
+        self.memory.spare.push(right_text);
+        written.map(|()| equal)
+    }
+
+    /// An empty buffer from the memory's spares, or a new one, which allocates nothing until it
+    /// is written to.
+    fn spare(&mut self) -> String {
+        let mut buffer = self.memory.spare.pop().unwrap_or_default();
+        buffer.clear();
+        buffer
+    }
+
+    /// `format(number, decimals)`: writes `number` with that many decimals, 0 to 10.
+    fn format(&mut self, args: &'a [Node], out: &mut String) -> Result<(), Halt> {
+        let [number, decimals] = self.numbers(args)?;
+        let decimals = (0..=MOST_FORMAT_DECIMALS)
+            .find(|&count| f64::from(count) == decimals)
+            .ok_or(EvalError::FormatDecimals)?;
+        write_number(out, number, decimals);
+        Ok(())
+    }
+
     /// `min` or `max` over any number of arguments.
     fn fold(
         &mut self,
@@ -401,6 +512,25 @@ fn arithmetic<'a>(op: BinaryOp, left: f64, right: f64) -> Evaluated<'a> {
         }
     };
     Ok(Value::Number(finite(result)?))
+}
+
+/// Writes `number` with `decimals` decimals, US style (`.` for decimals, no thousands separator,
+/// D10), halves rounded away from zero as `round()` does, and never `-0` (Krondor, 2026-12-21,
+/// StarCalc slice 7).
+fn write_number(out: &mut String, number: f64, decimals: u8) {
+    let scale = 10_f64.powi(i32::from(decimals));
+    // WHY: printing with a precision rounds the binary value half to even, so `0.15` would show
+    // `0.1` and `2.5` would show `2`. Rounding the scaled number first gives what a pilot expects.
+    // A number too large to scale has no decimals left to round.
+    let scaled = (number * scale).round();
+    let rounded = if scaled.is_finite() {
+        scaled / scale
+    } else {
+        number
+    };
+    // WHY: a value at rest that wobbles around zero must not flicker between `-0.0` and `0.0`.
+    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
+    write!(out, "{rounded:.0$}", usize::from(decimals)).expect("writing to a String never fails");
 }
 
 /// `-1`, `0` or `1`. Unlike `f64::signum`, zero gives `0`.
@@ -485,7 +615,8 @@ mod tests {
     ) -> R {
         let compiled = compile(source, &context(), expect)
             .unwrap_or_else(|error| panic!("{source:?}: {error}"));
-        let result = compiled.evaluate(frame, &mut compiled.memory());
+        let mut memory = compiled.memory();
+        let result = compiled.evaluate(frame, &mut memory);
         check(result.map_err(|halt| match halt {
             Halt::Failed(error) => error,
             Halt::KeepEngramValue => panic!("{source:?} reads no Engram"),
@@ -825,17 +956,110 @@ mod tests {
     }
 
     #[test]
-    fn format_and_joining_text_are_not_evaluated_yet() {
-        assert_eq!(failure("format(a, 1)"), E::NotYetSupported("`format()`"));
-        assert_eq!(failure("label + \"!\""), E::NotYetSupported("joining text"));
+    fn plus_joins_texts() {
+        assert_value("label + \": \" + \"on\"", Value::Text("Speed: on"));
+        assert_value("\"\" + label + \"\"", Value::Text("Speed"));
+        assert_value("(fire ? label : \"Gear\") + \"!\"", Value::Text("Speed!"));
+        assert_value("label", Value::Text("Speed"));
+    }
+
+    #[test]
+    fn format_rounds_to_its_decimals() {
+        for (source, expected) in [
+            ("format(0.756, 1)", "0.8"),
+            ("format(a, 0)", "1"),
+            ("format(a, 3)", "0.500"),
+            ("format(1234.5, 2)", "1234.50"),
+            ("format(12, 10)", "12.0000000000"),
+            ("format(-3.14159, 2)", "-3.14"),
+            ("format(1e21, 0)", "1000000000000000000000"),
+            ("format(1e300, 10)", &format!("{:.10}", 1e300)),
+            ("\"Speed: \" + format(a * 100, 0) + \"%\"", "Speed: 50%"),
+        ] {
+            assert_value(source, Value::Text(expected));
+        }
+    }
+
+    #[test]
+    fn format_sends_halves_away_from_zero_like_round() {
+        for (source, expected) in [
+            ("format(2.5, 0)", "3"),
+            ("format(-2.5, 0)", "-3"),
+            ("format(0.15, 1)", "0.2"),
+            ("format(0.125, 2)", "0.13"),
+        ] {
+            assert_value(source, Value::Text(expected));
+        }
+    }
+
+    #[test]
+    fn format_never_shows_minus_zero() {
+        for (source, expected) in [
+            ("format(-0.04, 1)", "0.0"),
+            ("format(-0.4, 0)", "0"),
+            ("format(0 * -1, 2)", "0.00"),
+        ] {
+            assert_value(source, Value::Text(expected));
+        }
+    }
+
+    #[test]
+    fn format_takes_a_whole_number_of_decimals_from_0_to_10() {
+        for source in [
+            "format(a, -1)",
+            "format(a, 0.5)",
+            "format(a, 11)",
+            "\"x\" + format(a, 1.5)",
+        ] {
+            assert_eq!(failure(source), E::FormatDecimals, "{source}");
+        }
+    }
+
+    #[test]
+    fn texts_compare_whether_built_or_read() {
+        for (source, expected) in [
+            ("label == \"Speed\"", true),
+            ("label + \"!\" == \"Speed!\"", true),
+            ("\"0.5\" == format(a, 1)", true),
+            ("format(a, 1) != format(a, 2)", true),
+            (
+                "(label + \"x\" == \"Speedx\" ? \"a\" : \"b\") + \"c\" == \"ac\"",
+                true,
+            ),
+            ("label != \"Speed\"", false),
+        ] {
+            assert_value(source, Value::Boolean(expected));
+        }
+    }
+
+    #[test]
+    fn a_failure_inside_text_fails_the_text() {
+        assert_eq!(failure("label + format(a / b, 1)"), E::DivisionByZero);
+        assert_eq!(failure("format(a / b, 1) == label"), E::DivisionByZero);
+    }
+
+    #[test]
+    fn built_text_reuses_its_buffer() {
+        let compiled = compile("label + format(a, 2)", &context(), Expect::Any).unwrap();
+        let mut memory = compiled.memory();
+        let frame = frame();
+        compiled.evaluate(&frame, &mut memory).unwrap();
+        let capacity = memory.text.capacity();
+        for _ in 0..3 {
+            assert_eq!(
+                compiled.evaluate(&frame, &mut memory),
+                Ok(Value::Text("Speed0.50"))
+            );
+        }
+        assert_eq!(memory.text.capacity(), capacity);
     }
 
     #[test]
     fn failures_display_as_editor_messages() {
         assert_eq!(failure("a / b").to_string(), "division by zero");
         assert_eq!(
-            failure("format(a, 2)").to_string(),
-            "`format()` is not supported yet"
+            failure("format(a, 11)").to_string(),
+            "`format()` takes a whole number of decimals from 0 to 10"
         );
     }
 
