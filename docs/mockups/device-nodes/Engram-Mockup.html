@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DEVICES IDEA: StarVizion – Engram editor, working mockup (refresh to see changes)</title>
+<style>
+  :root{
+    --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
+    --btn:#3c3c3c; --btnhi:#4a4a4a; --sel:#005c80; --edit:#0a0a0a; --eng:#4fc56b; --only:#e09a3a; --bad:#ff6b6b; --new:#7cc4ff;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;overflow:hidden}
+  body{margin:0;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--text);background:var(--panel);user-select:none}
+  header{height:38px;padding:0 16px;background:var(--panel2);border-bottom:1px solid var(--edge);display:flex;gap:18px;align-items:center}
+  header h1{font-size:15px;margin:0;color:var(--strong);white-space:nowrap}
+  header span:not(.hbtn){font-size:12px;color:var(--weak);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .hbtn{background:var(--btn);color:var(--text);border-radius:3px;padding:3px 10px;cursor:pointer;white-space:nowrap;text-decoration:none}
+  .hbtn:hover{background:var(--btnhi)} .hbtn.on{background:var(--sel);color:var(--onsel)}
+  #app{display:flex;height:calc(100vh - 38px)}
+
+  /* left: shape library */
+  #lib{width:318px;flex:none;border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:8px 10px;gap:4px;overflow:hidden}
+  .lhead{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin-top:4px;display:flex;justify-content:space-between}
+  .lhead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
+  .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+  .tile{position:relative;height:clamp(38px,calc((100vh - 200px) / 10),60px);border:1px solid var(--line);border-radius:4px;background:var(--panel2);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;padding:2px}
+  .tile:hover{border-color:var(--rim);background:var(--hover)}
+  .tile.on{border-color:var(--sel);background:var(--pick)}
+  .tile svg{flex:1;width:100%;min-height:0}
+  .tile b{font-weight:400;font-size:9.5px;line-height:1.1;color:var(--soft);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .tile.later{opacity:.35;cursor:not-allowed}
+  .tile .newtag{position:absolute;top:1px;right:2px;font-size:8px;font-weight:700;color:var(--new);letter-spacing:.06em}
+  html[data-tab] #lib{padding:4px 10px 6px;overflow:hidden auto}html[data-tab] .tiles{grid-template-columns:repeat(4,1fr);gap:3px}html[data-tab] .lhead{margin-top:2px}
+  html[data-tab] .tile{height:clamp(31px,calc((100vh - var(--lt,34px) - 124px) / 11),64px)}html[data-tab] .libnote{display:none}
+  .libnote{font-size:11px;color:var(--weak);line-height:1.35;margin-top:auto}
+
+  /* centre: graph canvas with the Engram node */
+  #canvas{position:relative;flex:none;width:430px;overflow:hidden;background:var(--canvas);
+          background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:20px 20px}
+  .node{position:absolute;background:var(--node);border:1px solid var(--edge);border-radius:6px;box-shadow:0 3px 10px var(--shade);z-index:2}
+  .node.selected{outline:2px solid var(--sel);outline-offset:1px}
+  .title{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px 5px 0 0;color:#fff;font-weight:600;cursor:move;white-space:nowrap}
+  .kindtag{font-size:10px;letter-spacing:.14em;font-weight:600;opacity:.85}
+  .nbody{padding:8px 10px 10px;display:flex;flex-direction:column;gap:5px;align-items:stretch;width:372px}
+  .piece{position:relative;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 6px;border-radius:4px;color:#fff;white-space:nowrap;cursor:grab;border:1.5px solid}
+  .piece.out{margin-right:14px}
+  .piece svg.nib{position:absolute;right:-14px;top:50%;transform:translateY(-50%);overflow:visible}
+  .engtop{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .engtop .piece{min-width:0;max-width:calc(100% - 110px)}
+  .engtop .piece .n{overflow:hidden;text-overflow:ellipsis}
+  .viscomp{display:flex;align-items:center;gap:4px;flex:none;font-size:11px;color:var(--weak)}
+  .viscomp input{margin:0}
+  .esec{border-top:1px solid var(--line);padding:3px 0}
+  .ehead{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--strong);cursor:pointer;padding:2px 0}
+  .ehead i{font-weight:400;font-style:normal;color:var(--weak);letter-spacing:0}
+  .ebody{padding:3px 0 2px 12px}
+  .eg{display:grid;grid-template-columns:auto 1fr auto;gap:3px 8px;align-items:center;margin-bottom:3px;min-height:0}
+  .eg>span:nth-child(3n+1){white-space:nowrap}
+  .enh{white-space:nowrap;font-size:10px;color:var(--weak);letter-spacing:.04em;text-align:center}
+  .mono{font-family:Consolas,monospace;color:var(--soft)}
+  .weak{color:var(--weak);font-size:11px;line-height:1.35}
+  input.te,textarea.te,select.te{background:var(--edit);color:var(--soft);border:1px solid var(--edge);border-radius:3px;font:12px Consolas,monospace;padding:2px 5px;outline:none;min-width:0}
+  input.te:focus,textarea.te:focus{border-color:var(--sel)}
+  input.te.num{width:64px}
+  .pair{display:flex;gap:4px;align-items:center}.pair input.te{width:52px}.pair small{color:var(--weak)}
+  .ecol{width:40px;height:20px;border:none;padding:0;background:none;cursor:pointer}
+  .tgl{justify-self:center;width:30px;height:16px;border-radius:8px;background:var(--btn);border:1px solid var(--rim);position:relative;cursor:pointer}
+  .tgl i{position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:var(--knob);transition:left .12s}
+  .tgl.on{background:var(--sel);border-color:var(--selrim)}.tgl.on i{left:16px;background:var(--onsel)}
+  .tgl.sm{width:24px;height:13px;border-radius:7px}.tgl.sm i{width:7px;height:7px;top:2px;left:2px}.tgl.sm.on i{left:13px}
+  .notgl{justify-self:center;font-size:10px;color:var(--rim)}
+  .stpick{display:inline-flex;gap:3px;flex-wrap:wrap}
+  .stb{display:grid;place-items:center;min-width:32px;height:20px;padding:0 5px;border-radius:3px;background:var(--btn);color:var(--soft);cursor:pointer;font-size:11px}
+  .stb:hover{background:var(--btnhi)}.stb.on{background:var(--sel);color:var(--onsel)}
+  .shapechip{display:inline-flex;align-items:center;gap:6px;color:var(--strong)}
+  .shapechip svg{width:22px;height:16px}
+  .shapechip i{font-style:normal;color:var(--weak);font-size:11px}
+  .pivwrap{display:flex;gap:18px;align-items:center;margin:4px 0 6px}
+  .pivgrid{position:relative;width:62px;height:62px;margin:7px;border:1.5px solid var(--rim);border-radius:2px;flex:none}
+  .pdot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--hover);border:1.5px solid var(--knob);cursor:pointer}
+  .pdot:hover{border-color:var(--strong)}.pdot.on{background:var(--sel);border-color:var(--strong)}
+  .alpick{position:relative;display:inline-block;width:80px;height:20px;border-radius:3px;background:linear-gradient(90deg,#3a4a3e 0 50%,transparent 50%);border:1px solid var(--btn)}
+  .alpick::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:var(--soft)}
+  .adot{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--panel);border:1.5px solid var(--knob);cursor:pointer;z-index:1}
+  .adot:hover{border-color:var(--strong)}.adot.on{background:var(--sel);border-color:var(--strong)}
+  .sc{margin:2px 0 4px;padding:6px 8px;background:var(--edit);border:1px solid var(--edge);border-radius:3px;font:11px/1.45 Consolas,monospace;color:var(--soft);white-space:pre-wrap;word-break:break-word;user-select:text;overflow:hidden}
+  .sc b{color:var(--c-old);font-weight:400}
+  .sc em{color:#6a9955;font-style:normal}
+
+  /* right: draw area + StarCalc */
+  #right{flex:1;min-width:480px;border-left:1px solid var(--edge);display:flex;flex-direction:column;overflow:hidden}
+  .phead{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--edge);font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--strong)}
+  .phead i{font-style:normal;font-weight:400;letter-spacing:0;color:var(--weak);margin-left:auto}
+  #drawwrap{flex:1;min-height:160px;position:relative;background:#0c0c0c}
+  #draw{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #drawhint{padding:5px 12px;font-size:11px;color:var(--weak);border-bottom:1px solid var(--edge);min-height:26px}
+  #scpanel{padding:6px 12px 10px;flex:none;max-height:38%;display:flex;flex-direction:column;overflow:hidden}
+  #scpanel .sc{flex:1;min-height:0}
+  .fxrow{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+  .fxrow span{font:12px Consolas,monospace;color:var(--c-old);width:30px}
+  .fxrow input{flex:1}
+  .handle{cursor:move}
+  .modebar{display:flex;gap:4px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+  .modebar .lab{font-size:11px;color:var(--weak);margin-left:auto;display:flex;gap:4px;align-items:center}
+  .modebar input.te{width:56px}
+  .tabsbar{display:flex;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+  .tabsbar span{padding:6px 12px;cursor:pointer;color:var(--weak);font-size:11px;font-weight:700;letter-spacing:.06em}
+  .tabsbar span.on{color:var(--strong);border-bottom:2px solid var(--sel);background:var(--hover)}
+  .tabsbar i{margin-left:auto;padding:6px 12px;font-size:11px;color:var(--weak);font-style:normal}
+  #bottom{flex:none;height:42%;padding:6px 12px 8px;display:flex;flex-direction:column;overflow:hidden;font-size:12px;line-height:1.4}
+  #bottom .sc{flex:1;min-height:0}
+  .drv{display:grid;grid-template-columns:120px 1fr;gap:3px 8px;align-items:center;margin:2px 0 6px}
+  .drv .n{font-family:Consolas,monospace;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .recipe{border:1px solid var(--selrim);background:var(--recipe);border-radius:5px;padding:6px 8px;margin:4px 0}
+  .recipe b{color:var(--strong)}
+  .gobtn{display:inline-block;background:var(--sel);color:var(--onsel);border-radius:3px;padding:2px 8px;cursor:pointer;margin-top:3px}
+  .gobtn:hover{filter:brightness(1.2)}
+  .prop{color:var(--hot);font-weight:700}
+  .scwrap{display:flex;gap:10px;flex:1;min-height:0}
+  .sced{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;gap:4px}
+  .sced textarea{flex:1;min-height:0;resize:none;font:12px/1.5 Consolas,monospace;padding:6px 8px;white-space:pre;overflow:auto}
+  .sced textarea.wrong{border-color:var(--bad)}
+  .scbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .eg .ebtn,.scbar .ebtn{background:var(--btn);color:var(--text);border-radius:3px;padding:1px 8px;cursor:pointer;font-size:11px}
+  .eg .ebtn:hover,.scbar .ebtn:hover{background:var(--btnhi)}
+  .picker{width:230px;flex:none;border:1px solid var(--edge);border-radius:5px;background:var(--panel2);padding:4px 6px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
+  .picker .ph{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin-top:3px}
+  .picker .chips{display:flex;flex-wrap:wrap;gap:3px}
+  .pchip{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:9px;border:1.3px solid;font:11px Consolas,monospace;color:#fff;cursor:grab;white-space:nowrap}
+  .uvx{color:var(--bad);cursor:pointer;font-family:Inter,sans-serif}
+  .pchip:hover{filter:brightness(1.3)}
+  .pchip.fn{border-radius:3px;border-color:var(--knob);background:var(--chip);color:var(--soft)}
+  .pchip.sign{min-width:12px;justify-content:center;border-color:var(--rim);background:var(--hover)}
+  .picker{overflow:auto}
+  #tip{position:fixed;z-index:60;background:var(--edit);border:1px solid var(--edge);color:var(--soft);font-size:12px;padding:5px 8px;border-radius:4px;pointer-events:none;display:none;white-space:pre;max-width:420px}
+  #notes{position:fixed;right:16px;top:46px;width:560px;max-height:calc(100vh - 60px);overflow:hidden;z-index:70;background:var(--panel2);border:1px solid var(--edge);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:12px 14px;font-size:12px;line-height:1.5;display:none}
+  #notes b{color:var(--strong)} #notes h3{margin:0 0 6px;font-size:13px;color:var(--strong)}
+  #notes ul{margin:4px 0 8px;padding-left:18px}
+</style>
+<script src="StarVizion_Common.js"></script>
+<script src="StarVizion_Shapes.js"></script>
+</head>
+<body>
+<header>
+  <a class="hbtn" href="StarVizion_Graph_Editor.html">← Graph editor</a>
+  <h1 id="edtitle">Engram editor</h1>
+  <span>Opened by Edit on an Engram node in the graph editor. Pick a shape at left, change it on the node, build its formula under StarCalc by dragging pieces in.</span>
+  <span class="hbtn" id="notesbtn">Notes</span>
+</header>
+<div id="app">
+  <aside id="lib"></aside>
+  <div id="canvas"><div id="nodes"></div></div>
+  <aside id="right">
+    <div class="phead">PREVIEW <i id="zoom"></i></div>
+    <div class="modebar" id="modebar"></div>
+    <div id="drawwrap"><svg id="draw"></svg></div>
+    <div id="drawhint"></div>
+    <div class="tabsbar" id="tabs"></div>
+    <div id="bottom"></div>
+  </aside>
+</div>
+<div id="tip"></div>
+<div id="notes">
+  <h3>Notes (Alan, 2026-12-21 and 12-22)</h3>
+  <b>What this is.</b> The Engram's own editor. In the graph editor, the Engram node's <b>Edit</b> button opens it as a tab beside the Vizlet's tab (Alan 12-23), with the shapes in the left pane, and what you change shows on the graph. Opened by itself, as now, it changes nothing there. Here you see the shapes, the node and a preview of what the Engram draws, with StarCalc under the preview.
+  <ul>
+    <li><b>Every shape the app draws today</b> (crates/model/src/preset.rs): 15 shapes, Text and the 20 familiar names, plus <b>Grid</b> (new: Lines, Dots, Polar; not in the code yet), <b>Custom formula</b>, and Bitmap greyed out for later.</li>
+    <li><b>StarCalc is editable here</b> (on the graph node it stays read only). It shows the formula behind the preset, runnable in this mockup: lines of <span class="mono">name = something</span>, t runs 0 to 1, the last x and y draw the outline. The <b>pieces picker</b> on its right lists every setting of What it draws and Look (the pivot is on Kinesis now, Alan 12-23), plus VizletWidth, VizletHeight and a few functions: drag one into the formula, or double-click to put it at the cursor.</li>
+    <li><b>Editing a preset's formula makes it a custom shape</b> (Alan 12-22): the shape becomes "Custom formula (from Star)", its Star settings stay as the formula's variables, and a <b>Back to Star</b> button throws the edits away. That button is my addition.</li>
+    <li><b>VizletWidth and VizletHeight</b> (Alan 12-22): an Engram can use them, in its formula and in its number boxes (VizletWidth, VizletHeight / 2...). They are names you use, not extra rows. A NeuroNode still never knows the Vizlet's size. So a grid fills the window by typing VizletWidth / VizletHeight into Width / Height; the earlier "Size: Fill" switch is gone. <b>Cells</b> (Count or Size) is still a proposal.</li>
+    <li><b>Path and Line points are typed under StarCalc</b> (Alan 12-23): one point per line, e.g. <span class="mono">P5 = (0, 100)</span>. Typing moves the point in the preview; dragging a point in the preview changes the list. Adding or deleting a line adds or removes a Path point. <b>Ctrl+click on an edge</b> (Alan 12-23) inserts a point there, in its place in the list; the bend on that stretch is shared between its two halves. A plain click still adds a point at the end. <b>x and y can be formulas</b> (Alan 12-23), on the Engram's settings and VizletWidth / VizletHeight, with conditions: <span class="mono">P5 = (0, VizletHeight / 2)</span>, <span class="mono">End = (VizletWidth > VizletHeight ? 40 : 0, VizletWidth > VizletHeight ? 0 : 40)</span>; change W and H above the preview and it redraws as you type. Such a point shows as a purple square marked ƒ: dragging moves only its number coordinate, and a point with formulas for both x and y can't be dragged. So one Path Engram can draw a throttle I-beam exactly. <b>Bends</b> (Alan 12-23): <span class="mono">Bend3 = 10</span> curves the stretch into P3 (P2 → P3); Bend1 is the closing stretch. A Line's bend is its <span class="mono">BendAmount = 20</span> line. Drag the diamond in the middle of a stretch to bend it, right-click it to straighten.</li>
+    <li><b>A setting line can be a formula on the Engram's own settings</b> (Alan 12-23): <span class="mono">Width = Radius * 2</span>; StarCalc shows the result after it (<span class="mono">// = 40</span>) and the node's box shows <span class="mono">ƒ 40</span>. Typing a number in that box replaces the formula. Settings that use each other in a circle give an error. Look values stay plain numbers. <b>Every setting on the node is a piece</b> (Alan 12-23) in the pane right of StarCalc, for every shape. Drop one on an empty line and it becomes <span class="mono">BendAmount = 20</span>, with the node's value now; type a new value and the node's box changes, and the other way round. Dropped inside a formula it puts in just the name. On/off settings are written <span class="mono">on</span> / <span class="mono">off</span>, choices as the word (<span class="mono">OutlineStyle = Dashed</span>), colours as <span class="mono">#4fb3ff</span>, text in quotes. Anything that changes over time or with input still goes through a Synapse. The pane also has the maths functions and the signs (+ − × ÷ ^ ? : and so on) for building shapes. No Signals, time or smooth/rising here: an Engram has no animation, so those belong in the Synapse editor.</li>
+    <li>Crosshair, Tick marks, Bracket corners, Text and Grid are drawn natively (their setting lines are still typed) (several strokes or text), so their StarCalc view stays read only. <span class="mono">walkx</span> / <span class="mono">walky</span> (walk along corners) is a mockup helper, not a StarCalc decision.</li>
+    <li><b>Your own values on Custom formula</b> (Alan 12-23): type a name (Spike, Throttle...) under What it draws and Add: it gets a box, an In Synapse switch and a piece in the StarCalc pane, and the formula uses it by name. The name belongs to the shape; on the Synapse any Signal can drive it. × removes it.</li>
+    <li><b>Text box and Text canvas</b> (Alan 12-22) are two shapes. Text box: a label, its words typed here; it can go straight into a NeuroNode. Text canvas: no words here, only a Canvas switch (on by default); a formula in the Synapse makes its text. The other text settings are the same. The typewriter is on Kinesis, with the other transitions.</li>
+    <li><b>Preview, three ways:</b> Engram alone; Straight into a NeuroNode (inside a Vizlet window, W and H above the preview); Through a Synapse (demo drivers for properties with In Synapse on).</li>
+    <li>Line-only shapes draw their line in the Fill colour in this mockup. Polygon's corner radius and Outline alignment are not drawn in the preview.</li>
+  </ul>
+  <span class="weak">Click Notes again to close.</span>
+</div>
+<script>
+/* ---------- helpers ---------- */
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const R=d=>d*Math.PI/180, f2=n=>+(+n).toFixed(2);
+const tip=document.getElementById('tip');
+function showTip(t,e){tip.textContent=t;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-430)+'px';tip.style.top=e.clientY+16+'px';}
+function hideTip(){tip.style.display='none';}
+function tipOn(el,t){el.addEventListener('pointerenter',e=>showTip(typeof t==='function'?t():t,e));el.addEventListener('pointermove',e=>showTip(typeof t==='function'?t():t,e));el.addEventListener('pointerleave',hideTip);}
+const TC=SV_UI.colours({eng:'#4fc56b'}); // follow the theme
+const dark=h=>{const n=parseInt(h.slice(1),16),q=SV_UI.fill(),f=v=>Math.round(v*q);return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`;};
+function nibPath(s=14){const m=s/2,nw=0.3*s/2,nl=0.22*s;
+  return `M0 ${m-nw} L${nl} ${m-nw} L${nl} ${m-0.42*s} Q${nl} ${m-0.45*s} ${nl+2} ${m-0.45*s} L${s-2} ${m-0.45*s} Q${s} ${m-0.45*s} ${s} ${m-0.42*s+2} L${s} ${m+0.42*s-2} Q${s} ${m+0.45*s} ${s-2} ${m+0.45*s} L${nl+2} ${m+0.45*s} Q${nl} ${m+0.45*s} ${nl} ${m+0.42*s} L${nl} ${m+nw} L0 ${m+nw}Z`;}
+const pieceHtml=name=>`<span class="piece out" style="background:${dark(TC.eng)};border-color:${TC.eng}" title="Pull off onto a Synapse or NeuroNode"><span class="n">${esc(name)}</span><svg class="nib" width="14" height="14"><path d="${nibPath()}" fill="${dark(TC.eng)}" stroke="${TC.eng}" stroke-width="1.5"/></svg></span>`;
+function commitText(el,fn){let orig=el.value;
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'&&el.tagName==='INPUT')el.blur(); if(e.key==='Escape'){el.value=orig;el.blur();}});
+  el.addEventListener('change',()=>{if(el.value!==orig){orig=el.value;fn(orig);}});}
+
+/* ---------- shapes, their settings and how they are drawn: StarVizion_Shapes.js ---------- */
+const {KIND,OWN,gridShows,LINE0,PATH0,GROUPS,presetNamed,FN,compileCalc,calcExpr,settingVals,ptNum,ptRes,isFx,resolved,calcVars,formulaOf,editable,bendCtrl,bendMid,pathD,geometry,LOOK_TILE,shapeLabel}=SV_SHAPES;SV_SHAPES.size=()=>({w:UI.vw,h:UI.vh});
+
+/* ---------- the Engram ---------- */
+const E={name:'New Circle',preset:'Circle',shape:'Ellipse',settings:{...OWN.Ellipse},line:LINE0(),path:PATH0(),endCaps:'Round',grid:'Lines',gridCells:'Count',code:null,
+  text:{content:'SHIELDS 100%',font:'Segoe UI',align:'Centre'},
+  from:null,
+  look:{shown:true,fill:true,colour:'#4fb3ff',alpha:1,outlineOn:false,outline:2,outlineAlign:'Centre',outlineStyle:'Solid',dashSpacing:4,outlineColour:'#ffffff',outlineAlpha:1},
+  pivot:{x:0,y:0},enabled:new Set(['Colour']),open:'draws'};
+function applyPreset(p,e){
+  e.preset=p.name; e.shape=p.shape; e.canvas=!!p.canvas; if(e.canvas&&e.enabled) e.enabled.add('Canvas'); e.settings={...OWN[p.shape],...p.changes};
+  e.userNames=[]; e.line=LINE0(); e.path=PATH0(); if(p.grid){e.grid=p.grid;e.gridCells='Count';} e.code=null; e.pivot={x:0,y:0};
+}
+
+/* ---------- StarCalc text for each shape (read only; sketches) ---------- */
+function starcalc(e){
+  const s=e.settings;
+  const F={
+   Ellipse:`x = cos(t * 2 * pi) * Width / 2
+y = sin(t * 2 * pi) * Height / 2`,
+   Rectangle:`side = floor(t * 4)          <em>// walk the 4 sides</em>
+u = t * 4 - side
+x = side == 0 ? (2 * u - 1) * Width / 2
+  : side == 1 ? Width / 2
+  : side == 2 ? (1 - 2 * u) * Width / 2 : -Width / 2
+y = side == 0 ? -Height / 2
+  : side == 1 ? (2 * u - 1) * Height / 2
+  : side == 2 ? Height / 2 : (1 - 2 * u) * Height / 2
+<em>// RoundedCorners + CornerRadius round the corners</em>`,
+   Triangle:`<em>// corners: bottom left, bottom right, top point</em>
+A = (-Width / 2,  Height / 2)
+B = ( Width / 2,  Height / 2)
+C = (TopPointPosition * Width / 2, -Height / 2)
+x, y = walk(A, B, C, t)`,
+   Polygon:`i = floor(t * Sides)
+a = StartAngle + 360 * i / Sides
+x = cos(rad(a)) * Width / 2     <em>// corners on the ellipse</em>
+y = sin(rad(a)) * Height / 2    <em>// inside the box</em>
+<em>// CornerRadius rounds each corner</em>`,
+   Trapezoid:`A = (-BottomWidth / 2,  Height / 2)
+B = ( BottomWidth / 2,  Height / 2)
+C = (TopOffset + TopWidth / 2, -Height / 2)
+D = (TopOffset - TopWidth / 2, -Height / 2)
+x, y = walk(A, B, C, D, t)`,
+   Star:`i = floor(t * PointCount * 2)
+r = i % 2 == 0 ? OuterRadius : InnerRadius
+a = StartAngle + 180 * i / PointCount
+x = cos(rad(a)) * r
+y = sin(rad(a)) * r`,
+   Arc:`a = StartAngle + Sweep * t
+x = cos(rad(a)) * Radius        <em>// outer edge</em>
+y = sin(rad(a)) * Radius
+<em>// band inward by Thickness (= Radius: a pie wedge)</em>`,
+   Cross:`<em>// two bars of 2 * ArmLength by ArmThickness,</em>
+<em>// one turned 90°, both turned by Angle</em>
+bar(2 * ArmLength, ArmThickness, Angle)
+bar(2 * ArmLength, ArmThickness, Angle + 90)`,
+   Arrow:`<em>// along x, tip on the right</em>
+shaft = Shaft ? bar(Length - HeadLength, ShaftThickness) : none
+head  = triangle(HeadLength, HeadWidth) at x = Length / 2`,
+   Crosshair:`<em>// four arms from CentreGap out to CentreGap + ArmLength</em>
+arm(0)  arm(90)  arm(180)  arm(270), width Thickness
+dot = CentreDot ? circle(Thickness) : none`,
+   TickMarks:`i = 0 .. Count - 1
+a = StartAngle + Sweep * i / (Count - 1)
+from (Radius - TickLength) to Radius along a, width Thickness`,
+   BracketCorners:`<em>// an L at each corner of Width by Height</em>
+corner(±Width / 2, ±Height / 2, CornerArmLength), width Thickness`,
+   Heart:`k = Size / 30
+x = 16 * sin(t * 2 * pi)^3 * k * WidthToHeightRatio
+y = -(13 * cos(t * 2 * pi) - 5 * cos(2 * t * 2 * pi)
+      - 2 * cos(3 * t * 2 * pi) - cos(4 * t * 2 * pi)) * k`,
+  };
+  const hl=t=>t.replace(/(<em>.*?<\/em>)|\b([A-Z][A-Za-z]+)\b/g,(m,c,w)=>c?c:(w in s?`<b>${w}</b>`:w));
+  if(F[e.shape]) return {txt:hl(F[e.shape]),note:`A Formula shape, swept by t from 0 to 1. Its settings are the variables (now ${Object.entries(s).filter(([n,v])=>typeof v==='number').map(([n,v])=>n+' = '+v).join(', ')}). Read only. A sketch: preset formulas come with StarCalc slice 6.`};
+  if(e.shape==='Line') return {txt:`<em>// a Points shape, not a formula: exactly two points</em>
+Start = (${e.line.start.x}, ${e.line.start.y})
+End   = (${e.line.end.x}, ${e.line.end.y})
+<em>// BendAmount bows it (+ = left / up), Thickness,</em>
+<em>// Dashed (DashLength, GapLength), End caps ${e.endCaps}</em>`,note:'Points are placed in the draw area. Read only.'};
+  if(e.shape==='Path') return {txt:`<em>// a Points shape, not a formula: ${e.path.length} points</em>
+${e.path.map((p,i)=>`P${i+1} = (${p.x}, ${p.y})`).join('\n')}
+<em>// Closed ${s.Closed?'on: last joins first, can be filled':'off'}</em>`,note:'Points are placed in the draw area. Read only.'};
+  if(e.shape==='Text') return {txt:`<em>// a Text shape, not a formula</em>
+${e.canvas?'<em>// Text canvas: no words here. The Canvas formula in the Synapse makes them</em>':`words = "${esc(e.text.content)}"`}
+font  = ${esc(e.text.font)}, ${s.FontSize} px${s.Bold?', bold':''}${s.Italic?', italic':''}, ${e.text.align.toLowerCase()}
+<em>// typewriter and the other effects: on Kinesis</em>`,note:'Read only.'};
+  if(e.shape==='Grid'){const g=e.grid;return {txt:g==='Polar'?`<em>// Grid (new kind, Polar): drawn natively</em>
+ring k = 1 .. <b>Rings</b>: ellipse(k / Rings * <b>Width</b> / 2, k / Rings * <b>Height</b> / 2)
+spoke i = 0 .. <b>Spokes</b> - 1:
+  a = <b>StartAngle</b> + 360 * i / Spokes
+  line from (0, 0) to (cos(rad(a)) * Width / 2, sin(rad(a)) * Height / 2)`
+  :`<em>// Grid (new kind, ${g}): drawn natively</em>
+column i = 0 .. <b>Columns</b>: x = -Width / 2 + i * <b>Width</b> / Columns
+row    j = 0 .. <b>Rows</b>:    y = -Height / 2 + j * <b>Height</b> / Rows
+${g==='Dots'?'dot at each (x, y), size <b>DotSize</b>':'<b>Subdivisions</b> fainter lines inside each cell'}`,note:'A proposal: Grid is not in the code yet. Read only.'};}
+  return {txt:'',note:''};
+}
+
+/* ---------- library ---------- */
+function fitSvg(svg,pad){const g=svg.querySelector('g.fit');if(!g)return;let b;try{b=g.getBBox();}catch(x){return;}
+  const w=Math.max(b.width,8),h=Math.max(b.height,8),p=Math.max(w,h)*pad;svg.setAttribute('viewBox',`${b.x+b.width/2-w/2-p} ${b.y+b.height/2-h/2-p} ${w+2*p} ${h+2*p}`);}
+function renderLib(){
+  const lib=document.getElementById('lib');
+  lib.innerHTML=GROUPS.map(([t,sub,ps])=>`<div class="lhead">${t.toUpperCase()}<i>${sub}</i></div><div class="tiles">${ps.map(p=>`<div class="tile ${p.later?'later':''} ${E.preset===p.name?'on':''}" data-p="${esc(p.name)}">${p.isNew?'<span class="newtag">NEW</span>':''}<svg preserveAspectRatio="xMidYMid meet"><g class="fit"></g></svg><b>${esc(p.name)}</b></div>`).join('')}</div>`).join('')
+   +`<div class="libnote">Click a shape to use it. A familiar name is a shape with set values (Bar is a Rectangle 100 × 10), so the node shows the shape's own settings. Switching keeps the Look.</div>`;
+  lib.querySelectorAll('.tile').forEach(el=>{const p=presetNamed(el.dataset.p);
+    if(p.later){el.querySelector('g').innerHTML=`<rect x="-14" y="-10" width="28" height="20" rx="2" fill="none" stroke="#cfd6df" stroke-width="2"/><path d="M-12 8l8-9 6 6 4-4 8 7" fill="none" stroke="#cfd6df" stroke-width="2"/>`;fitSvg(el.querySelector('svg'),.12);
+      tipOn(el,'Bitmap: an image file. Comes later.');return;}
+    const e={shape:p.shape,settings:{...OWN[p.shape],...p.changes},line:LINE0(),path:PATH0(),endCaps:'Round',grid:p.grid||'Lines',text:{content:'Abc',font:'Segoe UI',align:'Centre'},fx:E.fx};
+    if(p.shape==='Text') e.settings.FontSize=22; e.frame=!!p.canvas;
+    if(p.shape==='Grid'){e.settings.Thickness=Math.max(e.settings.Width,e.settings.Height)/40;e.settings.DotSize=Math.max(e.settings.Width,e.settings.Height)/18;}
+    const lk={...LOOK_TILE}; if(['Line','Path','Crosshair','TickMarks','BracketCorners'].includes(p.shape)) e.settings.Thickness=Math.max(3,(e.settings.Thickness||2)*1.6);
+    el.querySelector('g').innerHTML=geometry(e,lk); fitSvg(el.querySelector('svg'),.12);
+    tipOn(el,()=>`${p.name}${p.name!==shapeLabel(p.shape)?` = ${shapeLabel(p.shape)}`:''}${Object.keys(p.changes).length?` with ${Object.entries(p.changes).map(([k,v])=>k+' '+(v===true?'on':v===false?'off':v)).join(', ')}`:''}${p.grid?` (style ${p.grid})`:''}\nKind: ${KIND[p.shape]}${p.isNew?'\nNew in this mockup, not in the app yet':''}`);
+    el.onclick=()=>{applyPreset(p,E);E.from=null;if(!SV_UI.tab||/^New /.test(E.name))E.name='New '+p.name;pruneEnabled();renderAll();};});
+}
+const words=n=>n.replace(/([A-Z])/g,(m,c,i)=>i?' '+c.toLowerCase():c);
+
+/* ---------- the Engram node ---------- */
+function visibleSettings(e){const all=Object.keys(e.settings);return e.shape==='Grid'?gridShows(e):all;}
+function nodeProps(e){return ['Visible','Shape',...visibleSettings(e),...(e.shape==='Text'?[e.canvas?'Canvas':'Text','Alignment']:[]),'Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha'];}
+function pruneEnabled(){[...E.enabled].forEach(k=>{if(!nodeProps(E).includes(k))E.enabled.delete(k);});}
+function renderNode(){
+  const host=document.getElementById('nodes'); host.innerHTML='';
+  const d=document.createElement('div'); d.className='node selected'; d.style.left=NODEPOS.x+'px'; d.style.top=NODEPOS.y+'px';
+  d.innerHTML=`<div class="title" style="background:#6b5a12"><span class="tname">${esc(E.name)}</span><span class="kindtag" style="color:#f3e6a3">ENGRAM</span></div><div class="nbody"></div>`;
+  const b=d.querySelector('.nbody');
+  const top=document.createElement('div'); top.className='engtop';
+  top.innerHTML=`<span class="viscomp"><input type="checkbox" data-vis="1" ${E.look.shown?'checked':''}><span>Visible</span><span class="tgl sm ${E.enabled.has('Visible')?'on':''}" data-en="Visible"><i></i></span></span>${pieceHtml(E.name)}`;
+  b.appendChild(top);
+  const body=document.createElement('div'); engramBody(body); b.appendChild(body);
+  host.appendChild(d); d.style.zoom=Math.max(.5,Math.min(1,(host.parentNode.clientHeight-NODEPOS.y-8)/d.offsetHeight)); // a long node shrinks to fit
+  const vc=top.querySelector('[data-vis]'); tipOn(vc,'Visible: unticked, nothing of this Engram is drawn'); vc.onchange=()=>{E.look.shown=vc.checked;renderAll();};
+  d.querySelector('.title').addEventListener('pointerdown',ev=>{const sx=ev.clientX,sy=ev.clientY,ox=NODEPOS.x,oy=NODEPOS.y;
+    const mv=e=>{NODEPOS.x=ox+e.clientX-sx;NODEPOS.y=oy+e.clientY-sy;d.style.left=NODEPOS.x+'px';d.style.top=NODEPOS.y+'px';};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};addEventListener('pointermove',mv);addEventListener('pointerup',up);});
+  bindToggles(d);
+}
+const NODEPOS={x:24,y:20};
+function engramBody(b){
+  const e=E,s=e.settings;
+  const sec=(k,t,html,extra='')=>`<div class="esec"><div class="ehead" data-open="${k}">${e.open===k?'⏷':'⏵'} ${t}${extra}</div>${e.open===k?`<div class="ebody">${html}</div>`:''}</div>`;
+  const pull=n=>`<span class="tgl ${e.enabled.has(n)?'on':''}" data-en="${n}"><i></i></span>`;
+  const none=why=>`<span class="notgl" title="${esc(why)}">–</span>`;
+  const head='<span></span><span></span><span class="enh">In Synapse</span>';
+  const SVn=settingVals(e),ptBox=v=>typeof v==='string'?'ƒ '+f2(ptNum(v,SVn.vals)):v;
+  const num=(k,v)=>typeof v==='string'&&k.startsWith('set.')?`<input class="te num fx" data-k="${k}" value="${SVn.errs[k.slice(4)]?'ƒ ?':'ƒ '+f2(SVn.vals[k.slice(4)])}">`:`<input class="te num" data-k="${k}" value="${v}">`;
+  const chk=(k,v)=>`<input type="checkbox" data-k="${k}" ${v?'checked':''}>`;
+  const colr=(k,v)=>`<input type="color" data-k="${k}" value="${v}" class="ecol">`;
+  const btns=(attr,opts,v)=>`<span class="stpick">${opts.map(o=>`<span class="stb ${v===o?'on':''}" data-${attr}="${o}">${o}</span>`).join('')}</span>`;
+  // WHAT IT DRAWS
+  let rows=`<span>Shape</span><span class="shapechip"><svg class="mini" preserveAspectRatio="xMidYMid meet"><g class="fit"></g></svg>${esc(e.from?'Custom':e.preset)}${e.from?` <i>(from ${esc(e.from)})</i>`:e.preset!==shapeLabel(e.shape)?` <i>(${shapeLabel(e.shape)})</i>`:''}</span>${pull('Shape')}`;
+  rows+=`<span>Kind</span><span class="weak" style="font-size:12px">${KIND[e.shape]}</span>${none('What sort of shape this is; set by the shape')}`;
+  if(e.shape==='Grid'){rows+=`<span>Style</span>${btns('grid',['Lines','Dots','Polar'],e.grid)}${pull('GridStyle')}
+     `;
+     if(e.grid!=='Polar') rows+=`<span title="Proposal: fixed number of cells, or fixed cell size">Cells <b style="color:var(--new);font-size:9px">NEW?</b></span>${btns('gcells',['Count','Size'],e.gridCells)}${none('Proposal. Count: Columns × Rows, cells stretch with the grid. Size: each cell is CellWidth × CellHeight px, and more cells appear as the grid grows.')}`;}
+  if(e.shape==='Text') rows+=`${e.canvas?`<span>Canvas</span><span></span>${pull('Canvas')}`:`<span>Text</span><input class="te" data-text="content" value="${esc(e.text.content)}" style="width:100%">${pull('Text')}`}
+     <span>Font</span><select class="te" data-text="font">${['Segoe UI','Consolas','Georgia','Eurostile','Orbitron'].map(f=>`<option ${f===e.text.font?'selected':''}>${f}</option>`).join('')}</select>${none('Set on the Engram only')}
+     <span>Alignment</span>${btns('align',['Left','Centre','Right'],e.text.align)}${pull('Alignment')}`;
+  if(e.shape==='Line') rows+=`<span>Start</span><span class="pair"><small>X</small><input class="te" data-pt="start.x" value="${ptBox(e.line.start.x)}"><small>Y</small><input class="te" data-pt="start.y" value="${ptBox(e.line.start.y)}"></span>${none('Moving single points from a Synapse comes later')}
+     <span>End</span><span class="pair"><small>X</small><input class="te" data-pt="end.x" value="${ptBox(e.line.end.x)}"><small>Y</small><input class="te" data-pt="end.y" value="${ptBox(e.line.end.y)}"></span>${none('Moving single points from a Synapse comes later')}`;
+  if(e.shape==='Path') rows+=`<span>Points</span><span class="weak" style="font-size:12px">${e.path.length}: drag them in the draw area, or type them under StarCalc</span>${none('Moving single points from a Synapse comes later')}`;
+  const own=e.userNames||[];
+  visibleSettings(e).forEach(n=>{const v=s[n];rows+=`<span class="mono">${n}${own.includes(n)?` <span class="uvx" data-uvx="${n}" title="Remove ${n}">×</span>`:''}</span>${typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v)}${pull(n)}`;});
+  if(e.shape==='Custom') rows+=`<span title="Your own named value: use its name in the formula; switch In Synapse on and any Signal can drive it">Your value</span><span class="pair"><input class="te" id="uvname" placeholder="name, e.g. Spike" style="width:112px"><span class="ebtn" id="uvadd">Add</span></span><span></span>`;
+  if(e.shape==='Line') rows+=`<span>End caps</span>${btns('cap',['Flat','Round','Square'],e.endCaps)}${none('Set on the Engram only (D33)')}`;
+  if(e.shape==='Custom') rows+=`<span></span><span class="weak">${e.from?`Its formula was edited, so it is a custom shape now. Its ${esc(e.from)} settings stay as the formula's variables.`:'Write x and y under STARCALC, below the preview. Add your own value (Spike, Throttle...) below to use it in the formula; switch its In Synapse on and a Signal can drive it.'}</span><span></span>`;
+  const drawNote=e.shape==='Grid'?'Grid is new (Alan 12-21), not in the app. Polar with Width ≠ Height gives an oval radar. Cells is a proposal. Type VizletWidth / VizletHeight into Width / Height to fill the window.':'Settings are in logical pixels and degrees (0 right, 90 down). A number box also takes a formula on the other settings, VizletWidth and VizletHeight (Radius * 2, VizletWidth / 2); it then shows ƒ and the result.';
+  const lk=e.look;
+  const alignPick=v=>`<span class="alpick">${[['Inside',25],['Centre',50],['Outside',75]].map(([n,x])=>`<span class="adot ${v===n?'on':''}" data-oalign="${n}" style="left:${x}%" title="${n}"></span>`).join('')}</span>`;
+  const sline={Solid:'',Dashed:'stroke-dasharray="5 3"',Dotted:'stroke-dasharray="1 3" stroke-linecap="round"'};
+  const stylePick=v=>`<span class="stpick">${['Solid','Dashed','Dotted'].map(n=>`<span class="stb ${v===n?'on':''}" data-ostyle="${n}" title="${n}"><svg width="26" height="10"><line x1="2" y1="5" x2="24" y2="5" stroke="currentColor" stroke-width="2.4" ${sline[n]}/></svg></span>`).join('')}</span>`;
+  const enabledIn=list=>list.filter(n=>e.enabled.has(n)).length;
+  const lookList=['Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha'];
+  const tag=n=>e.open!==n&&n?'':'';
+  const sum=list=>{const k=enabledIn(list);return k?` <i>(${k} in Synapse)</i>`:'';};
+  b.innerHTML=
+    sec('draws','WHAT IT DRAWS',`<div class="eg">${head}${rows}</div><div class="weak">${drawNote}</div>`,sum(['Shape','GridStyle','Text','Canvas','Alignment',...visibleSettings(e)]))+
+    sec('look','LOOK',`<div class="eg">${head}<span>Fill</span>${chk('look.fill',lk.fill)}${pull('Fill')}<span>Fill colour</span>${colr('look.colour',lk.colour)}${pull('Colour')}<span title="0 = see-through, 1 = solid">Fill alpha</span>${num('look.alpha',lk.alpha)}${pull('FillAlpha')}<span>Outline</span>${chk('look.outlineOn',lk.outlineOn)}${pull('OutlineOn')}<span>Outline thickness</span>${num('look.outline',lk.outline)}${pull('Outline')}<span>Outline alignment</span>${alignPick(lk.outlineAlign)}${pull('OutlineAlign')}<span>Outline style</span>${stylePick(lk.outlineStyle)}${pull('OutlineStyle')}<span>Dash spacing</span>${num('look.dashSpacing',lk.dashSpacing)}${pull('DashSpacing')}<span>Outline colour</span>${colr('look.outlineColour',lk.outlineColour)}${pull('OutlineColour')}<span>Outline alpha</span>${num('look.outlineAlpha',lk.outlineAlpha)}${pull('OutlineAlpha')}</div>`,sum(lookList))+
+    sec('starcalc','STARCALC',`<div class="weak">Edited under the preview, on the StarCalc tab (with the pieces picker). On the graph node it stays read only.</div>`);
+  // mini icon of the shape
+  const mini=b.querySelector('svg.mini g'); if(mini){const RE=resolved(E);mini.innerHTML=geometry({...RE,settings:{...RE.settings,...(['Line','Path','Crosshair','TickMarks','BracketCorners'].includes(E.shape)?{Thickness:Math.max(4,RE.settings.Thickness*2)}:{})}},{...LOOK_TILE,colour:'#fff'});}
+  // events
+  const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set')E.settings[f]=v;else E.look[f]=v;renderAll();};
+  const uvAdd=()=>{const i=b.querySelector('#uvname'),n=i.value.trim(),bad=!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)?'Use letters and numbers, starting with a letter':(n in E.settings||n in FN||['t','x','y','pi','VizletWidth','VizletHeight'].includes(n)||allProps(E).includes(n))?`${n} is already a name here`:'';
+    if(bad){i.style.borderColor='var(--bad)';tipOn(i,bad);return;}E.settings[n]=0;E.userNames=[...(E.userNames||[]),n];renderAll();};
+  const ua=b.querySelector('#uvadd');if(ua){ua.onclick=uvAdd;b.querySelector('#uvname').addEventListener('keydown',ev=>{if(ev.key==='Enter')uvAdd();});}
+  b.querySelectorAll('[data-uvx]').forEach(x=>{tipOn(x,x.title);x.removeAttribute('title');x.onclick=()=>{const n=x.dataset.uvx;delete E.settings[n];E.userNames=E.userNames.filter(m=>m!==n);E.enabled.delete(n);renderAll();};});
+  b.querySelectorAll('[data-open]').forEach(h=>h.onclick=()=>{E.open=E.open===h.dataset.open?'':h.dataset.open;renderAll();});
+  b.querySelectorAll('input.te[data-k]').forEach(i=>{const raw=E.settings[i.dataset.k.split('.')[1]];
+    if(i.dataset.k.startsWith('set.')&&typeof raw==='string'){const SV=settingVals(E),nm=i.dataset.k.split('.')[1],er=SV.errs[nm];i.style.color=er?'var(--bad)':'var(--hot)';}
+    if(i.classList.contains('fx'))i.title=`${raw}${settingVals(E).errs[i.dataset.k.slice(4)]?'  ('+settingVals(E).errs[i.dataset.k.slice(4)]+')':''}. Worked out from the formula in StarCalc. Type a number here to replace the formula.`,tipOn(i,i.title);
+    commitText(i,v=>{v=v.trim();if(v.startsWith('ƒ')){renderAll();return;}const n=Number(v);if(v!==''&&isFinite(n))set(i.dataset.k,n);else if(i.dataset.k.startsWith('set.')&&v)set(i.dataset.k,v);else renderAll();});});
+  b.querySelectorAll('input[type=checkbox][data-k]').forEach(i=>i.onchange=()=>set(i.dataset.k,i.checked));
+  b.querySelectorAll('input[type=color][data-k]').forEach(i=>i.onchange=()=>set(i.dataset.k,i.value));
+  b.querySelectorAll('[data-oalign]').forEach(x=>x.onclick=()=>{E.look.outlineAlign=x.dataset.oalign;renderAll();});
+  b.querySelectorAll('[data-ostyle]').forEach(x=>x.onclick=()=>{E.look.outlineStyle=x.dataset.ostyle;renderAll();});
+  b.querySelectorAll('[data-grid]').forEach(x=>x.onclick=()=>{E.grid=x.dataset.grid;pruneEnabled();renderAll();});
+  b.querySelectorAll('[data-gcells]').forEach(x=>x.onclick=()=>{E.gridCells=x.dataset.gcells;pruneEnabled();renderAll();});
+  b.querySelectorAll('[data-align]').forEach(x=>x.onclick=()=>{E.text.align=x.dataset.align;renderAll();});
+  b.querySelectorAll('[data-cap]').forEach(x=>x.onclick=()=>{E.endCaps=x.dataset.cap;renderAll();});
+  b.querySelectorAll('[data-text]').forEach(i=>{if(i.tagName==='SELECT')i.onchange=()=>{E.text.font=i.value;renderAll();};else commitText(i,v=>{E.text.content=v;renderAll();});});
+  b.querySelectorAll('[data-pt]').forEach(i=>commitText(i,v=>{if(v.trim().startsWith('ƒ')){renderAll();return;}const n=parseFloat(v);const [p,c]=i.dataset.pt.split('.');if(isFinite(n))E.line[p][c]=n;renderAll();}));
+}
+function bindToggles(root){
+  root.querySelectorAll('.tgl[data-en]').forEach(t=>{const n=t.dataset.en;
+    tipOn(t,()=>n==='Canvas'?(E.enabled.has(n)?'On: the canvas is in the Synapse, where a formula makes its text (click to switch)':'Off: the canvas is not in the Synapse, so it stays empty (click to switch)'):`${n==='GridStyle'?'Style':n}: ${E.enabled.has(n)?'shown':'not shown'} as a row in the Synapse (click to switch)`);
+    t.onclick=ev=>{ev.stopPropagation();E.enabled.has(n)?E.enabled.delete(n):E.enabled.add(n);hideTip();renderAll();};});
+  root.querySelectorAll('.notgl').forEach(t=>tipOn(t,t.title));
+  root.querySelectorAll('.notgl').forEach(t=>t.removeAttribute('title'));
+  const mini=root.querySelector('svg.mini'); if(mini) fitSvg(mini,.1);
+}
+
+/* ---------- preview ---------- */
+const UI={view:'Engram',vw:480,vh:270,tab:'sc',drive:{},t0:performance.now()};
+let frozenVB=null, anim=null;
+const ANGLE=n=>/Angle|Sweep/.test(n);
+function propType(n){if(n==='Colour'||n==='OutlineColour')return 'col';if(n==='Text'||n==='Canvas')return 'txt';if(['Shape','GridStyle','Alignment','OutlineAlign','OutlineStyle'].includes(n))return 'pick';
+  const lk={Visible:'bool',Fill:'bool',OutlineOn:'bool'};if(lk[n])return lk[n];if(n in E.settings)return typeof E.settings[n]==='boolean'?'bool':'num';return 'num';}
+const DRIVES={num:['Own','Axis 1','Time','VizletWidth','VizletHeight'],bool:['Own','Button 1'],col:['Own','Axis 1'],txt:['Own','Chat text'],pick:['Own']};
+const LOOKKEY={Fill:'fill',Colour:'colour',FillAlpha:'alpha',OutlineOn:'outlineOn',Outline:'outline',DashSpacing:'dashSpacing',OutlineColour:'outlineColour',OutlineAlpha:'outlineAlpha',Visible:'shown'};
+const CHAT=['o7 commander','SHIELDS 100%','Fuel low','Docking granted'];
+function signals(){const t=(performance.now()-UI.t0)/1000;return {t,axis:Math.sin(t*1.3)*0.9,button:Math.floor(t)%2===0};}
+function mixCol(a,b,k){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const A=p(a),B=p(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*k).toString(16).padStart(2,'0')).join('');}
+function driven(){ // a copy of the Engram with the demo Synapse rows applied
+  const e={...resolved(E),look:{...E.look},text:{...E.text},pivot:{...E.pivot}},sg=signals();
+  if(E.canvas){e.text.content=UI.view==='Engram'?'Sample':'';if(UI.view==='Engram')e.look.alpha*=.35;} // no words of its own
+  if(UI.view!=='Synapse')return e;
+  E.enabled.forEach(n=>{const d=UI.drive[n]||'Own';if(d==='Own')return;
+    const get=()=>n in LOOKKEY?e.look[LOOKKEY[n]]:n==='PivotX'?e.pivot.x:n==='PivotY'?e.pivot.y:e.settings[n];
+    const put=v=>{if(n in LOOKKEY)e.look[LOOKKEY[n]]=v;else if(n==='PivotX')e.pivot.x=v;else if(n==='PivotY')e.pivot.y=v;else if(n==='Text'||n==='Canvas')e.text.content=v;else e.settings[n]=v;};
+    const base=get();
+    if(d==='Axis 1') put(propType(n)==='col'?mixCol(base,'#ff4040',(sg.axis+1)/2):ANGLE(n)?base+90*sg.axis:base*(1+0.6*sg.axis));
+    else if(d==='Time') put(ANGLE(n)?base+60*sg.t:base*(1+0.5*Math.sin(sg.t*2)));
+    else if(d==='VizletWidth') put(UI.vw); else if(d==='VizletHeight') put(UI.vh);
+    else if(d==='Button 1') put(sg.button); else if(d==='Chat text') put(CHAT[Math.floor(sg.t/2)%CHAT.length]);});
+  return e;
+}
+function shapeBox(e,g){
+  let b; try{b=g.getBBox();}catch(x){b={x:-10,y:-10,width:20,height:20};}
+  if(e.shape==='Line'||e.shape==='Path'){const ps=e.shape==='Line'?[e.line.start,e.line.end]:e.path,xs=ps.map(p=>p.x),ys=ps.map(p=>p.y);
+    if(!(e.shape==='Line'&&e.settings.BendAmount)&&!(e.shape==='Path'&&e.path.some(q=>q.bend))) b={x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)};}
+  if(e.shape==='Grid'||['Ellipse','Rectangle','Triangle','Polygon','BracketCorners'].includes(e.shape)){const w=e.settings.Width,h=e.settings.Height;if(w&&h)b={x:-w/2,y:-h/2,width:w,height:h};}
+  return b;
+}
+function renderModebar(){
+  const m=document.getElementById('modebar');const sg=signals();
+  m.innerHTML=`<span class="stpick">${[['Engram','Engram alone'],['NeuroNode','Straight into a NeuroNode'],['Synapse','Through a Synapse']].map(([k,l])=>`<span class="stb ${UI.view===k?'on':''}" data-view="${k}">${l}</span>`).join('')}</span>
+    ${`<span class="lab">${UI.view==='Engram'?'VizletWidth / Height for formulas:':'Vizlet'} W <input class="te" data-vz="vw" value="${UI.vw}"> H <input class="te" data-vz="vh" value="${UI.vh}"></span>`}`;
+  m.querySelectorAll('[data-view]').forEach(x=>x.onclick=()=>{UI.view=x.dataset.view;renderAll();});
+  m.querySelectorAll('[data-vz]').forEach(i=>{commitText(i,v=>{const n=parseFloat(v);if(isFinite(n)&&n>=40)UI[i.dataset.vz]=Math.min(4000,n);renderAll();});
+    i.addEventListener('input',()=>{const n=parseFloat(i.value);if(isFinite(n)&&n>=40){UI[i.dataset.vz]=Math.min(4000,n);renderNode();renderDraw();syncPointsText();}});});
+}
+function renderDraw(){
+  const svg=document.getElementById('draw'), inViz=UI.view!=='Engram';
+  const e=driven(); if(inViz) e.fillBox={w:UI.vw,h:UI.vh};
+  const look=e.look.shown?e.look:{...e.look,alpha:0,outlineAlpha:0};
+  svg.innerHTML=`<defs><pattern id="px" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#1d1d1d" stroke-width="0.4"/></pattern>
+    <clipPath id="vclip"><rect x="${-UI.vw/2}" y="${-UI.vh/2}" width="${UI.vw}" height="${UI.vh}"/></clipPath></defs>
+    <rect id="bg" x="-5000" y="-5000" width="10000" height="10000" fill="url(#px)"/>
+    ${inViz?`<rect x="${-UI.vw/2}" y="${-UI.vh/2}" width="${UI.vw}" height="${UI.vh}" fill="#050608" stroke="#7a2e1a" stroke-width="2" vector-effect="non-scaling-stroke"/>`
+           :`<path d="M-5000 0H5000M0 -5000V5000" stroke="#2a2a2a" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`}
+    <g ${inViz?'clip-path="url(#vclip)"':''}><g class="fit" id="shape">${geometry(e,look)}</g></g><g id="box"></g><g id="handles"></g>`;
+  const g=svg.querySelector('#shape'), b=shapeBox(e,g);
+  const bw=Math.max(b.width,1),bh=Math.max(b.height,1),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const px=cx+e.pivot.x*bw/2, py=cy+e.pivot.y*bh/2;
+  if(inViz) g.setAttribute('transform',`translate(${-px} ${-py})`); // the pivot sits at the window centre (X, Y = 0, 0)
+  const r=svg.getBoundingClientRect(),asp=r.width/Math.max(r.height,1);
+  if(!frozenVB){let minx,maxx,miny,maxy;
+    if(inViz){minx=-UI.vw/2;maxx=UI.vw/2;miny=-UI.vh/2;maxy=UI.vh/2;}
+    else{minx=Math.min(b.x,px);maxx=Math.max(b.x+b.width,px);miny=Math.min(b.y,py);maxy=Math.max(b.y+b.height,py);}
+    const w=Math.max(maxx-minx,20),h=Math.max(maxy-miny,20);let vw=w*(inViz?1.08:1.5),vh=h*(inViz?1.08:1.5); if(vw/vh<asp)vw=vh*asp;else vh=vw/asp;
+    svg.setAttribute('viewBox',`${(minx+maxx)/2-vw/2} ${(miny+maxy)/2-vh/2} ${vw} ${vh}`);
+    document.getElementById('zoom').textContent=inViz?`Vizlet window ${UI.vw} × ${UI.vh} px, shown at ${Math.round(r.width/vw*100)}%`:`zoom ${Math.round(r.width/vw*100)}% (fits the shape) · grid squares are 10 px`;}
+  const sc=1/currentScale(svg), H=svg.querySelector('#handles');
+  if(!inViz){
+    svg.querySelector('#box').innerHTML=`<rect x="${b.x}" y="${b.y}" width="${bw}" height="${bh}" fill="none" stroke="#6a6a6a" stroke-width="${sc}" stroke-dasharray="${4*sc} ${3*sc}"/>`
+;
+    let hh='';
+    const RP=resolved(E),hnd=(attr,q,raw,l)=>{const fx=isFx(raw),both=typeof raw.x==='string'&&typeof raw.y==='string';return `<g class="handle ${both?'locked':''}" ${attr}>${fx?`<rect x="${q.x-5*sc}" y="${q.y-5*sc}" width="${10*sc}" height="${10*sc}" fill="#0c0c0c" stroke="#c9a2ff" stroke-width="${1.5*sc}"/>`:`<circle cx="${q.x}" cy="${q.y}" r="${5*sc}" fill="#0c0c0c" stroke="#7cc4ff" stroke-width="${1.5*sc}"/>`}<text x="${q.x+7*sc}" y="${q.y-7*sc}" font-size="${10*sc}" fill="${fx?'#c9a2ff':'#7cc4ff'}">${l}${fx?' ƒ':''}</text></g>`;};
+    if(E.shape==='Line') hh+=[['start','S'],['end','E']].map(([k,l])=>hnd(`data-h="${k}"`,RP.line[k],E.line[k],l)).join('');
+    { // bend handles in the middle of each stretch (a point's bend belongs to the stretch coming into it)
+      const RS=resolved(E).settings, segs=E.shape==='Line'?[[RP.line.start,{...RP.line.end,bend:RS.BendAmount},-1]]:E.shape==='Path'?RP.path.map((q,i)=>i?[RP.path[i-1],q,i]:(E.settings.Closed&&RP.path.length>2?[RP.path[RP.path.length-1],q,0]:null)).filter(Boolean):[];
+      hh+=segs.map(([a,b,i])=>{const m=bendMid(a,b,b.bend||0);return `<g class="handle bendh" data-seg="${i}"><rect x="${m.x-3.5*sc}" y="${m.y-3.5*sc}" width="${7*sc}" height="${7*sc}" transform="rotate(45 ${m.x} ${m.y})" fill="${b.bend?'#7cc4ff':'#0c0c0c'}" stroke="#7cc4ff" stroke-width="${1.2*sc}"/></g>`;}).join('');
+    }
+    if(E.shape==='Path') hh+=RP.path.map((p,i)=>hnd(`data-i="${i}"`,p,E.path[i],i+1)).join('');
+    H.innerHTML=hh;
+    const toSvg=ev=>{const p=svg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());};
+    const drag=(ev,fn)=>{ev.preventDefault();ev.stopPropagation();frozenVB=true;
+      const mv=e2=>{fn(toSvg(e2));renderDraw();syncPointsText();};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);frozenVB=null;renderAll();};
+      addEventListener('pointermove',mv);addEventListener('pointerup',up);};
+    const snap=v=>{const r2=Math.round(v*20)/20;return Math.abs(r2-Math.round(r2))<0.08?Math.round(r2):r2;};
+    const moveKeep=(q,p)=>({...q,x:typeof q.x==='string'?q.x:Math.round(p.x),y:typeof q.y==='string'?q.y:Math.round(p.y)}); // a formula x or y stays; only the number moves
+    const fxTip=(el,q,name)=>{if(!isFx(q))return;tipOn(el,typeof q.x==='string'&&typeof q.y==='string'?`${name} is set by formulas (${q.x}, ${q.y}), so it can't be dragged. Change it under StarCalc.`:`${name}'s ${typeof q.x==='string'?'x':'y'} is a formula (${typeof q.x==='string'?q.x:q.y}): dragging moves only its ${typeof q.x==='string'?'y':'x'}. Type a number under StarCalc to free it.`);};
+    H.querySelectorAll('[data-h]').forEach(el=>{const k=el.dataset.h;fxTip(el,E.line[k],k==='start'?'Start':'End');el.addEventListener('pointerdown',ev=>{if(el.classList.contains('locked'))return;hideTip();drag(ev,p=>{E.line[k]=moveKeep(E.line[k],p);});});});
+    H.querySelectorAll('[data-i]').forEach(el=>{const i=+el.dataset.i;
+      fxTip(el,E.path[i],'P'+(i+1));
+      el.addEventListener('pointerdown',ev=>{if(ev.button!==0||el.classList.contains('locked'))return;hideTip();drag(ev,p=>{E.path[i]=moveKeep(E.path[i],p);});});
+      el.addEventListener('contextmenu',ev=>{ev.preventDefault();if(E.path.length>2){E.path.splice(i,1);renderAll();}});});
+    H.querySelectorAll('.bendh').forEach(el=>{const i=+el.dataset.seg;
+      const ends=()=>{const R=resolved(E);return i<0?[R.line.start,R.line.end]:[R.path[(i||R.path.length)-1],R.path[i]];};
+      const setBend=v=>{if(i<0)E.settings.BendAmount=v;else{if(v)E.path[i].bend=v;else delete E.path[i].bend;}};
+      tipOn(el,i<0?'Drag to bend the line (BendAmount). Right-click: straight.':`Drag to bend the stretch into P${i+1}. Right-click: straight. Ctrl+click: add a point here.`);
+      el.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;hideTip();
+        if(ev.ctrlKey&&i>=0){ev.preventDefault();ev.stopPropagation();const p=toSvg(ev);insertPt(i,{x:Math.round(p.x),y:Math.round(p.y)});return;} // Ctrl+click on the diamond inserts a point too
+        drag(ev,p=>{const [a,b]=ends(),dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;
+        const v=Math.round(((p.x-(a.x+b.x)/2)*dy/l-(p.y-(a.y+b.y)/2)*dx/l));setBend(Math.abs(v)<2?0:v);});});
+      el.addEventListener('contextmenu',ev=>{ev.preventDefault();setBend(0);renderAll();});});
+    svg.onpointerdown=ev=>{if(E.shape!=='Path'||ev.button!==0||ev.target.closest('.handle'))return;const p=toSvg(ev),pt={x:Math.round(p.x),y:Math.round(p.y)};
+      if(ev.ctrlKey){const hit=edgeAt(p,10*sc);if(hit)insertPt(hit.i,pt);return;}
+      E.path.push(pt);renderAll();};
+    function insertPt(i,pt){ // Ctrl+click on an edge: a new point in the stretch into point i, in list order (i = 0 is the closing stretch, so it goes last)
+      const at=i||E.path.length,old=E.path[i].bend||0;
+      if(old){const half=Math.round(old/2);E.path[i].bend=half;if(half)pt.bend=half;else delete E.path[i].bend;}
+      E.path.splice(at,0,pt);renderAll();}
+    function edgeAt(p,tol){ // nearest stretch (following its bend) within tol, as {i}: the stretch into point i
+      const R=resolved(E).path,segs=R.map((q,i)=>i?[R[i-1],q,i]:(E.settings.Closed&&R.length>2?[R[R.length-1],q,0]:null)).filter(Boolean);let best=null;
+      segs.forEach(([a,b,i])=>{const c=b.bend?bendCtrl(a,b,b.bend):{x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+        for(let k=1;k<40;k++){const u=k/40,x=(1-u)*(1-u)*a.x+2*u*(1-u)*c.x+u*u*b.x,y=(1-u)*(1-u)*a.y+2*u*(1-u)*c.y+u*u*b.y,d=Math.hypot(p.x-x,p.y-y);if(d<tol&&(!best||d<best.d))best={i,d};}});
+      return best;}
+  } else { svg.onpointerdown=null;
+    H.innerHTML=`<path d="M${-8*sc} 0H${8*sc}M0 ${-8*sc}V${8*sc}" stroke="#ffb31a" stroke-width="${1.2*sc}" opacity=".7"/>`; }
+  svg.oncontextmenu=ev=>ev.preventDefault();
+  // hint under the preview
+  const sg=signals(), live=UI.view==='Synapse'&&[...E.enabled].some(n=>(UI.drive[n]||'Own')!=='Own');
+  const hint=UI.view==='NeuroNode'?(E.shape==='Grid'&&/Vizlet/.test(String(E.settings.Width)+E.settings.Height)?'Straight into a NeuroNode, Width and Height typed as VizletWidth and VizletHeight: the grid covers the whole window. Change W and H above to see it follow.':'Straight into a NeuroNode: drawn as stored, its centre on the window centre, never changes. Its size is in pixels unless a setting uses VizletWidth or VizletHeight.')
+    :UI.view==='Synapse'?(live?`Through a Synapse, live: Axis 1 = ${sg.axis.toFixed(2)}, Button 1 = ${sg.button?'on':'off'}. The orange cross is the Synapse's X, Y = 0, 0.`:'Through a Synapse: pick what drives each row under Into a Synapse below (switch a property\'s In Synapse on first).')
+    :({Line:'Drag S and E to place the two points, or type them under StarCalc.',Path:'Drag a point to move it, or type it under StarCalc. Click empty space to add a point at the end; Ctrl+click on an edge to insert a point there. Right-click a point to remove it.',
+       Custom:'The shape comes from the x and y typed under StarCalc.'}[E.shape]||'The dashed box is the shape\'s own box. The pivot is not on the Engram any more: it is on Kinesis (Alan 12-23).');
+  const canv=E.canvas&&{Engram:'"Sample" is only here to show the font and size. A Text canvas has no words of its own.',NeuroNode:'Straight into a NeuroNode a Text canvas draws nothing, because its text comes from a Synapse. For a label, use Text box.',Synapse:E.enabled.has('Canvas')?(live?'':'The canvas is empty. Pick Chat text for Canvas under Into a Synapse below.'):'Canvas is off: nothing is drawn.'}[UI.view];
+  document.getElementById('drawhint').textContent=(E.look.shown?'':'Visible is off: nothing is drawn. ')+(canv||hint);
+  // live Synapse animation
+  cancelAnimationFrame(anim);
+  if(live&&!frozenVB) anim=requestAnimationFrame(renderDraw);
+}
+function currentScale(svg){const r=svg.getBoundingClientRect(),vb=svg.viewBox.baseVal;return vb&&vb.width?r.width/vb.width:1;}
+
+/* ---------- bottom tabs: Into a Synapse | Into a NeuroNode | StarCalc ---------- */
+const IDEAS={
+ Grid:'Columns / Rows or CellWidth ← Axis 1: zoom the grid. Width / Height ← VizletWidth / VizletHeight: the grid fills the window. Polar StartAngle ← Time: a turning radar. Colour ← an alert Signal (red when Elite Intel says so). Visible ← a button: grid on and off.',
+ Ellipse:'Width ← one axis, Height ← another: a blob that stretches with the stick. FillAlpha ← throttle: fades in.',
+ Rectangle:'Width ← throttle: a bar (the Bar preset). It grows from its centre; set the pivot on a Kinesis (e.g. left edge) to grow it from one end. CornerRadius ← axis: square to round.',
+ Triangle:'TopPointPosition ← an axis: the point leans left and right.',
+ Polygon:'Sides ← an axis (3 to 12): the shape morphs. StartAngle ← Time: it spins.',
+ Trapezoid:'TopOffset ← an axis: leans. TopWidth ← throttle: narrows to a point.',
+ Star:'InnerRadius ← an axis: a star that pulses. PointCount ← a button: 5 or 8 points.',
+ Line:'Thickness ← throttle. BendAmount ← an axis: the line bows. Dashed ← a button.',
+ Path:'Closed ← a button: outline open or shut. Thickness ← an axis. (Moving single points comes later.)',
+ Arc:'Sweep ← throttle: a gauge that fills. StartAngle ← Time: a spinner. Thickness ← an axis: ring to pie wedge.',
+ Cross:'Angle ← Time: it spins (+ to X). ArmLength ← an axis: grows.',
+ Arrow:'Length ← an axis: a pointer that reaches. Shaft ← a button: arrow or chevron.',
+ Crosshair:'CentreGap ← an axis: the crosshair spreads apart, like a gun sight. CentreDot ← a button.',
+ TickMarks:'Count ← an axis. Pair it with an Arc on the same Synapse: a dial with ticks.',
+ BracketCorners:'Width / Height ← VizletWidth / VizletHeight: target brackets around the whole window. CornerArmLength ← an axis.',
+ Heart:'Size ← Time: a heartbeat.',
+ Text:'Text canvas: chat or Elite Intel text, built by the Canvas formula in the Synapse. Text box: a label. Colour ← alert.',
+ Custom:'Its settings (Size, Wobble, Petals...) can be driven from a Synapse, and the formula reads them. Wobble ← an axis: the petals grow with the stick.'};
+function renderBottom(){
+  const T=document.getElementById('tabs');
+  T.innerHTML=[['syn','INTO A SYNAPSE'],['nn','INTO A NEURONODE'],['sc','STARCALC']].map(([k,l])=>`<span class="${UI.tab===k?'on':''}" data-tab="${k}">${l}</span>`).join('')+`<i>${UI.tab==='sc'?(isPoints(E)?'type the points: one per line':editable(E)?'edit it, or drag pieces in from the right':'drawn natively: read only'):''}</i>`;
+  T.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>{UI.tab=x.dataset.tab;renderAll();});
+  const B=document.getElementById('bottom');
+  if(UI.tab==='sc') return renderStarcalc(B);
+  if(UI.tab==='syn'){
+    const props=nodeProps(E).filter(n=>E.enabled.has(n));
+    B.innerHTML=`<div class="weak" style="font-size:12px">Each property with <b style="color:var(--soft)">In Synapse</b> on becomes a row on the Synapse it plugs into; a Signal, a Vizlet size or a formula then drives it. Pick a demo driver below and the preview shows it (<span class="gobtn" data-go="syn" style="margin:0;padding:0 6px">Through a Synapse</span>).</div>
+      <div class="drv">${props.length?props.map(n=>{const t=propType(n);return `<span class="n" title="${esc(n)}">${n==='GridStyle'?'Style':n}</span><span class="stpick">${DRIVES[t].map(d=>`<span class="stb ${(UI.drive[n]||'Own')===d?'on':''}" data-drv="${n}" data-d="${d}">${d==='Own'?(n==='Canvas'?'Empty':'Own value'):d}</span>`).join('')}${t==='pick'?'<span class="weak" style="align-self:center">a typed formula can pick</span>':''}</span>`;}).join('')
+        :'<span class="weak" style="grid-column:1/-1">Nothing is switched on yet: turn on In Synapse for a property on the node.</span>'}</div>
+      <div><span class="prop">Ideas for ${esc(shapeLabel(E.shape))}:</span> ${esc(IDEAS[E.shape]||'')}</div>
+      <div class="weak" style="margin-top:4px">Position, rotation, scale, transitions (typewriter, fade in, slide in) and animations (wave, shake, scroll) come from Kinesis; glow, shadow and gradient from Glia (graph editor mockup). Axis 1 here is a demo stick that wobbles by itself; Time counts seconds.</div>`;
+    B.querySelectorAll('[data-drv]').forEach(x=>x.onclick=()=>{UI.drive[x.dataset.drv]=x.dataset.d;if(x.dataset.d!=='Own')UI.view='Synapse';renderAll();});
+  } else {
+    const grid=E.shape==='Grid';
+    B.innerHTML=`<div><span class="prop">Straight into a NeuroNode:</span> drawn as stored, the centre of its box on the centre of the window, and it never changes (no Signals reach it). A NeuroNode takes any number of Engrams (Alan 12-21), so a background is one more Engram plugged in. Sizes are pixels, unless a setting or the formula uses <b>VizletWidth</b> / <b>VizletHeight</b>: then it follows the window. The NeuroNode itself never knows the Vizlet's size.</div>
+      ${grid?`<div class="prop" style="margin-top:6px">A grid background: two ways</div>
+      <div class="recipe"><b>A. Today's rules.</b> Grid → Synapse with Width ← VizletWidth and Height ← VizletHeight (from the Vizlet Properties node) → NeuroNode. Works, but needs a Synapse just to fill the window. <span class="gobtn" data-go="A">Show me</span></div>
+      <div class="recipe"><b>B. The Engram knows the Vizlet size (Alan 12-22).</b> Type <span class="mono">VizletWidth</span> into the Grid's Width and <span class="mono">VizletHeight</span> into its Height. Plug it straight into the NeuroNode: it covers the window, no Synapse. <span class="gobtn" data-go="B">Show me</span></div>
+      <div class="weak" style="font-size:12px">Then <b style="color:var(--soft)">Cells</b>: <i>Count</i> keeps Columns × Rows and stretches the cells with the window; <i>Size</i> keeps each cell CellWidth × CellHeight px and adds cells as the window grows. Change the Vizlet W and H above the preview to compare.</div>`
+      :`<div class="weak" style="margin-top:6px">Pick a Grid at left to see the two ways to build a grid background.</div>`}`;
+  }
+  B.querySelectorAll('[data-go]').forEach(x=>x.onclick=()=>{const k=x.dataset.go;
+    if(k==='syn'){UI.view='Synapse';renderAll();return;}
+    if(E.shape!=='Grid'){applyPreset(presetNamed('Grid'),E);E.name='New Grid';}
+    if(k==='A'){E.settings.Width=120;E.settings.Height=120;['Width','Height'].forEach(n=>E.enabled.add(n));UI.drive.Width='VizletWidth';UI.drive.Height='VizletHeight';UI.view='Synapse';UI.tab='syn';}
+    else{E.settings.Width='VizletWidth';E.settings.Height='VizletHeight';E.gridCells='Size';['Width','Height'].forEach(n=>{E.enabled.delete(n);delete UI.drive[n];});UI.view='NeuroNode';}
+    renderAll();});
+}
+/* Path / Line points, typed in the StarCalc tab (Alan 12-23); dragging in the draw area updates the same list */
+const isPoints=e=>e.shape==='Path'||e.shape==='Line';
+function ptNote(q){if(!isFx(q))return '';const r=ptRes(q,settingVals(E).vals);return `   // = (${f2(r.x)}, ${f2(r.y)})`;}
+function pointsText(e){
+  if(e.shape==='Line') return `// Line: exactly two points, in pixels from the centre (x right, y down)
+Start = (${e.line.start.x}, ${e.line.start.y})${ptNote(e.line.start)}
+End = (${e.line.end.x}, ${e.line.end.y})${ptNote(e.line.end)}`;
+  return `// Path: one point per line, in drawing order, pixels from the centre (x right, y down)
+${e.path.map((q,i)=>`P${i+1} = (${q.x}, ${q.y})${ptNote(q)}${q.bend?`\nBend${i+1} = ${q.bend}`:''}`).join('\n')}`;
+}
+function splitTop(t){const out=[];let d=0,cur='';for(const ch of t){if(ch==='(')d++;if(ch===')')d--;if(ch===','&&d===0){out.push(cur);cur='';}else cur+=ch;}out.push(cur);return out;}
+function parsePoints(src,shape){ // returns points, or throws "line N: ..."
+  const pts=[],bends=[];
+  src.split('\n').forEach((raw,k)=>{const line=raw.replace(/\/\/.*$/,'').trim();if(!line)return;
+    const bm=line.match(/^Bend(\d+)\s*=\s*(-?[\d.]+)$/i);
+    if(bm&&shape==='Path'){bends.push({i:+bm[1],v:Number(bm[2]),k});return;}
+    const m=line.match(/^(?:([A-Za-z]+\d*)\s*=\s*)?\((.*)\)(?:\s*bend\s*(-?[\d.]+))?$/i),two=m&&splitTop(m[2]);
+    if(!m||two.length!==2)throw `line ${k+1}: write a point as  ${shape==='Line'?(pts.length?'End':'Start'):'P'+(pts.length+1)} = (x, y)${shape==='Path'?'  or a bend as  Bend'+(pts.length||2)+' = 10':''}. x and y can be numbers or formulas`;
+    const vals=settingVals(E).vals,co=c=>{c=c.trim();const n=Number(c);if(c!==''&&isFinite(n))return n;try{calcExpr(c,w=>vals[w]);}catch(x){throw `line ${k+1}: ${c}: ${x}`;}return c;};
+    const x=co(two[0]),y=co(two[1]),bend=m[3]!==undefined?Number(m[3]):0;if(!isFinite(bend))throw `line ${k+1}: a bend is a number`;
+    pts.push({name:m[1]||'',x,y,bend});});
+  if(shape==='Line'){if(pts.length!==2)throw `a Line has exactly two points (Start and End); this has ${pts.length}`;}
+  else if(pts.length<2)throw 'a Path needs at least two points';
+  else if(pts.length>100)throw 'at most 100 points';
+  bends.forEach(b=>{if(b.i<1||b.i>pts.length)throw `line ${b.k+1}: there is no P${b.i}, so there is no Bend${b.i}`;if(!isFinite(b.v))throw `line ${b.k+1}: a bend is a number`;pts[b.i-1].bend=b.v;});
+  return pts;
+}
+function bendHint(){return E.shape==='Line'?'<b style="color:var(--soft)">BendAmount</b> curves the stretch Start → End; it is the same box as on the node. + bends left of the direction of travel (up when going right), − the other way. Dragging a point or the diamond in the middle keeps this text in step.'
+  :'<b style="color:var(--soft)">Bend3 = 10</b> curves the stretch coming into P3, so P2 → P3. Bend1 curves last point → P1, used only when Closed is on. + bends left of the direction of travel (up when going right), − the other way. Drag the diamond in a stretch\'s middle to bend it; right-click it to straighten.';}
+function syncPointsText(){const ta=document.getElementById('calc');if(ta&&document.activeElement!==ta)ta.value=scText(E);}
+
+/* ---------- every property on the node is a piece, and a "Name = value" line in StarCalc (Alan 12-23) ---------- */
+const FONTS=['Segoe UI','Consolas','Georgia','Eurostile','Orbitron'];
+const CHOICE={OutlineAlign:['Inside','Centre','Outside'],OutlineStyle:['Solid','Dashed','Dotted'],Alignment:['Left','Centre','Right'],EndCaps:['Flat','Round','Square'],Style:['Lines','Dots','Polar'],Cells:['Count','Size'],Font:FONTS};
+function propList(e){const draws=[];
+  if(e.shape==='Grid'){draws.push('Style');if(e.grid!=='Polar')draws.push('Cells');}
+  if(e.shape==='Text'){if(!e.canvas)draws.push('Text');draws.push('Font','Alignment');}
+  draws.push(...visibleSettings(e));if(e.shape==='Line')draws.push('EndCaps');
+  return [['WHAT IT DRAWS',draws],['LOOK',['Visible','Fill','Colour','FillAlpha','OutlineOn','Outline','OutlineAlign','OutlineStyle','DashSpacing','OutlineColour','OutlineAlpha']]];}
+const allProps=e=>propList(e).flatMap(g=>g[1]);
+function pkind(n){if(n in CHOICE)return 'pick';if(n==='Colour'||n==='OutlineColour')return 'col';if(n==='Text')return 'txt';if(['Visible','Fill','OutlineOn'].includes(n))return 'bool';if(n in E.settings&&typeof E.settings[n]==='boolean')return 'bool';return 'num';}
+const PSPOT={Style:['grid'],Cells:['gridCells'],Text:['text','content'],Font:['text','font'],Alignment:['text','align'],EndCaps:['endCaps'],OutlineAlign:['look','outlineAlign'],OutlineStyle:['look','outlineStyle'],PivotX:['pivot','x'],PivotY:['pivot','y']};
+function pspot(n){if(PSPOT[n])return PSPOT[n];if(n in LOOKKEY)return ['look',LOOKKEY[n]];return ['settings',n];}
+function pget(n){const [a,b]=pspot(n);return b?E[a][b]:E[a];}
+function pput(n,v){const [a,b]=pspot(n);if(b)E[a][b]=v;else E[a]=v;}
+function pfmt(n){const v=pget(n),k=pkind(n);return k==='bool'?(v?'on':'off'):k==='txt'?`"${v}"`:String(v);}
+function pline(n){const v=pget(n);if(typeof v==='string'&&n in E.settings&&pkind(n)==='num'){const SV=settingVals(E);return `${n} = ${v}   // ${SV.errs[n]?'can\'t be worked out':'= '+f2(SV.vals[n])}`;}return `${n} = ${pfmt(n)}`;}
+function pdesc(n){const k=pkind(n);return k==='bool'?'on or off':k==='col'?'a colour like #4fb3ff':k==='txt'?'words in quotes':k==='pick'?CHOICE[n].join(' / '):(n in E.settings?'a number, or a formula on its other settings (Radius * 2, VizletWidth / 2)':'a number');}
+function pset(n,raw){ // '' when set, else what is wrong
+  const k=pkind(n),v=raw.trim(),u=v.replace(/^"(.*)"$/,'$1');
+  if(k==='bool'){const m=v.toLowerCase(),b=['on','true','yes','1'].includes(m)?true:['off','false','no','0'].includes(m)?false:null;if(b===null)return `${n} is on or off`;pput(n,b);return '';}
+  if(k==='col'){if(!/^#[0-9a-f]{6}$/i.test(v))return `${n} is a colour like #4fb3ff`;pput(n,v.toLowerCase());return '';}
+  if(k==='txt'){pput(n,u);return '';}
+  if(k==='pick'){const w=u.toLowerCase().replace('center','centre'),o=CHOICE[n].find(c=>c.toLowerCase()===w);if(!o)return `${n} is one of: ${CHOICE[n].join(', ')}`;pput(n,o);return '';}
+  const num=Number(v);if(v!==''&&isFinite(num)){pput(n,num);return '';}
+  if(n in E.settings&&typeof E.settings[n]!=='boolean'&&v){const old=E.settings[n];pput(n,v);const er=settingVals(E).errs[n];if(er){pput(n,old);return `${n}: ${er}`;}return '';}
+  return `${n} takes ${pdesc(n)}. Only the shape's own settings can be formulas; Look values are plain numbers`;}
+function scKind(e){return isPoints(e)?'points':editable(e)?'formula':'fixed';}
+function scPins(e){let ps=(e.scPins||[]).filter(n=>allProps(e).includes(n));if(e.shape==='Line'&&!ps.includes('BendAmount'))ps=['BendAmount',...ps];return e.scPins=ps;}
+function scText(e){const head=scPins(e).map(pline).join('\n'),k=scKind(e),body=k==='points'?pointsText(e):k==='formula'?formulaOf(e):'';return head&&body?head+'\n\n'+body:head||body;}
+const normF=t=>t.split('\n').map(l=>l.trim()).filter(Boolean).join('\n');
+const cmt=raw=>raw.replace(/\/\/(?=(?:[^"]*"[^"]*")*[^"]*$).*$/,'');
+function applySc(text){ // returns {err, converted}
+  const props=allProps(E),pins=[],body=[],kind=scKind(E);let err='';
+  text.split('\n').forEach((raw,k)=>{const m=cmt(raw).trim().match(/^([A-Za-z]+)\s*=(?!=)\s*(.*)$/);
+    if(m&&props.includes(m[1])){if(pins.includes(m[1])){err=err||`line ${k+1}: ${m[1]} is written twice`;}else{pins.push(m[1]);const e2=pset(m[1],m[2]);if(e2)err=err||`line ${k+1}: ${e2}`;}body.push('');}
+    else body.push(raw);});
+  E.scPins=pins;const src=body.join('\n');
+  if(kind==='fixed'){const k=body.findIndex(l=>cmt(l).trim());if(k>=0)err=err||`line ${k+1}: ${shapeLabel(E.shape)} draws in its own way (shown below), so only setting lines (Name = value) are typed here`;return {err};}
+  if(kind==='points'){if(err)return {err};let pts;try{pts=parsePoints(src,E.shape);}catch(x){return {err:String(x)};}
+    if(E.shape==='Line'){E.line={start:{x:pts[0].x,y:pts[0].y},end:{x:pts[1].x,y:pts[1].y}};if(pts[1].bend)E.settings.BendAmount=pts[1].bend;}
+    else E.path=pts.map(q=>q.bend?{x:q.x,y:q.y,bend:q.bend}:{x:q.x,y:q.y});return {err};}
+  let converted=false;
+  if(normF(src)!==normF(formulaOf(E))){if(E.shape!=='Custom'){E.from=E.preset;E.settings={...E.settings,Steps:240,Closed:true};E.shape='Custom';E.preset='Custom formula';E.name=E.name.replace(/^New .*/,'New Custom');converted=true;}
+    E.code=src.replace(/^\s*\n/,'').replace(/\n\s*$/,'');}
+  if(!err){try{compileCalc(src,Object.keys(calcVars(E)));}catch(x){err=String(x);}}
+  return {err,converted};}
+function scBar(err){const k=scKind(E),orig=E.from?presetNamed(E.from):null,fx=k==='fixed'?starcalc(E):null;
+  const hint=k==='points'?bendHint():k==='fixed'?`${fx.note} ${E.shape==='Grid'?'Its number boxes take VizletWidth and VizletHeight.':''} To draw your own outline, pick Custom formula at left.`
+    :`${E.from?`Custom shape, made from <b style="color:var(--soft)">${esc(E.from)}</b>.`:E.shape==='Custom'?'Your own shape.':`The <b style="color:var(--soft)">${esc(E.preset)}</b> preset's formula. Change it and it becomes a custom shape.`} t runs 0 to 1; the last x and y draw it.`;
+  return `${err?`<span style="color:var(--bad)">${esc(err)}</span>`:`<span class="weak">${hint} <b style="color:var(--soft)">Name = value</b> lines are the node's boxes: change one and the box changes too.</span>`}${orig?`<span class="ebtn" id="backto" title="Throw away the edits and use the ${esc(E.from)} preset again">Back to ${esc(E.from)}</span>`:''}`;}
+function renderStarcalc(p){
+  const k=scKind(E),fx=k==='fixed'?starcalc(E):null;let bad='';
+  if(k==='formula'){try{compileCalc(formulaOf(E),Object.keys(calcVars(E)));}catch(x){bad=String(x);}}
+  p.innerHTML=`<div class="scwrap"><div class="sced">
+     <textarea class="te ${bad?'wrong':''}" spellcheck="false" id="calc" ${fx?`style="flex:0 0 auto" rows="${Math.max(3,scPins(E).length+1)}"`:''} placeholder="Drag a setting from the right onto this box to type its value here">${esc(scText(E))}</textarea>
+     ${fx?`<pre class="sc" style="flex:1;margin:0;min-height:0;overflow:auto" title="Drawn by the app, not typed">${fx.txt}</pre>`:''}
+     <div class="scbar" id="scbar">${scBar(bad)}</div></div>${pickerHtml()}</div>`;
+  const ta=p.querySelector('#calc'),bar=p.querySelector('#scbar');let timer;
+  const bindBack=()=>{const back=bar.querySelector('#backto'),orig=E.from?presetNamed(E.from):null;if(back&&orig)back.onclick=()=>{const keep=E.name;applyPreset(orig,E);E.from=null;E.name=/^New /.test(keep)?'New '+orig.name:keep;pruneEnabled();renderAll();};};
+  const apply=()=>{clearTimeout(timer);const r=applySc(ta.value);ta.classList.toggle('wrong',!!r.err);
+    if(r.converted){const sel=[ta.selectionStart,ta.selectionEnd];renderAll();const t2=document.getElementById('calc');if(t2){t2.focus();t2.setSelectionRange(...sel);}return;}
+    bar.innerHTML=scBar(r.err);bindBack();pruneEnabled();renderNode();renderDraw();
+    const pre=p.querySelector('pre.sc');if(pre&&scKind(E)==='fixed')pre.innerHTML=starcalc(E).txt;
+    const pk=p.querySelector('.picker'),top=pk.scrollTop;pk.outerHTML=pickerHtml();const pk2=p.querySelector('.picker');pk2.scrollTop=top;bindPicker(pk2,ta);};
+  ta.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(apply,300);});
+  ta.addEventListener('blur',()=>{apply();if(!ta.classList.contains('wrong')){const t=scText(E);if(ta.value!==t)ta.value=t;}});
+  ta.addEventListener('drop',()=>setTimeout(()=>{expandBare(ta);apply();},0));
+  bindBack();bindPicker(p,ta);
+}
+function bendNames(){return E.shape==='Path'?E.path.map((_,i)=>'Bend'+(i+1)):[];}
+function expandBare(ta){ // a line that is only a setting's name becomes "Name = its value now"
+  const names=new Set([...allProps(E),...bendNames()]);let at=-1;
+  const out=ta.value.split('\n').map((l,i)=>{const w=l.trim();if(!names.has(w))return l;at=i;return /^Bend\d+$/.test(w)?`${w} = ${E.path[+w.slice(4)-1].bend||0}`:`${w} = ${pfmt(w)}`;});
+  if(at<0)return;ta.value=out.join('\n');const pos=out.slice(0,at+1).join('\n').length;ta.focus();ta.setSelectionRange(pos,pos);}
+function pickerHtml(){
+  const k=scKind(E),chip=(n,t,tip,ins)=>`<span class="pchip ${t==='fn'?'fn':t==='sign'?'fn sign':''}" draggable="true" data-ins="${esc(ins||n)}" title="${esc(tip||n)}" style="${t==='fn'||t==='sign'?'':`background:${dark(PT[t])};border-color:${PT[t]}`}">${esc(n)}</span>`;
+  const grp=(h,list)=>list?`<div class="ph">${h}</div><div class="chips">${list}</div>`:'';
+  const prop=n=>chip(n,pkind(n),`${n}: ${pdesc(n)}, now ${pfmt(n)}. Drop it on an empty line to get "${n} = ${pfmt(n)}" and type a new value; drop it inside a formula for just its name.`);
+  const fns=[['sin','sin(a): a in radians'],['cos','cos(a): a in radians'],['tan','tan(a): a in radians'],['asin','asin(v): back to an angle, radians'],['acos','acos(v): back to an angle, radians'],['atan','atan(v): back to an angle, radians'],['atan2','atan2(y, x): the angle from the centre to x, y'],['rad','rad(degrees): to radians'],['deg','deg(radians): to degrees'],['pi','pi: 3.14159...'],['sqrt','sqrt(v): square root'],['pow','pow(a, b): a to the power b'],['hypot','hypot(a, b): length of a, b'],['exp','exp(v)'],['log','log(v): natural log'],['abs','abs(v): without its sign'],['sign','sign(v): −1, 0 or 1'],['min','min(a, b)'],['max','max(a, b)'],['clamp','clamp(v, low, high)'],['floor','floor(v): round down'],['ceil','ceil(v): round up'],['round','round(v)'],['mod','mod(a, b): remainder, always positive'],['lerp','lerp(a, b, u): from a to b as u goes 0 to 1'],['walk','walkx(t, x1, y1, x2, y2, ...): along corners (and walky)']];
+  const signs=[['+','add'],['−','take away','-'],['×','times','*'],['÷','divide','/'],['^','to the power'],['%','remainder'],['( )','brackets','()'],['? :','c ? a : b: a if c, else b',' ? : '],['<','less than'],['>','more than'],['<=','less or equal'],['>=','more or equal'],['==','equal'],['!=','not equal'],['&&','and'],['||','or']];
+  return `<div class="picker"><div class="weak">Every setting on the node. Drop one on an empty line to type its value (Name = value); drop it in a formula for its name. Double-click puts it at the cursor.</div>
+   ${propList(E).map(([h,l])=>grp(h,l.map(prop).join('')+(h==='WHAT IT DRAWS'&&k==='formula'?chip('t','num','t: runs from 0 to 1 along the outline'):''))).join('')}
+   ${grp('BENDS',bendNames().map((n,i)=>chip(n,'num',`${n}: bends ${i?`P${i} → P${i+1}`:'last point → P1 (only when Closed is on)'}, now ${E.path[i].bend||0}. Drop it on an empty line to type it.`)).join(''))}
+   ${grp('VIZLET',chip('VizletWidth','num',`VizletWidth: the window's width, now ${UI.vw}. Works in number settings and formulas.`)+chip('VizletHeight','num',`VizletHeight: the window's height, now ${UI.vh}`))}
+   ${k!=='fixed'?grp('FUNCTIONS',fns.map(([n,d])=>chip(n,'fn',d,n==='pi'?'pi':n==='walk'?'walkx(':n+'(')).join('')):''}
+   ${grp('SIGNS',signs.map(([n,d,ins])=>chip(n,'sign',`${n}: ${d}`,ins||n)).join(''))}</div>`;
+}
+const PT={num:'#3d9bff',bool:'#ffb31a',col:'#ff5fa2',pick:'#a77bff',txt:'#3fc98a'};
+function bindPicker(p,ta){
+  p.querySelectorAll('.pchip').forEach(c=>{const text=c.dataset.ins;
+    c.addEventListener('dragstart',ev=>{ev.dataTransfer.setData('text/plain',text);ev.dataTransfer.effectAllowed='copy';});
+    c.addEventListener('dblclick',()=>{if(!ta)return;const a=ta.selectionStart,b=ta.selectionEnd;ta.setRangeText(text,a,b,'end');ta.focus();expandBare(ta);ta.dispatchEvent(new Event('input'));});
+    tipOn(c,c.title);c.removeAttribute('title');});
+}
+
+/* ---------- all ---------- */
+function renderAll(){document.getElementById('edtitle').textContent='Engram editor: '+E.name;renderLib();renderNode();renderModebar();renderDraw();renderBottom();}
+document.getElementById('notesbtn').onclick=()=>{const n=document.getElementById('notes'),on=n.style.display!=='block';n.style.display=on?'block':'none';document.getElementById('notesbtn').classList.toggle('on',on);};
+addEventListener('resize',()=>renderDraw());
+/* as a tab of the graph editor: it gets the Engram from there, and every change goes back at once */
+if(SV_UI.tab){let last=null;const now=()=>JSON.stringify(E,(k,v)=>v instanceof Set?[...v]:v),out=()=>{if(last===null)return;const j=now();if(j!==last){last=j;parent.postMessage({sv:'eng',e:JSON.parse(j)},'*');}};
+ addEventListener('message',ev=>{const m=ev.data;if(ev.source!==parent||!m)return;
+   if(m.sv==='open'){Object.keys(E).forEach(k=>delete E[k]);Object.assign(E,m.e,{enabled:new Set(m.e.enabled)});UI.vw=m.vw;UI.vh=m.vh;UI.drive={};renderAll();last=now();}
+   if(m.sv==='name'){E.name=m.name;renderAll();last=now();}});
+ setInterval(out,60);addEventListener('blur',out);parent.postMessage({sv:'edready'},'*');}
+{const q=new URLSearchParams(location.search),pn=q.get('preset')==='Text'?'Text box':q.get('preset'),nm=q.get('name');
+ const pr=presetNamed(pn||'')||presetNamed('Circle');applyPreset(pr,E);if(!pn)E.settings={Width:60,Height:60};E.name=nm||('New '+pr.name);}
+document.getElementById('edtitle').textContent='Engram editor';
+renderAll();SV_UI.changed(()=>renderAll());
+</script>
+</body>
+</html>

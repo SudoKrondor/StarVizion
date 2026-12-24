@@ -38,9 +38,15 @@
   .dbody h3 { margin: 0 0 9px; font-weight: 400; font-size: 14px; color: var(--strong); }
   .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .theme { display: flex; gap: 11px; align-items: center; text-align: left; padding: 9px; border: 2px solid var(--edge); border-radius: 7px; background: var(--row); color: var(--text); font: inherit; cursor: pointer; }
-  .theme:hover { background: var(--hover); }
+  .theme:hover, .setrow:hover { background: var(--hover); }
+  .dbody .themes + h3 { margin-top: 15px; }
+  .setrow { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 9px 11px; border: 2px solid var(--edge); border-radius: 7px; background: var(--row); color: var(--text); font: inherit; cursor: pointer; }
+  .setrow i { width: 32px; height: 17px; border-radius: 9px; background: var(--btnhi); position: relative; flex: none; }
+  .setrow i::after { content: ""; position: absolute; width: 13px; height: 13px; left: 2px; top: 2px; border-radius: 50%; background: var(--weak); }
+  .setrow[aria-checked=true] i { background: var(--sel); } .setrow[aria-checked=true] i::after { left: 17px; background: var(--onsel); }
+  .setrow b { display: block; font-weight: 600; color: var(--strong); margin-bottom: 2px; } .setrow span { font-size: 11.5px; line-height: 1.35; }
   .theme[aria-checked=true] { border-color: var(--selrim); }
-  .theme:focus-visible, .dhead button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+  .theme:focus-visible, .setrow:focus-visible, .dhead button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
   .theme svg { width: 92px; height: 62px; flex: none; border-radius: 4px; }
   .theme b { display: block; font-weight: 600; color: var(--strong); margin-bottom: 3px; }
   .theme[aria-checked=true] b::after { content: " \2713"; }
@@ -87,6 +93,12 @@
   .bottombar .bt { padding: 2px 8px; margin-right: 7px; color: var(--text); cursor: pointer; border-radius: 4px; }
   .bottombar .bt:hover { background: var(--hover); }
   .bottombar .stats { margin-left: auto; color: var(--weak); font-size: 12px; }
+  /* a card dragged out of the Library (Alan 2026-12-23): the column that takes it lights up, one that does not turns red under the mouse */
+  .col.takes{box-shadow:inset 0 0 0 2px var(--sel)}.col.takes.over{box-shadow:inset 0 0 0 3px var(--hot,#7cc4ff);background-image:linear-gradient(rgba(124,196,255,.08),rgba(124,196,255,.08))}.col.refuses.over{box-shadow:inset 0 0 0 3px var(--bad,#ff6b6b)}
+  .dragcard{position:fixed;z-index:60;width:104px;pointer-events:none;transform:translate(-50%,-50%) rotate(-2deg);opacity:.92;box-shadow:0 8px 20px rgba(0,0,0,.5)!important}
+  html.dragging,html.dragging *{cursor:grabbing!important}html.dragging.no,html.dragging.no *{cursor:not-allowed!important}
+  .new{animation:new 1.4s ease-out}@keyframes new{from{box-shadow:0 0 0 4px var(--hot,#7cc4ff)}}
+  #say{position:fixed;z-index:61;left:50%;bottom:44px;transform:translateX(-50%);background:var(--panel2);color:var(--strong);border:1px solid var(--edge);border-radius:5px;padding:8px 14px;font-size:13px;display:none}
 </style>
 </head>
 <body>
@@ -142,10 +154,12 @@
     <span class="stats">0 evaluations/s &middot; 0 redraws/s</span>
   </div>
 
+  <div id="say" role="status"></div>
   <div id="settings">
     <div class="dlg" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
       <div class="dhead">Settings<button id="setclose" title="Close (Esc)">&#10005;</button></div>
-      <div class="dbody"><h3>Theme</h3><div class="themes" role="radiogroup" aria-label="Theme"></div></div>
+      <div class="dbody"><h3>Theme</h3><div class="themes" role="radiogroup" aria-label="Theme"></div>
+        <h3>Graph</h3><button class="setrow" id="setmove" role="switch"><i></i><span><b>Moving dashes on Signal wires</b>They run the way the data goes. Off: the dashes stand still.</span></button></div>
     </div>
   </div>
 
@@ -198,22 +212,62 @@
   window.redrawLibrary = SV_LIB.mount(document.getElementById('lib'), {
     holoframes: true,
     user: function (shelf) { return shelf === 'groups' ? cortexes : vizlets.map(function (v) { return { id: v.id, name: v.name, kind: 'VIZLET', svg: SV_LIB.svgOf(v.tpl) }; }); },
-    tip: function (x, shelf, own) { return shelf === 'groups' ? 'For the graph: use it in the editor.' : own ? 'Double-click to open it in the editor.' : x.members ? 'Double-click to make this HoloFrame and its Vizlets.' : shelf === 'vizlets' ? 'Double-click to make your own Vizlet from it.' : 'For the graph: use it in the editor.'; },
+    tip: function (x, shelf, own) { return shelf === 'groups' ? 'For the graph: use it in the editor.' : own ? 'Double-click to open it in the editor.' : x.members ? 'Drag it onto HoloFrames, or double-click, to make this HoloFrame and its Vizlets.' : shelf === 'vizlets' ? 'Drag it onto Vizlets, or double-click, to make your own Vizlet from it.' : 'For the graph: use it in the editor.'; },
+    drag: dragCard,
     use: function (x, shelf, own) {
       if (shelf === 'groups') return;
       if (own) return openVizlet(x.id);
+      makeFrom(x, shelf);
+    }
+  });
+  // makes the Vizlet or HoloFrame a Library card stands for: by its +, a double-click, or dragging the card to its column
+  function makeFrom(x, shelf) {
       if (x.members) {
         var made = x.members.map(function (t) { return make(t).name; }), h = document.createElement('div');
         h.className = 'holocard'; h.innerHTML = '<b></b><br>'; h.firstChild.textContent = x.name;
         made.forEach(function (n) { var p = document.createElement('span'); p.textContent = n; h.appendChild(p); });
         document.getElementById('holos').appendChild(h); document.getElementById('noholo').style.display = 'none';
+        flash(h);
       } else if (shelf === 'vizlets') { selected = make(x.name).id; }
       drawVizlets();
+      if (!x.members) flash(document.querySelector('#vizlets [data-id="' + selected + '"]'));
+  }
+  function flash(el) { if (!el) return; el.classList.add('new'); el.scrollIntoView({ block: 'nearest' }); }
+  var sayT; function say(t) { var d = document.getElementById('say'); d.textContent = t; d.style.display = 'block'; clearTimeout(sayT); sayT = setTimeout(function () { d.style.display = 'none'; }, 4000); }
+  // which column takes a card; why = what to say when it is dropped on the other one
+  function dragCard(x, shelf, own, ev, card) {
+    ev.preventDefault();
+    var x0 = ev.clientX, y0 = ev.clientY, ghost = null, root = document.documentElement, cols = { viz: document.getElementById('vizlets').closest('.col'), holo: document.getElementById('holos').closest('.col') };
+    var home = own || shelf !== 'vizlets' ? null : x.members ? 'holo' : 'viz';
+    function why(k) {
+      if (own && shelf === 'vizlets') return k === 'viz' ? x.name + ' is already one of your Vizlets.' : 'HoloFrames takes HoloFrame cards. ' + x.name + ' is a Vizlet.';
+      if (x.members) return x.name + ' is a HoloFrame. Drop it on HoloFrames.';
+      if (shelf === 'vizlets') return x.name + ' is a Vizlet. Drop it on Vizlets.';
+      var kind = x.kind || 'Cortex', n = kind === 'NEURONODE' ? 'NeuroNode' : kind.charAt(0) + kind.slice(1).toLowerCase(); return x.name + ' is ' + (/^[EA]/.test(n) ? 'an ' : 'a ') + n + '. It goes inside a Vizlet, in the EDITOR.';
     }
-  });
+    function over(e) { return Object.keys(cols).filter(function (k) { var r = cols[k].getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom; })[0]; }
+    function move(e) {
+      if (!ghost) {
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+        ghost = card.cloneNode(true); ghost.classList.add('dragcard'); (card.parentNode.closest('.lb') || document.body).appendChild(ghost); root.classList.add('dragging');
+        Object.keys(cols).forEach(function (k) { cols[k].classList.add(k === home ? 'takes' : 'refuses'); });
+      }
+      ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px'; var o = over(e);
+      Object.keys(cols).forEach(function (k) { cols[k].classList.toggle('over', k === o); }); root.classList.toggle('no', !!o && o !== home);
+    }
+    function end(e) {
+      ['pointermove', 'pointerup', 'pointercancel', 'keydown'].forEach(function (n) { window.removeEventListener(n, { pointermove: move, pointerup: end, pointercancel: end, keydown: key }[n], true); });
+      if (!ghost) return;
+      ghost.remove(); root.classList.remove('dragging', 'no'); Object.keys(cols).forEach(function (k) { cols[k].classList.remove('takes', 'refuses', 'over'); });
+      var o = e.type === 'pointerup' && over(e); if (!o) return;
+      if (o === home) makeFrom(x, shelf); else say(why(o));
+    }
+    function key(e) { if (e.key === 'Escape') end(e); }
+    window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true); window.addEventListener('keydown', key, true);
+  }
   // Settings: a dialog over the page. A theme applies at once, also inside the editor.
   var dlg = document.getElementById('settings'), gear = document.getElementById('gear');
-  function settings(open) { dlg.classList.toggle('open', open); gear.classList.toggle('on', open); if (open) { drawThemes(); dlg.querySelector('[aria-checked=true]').focus(); } }
+  function settings(open) { dlg.classList.toggle('open', open); gear.classList.toggle('on', open); if (open) { drawThemes(); drawMove(); dlg.querySelector('[aria-checked=true]').focus(); } }
   function drawThemes() {
     document.querySelector('.themes').innerHTML = SV_UI.themes.map(function (t) {
       var v = t.v, d = function (k) { return t.dash && t.dash[k] ? ' stroke-dasharray="' + t.dash[k] + '"' : ''; };
@@ -223,6 +277,8 @@
     }).join('');
   }
   gear.onclick = function () { settings(true); };
+  var mv = document.getElementById('setmove'); function drawMove() { mv.setAttribute('aria-checked', SV_UI.moving()); }
+  mv.onclick = function () { SV_UI.moving(!SV_UI.moving()); drawMove(); }; drawMove();
   document.getElementById('setclose').onclick = function () { settings(false); };
   dlg.addEventListener('mousedown', function (e) { if (e.target === dlg) settings(false); });
   dlg.addEventListener('click', function (e) { var t = e.target.closest('[data-theme-id]'); if (t) { SV_UI.set(t.dataset.themeId); settings(true); } });

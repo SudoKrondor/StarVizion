@@ -35,6 +35,9 @@
     'html[data-theme=colourblind] :is(.res.bad,.mres.bad,.lr.bad,.now.bad)::before,html[data-theme=contrast] :is(.res.bad,.mres.bad,.lr.bad,.now.bad)::before{content:"\\26A0\\00A0"}',
     'html[data-theme=colourblind] .prow.bad,html[data-theme=contrast] .prow.bad{outline-style:dashed}',
     'html[data-theme=contrast] :is(.ebtn,.hbtn,.tb,.stb,.dtab,.lb-chip,.ibtn,.vtab,.tile,.lb-card,#v-library .card){outline:1px solid var(--line);outline-offset:-1px}html[data-theme=contrast] #v-library .card.sel{outline:3px solid var(--sel)}',
+    'html[data-still] .wire-ants{animation:none!important}',
+      // an editor page as a tab of the graph editor (Alan 2026-12-23): no title line; the graph editor says where its own top bar and left pane stand
+    'html[data-tab] header{display:none!important}html[data-tab] body{background:transparent}html[data-tab] #app{height:100vh}html[data-tab] #app>*{margin-top:var(--mt,70px);background-color:var(--panel)}html[data-tab] #app>#canvas{background-color:var(--canvas)}html[data-tab] #app>:first-child{margin-top:var(--lt,34px);width:var(--lw,264px)}',
     // number boxes
     'input.sv-num{padding-right:14px!important;cursor:ew-resize;background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'9\' height=\'14\'%3E%3Cpath d=\'M1.5 5.5L4.5 2l3 3.5zM1.5 8.5l3 3.5 3-3.5z\' fill=\'%23909090\'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 2px center!important}',
     'input.sv-num:focus{cursor:text}html.sv-scrub,html.sv-scrub *{cursor:ew-resize!important}');
@@ -43,32 +46,47 @@
     now = THEMES[name] ? name : 'dark'; document.documentElement.setAttribute('data-theme', now);
     sets.forEach(function (o) { for (var k in o.base) o.tc[k] = THEMES[now].tc[k] || o.base[k]; });
   }
-  function tellFrames(w) { [].forEach.call(document.querySelectorAll('iframe'), function (f) { if (f.contentWindow && (!w || w === f.contentWindow)) f.contentWindow.postMessage({sv:'theme', name:now}, '*'); }); }
+  function tellFrames(w) { [].forEach.call(document.querySelectorAll('iframe'), function (f) { if (f.contentWindow && (!w || w === f.contentWindow)) f.contentWindow.postMessage({sv:'theme', name:now, still:still}, '*'); }); }
+  // moving dashes on the Signal wires: on, unless switched off in Settings
+  var still = false; function setStill(v) { still = !!v; document.documentElement.toggleAttribute('data-still', still); }
   function change(name) { if (name === now) return; paint(name); after.forEach(function (f) { f(now); }); tellFrames(); }
   var UI = window.SV_UI = {
     themes: ORDER.map(function (n) { return {id:n, label:THEMES[n].label, note:THEMES[n].note, v:THEMES[n].v, tc:mix(TC0(), THEMES[n].tc), dash:THEMES[n].dash}; }),
     theme: function () { return now; },
+    moving: function (on) { if (on !== undefined) { try { localStorage.setItem('svStill', on ? '' : '1'); } catch (e) {} setStill(!on); tellFrames(); } return !still; },
     set: function (n) { try { localStorage.setItem(KEY, n); } catch (e) {} change(n); },
     colours: function (base) { var o = {base:base, tc:mix(base, {})}; sets.push(o); paint(now); return o.tc; }, // a page's kind colours; they follow the theme
     fill: function () { return THEMES[now].fill; },
     dash: function (kind) { var d = THEMES[now].dash; return d ? d[kind] || '' : null; }, // null = this theme has no patterns
-    changed: function (f) { after.push(f); }
+    changed: function (f) { after.push(f); },
+    /* Fit or Pixels (Alan 2026-12-23): in Fit 1 is the edge, and a number box shows it as 100%. half = centre to edge in pixels.
+       Switching converts a plain number, so the drawing stays where it is; any other formula stays as typed */
+    conv: function (n, half, to) { return to === 'pixels' ? +(n * half).toFixed(2) : +(n / half).toFixed(4); },
+    swap: function (x, half, to) { return /^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(x) ? String(this.conv(+x, half, to)) : String(x); },
+    swapIn: function (text, f, half, to) { var me = this; return String(text).replace(new RegExp('^(' + f + ' = )(.*)$', 'gm'), function (m, a, x) { return a + me.swap(x, half, to); }); },
+    lines: function (text, width, measure) { // a text's lines: its own line breaks, and wrapped at width; measure(words) gives their width
+      var out = []; String(text).split('\n').forEach(function (l) { var cur = '';
+        l.split(/(?<= )/).forEach(function (w) { if (cur && measure((cur + w).trimEnd()) > width) { out.push(cur.trimEnd()); cur = ''; }
+          while (w.length > 1 && measure(w.trimEnd()) > width) { var n = w.length - 1; while (n > 1 && measure(w.slice(0, n)) > width) n--; out.push(w.slice(0, n)); w = w.slice(n); } cur += w; });
+        out.push(cur.trimEnd()); }); return out; }
   };
+  UI.tab = parent !== window && /[?&]tab\b/.test(location.search); if (UI.tab) document.documentElement.setAttribute('data-tab', '');
   var saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
-  paint(saved);
+  paint(saved); try { setStill(localStorage.getItem('svStill')); } catch (e) {}
   window.addEventListener('message', function (e) { var m = e.data; if (!m) return;
-    if (m.sv === 'theme' && e.source === parent && parent !== window) change(m.name);
-    if (m.sv === 'theme?') tellFrames(e.source); });
-  window.addEventListener('storage', function (e) { if (e.key === KEY && e.newValue) change(e.newValue); });
+    if (m.sv === 'theme' && e.source === parent && parent !== window) { setStill(m.still); change(m.name); tellFrames(); }
+    if (m.sv === 'theme?') tellFrames(e.source);
+    if (m.sv === 'size' && UI.tab && e.source === parent) { ['lw', 'lt', 'mt'].forEach(function (k) { document.documentElement.style.setProperty('--' + k, m[k] + 'px'); }); window.dispatchEvent(new Event('resize')); } });
+  window.addEventListener('storage', function (e) { if (e.key === KEY && e.newValue) change(e.newValue); if (e.key === 'svStill') setStill(e.newValue); });
   if (parent !== window) parent.postMessage({sv:'theme?'}, '*');
 
   /* ---------- number boxes: drag left or right, click the arrows, or type ---------- */
   var BOX = 'input.gnum,input.enum,input.te.num,input[data-n],input[data-sec],input[data-vz],input[data-pt],input[data-t=num]', ATTR = ['data-g','data-k','data-n','data-sec','data-vz','data-pt','data-f'];
-  var FRACTION = /^(ScaleX|ScaleY|PivotX|PivotY|Opacity|\w*alpha|\w*Alpha|TintAmount|GradientAmount|PulseAmount|PulseSpeed|Flicker|WaveSpeed|FadeInTime|SlideInTime|Wobble|WidthToHeightRatio|TopPointPosition)$/;
+  var FRACTION = /^(ScaleX|ScaleY|PivotX|PivotY|Opacity|\w*alpha|\w*Alpha|TintAmount|GradientAmount|PulseAmount|PulseSpeed|Flicker|WaveSpeed|FadeIn|SlideIn|Wobble|WidthToHeightRatio|TopPointPosition)$/;
   var UNIT = /^(Opacity|\w*[aA]lpha|TintAmount|GradientAmount|PulseAmount|Flicker)$/, WHOLE = /^(Sides|PointCount|Count|Columns|Rows|Subdivisions|Rings|Spokes|Petals|Steps)$/;
-  var FROM0 = /(Width|Height|Radius|Thickness|Length|Size|Blur|Speed|Time|Gap|Glow|EdgeFade|Outline|outline|Spacing|Amount|Subdivisions|Shaft)$/, SIGNED = /^(BendAmount)$/;
+  var FROM0 = /(Width|Height|Radius|Thickness|Length|Size|Blur|Speed|Time|Gap|Glow|EdgeFade|Outline|outline|Spacing|Amount|Subdivisions|Shaft)$|^(Typewriter|FadeIn|SlideIn|Wave|Shake|ScrollLong)$/, SIGNED = /^(BendAmount)$/;
   var isNum = function (s) { return /^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(s); };
-  var boxOf = function (t) { return t && t.matches && t.matches(BOX) && isNum(t.value) ? t : null; };
+  var boxOf = function (t) { return t && t.matches && t.matches(BOX) && !t.disabled && isNum(t.value) ? t : null; };
   function nameOf(el) { for (var i = 0; i < ATTR.length; i++) if (el.hasAttribute(ATTR[i])) return el.getAttribute(ATTR[i]).split('.').pop(); return ''; }
   function rule(el) { var n = nameOf(el), r = {step:FRACTION.test(n) ? .05 : 1, min:-Infinity, max:Infinity, whole:false};
     if (FROM0.test(n) && !SIGNED.test(n)) r.min = 0; if (UNIT.test(n)) { r.min = 0; r.max = 1; }
