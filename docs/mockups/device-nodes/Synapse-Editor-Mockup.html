@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>DEVICES IDEA: StarVizion – Synapse editor, working mockup (refresh to see changes)</title>
+<title>StarVizion – Synapse editor, working mockup (refresh to see changes)</title>
 <style>
   :root{
     --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
@@ -434,7 +434,7 @@ function calc(f,key,type,env,e,dt,wy){const p=parse(f);if(p.err)return {err:p.er
   const mk=key+'|'+f+'|'+(e?e.id:'');MEM[mk]=MEM[mk]||{};
   try{const v=run(p.ast,{env,e,dt,mem:MEM[mk],why:wy||why});if(type&&typeOf(v)!==type&&!(type==='txt'&&typeOf(v)==='num'))return {err:`this needs ${TYPEW[type]}; the formula gives ${TYPEW[typeOf(v)]}`};return {v:type==='txt'&&typeof v==='number'?String(f2(v)):v};}
   catch(x){return {err:typeof x==='string'?x:'something is wrong in this formula'};}}
-function why(n){if(n in MWT)return `${n} works only in the lines under an Engram, such as New Circle * 4`;if(SIG.some(s=>s.name===n))return `${n} is not plugged in (Devices and Plugins, at left)`;
+function why(n){if(n in MWT)return `${n} works only in the lines under an Engram, such as New Circle * 4`;if(SIG.some(s=>s.name===n))return `${n} is not plugged in (Input Sources, at left)`;
   if(fieldsOf(YT).some(x=>x[0]===n))return YT.on?`${n} is switched off on the YouTube node`:`${n} needs the YouTube plugin`;
   if(S.locals.some(l=>l.name===n))return `${n} is a step below this one; only steps above can be used`;
   if(ownObj(n)||ENGS.some(e=>n in e.v))return `write ${ref(n)} for its own value`;return `${n} is not on this Synapse`;}
@@ -725,7 +725,7 @@ ICON.draw='<svg viewBox="0 0 44 26"><path d="M10 13h18M22 5l11 8-11 8" fill="non
 function renderLeft(){
   const set=(t,sub,list)=>`<div class="lhead">${t}<i>${sub}</i></div><div class="tiles">${list.map(o=>`<div class="tile ${o.on?'on':''} ${S.open===o.id&&o.on?'open':''}" data-tile="${o.id}" style="--tc:${TC[o.kind]};--tb:${dark(TC[o.kind])}" data-tip="${TAB?esc(o.name)+(o.dev?', on '+esc(o.dev):'')+(o.groups?': click to see its fields below':'')+'. × unplugs it.':o.on?(o.groups?'Click to see its fields below. The small switch unplugs it.':'Plugged in. Click to unplug.'):'Click to plug it into the Synapse.'}"><span class="ic">${tileIcon(o)}</span><b>${esc(o.label)}</b><span class="tgl ${o.on?'on':''}" data-sw="${o.id}">${TAB?'×':'<i></i>'}</span></div>`).join('')}</div>`;
   if(TAB){const on=l=>l.filter(o=>o.on),part=(t,sub,l,none)=>on(l).length?set(t,sub,on(l)):none?`<div class="lhead">${t}</div><div class="weak">${none}</div>`:'';
-    $('#tilesets').innerHTML=part('SIGNALS','attached to this Synapse',SIG,'None yet. Open Devices and Plugins above, click a device, and drag one of its Signals onto a row.')+part('ENGRAMS','',ENGS,'None yet. Plug one in on the graph.')+part('SYNAPSES','',SUBS)+part('KINESIS, GLIA, PLUGINS','',[KIN,GLIA,YT]);}
+    $('#tilesets').innerHTML=part('SIGNALS','attached to this Synapse',SIG,'None yet. Open Input Sources above, click a device, and drag one of its Signals onto a row.')+part('ENGRAMS','',ENGS,'None yet. Plug one in on the graph.')+part('SYNAPSES','',SUBS)+part('KINESIS, GLIA, PLUGINS','',[KIN,GLIA,YT]);}
   else $('#tilesets').innerHTML=set('SIGNALS','plugged into the Synapse',SIG)+set('ENGRAMS','any number',ENGS)+set('KINESIS, GLIA, PLUGINS','',[KIN,GLIA,YT]);
   $$('[data-tile]').forEach(t=>t.onclick=ev=>{const o=item(t.dataset.tile);if(ev.target.closest('.tgl')||(!o.groups&&!TAB))return plug(o,!o.on);if(!o.groups)return;S.open=o.id;if(!o.on)plug(o,true);else renderLeft();});
   renderFields();}

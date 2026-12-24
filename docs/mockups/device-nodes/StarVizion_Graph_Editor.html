@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>DEVICES IDEA: StarVizion – Graph editor, working mockup (refresh to see changes)</title>
+<title>StarVizion – Graph editor, working mockup (refresh to see changes)</title>
 <style>
   :root{
     --canvas:#141414; --grid:#2b2b2b; --node:#1b1b1b; --edge:#3c3c3c; --row:#252525; --text:#b4b4b4; --strong:#fff; --weak:#7a7a7a;
@@ -90,9 +90,8 @@
   #mkcx{margin-left:10px}#mkcx.off{opacity:.5}#mkcx.on{background:#6b2747;color:#fff}
   #marq{position:absolute;border:1px dashed #ff9cc4;background:rgba(255,140,190,.08);z-index:4;pointer-events:none}
 
-  /* a device: one node, its Signals are the pull-offs on it (idea, Alan 2026-12-23) */
+  /* a device: one node, its Signals are the pull-offs on it (Alan, 2026-12-23) */
   .node.selected:not(.cxframe){z-index:3}
-  .idea{font-size:10px;letter-spacing:.1em;font-weight:700;background:#ffb31a;color:#1b1300;border-radius:3px;padding:2px 7px;white-space:nowrap}
   .dvtop{display:flex;align-items:center;gap:7px;align-self:stretch;font-size:11.5px;color:var(--weak)}.dvtop .m{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dvtop .m i{font-style:normal;font-size:8px;color:var(--live);margin-right:5px;vertical-align:1px}
   .dvtop label,.dvtop .on1{display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
   .dvsec{align-self:stretch;border-top:1px solid var(--line);padding-top:4px;display:flex;flex-direction:column;gap:3px}
@@ -105,15 +104,16 @@
   .dsig .piece{margin-left:auto;min-width:0;max-width:calc(100% - 66px)}.dsig .piece .n{overflow:hidden;text-overflow:ellipsis}.dsig.ax .piece{max-width:calc(100% - 162px)}
   .dsig .piece:not(.used){opacity:.8}.dsig .piece.used{box-shadow:0 0 0 1px currentColor inset}.dsig .piece:hover{opacity:1;filter:brightness(1.2)}
   .dsig .lampw{width:64px;flex:none;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--weak)}
-  .btabs{display:flex;gap:3px;margin:1px 0 2px}.btab{position:relative;flex:1;display:flex;align-items:center;justify-content:center;gap:4px;height:21px;border-radius:3px;background:var(--btn);color:var(--text);font-size:11.5px;cursor:pointer;white-space:nowrap}.btab:hover{background:var(--btnhi)}.btab.on{background:var(--sel);color:var(--onsel)}
-  .btab .lamp{width:7px;height:7px;border-width:1px}.btab.has::after{content:"";position:absolute;left:5px;right:5px;bottom:1px;height:2px;border-radius:1px;background:var(--bool)}
   .mini{position:relative;width:5px;height:13px;border-radius:1px;background:var(--edit);overflow:hidden}.mini i{position:absolute;left:0;right:0;bottom:0;background:var(--num)}
-  .dalso{font-size:10.5px;color:var(--weak);padding:3px 0 0 2px}
   .misssock{outline-offset:1px}.dsig.hot{outline:2px solid var(--hot);border-radius:4px}
-  .dcard{border-radius:4px;background:var(--row);border:1px solid transparent}.dcard.on{border-color:var(--selrim)}.dcard .dh{display:flex;align-items:center;gap:7px;height:30px;padding:0 8px;cursor:grab;white-space:nowrap}.dcard .dh:hover{background:var(--hover)}
-  .dcard .dh b{font-weight:600;color:var(--strong);overflow:hidden;text-overflow:ellipsis}.dcard .dh span.weak{font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0}.dcard .dh .grip{margin-left:auto;color:var(--weak);letter-spacing:-2px;font-size:12px}
-  .dcard .dh i{font-style:normal;font-size:9px}.dcard .db{padding:2px 8px 8px;display:flex;flex-direction:column;gap:6px;cursor:default}
-  .devghost{background:#6b3a12;color:#fff;font-weight:600;padding:7px 14px;border-radius:6px;border:1px solid var(--edge);white-space:nowrap}
+  .srcs{display:flex;flex-wrap:wrap;gap:6px}
+  .srci{position:relative;width:75px;padding:7px 3px 5px;border-radius:5px;background:var(--row);border:1px solid transparent;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:grab;color:var(--strong)}.srci:hover{background:var(--hover)}.srci.on{border-color:var(--selrim)}
+  .srci svg{width:42px;height:42px;display:block;pointer-events:none}.srci .cap{max-width:100%;font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .srci .st{position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--knob)}.srci .st.live{background:var(--live)}
+  .icpick{display:flex;flex-wrap:wrap;gap:3px}.icpick .ebtn{width:28px;height:28px;padding:3px;display:inline-flex}.icpick svg{width:100%;height:100%;display:block}
+  .srcghost{width:58px;height:58px;padding:7px;border-radius:8px;background:#6b3a12;color:#fff;border:1px solid var(--edge)}.srcghost svg{width:100%;height:100%;display:block}
+  .srcsig{border-radius:4px;background:var(--row);border:1px solid var(--selrim);padding:6px 8px 8px;display:flex;flex-direction:column;gap:6px}.srcsig .dvsec:first-of-type{border-top:0}
+  .dvinfo{display:grid;grid-template-columns:62px 1fr;gap:3px 8px;font-size:11.5px;color:var(--text);padding:2px 0 2px 14px;user-select:text}.dvinfo span:nth-child(odd){color:var(--weak)}
   #app.ed.sgo #left{height:min(66%,560px)!important}
 
   /* a device that is not on this computer */
@@ -272,15 +272,15 @@
 <script>if(window!==window.top)document.body.classList.add('emb'); /* inside the start screen: no header, its LIBRARY tab goes back */</script>
 <header>
   <a class="ebtn" id="tostart" href="StarVizion_Start_Screen.html">← Start screen</a>
-  <h1>StarVizion graph editor</h1><span class="idea">IDEA: DEVICES AS NODES</span>
+  <h1>StarVizion graph editor</h1>
 </header>
 <div id="app">
   <aside id="left">
-    <h2><span class="tw">⏵</span>Devices and Plugins<span class="fold" id="foldleft" title="Hide this pane (click the strip on the left to bring it back)">«</span></h2>
+    <h2><span class="tw">⏵</span>Input Sources<span class="fold" id="foldleft" title="Hide this pane (click the strip on the left to bring it back)">«</span></h2>
     <input class="te" id="find" placeholder="Search devices, plugins, Signals" spellcheck="false">
     <div id="src"></div>
   </aside>
-  <div id="railL" title="Show the Devices and Plugins pane">»<b>Devices and Plugins</b></div>
+  <div id="railL" title="Show the Input Sources pane">»<b>Input Sources</b></div>
   <main id="mid">
     <div class="tools"><div class="tgrp"><span class="tb" id="newviz">+ New Vizlet</span><span class="tb" id="newtpl">+ New Vizlet from template</span></div>
       <div class="tgrp" id="adds"><span class="weak">Add to the graph:</span></div></div>
@@ -520,7 +520,7 @@ function attach(s,f,name,type,node){const r=s.rows[f],w=r.want;
   else{r.formula=null;if(!w||w.type!==type)r.inverted=false;}
   r.input={name,type,...(node?{node}:{})};delete r.want;return true;}
 const nameIn=(n,f)=>new RegExp('\\b'+n+'\\b').test(String(f||'').replace(/"[^"]*"/g,''));
-const sigVal=n=>{const g=SIGS[n],t=performance.now()/1000;if(!g||g.missing)return g&&g.type==='bool'?false:0;return g.type==='num'?Math.sin(t*.7+g.p)*.8:(t*1.1+g.n*7.3+g.dev.id.charCodeAt(0))%17<1.3;}; // each button is pressed for a moment, now and then
+const sigVal=n=>{const g=SIGS[n],t=performance.now()/1000;if(!g||g.missing)return g&&g.type==='bool'?false:0;return g.type==='num'?Math.sin(t*.7+g.p)*.8:(t*1.1+g.n*7.3+g.dev.id.charCodeAt(0))%53<1.5;}; // each button is pressed for a moment, now and then
 function known(s){const m={VizletWidth:S.viz.w,VizletHeight:S.viz.h};s.plug.forEach(p=>p.on.forEach(n=>m[n]=p.v[n]));
   Object.values(s.rows).flatMap(r=>[{input:r.input},...(r.more||[]).map(input=>({input}))]).forEach(r=>{if(r.input&&!(r.input.name in m))m[r.input.name]=SIGS[r.input.name]?sigVal(r.input.name):r.input.type==='bool'?false:r.input.type==='txt'?'':0;});return m;}
 function evalF(s,f,upto=s.locals.length){const m=known(s),toks=String(f).replace(GAP,'0').match(/"[^"]*"|#[0-9a-fA-F]{6,8}|(?:kinesis|glia|engram)\.[A-Za-z_]\w*|[A-Za-z_]\w*|\d+(\.\d+)?|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!%^,]|\s+|./g)||[],a=[],v=[];let js='';
@@ -557,7 +557,7 @@ let Z=1; // the graph shrinks to fit the window
 const inG=id=>S.has.has(id);
 Object.assign(S,{devs:[],has:new Set(['eng','kin','glia','eng2','nn','viz','yt']),extras:[],nnName:'Stick Layer',note:'',cx:[],topY:20,multi:new Set()});
 Object.assign(S.pos,{nn:{x:1405,y:20},viz:{x:1405,y:330},yt:{x:650,y:20},tw:{x:650,y:400},eng:{x:15,y:15},kin:{x:375,y:265},glia:{x:650,y:480},eng2:{x:1405,y:530}});
-let devN=0;const POS0=structuredClone(S.pos); // a graph without a device
+const conn={yt:false,tw:false},connTxt={}; let devN=0;const POS0=structuredClone(S.pos); // a graph without a device
 {const n=newDev('LV');S.devs.push(n);S.pos[n.id]={x:400,y:20};const by=325;['kin','yt','tw','glia','nn','viz','eng2'].forEach(k=>S.pos[k].x+=by);S.syns[0].left+=by;}
 const moved=new Set(); // nodes the user dragged no longer steer the fit
 S.stack=['draw_s1','Grid Square']; // what is plugged into the first NeuroNode: Synapses' drawings and Engrams in one list, top = in front
@@ -607,14 +607,13 @@ function render(){
 /* ---------- devices as nodes. One node = one device; the same device may stand in the graph more than once, to keep wires short or to have one inside a Cortex.
    Which of them feeds a row is kept on the row (input.node) ---------- */
 
-function newDev(dev,only){return {id:'d_'+(++devN)+Date.now().toString(36),dev,only:!!only,axes:true,btns:true,tab:0,open:[0]};}
+function newDev(dev,only){return {id:'d_'+(++devN)+Date.now().toString(36),dev,only:!!only,axes:true,btns:true,open:[0]};}
 const devNode=id=>S.devs.find(d=>d.id===id), inputsOf=s=>Object.values(s.rows).flatMap(r=>[r.input,...(r.more||[])]).filter(Boolean);
 const nodeOf=i=>{const d=SIGS[i.name]?.dev.id;return d&&(S.devs.find(n=>n.id===i.node&&n.dev===d)||S.devs.find(n=>n.dev===d));};
 const usedOn=n=>new Set(S.syns.flatMap(inputsOf).filter(i=>nodeOf(i)===n).map(i=>i.name));
 const feeds=(name,n)=>S.syns.flatMap(s=>propertyRows(s).filter(r=>[s.rows[r.field]?.input,...(s.rows[r.field]?.more||[])].some(i=>i&&i.name===name&&(!n||nodeOf(i)===n))).map(r=>`${r.label} on ${s.name}`));
 const missInfo=d=>`<div class="missinfo"><span>Device</span><span>${esc(d.model)}</span><span></span><span class="weak">${esc(d.vid)}</span></div>`;
 const sigTip=g=>`${g.num} on ${g.dev.name}${g.piece===g.num.replace(' ','')?'':'. In a formula: '+g.piece}`;
-let btnLook='tabs'; // or 'folds': two ways to show the buttons, to compare
 /* one Signal: what it does now at left, its pull-off at right */
 function sigRow(g,used,n){const num=g.type==='num',p=pieceHtml(g.type,g.piece,{id:g.piece}).replace('class="piece out"',`class="piece out${used.has(g.piece)?' used':''}" data-kind="${g.type}"${n?` data-node="${n.id}"`:''}`);
   return `<div class="dsig${num?' ax':''}" data-sig="${g.piece}"${g.missing?` data-misssig="${g.piece}"`:''}><span class="num">${g.n}</span>${g.missing?`<span class="lampw"><b style="color:#ffb31a">?</b> ${num?'axis':'button'}</span>`:num?`<span class="bar" data-bar="${g.piece}"><i></i></span><span class="vv" data-val="${g.piece}"></span>`:`<span class="lampw"><span class="lamp" data-lamp="${g.piece}"></span><span data-onoff="${g.piece}"></span></span>`}${p}</div>`;}
@@ -625,26 +624,27 @@ function devBody(d,v,used,n){const ax=d.sigs.filter(g=>g.type==='num'),bt=d.sigs
   let h=`<div class="dvsec"><div class="dvhead" data-dv="axes">${tw(v.axes)} AXES <span class="weak">${ax.length}</span>${axO?'':cnt(ax)}${axO?'':`<span class="r">${ax.map(g=>`<span class="mini" data-mini="${g.piece}"><i></i></span>`).join('')}</span>`}</div>${(axO?ax:inUse(ax)).map(row).join('')}</div>`;
   h+=`<div class="dvsec"><div class="dvhead" data-dv="btns">${tw(v.btns)} BUTTONS <span class="weak">${bt.length}</span>${btO?'':cnt(bt)}${btO?'':`<span class="r">${G.map(lamp).join('')}</span>`}</div>`;
   if(!btO)h+=inUse(bt).map(row).join('');
-  else if(btnLook==='tabs'){const t=Math.min(v.tab,G.length-1),rest=inUse(bt).filter(g=>!G[t].includes(g));
-    h+=`<div class="btabs">${G.map((l,i)=>`<span class="btab ${i===t?'on':''} ${inUse(l).length?'has':''}" data-btab="${i}" title="Buttons ${nm(l)}${inUse(l).length?': '+inUse(l).length+' in use':''}. The light is on while one of them is pressed.">${nm(l)}${lamp(l)}</span>`).join('')}</div>${G[t].map(row).join('')}${rest.length?`<div class="dalso">In use, from the other tabs</div>${rest.map(row).join('')}`:''}`;}
   else h+=G.map((l,i)=>{const o=v.open.includes(i);return `<div class="dvhead sub" data-bfold="${i}">${o?'⏷':'⏵'} ${nm(l)} ${o?'':cnt(l)}<span class="r">${lamp(l)}</span></div>${(o?l:inUse(l)).map(row).join('')}`;}).join('');
   return h+'</div>';}
+/* everything the device tells about itself, folded away at the bottom of its node */
+const devInfo=(d,o)=>{const [vid,pid,ser]=d.vid.split(' · ').map(x=>x.replace(/^\S+ /,'')),n=q=>d.sigs.filter(g=>g.type===q).length;
+  return `<div class="dvsec"><div class="dvhead" data-info="1">${o?'⏷':'⏵'} DEVICE INFO</div>${o?`<div class="dvinfo"><span>Device</span><span>${esc(d.model)}</span><span>VID</span><span>${vid}</span><span>PID</span><span>${pid}</span><span>Serial</span><span>${ser}</span>${d.missing?'':`<span>Has</span><span>${n('num')} axes, ${n('bool')} buttons</span><span>Icon</span><span class="icpick">${Object.entries(DEVPIC).map(([k,[t,v]])=>`<span class="ebtn ${d.icon===k?'on':''}" data-icon="${k}" title="${t}">${v}</span>`).join('')}</span>`}</div>`:''}</div>`;};
 function hookDev(b,v,redo){
   b.querySelectorAll('[data-dv]').forEach(h=>h.onclick=()=>{if(v.only)return;v[h.dataset.dv]=!v[h.dataset.dv];redo();});
-  b.querySelectorAll('[data-btab]').forEach(h=>h.onclick=()=>{v.tab=+h.dataset.btab;redo();});
   b.querySelectorAll('[data-bfold]').forEach(h=>h.onclick=()=>{const i=+h.dataset.bfold;v.open=v.open.includes(i)?v.open.filter(x=>x!==i):[...v.open,i];redo();});
   b.querySelectorAll('.dsig').forEach(q=>{const g=SIGS[q.dataset.sig];tipOn(q,()=>sigTip(g)+(g.missing?'.\nDrop one of your own Signals here to replace just this one.':'.\nDrag the piece onto a row of a Synapse. Double-click it to name it.'));
     if(!g.missing)q.addEventListener('dblclick',e=>{if(!q.closest('#nodes')||!e.target.closest('.piece'))editSig(q,g);});});}
+const hookInfo=(b,f,d)=>{const h=b.querySelector('[data-info]');h.onclick=()=>{f();render();};if(d)b.querySelectorAll('[data-icon]').forEach(q=>q.onclick=()=>{hideTip();d.icon=q.dataset.icon;renderLeft();render();});};
 function renderDev(n){const d=devOf(n.dev),used=usedOn(n),w=document.createElement('div');
   if(d.missing){const x=nodeShell(n.id,d.name,'DEVICE','#6b3a12','#ffd9b0',qm('? missing')),b=x.querySelector('.nbody'),l=d.sigs.filter(g=>used.has(g.piece));x.classList.add('miss');x.dataset.miss=n.id;b.style.width='290px';
-    b.innerHTML=missInfo(d)+`<div class="dvsec">${l.map(g=>sigRow(g,used,n)).join('')||'<span class="weak">Nothing here has a wire.</span>'}</div><span class="piece in socket misssock" style="border-color:#ffb31a;padding-left:8px;align-self:stretch;justify-content:center"><span class="n">drop your own device here</span></span>`;
+    b.innerHTML=`<div class="dvsec" style="border-top:0;padding-top:0">${l.map(g=>sigRow(g,used,n)).join('')||'<span class="weak">Nothing here has a wire.</span>'}</div><span class="piece in socket misssock" style="border-color:#ffb31a;padding-left:8px;align-self:stretch;justify-content:center"><span class="n">drop your own device here</span></span>`+devInfo(d,n.info!==false);hookInfo(b,()=>n.info=n.info===false);
     b.querySelectorAll('.piece.out').forEach(p=>p.style.borderStyle='dashed');hookDev(b,n,render);
     tipOn(x.querySelector('.qm'),'This device came with something shared and is not on this computer.\nDrop one of your own devices on this node: axis 1 takes over axis 1, button 24 takes over button 24, and so on.');return x;}
   const x=nodeShell(n.id,d.name,'DEVICE','#6b3a12','#ffd9b0',`<span class="x" data-devx="1" style="margin-left:auto;padding:0 4px;cursor:pointer;opacity:.75">×</span>`),b=x.querySelector('.nbody');b.style.width='290px';
-  b.innerHTML=`<div class="dvtop"><span class="m"><i>⏺</i>${esc(d.model)}</span><span class="on1" data-only="1">In use only<span class="tgl sm ${n.only?'on':''}"><i></i></span></span></div>`+devBody(d,n,used,n)+(n.only&&!used.size?'<div class="emptyhint">Nothing has a wire yet. Switch off In use only to see every Signal.</div>':'');
+  b.innerHTML=`<div class="dvtop"><span class="on1" data-only="1" style="margin-left:auto">In use only<span class="tgl sm ${n.only?'on':''}"><i></i></span></span></div>`+devBody(d,n,used,n)+(n.only&&!used.size?'<div class="emptyhint">Nothing has a wire yet. Switch off In use only to see every Signal.</div>':'')+devInfo(d,n.info);hookInfo(b,()=>n.info=!n.info,d);
   hookDev(b,n,render);const o=b.querySelector('[data-only]');o.addEventListener('pointerdown',e=>e.stopPropagation());o.onclick=()=>{n.only=!n.only;hideTip();render();};tipOn(o,()=>n.only?'Only the Signals with a wire are shown. Click to see all of them.':'Click to show only the Signals with a wire, so the node gets small.');
   const c=x.querySelector('[data-devx]');c.addEventListener('pointerdown',e=>e.stopPropagation());c.onclick=()=>dropDev(n);tipOn(c,()=>S.devs.some(q=>q!==n&&q.dev===n.dev)?'Take this node off the graph.\nIts wires move to the other node of this device.':'Take this device off the graph, with its wires.');
-  const t=x.querySelector('.tname');t.ondblclick=()=>editName(t,d.name,v=>nameDev(d,v));tipOn(t,'Double-click to name this device.\nEvery node of it, and the list at left, shows the same name.');
+  const t=x.querySelector('.tname');t.ondblclick=()=>editName(t,d.name,v=>nameDev(d,v));tipOn(t,'Double-click to name this device.\nEvery node of it, and its icon at left, shows the same name.');
   return x;}
 function editName(t,was,ok){hideTip();t.innerHTML=`<input class="te" value="${esc(was)}" style="width:150px;font-weight:400">`;const i=t.firstChild;i.focus();i.select();i.addEventListener('pointerdown',e=>e.stopPropagation());i.addEventListener('dblclick',e=>e.stopPropagation());
   let done=false;const end=y=>{if(done)return;done=true;const v=i.value.trim();y&&v&&v!==was?ok(v):render();if(act||!cur)renderLeft();};i.onkeydown=e=>{if(e.key==='Enter')end(true);if(e.key==='Escape')end(false);};i.onblur=()=>end(true);}
@@ -1115,13 +1115,15 @@ function paneWindow(p){const v=S.viz;
   p.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=()=>{v[c.dataset.k]=c.checked;render();});
   p.querySelectorAll('input[data-n]').forEach(inp=>commitText(inp,val=>{const n=parseFloat(val);const k=inp.dataset.n;if(isFinite(n)&&(!(k==='w'||k==='h')||n>0))v[k]=n;render();}));
 }
-function legend(){return `<div class="legend"><b>THE IDEA IN THIS COPY: devices as nodes (Alan, 2026-12-23).</b> Only an idea, in a copy of its own. The real mockup still has one node for each Signal.<br><br>
-  <b>A device is one node, and its Signals are the pull-offs on it.</b> Axes have a section, and buttons have one, in groups of eight. The bars and lights show what the device does now. A light on a group is on while any button in it is pressed, also when the group is not open. Fold a section and the Signals with a wire stay in sight.<br><br>
+function legend(){return `<div class="legend"><b>Latest change (Alan, 2026-12-23): devices are nodes.</b> This is the mockup now. The one with a node for each Signal is the old version.<br><br>
+  <b>Input Sources</b> is the pane at left. It has an icon for each device and each plugin. Drag an icon onto the graph and you get that thing's node.<br><br>
+  <b>A device is one node, and its Signals are the pull-offs on it.</b> Axes have a section, and buttons have one, in groups of eight. The bars and lights show what the device does now. Each group of buttons folds by itself, and its light is on while any button in it is pressed, also when it is folded. A Signal can go to as many rows on as many Synapses as you like. Fold a section and the Signals with a wire stay in sight.<br><br>
   <b>In use only</b> makes the node small: only the Signals with a wire.<br><br>
+  <b>Device Info,</b> folded at the bottom of the node, has the VID, PID, serial number and the rest. StarVizion guesses the device's icon; pick another one there. All icons are placeholders for now. <br><br>
+  <b>A streaming plugin's connection.</b> Click its icon under Input Sources: its key, its address, Connect and the Try buttons open under the icons. It works with no node on the graph. Click the icon again to close it.<br><br>
   <b>Names.</b> Double-click the title to name the device. The name belongs to the device, so every node of it shows it, in every Vizlet. Double-click a Signal to name that.<br><br>
   <b>The same device twice.</b> Drag it out again, to keep wires short or to have one inside a Cortex. × takes a node off; its wires move to the other one.<br><br>
   <b>A missing device.</b> A shared Vizlet brings the device along with a question mark and only the Signals it used. Drop your own device on it, and each wire goes to the axis or button with the same number. What your device does not have waits there; drop any Signal of yours on it. Make a Vizlet from Shared Gauge to try it: Left stick has everything, Right stick has no button 24.<br><br>
-  <b>As in the real mockup from here on.</b><br><br>
   <b>Engram and Kinesis meet in a Synapse.</b> The Engram is the drawing, the Kinesis is how it moves, and the Synapse puts them together. An Engram plugs into a Synapse or straight into a NeuroNode, where it sits in the centre. A Kinesis plugs into a Synapse only, one for each Synapse. Glia too. Drop a second one and it asks if you want to reset the first to its defaults; the second one then goes away, unless another Synapse uses it.<br><br>
   <b>Order in a NeuroNode.</b> It takes any number of Synapses and Engrams in one list. The top is drawn in front. Drag an attachment up or down to change the order. The NeuroNodes on the Vizlet work the same way.<br><br>
   <b>Copies.</b> A switch on every Synapse with an Engram in it. Drag an Engram's button into the Multiplier box, say how many, and write under it what differs for each copy. OffsetX and OffsetY are pixels, added to the place Kinesis gives, so all copies move together; spread(column, columns, VizletWidth) spaces them evenly; every other line takes the place of the Engram's own value. An Engram that is not in the box is drawn once. At most 100 copies of each. How it is written is a first proposal.<br><br>
@@ -1133,13 +1135,13 @@ function legend(){return `<div class="legend"><b>THE IDEA IN THIS COPY: devices 
   <b>Glia</b> works like the Kinesis effects. The In Synapse switch of an effect's main value, such as Glow's Amount, turns it on. Its other values are always there and count as soon as it is on; their own switches only make them rows. Glow's Colour is the exception: while its switch is off, the glow takes the Engram's own colour.<br><br>
   <b>Boxes on the Synapse's rows.</b> A Kinesis or Glia row has the same box as its node: one value in two places. Drop a Signal or type a formula on the row and that counts instead, in that Synapse only.<br><br>
   <b>A button on a list row,</b> such as Outline style, gets two pickers: Off = and On =. No formula is needed.<br><br>
-  <b>Layout like the app.</b> Left: devices and plugins; drag one onto the graph to get its node. Top: New Vizlet, New Vizlet from template, and a button for each kind of node. Each open Vizlet has a tab. Right: a Library tab comes first.<br><br>
+  <b>Layout like the app.</b> Left: input sources, as icons; drag one onto the graph to get its node. Top: New Vizlet, New Vizlet from template, and a button for each kind of node. Each open Vizlet has a tab. Right: a Library tab comes first.<br><br>
   <b>Kinesis</b> has four groups. Transform (was Moves): position, rotation, scale. Pivot: the point it moves and turns around. Transitions: how the drawing arrives and leaves. Animations: what it keeps doing. They combine. Each effect is one row with its value, always there and grey until its In Synapse switch is on; that switch is what turns it on. The Synapse editor's preview plays them.<br><br>
   <b>Text box and Text canvas</b> are two choices under Shape. A Text box is a label: you type its words on the Engram, and it can plug straight into a NeuroNode. A Text canvas has no words of its own: with its Canvas switch on, the Synapse shows an empty "Canvas =" box, and only what you put there is drawn. Use it for text from plugins.<br><br>
   <b>Vizlet Width and Height</b> are the first two rows of every Synapse, and only the Synapse has them. They are an empty slot until something uses them. The Vizlet Properties node and its button are gone.<br><br>
   <b>YouTube</b> is one Plugin node that plugs into the Synapse. Its In Synapse switches choose which buttons show in the Synapse. Drag a button into "Canvas =" to build the formula; it joins with + by itself. The line under the box shows what the formula gives now.<br><br>
-  <b>Chat history and waiting Super Chats.</b> History is the latest chat lines as one text, 1 to 50 of them; Super Chats are in it too. Super Chats that come close together take turns: each shows for its full time, and Waiting counts the rest. Open Super Chat on Top from the Library and press Try Super Chat a few times.<br><br>
-  <b>Edit (Alan, 2026-12-23):</b> on an Engram or a Synapse it opens a tab beside the Vizlet's tab, with that node's own editor in it. The top bar and the tabs stay. Devices and Plugins folds up to one line at the top of the left pane; click it, pick a device, and drag one of its Signals onto a row of the Synapse. Below it are the shapes for an Engram, or what is attached for a Synapse. The right pane is hidden there. What you change shows on the graph at once, and × closes the tab. On this graph node StarCalc stays read only.<br><br>
+  <b>Chat history and waiting Super Chats.</b> History is the latest chat lines as one text, 1 to 50 of them; Super Chats are in it too. Super Chats that come close together take turns: each shows for its full time, and Waiting counts the rest. Open Super Chat on Top from the Library and click the YouTube icon under Input Sources and press Try Super Chat a few times.<br><br>
+  <b>Edit (Alan, 2026-12-23):</b> on an Engram or a Synapse it opens a tab beside the Vizlet's tab, with that node's own editor in it. The top bar and the tabs stay. Input Sources folds up to one line at the top of the left pane; click it, click a device's icon, and drag one of its Signals onto a row of the Synapse. Below it are the shapes for an Engram, or what is attached for a Synapse. The right pane is hidden there. What you change shows on the graph at once, and × closes the tab. On this graph node StarCalc stays read only.<br><br>
   <b>Engram:</b> Both text shapes have the same size, width, style, line and font settings. Colour and outline stay in Look. Position, pivot and the typewriter are on Kinesis.<br><br>
   <b>Not built in the app yet:</b> this whole page is a design; the app still has its December 19 Synapse.</div>`;}
 
@@ -1180,7 +1182,7 @@ document.addEventListener('pointerdown',ev=>{
   const pc=ev.target.closest('#nodes .piece.out[data-piece]'); if(!pc||ev.target.closest('.x')) return;
   const id=pc.dataset.piece,kind=pc.dataset.kind||(id.startsWith('draw_')?'draw':id.startsWith('layer_')?'layer':''); if(!kind) return;
   if(ev.target.closest('input'))return;
-  const ds=pc.closest('.dsig'),key=id+'@'+pc.dataset.node,now=performance.now();if(ds&&!isMiss(id)&&lastDown.key===key&&now-lastDown.t<420){ev.preventDefault();ev.stopPropagation();lastDown.key='';return void setTimeout(()=>{const q=[...document.querySelectorAll('#nodes .dsig')].find(q=>q.dataset.sig===id&&q.querySelector('.piece').dataset.node===pc.dataset.node);if(q)editSig(q,SIGS[id]);},0);}lastDown={key,t:now};
+  const ds=pc.closest('.dsig'),key=id+'@'+pc.dataset.node,now=performance.now();if(ds&&!isMiss(id)&&lastDown.key===key&&now-lastDown.t<420){ev.preventDefault();ev.stopPropagation();lastDown.key='';return void setTimeout(()=>{const q=[...document.querySelectorAll('#nodes .dsig')].find(q=>q.dataset.sig===id&&q.querySelector('.piece').dataset.node===pc.dataset.node);if(q)editSig(q,SIGS[id]);},0);}lastDown={key,t:now};addEventListener('pointerup',e=>{if(Math.hypot(e.clientX-ev.clientX,e.clientY-ev.clientY)>5)lastDown.key='';},{once:true}); // a drag is not the first half of a double-click
   ev.preventDefault(); startDrag(ev,{name:pc.dataset.piece,kind,shape:pc.dataset.shape,node:pc.dataset.node},pc.cloneNode(true));
 });
 function startDrag(ev,info,ghostEl){ghostEl.classList.add('ghost');document.body.appendChild(ghostEl);drag={...info,ghost:ghostEl};app.classList.add('drag');move(ev);}
@@ -1216,7 +1218,7 @@ addEventListener('pointerup',ev=>{
   if(!drag)return; app.classList.remove('drag');
   if(act){const o=overEd(ev),d=drag,s=act.kind==='syn'&&synOf(act.id);drag=null;d.ghost.remove();if(!o)return;
     if(!s)return toast('An Engram takes no Signals or Plugins. They go on the Synapse it is plugged into');
-    if(d.kind==='dev')return toast('Click the device in the list, then drag one of its Signals onto a row');
+    if(d.kind==='dev')return toast('Click its icon at left, then drag one of its Signals onto a row');
     if(d.kind==='plug'){putPlug(PLUGS[d.name]);if(!s.plug.includes(PLUGS[d.name]))s.plug.push(PLUGS[d.name]);fillEd(act);return;}
     return say(act,{sv:'drop',...o,name:d.name,type:d.kind});}
   const t=targetAt(ev.clientX,ev.clientY); clearHot(); drag.ghost.remove();
@@ -1638,9 +1640,9 @@ addEventListener('message',e=>{const t=eds.find(t=>t.frame.contentWindow===e.sou
 function edTab(t){const n=nodeOfEd(t),e=document.createElement('span');if(t.viz===cur&&n)t.name=n.name;e.className='vtab'+(t===act?' on':'');e.dataset.ed=t.kind;const K=t.kind==='eng'?['ENGRAM','eng']:['SYNAPSE','draw'];
   e.innerHTML=`<span>${esc(t.name)}</span><span class="k" style="color:${TC[K[1]]}">${K[0]}</span><span class="x" title="Close this tab (nothing is lost: it stays on the graph)">×</span>`;e.title=`${t.name}, on ${V[t.viz].name}`;
   e.querySelector('.x').onclick=ev=>{ev.stopPropagation();const front=t===act;dropEd(t);front?render():renderTabs();};e.onclick=()=>goEd(t);return e;}
-/* the editor covers everything but the top bar, the tabs and the Devices and Plugins line */
+/* the editor covers everything but the top bar, the tabs and the Input Sources line */
 function placeEd(){app.classList.toggle('ed',!!act);eds.forEach(t=>t.frame.classList.toggle('on',t===act));if(!act)return;
-  const open=app.classList.contains('sgo'),tw=document.querySelector('#left .tw');tw.textContent=open?'⏷':'⏵';tw.parentNode.title=open?'Fold this up':act.kind==='syn'?'Open the devices and plugins, to drag a Signal onto a row of this Synapse':'Open the devices and plugins';
+  const open=app.classList.contains('sgo'),tw=document.querySelector('#left .tw');tw.textContent=open?'⏷':'⏵';tw.parentNode.title=open?'Fold this up':act.kind==='syn'?'Open the input sources, to drag a Signal onto a row of this Synapse':'Open the input sources';
   const L=$id('left'),lw=L.offsetWidth,lt=L.offsetHeight,mt=canvas.getBoundingClientRect().top-app.getBoundingClientRect().top,k=[lw,lt,mt].join();if(act.box===k)return;act.box=k;
   act.frame.style.clipPath=`polygon(0 ${lt}px,${lw}px ${lt}px,${lw}px ${mt}px,100% ${mt}px,100% 100%,0 100%)`;say(act,{sv:'size',lw,lt,mt});}
 document.querySelector('#left h2').onclick=()=>{if(!act)return;app.classList.toggle('sgo');placeEd();};
@@ -1687,30 +1689,42 @@ SV_LIB.vizlets.forEach(v=>$id('tplpop').querySelector('.lb-grid').appendChild(SV
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#tplpop,#newtpl'))pop(false);});
 
 /* ---------- left pane: devices and plugins ---------- */
-let src='LV',find='';const conn={yt:false,tw:false};
-const devH=dev=>{const l=devOf(dev).sigs,b=l.filter(g=>g.type==='bool').length;return 130+29*(l.length-b)+29*Math.min(8,b);}; // so that a new node fits in view
+let src='LV',find='',plg=''; // plg: the plugin whose connection is open
+const devH=dev=>{const l=devOf(dev).sigs,b=l.filter(g=>g.type==='bool').length;return 135+29*(l.length-b)+29*Math.min(8,b)+23*Math.ceil(b/8);}; // so that a new node fits in view
 function putDev(dev,at){const n=newDev(dev);S.devs.push(n);S.pos[n.id]=at||freeSpot(290,520);moved.add(n.id);if(at)S.sel=n.id;return n;}
 function putPlug(p,at){if(inG(p.id))return;S.has.add(p.id);if(at){S.pos[p.id]=at;moved.add(p.id);}}
-/* only the devices and the plugins: a device's Signals are on its node. In a Synapse's tab the graph is out of sight, so there the picked device opens here */
+/* what a thing in the pane looks like */
+const STICK=f=>`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><g${f?' transform="matrix(-1 0 0 1 48 0)"':''}><rect x="6" y="38" width="36" height="6" rx="2" fill="currentColor" fill-opacity=".2"/><path d="M14 38c1-4 5-6 10-6s9 2 10 6" fill="currentColor" fill-opacity=".2"/><path d="M21 32l-2-6M27 32l-2-7"/><path d="M18 26L12 11c-1-4 1-7 5-8l5-1c3 0 5 2 5 5l-1 5 3 11c0 3-2 4-5 4h-3c-2 0-3-0-3-1z" fill="currentColor" fill-opacity=".2"/><path d="M26 12l5 1.500c1 2 0 4-2 5"/><circle cx="18.500" cy="8" r="2" fill="currentColor"/></g></svg>`;
+const PIC=x=>`<svg viewBox="0 0 48 48" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${x}</svg>`, TAG=(c,t)=>`<svg viewBox="0 0 48 48"><rect x="3" y="7" width="42" height="34" rx="10" fill="${c}"/><text x="24" y="31" font-size="19" font-weight="800" font-family="Arial,sans-serif" text-anchor="middle" fill="#fff">${t}</text></svg>`;
+/* placeholders, until there is a real set of icons. StarVizion guesses one; the user picks another in Device Info */
+const DEVPIC={left:['Left stick',STICK(false)],right:['Right stick',STICK(true)],
+  throttle:['Throttle',PIC('<path d="M6 44v-8l6-5h24l6 5v8z"/><path d="M17 31l3-15M31 31l-2-11" fill="none"/><rect x="12" y="6" width="15" height="10" rx="3"/><rect x="26" y="12" width="12" height="9" rx="3"/>')],
+  pedals:['Pedals',PIC('<path d="M8 8h11l2 24H6z"/><path d="M29 8h11l2 24H27z"/><path d="M4 41h40M13 32v9M35 32v9" fill="none"/><path d="M10 15h7M10 21h7M31 15h7M31 21h7" fill="none"/>')],
+  wheel:['Wheel',PIC('<circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="5"/><path d="M5.500 21L19 23M42.500 21L29 23M24 29v14" fill="none"/>')],
+  pad:['Gamepad',PIC('<path d="M14 13h20c6 0 9 6 10 15 1 8-6 10-9 5l-3-4H16l-3 4c-3 5-10 3-9-5 1-9 4-15 10-15z"/><path d="M15 17v8M11 21h8" fill="none"/><circle cx="31" cy="23" r="1.500"/><circle cx="35" cy="19" r="1.500"/>')],
+  box:['Button box',PIC('<rect x="5" y="9" width="38" height="30" rx="4"/><circle cx="14" cy="18" r="3"/><circle cx="24" cy="18" r="3"/><circle cx="34" cy="18" r="3"/><circle cx="14" cy="30" r="3"/><circle cx="24" cy="30" r="3"/><circle cx="34" cy="30" r="3"/>')],
+  other:['Something else',PIC('<rect x="8" y="16" width="32" height="24" rx="4"/><path d="M24 16V6M17 28h14M24 21v14" fill="none"/>')]};
+DEVS[0].icon='left';DEVS[1].icon='right';
+const ICONS={get LV(){return DEVPIC[DEVS[0].icon][1];},get RV(){return DEVPIC[DEVS[1].icon][1];},yt:TAG('#e62117','YT'),tw:TAG('#9146ff','TW')};
+/* the pane is icons: drag one out to get its node. A Signal is on its device's node. In a Synapse's tab the graph is out of sight, so there the picked device opens under the icons. A plugin's icon opens its connection under it, with or without a node on the graph */
 const leftKey=()=>[cur,act&&act.id,...S.devs.map(n=>n.dev)].join();
 const paneView={},usedKey=()=>act&&act.kind==='syn'&&synOf(act.id)?inputsOf(synOf(act.id)).map(i=>i.name).join():'';
-function renderLeft(){const b=$id('src'),inSyn=!!act&&act.kind==='syn',top=b.scrollTop,hit=(...a)=>a.some(x=>String(x).toLowerCase().includes(find)),key=x=>find&&x.sigs.filter(g=>hit(g.piece,g.num));
+function renderLeft(){const b=$id('src'),inSyn=!!act&&act.kind==='syn',top=b.scrollTop,hit=(...a)=>a.some(x=>String(x).toLowerCase().includes(find)),key=x=>find?x.sigs.filter(g=>hit(g.piece,g.num)):[];
   const ds=DEVS.filter(d=>!find||hit(d.name,d.model)||key(d).length),ps=PL.filter(p=>!find||hit(p.name,p.name2)||p.items.some(x=>hit(x[0])));b.dataset.used=usedKey();b.dataset.on=leftKey();
-  const card=(id,n,sub,live,body)=>`<div class="dcard ${id===src?'on':''}"><div class="dh" data-src="${id}"><i style="color:var(--${live?'live':'knob'})">⏺</i><b>${esc(n)}</b><span class="weak">${esc(sub)}</span><span class="grip">⋮⋮</span></div>${id===src?`<div class="db">${body}</div>`:''}</div>`;
-  const dev=d=>{const n=S.devs.filter(q=>q.dev===d.id).length,k=key(d);if(inSyn&&d.id===src){const v=paneView[d.id]||(paneView[d.id]={only:false,axes:true,btns:true,tab:0,open:[0]});return devBody(d,v,new Set(usedKey().split(',')),null);}
-    return `<label class="weak" style="font-size:11px">Your name for it<input class="te" data-devname="${d.id}" value="${esc(d.name)}" style="margin-top:2px"></label><span class="weak" style="font-size:11px">${d.vid}</span><span class="weak" style="font-size:11px">${d.sigs.filter(g=>g.type==='num').length} axes, ${d.sigs.filter(g=>g.type==='bool').length} buttons. ${!cur?'':n?`On this graph${n>1?' '+n+' times':''}.`:'Drag it onto the graph to get its node.'}</span>${k&&k.length&&k.length<d.sigs.length?`<span style="font-size:11.5px">${k.slice(0,6).map(g=>`${esc(g.piece)} <span class="weak">${g.num}</span>`).join('<br>')}</span>`:''}`;};
-  const plug=P=>{const on=conn[P.id];return `<input class="te" placeholder="${P.key}" type="password" ${on?'disabled':''}><input class="te" placeholder="${P.where}" ${on?'disabled':''}>
-    <div class="pr" style="margin:0"><span class="ebtn" id="conn">${on?'Disconnect':'Connect'}</span><span class="stat ${on?'live':'off'}" style="font-size:12px"><i>⏺</i>${on?'connected (pretend)':'not connected'}</span></div>
-    <div style="display:flex;flex-wrap:wrap;gap:4px">${P.tries.map(([k,l])=>`<span class="ebtn" data-try="${k}" style="font-size:11.5px">${l}</span>`).join('')}</div>`;};
-  b.innerHTML=`<div class="lhd">DEVICES</div>${ds.map(d=>card(d.id,d.name,d.model===d.name?'':d.model,true,d.id===src?dev(d):'')).join('')||'<span class="weak">Nothing matches.</span>'}<div class="lhd" style="margin-top:8px">PLUGINS</div>${ps.map(p=>card(p.id,p.name,p.name2.replace(p.name,'').trim(),conn[p.id],p.id===src?plug(p):'')).join('')||'<span class="weak">Nothing matches.</span>'}
-    <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:8px;font-size:11px" class="weak">To compare: buttons on a device as<div style="display:flex;gap:4px;margin-top:4px">${[['tabs','Tabs'],['folds','Folding groups']].map(([k,l])=>`<span class="ebtn ${btnLook===k?'on':''}" data-look="${k}">${l}</span>`).join('')}</div></div>`;
+  const icon=(id,n,live)=>`<div class="srci ${inSyn&&id===src||id===plg?'on':''}" data-src="${id}">${ICONS[id]}<i class="st ${live?'live':''}"></i><span class="cap">${esc(n)}</span></div>`,none='<span class="weak">Nothing matches.</span>';
+  const pick=inSyn&&ds.find(d=>d.id===src),v=pick&&(paneView[src]||(paneView[src]={only:false,axes:true,btns:true,open:[0]}));
+  const open=ps.find(p=>p.id===plg),connect=P=>{const on=conn[P.id],t=connTxt[P.id]||[],box=(k,ph,x)=>`<input class="te" data-ctx="${k}" placeholder="${ph}" ${x} value="${esc(t[k]||'')}" ${on?'disabled':''}>`;
+    return `<b>${esc(P.name)} connection</b>${box(0,P.key,'type="password"')}${box(1,P.where,'')}<div style="display:flex;align-items:center;gap:8px"><span class="ebtn" data-conn="1">${on?'Disconnect':'Connect'}</span><span class="stat ${on?'live':'off'}" style="font-size:12px"><i>⏺</i>${on?'connected (pretend)':'not connected'}</span></div><div style="display:flex;flex-wrap:wrap;gap:4px">${P.tries.map(([k,l])=>`<span class="ebtn" data-try="${k}" style="font-size:11.5px">${l}</span>`).join('')}</div>`;};
+  const found=ds.flatMap(d=>key(d).map(g=>`<div>${esc(g.piece)} <span class="weak">${g.num}, ${esc(d.name)}</span></div>`));
+  b.innerHTML=`<div class="lhd">DEVICES</div><div class="srcs">${ds.map(d=>icon(d.id,d.name,true)).join('')||none}</div>${pick?`<div class="srcsig">${devBody(pick,v,new Set(usedKey().split(',')),null)}</div>`:''}
+    <div class="lhd" style="margin-top:8px">PLUGINS</div><div class="srcs">${ps.map(p=>icon(p.id,p.name,conn[p.id])).join('')||none}</div>${open?`<div class="srcsig">${connect(open)}</div>`:''}${found.length&&!pick?`<div class="lhd" style="margin-top:8px">SIGNALS FOUND</div><div style="font-size:11.5px">${found.slice(0,8).join('')}${found.length>8?`<span class="weak">and ${found.length-8} more</span>`:''}</div>`:''}`;
   b.scrollTop=top;
-  b.querySelectorAll('[data-src]').forEach(t=>{const id=t.dataset.src,P=PLUGS[id];t.onclick=()=>{if(src!==id){src=id;renderLeft();b.querySelector('.dcard.on')?.scrollIntoView({block:'start'});}};tipOn(t,inSyn?(P?'Drag it onto the Synapse to plug it in.':'Click to see its Signals, then drag one onto a row.'):'Drag it onto the graph to get its node.');
-    grab(t,()=>P?[{name:id,kind:'plug',panel:true},pieceHtml('plug',P.name,{id})]:[{name:id,kind:'dev',panel:true},`<div class="devghost">${esc(devOf(id).name)}</div>`]);});
-  b.querySelectorAll('[data-devname]').forEach(i=>commitText(i,v=>nameDev(devOf(i.dataset.devname),v)));
-  b.querySelectorAll('[data-look]').forEach(x=>x.onclick=()=>{btnLook=x.dataset.look;renderLeft();render();});
-  const body=b.querySelector('.dcard.on .db');if(inSyn&&body&&DEVS.some(d=>d.id===src)){hookDev(body,paneView[src],renderLeft);body.querySelectorAll('.dsig .piece').forEach(p=>grab(p,()=>[{name:p.dataset.piece,kind:p.dataset.kind,panel:true},pieceHtml(p.dataset.kind,p.dataset.piece,{id:p.dataset.piece})]));}
-  if($id('conn'))$id('conn').onclick=()=>{conn[src]=!conn[src];renderLeft();};b.querySelectorAll('[data-try]').forEach(t=>t.onclick=()=>tryIt(t.dataset.try));
+  b.querySelectorAll('[data-src]').forEach(t=>{const id=t.dataset.src,P=PLUGS[id];
+    t.onclick=()=>{hideTip();if(P){plg=plg===id?'':id;renderLeft();$id('src').querySelector('[data-conn]')?.closest('.srcsig').scrollIntoView({block:'nearest'});return;}if(inSyn){if(src!==id){src=id;renderLeft();}return;}const n=S.devs.find(q=>q.dev===id)?.id;if(n){S.sel=n;render();}};
+    tipOn(t,()=>(P?P.name2+(conn[id]?', connected':', not connected'):devOf(id).name+': '+devOf(id).model)+'\n'+(P?'Click for its connection. '+(inSyn?'Drag it onto the Synapse to plug it in.':'Drag it onto the graph to get its node.'):inSyn?('Click to see its Signals, then drag one onto a row.'):'Drag it onto the graph to get its node.'));
+    grab(t,()=>[{name:id,kind:P?'plug':'dev',panel:true},`<div class="srcghost">${ICONS[id]}</div>`]);});
+  if(open){b.querySelectorAll('[data-ctx]').forEach(i=>i.oninput=()=>(connTxt[plg]=connTxt[plg]||[])[i.dataset.ctx]=i.value);b.querySelector('[data-conn]').onclick=()=>{conn[plg]=!conn[plg];renderLeft();};b.querySelectorAll('[data-try]').forEach(q=>q.onclick=()=>tryIt(q.dataset.try));}
+  const body=pick&&b.querySelector('.srcsig');if(body){hookDev(body,v,renderLeft);body.querySelectorAll('.dsig .piece').forEach(p=>grab(p,()=>[{name:p.dataset.piece,kind:p.dataset.kind,panel:true},pieceHtml(p.dataset.kind,p.dataset.piece,{id:p.dataset.piece})]));}
   tick();}
 function grab(el,what){el.addEventListener('pointerdown',ev=>{ev.preventDefault();app.classList.add('drag');const x=ev.clientX,y=ev.clientY;
   const mv=e=>{if(Math.hypot(e.clientX-x,e.clientY-y)<4)return;stop();hideTip();if(!cur){toast('Open a Vizlet first');return;}const [info,h]=what(),w=document.createElement('div');w.innerHTML=h;startDrag(e,info,w.firstChild);};
