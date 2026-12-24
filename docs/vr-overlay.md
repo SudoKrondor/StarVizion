@@ -28,9 +28,9 @@ counts as done. Where Linux differs, Krondor records it in [DECISIONS.md](DECISI
 | **Exclusive fullscreen** | The Vizlets are on another monitor and move there while the game has focus. 0.5 does not draw over the game |
 | **OBS** | Each Vizlet is a source of its own, see-through, and keeps moving while covered |
 
-Alan tested VR, borderless and OBS on 2026-12-14 and 2026-12-15. Windowed, and exclusive fullscreen with a second
-monitor, have not been tested. Both are checked before slice 3 of the [refactor brief](build-plan/refactor.md) changes
-anything.
+Alan tested VR, borderless and OBS on 2026-12-14 and 2026-12-15. On 2026-12-24 Alan
+reported that Vizlets stay visible over the game in a window, and that exclusive fullscreen covers them, so it needs a
+second monitor, where they keep moving.
 
 ## Two Kinds of Vizlet Window
 

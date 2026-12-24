@@ -1514,8 +1514,12 @@ Kinesis piece is a cross and the Plugin piece round and orange.
   folded group has a light that is on while a button in it is pressed. Device Info starts folded.
 - How it is saved, the names of the Signals in use included.
 
-*Open:* whether two devices can each have a Signal with the same name. The plan says both that the rules stay as today
-and that a name already taken gets `_2`. Asked in the [refactor brief](build-plan/refactor.md#open-questions).
+**Two devices can each have a Signal with the same name** (*Alan, 2026-12-24, answering Krondor*), and the user must be able
+to tell them apart. So the database does not make `signal_names.name` unique.
+
+**In one Synapse they get the device's name in front** (*Alan, 2026-12-24, on Krondor's suggestion*): `LeftStick_Trigger` and
+`RightStick_Trigger`. A device the user has not named keeps its id there, as today (`D3344_080E2000_Trigger`). This changes
+D43, which always used the id. Built in slice 3a.
 
 **Replaces:** one node for each Signal (D31, D43, D53), the device tabs of the Signals panel (D24).
 

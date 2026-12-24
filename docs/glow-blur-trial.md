@@ -1,13 +1,19 @@
 # Trial: glow, blur and blending in a see-through window
 
 *Refactor slice 16, 2026-12-24. Program: `trials/effects`, thrown away once slices 18 and 19 are built. **Not finished:**
-measured on one Linux computer only. Nobody has looked at it over a game, in OBS, in the headset or on Windows yet.*
+Alan has seen it work on Windows, over Elite Dangerous in borderless and in the headset, and the windows stay visible over a
+windowed game. They keep moving on a second monitor beside exclusive fullscreen. OBS is not checked yet, and the cost is
+measured on one Linux computer only.*
 
 ## The answer so far
 
 On Krondor's Linux computer every effect can be drawn see-through: glow, inner glow, blur, edge fade, and the blend modes
 Add, Screen and Multiply. The pixel checks find no box and no dark or hard edge, and one window costs well under a
-millisecond of the graphics card at 300 × 300. Whether that holds in the ways to play is for Alan and Krondor to see.
+millisecond of the graphics card at 300 × 300.
+
+On Windows, Alan reports that it works great over Elite Dangerous in borderless, and that it works in VR (2026-12-24). Alan's
+pictures of borderless show about 15 windows at once, see-through and with no box around them, with Inner glow and with
+Glow and Add.
 
 ## How it draws
 
@@ -67,12 +73,16 @@ Look for a box, a dark or a hard edge, a window that stops moving, and a game th
 
 | | Windows | Linux |
 |---|---|---|
-| VR, Desktop+ (Alan) | not checked yet | not part of 0.5 |
-| Borderless, also with click-through | not checked yet | not checked yet |
-| Windowed | not checked yet | not checked yet |
-| Exclusive fullscreen, window on a second monitor | not checked yet | not checked yet |
+| VR (Alan) | **works**, 2026-12-24 | not part of 0.5 |
+| Borderless | **works**, 2026-12-24 (Alan) | not checked yet |
+| Borderless with click-through | **works**, 2026-12-24 (Alan) | not checked yet |
+| Windowed | **stays visible**, 2026-12-24 (Alan) | not checked yet |
+| Exclusive fullscreen, window on a second monitor | **keeps moving**, 2026-12-24 (Alan). On the same monitor the game covers it, as expected | not checked yet |
 | OBS, also with the window covered | not checked yet | not checked yet |
 | Costs with Elite Dangerous running | not measured yet | not measured yet |
+
+Still to hear from Alan: whether every effect was looked at, whether the windows kept moving and the game stayed smooth
+while flying, and the costs file.
 
 An effect goes into slices 18 and 19 only if it passes every row for Windows. If one passes in some and not in others,
 that goes to Alan. What Linux needs is Krondor's to decide (D79).

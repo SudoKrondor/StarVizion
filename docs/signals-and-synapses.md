@@ -46,6 +46,8 @@ NeuroNode ──► Vizlet
   **property row** in the box **Synapse properties**, after Vizlet Width and Vizlet Height, which are always there. One
   switched off keeps the value on its node.
 - **Signals are dropped on property rows,** several to a row if a formula needs them: `Rotation = deg(atan2(StickY, StickX))`.
+- **Two Signals with one name,** from two devices, get the device's name in front in a Synapse that has both:
+  `LeftStick_Trigger`. A device without a name gets its id there ([D64](DECISIONS.md#d64-a-device-is-one-node)).
 - **Without a formula** a Signal does this:
 
 | Property row | Axis, or a number | Button, or on/off | Text | Colour |

@@ -37,7 +37,6 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 | Question | Our pick | Needed by |
 |---|---|---|
-| Can two devices each have a Signal with the same name? The plan says the rules stay as today (they can, with the device's id in front where they meet) and also that a taken name gets `_2`. The proposed `signal_names.name` is `UNIQUE`, which forbids it | As today | 3 |
 | Problems with "Show in graph" and Ctrl+F (the rest of Render 11): in 0.5 or after? Section 2.5 keeps it as a slice "after 26", but it is not in the build order | In 0.5, as slice 26b after 26a | after 26a |
 | Keyboard and mouse (Input 2), which the plan does not mention: in 0.5 or after? | After | 0.5 |
 | D34 has panels tearing off onto other monitors, and a double-click on a Synapse opening its editor. The plan has neither in 0.5 and does not list D34 as replaced | The plan wins on both | 25, 26 |
@@ -97,12 +96,17 @@ Hand-off notes, newest first:
   [glow-blur-trial.md](../glow-blur-trial.md); the program is `trials/effects`, with a README on how to run it.
   - Decided (Krondor, approving the plan): the trial is on this branch as a Cargo project of its own, which the app's build
     and CI leave out, and it is deleted once slices 18 and 19 are built. The report stays.
-  - Found on Linux (RTX 3090): every effect and blend mode can be drawn see-through, and all pixel checks pass. Nobody has
-    looked at it over a game, in OBS, in VR or on Windows, and it has not been compiled on Windows.
+  - Found on Linux (RTX 3090): every effect and blend mode can be drawn see-through, and all pixel checks pass. On
+    Windows it works over Elite Dangerous in borderless, click-through included, and in VR (Alan, 2026-12-24). OBS, the costs on Alan's computer, and Linux over a game are still open.
   - For slice 18: the mockup's edge fade makes thin lines and text disappear, so the trial does it another way; a glow is
     cut off at the window's border; the mockup's sizes are twice the trial's. The report has the details.
-  - **Before slice 3 is built:** Alan's answer about Signal names ([Open questions](#open-questions)), Krondor's answers
-    about the database, and on Windows a look at today's app windowed and in exclusive fullscreen with a second monitor.
+  - **For slice 3:** two devices can each have a Signal with the same name (Alan, 2026-12-24), so `signal_names.name` is not
+    `UNIQUE`. Krondor's answers about the database are needed first; nothing from Alan is.
+  - **For slice 3a:** when two such Signals are in one Synapse, the device's name goes in front, `LeftStick_Trigger`, and the
+    device's id only when it has no name (Alan, 2026-12-24, D64). Today `pin_names.rs` always uses the id.
+  - Ways to play on Windows (Alan, 2026-12-24): over Elite Dangerous in a window, Vizlets stay visible. Exclusive fullscreen
+    covers them, as expected, so those users need a second monitor, where they keep moving. That is what section 2.1
+    asks for before slice 3.
 
 - 2026-12-24, slice 2 built, to be checked on screen: renaming a Vizlet in all four places, to a free and to a taken name.
   - Decided (Krondor, approving the plan; recorded in `docs/ui-layout.md`): new nodes are numbered within their own Vizlet,
