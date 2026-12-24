@@ -2,7 +2,32 @@
 
 StarCalc is StarVizion's built-in expression evaluation system. It lets users write simple formulas that combine input values and constants to produce derived outputs — average two axes into a composite thrust level, compute a ratio, apply conditional logic, normalise or scale an axis range.
 
-It is used in two places: inside **Synapses**, where it filters, transforms and combines Signals, and in **NeuroNode properties**, where it turns Synapse outputs into position, size, colour and text ([Signals and Synapses](signals-and-synapses.md)). StarCalc is the only place behaviour lives; a Synapse built by drag-and-wire compiles to the same StarCalc.
+*(As first designed; NeuroNodes run no StarCalc since D40, and [StarCalc in the 0.5 Editors](#starcalc-in-the-05-editors) says where it is used now.)* It is used in two places: inside **Synapses**, where it filters, transforms and combines Signals, and in **NeuroNode properties**, where it turns Synapse outputs into position, size, colour and text ([Signals and Synapses](signals-and-synapses.md)). StarCalc is the only place behaviour lives; a Synapse built by drag-and-wire compiles to the same StarCalc.
+
+## StarCalc in the 0.5 Editors
+
+*Alan, 2026-12-22 and 2026-12-23 ([D76](DECISIONS.md#d76-starcalc-in-both-editors), [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)); the full text is in
+[the refactor plan](StarVizion-Refactor-Plan.md), sections 1.5 to 1.6. Built in slices 5, 6, 7, 9, 20 and 22 to 25 of the
+[refactor brief](build-plan/refactor.md). The language rules below stand unless a section says otherwise.*
+
+StarCalc is used in two places, a **Synapse** and an **Engram**:
+
+| | Engram | Synapse |
+|---|---|---|
+| For | making shapes | changing things over time and from input |
+| Its own properties | yes | yes, those of what is plugged in |
+| `VizletWidth`, `VizletHeight` | yes | yes |
+| Signals and plugin items | no | yes, those plugged in |
+| `time`, `smooth()`, `rising()` | no, with a message that says to use a Synapse | yes |
+| Maths functions and signs, `? :` included | yes | yes |
+
+- **A line sets a property:** `Width = Radius * 2`. In a Synapse, any other name makes a **Variable**, which is what the
+  app calls a local today.
+- **Values from nodes:** `engram.Width`, `kinesis.PositionX`, `glia.Glow`.
+- **Options of a list** are written by name, without quotation marks: `OutlineStyle = Fire ? Dashed : Solid`.
+- **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
+  `OffsetY`.
+- **A Path's points** can be formulas: `P5 = (0, VizletHeight / 2)`.
 
 ## Expression Syntax
 
@@ -140,6 +165,8 @@ These rules are the strict starting point and may be relaxed before 1.0 (see
 
 ## Local (Intermediate) Expressions
 
+*For 0.5 locals are called **Variables** (slice 5, [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). How they work does not change. What does: a Synapse has no outputs, so a calculation cannot be passed to another Synapse, and each Synapse that needs it has its own line.*
+
 A Synapse can define **local expressions** — named computed values evaluated before its outputs and slots, and available within them exactly like variables. Locals let a complex calculation be written once and referenced multiple times, instead of repeating it in every output and slot that needs it.
 
 **Evaluation order** (each time the Synapse re-evaluates; see [When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)):
@@ -157,6 +184,8 @@ A Synapse can define **local expressions** — named computed values evaluated b
 **In the editor:** locals appear as an editable list above the outputs in the Selected Node panel. Each row is a name and an expression field; rows can be added, removed, and reordered.
 
 ## Parametric Evaluation
+
+> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22 of the [refactor brief](build-plan/refactor.md): a shape's own formula reads only its own settings and names, `VizletWidth`, `VizletHeight`, functions and signs. It reads no inputs, Variables or time, so do not build what follows about them. Anything that moves goes through a Synapse.
 
 For Parametric primitives, StarCalc is evaluated in a loop — the sweep parameter is injected at each step alongside all standard variables, while all input, window, and time variables remain constant across the steps within a single frame. This means a Parametric node's shape can be both mathematically defined and reactive to input simultaneously.
 
@@ -201,6 +230,8 @@ Every StarCalc expression evaluates inside a context — a set of named variable
 
 ### Input Variables
 
+*For 0.5: a Synapse's names come from the Signals on its property rows (slices 5 and 6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)). It has no unwired inputs of its own and reads no other Synapse's outputs ([D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The rules for names stand.*
+
 Inputs are named as [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name) says. In a Synapse, an unwired input is named by the user; a wired input is named by what feeds it (a Signal by its user-given name, else `Axis1`; another Synapse's output by that output's name) and follows it, the Synapse's formulas with it. A name already taken gets `_2` and on (`Axis1_2`). In a NeuroNode, each input pin is wired to a Synapse output, or to a Signal directly when no processing is needed. Controller Signals are numbered and carry no meaning ([Signals](signals-and-synapses.md#controller-signals)); naming a Signal in the Signals panel is where the user gives one, and the inputs it feeds take that name. The expression references the input by that name.
 
 | Input Kind | Value Type | Range |
@@ -224,6 +255,8 @@ If an expression references a variable that has not been bound, it fails validat
 *Settled by Krondor, 2026-12-04, StarCalc slice 2:* "bound" here means **declared**: a NeuroNode's input pin or a Synapse's named input exists, whether or not anything is wired into it yet. A pin that is not wired uses its pin default ([Binding a NeuroNode](vizlet-and-node-system.md#binding-a-neuronode)); wiring is the app's concern, not StarCalc's. A name that is not a declared input, a local above it, a constant or a window or time variable is one "unknown name" error.
 
 ### Window Variables
+
+*For 0.5: `VizletWidth` and `VizletHeight` are readable in every Synapse and Engram (slices 6 and 22, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
 
 Available only in a Parametric primitive's `x` and `y` (D40), never in a Synapse. With no setup required, they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
 

@@ -24,6 +24,11 @@ Vizlets are not dockable and do not snap to other Vizlets, monitors, or desktop 
 
 ### Device Disconnect Behaviour
 
+> **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md). When a device is
+> unplugged, the drawing **freezes where it was and carries on when the device is back**. The windows stay open, and
+> Problems gets one quiet line. A device the user does not have is something else: its node stays, marked with a question
+> mark, and the user picks another device on it. Closing the windows, described below, was never built. Do not build it.
+
 **On first startup** — if a device referenced by a saved Vizlet is not present, a warning is shown in the editor. The Vizlet still loads; affected nodes are flagged with a warning indicator.
 
 **During a session** — if a device disconnects while Vizlets are active:
@@ -38,7 +43,36 @@ This behaviour is intentionally simple. Players who need visual confirmation of 
 
 ---
 
+## The 0.5 Nodes
+
+*Alan, 2026-12-22 to 2026-12-24 ([D63](DECISIONS.md#d63-what-plugs-into-what-the-engram-is-the-drawing-the-kinesis-how-it-moves) to [D75](DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away)); the full text is in
+[the refactor plan](StarVizion-Refactor-Plan.md), section 1.4. This section is what gets built. The older sections after
+it say which slice of the [refactor brief](build-plan/refactor.md) replaces them.*
+
+| Node | What it is | Plugs into |
+|---|---|---|
+| **Device** | A stick, throttle or other controller, its Signals as pull-offs | property rows on Synapses |
+| **Plugin** | Data from a program, its items as rows; the plugin describes the node | a Synapse |
+| **Engram** | Only a shape and its look (fill, outline, their colours and alphas). No position, pivot or effects | a Synapse or a NeuroNode |
+| **Kinesis** | Position, Rotation, Scale, Pivot, transitions and animations | a Synapse, one each |
+| **Glia** | Glow, opacity and blending, inner glow, drop shadow, blur, tint, gradient, pulse and flicker | a Synapse, one each |
+| **Synapse** | Where they come together and are changed | a NeuroNode or another Synapse |
+| **NeuroNode** | A canvas with any number of Engrams and Synapses, in one list, top in front | the Vizlet |
+| **Vizlet** | The window, with its NeuroNodes in a list | nothing |
+
+- **Shapes:** the 15 shapes and their familiar names, **Text box** (labels) and **Text canvas** (text from a plugin),
+  **Grid** (lines, dots, polar), and a user's own as a **Custom formula**, a **Path** (which can have breaks) or a
+  **Closed outline**.
+- **An Engram may read the Vizlet's width and height,** and no other data.
+- **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
+- **A Cortex** folds nodes that come before a NeuroNode into one box, and can be saved and used again. It has no
+  relation to CortexUnit, which stays dropped (D23).
+- **Vizlets that adapt:** a formula compares the width and the height (`VizletWidth > VizletHeight ? 90 : 0`), so one
+  gauge can stand up or lie down.
+
 ## Node System
+
+> **Replaced for 0.5** by [The 0.5 Nodes](#the-05-nodes), in slices 3a, 5, 8 and 9 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The blank pane, filling the window, and shapes keeping their proportions stand.
 
 A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizlet window size and contributes to the final visual output. A NeuroNode never has a position or size of its own inside the Vizlet: it is always exactly the size of the window and resizes with it. A NeuroNode used in two Vizlets of different sizes fills each of them (*Alan, 2026-12-04*). A NeuroNode is a **blank pane**: it has no shape and no look of its own. What is drawn on it is an [Engram](#engrams) (a stored drawing), usually moved and changed by a Synapse, wired into the NeuroNode's **Draw** pin ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).
 
@@ -47,6 +81,8 @@ A Vizlet is built from stacked **NeuroNodes**. Every node occupies the full Vizl
 There is exactly one layer type: **NeuroNode**. There is no separate static layer type: a grid Engram wired straight into a NeuroNode is still a NeuroNode, just one that no data reaches. The graph's node kinds are Signal, Synapse (Sensory, Motor or plain, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), Engram, NeuroNode and Vizlet.
 
 ### NeuroNode Modes
+
+*For 0.5: Live and Static are worked out the same way and shown in the title. Only the names Sensory and Motor go (slice 5, [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)).*
 
 NeuroNodes operate in one of two modes, determined by whether the node has input bindings — named **Live** and **Static** (earlier design generations called these "Reactive mode" and "Decoration mode"; same concepts, renamed):
 
@@ -58,6 +94,8 @@ The mode is not an explicit setting. A NeuroNode is Live if any value it uses co
 
 ### Authoring Workflow: NeuroNode-First, Bind-on-Demand
 
+*For 0.5: read "the Signals panel" as a Device node, and "copied from the Template Library" as straight into the Vizlet ([D60](DECISIONS.md#d60-the-start-screen), [D64](DECISIONS.md#d64-a-device-is-one-node)).*
+
 A Vizlet is authored **layer-first**, not input-first. The user creates a Vizlet, adds a NeuroNode and an Engram, and designs how the Engram looks — the layer starts in Static mode by default, with no input source chosen yet. Only when the user decides a specific layer needs to react to something does the editor require them to choose an input source for it; making that choice is what turns the layer Live. There is no upfront step where the user must pick a controller, axis, or button before they can start building a Vizlet's visuals.
 
 This deliberately generalizes "input source" beyond just a physical controller — see [Binding a NeuroNode](#binding-a-neuronode) below for the full set of source types a Live NeuroNode can call out to.
@@ -65,6 +103,8 @@ This deliberately generalizes "input source" beyond just a physical controller �
 When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel and the Engram into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse's Draw output into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers of a Vizlet can share one cleaned-up value instead of repeating the same maths; another Vizlet gets its own copy ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)). See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
 
 ### Engrams
+
+> **Replaced for 0.5** by [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), with the anchors as one Pivot on Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and gradient, opacity, glow, edge fade and drop shadow on Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 4, 9, 11, 15, 17, 18 and 22 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Edge line and its colour are dropped. Shapes with named settings and the preset library stand.
 
 *Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)). Replaces "a primitive chosen once on each NeuroNode". Reshaped by Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)): shapes are formulas, and Engrams have no size or position of their own.*
 
@@ -85,6 +125,8 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 **Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its look and gives the new shape's own values their starting points. Switching back starts the old shape afresh. *Built 2026-12-11 (Model slice 5):* picking a preset keeps the look and takes the preset's settings and size anchor; the rotation pivot follows the size anchor again. The starting values are in [Shape Presets](#shape-presets).
 
 ### Shape Presets
+
+*For 0.5 the shapes, their settings, starting values and native drawing stand. What changes: the anchors go to Kinesis, so the Bar grows from its centre (slice 9); gradients go to Glia (slice 17); settings picked from a list, such as End caps, can be driven (slice 7); single points can be driven (slice 22); Grid is built (slice 24).*
 
 *Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).* **Every shape** has Fill (on/off), Outline thickness, Colour, Glow and Anchor X/Y. Fifteen shapes cover the familiar ones through their settings (Alan folded his first list of 31 into 14 the same evening, then split Path from Line):
 
@@ -155,6 +197,8 @@ A Path's points are placed in a small drawing area in the Engram editor. Text (f
 
 ### Parametric Primitive
 
+> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22 of the [refactor brief](build-plan/refactor.md): this is the **Custom formula** shape. It reads only its own settings and names, the Vizlet's width and height, functions and signs. It reads no inputs, Variables or time: anything that moves goes through a Synapse.
+
 *The Parametric Engram is an open capability (D26): Alan expects it to draw a great deal more than the fixed shapes, and how far it goes is worked out as StarCalc grows.*
 
 The general-purpose, expression-defined drawing tool. Rather than selecting a pre-defined shape, the user writes two StarCalc expressions — one for x, one for y — and the system evaluates them repeatedly across a parameter range, connecting the resulting points into a path.
@@ -191,6 +235,8 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
 
 ### Text Properties
 
+*For 0.5: Text becomes **Text box** and **Text canvas** (slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)), the type-writer goes to Kinesis (slice 11) and the drop shadow to Glia (slice 15). Fonts, wrapping, alignment and Lines grow stand for both.*
+
 *D33, 2026-12-06:* a Text Engram is the text's formatting; its words are fixed, or filled by a Synapse's Text slot from a text Signal. Alan adds a **type-writer effect** (on/off, with a speed).
 
 Content (which can itself be a StarCalc expression producing a formatted string), font family, font size, bold, italic, color, and horizontal alignment. StarVizion ships one bundled fallback font used when a Vizlet references a system font not installed on the current machine — the import does not fail; the editor flags which nodes had their font substituted so the user can update them.
@@ -206,6 +252,8 @@ Content (which can itself be a StarCalc expression producing a formatted string)
 When a user adds a Bitmap node and selects an image file, StarVizion copies that file into its own managed resource folder. The Vizlet's saved data stores the relative path to the copy, not the original location — moving, renaming, or deleting the original file afterward does not break the Vizlet. When exporting a Vizlet or HoloFrame, the resource file is included in the export package. If a referenced resource file is later missing (a manual deletion, a corrupted export), the node renders as an empty placeholder and flags a warning in the editor.
 
 ### Binding a NeuroNode
+
+> **Replaced for 0.5** by [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings), in slice 8 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. A NeuroNode takes any number of Synapses and Engrams. That a Signal never goes straight into one stands.
 
 *Changed 2026-12-04 by D26.* A NeuroNode has one input, **Draw**, which takes a visual object: a Synapse's Draw output (the usual case) or an Engram wired straight in (drawn as stored, centred: a completely static drawing such as a background, confirmed by Alan on 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)). It has no other pins, no property expressions and no pin defaults. A Signal never goes straight into a NeuroNode: even one that only moves something goes through a Synapse that fills just the position slot (the template XY Position).
 
@@ -257,6 +305,8 @@ A change must reach the Vizlets that use it by the next frame, with no measurabl
 When the user has two physically identical controllers (e.g., dual identical HOTAS sticks), StarVizion must distinguish them. Device identity is established by StarVizion's input layer using vendor ID, product ID and **serial number**, with the device (port) path as the tie-break when serials are missing or identical (*Alan, 2026-12-02*). The serial keeps a stick recognised when it moves to another USB port; the path is still required when two identical-model devices report no serial or the same one, since VID/PID alone cannot tell them apart (some games' own binding files, such as Elite Dangerous's `.binds`, have the same limitation). Vizlet data stores that identity so Vizlets reload correctly across sessions.
 
 ### Hot-Plug
+
+*For 0.5: the windows do not close, and the drawing carries on by itself when the device is back (slice 3b, [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 
 Connect and disconnect events come from SDL3's device-added and device-removed events and are surfaced by StarVizion's input layer, so replug is event-driven, not polled. When a bound device disconnects, the affected Vizlets soft-save and close (see [Device Disconnect Behaviour](#device-disconnect-behaviour) above). When the device reconnects, the user re-activates the affected Vizlets manually. There is no automatic resumption.
 

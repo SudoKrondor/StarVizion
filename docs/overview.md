@@ -46,5 +46,6 @@ StarVizion is not tied to any one game. Controller visualization is game-agnosti
 - [Roadmap](roadmap.md) — features beyond the first release, and open questions
 - [Plugin Development](plugin-development.md) — what writing a plugin looks like for a third-party developer (first cut, changing with the R&D)
 - [StarVizion Data Flow](StarVizion-Data-Flow.md) — the reasoning behind the Signal → Synapse → NeuroNode → Vizlet chain (Alan's decisions, 2026-12-02 to 12-04)
+- [Refactor plan](StarVizion-Refactor-Plan.md) — the design and build plan for version 0.5 (Alan, 2026-12-24), recorded as D58 to D80 and built from the [refactor brief](build-plan/refactor.md)
 - [Build plan](build-plan/README.md) — the section briefs and their slices, including the path to the first runnable prototype (0.01)
 - [Decisions](DECISIONS.md) — why StarVizion is a standalone Rust application, and the other architectural decisions

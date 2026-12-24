@@ -4,8 +4,8 @@
 
 `crates/model` holds what the user builds as plain data: Synapses, NeuroNodes, Vizlets (with their window settings
 and graph) and HoloFrames. It works out what the design derives (Sensory or Motor, Live or Static, graph errors,
-evaluation order) and reads and writes the user's files: one file per Synapse, per NeuroNode and per Vizlet, so each
-can be shared on its own. It knows nothing about rendering, devices or windows.
+evaluation order) and reads and writes the user's files: one file per Synapse, per NeuroNode and per Vizlet, until
+[Refactor 3](refactor.md) puts them in one database. It knows nothing about rendering, devices or windows.
 
 ## Sources
 
@@ -54,6 +54,10 @@ The device identity type lives here (`DeviceIdentity`, D25), added by Input slic
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-24 (Refactor slice 1, docs only). The [refactor brief](refactor.md) takes over from this one until 0.5. Slice 6's
+  names go to slice 2 there, its version stamps to 3 and a fresh id for a clash to 36. Slice 7 is replaced by the database
+  (3), slice 3 becomes 31, and slice 4 becomes 36. No slice here is next.
 
 - 2026-12-14 (not a slice): Alan chose our own extensions
   ([D45](../DECISIONS.md#d45-our-own-file-extensions-one-file-per-device-names-unique-in-the-library-only)):
@@ -243,7 +247,7 @@ Done when: tests for a round trip of an Engram with settings and both anchors, s
 only the Engrams whose shape has that setting, and an Engram saved as `"format": 1` dropped and reported as a load
 problem while the rest loads (D36).
 
-### 6. Ids, names and version stamps: **next**
+### 6. Ids, names and version stamps: **moved** to [Refactor 2, 3 and 36](refactor.md)
 
 *Added 2026-12-06 for D35.* Produces: on load, an item whose id another file already holds gets a fresh id (and the
 graphs that named it keep the one they loaded first), reported as a load problem; a name check per kind that naming,
@@ -256,7 +260,9 @@ name. Groups saved to the Library (`.svgroup`) count as a kind.
 Done when: tests for two files with one id both loading, a taken name refused per kind but allowed across kinds,
 numbering of new items, and the stamp written and read.
 
-### 7. A Vizlet holds its own pieces: todo (before copying from the Library)
+### 7. A Vizlet holds its own pieces: **replaced** by the database, [Refactor 3](refactor.md)
+
+*Do not build ([D77](../DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)).*
 
 *Added 2026-12-14 (Alan, D45). Planned, not to build yet.* Produces: a Vizlet's Synapses, Engrams and NeuroNodes
 stored inside its `.svvizlet`, so one file is a whole Vizlet to share; the User Library holds only what the user
@@ -266,12 +272,16 @@ layout converted once. Depends on slice 6. Must come before using a Library item
 Done when: tests for a round trip of a Vizlet with its pieces inside, two Vizlets each with their own "XY Position",
 and a Library item copied into a Vizlet without changing the Library's file.
 
-### 3. HoloFrames: todo
+### 3. HoloFrames: **moved** to [Refactor 31](refactor.md), after 0.5
+
+*Saved in the database, not as files.*
 
 Produces: HoloFrame data and `{Name}-{ID}.svholoframe` files, membership by Vizlet id (a Vizlet in several),
 mode assignment and window kind override as plain data. Not needed for 0.01.
 
-### 4. Export and import: todo
+### 4. Export and import: **moved** to [Refactor 36](refactor.md), after 0.5
+
+*A device stays as a marked node, not as placeholder Signals ([D65](../DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 
 Produces: Vizlet export with the Synapses, NeuroNodes and images it uses, every device Signal replaced by a
 placeholder Signal (type plus a hint label, no device identity); HoloFrame archive; import with name-clash handling

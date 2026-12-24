@@ -43,6 +43,12 @@ toward, not the app's current version.
 
 ## Rules every section inherits
 
+- **Nothing that works today may break,** except what a slice removes on purpose. Follow "Protecting what already works" in
+  section 2.2 of [the refactor plan](../StarVizion-Refactor-Plan.md), and keep every way to play in section 2.1 working.
+- **Krondor decides the Linux side** (Alan, 2026-12-24, [D79](../DECISIONS.md#d79-krondor-decides-the-linux-side)). What Alan says about Vizlet windows is about Windows.
+  Ask Krondor, not Alan, about anything that is only about Linux. A fix for Linux must not change Windows. When the two
+  cannot both be right, stop: Krondor and Alan work it out together, and Claude does not pick one. A change in code both
+  use is checked on both before it counts as done.
 - `CLAUDE.md` and `docs/CODING_STANDARD.md` apply in full. `docs/DECISIONS.md` wins over any design doc that still
   assumes Elite Intel as the host.
 - One slice per session.
@@ -57,6 +63,14 @@ toward, not the app's current version.
   with the attribution line Claude's instructions specify.
 
 ## Sections
+
+### The 0.5 refactor comes first
+
+*Alan, 2026-12-24.* Until version 0.5, the slices are those of the [refactor brief](refactor.md): `/next-slice refactor`. It
+takes over the open slices of the Model, Render and StarCalc briefs. Those briefs stay as the record of what is built.
+"Path to 0.01" and "Proof of concept" below are history.
+
+### The older sections
 
 In build order. A section can start once what it depends on has the slices it needs, not necessarily all of them.
 
@@ -132,10 +146,11 @@ Slices with the same order number can run in separate sessions on the same day.
 
 | Section | Brief | Crate | Design doc | Depends on | Status |
 |---|---|---|---|---|---|
-| StarCalc | `starcalc.md` | `crates/starcalc` | `starcalc-expression-engine.md` | none | in progress |
-| Input | `input.md` | `crates/input` | `vizlet-and-node-system.md` (Input Capture), `signals-and-synapses.md` | none (backend decided: SDL3, D20) | in progress |
-| Model and files | `model.md` | `crates/model` | `vizlet-and-node-system.md`, `holoframes-and-persistence.md`, `signals-and-synapses.md` | none for slice 1 | in progress |
-| Render and editor | `render.md` | `crates/render`, `crates/starvizion` | `ui-layout.md`, `vizlet-and-node-system.md`, `vr-overlay.md` | Input, Model, StarCalc per slice (toolkit decided: egui/eframe, wgpu, egui-snarl, D21) | in progress |
+| **Refactor to 0.5** | `refactor.md` | all | `StarVizion-Refactor-Plan.md`, D58 to D80 | the slices below, as built | **in progress** |
+| StarCalc | `starcalc.md` | `crates/starcalc` | `starcalc-expression-engine.md` | none | paused for the refactor |
+| Input | `input.md` | `crates/input` | `vizlet-and-node-system.md` (Input Capture), `signals-and-synapses.md` | none (backend decided: SDL3, D20) | paused for the refactor |
+| Model and files | `model.md` | `crates/model` | `vizlet-and-node-system.md`, `holoframes-and-persistence.md`, `signals-and-synapses.md` | none for slice 1 | paused for the refactor |
+| Render and editor | `render.md` | `crates/render`, `crates/starvizion` | `ui-layout.md`, `vizlet-and-node-system.md`, `vr-overlay.md` | Input, Model, StarCalc per slice (toolkit decided: egui/eframe, wgpu, egui-snarl, D21) | paused for the refactor |
 | Plugins | `plugins.md` | `crates/provider-api` | `DECISIONS.md` D8, `plugin-development.md` | Model; starts with the D8 spike | not started |
 | Elite Intel plugin | `elite-intel.md` | `plugins/elite-intel` | `DECISIONS.md` D4, D7 | Plugins, Elite Intel 2.0 instrumentation | not started |
 | Packaging | `packaging.md` | workspace | `DECISIONS.md` D6 | a runnable app | not started |

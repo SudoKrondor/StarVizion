@@ -2,7 +2,50 @@
 
 StarVizion's main window holds its editor and management UI. All Vizlet windows themselves float outside the main window, directly on the desktop, as overlays or as capture windows that Desktop+ brings into VR and OBS captures ([Vizlet Windows](vr-overlay.md)).
 
+## The 0.5 Layout
+
+*Alan, 2026-12-22 to 2026-12-24 ([D58](DECISIONS.md#d58-version-05-what-it-is-for-and-the-ways-to-play) to [D62](DECISIONS.md#d62-settings-and-themes), [D76](DECISIONS.md#d76-starcalc-in-both-editors), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)); the full text is in
+[the refactor plan](StarVizion-Refactor-Plan.md), sections 1.1 to 1.7. This section is what gets built. The sections
+after it describe the app as it is until the slice named in each is built.*
+
+**Visual reference:** the four linked mockups in [mockups/device-nodes](mockups/device-nodes), starting at
+[StarVizion_Start_Screen.html](mockups/device-nodes/StarVizion_Start_Screen.html). Open them in a browser; they work.
+Where a mockup and the plan differ, the plan wins. The files directly in `mockups/` are older and kept for comparison.
+
+**The window.** One main window with two tabs at the top, **LIBRARY** and **EDITOR**, swapped in place. The top bar has
+"All changes saved", Undo, Redo and the settings gear. The bottom bar has Output Log, Problems and the evaluations and
+redraws per second.
+
+**Start screen (LIBRARY).** Three columns: Vizlets as poster cards (a still picture, ON or OFF, a "···" menu, play, the
+name), HoloFrames (after 0.5), and the Library with its filters and search. A card's +, or dragging it out, makes the
+user's own copy.
+
+**Graph editor (EDITOR, a Vizlet's tab).**
+
+- **Left: Input sources.** Devices and Plugins as icons with their names. Drag one onto the graph for its node. Clicking
+  a streaming plugin's icon opens its connection and Try buttons.
+- **Toolbar, one row:** + New Vizlet, + New Vizlet from template, then "Add to the graph:" + Engram, + Synapse, + Glia,
+  + Kinesis, + NeuroNode, Make Cortex. The tabs sit below it.
+- **Right:** Library, Selected Node, Vizlet Window. It starts folded, because most editing is on the nodes. Selected Node
+  shows the same rows and values as the node.
+- **Zoom** from 20% to 150%, with a picker, − and +, and **Fit all** at the bottom right. The graph never moves or zooms
+  by itself. It is fitted only the first time it is opened, and each Vizlet remembers its own zoom and place.
+- **Signal wires** have moving dashes, which can be switched off and stop while the main window is hidden.
+
+**Engram and Synapse editors.** Edit on a node opens a tab beside the Vizlet's. The left pane then shows the shapes, or
+what is attached to that Synapse, with Input sources folded to one line above. The right pane is hidden there. Both
+editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-the-05-editors).
+
+**Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast) and the
+switch for the moving dashes.
+
+**Rules for every screen** ([D80](DECISIONS.md#d80-rules-for-the-whole-interface)): choices are visible buttons, there are no explanatory notes, nothing opens over
+the window except Settings, the colour picker, the second Kinesis or Glia question and the delete question, and every
+number box can be typed in, dragged and stepped.
+
 ## Two Views: Library and Editor
+
+> **Replaced for 0.5** by [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs) to [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), in slices 26 to 28 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The v2 mockup linked here is no longer the reference.
 
 *Decided by Alan, 2026-12-03 and 2026-12-04 ([D24](DECISIONS.md#d24-the-editor-library-and-graph-editor-autosave-no-menus)). The definitive mockup is [mockups/StarVizion_Mockup_v2_Graph.html](mockups/StarVizion_Mockup_v2_Graph.html); open it in a browser to click around. Built with egui (eframe) on wgpu, with egui-snarl for the graph ([D21](DECISIONS.md#d21-ui-and-rendering-egui-on-wgpu-egui-snarl-for-the-graph-redraw-only-on-change)).*
 
@@ -16,6 +59,8 @@ The main window has two views, switched at the top left: **Library** (the landin
 - **Find** is Ctrl+F inside the graph (jump to a node by name), not a button.
 
 ## Library View
+
+> **Replaced for 0.5** by [D60](DECISIONS.md#d60-the-start-screen), in slices 27 and 28 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Import and Export come after 0.5 ([D78](DECISIONS.md#d78-after-05-export-import-and-backups)), the settings of a HoloFrame need a new place (slice 31), and which Vizlets are on moves into the database (slice 3).
 
 The landing page, in thirds.
 
@@ -40,9 +85,13 @@ Per [Export and Import](holoframes-and-persistence.md#export-and-import): *Expor
 
 ## Editor View
 
+> **Changed for 0.5** by [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs) and [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane): panels do not tear off onto another monitor in 0.5, and Edit opens the Synapse editor. D34 below is Alan's and is not marked as replaced: what stays of it is asked in the [refactor brief](build-plan/refactor.md#open-questions).
+
 Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Signals, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as its own window onto another monitor. Panels dock in the main window or in any torn-off window, and the layout and window positions are remembered between sessions.
 
 ### Signals Panel (left)
+
+> **Replaced for 0.5** by Input sources ([D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)), the Device node ([D64](DECISIONS.md#d64-a-device-is-one-node)) and the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)), in slices 3a (devices) and 13 (YouTube) of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The `.svdevice` files go in slice 3. The Simulator comes after 0.5, as an icon under Input sources.
 
 One tab per attached device (Device 1, Device 2, ...) and one tab per loaded input plugin (for example Elite Intel, Frameshift Command). A device tab shows its source (USB vendor ID, product ID and serial, from SDL3), a connected/missing dot, and every [Signal](signals-and-synapses.md#signals) live: Axis 1..N with a value bar, Button 1..N as on/off. A **Simulator** tab, shown like an input plugin, holds the user's virtual axes and buttons ([Simulator Signals](signals-and-synapses.md#simulator-signals)). Device Signals are numbered, and can be given names here (Render slice 13a, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)); plugin Signal names come from the plugin. A search box filters the list. Dragging a Signal onto the graph adds it as a Signal node. This replaces the Device Input Monitor, the Input Simulation Panel and the Signal Inspector.
 
@@ -53,6 +102,16 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 *Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** tab follows the device tabs, green while connected. It holds the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. *2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)):* each field is dragged onto the graph, or onto a Synapse's row, as a device Signal is; a selected one shows its source and type, and a `showing` field's seconds, in the Selected Node panel. Under **Try without a stream**, **Try chat line**, **Try Super Chat** and **Try membership** each feed the next of a few made-up examples, and **Type your own** sends a chat line, Super Chat (amount and tier) or membership event with the text typed. Nothing is sent to YouTube. *Krondor, 2026-12-21: offline first.* A pilot builds and tries a Vizlet with no stream and no API quota spent, so the tab is not greyed out while offline (green while connected), says so at the top, and lists the Try tools, then the fields, then **Go live** (the key, the stream and Connect, folded away until wanted).
 
 ### Document Tabs and the Graph (centre)
+
+> **Partly replaced for 0.5.** The tabs, the puzzle pieces, renaming on a piece and pulling pieces off stand. In the
+> slices of the [refactor brief](build-plan/refactor.md) these change, so do not build more of them:
+>
+> - a node for each Signal: a Device node (3a, [D64](DECISIONS.md#d64-a-device-is-one-node))
+> - Sensory and Motor Synapses, and a Synapse's value outputs: one kind, only the drawing comes out (5, [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out))
+> - the socket "drop a Signal or value here": Signals go on property rows, several to a row (5 and 6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
+> - one drawing per NeuroNode: any number, in one list (8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings))
+> - a deleted node staying in the User Library: it is gone unless it was saved there (3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database))
+> - fitting the graph on opening and on a double-click: Fit all (26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane))
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet", above the tabs, creates one, and its window appears on the desktop at once. Double-clicking a tab renames it in a field beside that button. *Alan, 2026-12-14 ([D46](DECISIONS.md#d46-vizlet-tabs-split-and-float-the-window-layout-is-saved)):* a tab dragged to an edge of the graph area splits it, so two Vizlets show side by side; dragged out of the tab bar, it floats. The graph last clicked is in focus: the toolbar adds to it and the right panel shows it. The layout, with the main window's place and the panel sizes, is saved and comes back on the next start.
 
@@ -137,6 +196,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### Right Panel: Selected Node
 
+> **Replaced for 0.5** by editing on the node and in the Engram and Synapse editors ([D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) to [D70](DECISIONS.md#d70-glia-effects), [D76](DECISIONS.md#d76-starcalc-in-both-editors)), in slices 4, 5, 7, 9, 11, 15, 17, 22, 23 and 25 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The tab stays, shows the same rows and values as the node, and starts folded.
+
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
@@ -183,6 +244,8 @@ Edits whatever is selected on the graph:
 
 ### Vizlet Window Panel
 
+*For 0.5 this tab stays, in the folded right pane, and slice 26 completes it. The list of HoloFrames waits for slice 31, and "When to show" until a plugin reports game modes. File name goes with the files (slice 3).*
+
 The window itself (the same panel as in the Library):
 
 - **Identity:** name, tags; ID and file name read-only.
@@ -194,6 +257,8 @@ The window itself (the same panel as in the Library):
 - **When to show:** always, visible in chosen game modes, or hidden in chosen game modes ([Mode-Based Visibility](#mode-based-visibility)), using modes reported by a plugin.
 
 ## Bottom Bar
+
+> **Changed for 0.5:** the **Library** button and its drawer go (slices 27 and 28, [D60](DECISIONS.md#d60-the-start-screen)). The Library is a column on the start screen and a tab in the right pane, and a template goes straight into the Vizlet. Output Log, Problems and the readout stay.
 
 **Library**, **Output Log** and **Problems** each open the same drawer under the graph.
 
@@ -210,6 +275,8 @@ Right-clicking an active Vizlet's own overlay window — the floating window its
 
 ## Expression Editing Design
 
+*For 0.5: "locals" are called **Variables**, a Synapse has no outputs, and "slots" are its property rows ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The larger editing surface is the StarCalc area in the Engram and Synapse editors ([D76](DECISIONS.md#d76-starcalc-in-both-editors)). The two principles stand.*
+
 This applies wherever StarCalc is typed: a Synapse's locals, outputs and slots, in the right panel's Selected Node tab and the Synapse editor. NeuroNodes hold no expressions (D40).
 
 Expression editing in StarVizion is designed around two principles, both drawn from the graphing-calculator UX pattern popularized by Desmos:
@@ -223,6 +290,8 @@ Each expression field has a control that expands the field into a larger editing
 
 ## Colour Picker
 
+*Built in Refactor slice 7, with the saved swatches first.*
+
 *Alan, 2026-12-05 (D29).* Clicking any colour box opens one dialog:
 
 - a **palette** of saved colours, to pick from at once
@@ -233,6 +302,8 @@ Each expression field has a control that expands the field into a larger editing
 Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
 ## Global Settings
+
+*For 0.5 the dialog holds the theme and the switch for the moving dashes (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
 
@@ -289,6 +360,8 @@ Whenever a Vizlet becomes hidden — from its own Mode-Based Visibility setting,
 The user can always manually toggle any Vizlet on or off regardless of the detected mode. The manual state is preserved until the user changes it again or until a HoloFrame activation overrides it.
 
 ## Graph Groups
+
+> **Replaced for 0.5** by Cortexes ([D75](DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away)), in slices 34 and 35 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Groups cannot be made in the app today.
 
 *Alan, 2026-12-04 ([D27](DECISIONS.md#d27-graph-groups)).* Select nodes and box them into a named group, drawn as a
 dashed frame with a header holding **Collapse**, **Copy** and **Save group to Library**. Collapsed, the group is one

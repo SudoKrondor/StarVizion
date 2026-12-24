@@ -1,5 +1,9 @@
 # Plan: Render 13d to 13f (the Synapse node of Mockup E)
 
+> **Closed, 2026-12-24.** 13d and 13e are built and are how the app works today. 13e gets no separate check, since slice 5
+> of the [refactor brief](build-plan/refactor.md) replaces it. Do not build 13f from here: its parts are in slices 5, 7
+> and 26a, and output flyouts are dropped.
+
 *Claude, 2026-12-17. Kept up to date as the slices go.*
 
 ## Status

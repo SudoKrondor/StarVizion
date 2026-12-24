@@ -118,6 +118,8 @@ mechanism backed.
 
 ## D9. No compatibility obligations before 1.0
 
+*Amended (Krondor, 2026-12-24):* the database of the 0.5 design is the exception. Nothing stored before it is kept, but from Refactor slice 3 on, a version that changes the database's layout converts it, after making a copy ([D77](#d77-everything-the-user-makes-is-in-one-database)). Formats and the language may otherwise still change freely before 1.0.
+
 *Krondor, 2026-11-24.*
 
 Until StarVizion 1.0 (the first public release) ships, everything is in-house. The StarCalc language, the Vizlet and HoloFrame file
@@ -355,6 +357,8 @@ transparent, always-on-top, frameless and click-through windows on Windows, incl
 
 ## D22. Signal, Synapse, NeuroNode, Vizlet: one chain, evaluated on change
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* there is one kind of Synapse, not Sensory and Motor, and only a drawing comes out of it, so Synapses no longer pass values to Synapses ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The chain, change-driven evaluation, and Live and Static stand.
+
 *Alan, 2026-12-02 to 2026-12-04.*
 
 Data flows through one chain, described in [Signals and Synapses](signals-and-synapses.md):
@@ -379,6 +383,8 @@ NeuroNodes, and the roadmap's Vizlet-wide shared locals (Synapses are the shared
 
 ## D23. Template Library and User Library ship in the first release; CortexUnit is dropped
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* using a template copies it straight into the place where it is used, and no longer into the User Library first ([D60](#d60-the-start-screen)). The two libraries stand, and CortexUnit stays dropped ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
+
 *Alan, 2026-12-03.*
 
 StarVizion ships a read-only **Template Library** of Synapses, NeuroNodes and Vizlets. Using a template copies it,
@@ -389,6 +395,8 @@ pieces fit, and include replicas of Elite Intel and Frameshift Command displays.
 **What it supersedes:** CortexUnit on the roadmap. It is not needed: the two libraries cover it.
 
 ## D24. The editor: Library and graph Editor, autosave, no menus
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the look is the four mockups in `mockups/device-nodes`, not the v2 mockup ([D58](#d58-version-05-what-it-is-for-and-the-ways-to-play)). The Signals panel becomes Input sources ([D61](#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)). A Synapse is edited on its node and in its own tab, not only in the right panel ([D59](#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), [D76](#d76-starcalc-in-both-editors)). The start screen has no Properties column and no Library button, and its Vizlets are poster cards ([D60](#d60-the-start-screen)). Autosave without a Save button or menus stands.
 
 *Alan, 2026-12-03 and 2026-12-04.*
 
@@ -416,6 +424,8 @@ is connected, Signals carry a short-lived device key from `input` instead of the
 into `model` for the same reason (*Alan and Krondor, 2026-12-05, Model slice 1*); `input` re-exports it.
 
 ## D26. Engrams: what is drawn is its own node; Synapses change it; a NeuroNode is a blank pane
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* glow, edge fade, edge line and overall opacity leave the Engram for Glia, edge line and its colour are dropped, and an Engram may read the Vizlet's width and height ([D67](#d67-an-engram-is-only-a-shape-and-its-look), [D70](#d70-glia-effects)). It is edited on its node and in the Engram editor ([D61](#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D76](#d76-starcalc-in-both-editors)). Motor and Sensory go ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). An Engram straight into a NeuroNode is still drawn in the centre, and only a Synapse moves it.
 
 *Alan, 2026-12-04. Shown in the v2 mockup.*
 
@@ -449,6 +459,8 @@ look slot keeps the Engram's value).
 
 ## D27. Graph groups
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* a group is now a Cortex. Only nodes that come before a NeuroNode go into one, and closed it is a box with a name and a preview ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
+
 *Alan, 2026-12-04. Shown in the v2 mockup.*
 
 Any set of nodes in a graph can be boxed into a named **group**. A group can be collapsed into one node that shows
@@ -457,6 +469,8 @@ groups next to Synapses, Engrams and Vizlets. A saved group is a reusable piece 
 Dot with Halo".
 
 ## D28. Files: one shared format version; dates as sortable UTC timestamps
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* items are no longer files, so there is no version in each file: one database carries the version and layout ([D77](#d77-everything-the-user-makes-is-in-one-database)). Dates as UTC timestamps and the rest stand.
 
 *Alan, 2026-12-04, answering Model slice 1 question 7.*
 
@@ -477,6 +491,8 @@ Dot with Halo".
 after 0.01. D9 (formats change freely before 1.0) still holds; the version number is how those changes are detected.
 
 ## D29. Model slice 1 plan: wires in the Vizlet, Engram size, script = locals, and four UI asks
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* locals are called Variables ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). How they work, and the colour picker, stand.
 
 *Alan, 2026-12-05, answering Krondor's "Model slice 1 plan, after D26 to D28". The full replies are in
 [Model-Slice-1-Plan-Answers-2026-12-05.md](decisions/Model-Slice-1-Plan-Answers-2026-12-05.md).*
@@ -502,6 +518,8 @@ after 0.01. D9 (formats change freely before 1.0) still holds; the version numbe
 
 ## D30. The User Library folder and autosave live in `model`
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the User Library folder is replaced by the database ([D77](#d77-everything-the-user-makes-is-in-one-database)). Saving by itself, half a second after a change and off the render thread, stands.
+
 *Krondor, 2026-12-05, in Model slice 2.*
 
 `crates/model` reads and writes the User Library folder (`LibraryFolder`) and runs the debounced saver thread
@@ -515,6 +533,8 @@ first caller). `model` still knows nothing about rendering, devices or windows. 
 values instead of logging them, so it does not depend on `tracing`.
 
 ## D31. YouTube live chat is built in, like controller input
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the YouTube tab becomes the plugin's icon in Input sources, with its connection under it ([D61](#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)), and its fields are items on one Plugin node ([D71](#d71-one-plugin-node-described-by-the-plugin)). YouTube stays built in, and the key is still never logged.
 
 *Krondor, 2026-12-05.*
 
@@ -571,6 +591,8 @@ window become two uses of one window. Whether a click-through window can still b
 windows are no longer eframe viewports; they are StarVizion's own windows, drawn with OpenGL on every platform.
 
 ## D33. Engram shapes are formulas; Synapses drive their settings
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* X, Y, Rotation, Colour, Glow, Opacity and Text are not the Synapse's own any more ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The two anchors become one Pivot on Kinesis, which can be driven, and the Bar grows from its centre without one ([D69](#d69-kinesis-placing-and-moving)). Glow, edge fade, edge line, opacity and the gradient leave the Engram ([D67](#d67-an-engram-is-only-a-shape-and-its-look), [D70](#d70-glia-effects)), and a gradient has any number of stops. A setting picked from a list can be driven ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). `engram.X` and `engram.Glow` become `kinesis.PositionX` and `glia.Glow` ([D76](#d76-starcalc-in-both-editors)). The 15 shapes, degrees, logical pixels and formulas without memory stand.
 
 *Alan, 2026-12-06, answering Krondor's slot questions and build picks:
 [StarCalc-Slot-Answers-2026-12-06.md](decisions/StarCalc-Slot-Answers-2026-12-06.md),
@@ -657,6 +679,8 @@ its own is StarVizion's to build, on top of egui_dock or without it. How is deci
 planned.
 ## D35. Build picks: inputs name themselves, names are unique, files carry two versions
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* a deleted node is gone, unless the user saved it to the Library ([D77](#d77-everything-the-user-makes-is-in-one-database)).
+
 *Alan, 2026-12-06, answering Krondor's eight build picks in
 [Build-Pick-Answers-2026-12-06.md](decisions/Build-Pick-Answers-2026-12-06.md). Pick 3 and the Engram answers are in D33, the
 SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
@@ -700,6 +724,8 @@ go straight into a NeuroNode's Draw pin, as D26 had it.
 
 ## D36. Engrams into NeuroNodes, native presets, old Engram files dropped
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* editable shape formulas are needed now, for the Engram editor ([D76](#d76-starcalc-in-both-editors)). Presets are still drawn natively, and an Engram still goes straight into a NeuroNode.
+
 *Alan, 2026-12-07, answering the three questions left open for Model slice 5.*
 
 - **An Engram can plug straight into a NeuroNode's Draw pin.** This is for a completely static drawing, such as a
@@ -719,6 +745,8 @@ brief's open question on how 0.01 draws its presets is settled: StarCalc slice 6
 preset needs its formula. D28's and D35's "an older format is upgraded on load" does not cover these Engram files.
 
 ## D37. File format 2: D33's Engram shapes and Synapse slots
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* glow, edge fade, edge line and overall opacity leave the Engram for Glia ([D67](#d67-an-engram-is-only-a-shape-and-its-look), [D70](#d70-glia-effects)).
 
 *Krondor, 2026-12-11, Model slice 5. Confirmed by Alan the same day, every point as built, and the preset starting
 values in `vizlet-and-node-system.md` with them
@@ -793,6 +821,8 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 
 ## D41. Engram slots: memory per Engram, a missing setting fails one Engram, a gradient is kept
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the gradient is on Glia, so the rule about reading `engram.Colour` from an Engram with a gradient has no use any more ([D70](#d70-glia-effects)). Memory for each Engram, and a missing setting failing one Engram, stand.
+
 *Alan, 2026-12-11, answering the questions for StarCalc slice 5b
 ([StarCalc-5b-Answers-2026-12-11.md](decisions/StarCalc-5b-Answers-2026-12-11.md), 1A 2A 3B).*
 
@@ -826,6 +856,8 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 **What it changes:** `signals-and-synapses.md` (Engrams and slots), the Render and editor brief.
 
 ## D43. Graph connections are puzzle pieces; a pin's name is its formula name
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* a NeuroNode takes any number of drawings ([D74](#d74-a-neuronode-takes-any-number-of-drawings)). A Synapse has no value outputs and there is one kind of it ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). A device is one node, not a node for each Signal ([D64](#d64-a-device-is-one-node)). A Signal dropped on a filled property row is added beside the one there ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The puzzle pieces, the wires and the rules for names stand.
 
 *Alan, 2026-12-12, completed with Alan's answers of 2026-12-13. Built so far: serials and device names (Render and
 editor slice 13a), one name per pin (13b), pieces, sockets and the three kinds (13c, 2026-12-16). Renaming on the
@@ -925,6 +957,8 @@ only, so a copy of "XY Position" in a second Vizlet keeps its name.
 
 ## D45. Our own file extensions; one file per device; names unique in the Library only
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* items and device names are in one database, not in a file each ([D77](#d77-everything-the-user-makes-is-in-one-database)). `.svvizlet`, `.svengram` and `.svsynapse` come back for export only ([D78](#d78-after-05-export-import-and-backups)), and `.svgroup` becomes `.svcortex` ([D75](#d75-cortexes-folding-part-of-a-graph-away)). Names unique in the Library only stands.
+
 *Alan, 2026-12-14.*
 
 - **Each kind of file has its own extension, with JSON inside:** `.svvizlet`, `.svsynapse`, `.svengram` and
@@ -1019,6 +1053,8 @@ windows. winit 0.30.13 implements click-through on X11 (an empty input shape), s
 
 ## D48. The Synapse node: Engram properties box, Outputs box, Fit and Pixels
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the box is called Synapse properties and holds the Vizlet's width and height and then whatever is switched on ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The Outputs side, constants Synapses and the MOTOR and SENSORY titles go ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). A property row takes several Signals ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). A number box in Fit shows a percentage ([D69](#d69-kinesis-placing-and-moving)). `engram.X` and `engram.Glow` get new names ([D76](#d76-starcalc-in-both-editors)). Fit and Pixels themselves, the outline and a Signal on a colour row stand. The mockup to follow is the one in `mockups/device-nodes` ([D58](#d58-version-05-what-it-is-for-and-the-ways-to-play)).
+
 *Alan, 2026-12-17, answering the 13d questions ([Synapse-Answers-2026-12-17.md](decisions/Synapse-Answers-2026-12-17.md)).
 Visual reference: [the StarVizion graph editor mockup](mockups/StarVizion_Graph_Editor.html) (was Mockup E, then Synapse-Mockup.html; one file, updated in place, Alan 2026-12-19), which replaces Mockup C; its nibs, colours and `* 200`
 are stand-ins, and the app keeps the nibs and notches of D43. Built in Render and editor slices 13d (names), 13e (the
@@ -1096,6 +1132,8 @@ nothing is released yet.
 
 ## D49. "Open when StarVizion starts" is saved in the Vizlet's file
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* both settings are in the database ([D77](#d77-everything-the-user-makes-is-in-one-database)). "Open when StarVizion starts" is saved with the Vizlet and travels with it when it is exported. Which windows were on is left out of an export ([D78](#d78-after-05-export-import-and-backups)).
+
 *Alan, 2026-12-18, asked whether it belongs in the per-user config beside `shown-vizlets.json` instead. Amends the
 slice 4 note in `holoframes-and-persistence.md` that a shared Vizlet never arrives switched on.*
 
@@ -1107,6 +1145,8 @@ slice 4 note in `holoframes-and-persistence.md` that a shared Vizlet never arriv
 - **No file without `open_at_start` loads**, as nothing is released yet.
 
 ## D50. The Vizlet node sends its window's width and height
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the two pieces on the Vizlet node go, and width and height are the first two property rows of every Synapse ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The names `VizletWidth` and `VizletHeight` stand, and reading them still makes nothing Live.
 
 *Alan, 2026-12-18 (the request); how it is stored, Claude, 2026-12-18.*
 
@@ -1123,6 +1163,8 @@ slice 4 note in `holoframes-and-persistence.md` that a shared Vizlet never arriv
   evaluation order leaves the Vizlet node out.
 
 ## D51. A delete that cannot be done yet is owed until it is
+
+*Replaced by the 0.5 design (Alan, recorded 2026-12-24):* not needed with a database, which deletes in one step ([D77](#d77-everything-the-user-makes-is-in-one-database)). That a deleted Vizlet never comes back stands.
 
 *Alan, 2026-12-18 (code-integrity review of 43f3d10: "a Vizlet I deleted must never reappear on the next start");
 how it is stored, Claude, 2026-12-18.*
@@ -1172,6 +1214,8 @@ on GNOME, which stays best effort (D16), and over a game in fullscreen.
 
 ## D53. Data source fields are Signals on the graph; an event lasts through `age` and `showing`
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* one Plugin node per plugin with its items as rows, and the plugin describes itself instead of StarVizion keeping a list ([D71](#d71-one-plugin-node-described-by-the-plugin)). `count`, `age` and `showing` stay.
+
 *Krondor, 2026-12-21: streamers and V-tubers will drive Vizlets from YouTube and, next, Twitch, whose events (Super
 Chats, memberships, subs, raids) trigger animations and later sounds. Built by Claude, 2026-12-21. Ends D31's
 "Not yet".*
@@ -1204,6 +1248,8 @@ overwriting the last; and sounds, a new capability, probably a node a true/false
 
 ## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
 
+*Replaced by the 0.5 design (Alan, recorded 2026-12-24):* the socket goes. Signals go on property rows, which take several ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)).
+
 *Krondor, 2026-12-21, building a YouTube chat Vizlet: a chat message had nowhere to go on a Synapse whose Engram is
 a Rectangle, as its rows take only numbers, on/off and colour. "The Synapse should be expanded to take the data sent
 from YouTube/Twitch data nodes so that the users can design visualizations as they like." Built by Claude,
@@ -1223,6 +1269,8 @@ Signal socket … go"); to confirm with Alan.*
 `SuperchatAuthor + " sent " + SuperchatAmount`, with `format()` for numbers.
 
 ## D55. A Text Engram is drawn in an installed font, with bold, italic, a drop shadow and a type-writer
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the drop shadow is on Glia only ([D70](#d70-glia-effects)), the type-writer on Kinesis ([D69](#d69-kinesis-placing-and-moving)), and Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). Fonts, bold and italic, and how the type-writer types stand.
 
 *Krondor, 2026-12-21, building YouTube chat Vizlets: chat text needs a font that suits the stream, bold and italic,
 and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision 2 overlaps the Glia node in Alan's
@@ -1250,6 +1298,8 @@ and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision
 for long lines), which move each letter on its own and wait for Krondor and Alan to choose them.
 
 ## D56. A chat history field, texts of several lines, and events that last up to ten minutes
+
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). The lines of a history and the time of a Showing are set on the Plugin node, and in the panel ([D71](#d71-one-plugin-node-described-by-the-plugin)). The history, Lines grow and the ten minutes stand.
 
 *Krondor, 2026-12-21, trying a chat Vizlet without a live stream: it showed only the latest line, with no history,
 and a Super Chat could not stay on screen for a few minutes above the chat. Built by Claude, 2026-12-21. Changes
@@ -1281,6 +1331,8 @@ of the next one replacing it at once.
 
 ## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both.
+
 *Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
 its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
 2026-12-21.*
@@ -1296,3 +1348,484 @@ its X and Y (the window's middle) where he expected the left edge, as in a word 
    an error: new settings (WrapWidth now, more text effects later, D55) never stop old Vizlets loading. Changes the
    loading rule of the Engram rework (Model 5).
 
+---
+
+## The 0.5 design (D58 to D80)
+
+*Recorded 2026-12-24 from Part 1 of [StarVizion-Refactor-Plan.md](StarVizion-Refactor-Plan.md), which Alan read, is
+satisfied with and handed to Krondor to build. The plan has the full detail and the examples; each decision names its
+section. The build order is in the [refactor brief](build-plan/refactor.md).*
+
+*Each decision has two lists. **Decided** is Alan's, or is in the mockups made to Alan's instructions. **Chosen for
+the plan** is what the plan marks "(ours)": details Alan's planning Claude chose. Alan was told that everything not
+talked about is built as in the mockups and did not object, but has not gone through these one by one. Build them as
+written. They are not Alan's own decisions, and Alan can change any of them.*
+
+*Until the slice named in the brief is built, the app still works the old way.*
+
+## D58. Version 0.5: what it is for, and the ways to play
+
+*Alan, 2026-12-22 to 2026-12-24 (plan 1.1, 2.1, 2.2).*
+
+**Decided**
+
+- **0.5 is the version Alan can fly Elite Dangerous with, in VR:** gauges are built in the new graph, seen in the
+  headset while flying, and found again the next day.
+- **It is for everybody, not only for VR.** VR through Desktop+, borderless, windowed, exclusive fullscreen with the
+  Vizlets on a second monitor, and OBS all work, and making one work never breaks another.
+- **What works today keeps working,** except what a slice removes on purpose.
+- **The visual reference** is the four linked mockups in [mockups/device-nodes](mockups/device-nodes). Where a mockup
+  and the plan differ, the plan wins. Where the plan is silent, follow the mockup.
+- **After 0.5:** HoloFrames, Twitch, export and import, and backups. 0.5 does not wait for them.
+
+**Chosen for the plan**
+
+- 0.5 does not draw over a game in exclusive fullscreen.
+- A fix for one way to play may not take away a switch, or change what it does, for another.
+- The last check: each way is tried once with Elite Dangerous, on Windows, before it is called 0.5.
+
+**Replaces:** the v2 mockup as the definitive look (D24).
+
+## D59. One window with LIBRARY and EDITOR; Engrams and Synapses open in tabs
+
+*Alan, 2026-12-23 (plan 1.1).*
+
+**Decided**
+
+- The main window has two tabs at the top, LIBRARY and EDITOR. Clicking one swaps the middle of the window in place.
+- **Edit** on an Engram node or in a Synapse's title bar opens its editor in a tab beside the Vizlet's tab. Nothing
+  opens a popup or a new window for it.
+- Pulling these tabs off onto other screens comes after 0.5. Splitting and floating inside the main window (D46) stays.
+
+**Chosen for the plan**
+
+- Double-clicking a Vizlet in the Library opens it in the EDITOR, as today. Clicking EDITOR opens the selected Vizlet,
+  or the editor as it was left, or a blank graph.
+- Each tab has an ×. Edit on something already open goes to its tab. Closing a Vizlet's tab closes its Engram and
+  Synapse tabs. The panes follow the tab clicked last. A value is the same in every tab.
+
+**Replaces:** editing a Synapse, StarCalc included, only in the right panel (D24).
+
+## D60. The start screen
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.2).*
+
+**Decided**
+
+- Three columns: **Vizlets**, **HoloFrames**, **Library**. The Properties column and the bottom bar's Library button go.
+- A Vizlet is a poster card with a still picture of the last thing it drew, an ON or OFF badge, a "···" menu, a play
+  button and its name.
+- The Library has the filters Vizlets, Nodes, Cortexes and Template, User, and a search box. Using a card, by its + or
+  by dragging it out, always makes the user's own copy, straight into the place where it is used.
+- There is one Synapse card.
+- The Undo and Redo arrows stay lit while there is something to undo or redo, also after a save.
+- Templates that must ship with 0.5: YouTube chat and a throttle gauge that adapts to the Vizlet's shape. Templates
+  are there to teach, so each is built simply, and Alan wants many.
+
+**Chosen for the plan**
+
+- A card dropped on a column where it does not belong is refused with a short message.
+- A second, simpler throttle gauge ships too. HoloFrame templates show under the Vizlets filter with their own tag.
+
+**Replaces:** the Library view of D24 and `ui-layout.md`; copying a template into the User Library before it is used
+(D23, `ui-layout.md`).
+
+## D61. The graph editor: Input sources, one toolbar row, a folded right pane
+
+*Alan, 2026-12-23 (plan 1.3).*
+
+**Decided**
+
+- **Input sources** is the left pane on a Vizlet's tab, with **Devices** and **Plugins** as icons with their names
+  under them. Dragging an icon onto the graph makes a Device or a Plugin node. Clicking a streaming plugin's icon
+  opens its connection under it, with no node needed.
+- The left pane changes with the tab: the shapes on an Engram's tab, what is attached on a Synapse's tab, with Input
+  sources folded to one line.
+- StarVizion guesses a device's icon and the user can change it. The icons in 0.5 are temporary.
+- The toolbar is one row: + New Vizlet, + New Vizlet from template, then "Add to the graph:" + Engram, + Synapse,
+  + Glia, + Kinesis, + NeuroNode, Make Cortex.
+- The right pane holds Library, Selected Node and Vizlet Window, and **starts folded**. Most editing is on the nodes.
+  Selected Node shows the same rows and values as the node.
+- Signal wires have moving dashes that show which way the data flows.
+- The graph has no preview of the Vizlet: its real window is one.
+
+**Chosen for the plan**
+
+- The graph never zooms or moves by itself. **Fit all** brings everything into view and replaces double-clicking empty
+  space. A graph is fitted only the first time it is opened. Each Vizlet remembers its zoom and place.
+- The right pane is hidden on an Engram's and a Synapse's tab. The "Add to the graph" buttons are greyed there.
+- The panel's lists of input pins and Object pins go. The dashes can be switched off and stop while the main window is
+  hidden.
+
+**Replaces:** the Signals panel (D24), editing only in the Selected Node panel (D24, D26), fitting on a double-click
+and at every opening (`ui-layout.md`).
+
+## D62. Settings and themes
+
+*Alan, 2026-12-22 (plan 1.2a).*
+
+**Decided:** the gear opens a Settings dialog, with the theme first: dark, light and one friendly to colour-blind users.
+
+**Chosen for the plan:** a fourth, high contrast theme; dark as the default; a line pattern for each kind of wire in the
+last two; and that a theme changes StarVizion's own screens and never what a Vizlet draws.
+
+*Open:* D11 has a pilot's theme colour what plugins show. Whether that stays for later or is dropped is asked in the
+[refactor brief](build-plan/refactor.md#open-questions). D11 stands until it is answered.
+
+## D63. What plugs into what: the Engram is the drawing, the Kinesis how it moves
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.4).*
+
+**Decided**
+
+| Piece | Plugs into |
+|---|---|
+| Engram | a Synapse or a NeuroNode, never a Kinesis |
+| Kinesis, Glia, Plugin | a Synapse only |
+| Signal, a pull-off on a Device | any number of property rows on any number of Synapses |
+| Synapse | a NeuroNode, or another Synapse |
+| NeuroNode | the Vizlet |
+
+- An Engram straight into a NeuroNode is fixed, in the centre. Anything placed, moved, copied, driven or given an
+  effect goes through a Synapse.
+- Connections keep the puzzle-piece look (D43). Glia's piece is a diamond, for now.
+
+**Chosen for the plan:** a piece dropped where it does not belong is refused with a message that says where it goes. The
+Kinesis piece is a cross and the Plugin piece round and orange.
+
+## D64. A device is one node
+
+*Alan, 2026-12-23 (plan 1.4, Device).*
+
+**Decided**
+
+- A **Device** is one node with its Signals as pull-offs, in the folding sections AXES and BUTTONS (folding groups of
+  eight). A bar and a number show each axis live, a light each button. There is no limit on wires.
+- **In use only** shows only the Signals that have a wire. **Device Info**, at the bottom, holds the icon, model, VID,
+  PID and serial.
+- Double-clicking the title names the device, and double-clicking a Signal names the Signal. The names belong to the
+  device and show in every Vizlet. The rules for names stay as they are (D43, D45).
+- The × on a node takes its wires with it.
+- Every device node has a picker, to choose another device for it (D65).
+
+**Chosen for the plan**
+
+- The same device can stand in a graph more than once. A folded section still shows the Signals that have a wire. A
+  folded group has a light that is on while a button in it is pressed. Device Info starts folded.
+- How it is saved, the names of the Signals in use included.
+
+*Open:* whether two devices can each have a Signal with the same name. The plan says both that the rules stay as today
+and that a name already taken gets `_2`. Asked in the [refactor brief](build-plan/refactor.md#open-questions).
+
+**Replaces:** one node for each Signal (D31, D43, D53), the device tabs of the Signals panel (D24).
+
+## D65. Another device, a missing device, an unplugged device
+
+*Alan, 2026-12-23 and 2026-12-24 (plan 1.4).*
+
+**Decided**
+
+- **Missing** (a shared Vizlet uses a device the user does not own): the node stays with its name, details, Signals and
+  wires, marked with a question mark. The user picks one of their own devices on it and matches the Signals, all inside
+  the node.
+- **Unplugged:** the drawing freezes and carries on when the device is back. The Vizlet's window stays open.
+
+**Chosen for the plan**
+
+- The **Match Signals** list has one line for each old Signal with a wire: the Signal, what it drives, and a picker.
+  Same number and type are filled in as a first guess. A line can also be set by moving the axis or pressing the
+  button. Two lines never share a Signal; they trade places. What the new device lacks says "to match".
+- The change is for that node only. The list can be opened again, and picking the first device puts every wire back.
+- One Signal can be dropped on one line of a marked node. Signals still waiting count as 0 or off.
+- An unplugged device gets one quiet line in Problems and no question mark. Effects that run on time go on.
+
+**Replaces:** closing the windows of an unplugged device (`vizlet-and-node-system.md`; Render 5b, never built);
+placeholder Signals (`signals-and-synapses.md`).
+
+## D66. The In Synapse switch and the Synapse properties box
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.4).*
+
+**Decided**
+
+- Engram, Kinesis, Glia and Plugin nodes list their own properties, each with an **In Synapse** switch. Switched on, it
+  is a **property row** in the box **Synapse properties** on the Synapse the node is plugged into. Switched off, the
+  node's own value applies.
+- **Vizlet Width and Vizlet Height** are always the first two property rows.
+- A property row can take several Signals, each with its own ×. With one Signal it works as it does today.
+- Settings picked from a list have the switch too, and formulas name the option without quotation marks:
+  `OutlineStyle = Fire ? Dashed : Solid`. A button there gets two pickers, Off = and On =. The choice of shape itself
+  has no switch.
+- An unwired property row of a Kinesis or a Glia has the same number box as the node: one value in two places.
+- A property row belongs to the Engrams whose switch is on.
+
+**Chosen for the plan:** a second Signal changes nothing until the formula uses it; an axis on a text row is written with
+two decimals and a button as on or off; a typed formula stays, with an error, when its Signal is taken off.
+
+**Replaces:** the Engram properties box with fixed rows and "+ More" (D48), the Synapse's own X, Y, Rotation, Colour,
+Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings that cannot be driven (D33), the socket
+"drop a Signal or value here" (D54), the width and height pieces on the Vizlet node (D50).
+
+## D67. An Engram is only a shape and its look
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Engram and Making your own shapes).*
+
+**Decided**
+
+- The node has WHAT IT DRAWS (the shape and its settings) and LOOK (Fill, Fill colour, Fill alpha; Outline on/off,
+  thickness, alignment, style, dash spacing, colour, alpha), and Visible, which was called Shown.
+- It has no position, no pivot, no glow, shadow, gradient, overall opacity or text effects.
+- It may read `VizletWidth` and `VizletHeight`, and no other data.
+- The presets stay as they are built (D36). A user's own shape is a **Custom formula**, or a **Path** or **Closed
+  outline** of points. A Path can have breaks, and each point can be a formula and has its own In Synapse switch.
+- The user can add names to a custom shape's formula, such as `Spike`, each with a box and an In Synapse switch.
+
+**Chosen for the plan:** a switched-on point gives two property rows, X and Y. Fill colour keeps the name `Colour` in
+formulas, as in the mockup.
+
+**Replaces:** glow, edge fade, edge line and overall opacity on the Engram (D26, D33, D37; edge line and its colour do not
+come back), the gradient there (D33, D41), the drop shadow there (D55), the two anchors (D33), the Bar growing from its
+left end by itself (D33), an Engram that reads nothing at all (D26).
+
+## D68. Text box and Text canvas
+
+*Alan, 2026-12-23 (plan 1.4).*
+
+**Decided:** two shapes with the same text settings. A **Text box** is for labels: its words are typed on it, or driven.
+A **Text canvas** is for text from a plugin: its words come only from a formula in the Synapse, which starts empty. A
+setting has the same name on screen and in formulas (`FontSize`, `WrapWidth`). Text typed in a box never shows in a canvas.
+
+**Chosen for the plan:** switching between them keeps the size and width and clears the canvas formula. A Text made before
+becomes a Text box.
+
+**Replaces:** the one Text shape (D55 to D57). What D55 to D57 say about fonts, wrapping, alignment and Lines grow
+holds for both.
+
+## D69. Kinesis: placing and moving
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Kinesis).*
+
+**Decided**
+
+- A Kinesis plugs into a Synapse only, one per Synapse, and acts on every Engram there. Each Engram turns around its own
+  pivot. A drawing from another Synapse turns as one piece.
+- **TRANSFORM:** Position X and Y, Rotation, Scale X and Y. **PIVOT:** one point, 9 dots or typed numbers, which can lie
+  outside the box and can be driven. **TRANSITIONS:** Typewriter, Fade in, Slide in, Leave the same way. **ANIMATIONS:**
+  Wave, Shake, Scroll long lines. Effects combine.
+- An effect's In Synapse switch turns it on, and the node never changes length.
+- **Fit / Pixels** has a button for X and for Y, on the Kinesis and on the property row: one setting in two places. Fit
+  is the default, and its number box shows a percentage. In a formula 1 is still the edge. Switching converts a plain
+  number so the drawing stays where it is.
+- The position stops at the Vizlet's edge (D42). Only copies, transitions and animations go past it.
+- Dropping a second Kinesis asks "Reset it to defaults?". Either way the second one goes.
+
+**Chosen for the plan:** a drawing from another Synapse turns around the Vizlet's centre; a formula is not converted
+between Fit and Pixels; a Signal on an effect drives its value and does not switch it, so 0 stops it; Leave the same way
+has only its switch.
+
+*To test on purpose:* whether two Synapses in a chain, to turn several Engrams as one, is too clumsy (Alan).
+
+**Replaces:** X, Y and Rotation on the Synapse, `engram.X` (D33, D48), the two anchors (D33), Fit shown as 0 to 1 (D48),
+Typewriter on the Text (D55).
+
+## D70. Glia: effects
+
+*Alan, 2026-12-23 (plan 1.4, Glia).*
+
+**Decided**
+
+- A Glia plugs into a Synapse only, one per Synapse, and holds every effect: Glow, Opacity and blending, Inner glow, Drop
+  shadow, Blur, Colour tint, Gradient, Pulse and flicker.
+- The switch of an effect's main value turns the effect on, with no Signal needed. Its other values come from the Glia
+  unless their own switch is on. A glow uses the Engram's colour unless Glow Colour is on.
+- Drop shadow and Gradient are only here. A gradient has any number of stops, is linear or radial, and can be driven.
+- A second Glia asks the same question as a second Kinesis.
+
+**Chosen for the plan:** every effect follows the pattern of Glow; a second one that is also plugged in elsewhere stays.
+
+*First:* slice 16 tries whether glow, blur and blending can be drawn in every way to play. Slices 18 and 19 build only
+what passed.
+
+**Replaces:** the same effects on the Engram (see D67) and `engram.Glow` (D33, D48).
+
+## D71. One Plugin node, described by the plugin
+
+*Alan, 2026-12-23 (plan 1.4, Plugin).*
+
+**Decided**
+
+- One **type** of node per plugin, with its items as rows in folding groups with In Synapse switches. A graph can have
+  more than one of a type.
+- **The plugin describes its node:** its items, their groups, how to use them. StarVizion hard-codes no plugin's list.
+- **Krondor decides how YouTube is shown:** how the chat history looks, what happens when Super Chats arrive together, and
+  whether they and memberships look special.
+- Every YouTube field the app has today stays available. Showing's seconds and the history's lines are set on the node.
+
+**Chosen for the plan:** a streaming plugin also says what its connection needs and which Try buttons it has.
+
+The description affects the public plugin interface, so it is shown to Alan and Krondor before it is built.
+
+**Replaces:** one node per field and StarVizion's own list of fields (D53), the YouTube tab (D31), the time and line count
+set in the panel only (D53, D56).
+
+## D72. One kind of Synapse, and only its drawing comes out
+
+*Alan, 2026-12-17 to 2026-12-23 (plan 1.4, Synapse).*
+
+**Decided**
+
+- There is one kind of Synapse, titled SYNAPSE.
+- **Only the drawing comes out.** All value outputs go, and nothing replaces them for now.
+- Any number of Engrams, one Kinesis, one Glia, and Plugins plug in. One Synapse does the same thing to all its Engrams.
+- What the app calls Locals are **Variables**. They work as they do now and are read only in their own Synapse.
+- Synapses chain. A later one can change the Engrams in the drawing it gets, for every property whose switch is on. An
+  empty row changes nothing, and the later one wins.
+- A plugin's switched-on items show as buttons at the Canvas property row and are dragged into its formula.
+
+**Chosen for the plan:** in a chain, a later Kinesis moves the picture from where the earlier Synapse put it.
+
+A NeuroNode is still LIVE when a Signal or a plugin drives something in it, and STATIC otherwise.
+
+**Replaces:** Sensory, Motor and plain Synapses (D22, D26, D43, D48), the Outputs side (D43, D48), constants Synapses
+(D48), the word Locals (D29).
+
+## D73. Copies and the Multiplier
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Copies).*
+
+**Decided:** a Synapse has a **Copies** switch that shows the **Multiplier** box: `New Circle * 4`, or `Dot * (5, 3)` for a
+grid, and under it what differs per copy. Any property that is switched on can differ. Only Engrams are copied. Copies
+may go past the Vizlet's edge.
+
+**Chosen for the plan:** the details of the spelling, which follow the mockup: `copy`, `copies`, `column`, `columns`,
+`row`, `rows` (from 1), `spread(which, how many, distance)`, `OffsetX`, `OffsetY`; up to 100 copies of each Engram.
+
+**Replaces:** `Plan-Synapse-Copies.md`, which was never built.
+
+## D74. A NeuroNode takes any number of drawings
+
+*Alan, 2026-12-23 (plan 1.4, NeuroNode and Vizlet node).*
+
+**Decided:** any number of Synapses and Engrams go into one NeuroNode, in one list that is the drawing order, top in
+front, dragged into any order. The Vizlet node lists its NeuroNodes in the same way. The window's place on the screen is
+set on the Vizlet node only.
+
+**Chosen for the plan:** a new Synapse lands above the Engrams and under the other Synapses, a new Engram at the bottom, a
+new NeuroNode in front.
+
+**Replaces:** exactly one drawing per NeuroNode (D43).
+
+## D75. Cortexes: folding part of a graph away
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Cortexes).*
+
+**Decided**
+
+- A **Cortex** is a grouping of nodes from one Vizlet: Devices, Plugins, Engrams, Synapses and what feeds them, never a
+  NeuroNode or the Vizlet node. A node is in one Cortex at most, and Cortexes do not nest.
+- Closed, it is a box with its name, a small preview and a sign of its parts. It has no settings of its own.
+- Every wire that crosses its edge has its own piece on the closed box: in on the left, out on the right.
+- Saved or copied, it takes only what is inside it. The place of a wire from outside stays, empty.
+- A copy is never linked to what it was copied from (D44).
+- **It has no relation to CortexUnit,** the template idea dropped in D23, which stays dropped.
+
+**Chosen for the plan:** how the pieces are named; that an empty place counts as 0 or off and keeps its formula; the file
+ending `.svcortex` for export.
+
+**Replaces:** groups, their name and `.svgroup` (D27, D45), and any node being allowed in one (D27).
+
+## D76. StarCalc in both editors
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.5, 1.5a, 1.6).*
+
+**Decided**
+
+- The Engram and the Synapse editor have the same **StarCalc** area: the text, its live result and a pane of pieces to
+  drag in. An Engram's has no Signals, no time and no animation.
+- **Engram editor:** everything on the Engram is a piece for every shape (`BendAmount = 20`), and a line can do maths on
+  the Engram's other settings (`Width = Radius * 2`). Points of a Path and a Line's bend can be typed. A click adds a
+  point at the end, Ctrl+click on an edge inserts one.
+- **Synapse editor:** a value changed here changes what this Synapse draws, not the Engram's own box. There is an All
+  formulas tab. The left pane shows only what is attached.
+- **Names:** a value set on a node is written with the node's kind: `kinesis.PositionX`, `glia.Glow`. The Engram's stay
+  `engram.Width`.
+
+**Chosen for the plan**
+
+- One text for the whole Synapse. "Back to" the preset. Each value is one value shown in two places, and two settings
+  that depend on each other are an error. A coordinate that is a formula does not change when its point is dragged.
+- `smooth()` and `rising()` are not available in an Engram. Cells of a Grid are set by count or by size.
+- Try it has sliders and test events, and never changes the real Signals.
+
+**Replaces:** `engram.X` and `engram.Glow` (D33, D48), shape formulas that read inputs and time
+(`starcalc-expression-engine.md`), and "editable shape formulas are not needed yet" (D36).
+
+## D77. Everything the user makes is in one database
+
+*Alan, 2026-12-23, on Krondor's suggestion; the last two points Krondor, 2026-12-24 (plan 1.6a, 1.6b).*
+
+**Decided (Alan)**
+
+- The Vizlets with all their parts, and the Library, are in one database on the user's computer. The templates are in
+  the same database, in a read-only section of their own.
+- Deleting a node takes it out, unless it was saved to the Library, which is a separate copy.
+- The database knows which StarVizion version wrote it and which layout it has. A version that changes the layout
+  converts it **and makes a copy first**. There is no rule that every later version opens everything older.
+- The YouTube key stays outside it, or Krondor encrypts it.
+- The tables are a proposal. Krondor decides how the database is built.
+
+**Decided (Krondor, 2026-12-24)**
+
+- It is SQLite. A collection of JSON files is not manageable in the long term, and a database can be migrated.
+- **Nothing stored before it is kept,** and no importer is written. The only installs are Alan's and Krondor's.
+
+**Chosen for the plan:** a change is saved whole or not at all, within half a second as today; the drawing runs from
+memory; only Vizlets that are on or open are loaded in full; a damaged database is reported and never replaced without
+asking; the theme and the window's layout stay outside.
+
+*Open, for Krondor in slice 3:* whether the theme and the window's layout go into the database too, the key, and the
+fields the proposed tables lack ([refactor brief](build-plan/refactor.md#open-questions)).
+
+**Replaces:** one file per item and the User Library folder (D28, D30, D45), the planned one file per Vizlet (D45, Model
+7), `.svdevice` files (D45), `pending-deletes.json` (D51), `shown-vizlets.json` (D49), a deleted node's item staying in
+the User Library (D35). **Amends D9:** see there.
+
+## D78. After 0.5: export, import and backups
+
+*Alan, 2026-12-23 (plan 1.6a).*
+
+**Decided:** a Vizlet or a part of one is exported to a file, and importing makes a separate copy. The file says a
+device's name, model, VID, PID, numbers and Signal names, and **leaves the serial number out**. StarVizion makes a backup
+on the first start of a day, up to a limit the user sets, and never removes one the user made. All of it or single parts
+can be put back.
+
+**Chosen for the plan:** the file types `.svvizlet`, `.svengram`, `.svsynapse` and `.svcortex` are for export only.
+"Open when StarVizion starts" travels with an export (D49); whether a Vizlet is on does not.
+
+## D79. Krondor decides the Linux side
+
+*Alan, 2026-12-24 (plan 1.7a).*
+
+- What Alan has said about how Vizlet windows behave is about **Windows**.
+- **Krondor decides the Linux side,** without asking Alan, as long as nothing on Windows breaks.
+- When Windows and Linux cannot both be right, Krondor and Alan work it out together. Claude does not pick one.
+- Where Linux needs to differ from the plan, Krondor records it here as a decision for Linux.
+- A change made for Linux in code Windows uses too is checked on Windows before it counts as done, and the other way round.
+
+What is different on Linux today (D32, D47, D52) stays unless Krondor changes it.
+
+## D80. Rules for the whole interface
+
+*Alan, 2026-12-22 and 2026-12-23 (plan 1.7).*
+
+**Decided**
+
+- Choices are visible buttons, not hidden in dropdowns. The app has no explanatory notes; tooltips come later.
+- Only four things open over the window: Settings, the colour picker (D29), the question about a second Kinesis or Glia,
+  and the question before a Vizlet is deleted.
+- Anything that causes an effect goes through a Synapse. Nothing is shared live between Vizlets (D44). StarVizion never
+  hard-codes what a plugin or a controller offers.
+- Every number box is changed by typing, by dragging, or with up and down buttons.
+
+**Chosen for the plan:** only a long list opens from a picker. A box that holds a formula does not drag. Shift makes bigger
+steps, Alt finer ones.

@@ -1,5 +1,8 @@
 # Plan: Synapse copies
 
+> **Dropped, 2026-12-24.** Never built. Do not build it: the Copies switch and the Multiplier box replace it ([D73](DECISIONS.md#d73-copies-and-the-multiplier), slice
+> 20 of the [refactor brief](build-plan/refactor.md)).
+
 *Asked by Alan, 2026-12-18. Plan only: nothing is built until the questions in
 `docs/decisions/Questions-for-Alan-Copies.md` are answered. The answers go into a new D51 in `docs/DECISIONS.md`.*
 

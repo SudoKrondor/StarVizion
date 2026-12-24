@@ -268,10 +268,11 @@ DO NOT:
   version it. Mark public enums and structs that may grow `#[non_exhaustive]`.
 - The provider wire protocol, once it exists, follows the same rule: an additive field changes every message that
   carries it, so call it out and check the consumers.
-- Library files (`.svvizlet`, `.svsynapse`, `.svengram`, `.svneuronode`, later `.svgroup` and `.svholoframe`) and
-  `.svdevice` files are user data. Never break loading of a file an
-  earlier release wrote; a format change carries a version and a migration from the previous one. This applies
-  from 1.0 on: before it, formats change freely (D9 in `docs/DECISIONS.md`).
+- What the user makes is user data. From Refactor slice 3 on it is in one database (D77 in `docs/DECISIONS.md`): a change
+  to its layout raises the layout number and converts the database, after making a copy of it. Nothing stored before
+  the database is kept. Until slice 3 it is in separate files, whose formats change freely (D9).
+- Exported files (`.svvizlet`, `.svengram`, `.svsynapse`, `.svcortex`; after 0.5, D78) carry the same layout number and
+  are converted with the same steps. From 1.0 on, never break loading of a file or a database an earlier release wrote.
 - Work branches off `main` and merges back into it through a pull request.
 
 ## Security

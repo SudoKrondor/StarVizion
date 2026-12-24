@@ -24,6 +24,46 @@ NeuroNodes    a Vizlet's layers: blank panes. Live when data reaches them, other
 Vizlet        a window holding the layers, redrawn only when something it shows changed
 ```
 
+> **The chain above is how the app works today.** For 0.5 it becomes the one below. Each older section further down says
+> which slice of the [refactor brief](build-plan/refactor.md) replaces it.
+
+## The 0.5 Chain
+
+*Alan, 2026-12-22 to 2026-12-24 ([D63](DECISIONS.md#d63-what-plugs-into-what-the-engram-is-the-drawing-the-kinesis-how-it-moves) to [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)); the full text is in
+[the refactor plan](StarVizion-Refactor-Plan.md), section 1.4.*
+
+```
+1. Engram ─────────────────► NeuroNode     fixed, in the centre
+2. Engram ──► Synapse ─────► NeuroNode     placed, moved, given effects, or driven
+                 ▲
+   Kinesis, Glia, Plugin, Signals from a Device
+
+NeuroNode ──► Vizlet
+```
+
+- **A Device is one node** and its Signals are the pull-offs on it. **A Plugin is one node** and its items are rows on it.
+- **The In Synapse switch.** Engram, Kinesis, Glia and Plugin nodes list their own properties. One switched on becomes a
+  **property row** in the box **Synapse properties**, after Vizlet Width and Vizlet Height, which are always there. One
+  switched off keeps the value on its node.
+- **Signals are dropped on property rows,** several to a row if a formula needs them: `Rotation = deg(atan2(StickY, StickX))`.
+- **Without a formula** a Signal does this:
+
+| Property row | Axis, or a number | Button, or on/off | Text | Colour |
+|---|---|---|---|---|
+| Number | the value | 1 when on, 0 when off | refused | refused |
+| On/off | on above 0 | as it is | refused | refused |
+| Text | two decimals | the word on or off | as it is | refused |
+| Colour | blends: own colour at −1, picked colour at 1 | own colour off, picked colour on | refused | used as it is |
+| Picked from a list | refused | two pickers, Off = and On = | refused | refused |
+
+- **There is one kind of Synapse, and only its drawing comes out.** It goes to a NeuroNode or to another Synapse, which
+  can change it further. The later Synapse wins, and its empty rows change nothing.
+- **Variables** (Locals in the app today) are lines that work something out once, for that Synapse only.
+- **Position, rotation, scale and pivot are on Kinesis, effects on Glia,** one of each per Synapse. In formulas:
+  `kinesis.PositionX`, `glia.Glow`, `engram.Width`.
+- **Fit and Pixels:** in Fit, 1 in a formula is the Vizlet's edge and the number box shows 100%. In Pixels, 1 is one pixel.
+- **Copies:** the Multiplier box draws an Engram many times ([D73](DECISIONS.md#d73-copies-and-the-multiplier)).
+
 ## Signals
 
 The input layer (`crates/input`) turns every input into a **Signal**: a live value with a source and a number,
@@ -58,6 +98,8 @@ Every device is read generically, from what it reports about itself. There is no
   Keyboard capture stays opt-in ([D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)).
 
 ### Device identity
+
+*For 0.5 the names and the identity are in the database, not in `.svdevice` files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). How a device is recognised does not change.*
 
 A device is identified by **vendor ID + product ID + serial number**, with the **device path** as the tie-break when
 the serial is missing or two devices share one. Vizlet files store this identity, so a Vizlet finds its device
@@ -94,6 +136,8 @@ colour row takes directly; Signals never carry text style or font.*
 
 ### Data Source Signals
 
+> **Replaced for 0.5** by the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)), in slice 13 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it.
+
 *Krondor, 2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)).*
 A built-in data source's field is a Signal on the graph like a device's: dragged from its tab in the Signals panel
 onto the graph or a Synapse's row, its piece named after the field (`SuperchatAuthor`). The graph stores the source
@@ -129,6 +173,8 @@ Gifted memberships as each viewer receives them are not read: one gift to fifty 
 
 ### Simulator Signals
 
+*After 0.5, as an icon under Input sources (plan, section 2.5).*
+
 *Alan, 2026-12-04.* A built-in **Signal Simulator** shows in the Signals panel as an input plugin tab of its own, next
 to Elite Intel and Frameshift Command. The user adds virtual axes (sliders, −1.0..1.0) and buttons (toggles or
 press-and-hold) and wires them like any Signal. It is for testing a Synapse, NeuroNode or Vizlet without the device
@@ -137,6 +183,8 @@ until a real Signal is dropped on it. It is part of StarVizion itself, so it wor
 replaces Krondor's Input Simulation Panel.
 
 ### Placeholder Signals
+
+> **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md): the device's node stays with everything it had, marked as missing, and the user picks a device on it and matches its Signals. Placeholders were never built. Do not build them.
 
 *Alan, 2026-12-04.* A Synapse, NeuroNode or Vizlet built on one person's devices must work for someone with different
 ones: a Vizlet Krondor builds on a VKB stick, used by Alan with a Virpil stick, whose axis and button numbers differ.
@@ -159,6 +207,8 @@ The input layer publishes **changes only**. A Signal that has not changed sends 
 evaluated or redrawn.
 
 ## Synapses
+
+> **Partly replaced for 0.5** by [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), in slices 5, 6, 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Outputs go, locals are called Variables, and inputs that drive no row go with their socket. Written in StarCalc, no loops, and state only inside built-in functions stand. Which part of the script-only editor of D34 stays is asked in the brief.
 
 A **Synapse** shapes Signals: a deadband on a twitchy axis, smoothing, averaging two throttles, combining two axes
 into an XY position, turning a fuel percentage into a warning colour. It shows input; it does not toggle things
@@ -199,6 +249,8 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
 
 ### Sensory and Motor
 
+> **Replaced for 0.5** by one kind of Synapse ([D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)), in slice 5 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. A NeuroNode is still Live when a Signal or a plugin reaches it.
+
 The kind is worked out from what is plugged into the Synapse, never set by hand. *Alan, 2026-12-13
 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name); built 2026-12-16,
 Render and editor slice 13c):* three kinds. A new Synapse is empty, so it starts plain.
@@ -215,6 +267,8 @@ or SENSORY SYNAPSE (an Engram and a Signal). A plain Synapse with only outputs i
 names can be read in any of that Synapse's row formulas. A row takes one Signal.
 
 ### Engrams and slots
+
+> **Replaced for 0.5** by the Synapse properties box ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)), Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 5, 6, 9, 15, 17 and 18 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The edge as the limit, memory for each Engram, chaining and one Engram feeding several Synapses stand.
 
 *Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).*
 
@@ -273,6 +327,8 @@ no input pins. A Synapse is where it is moved and changed:
 
 ### Where Synapses live
 
+> **Replaced for 0.5** by the database ([D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)), in slice 3 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Every part belongs to one Vizlet, one thing in the Library, or one template.
+
 *Files (Alan, 2026-12-04):* every Synapse, every NeuroNode and every Vizlet is its own file, so any one of them can be
 shared with a friend on its own ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). Files are
 read once at start and written when something changes; rendering and evaluation only ever use what is already in
@@ -317,6 +373,8 @@ soft warnings when something is expensive. The thresholds are open. *Built 2026-
 the bottom bar shows Synapse evaluations and window redraws per second; both are 0 while nothing changes.
 
 ## Libraries and templates
+
+*For 0.5 (slices 28, 29 and 35): using a template copies it straight into the place where it is used, there is one Synapse card, saved Cortexes are in the Library too, and it is a column on the start screen and a tab in the right pane, not a drawer ([D60](DECISIONS.md#d60-the-start-screen), [D75](DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away)). A template that needs a device shows it as a missing device ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 
 *Decided by Alan, 2026-12-03 ([D23](DECISIONS.md#d23-template-library-and-user-library-ship-in-the-first-release-cortexunit-is-dropped)).*
 

@@ -10,6 +10,10 @@ HoloFrame and window docs. Where this doc and a design doc differ, the design do
 of why. The 0.01 build slices are in the [build plan](build-plan/README.md#path-to-001); what changed is listed in
 [Alignment-Changes-2026-12-04.md](decisions/Alignment-Changes-2026-12-04.md).
 
+**Status 2026-12-24.** The [0.5 design](DECISIONS.md#the-05-design-d58-to-d80) replaces much of what is below: Sensory and
+Motor Synapses, a node for each Signal, the Signals panel, the Library drawer, separate files, and the v2 mockup in
+section 9. This doc is a record. Do not build from it; build from the [refactor brief](build-plan/refactor.md).
+
 **How to read this.** Each section starts with a short **TLDR**, then the detail. **Decided** means Alan has settled
 it. **⚠ Conflict** means it changes something Krondor has written. **❓ Open** means it still needs an answer, and
 every open question is collected again at the end.

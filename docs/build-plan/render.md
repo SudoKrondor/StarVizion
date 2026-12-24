@@ -17,7 +17,8 @@ only when something it shows changed.
 - `docs/vizlet-and-node-system.md`: The Vizlet, NeuroNode Modes, Primitives, Device Disconnect Behaviour, Redraw and
   Performance.
 - `docs/DECISIONS.md`: D16, D18, D19, D21 (egui/eframe, wgpu, egui-snarl, redraw on change), D22, D24.
-- Mockup: `docs/mockups/StarVizion_Mockup_v2_Graph.html`.
+- Mockups: the four in `docs/mockups/device-nodes` (D58). `StarVizion_Mockup_v2_Graph.html` is what the slices below were
+  built from.
 
 ## Built
 
@@ -71,6 +72,11 @@ only when something it shows changed.
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-24 (Refactor slice 1, docs only). The [refactor brief](refactor.md) takes over from this one until 0.5. Of the
+  slices below: 13e gets no separate check (slice 5 replaces it), 13f is split over slices 5, 7 and 26a with the output
+  flyouts dropped, 5b becomes 3b, 6 becomes 27 and 28, 7 becomes 33, 11's Vizlet Window goes to 26, and 8 comes after
+  0.5. No slice here is next.
 
 - 2026-12-21 (Krondor's request, not a slice): a Text has a box, its lines aligned and wrapped inside it
   ([D57](../DECISIONS.md#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)). `vizlet_picture::text_box` gives the box's edges (the new `WrapWidth` setting or
@@ -562,7 +568,9 @@ Done when: with a real stick, two axes through a Synapse move a Dot in its windo
 user confirms); with the stick still and nothing ticking, both counters read 0; tests on plain data for propagation,
 stop-on-unchanged, ticking and failure fallback.
 
-### 5b. Unplugged devices: todo (low priority for Alan; after 13a to 13f)
+### 5b. Unplugged devices: **replaced** by [Refactor 3b](refactor.md)
+
+*Do not build: the windows no longer close ([D65](../DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 
 *Split from slice 5 (Alan, 2026-12-12, D42).* Produces: a missing device closes the Vizlet windows that use it, as
 `vizlet-and-node-system.md` describes (Device Disconnect Behaviour), and shows in Problems and as "Device missing".
@@ -571,7 +579,7 @@ Depends on slice 5a.
 Done when: the user unplugs a stick and its Vizlet's window closes, and comes back as that section says; tests on
 plain data. **This slice completes 0.01.**
 
-### 6. Library view: todo
+### 6. Library view: **replaced** by [Refactor 27 and 28](refactor.md)
 
 Produces: the Library as the landing page: a card per Vizlet with name, status (ON, OFF, Device missing), on/off,
 edit and double-click to open its tab, a "more" menu (Duplicate, Delete with confirmation); "+ New Vizlet"; the
@@ -579,7 +587,9 @@ selected Vizlet's Vizlet Window panel on the right. Depends on slice 4.
 
 Done when: on/off opens and closes windows; Delete removes the files after confirmation; tests for duplicate.
 
-### 7. Undo and redo: todo
+### 7. Undo and redo: **moved** to [Refactor 33](refactor.md)
+
+*Refactor 33 builds what this describes, for everything built by then.*
 
 *Proposed (Claude, 2026-12-17; Alan to confirm, `docs/decisions/Questions-for-Alan-13d.md`): after 5b, before release. The 13d to
 13f slices do not need it, and every edit they add goes through `Edits`, where a history would take its snapshots.*
@@ -589,7 +599,9 @@ buttons, keystrokes in a StarCalc field grouped into one step, Vizlet create and
 
 Done when: tests on the history (order, a new edit clears redo, grouping, undoing a delete).
 
-### 8. Signal Simulator: todo
+### 8. Signal Simulator: todo (after 0.5)
+
+*It becomes an icon under Input sources, not a tab ([D61](../DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)). A missing device replaces the placeholder Signal ([D65](../DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 
 Produces: a built-in Simulator tab in the Signals panel, shown like an input plugin: the user adds virtual axes
 (sliders, −1.0..1.0) and buttons (toggle or press-and-hold), names them, and wires them like any Signal; they can
@@ -631,7 +643,10 @@ Done when: the user renames a Synapse and adds a pin, and the node changes in th
 inline and clears when fixed; edits survive a restart; tests for adding, renaming and removing pins (a wire to a
 removed pin goes too).
 
-### 11. Vizlet Window tab, Problems and Ctrl+F: todo
+### 11. Vizlet Window tab, Problems and Ctrl+F: **split**
+
+*The Vizlet Window tab goes to [Refactor 26](refactor.md). Problems with "Show in graph" and Ctrl+F stay a slice of their own, after
+26; whether that is part of 0.5 is asked in the refactor brief.*
 
 *Split from slice 3, 2026-12-05.* Produces: the Vizlet Window tab for the open Vizlet (`docs/ui-layout.md`, Vizlet
 Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background
@@ -707,7 +722,9 @@ the Vizlet's socket reading "drop a NeuroNode here". Depends on 13c.
 Done when: the user names nodes as they are made and renames pieces by clicking them (the user checks); tests for a
 click (rename) against a drag (pull off), Enter and Escape, and what each piece's name renames.
 
-### 13e. The Engram properties box and the Outputs box: **built 2026-12-17, waiting for Alan's check**
+### 13e. The Engram properties box and the Outputs box: **built** 2026-12-17, no separate check
+
+*[Refactor 5](refactor.md) replaces the box and removes the Outputs side.*
 
 Produces (D48, Mockup E): the Synapse node split 50/50; the Engram properties box (one row per property, "only"
 notes, a Signal or a Synapse's value per row, "not wired" (since 2026-12-18 "No Signal Connected"), "ƒ formula" in place of the chip, X and Y with Inverted,
@@ -722,7 +739,10 @@ tests on the headless graph bench for rows, outputs, × and the kinds.
 
 As built: `Plan-13d-13f.md`, "13e as built"; open questions in `docs/decisions/Questions-for-Alan-13e.md`.
 
-### 13f. Pickers, outline and ants: todo
+### 13f. Pickers, outline and ants: **moved**
+
+*Do not build from here. The outline and the colour picker are in [Refactor 7](refactor.md), colour property rows in 5, the moving dashes
+in 26a. Output flyouts are dropped.*
 
 Produces (D48): the fill colour picker (swatches, then "Any colour"), a Signal on a colour row (button, axis and a
 plugin's colour Signal), the outline picker (thickness, colour, dashes, spacing) with an Engram's outline colour,

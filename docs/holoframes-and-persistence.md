@@ -2,6 +2,8 @@
 
 ## HoloFrames
 
+*HoloFrames come after 0.5 (slice 31), saved in the database and not as files. Alan wants to talk them through first; where their settings go is open.*
+
 *(Named VizLoadout in earlier design generations — renamed for clarity; same underlying concept.)*
 
 A **HoloFrame** is a named group of Vizlets that can be activated together as a set with a single action — the equivalent of switching a control loadout in a game, but for the player's visual overlay configuration.
@@ -30,7 +32,27 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
 
 **Storage:** HoloFrames are stored as individual document files in a user-configurable folder, defaulting to StarVizion's per-user application data folder, named the same way Vizlets are — see the filename convention below.
 
+## The Database (0.5)
+
+*Alan, 2026-12-23, and Krondor, 2026-12-24 ([D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database), [D78](DECISIONS.md#d78-after-05-export-import-and-backups)). Built in slice 3 of the
+[refactor brief](build-plan/refactor.md#the-database), which has the proposed tables and the questions Krondor answers
+first. The full text is in [the refactor plan](StarVizion-Refactor-Plan.md), sections 1.6a and 1.6b.*
+
+- **One SQLite database** holds the Vizlets with all their parts, the Library, and the templates in a read-only section.
+- **Every part belongs to one** Vizlet, Library item or template. Using or copying makes new parts, and deleting a node
+  deletes it, unless it was saved to the Library.
+- **Saving stays as it is:** no Save button, within half a second, never holding up the drawing. A change is saved whole
+  or not at all.
+- **The drawing runs from memory.** The database is read when a Vizlet is turned on or opened, and only those are loaded
+  in full.
+- **A new layout converts the database, after making a copy.** Nothing stored before the database is kept, and no
+  importer is written.
+- **A damaged database** is reported, left where it is, and never replaced without asking.
+- **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups.
+
 ## Vizlet Persistence
+
+> **Replaced for 0.5** by [the database](#the-database-05), in slice 3 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. That there is no unsaved state, that writes happen off the render thread, and that names are unique per kind in the Library only stand.
 
 Every Vizlet is stored as its own document file. There is no unsaved state — edits are written immediately (with debouncing to avoid excessive disk writes). This file is the single source of truth for that Vizlet.
 
@@ -70,6 +92,8 @@ Malformed node entries are logged and skipped on load; other nodes in the same V
 **Corrupt or missing files:** if a Vizlet's file is missing or unreadable when a HoloFrame is activated, that specific Vizlet is skipped and logged; other Vizlets in the HoloFrame load normally, and the editor shows a warning badge on the affected entry.
 
 ## Export and Import
+
+> **After 0.5** (slice 36, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and changed: a device arrives as a node marked as missing, not as placeholder Signals ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)). A name that is taken gets a number. The serial number is left out.
 
 ### Exporting a Vizlet
 

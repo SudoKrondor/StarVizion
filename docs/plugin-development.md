@@ -27,9 +27,10 @@ Straight after install it shows controller state, and nothing else
 plugin:
 
 - **Fields:** named, typed values such as `shields`, `fuel_main`, `gear_down` or `target_name`. Each field is a
-  [Signal](signals-and-synapses.md#plugin-signals) in the plugin's tab of the Editor's Signals panel. A pilot wires
-  it into a Synapse or a NeuroNode exactly like a controller axis, and uses it in StarCalc
-  ([Binding a NeuroNode](vizlet-and-node-system.md#binding-a-neuronode)).
+  [Signal](signals-and-synapses.md#plugin-signals). For 0.5 (slice 13, [D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)) a plugin has one node in the graph with
+  its fields as items, and the plugin describes that node: its items, how they are grouped, their types and how to use
+  them. A pilot plugs the node into a Synapse and uses the switched-on items in StarCalc. How the description looks is
+  shown to Alan and Krondor before it is built.
 - **Game modes:** the modes the plugin can detect for its game (on foot, in a ship, docked) and the current one.
   They drive [Mode-Based Visibility](ui-layout.md#mode-based-visibility) and automatic
   [HoloFrame switching](holoframes-and-persistence.md#mode-based-holoframe-switching).

@@ -1,0 +1,660 @@
+# Refactor to 0.5
+
+## Goal
+
+Take StarVizion from what it is today to the four mockups in `docs/mockups/device-nodes`: one node per device, Kinesis,
+Glia and Plugin nodes, an editor each for Engrams and Synapses, a Library with templates, and one database for everything
+the user makes. When every slice is done except 31, 32, 36 and 37, that is **version 0.5, the version Alan can fly Elite
+Dangerous with, in VR**, without breaking any other way to play. The app works after every slice.
+
+## Sources
+
+- [The refactor plan](../StarVizion-Refactor-Plan.md): Part 1 is the design, Part 2 the build. **Section numbers in this
+  brief, such as 1.4 or "section 2.2", are the plan's.** Before each slice, read 2.2 to 2.3a, the slice, and the parts of
+  Part 1 it touches. Slice status is kept here, not in the plan.
+- `docs/DECISIONS.md`: D58 to D80, and every older decision not marked as replaced.
+- The mockups in `docs/mockups/device-nodes`. Where they and the plan differ, the plan wins.
+- `docs/ui-layout.md`, `docs/signals-and-synapses.md`, `docs/vizlet-and-node-system.md`, `docs/holoframes-and-persistence.md`,
+  `docs/starcalc-expression-engine.md`, `docs/vr-overlay.md`: each opens with the 0.5 design and marks what is older.
+
+**Who to ask.** Alan about what a user sees or can do (write `docs/decisions/Questions-for-Alan-<slice>.md`). Krondor about
+the database (slice 3), how YouTube is shown (slice 21) and everything that is only about Linux (D79). Both when Windows
+and Linux need different things. Section 2.2 has the full list.
+
+## Built
+
+What exists is in the Built tables of [model.md](model.md), [render.md](render.md), [starcalc.md](starcalc.md) and
+[input.md](input.md). What this brief's slices add goes here.
+
+| Path | What it is | Slice |
+|---|---|---|
+
+## Open questions
+
+**For Alan,** written up 2026-12-24. Do not adopt our pick before Alan answers.
+
+| Question | Our pick | Needed by |
+|---|---|---|
+| Can two devices each have a Signal with the same name? The plan says the rules stay as today (they can, with the device's id in front where they meet) and also that a taken name gets `_2`. The proposed `signal_names.name` is `UNIQUE`, which forbids it | As today | 3 |
+| Problems with "Show in graph" and Ctrl+F (the rest of Render 11): in 0.5 or after? Section 2.5 keeps it as a slice "after 26", but it is not in the build order | In 0.5, as slice 26b after 26a | after 26a |
+| Keyboard and mouse (Input 2), which the plan does not mention: in 0.5 or after? | After | 0.5 |
+| D34 has panels tearing off onto other monitors, and a double-click on a Synapse opening its editor. The plan has neither in 0.5 and does not list D34 as replaced | The plan wins on both | 25, 26 |
+| D11 has a pilot's theme colour what plugins show. The plan says a theme never changes what a Vizlet draws | Two separate things; D11 stays for later | 26a |
+
+**For Krondor,** in slice 3, beside the twelve questions under [The database](#the-database):
+
+- **Fields the proposed tables lack** that the app saves today: a device's **path**, which tells two alike sticks without a
+  serial apart (D20, D25); the **capture window** switch, which on Linux also decides the kind of window (D52), its
+  background and the overlay switch; a Vizlet's **tags**, **author** and **game-mode visibility**.
+- **Do the theme and the window's layout go into the database,** in a settings table, so they can be migrated too? The plan
+  keeps them outside, marked (ours). Our pick: into the database.
+- **The YouTube key.** Our pick: outside the database, in a file only its owner can read, so a copied database never has it.
+
+## The order
+
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is two sessions.
+
+The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
+
+| Round | Branch A | Branch B | Branch C |
+|---|---|---|---|
+| 1 | 1 Design in the docs | 2 Names and ids | 16 Glow and blur trial |
+| 2 | 3 The database, **alone** | | |
+| 3 | 4 Engram node | 26 Editor layout | 3a Device nodes |
+| 4 | 5 Synapse properties | 8 NeuroNode list | |
+| 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes | |
+| 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
+| 7 | 33 Undo and Redo, **alone** | | |
+| 8 | 9 Kinesis | 22 Shape formulas | 28 Library |
+| 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
+| 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
+| 11 | 20 Copies | 24 Grids | 17 Gradient |
+| 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
+| 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
+| 14 | 34 Cortexes in the graph | 29 Templates | |
+| 15 | 35 Cortexes in the Library | 30 New from template | |
+
+**Only when running a row side by side:**
+
+- Each branch has its own copy of the repo folder and its own Claude Code session, told which slice number to do.
+- A round starts from the merged result of the round before. Merge one branch at a time and run all the tests after each merge.
+- Slices 3 and 33 touch almost everything, so nothing else that will be merged runs beside them.
+- Only one slice in a round adds a new kind of node or reworks how a Synapse runs.
+- A session writes only in its own slice's entry in the brief. A new decision gets its number when the branch is merged, so two branches never use the same one.
+- Small conflicts are still likely between 4 and 3a, 26 and 3a (both change the left pane; merge 26 first), 5 and 8 (merge 8 first), 7 and 13, 15 and 23, and 30 and 35.
+
+**What moved to make this work:** the layout (26) comes before the new nodes, so each new node's slice adds its own toolbar button, theme colours and Library card. The trial (16) is thrown away afterwards, so it can start at once.
+
+**What Alan should know:** Vizlets made before slice 3 are not carried over. Until slice 17 is in, a slice that moves or removes something (3a, 5, 6, 9, 10, 11, 13, 15 and 17) can mean setting that part up again on Vizlets already made. So it is best not to build Vizlets meant to last before then.
+
+## Slices
+
+Hand-off notes, newest first:
+
+- 2026-12-24, slice 1 done (documents only, no code).
+  - Recorded: Part 1 as D58 to D80, each with what Alan decided apart from what was chosen for the plan. Every row of
+    section 1.9 is marked in the decision or design doc it names. Beyond that list, with Krondor's OK: D9 is amended for the
+    database, and D22, D23 and D26 point to what replaces the same rules there.
+  - Not marked, because section 1.9 does not name them: D34 and D11 (asked above), and **D40**, whose rule on what a failed
+    Synapse output falls back to has no use once slice 5 removes outputs.
+  - For slice 2: `crates/model` has no name check per kind yet (Model 6 was never started), and the Vizlet name rule is
+    checked in more than one place in the app ([model.md](model.md), note of 2026-12-12).
+  - For slice 3: windowed play, and exclusive fullscreen with a second monitor, are to be checked on Windows **before** it
+    changes anything (section 2.1).
+  - Slice 16, the glow and blur trial, depends on nothing and can run beside 2.
+
+### Stage A. Foundation
+
+#### 1. Put the design in the docs: **done** 2026-12-24
+
+**Today:** the docs describe the old design in several places, and D57 is the last decision.
+**Produces:** Part 1 recorded as new decisions from D58 on, with the replaced ones in 1.9 marked as replaced; `ui-layout.md`, `signals-and-synapses.md`, `vizlet-and-node-system.md` and `holoframes-and-persistence.md` brought into line; who decides about Windows and Linux (1.7a) in `docs/build-plan/README.md` and `vr-overlay.md` as well; this plan as a brief in `docs/build-plan`; the older briefs' slices moved or closed as in 2.5. No code.
+**Removes or replaces:** Nothing in the app. Old decisions are marked as replaced and not deleted.
+**Must keep working:** Every decision that 1.9 does not name stays in force. If Part 1 seems to contradict one that is not in 1.9, ask and do not mark it as replaced.
+**Done when:** no doc still tells a reader to build something in 1.9's left column, and each new decision says who made it.
+**Depends on:** nothing. Alan agreed to Part 1 on 2026-12-24.
+
+#### 2. Names and ids: **next**
+
+**Today:** planned as Model 6, for separate files.
+**Produces:** the parts of Model 6 that do not depend on files: names unique per kind in the Library, with new items numbered ("New Synapse 2"), checked wherever something is named, renamed or saved. The version stamps go to slice 3, and a fresh id for a clash goes to import, slice 36.
+**Removes or replaces:** Nothing.
+**Must keep working:** A copy inside a Vizlet keeps its name, so two Vizlets can each have an "XY Position" (D45). Vizlets that exist keep their names. Names of Signals follow their own rules (1.4, Device) and are not part of this. The title of a Vizlet's window, which is how a capture program such as Desktop+ or OBS can list it.
+**Done when:** a name that is taken is refused within its kind and allowed across kinds, and new items are numbered.
+**Depends on:** nothing. It can run beside slice 1.
+
+#### 3. The database: todo
+
+**Today:** Synapses, Engrams, NeuroNodes and Vizlets are separate files in one folder, and each device has a file for its names.
+**Produces:** what section 1.6a says, up to "After 0.5": the database with its tables (section 1.6b), the version and layout number in it, the three sections (mine, library, template), saving as changes are made, and loading only what is in use. The template section stays empty until slice 29. The code that reads and writes the separate files goes, and so do the `.svdevice` files. What was made before is not carried over. This replaces Model 7. No export, import or backups.
+**Before anything is built, question Krondor about the database** (Alan, 2026-12-23), with the list at the end of section 1.6b and anything else that comes up. Write the answers in `docs/DECISIONS.md`, bring section 1.6b in the brief into line with them, and build from that. What Alan decided in 1.6a is not up for change here. If one of those rules gets in the way, write it up for Alan (section 2.2) and wait.
+**Removes or replaces:** The separate files for Vizlets, Synapses, Engrams and NeuroNodes, the `.svdevice` files, `shown-vizlets.json` and `pending-deletes.json`. StarVizion stops reading and writing them. **It does not delete them:** the old folder stays on the disk as it is **(ours)**.
+**Must keep working:** Everything a user can build and see today, saved in the new way: each window's place, size and switches, the windows that were on coming back, and "Open when StarVizion starts"; the names of devices and Signals; a stick found again when its serial number was not known at first. `ui-layout.json` and `youtube.json` stay as they are, apart from what Krondor decides about the YouTube key. The drawing and the graph editor do not change in this slice. The titles of the windows. The ways to play (2.1).
+**Done when:** a Vizlet survives a restart; two Vizlets can each have their own "XY Position", and changing one leaves the other; a deleted Vizlet stays deleted, and none of its parts are left in the database; closing StarVizion by force in the middle of a change leaves a whole Vizlet; a damaged database is reported and not replaced without asking; nothing is read from or written to the database while Vizlets are only being shown; and with 500 Vizlets saved and two of them on, starting up and memory use are measured and written in the hand-off note. **To check on screen:** all the ways to play, before the slice and after it. In VR, a Vizlet placed with Desktop+ is in the same place after a restart.
+**Depends on:** 2. It comes early so that the new kinds of node are only ever saved in one way.
+
+A later slice that has to change the layout of the tables also converts the database, after making a copy of it, so that the Vizlets Alan tests with survive. If that is not worth the work, the hand-off note says so before Alan starts the new build **(ours)**.
+
+#### 3a. Device nodes: todo
+
+**Today:** each Signal is a node of its own, and the left panel has a tab for each device with its Signals.
+**Produces:** the Device node in 1.4: its Signals as pull-offs, the axes, the folding groups of eight buttons, live bars and lights, In use only, Device Info at the bottom, names, and the way it is saved. The left pane becomes Input sources with the devices as icons with their names underneath, temporary ones, guessed and changeable, and dropping one on the graph makes its node. The node for a single Signal goes. Plugins stay as they are in the pane until slice 13.
+**Removes or replaces:** The node for a single device Signal, and the device tabs in the left panel. **The YouTube tab and the nodes for single YouTube fields stay** until slice 13.
+**Must keep working:** Live values, search, renaming a device or a Signal, hats as four buttons, a name with a device's id in front when two clash, formulas following a new name, and a device found again after a replug. Signals still go onto a Synapse's property rows as they do today.
+**Done when:** a stick dragged from its icon gives a node with the right number of axes and buttons; moving the stick moves the bars, and pressing a button in a folded group lights that group; one axis drives property rows on three Synapses at once, and ten Signals of one device are in use together; In use only and folding never hide a wire's Signal; a name given to a Signal shows in the formulas that use it and after a restart; an icon changed in Device Info shows in the pane and after a restart; the same device works from two nodes, and taking one off removes its wires and leaves the other's alone; and with the stick still, the app does not redraw.
+**Depends on:** 3.
+
+#### 3b. Choosing another device, missing and unplugged devices: todo
+
+**Today:** not planned before. Start by checking what the app does now with a device it has never seen.
+**Produces:** the marked node of a missing device; the device picker and the matching list on every device node, with setting a match by moving an axis or pressing a button, and what is saved for them; and dropping a single Signal on one line of a marked node. All of it as in 1.4. Also what 1.4 says about a device that is unplugged, which takes the place of Render 5b.
+**Removes or replaces:** Render 5b's plan to close the windows, which was never built.
+**Must keep working:** Today a device that is unplugged leaves its last values in place (Render 5a). That is what Alan wants, so check it and keep it. One alike stick must never quietly take the place of another. Reading the devices for a match changes nothing for the Vizlets that are on, and nothing is sent to a game. The window of a Vizlet stays open when a stick is unplugged, so Desktop+ and OBS do not lose it.
+**Done when:** a Vizlet made with another device opens with that node marked and still draws; picking a device on it, and dropping one on it, both open the list with the same numbers filled in, and what that device lacks says "to match"; changing a line moves all wires of that Signal and the names in the formulas, and nothing else; picking a Signal that another line has makes the two trade places; moving an axis or pressing a button sets a line, an axis is refused for a button's line, and a stick that only trembles sets nothing; the list opens again after a restart with the old names in it; after two changes, picking the first device puts every wire back; another node of the old device stays as it was; it works in the same way for a device the user owns; a single axis dropped on one line takes over that one, and a button is refused there with a short message; a known device that is only unplugged is not marked; and pulling a stick's cable while its Vizlet is on freezes the drawing, leaves the window open and puts one line in Problems, and plugging it back in makes the drawing carry on by itself.
+**Depends on:** 3a, 5.
+
+#### 4. Properties on the Engram node: todo
+
+**Today:** the node shows a title and a piece. Everything is edited in the Selected Node panel.
+**Produces:** the folding sections WHAT IT DRAWS and LOOK on the node, and Visible under the title. Number boxes that can be typed in, dragged and stepped, for every node from here on. Fill alpha, Outline alpha and Outline colour are new. The two anchors, overall opacity, shadow, gradient and typewriter stay where they are until slices 9, 11, 15 and 17.
+The Selected Node panel shows the same values, here and in every later slice that changes a node.
+**Removes or replaces:** Nothing on the Engram is removed. The one Colour of today becomes the Fill colour, and is also the Outline colour until the user picks another **(ours)**.
+**Must keep working:** Every shape looks the same as before the slice. All settings keep their ranges. The font list, bold, italic, Wrap Width, alignment and Lines grow on a Text. The Selected Node panel can still change everything it can now.
+**Done when:** every shape can be set up on its node without the panel, a change in one shows in the other, and sections fold and remember it.
+**Depends on:** 3.
+
+#### 5. In Synapse switches and Synapse properties: todo
+
+**Today:** the "Engram properties" box has fixed property rows and "+ More".
+**Produces:** a switch per Engram property; the renamed box, whose property rows are what is switched on; an unwired property row showing the value from its node; "Filled only", a button on the box that shows only the property rows with a Signal or a formula. What each kind of Signal does on each kind of property row, and which Engrams a property row changes, is in 1.4. The Synapse's own X, Y and Rotation property rows stay until slice 9, Opacity until slice 15 and Glow until slice 18. Property rows for settings picked from a list come in slice 7. The Outputs side goes, and the title says SYNAPSE for every Synapse. The panel's lists of input pins and Object pins go. Locals are called Variables everywhere the user sees the word. A property row can take several Signals, each with its own ×.
+**Removes or replaces:** The fixed property rows and "+ More"; the Synapse's own Colour and Text property rows, which now come from the Engram's switches; the Outputs side with every value output (number, text, colour, on/off and any other the code has), their pull-off pieces and the wires from them, and with it Synapses that only hold constants. The drawing's own pull-off piece stays. Also removed: the words MOTOR and SENSORY in the title; the lists of input pins and Object pins in the panel; the word Locals on screen. The Synapse's own X, Y, Rotation, Glow and Opacity property rows **stay** for now, as does "drop a Signal or value here" (until slice 6).
+**Must keep working:** The Variables (Locals in the app today), in the panel: only their name on screen changes. Invert and Fit / Pixels on X and Y. A drawing going from one Synapse into another, and the next one still changing the Engrams in it. Resizing the node. On a Vizlet made after slice 3, a property whose property row was in use gets its switch turned on by itself, so the drawing does not change **(ours)**. What makes a NeuroNode LIVE is still worked out the same way.
+**Done when:** switching a property on adds its property row at once, switching it off removes the property row and the Engram's own value applies, a Signal on a number property row drives the drawing, a needle follows a stick from two Signals on its Rotation property row, a property row with one Signal looks as it does today, a dot moved by one Synapse is turned red by a button on the Fill colour property row of a second one, and with that property row empty it keeps the colour it came with; and a Signal on a colour property row goes between the Engram's colour and one picked beside it (the mockup refuses this, and the plan wins); a Synapse has one pull-off piece, its drawing, and no way to send a value to another Synapse; the word Locals is nowhere on screen, and Variables made before the change still work; with two Engrams and a property switched on in one of them, the other does not change.
+**Depends on:** 4.
+
+#### 6. Vizlet Width and Height in every Synapse: todo
+
+**Today:** the Vizlet node has two pull-off pieces for them, and Synapses have a socket for loose Signals and values.
+**Produces:** the two property rows first in every Synapse; the names `VizletWidth` and `VizletHeight` readable in an Engram's number boxes and in a Synapse's formulas (a shape's own formula follows in slice 22); the Vizlet node's two pieces and the D54 socket removed.
+**Removes or replaces:** The two pull-off pieces on the Vizlet node, and the socket "drop a Signal or value here" with its list of other inputs.
+**Must keep working:** The boxes for X, Y, width and height and the switches on the Vizlet node. A drawing still follows a resize while the window is being resized. Reading the size does not make a NeuroNode LIVE. What went through the socket before, such as a chat line and its author in one formula, now works by dropping both on the Text property row.
+**Done when:** an Engram set to the Vizlet's width follows the window as it is resized, with and without a Synapse, and a property row that compares the two switches as the window goes from tall to wide.
+**Depends on:** 5. Its property rows take several Signals, which is the way in once the socket is gone.
+
+#### 7. The new outline, and settings picked from a list: todo
+
+**Today:** an outline with a thickness only. StarCalc cannot name the options of a list.
+**Produces:** outline alignment, style and spacing. Takes over the outline part of Render 13f. An In Synapse switch on every setting picked from a list, except Shape, and option names in StarCalc. The colour picker Alan decided on earlier (D29, D48): saved swatches first, then any colour, with Add to palette. It is used wherever a colour is picked. That it comes in this slice is **(ours)**. Until then the colour button of today stays.
+**Removes or replaces:** Nothing. The outline of today becomes Centre, Solid.
+**Must keep working:** Thickness, and how an outline looks now with nothing changed. The Line's and the Path's own Dashed settings stay as they are, since merging the line shapes is for after 0.5. When a Line or a Path has both, its own Dashed setting is used **(ours)**.
+**Done when:** each alignment and style looks right on a circle, a star and a line; a button turns a solid outline dashed, with the two pickers and with a formula; a colour saved to the palette is there after a restart; and a mistyped option name gives a message that lists the real ones.
+**Depends on:** 5.
+
+#### 8. A NeuroNode's list of drawings: todo
+
+**Today:** exactly one drawing.
+**Produces:** any number of Synapses and Engrams in one NeuroNode, in one list with a socket for the next one; dragging a connection up or down to change what is in front; new ones landing as in 1.4; the same dragging for the NeuroNodes on the Vizlet node; LIVE or STATIC shown.
+**Removes or replaces:** The rule that a NeuroNode takes one drawing, and that a new one takes the place of the old.
+**Must keep working:** A NeuroNode with one drawing looks as before. Its name and its Visible switch. The order of the NeuroNodes on the Vizlet. The same Engram can be drawn twice, through two Synapses.
+**Done when:** three Engrams and two Synapses draw in one layer in the order of the list, dragging any of them changes the picture at once, an Engram can be put above a Synapse, the order survives a restart, and unplugging one leaves the rest.
+**Depends on:** 4.
+
+### Stage B. New nodes
+
+#### 9. Kinesis with Transform: todo
+
+**Today:** Position and Rotation are the Synapse's own property rows. There is no scale. The Engram has two anchors.
+**Produces:** the Kinesis node with its piece, plugging into a Synapse only, one per Synapse, with no socket for an Engram; Position, Rotation, Scale and one Pivot (9 dots and typed numbers, may lie outside the box) with switches; the Engram's two anchors gone; the Synapse's own X, Y and Rotation property rows gone. The Fit / Pixels button on the Kinesis and on the Synapse's property rows, always in step, with a percentage in the number box while in Fit. The names `kinesis.PositionX` and so on in formulas. Invert stays on the position property rows. The stop at the Vizlet's edge now applies to the new pivot.
+**Removes or replaces:** The Synapse's own X, Y and Rotation property rows, the Engram's size anchor and rotation pivot, and the names `engram.X`, `engram.Y` and `engram.Rotation`. The Bar grows from its centre unless a Kinesis sets the pivot (1.9).
+**Must keep working:** How Fit and Pixels work out a place, the stop at the edge, and Invert. A Text keeps its box (D57): its words wrap at Wrap Width or at the window and never run off it. An Engram with no Kinesis sits in the centre. The ways to play (2.1).
+**Done when:** dropping a second Kinesis asks whether to reset the first, and No changes nothing, and the second one is gone from the graph; pressing Fit / Pixels on the Kinesis changes it on the Synapse, and the other way round, and the drawing does not move; 100% in Fit is the edge in a window of any size; a stick alone on Position X goes edge to edge in Fit, half as far with `/ 2`, and 1 pixel each way in Pixels; a dot follows a stick, and is half visible when the stick pushes it to the edge; an Engram sits off-centre through a Synapse with a Kinesis and no Signal; two Engrams on one Synapse each turn around their own pivot; the same two turn as one picture through a second Synapse, and **Alan has tried that and said whether it is too clumsy**; a bar fills from its left end; a needle turns around a point outside itself; Scale grows a drawing around its pivot; and dropping an Engram on a Kinesis, or a Kinesis on a NeuroNode, is refused with a message.
+**Depends on:** 5.
+
+#### 10. Text box and Text canvas: todo
+
+**Today:** one Text shape.
+**Produces:** the two shapes as in 1.4, with the same setting names on screen and in formulas.
+**Removes or replaces:** The one Text shape. A Text that exists becomes a Text box **(ours)**.
+**Must keep working:** Both shapes keep all of today's Text: installed fonts with the bundled one when a font is missing, bold, italic, Font Size, Wrap Width, alignment, Lines grow, and several lines (D55 to D57). Numbers in text through `format()`. The ways to play (2.1).
+**Done when:** a Text box shows its words straight into a NeuroNode, a new canvas is blank with an empty formula, and typed words never reach a canvas.
+**Depends on:** 5.
+
+#### 11. Kinesis effects, first set: todo
+
+**Today:** Typewriter is a setting on the Text Engram.
+**Produces:** the way effects run and combine; the effects' lines on the node as in 1.4, with the value always showing and the In Synapse switch turning the effect on; Typewriter moved to Kinesis; Fade in; Wave.
+**Removes or replaces:** Typewriter and its speed on the Text Engram.
+**Must keep working:** The Typewriter's rules (D55, D56): letters that are not there yet keep their place, so the words never jump, and with a chat history only the new line is typed. The ways to play (2.1).
+**Done when:** the node is the same length with effects on and off, a value is grey until its switch is on, a Wave whose height is 0 does not move or redraw, a button starts and stops it through a formula, all three run together on one text, they replay when the words change, and nothing keeps redrawing once they finish, apart from Wave. **To check on screen, in all the ways to play:** a Wave and a Fade in run smoothly while the game has focus.
+**Depends on:** 9, 10.
+
+#### 12. Kinesis effects, second set: todo
+
+**Produces:** Slide in, Leave the same way, Shake, Scroll long lines.
+**Removes or replaces:** Nothing.
+**Must keep working:** The effects from slice 11, alone and combined. Text does not wrap again while it slides past the edge **(ours)**. A Vizlet's window still closes at once when it is switched off. The ways to play (2.1).
+**Done when:** each works alone and with the others, on a shape and on text; a drawing leaves when Visible goes off or its plugin item ends, and stays up until it has finished leaving; and Slide in starts outside the window.
+**Depends on:** 11, 13. The list of effects is as in 1.4.
+
+#### 13. Plugin node, with YouTube describing itself: todo
+
+**Today:** each YouTube field is its own node, from a list inside StarVizion.
+**Produces:** one description a plugin fills in (items, groups, types, how to use them, kind of effect, and what its connection needs); YouTube filling it in; the Plugin node built from it; the plugins as icons under Plugins in Input sources, and the node made by dragging one onto the graph; the connection opening under a streaming plugin's icon when it is clicked, in place of today's YouTube tab; the one-node-per-field nodes removed.
+**Removes or replaces:** The nodes for single YouTube fields, the YouTube tab in the left pane, and the list of fields inside StarVizion.
+**Must keep working:** The connection, its messages and reconnecting; all of today's fields under the same names in formulas; the seconds of a Showing and the lines of a history, set on the node; the Try buttons and typing your own; the key, which is never logged. The public plugin interface is only added to, never changed in a way that breaks a plugin (`CLAUDE.md`).
+**Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, two YouTube nodes work in one graph, and YouTube can be connected and tried from its icon with no node on the graph.
+**Depends on:** 3a, 5. The description affects the public plugin interface, so the plan is shown to Alan and Krondor before it is built.
+
+#### 14. Plugin items in the Synapse: todo
+
+**Produces:** the switched-on items as buttons at the Canvas property row, dragged or double-clicked into the formula, with the live result under it.
+**Removes or replaces:** Nothing.
+**Must keep working:** Typing a formula by hand on the Canvas property row, `format()`, and joining texts with `+`.
+**Done when:** "author: message" can be built without typing a name, and shows a live chat line in the Vizlet.
+**Depends on:** 10, 13.
+
+#### 15. Glia with opacity and drop shadow: todo
+
+**Today:** opacity and shadow are on the Engram, and the Synapse has its own Opacity property row.
+**Produces:** the Glia node with its piece, plugging into a Synapse only, and folding groups; overall opacity; drop shadow. Both leave the Engram and the Synapse.
+**Removes or replaces:** Opacity and drop shadow on the Engram, and the Synapse's own Opacity property row with the name `engram.Opacity`. Glow, edge fade and gradient on the Engram stay until slices 17 and 18.
+**Must keep working:** How a shadow and opacity look now. Fill alpha and Outline alpha stay on the Engram. A Vizlet with a see-through background stays see-through. The ways to play (2.1).
+**Done when:** turning on the shadow's main switch shows it with no Signal on the property row; its other values come from the Glia; a number typed on the property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from the graph; one Glia gives two Engrams on a Synapse the same shadow, and a Signal can drive the opacity. **To check on screen, in all the ways to play:** a drop shadow and a half see-through drawing look right, without a box or an edge around them.
+**Depends on:** 5, 9, whose question about a second one it uses too.
+
+#### 16. Trial: can we draw glow, blur and blending: todo
+
+**Today:** none of these has ever been drawn.
+**Produces:** a throwaway trial and a short report: glow, blur and the blend modes in a see-through Vizlet window on Windows and Linux, and in every way to play from section 2.1, with what each costs. What cannot be done well on Windows is brought to Alan, and on Linux to Krondor.
+**Removes or replaces:** Nothing. No part of the trial goes into the app.
+**Must keep working:** The app is not touched.
+**Done when:** Alan has seen the trial on the desktop **and in the headset**, with Elite Dangerous running, and has seen the report. The effects have to be see-through in every way to play, OBS included, with no box around them, and must not make the game stutter. Slices 18 and 19 use only what passed in all of them. If something works in one and not in another, that goes to Alan. What works on Linux, and what to do there if it does not, Krondor decides.
+**Depends on:** nothing. It is thrown away afterwards, so it can start early.
+
+#### 17. Gradient on Glia: todo
+
+**Today:** on the Engram, five stops at most.
+**Produces:** the gradient bar as in 1.4, linear and radial, any number of stops; angle and amount driven from a Synapse; the Engram's gradient removed.
+**Removes or replaces:** The gradient on the Engram, and the rule about reading `engram.Colour` from an Engram with a gradient (D41), which has no use after this.
+**Must keep working:** A gradient from left to right looks as it does today. An Engram's one colour. The ways to play (2.1).
+**Done when:** stops can be added, moved, removed and coloured on the bar, and an axis can drive the amount.
+**Depends on:** 15.
+
+#### 18. Glow, inner glow, blur and edge fade: todo
+
+**Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
+**Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.
+**Must keep working:** Shapes without a Glia look the same and cost the same to draw as before. The ways to play (2.1).
+**Done when:** each looks right on a shape, a line and text, a glow with no colour of its own takes the Engram's colour, and a Signal can drive the glow. **To check on screen, in all the ways to play:** a glow, a blur and a faded edge look right, without a box or an edge around them.
+**Depends on:** 15, 16.
+
+#### 19. Blend modes, tint, pulse and flicker: todo
+
+**Produces:** the rest of Glia.
+**Removes or replaces:** Nothing.
+**Must keep working:** The effects of slices 15, 17 and 18, alone and combined. Opacity. The ways to play (2.1).
+**Done when:** each works alone and with a glow, and an idle Vizlet with no pulse does not redraw. **To check on screen, in all the ways to play:** a blend mode, a tint and a pulse look right. A blend mode blends only with what is in the same Vizlet, and never with the game behind it **(ours)**.
+**Depends on:** 16, 18.
+
+#### 20. Copies and the Multiplier: todo
+
+**Today:** not built. `Plan-Synapse-Copies.md` describes an older design and must not be built.
+**Produces:** the Copies switch and the Multiplier box on the Synapse, as in 1.4; the count lines, the six words and `spread()` in StarCalc; `OffsetX` and `OffsetY`; an Engram's new name following in the box; a clear message with its line number for a mistake, more than 100 copies included. It copies Engrams only.
+**Removes or replaces:** Nothing in the app.
+**Must keep working:** A Synapse with Copies off draws exactly as before. Several Engrams on one Synapse keep their order. The ways to play (2.1).
+**Done when:** four circles make range rings that follow the window; `Dot * (5, 3)` makes an even grid; a Kinesis moves all the copies together; when the Kinesis position reaches the Vizlet's edge it stops, while copies spaced further out go over it; one property that Glia adds, such as opacity, differs per copy; switching Copies off draws each Engram once and keeps the text.
+**Depends on:** 9, 15.
+
+#### 21. Chat history and the Super Chat queue: todo
+
+**Today:** chat history exists as a field. Super Chats replace each other.
+**Produces:** history as an item in the Chat group with its number of lines; each item's Showing deciding how long it stays; and what Krondor decides for how history looks, for Super Chats that arrive together, and for any special look of Super Chats and memberships. Start by asking Krondor those three.
+**Removes or replaces:** How Super Chats replace each other today, if Krondor decides on a queue. In the mockup, Super Chats are in the chat history too. In the app they are not (D56). Krondor decides that as well.
+**Must keep working:** Every field from slice 13. The time a Showing lasts. A quiet stream costs nothing.
+**Done when:** several past chat lines show at once, an item leaves when its Showing time is up, and three Super Chats sent together behave as Krondor decided.
+**Depends on:** 13, and Krondor's answers. It does not wait for a mockup.
+
+### Stage C. Editors
+
+#### 22. Editable shape formulas: todo
+
+**Today:** planned as StarCalc 6.
+**Produces:** the read-only STARCALC section on the Engram's node (1.4). What StarCalc 6 describes, with `VizletWidth` and `VizletHeight` readable in a shape's formula, and lines such as `BendAmount = 20` that set an Engram's own properties, with maths on its other settings such as `Width = Radius * 2`, the choice sign `? :`, and formulas in a Path's points. An In Synapse switch for each Path point. Names the user adds to a custom shape's formula, each with a box and an In Synapse switch. Untouched presets keep their built-in drawing. Time, Signals, `smooth()` and `rising()` are refused in an Engram, with a message that says to use a Synapse.
+**Removes or replaces:** Nothing. An untouched preset keeps its built-in drawing.
+**Must keep working:** All presets look the same before and after. Formulas on Synapses, with time, `smooth()` and `rising()`, work as before.
+**Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a stick moves one point of a Path and leaves the others, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, a Path's points can switch from an upright to a lying layout, and a property set in the text is the same value as on the node.
+**Depends on:** 5, 6.
+
+#### 23. Engram editor: todo
+
+**Produces:** the shared StarCalc area in 1.5, offering an Engram's pieces, and the editor in 1.5a around it, in a tab opened by Edit on the node, without the grid tiles.
+**Removes or replaces:** Nothing. The Engram can still be changed on its node and in the panel.
+**Must keep working:** The Vizlet's tab, its graph and its zoom. The Vizlet's window shows every change at once. An Engram that feeds two Synapses changes in both.
+**Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; the preview's window can be made tall or wide to test formulas; every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
+**Depends on:** 4, 7, 10, 22, 26.
+
+#### 24. Grids: todo
+
+**Produces:** the Grid shape in Lines, Dots and Polar, and the four grid tiles.
+**Removes or replaces:** Nothing.
+**Must keep working:** The other shapes and their tiles.
+**Done when:** a grid fills the Vizlet with no Synapse and follows a resize. It is for plain backgrounds; repeating a drawing is the Multiplier's job. Cells can be set by count or by size **(ours)**.
+**Depends on:** 6, 23.
+
+#### 25. Synapse editor: todo
+
+**Produces:** the editor in 1.6, in a tab opened by Edit in the title bar, with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
+**Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.
+**Must keep working:** Variables keep their order, and each can use the ones above it. Errors show where they are typed. A formula with an error keeps the last good value in the Vizlet.
+**Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, the StarCalc area and its pieces are there on a Synapse with nothing plugged in, the preview's window can be made tall or wide, Try it never changes the real Signals, the left pane lists what is attached and nothing else, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.
+**Depends on:** 3a, 7, 9, 13, 15, 20, 23, 26.
+
+#### 26. Editor layout: todo
+
+**Today:** close to this already, without folding panes, the Library tab, the one-row toolbar, or tabs for anything but Vizlets.
+**Produces:** the layout in 1.3, with a row of tabs that can hold other things than a Vizlet, each with its own left pane, ready for the Engram and Synapse editors (slices 23 and 25); the zoom controls and the rules for zooming in 1.3. The Library tab and "+ New Vizlet from template" are added by slices 28 and 30.
+**Removes or replaces:** The older arrangement of buttons and panels, but nothing that can be done with them. Double-clicking empty graph space no longer fits the graph, because Fit all does. Opening a graph no longer fits it each time, only the first time.
+**Must keep working:** Tabs side by side and floating, and the whole layout coming back at the next start (D46), the main window moving to a screen that is there included. Renaming a tab with a double-click. × on a tab closes the tab and not the Vizlet. Output Log, Problems and the two counters. Always on top, click-through and locked. This slice does not touch the windows of the Vizlets.
+**Done when:** the right pane starts folded, both panes fold and remember it, no open Vizlet gives a blank graph, and a test tab with its own left pane can be opened beside a Vizlet's, closed, and closes with it; the right pane is hidden on that tab and comes back as it was on the Vizlet's; clicking, dragging nodes and folding a tall node leave the zoom and the place as they were, also with a node far outside the view; Fit all brings every node into view; scroll bars show when something is outside it; two Vizlets each keep their own zoom, also after a restart. Vizlet Window has what Render 11 lists, with two exceptions: the list of HoloFrames waits for slice 31, and "When to show" waits until a plugin reports game modes **(ours)**.
+**Depends on:** 3. Later node slices add their own toolbar buttons.
+
+#### 26a. Settings dialog and themes: todo
+
+**Today:** the gear does nothing, and the app has one dark theme.
+**Produces:** the Settings dialog in 1.2a, with the four themes: dark, light, colour-blind friendly and high contrast. The other items that `ui-layout.md` lists under Global Settings are not part of this slice. The moving dashes on Signal wires, with their switch. Report what the dashes cost.
+**Removes or replaces:** The gear that does nothing.
+**Must keep working:** The dark theme looks as the app does now. The bottom bar's counters still go to 0 when nothing changes: the dashes redraw only the main window, never a Vizlet, and are not counted **(ours)**.
+**Done when:** a theme applies at once and is remembered; every screen, node and puzzle piece is readable in all four; in the colour-blind friendly one, nothing depends on telling two colours apart; Vizlets look the same in each; and the dashes run from the Signal to the property row, can be switched off, and stop while the main window is hidden.
+**Depends on:** 26. It comes before the start screen, so the new screens are built with themes in mind.
+
+### Stage D. Library and start screen
+
+#### 27. Start screen: todo
+
+**Today:** three panes with a plain list of Vizlets.
+**Produces:** the layout in 1.2 with poster cards. The HoloFrames and Library columns are empty until slices 28 and 31.
+**Removes or replaces:** The plain list, the Properties column, and the Library button in the bottom bar.
+**Must keep working:** StarVizion asks before it deletes a Vizlet, as Render 6 planned. Turning a Vizlet on and off, opening it with a double-click, the names of new Vizlets, and which windows come back at the next start. What the Properties column was for stays reachable on the Vizlet node and the Vizlet Window tab. The ways to play (2.1).
+**Done when:** a Vizlet can be made, turned on, renamed, duplicated, deleted and opened from its card, and LIBRARY and EDITOR swap in place and keep their state.
+**Depends on:** 3, 26a.
+
+#### 28. The Library: todo
+
+**Today:** not built.
+**Produces:** saving Vizlets and nodes to the User Library, read-only templates, previews as in 1.4, filters and search, in both the start screen's column and the editor's tab. Using an item makes a copy, with the + or by dragging the card. The Cortexes filter waits for slice 35.
+**Removes or replaces:** Nothing.
+**Must keep working:** + Engram, + Synapse and the other buttons still make an empty new node, not a copy from the Library. Deleting something in the Library never touches a Vizlet, and the other way round.
+**Done when:** a Vizlet card dragged from the Library onto the Vizlets column makes a Vizlet there, which a double-click opens in the EDITOR; an Engram card dropped there is refused with a message; changing a copy never changes the Library's item, and templates cannot be changed or deleted.
+**Depends on:** 2, 3, 26, 27. One Synapse card. Cards for Kinesis, Glia and Plugin are added by slices 9, 15 and 13, whichever come after this one.
+
+#### 29. Vizlet templates, including YouTube chat: todo
+
+**Produces:** the templates that ship, in the template section of the database. YouTube chat and the throttle gauge are required. The others come from the mockup's list, plus the simpler throttle gauge, range rings and a dot grid **(ours)**. Each is built with as few nodes and wires as it can be, since people will copy how it is made.
+**Removes or replaces:** Nothing.
+**Must keep working:** Vizlets of the user are never changed when the templates are added or replaced.
+**Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
+**Depends on:** 3b, 14, 20, 22, 23, 24, 28.
+
+#### 30. New Vizlet from template: todo
+
+**Produces:** the toolbar button and its list.
+**Removes or replaces:** Nothing.
+**Must keep working:** + New Vizlet still makes an empty one, whose window opens at once.
+**Done when:** picking a template opens the user's own copy in the editor.
+**Depends on:** 29.
+
+#### 31. HoloFrames: **blocked** (after 0.5, once there are Vizlets to build them from)
+
+**Today:** not built (Model 3).
+**Produces:** making a HoloFrame, also by dragging its card from the Library onto the HoloFrames column, dragging Vizlets into it, turning it on and off, and one or two HoloFrame templates.
+**Removes or replaces:** Nothing.
+**Must keep working:** A Vizlet that is in no HoloFrame works as before.
+**Done when:** a Vizlet in two HoloFrames behaves as the HoloFrame doc says, and a template makes the HoloFrame and its Vizlets.
+**Depends on:** 27, 29, and that talk, which also settles where the settings go. No other slice waits for it.
+
+#### 32. Twitch, and combined streaming chat: **blocked** (left for later, section 1.8)
+
+**Today:** there is no Twitch code in the app.
+**Produces:** Twitch as a plugin that describes itself, then the Twitch chat and streaming chat templates.
+**Removes or replaces:** Nothing.
+**Must keep working:** YouTube, alone and beside Twitch.
+**Done when:** a live Twitch line shows in the template, and the combined one shows both.
+**Depends on:** 13, 29, and a decision on whether Twitch is built in. It is Krondor's to build (Alan). It starts by checking what Twitch offers now, and Alan agrees the list. No other slice waits for it.
+
+#### 33. Undo and Redo: todo
+
+**Today:** not built (Render 7). The two arrows in the top bar are always off and do nothing. Alan expected them to work.
+**Produces:** what Render 7 describes, covering everything built so far. The arrows stay lit for as long as there is something to undo or redo, also after the change has been saved.
+**Removes or replaces:** Nothing.
+**Must keep working:** A change is still saved by itself. Undo saves the older state again like any other change. Keys such as Ctrl+Z in a text field undo the typing there.
+**Done when:** Render 7's tests pass; a deleted Vizlet comes back; and after a change has been saved and the app left alone for a minute, Undo is still lit and still undoes it.
+**Depends on:** 3, 5, 8. It comes early, right after the new Engram, Synapse and NeuroNode boxes, so that Alan can test with it. The exact place is **(ours)**.
+
+#### 36. Export and import: **after 0.5** (Alan)
+
+**Today:** not built (Model 4).
+**Produces:** saving a Vizlet, a Cortex, an Engram or a Synapse to a file without serial numbers, and bringing such a file in, by a button or by dropping it on the window. What comes in is always a new, separate copy, with fresh ids, and a name that is taken gets a number. A device arrives as a marked node (section 1.4).
+**Removes or replaces:** Nothing.
+**Must keep working:** Vizlets that are there already never change when a file is brought in.
+**Done when:** a Vizlet exported on one computer opens on another with everything in it, and its marked device shows its name, model, numbers and Signal names; the file has no serial number in it; importing the same file twice gives two separate Vizlets; and a damaged file, or one from a newer version, is refused with a clear message and changes nothing.
+**Depends on:** 3, 3b, 28, 35.
+
+#### 37. Backups, and putting things back: **after 0.5** (Alan)
+
+**Today:** not built.
+**Produces:** what section 1.6a says about backups: one a day by itself, a limit the user sets, a button for the user's own, and putting back everything or single parts.
+**Removes or replaces:** Nothing.
+**Must keep working:** Saving goes on while a backup is made, and a flight is not disturbed.
+**Done when:** a second start on the same day makes no second backup; at the limit only the oldest automatic one goes, and the user's own ones stay; and one deleted Vizlet can be put back without changing the others.
+**Depends on:** 3.
+
+### Stage E. Cortexes
+
+#### 34. Cortexes in the graph: todo
+
+**Today:** a graph can store groups, but the editor cannot make them.
+**Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; opening and closing it; the closed box with its name, preview and sign of its parts; a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4; the wires inside it shown while it is open; copying it within a Vizlet and to another. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.
+**Removes or replaces:** The word group, in the program and in what is saved.
+**Must keep working:** The drawing does not change when a Cortex is made, opened, closed or ungrouped, and neither does the order in a NeuroNode. Nodes keep their names, settings and wires.
+**Done when:** a Device, a Synapse and an Engram fold into one box and still draw through a NeuroNode; two Signals from a Device left outside get a named piece each, and two drawings going out get one each; opening it gives back the same layout; the Synapse inside the closed Cortex plugs into another Synapse from its piece on the box, and a Kinesis there turns its drawing; and editing a copy in another Vizlet leaves the first unchanged; and that copy does not bring the two outside Signals along, but keeps an empty place for each that takes a new one.
+**Depends on:** 3a, 8, 9, 13, 15. It does not need the Library, so it can move earlier.
+
+#### 35. Cortexes in the Library: todo
+
+**Today:** not built.
+**Produces:** saving a Cortex to the User Library, the Cortexes filter, its card as in 1.4, and dragging it onto a graph as a separate copy.
+**Removes or replaces:** Nothing.
+**Must keep working:** The Library from slice 28, with its Vizlets and nodes.
+**Done when:** a throttle Cortex saved from one Vizlet works in another once a Signal is dropped on its empty place; one that has an unknown device inside it shows that device as missing, and works once another device is picked and its Signals are matched; and changing either never changes the other or the saved one.
+**Depends on:** 3b, 28, 34.
+
+## The database
+
+*Section 1.6b of the plan, copied here because slice 3 starts by going through it with Krondor and then brings it into line
+with the answers. The rules it has to keep are in section 1.6a and D77. All of it is **(ours)**, a proposal.*
+
+Where the questions at the end of this section come out differently, the answers win over this section. We tried these tables and the example below in SQLite: making the Vizlet, copying it to the Library, exporting and importing it, and deleting it all worked.
+
+#### The columns
+
+```sql
+CREATE TABLE about (
+  app_version TEXT NOT NULL,      -- "0.5.0"
+  layout      INTEGER NOT NULL    -- goes up when the tables change
+) STRICT;
+
+CREATE TABLE items (
+  id          TEXT PRIMARY KEY,   -- made once, never changes
+  section     TEXT NOT NULL CHECK (section IN ('mine', 'library', 'template')),
+  kind        TEXT NOT NULL,      -- vizlet, cortex, engram, synapse, kinesis, glia, plugin, neuronode
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  picture     BLOB,               -- the still on the card
+  created_at  TEXT NOT NULL,      -- "2026-12-24T05:00:00Z"
+  changed_at  TEXT NOT NULL,
+  UNIQUE (section, kind, name)
+) STRICT;
+
+CREATE TABLE windows (
+  item_id       TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  x INTEGER NOT NULL, y INTEGER NOT NULL,
+  width INTEGER NOT NULL, height INTEGER NOT NULL,
+  on_top INTEGER NOT NULL, click_through INTEGER NOT NULL, locked INTEGER NOT NULL,
+  open_at_start INTEGER NOT NULL,
+  is_on         INTEGER NOT NULL  -- was it on when StarVizion last closed
+) STRICT;
+
+CREATE TABLE cortexes (
+  id      TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  name    TEXT NOT NULL,
+  is_open INTEGER NOT NULL,
+  x REAL NOT NULL, y REAL NOT NULL
+) STRICT;
+
+CREATE TABLE nodes (
+  id        TEXT PRIMARY KEY,
+  item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  kind      TEXT NOT NULL,        -- device, plugin, engram, kinesis, glia, synapse, neuronode, vizlet
+  name      TEXT NOT NULL,
+  x REAL NOT NULL, y REAL NOT NULL,
+  cortex_id TEXT REFERENCES cortexes(id) ON DELETE SET NULL,
+  settings  TEXT NOT NULL CHECK (json_valid(settings))
+) STRICT;
+CREATE INDEX nodes_by_item ON nodes(item_id);
+
+CREATE TABLE wires (
+  id        TEXT PRIMARY KEY,
+  item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  from_node TEXT REFERENCES nodes(id) ON DELETE CASCADE,  -- empty: a place that waits for a new Signal
+  from_port TEXT NOT NULL,        -- "axis 1", "button 24", "drawing"; "to match" while it waits
+  old_signal TEXT,                -- the old Signal this wire was made with, after another device was chosen; else empty
+  to_node   TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  to_port   TEXT NOT NULL,        -- "row PositionX", "engram", "kinesis", "list"
+  position  INTEGER NOT NULL      -- its place in the list; 0 is the top
+) STRICT;
+CREATE INDEX wires_by_item ON wires(item_id);
+
+CREATE TABLE devices (
+  id     TEXT PRIMARY KEY,
+  vid    INTEGER NOT NULL, pid INTEGER NOT NULL,
+  serial TEXT,                    -- empty when the device has none
+  model  TEXT NOT NULL,
+  name   TEXT NOT NULL,           -- the user's name for it
+  icon   TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE signal_names (
+  device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  kind      TEXT NOT NULL CHECK (kind IN ('axis', 'button')),
+  number    INTEGER NOT NULL,
+  name      TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (device_id, kind, number)
+) STRICT;
+```
+
+What this makes the database take care of by itself:
+
+- Deleting an item deletes its window, nodes, wires and Cortexes. Taking a node off the graph deletes its wires, as the × on a Device node has to. In SQLite this only works when `PRAGMA foreign_keys` is switched on each time the database is opened.
+- Two things of one kind in one section cannot have the same name. Two Synapses inside two Vizlets can, because those are nodes and not items.
+- A hat's four directions are buttons, with the numbers the app gives them today. So `signal_names` needs no kind of its own for them.
+- Text that is not valid JSON is refused as settings. Whether the settings make sense, such as a radius being a number, is checked by StarVizion.
+- A wire with nothing in `from_node` is the empty place a saved Cortex keeps for a Signal that was left outside. `from_port` still says what was there.
+- **Choosing another device** (section 1.4) changes the node's settings and `from_port` of its wires. Each wire also gets `old_signal`, the key of one entry in the node's settings, such as `"old_signals": {"a": {"model": "Right flight stick", "vid": 4617, "pid": 2, "signal": "axis 1", "name": "Roll"}}`. The matching list is made from the two together. A wire keeps its `old_signal` when the device is changed again, so the list always shows what the Vizlet was first made with, and the first device can be put back. The serial number of the old device is kept there as well, and left out of an exported file as everywhere.
+
+#### An example: a dot that follows the stick's roll
+
+The Vizlet "Roll Gauge" is a white dot that moves half as far as the stick. It is one row in `items`, one in `windows`, six in `nodes` and five in `wires`. Ids are shortened here.
+
+**`nodes`** (the settings are shortened too)
+
+| id | kind | name | settings |
+|---|---|---|---|
+| n1 | device | Right stick | `{"vid": 4617, "pid": 2, "serial": "B07", "model": "Right flight stick", "signals": {"axis 1": "Roll"}, "in_use_only": true}` |
+| n2 | engram | Dot | `{"shape": "Circle", "Width": 20, "Height": 20, "look": {"fill": true, "colour": "#ffffff", "alpha": 1}, "in_synapse": []}` |
+| n3 | kinesis | Dot Moves | `{"PositionX": 0, "PositionY": 0, "Rotation": 0, "unit": "fit", "in_synapse": ["PositionX"]}` |
+| n4 | synapse | Roll Dot | `{"formulas": {"PositionX": "Roll / 2"}, "steps": [], "copies": false}` |
+| n5 | neuronode | Dot Layer | `{}` |
+| n6 | vizlet | Roll Gauge | `{}` |
+
+**`wires`**
+
+| from_node | from_port | to_node | to_port | position |
+|---|---|---|---|---|
+| n1 | axis 1 | n4 | row PositionX | 0 |
+| n2 | drawing | n4 | engram | 0 |
+| n3 | kinesis | n4 | kinesis | 0 |
+| n4 | drawing | n5 | list | 0 |
+| n5 | layer | n6 | list | 0 |
+
+- **Changing the dot's width** writes one field in one row, n2.
+- **Opening the Vizlet** reads its row in `items`, and every row in `nodes`, `wires` and `cortexes` with its id.
+- **A YouTube node** would be one more row, with settings such as `{"plugin": "youtube", "version": "1", "items": {"chat.message": {"in_synapse": true}, "chat.showing": {"seconds": 5}}}`. StarVizion does not need to know those names in advance.
+- **All settings are written, also those the user never changed.** Otherwise a later version with another default would change how an old gauge looks.
+
+#### How export uses this later (slice 36)
+
+Alan's idea (2026-12-23), from Krondor's tables in Elite Intel: the settings are JSON in a field already, so exporting is mostly taking them out as they are. That holds. An exported file is one JSON text:
+
+```json
+{
+  "starvizion": "0.6.0",
+  "layout": 1,
+  "item": { "kind": "vizlet", "name": "Roll Gauge", "description": "" },
+  "window": { "width": 250, "height": 250, "on_top": 1 },
+  "cortexes": [],
+  "nodes": [
+    { "id": "n1", "kind": "device", "name": "Right stick", "x": 20, "y": 20,
+      "settings": { "vid": 4617, "pid": 2, "model": "Right flight stick", "signals": { "axis 1": "Roll" } } }
+  ],
+  "wires": [
+    { "from_node": "n1", "from_port": "axis 1", "to_node": "n4", "to_port": "row PositionX", "position": 0 }
+  ]
+}
+```
+
+(Only the first node and wire are shown.)
+
+- **Export** takes the item's rows from each table and puts each node's settings in unchanged, except that serial numbers are left out, also the ones of old devices. Whether the Vizlet is on is left out too.
+- **Import** gives everything a new id, changes the wires to match, and adds a number to a name that is taken.
+- Saving to the Library, using a template and duplicating a Vizlet do the same steps without the file. They are built in slices 3 and 28, so most of export is done by then.
+- The layout number tells an importing StarVizion whether to convert the file first, with the same steps that convert the database.
+
+#### The questions for Krondor, before slice 3 is built
+
+Krondor's Claude Code asks these one at a time, each with what it recommends and why, until nothing is left open.
+
+1. **Elite Intel.** How are the tables there set up, and which fields hold JSON? What worked well, what was a nuisance, and what would you do differently now? Is there code or a way of working we should follow?
+2. **The library.** SQLite through `rusqlite`, which is MIT licensed and can build SQLite into the program, or what Elite Intel uses? How does it build on Windows and Linux?
+3. **One table for all nodes.** Does it hold up for a graph with hundreds of nodes? Which settings deserve a column of their own, because we search or sort by them?
+4. **Checking the JSON.** What happens when a setting is missing, unknown or of the wrong type when it is read: a default, a line in Problems, or the node marked as damaged?
+5. **Renaming a Signal.** Formulas use its name, also in Vizlets that are not loaded. Does renaming change the text in every formula in the database, or does the database store something that never changes and show the name in its place?
+6. **Saving.** On which thread, and are changes gathered for half a second as now? What does the user see when the disk is full, or when another program holds the database?
+7. **Two StarVizions at once.** Is a second one refused, or does it open the same database?
+8. **Undo.** Does Undo (slice 33) stay in memory as planned, or would the database help?
+9. **Pictures.** Are the stills in the database, or beside it, with hundreds of Vizlets? How large are they, and when is a new one made?
+10. **Migration.** How is a layout change numbered, written and tested? Are the changes to tables and the changes inside the JSON handled in the same way? Where does the copy go, and when is it removed?
+11. **Templates.** How do they get into their section at the first start, and how does a new version replace them?
+12. **The YouTube key.** Does it stay outside the database, or is it encrypted as in Elite Intel?
+
+## What happened to the slices already planned
+
+| Planned slice | What happens |
+|---|---|
+| Render 13e, waiting for Alan's check | No separate check of the box. Slice 5 replaces it |
+| Render 13f | The outline and the colour picker go to slice 7, and colour property rows to slice 5. Output flyouts are dropped, since a Synapse has no outputs. The moving dashes on wires (marching ants) go to slice 26a |
+| Render 5b, unplugged devices | Replaced by slice 3b. The windows no longer close |
+| Render 6, Library view | Replaced by slices 27 and 28 |
+| Render 7, Undo | Slice 33 |
+| Render 8, Signal Simulator | After this plan. It becomes an icon under Input sources |
+| Render 11, Vizlet Window and Problems | Vizlet Window goes to slice 26. Problems with "Show in graph" and Ctrl+F stay as their own slice, after 26 |
+| Model 3, HoloFrames | Slice 31, saved in the database |
+| Model 4, export and import | Slice 36, on top of the database. A device stays as a marked node with its information, not as an empty placeholder (slice 3b) |
+| Model 6 | Names go to slice 2, version stamps to slice 3, fresh ids for a clash to slice 36 |
+| Model 7 | Replaced by slice 3, the database |
+| StarCalc 6 | Slice 22 |
+| Synapse Copies plan | Dropped. Slice 20 has the new design |
+
+## Out of scope
+
+Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, sounds or any other action, Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).

@@ -8,6 +8,30 @@ Intel feature, is superseded by [Decisions — D1 and D2](DECISIONS.md).
 
 (This file keeps its old name, `vr-overlay.md`, so links to it still work.)
 
+## Windows and Linux: Who Decides
+
+*Alan, 2026-12-24 ([D79](DECISIONS.md#d79-krondor-decides-the-linux-side)).* What Alan has said about how Vizlet windows behave is about **Windows**. **Krondor decides
+the Linux side** and does not have to ask Alan, as long as nothing on Windows breaks. When the two cannot both be right,
+Krondor and Alan work it out together. A change made for one in code the other uses too is checked on both before it
+counts as done. Where Linux differs, Krondor records it in [DECISIONS.md](DECISIONS.md).
+
+## The Ways to Play (0.5)
+
+*Alan, 2026-12-24 ([D58](DECISIONS.md#d58-version-05-what-it-is-for-and-the-ways-to-play)). On Windows; on Linux Krondor decides what each needs.* One Vizlet window serves all of these
+(D32), and making one work never breaks another:
+
+| Way to play | What 0.5 promises |
+|---|---|
+| **VR** | Desktop+ captures each Vizlet's window. It is see-through and keeps moving while the game has focus or another window covers it |
+| **Borderless** | The Vizlet lies over the game, see-through and on top. With click-through on, the mouse goes to the game |
+| **Windowed** | The same as borderless. A Vizlet can also stand beside the game's window |
+| **Exclusive fullscreen** | The Vizlets are on another monitor and move there while the game has focus. 0.5 does not draw over the game |
+| **OBS** | Each Vizlet is a source of its own, see-through, and keeps moving while covered |
+
+Alan tested VR, borderless and OBS on 2026-12-14 and 2026-12-15. Windowed, and exclusive fullscreen with a second
+monitor, have not been tested. Both are checked before slice 3 of the [refactor brief](build-plan/refactor.md) changes
+anything.
+
 ## Two Kinds of Vizlet Window
 
 | Kind | For | What it is |
@@ -32,7 +56,7 @@ that.
 - **Transparent and click-through.** Clicks pass through to the game, so the overlay never takes the mouse away
   from it.
 - **Always on top**, over the game.
-- **Placed by the pilot** anywhere on the desktop. The position is saved in the Vizlet's file.
+- **Placed by the pilot** anywhere on the desktop. The position is saved with the Vizlet.
 - **Linux:** an XWayland override-redirect window that no window manager handles, the same on KDE Plasma and GNOME
   ([D52](DECISIONS.md#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager);
   replaces D16's layer-shell surface). Without XWayland it cannot stay on top or be moved.

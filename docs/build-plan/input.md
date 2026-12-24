@@ -39,6 +39,9 @@ note).
 
 Hand-off notes, newest first:
 
+- 2026-12-24 (Refactor slice 1, docs only). The [refactor brief](refactor.md) comes first until 0.5. The plan does not
+  mention slice 2 (keyboard and mouse), so it is no longer next. Whether it waits until after 0.5 is asked there.
+
 - 2026-12-13 (Render slice 13a). Windows serials: `SDL_GetJoystickSerial` is null there for sticks read through
   DirectInput, so `hid_serial.rs` asks SDL's HID list. Both VIRPIL sticks report theirs through the `signals`
   example; the T-Rudder has none. No `hidapi` crate was needed.
@@ -88,7 +91,7 @@ Done when: unit tests on plain data for normalization (min, max, centre, clampin
 The user confirms with a real stick, including unplug and replug, through an `examples/` program or log output.
 New dependencies to approve: `sdl3` (joystick subsystem only, unused features off), `tracing`.
 
-### 2. Keyboard and mouse: **next**
+### 2. Keyboard and mouse: todo (waits for Alan: in 0.5 or after)
 
 Produces: mouse buttons and axes as Signals, and opt-in global keyboard capture (D5), with key events kept out of
 logs. Not needed for 0.01.
