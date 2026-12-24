@@ -89,7 +89,7 @@ the background. Streaming 180° or 360° VR video is not supported: few viewers 
 
 ## Rendering Pipeline
 
-Built on egui (eframe) and wgpu ([D21](DECISIONS.md#d21-ui-and-rendering-egui-on-wgpu-egui-snarl-for-the-graph-redraw-only-on-change)). Each Vizlet window is its own native window (an egui viewport). Nothing is drawn while nothing changes:
+Built on egui ([D21](DECISIONS.md#d21-ui-and-rendering-egui-on-wgpu-egui-snarl-for-the-graph-redraw-only-on-change)). Each Vizlet window is StarVizion's own window, drawn with OpenGL on Windows and Linux ([D47](DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)); on Linux only the main window uses wgpu. Nothing is drawn while nothing changes:
 
 1. A Signal changes, or something that reads time ticks. StarCalc re-evaluates only the Synapses that change reaches, once ([When things run](signals-and-synapses.md#when-things-run-change-driven-evaluation)).
 2. Each affected Vizlet is drawn, whole, into each of its open windows: the overlay, the capture window, or both. Caching Static layers as textures comes later.

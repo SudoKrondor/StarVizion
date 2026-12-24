@@ -93,6 +93,17 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-24, slice 16 built, to be checked in every way to play. The report, with the table to fill in, is
+  [glow-blur-trial.md](../glow-blur-trial.md); the program is `trials/effects`, with a README on how to run it.
+  - Decided (Krondor, approving the plan): the trial is on this branch as a Cargo project of its own, which the app's build
+    and CI leave out, and it is deleted once slices 18 and 19 are built. The report stays.
+  - Found on Linux (RTX 3090): every effect and blend mode can be drawn see-through, and all pixel checks pass. Nobody has
+    looked at it over a game, in OBS, in VR or on Windows, and it has not been compiled on Windows.
+  - For slice 18: the mockup's edge fade makes thin lines and text disappear, so the trial does it another way; a glow is
+    cut off at the window's border; the mockup's sizes are twice the trial's. The report has the details.
+  - **Before slice 3 is built:** Alan's answer about Signal names ([Open questions](#open-questions)), Krondor's answers
+    about the database, and on Windows a look at today's app windowed and in exclusive fullscreen with a second monitor.
+
 - 2026-12-24, slice 2 built, to be checked on screen: renaming a Vizlet in all four places, to a free and to a taken name.
   - Decided (Krondor, approving the plan; recorded in `docs/ui-layout.md`): new nodes are numbered within their own Vizlet,
     renaming a node to a name another node has stays allowed, and capitals count. What is saved on Alan's and Krondor's
@@ -139,7 +150,7 @@ Hand-off notes, newest first:
 **Done when:** a name that is taken is refused within its kind and allowed across kinds, and new items are numbered.
 **Depends on:** nothing. It can run beside slice 1.
 
-#### 3. The database: todo
+#### 3. The database: **next**
 
 **Today:** Synapses, Engrams, NeuroNodes and Vizlets are separate files in one folder, and each device has a file for its names.
 **Produces:** what section 1.6a says, up to "After 0.5": the database with its tables (section 1.6b), the version and layout number in it, the three sections (mine, library, template), saving as changes are made, and loading only what is in use. The template section stays empty until slice 29. The code that reads and writes the separate files goes, and so do the `.svdevice` files. What was made before is not carried over. This replaces Model 7. No export, import or backups.
@@ -278,7 +289,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** turning on the shadow's main switch shows it with no Signal on the property row; its other values come from the Glia; a number typed on the property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from the graph; one Glia gives two Engrams on a Synapse the same shadow, and a Signal can drive the opacity. **To check on screen, in all the ways to play:** a drop shadow and a half see-through drawing look right, without a box or an edge around them.
 **Depends on:** 5, 9, whose question about a second one it uses too.
 
-#### 16. Trial: can we draw glow, blur and blending: **next**
+#### 16. Trial: can we draw glow, blur and blending: **built** 2026-12-24, to be checked by Alan and Krondor
 
 **Today:** none of these has ever been drawn.
 **Produces:** a throwaway trial and a short report: glow, blur and the blend modes in a see-through Vizlet window on Windows and Linux, and in every way to play from section 2.1, with what each costs. What cannot be done well on Windows is brought to Alan, and on Linux to Krondor.

@@ -1,0 +1,22 @@
+# A throwaway trial (Refactor slice 16), not part of StarVizion: see README.md.
+# WHY: its own workspace, so the app's build, its Cargo.lock and CI leave it alone.
+[workspace]
+
+[package]
+name = "effects-trial"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# WHY: the versions StarVizion builds with, so the trial draws as the app would.
+[dependencies]
+egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
+egui_glow = "=0.37.0"
+egui-winit = { version = "=0.37.0", default-features = false, features = ["x11", "wayland"] }
+glutin = { version = "0.32", default-features = false, features = ["egl", "wgl", "glx", "x11", "wayland"] }
+glutin-winit = { version = "0.5", default-features = false, features = ["egl", "wgl", "glx", "x11", "wayland"] }
+raw-window-handle = "0.6"
+
+[profile.dev]
+opt-level = 2
