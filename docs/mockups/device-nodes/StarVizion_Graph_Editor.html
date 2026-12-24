@@ -120,6 +120,9 @@
   #app.ed.sgo #left{height:min(66%,560px)!important}
 
   /* a device that is not on this computer */
+  .devicons{display:flex;flex-wrap:wrap;gap:6px;align-self:stretch}.devq{font-size:26px;font-weight:700;color:#ffb31a;display:grid;place-items:center;height:42px}.mnew select{background:var(--edit);color:var(--text);border:1px solid var(--rim);border-radius:4px;font:inherit;font-size:12px}
+  .mrow{background:var(--row);border-radius:4px;padding:4px 6px;display:flex;flex-direction:column;gap:3px;border-left:3px solid transparent}.mrow.open{border-left-color:#ffb31a}.mrow.hot{outline:2px solid var(--hot)}.mold{display:flex;align-items:center;gap:7px;font-size:12px}.mold b{color:var(--strong);overflow:hidden;text-overflow:ellipsis}.mold .piece{margin-left:auto}
+  .mnew{display:flex;gap:6px;align-items:center}.mnew select{flex:1;min-width:0;height:23px}.mnew .ebtn{flex:none;font-size:11px}.mfeeds,.mhint{font-size:11px;line-height:1.35;white-space:normal}.mlis{font-size:11px;line-height:1.35;color:#ffb31a;white-space:normal}.dsig.cand{outline:1px dashed #ffb31a;border-radius:4px;cursor:pointer}.dsig.cand:hover{background:var(--hover)}
   .miss{border:1.5px dashed #ffb31a}.miss.hot{outline:3px solid var(--hot)}.miss .title{opacity:.85}
   .qm{display:inline-flex;align-items:center;gap:4px;background:#ffb31a;color:#1b1300;font-size:11px;font-weight:700;border-radius:9px;padding:0 7px;line-height:17px;letter-spacing:0;white-space:nowrap}
   .missinfo{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;font-size:12px;align-self:stretch}.missinfo span:nth-child(odd){color:var(--weak)}
@@ -420,9 +423,10 @@ function mkSyn(id,name,engrams,left,top){return {id,name,engrams,rows:{},rowsVie
 const mkDev=(id,name,model,vid,ax,bt,nm={})=>({id,name,model,vid,sigs:[...Array.from({length:ax},(_,i)=>'Axis '+(i+1)),...Array.from({length:bt},(_,i)=>'Button '+(i+1))].map(num=>[nm[num]||'',num])});
 const DEVS=[
   mkDev('LV','Left stick','Left flight stick','VID 1209 · PID 0001 · serial A01',6,32,{'Axis 1':'LateralThrust','Axis 2':'Throttle','Axis 3':'VerticalThrust'}),
-  mkDev('RV','Right stick','Right flight stick','VID 1209 · PID 0002 · serial B07',4,20,{'Axis 1':'Roll','Axis 2':'Pitch','Axis 3':'Yaw','Button 1':'Trigger'})];
+  mkDev('RV','Right stick','Right flight stick','VID 1209 · PID 0002 · serial B07',4,20,{'Axis 1':'Roll','Axis 2':'Pitch','Axis 3':'Yaw','Button 1':'Trigger'}),
+  mkDev('TH','Small throttle','Two-lever throttle','VID 1209 · PID 0009 · serial D31',3,8,{'Axis 1':'LeftLever','Axis 2':'RightLever','Axis 3':'Dial'})];
 const SIGS={};
-const addSig=(d,di,[nm,num],i,missing)=>{const base=nm||num.replace(' ',''),piece=SIGS[base]?base+'_2':base,type=num.startsWith('Axis')?'num':'bool';
+const addSig=(d,di,[nm,num],i,missing)=>{const base=nm||num.replace(' ','');let piece=base,k=2;while(SIGS[piece])piece=base+'_'+k++;const type=num.startsWith('Axis')?'num':'bool';
   SOURCES[piece]={type,from:'signal'};return SIGS[piece]={piece,type,label:nm||num,num,n:+num.split(' ')[1],p:di*3+i*1.7,v:0,dev:d,missing};};
 DEVS.forEach((d,di)=>d.sigs=d.sigs.map((s,i)=>addSig(d,di,s,i,false)));
 /* someone else's device: a shared Vizlet brings it along with its name and the Signals it used, but it gives no values here */
@@ -528,7 +532,7 @@ const nameIn=(n,f)=>new RegExp('\\b'+n+'\\b').test(String(f||'').replace(/"[^"]*
 let sigNow=null; // an editor tab moves its Signals itself; the drawings it asks for follow those
 const sigVal=n=>{if(sigNow&&n in sigNow)return sigNow[n];const g=SIGS[n],t=performance.now()/1000;if(!g||g.missing)return g&&g.type==='bool'?false:0;return g.type==='num'?Math.sin(t*.7+g.p)*.8:(t*1.1+g.n*7.3+g.dev.id.charCodeAt(0))%53<1.5;}; // each button is pressed for a moment, now and then
 function known(s){const m={VizletWidth:S.viz.w,VizletHeight:S.viz.h};s.plug.forEach(p=>p.on.forEach(n=>m[n]=p.v[n]));
-  Object.values(s.rows).flatMap(r=>[{input:r.input},...(r.more||[]).map(input=>({input}))]).forEach(r=>{if(r.input&&!(r.input.name in m))m[r.input.name]=SIGS[r.input.name]?sigVal(r.input.name):r.input.type==='bool'?false:r.input.type==='txt'?'':0;});return m;}
+  Object.values(s.rows).flatMap(r=>[{input:r.input},...(r.more||[]).map(input=>({input}))]).forEach(r=>{if(r.input&&!(r.input.name in m))m[r.input.name]=waits(r.input)?(r.input.type==='bool'?false:0):SIGS[r.input.name]?sigVal(r.input.name):r.input.type==='bool'?false:r.input.type==='txt'?'':0;});return m;}
 function evalF(s,f,upto=s.locals.length){const m=known(s),toks=String(f).replace(GAP,'0').match(/"[^"]*"|#[0-9a-fA-F]{6,8}|(?:kinesis|glia|engram)\.[A-Za-z_]\w*|[A-Za-z_]\w*|\d+(\.\d+)?|==|!=|<=|>=|&&|\|\||[-+*\/?:()<>!%^,]|\s+|./g)||[],a=[],v=[];let js='';
   for(const t of toks){js+=t[0]==='#'?`"${t}"`:t==='^'?'**':/^\w+\.[A-Za-z_]/.test(t)?t.replace('.','_'):t;
     if(/^(kinesis|glia|engram)\./.test(t)){const o=ownRef(s,t);if(o.err)return o;const q=t.replace('.','_');if(!a.includes(q)){a.push(q);v.push(o.v);}}
@@ -615,7 +619,10 @@ function render(){
 
 function newDev(dev,only){return {id:'d_'+(++devN)+Date.now().toString(36),dev,only:!!only,axes:true,btns:true,open:[0]};}
 const devNode=id=>S.devs.find(d=>d.id===id), inputsOf=s=>Object.values(s.rows).flatMap(r=>[r.input,...(r.more||[])]).filter(Boolean);
-const nodeOf=i=>{const d=SIGS[i.name]?.dev.id;return d&&(S.devs.find(n=>n.id===i.node&&n.dev===d)||S.devs.find(n=>n.dev===d));};
+const nodeOf=i=>{const d=SIGS[i.name]?.dev.id;return d&&(S.devs.find(n=>n.id===i.node&&(n.dev===d||waitOf(n,i.name)))||S.devs.find(n=>n.dev===d));};
+/* n.match = the Signals this node's wires were made with, when another device was picked on it: dev + num = the old one, now = the number that does its job on the new device, null = still to match */
+const sigOf=(dev,num)=>devOf(dev).sigs.find(g=>g.num===num), waitOf=(n,p)=>n.match?.find(e=>!e.now&&sigOf(e.dev,e.num).piece===p), waits=i=>{const n=i&&SIGS[i.name]&&nodeOf(i);return !!n&&!!waitOf(n,i.name);};
+const nowOf=(n,e)=>(e.now?sigOf(n.dev,e.now):sigOf(e.dev,e.num)).piece;
 const usedOn=n=>new Set(S.syns.flatMap(inputsOf).filter(i=>nodeOf(i)===n).map(i=>i.name));
 const feeds=(name,n)=>S.syns.flatMap(s=>propertyRows(s).filter(r=>[s.rows[r.field]?.input,...(s.rows[r.field]?.more||[])].some(i=>i&&i.name===name&&(!n||nodeOf(i)===n))).map(r=>`${r.label} on ${s.name}`));
 const missInfo=d=>`<div class="missinfo"><span>Device</span><span>${esc(d.model)}</span><span></span><span class="weak">${esc(d.vid)}</span></div>`;
@@ -643,11 +650,12 @@ function hookDev(b,v,redo){
 const hookInfo=(b,f,d)=>{const h=b.querySelector('[data-info]');h.onclick=()=>{f();render();};if(d)b.querySelectorAll('[data-icon]').forEach(q=>q.onclick=()=>{hideTip();d.icon=q.dataset.icon;renderLeft();render();});};
 function renderDev(n){const d=devOf(n.dev),used=usedOn(n),w=document.createElement('div');
   if(d.missing){const x=nodeShell(n.id,d.name,'DEVICE','#6b3a12','#ffd9b0',qm('? missing')),b=x.querySelector('.nbody'),l=d.sigs.filter(g=>used.has(g.piece));x.classList.add('miss');x.dataset.miss=n.id;b.style.width='290px';
-    b.innerHTML=`<div class="dvsec" style="border-top:0;padding-top:0">${l.map(g=>sigRow(g,used,n)).join('')||'<span class="weak">Nothing here has a wire.</span>'}</div><span class="piece in socket misssock" style="border-color:#ffb31a;padding-left:8px;align-self:stretch;justify-content:center"><span class="n">drop your own device here</span></span>`+devInfo(d,n.info!==false);hookInfo(b,()=>n.info=n.info===false);
+    b.innerHTML=`<div class="dvtop">${devPick(n)[0]}</div>${devPick(n)[1]}${matchBox(n)}<div class="dvsec">${l.map(g=>sigRow(g,used,n)).join('')||'<span class="weak">Nothing here has a wire.</span>'}</div><span class="piece in socket misssock" style="border-color:#ffb31a;padding-left:8px;align-self:stretch;justify-content:center"><span class="n">or drop your own device here</span></span>`+devInfo(d,n.info!==false);hookInfo(b,()=>n.info=n.info===false);hookMatch(x,b,n);
     b.querySelectorAll('.piece.out').forEach(p=>p.style.borderStyle='dashed');hookDev(b,n,render);
-    tipOn(x.querySelector('.qm'),'This device came with something shared and is not on this computer.\nDrop one of your own devices on this node: axis 1 takes over axis 1, button 24 takes over button 24, and so on.');return x;}
-  const x=nodeShell(n.id,d.name,'DEVICE','#6b3a12','#ffd9b0',`<span class="x" data-devx="1" style="margin-left:auto;padding:0 4px;cursor:pointer;opacity:.75">×</span>`),b=x.querySelector('.nbody');b.style.width='290px';
-  b.innerHTML=`<div class="dvtop"><span class="on1" data-only="1" style="margin-left:auto">In use only<span class="tgl sm ${n.only?'on':''}"><i></i></span></span></div>`+devBody(d,n,used,n)+(n.only&&!used.size?'<div class="emptyhint">Nothing has a wire yet. Switch off In use only to see every Signal.</div>':'')+devInfo(d,n.info);hookInfo(b,()=>n.info=!n.info,d);
+    tipOn(x.querySelector('.qm'),'This device came with something shared and is not on this computer.\nPick one of your own devices in the list, or drop it on this node. Then choose which of its Signals does what.');return x;}
+  const x=nodeShell(n.id,d.name,'DEVICE','#6b3a12','#ffd9b0',(l=>l?qm('? '+l+' to match'):'')(listOf(n).filter(e=>!e.now).length)+`<span class="x" data-devx="1" style="margin-left:auto;padding:0 4px;cursor:pointer;opacity:.75">×</span>`),b=x.querySelector('.nbody');b.style.width='290px';
+   const lis=listen&&listen.n===n.id&&n.match?.[listen.i],lt=lis&&sigOf(lis.dev,lis.num).type,v=lis?{...n,only:false,axes:lt==='num'||n.axes,btns:lt==='bool'||n.btns}:n;
+  b.innerHTML=`<div class="dvtop">${devPick(n)[0]}<span class="on1" data-only="1" style="margin-left:auto">In use only<span class="tgl sm ${n.only?'on':''}"><i></i></span></span></div>`+devPick(n)[1]+matchBox(n)+devBody(d,v,used,n)+(n.only&&!used.size?'<div class="emptyhint">Nothing has a wire yet. Switch off In use only to see every Signal.</div>':'')+devInfo(d,n.info);hookInfo(b,()=>n.info=!n.info,d);hookMatch(x,b,n);
   hookDev(b,n,render);const o=b.querySelector('[data-only]');o.addEventListener('pointerdown',e=>e.stopPropagation());o.onclick=()=>{n.only=!n.only;hideTip();render();};tipOn(o,()=>n.only?'Only the Signals with a wire are shown. Click to see all of them.':'Click to show only the Signals with a wire, so the node gets small.');
   const c=x.querySelector('[data-devx]');c.addEventListener('pointerdown',e=>e.stopPropagation());c.onclick=()=>dropDev(n);tipOn(c,'Take this node off the graph, with its wires.');
   const t=x.querySelector('.tname');t.ondblclick=()=>editName(t,d.name,v=>nameDev(d,v));tipOn(t,'Double-click to name this device.\nEvery node of it, and its icon at left, shows the same name.');
@@ -668,18 +676,48 @@ function dropDev(n){hideTip();
   S.syns.forEach(s=>Object.entries(s.rows).forEach(([f,r])=>{if([r.input,...(r.more||[])].some(i=>i&&nodeOf(i)===n))unplug(s,f);}));
   goneDev(n);render();}
 function goneDev(n){S.devs=S.devs.filter(q=>q!==n);S.cx.forEach(c=>c.nodes=c.nodes.filter(k=>k!==n.id));S.cx=S.cx.filter(c=>c.nodes.length);moved.delete(n.id);S.multi.delete(n.id);if(S.sel===n.id)S.sel='viz';}
-/* your own device on a missing one: the node becomes yours, and every wire goes to the axis or button with the same number. What your device does not have stays behind */
-function takeDev(m,dev){const a=devOf(m.dev),b=devOf(dev),took=[],left=[];const used=a.sigs.filter(g=>S.syns.some(s=>inputsOf(s).some(i=>i.name===g.piece)));
-  const pairs=used.map(g=>[g,b.sigs.find(q=>q.num===g.num)]),same=S.devs.filter(n=>n.dev===a.id),stay=pairs.filter(p=>!p[1]).map(p=>p[0]),old=new Map(stay.map(g=>[g.piece,S.syns.flatMap(inputsOf).filter(i=>i.name===g.piece).map(i=>[i,nodeOf(i)])]));
-  S.syns.flatMap(inputsOf).forEach(i=>{const n=SIGS[i.name]?.dev===a&&nodeOf(i);if(n)i.node=n.id;});
-  same.forEach(n=>{n.dev=b.id;n.only=true;});
-  pairs.forEach(([g,q])=>{if(!q)return;S.syns.forEach(s=>swapName(s,g.piece,q.piece));took.push(g.num);});
-  stay.forEach(g=>old.get(g.piece).forEach(([i,n])=>{let k=S.devs.find(q=>q.dev===a.id&&q.was===n.id);if(!k){k=newDev(a.id);k.was=n.id;S.devs.push(k);const p=S.pos[n.id];S.pos[k.id]={x:p.x,y:p.y+230};const c=cxOf(n.id);if(c)c.nodes.push(k.id);if(moved.has(n.id))moved.add(k.id);}i.node=k.id;}));S.devs.forEach(k=>delete k.was);
-  stay.forEach(g=>left.push(g.num));S.sel=m.id;
-  toast(`${b.name} has taken over ${took.length?took.join(' and ').toLowerCase():'nothing'}.${left.length?` It has no ${left.join(' or ').toLowerCase()}, so ${left.length>1?'those wait':'that one waits'} on ${a.name}. Drop any Signal of yours on it.`:''}`);}
+const groupOf=n=>[n];
+/* another device on a node: every wire stays, and goes to the axis or button with the same number. What the new device lacks waits in the list */
+function changeDev(n,dev){hideTip();listen=null;if(dev===n.dev)return render();const L=groupOf(n),b=devOf(dev);S.syns.flatMap(inputsOf).forEach(i=>{const k=SIGS[i.name]&&nodeOf(i);if(k)i.node=k.id;});
+  L.forEach(k=>{const M=k.match||[],old=devOf(k.dev);
+    M.forEach(e=>{if(!e.now)return;const p=nowOf(k,e);e.now=null;const q=sigOf(e.dev,e.num).piece;reName([k.id],p,q);}); // back to how it came, then match again
+    const u=usedOn(k);old.sigs.forEach(g=>{if(u.has(g.piece)&&!M.some(e=>e.dev===old.id&&e.num===g.num))M.push({dev:old.id,num:g.num,now:null});});
+    k.match=M;const M2=M.filter(e=>usedOn(k).has(sigOf(e.dev,e.num).piece));if(old.missing)k.only=true;k.dev=dev;
+    k.match=M2.filter(e=>e.dev!==dev);k.match.forEach(e=>{const g=sigOf(dev,e.num);if(g&&!M2.some(q=>q.now===e.num||q.dev===dev&&q.num===e.num)){e.now=e.num;reName([k.id],sigOf(e.dev,e.num).piece,g.piece);}});
+    if(!k.match.length)delete k.match;k.mopen=true;k.pick=false;});
+  S.sel=n.id;const w=(n.match||[]).filter(e=>!e.now).length;
+  if(n.match)toast(`${b.name} is on this node now. ${w?w+(w>1?' Signals are':' Signal is')+' still to be matched: see the list on the node':'Every Signal went to the same number; change that in the list on the node'}`,!w);render();}
+const TMP='SvTmpSignal';
+/* while a name moves, nodeOf can't tell whose it is, so these go by the node that is kept on the input */
+function reName(ids,a,b){const re=new RegExp('\\b'+a+'\\b','g'),sub=f=>typeof f==='string'?f.replace(re,b):f;
+  S.syns.forEach(s=>{let hit=false;Object.values(s.rows).forEach(r=>{const l=[r.input,...(r.more||[])].filter(i=>i&&i.name===a&&ids.includes(i.node));if(!l.length)return;hit=true;l.forEach(i=>i.name=b);r.formula=sub(r.formula);});
+    if(hit&&!inputsOf(s).some(i=>i.name===a)){Object.values(s.rows).forEach(r=>r.formula=sub(r.formula));s.locals.forEach(l=>l.expr=sub(l.expr));if(s.mult)s.mult.text=sub(s.mult.text);}});}
+/* one line of the list: e gets another Signal of the device. When that one is taken, the two trade places */
+function setMatch(n,e,num){listen=null;hideTip();S.syns.flatMap(inputsOf).forEach(i=>{const k=SIGS[i.name]&&nodeOf(i);if(k)i.node=k.id;});let traded=null;
+  groupOf(n).forEach(k=>{const x=k.match?.find(q=>q.dev===e.dev&&q.num===e.num);if(!x||x.now===num)return;const was=x.now,y=num&&k.match.find(q=>q!==x&&q.now===num),a=nowOf(k,x);
+    reName([k.id],a,TMP);if(y){const b=nowOf(k,y);y.now=was;reName([k.id],b,nowOf(k,y));if(k===n)traded=y;}x.now=num;reName([k.id],TMP,nowOf(k,x));});
+  if(traded)toast(`${sigOf(n.dev,num).piece} did the job of ${sigOf(traded.dev,traded.num).piece}. ${traded.now?'The two traded places':'That one is still to be matched now'}`);render();}
+/* Move it / Press it: the next axis moved, or button pressed, on the device is the match */
+let listen=null;
+addEventListener('keydown',ev=>{if(ev.key==='Escape'&&listen){listen=null;render();}});
+const listOf=n=>{const u=usedOn(n);return (n.match||[]).filter(e=>u.has(nowOf(n,e)));};
+const devPick=n=>{const d=devOf(n.dev),src=[...new Set((n.match||[]).map(e=>e.dev))].map(devOf).filter(q=>q.missing&&q!==d),o=n.pick??!!d.missing,l=[...DEVS].sort((a,b)=>(b.model===d.model)-(a.model===d.model));
+  return [`<span class="ebtn devbtn${o?' on':''}" data-devopen="1">${d.missing?'Pick your device':'Change device'} ${o?'⏷':'⏵'}</span>`,o?`<div class="devicons">${l.map(q=>`<span class="srci${q===d?' on':''}" data-devpick="${q.id}"><span class="ic">${ICONS[q.id]}</span><span class="cap">${esc(q.name)}</span></span>`).join('')}${src.map(q=>`<span class="srci" data-devpick="${q.id}"><span class="ic devq">?</span><span class="cap">${esc(q.name)}</span></span>`).join('')}</div>`:''];};
+function matchBox(n){const l=listOf(n);if(!l.length)return '';const d=devOf(n.dev),w=l.filter(e=>!e.now),o=n.mopen!==false,froms=[...new Set(l.map(e=>devOf(e.dev).name))];
+  return `<div class="dvsec mbox" data-wait="${n.id}"><div class="dvhead" data-mopen="1">${o?'⏷':'⏵'} MATCH SIGNALS ${w.length?qm('? '+w.length+' to match'):'<span class="weak">all matched</span>'}</div>${o?`<div class="weak mhint">Made with ${esc(froms.join(' and '))}. Choose what does each job on ${esc(d.name)}.</div>`:''}${(o?l:w).map(e=>{const g=sigOf(e.dev,e.num),i=n.match.indexOf(e),num=g.type==='num',opt=d.sigs.filter(q=>q.type===g.type),lis=listen&&listen.n===n.id&&listen.i===i,f=feeds(nowOf(n,e),n);
+    return `<div class="mrow${e.now?'':' open'}"${e.now?'':` data-misssig="${g.piece}"`}><div class="mold"><b title="${esc(g.num+' on '+devOf(e.dev).name)}">${esc(g.piece)}</b><span class="weak">${g.num}</span>${e.now?'':pieceHtml(g.type,g.piece,{id:g.piece}).replace('class="piece out"',`class="piece out used" style="border-style:dashed" data-kind="${g.type}" data-node="${n.id}"`)}</div>
+     ${o?`<div class="weak mfeeds">${esc(f.join(', ')||'a row that is not shown now')}</div><div class="mnew"><select data-mpick="${i}">${opt.length?`<option value="">${e.now?'not matched':'choose one…'}</option>`:`<option value="">${esc(d.name)} has no ${num?'axes':'buttons'}</option>`}${opt.map(q=>{const t=n.match.find(x=>x!==e&&x.now===q.num);return `<option value="${q.num}" ${e.now===q.num?'selected':''}>${q.num}${q.piece===q.num.replace(' ','')?'':' · '+esc(q.piece)}${t?' (now '+esc(sigOf(t.dev,t.num).piece)+')':''}</option>`;}).join('')}</select>${opt.length?`<span class="ebtn${lis?' on':''}" data-mlis="${i}">${lis?(num?'Move an axis…':'Press a button…'):num?'Move it':'Press it'}</span>`:''}</div>${lis?`<div class="mlis">${num?'Move the axis':'Press the button'} on ${esc(d.name)} that should do this. This mockup can't feel your real device, so click its line below instead. Esc stops.</div>`:''}`:''}</div>`;}).join('')}</div>`;}
+function hookMatch(x,b,n){const p=b.querySelector('[data-devopen]');p.onclick=()=>{n.pick=!(n.pick??!!devOf(n.dev).missing);hideTip();render();};
+  tipOn(p,()=>devOf(n.dev).missing?'Pick one of your own devices to take the place of this one.':'Put another device on this node. Every wire stays, and you choose which Signal does what.');
+  b.querySelectorAll('[data-devpick]').forEach(q=>{const d=devOf(q.dataset.devpick);tipOn(q,d.id===n.dev?d.name+' is on this node now':d.missing?'Back to '+d.name+', as it came':d.name+': '+d.model+'. Click to put it on this node.');q.onclick=()=>changeDev(n,d.id);});
+  const h=b.querySelector('[data-mopen]');if(h)h.onclick=()=>{n.mopen=n.mopen===false;listen=null;render();};
+  b.querySelectorAll('[data-mpick]').forEach(s=>{s.addEventListener('pointerdown',e=>e.stopPropagation());s.onchange=()=>{const v=s.value||null;s.blur();setMatch(n,n.match[+s.dataset.mpick],v);};});
+  b.querySelectorAll('[data-mlis]').forEach(s=>s.onclick=()=>{const i=+s.dataset.mlis;listen=listen&&listen.n===n.id&&listen.i===i?null:{n:n.id,i};hideTip();render();});
+  if(listen&&listen.n===n.id&&n.match?.[listen.i]){const e=n.match[listen.i],ty=sigOf(e.dev,e.num).type;b.querySelectorAll('.dsig').forEach(q=>{const g=SIGS[q.dataset.sig];if(!g||g.type!==ty)return;q.classList.add('cand');q.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();setMatch(n,e,g.num);},true);});}}
 /* one of your own Signals takes the place of one missing Signal: every wire, and its name in every formula */
-function takeOver(p,n,node){const a=SIGS[p],b=SIGS[n];if(a.type!==b.type)return toast(`${p} is ${a.type==='num'?'an axis':'a button'}; ${n} is ${b.type==='num'?'an axis':'a button'}`);
-  S.syns.forEach(s=>swapName(s,p,n,node));tidyMissing(p);toast(`${n} has taken the place of ${p}`);}
+function takeOver(p,n,node,at){const a=SIGS[p],b=SIGS[n];if(a.type!==b.type)return toast(`${p} is ${a.type==='num'?'an axis':'a button'}; ${n} is ${b.type==='num'?'an axis':'a button'}`);
+  if(at){const k=devNode(at);if(node===at)return setMatch(k,waitOf(k,p),b.num);S.syns.flatMap(inputsOf).forEach(i=>{const q=SIGS[i.name]&&nodeOf(i);if(q)i.node=q.id;});groupOf(k).forEach(q=>{const l=S.syns.flatMap(inputsOf).filter(i=>i.name===p&&i.node===q.id);reName([q.id],p,n);l.forEach(i=>i.node=node||i.node);});}
+  else S.syns.forEach(s=>swapName(s,p,n,node));tidyMissing(p);toast(`${n} has taken the place of ${p}`);}
 /* a missing device goes away once your own Signals have taken its last wire */
 const tidyMissing=p=>{if(isMiss(p))S.devs.filter(n=>devOf(n.dev).missing&&!usedOn(n).size).forEach(goneDev);};
 /* the view: Z = zoom, cam = where the graph's 0, 0 is on the canvas. It changes only by the zoom buttons, the wheel, the bars, or when a Vizlet opens. A click, a drag or a rolled up group never changes it */
@@ -820,7 +858,7 @@ function propertyRow(s,row){
   else if(row.field==='Colour') btn=`<span class="round nohit" data-role="col">${disc(literalColour(row.formula))}</span>`;
   else btn=`<span class="lbl" title="${esc(row.label)}"${row.label.length>11?' style="width:98px"':''}>${esc(row.label)}</span>`;
   let drive;
-  if(row.drive==='plugged'){const t=row.r.input.type;drive=`<span class="chip" ${SIGS[row.r.input.name]?`title="${esc(sigTip(SIGS[row.r.input.name]))}" `:''}style="background:${dark(TC[t])};border-color:${TC[t]}"><span class="n">${esc(row.r.input.name)}</span>${isMiss(row.r.input.name)?qm('?',row.r.input.name+' is missing: '+SIGS[row.r.input.name].dev.name+' is not on this computer'):''}<span class="x" title="Unplug">×</span></span>`;}
+  if(row.drive==='plugged'){const t=row.r.input.type;drive=`<span class="chip" ${SIGS[row.r.input.name]?`title="${esc(sigTip(SIGS[row.r.input.name]))}" `:''}style="background:${dark(TC[t])};border-color:${TC[t]}"><span class="n">${esc(row.r.input.name)}</span>${waits(row.r.input)?qm('?',row.r.input.name+' is still to be matched, on the node of '+devOf(nodeOf(row.r.input).dev).name):isMiss(row.r.input.name)?qm('?',row.r.input.name+' is missing: '+SIGS[row.r.input.name].dev.name+' is not on this computer'):''}<span class="x" title="Unplug">×</span></span>`;}
   else if(row.drive==='want') drive=`<span class="chip want" style="border-color:${TC[row.r.want.type]}" title="Its Signal stood outside the Cortex, so it did not come along. Drop ${row.r.want.type==='num'?'an axis':'a button'} here."><span class="n">drop a Signal</span><span class="x" title="Take this place away">×</span></span>`;
   else if(row.drive==='formula') drive=`<span class="fxchip" title="${esc(row.r.formula)}">ƒ ${esc(short(row.r.formula))}</span>`;
   else{const o=ownValue(s,row.field);
@@ -1153,6 +1191,7 @@ function legend(){return `<div class="legend"><b>Latest change (Alan, 2026-12-23
   <b>In use only</b> makes the node small: only the Signals with a wire.<br><br>
   <b>Device Info,</b> folded at the bottom of the node, has the VID, PID, serial number and the rest. StarVizion guesses the device's icon; pick another one there. All icons are placeholders for now. <br><br>
   <b>A streaming plugin's connection.</b> Click its icon under Input Sources: its key, its address, Connect and the Try buttons open under the icons. It works with no node on the graph. Click the icon again to close it.<br><br>
+  <b>Another device on a node.</b> Change device, at the top of a device node, puts another device there. Dropping a device's icon on the node does the same. It works on a missing device and on your own. The wires stay. Match Signals lists what the wires were made with, what each one drives, and which Signal does that job now. It starts with the same numbers. Choose another one in the list, press Move it or Press it, or drop a Signal of any device on a line that still waits. A line that waits counts as 0 or off. Fold the list away when you are done; it stays there to change later.<br><br>
   <b>Names.</b> Double-click the title to name the device. The name belongs to the device, so every node of it shows it, in every Vizlet. Double-click a Signal to name that.<br><br>
   <b>The same device twice.</b> Drag it out again, to keep wires short or to have one inside a Cortex. × takes that node off with its wires; the other one keeps its own.<br><br>
   <b>A missing device.</b> A shared Vizlet brings the device along with a question mark and only the Signals it used. Drop your own device on it, and each wire goes to the axis or button with the same number. What your device does not have waits there; drop any Signal of yours on it. Make a Vizlet from Shared Gauge to try it: Left stick has everything, Right stick has no button 24.<br><br>
@@ -1188,7 +1227,7 @@ const inAt=(s,f,name)=>{const r=s.rows[f];return [r?.input,...(r?.more||[])].fin
 function drawWires(){let h='';
   S.syns.forEach(s=>{const node=document.getElementById(s.id);if(!node)return;
     node.querySelectorAll('[data-engnotch]').forEach(n=>{const p=pieceEl(n.dataset.engnotch,s.id);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC.eng);});
-    node.querySelectorAll('.prow').forEach(r=>{const row=s.rows[r.dataset.field];if(!row||!row.input)return;[row.input,...(row.more||[])].forEach(i=>{const p=pieceEl(i.name,s.id+':'+r.dataset.field,sigNode(i));const lo=p&&p.classList.contains('left');if(p)h+=curve(pt(p.querySelector('.nib'),lo?'l0':'r'),pt(r.querySelector('.hole'),'l'),TC[i.type],srcOf(i.name)?.from==='signal',lo,isMiss(i.name));});});
+    node.querySelectorAll('.prow').forEach(r=>{const row=s.rows[r.dataset.field];if(!row||!row.input)return;[row.input,...(row.more||[])].forEach(i=>{const p=pieceEl(i.name,s.id+':'+r.dataset.field,sigNode(i));const lo=p&&p.classList.contains('left');if(p)h+=curve(pt(p.querySelector('.nib'),lo?'l0':'r'),pt(r.querySelector('.hole'),'l'),TC[i.type],srcOf(i.name)?.from==='signal',lo,isMiss(i.name)||waits(i));});});
     node.querySelectorAll('[data-plugnotch]').forEach(pg=>{const pp=pieceEl(pg.dataset.plugnotch,s.id);if(pp)h+=curve(pt(pp.querySelector('.nib'),'r'),pt(pg.querySelector('.hole'),'l'),TC.plug,true);});
     node.querySelectorAll('[data-addnotch]').forEach(n=>{const k=n.dataset.addnotch.split(':')[0];const p=pieceEl(n.dataset.addnotch,s.id);if(p)h+=curve(pt(p.querySelector('.nib'),'r'),pt(n.querySelector('.hole'),'l'),TC[k]);});
   });
@@ -1223,7 +1262,7 @@ function startDrag(ev,info,ghostEl){ghostEl.classList.add('ghost');document.body
 const overEd=ev=>{const a=app.getBoundingClientRect(),l=$id('left').getBoundingClientRect(),x=ev.clientX,y=ev.clientY;return (x<l.right?y>l.bottom:y>canvas.getBoundingClientRect().top)&&{x:x-a.left,y:y-a.top};};
 function targetAt(x,y){drag.ghost.style.display='none';const el=document.elementFromPoint(x,y);drag.ghost.style.display='';if(!el)return null;
   if(/^m(eng|word)$/.test(drag.kind)){const f=el.closest('[data-ffield="*mult"]');return f?{type:'formula',syn:f.dataset.fsyn,field:'*mult',el:f,at:caretAt(f,x,y)}:null;}
-  if(drag.kind==='dev'){const m=el.closest('[data-miss]');return m?{type:'dev',node:m.dataset.miss,el:m}:el.closest('.node')&&synOf(el.closest('.node').id)?{type:'no',msg:'A device goes on the graph. Then drag one of its Signals onto a row of the Synapse.'}:el.closest('#canvas')&&cur?{type:'canvas'}:null;}
+  if(drag.kind==='dev'){const k=el.closest('.node'),m=k&&devNode(k.id)?k:null;return m?{type:'dev',node:m.id,el:m}:el.closest('.node')&&synOf(el.closest('.node').id)?{type:'no',msg:'A device goes on the graph. Then drag one of its Signals onto a row of the Synapse.'}:el.closest('#canvas')&&cur?{type:'canvas'}:null;}
   const w=el.closest('[data-cxwant]'); // an empty place on a closed Cortex
   if(w){const k=w.dataset.cxwant,syn=w.dataset.to,d=drag.kind;
     if(w.dataset.f)return ['num','bool','txt'].includes(d)?{type:'row',syn,field:w.dataset.f,el:w}:null;
@@ -1236,7 +1275,7 @@ function targetAt(x,y){drag.ghost.style.display='none';const el=document.element
   if(drag.kind==='plug'){const n=el.closest('.node'),l=n&&n.querySelector('[data-plugdrop]');return l?{type:'plug',syn:n.id,el:l.querySelector('[data-plugsocket]')||l}:bare();}
   if(nnAt&&(drag.kind==='draw'||drag.kind==='eng'))return {type:'nn',nn:nnAt.dataset.nnengdrop,el:nnAt.querySelector('[data-nnsocket]')};
   if(drag.kind==='draw'){const n=el.closest('.node'),l=n&&n.querySelector('[data-engdrop]');return l&&drag.name!=='draw_'+n.id?{type:'also',syn:n.id,el:l.querySelector('[data-engsocket]')}:null;}
-  if(SIGS[drag.name]&&!isMiss(drag.name)&&el.closest('[data-miss]')){const n=el.closest('[data-miss]'),l=[...n.querySelectorAll('[data-misssig]')],same=l.filter(q=>SIGS[q.dataset.misssig].type===SIGS[drag.name].type),q=el.closest('[data-misssig]')||(same.length===1?same[0]:null);return q?{type:'miss',p:q.dataset.misssig,el:q}:{type:'no',msg:same.length?'Drop it on the line it should replace':`Nothing here waits for ${SIGS[drag.name].type==='num'?'an axis':'a button'}`};}
+  if(SIGS[drag.name]&&!isMiss(drag.name)&&el.closest('[data-miss],[data-wait]')){const n=el.closest('[data-wait]')||el.closest('[data-miss]'),l=[...n.querySelectorAll('[data-misssig]')],same=l.filter(q=>SIGS[q.dataset.misssig].type===SIGS[drag.name].type),q=el.closest('[data-misssig]')||(same.length===1?same[0]:null);return q?{type:'miss',p:q.dataset.misssig,el:q,at:n.dataset.wait}:{type:'no',msg:same.length?'Drop it on the line it should replace':`Nothing here waits for ${SIGS[drag.name].type==='num'?'an axis':'a button'}`};}
   if(SIGS[drag.name]&&el.closest('[data-cxin]')){const n=el.closest('[data-cxin]');if(SIGS[n.dataset.cxin])return {type:'cxin',p:n.dataset.cxin,el:n};}
   if(drag.kind==='layer')return el.closest('#viz')?{type:'layer',el:document.querySelector('#viz [data-layersocket]')}:null;
   if(drag.field){const f=el.closest('[data-ffield]');if(f)return {type:'formula',syn:f.dataset.fsyn,field:f.dataset.ffield,el:f,at:caretAt(f,x,y)};}
@@ -1260,8 +1299,8 @@ addEventListener('pointerup',ev=>{
     else if(t.type==='no') toast(t.msg);
     else if(t.type==='also'){ const a=drag.name.slice(5),into=(x,y)=>x===y||(synOf(x)?.also||[]).some(p=>p.startsWith('draw_')&&into(p.slice(5),y));
       if(into(a,s.id)) toast('That would make a circle: '+synOf(a).name+' already uses '+s.name); else if(!s.also.includes(drag.name)) s.also.push(drag.name); }
-    else if(t.type==='miss') takeOver(t.p,drag.name,drag.node);
-    else if(t.type==='dev') takeDev(devNode(t.node),drag.name);
+    else if(t.type==='miss') takeOver(t.p,drag.name,drag.node,t.at);
+    else if(t.type==='dev') changeDev(devNode(t.node),drag.name);
     else if(t.type==='cxin'){ const g=SIGS[drag.name],q=SIGS[t.p]; if(g.type!==q.type) toast(`${g.label} is ${g.type==='num'?'a number':'on/off'}; ${q.label} is not`);
       else{ const y=synOf(t.el.dataset.cxto),r=y.rows[t.el.dataset.cxf],sub=r=>{if(r.formula)r.formula=r.formula.replace(new RegExp('\\b'+t.p+'\\b','g'),drag.name);};const hit=inAt(y,t.el.dataset.cxf,t.p);hit.name=drag.name;hit.node=drag.node;sub(r);
         if(!inputsOf(y).some(q=>q.name===t.p))Object.values(y.rows).forEach(sub);tidyMissing(t.p); } }
@@ -1386,7 +1425,7 @@ function partsOf(c){const n={};const add=(k,l,t,nm)=>{(n[l]=n[l]||{k,t,l,names:[
     else add('eng','Engram','Engrams',id==='eng'?ENG.name:id==='eng2'?'Grid Square':x.name);});
   return Object.values(n);}
 const partsHtml=c=>partsOf(c).map(p=>`<span class="cxpart" style="color:${TC[p.k]}" title="${esc(p.names.join(', '))}"><svg width="12" height="12" viewBox="0 0 14 14"><path d="${nibPath(p.k)}${p.k==='layer'?'':'Z'}" fill="${TC[p.k]}"/></svg>${p.names.length} ${p.names.length>1?p.t:p.l}</span>`).join('');
-function renderCxBox(c){const d=nodeShell(c.id,c.name,'CORTEX','#6b2747','#ffc4dc',(n=>n?qm('? '+n+' missing','A device inside is missing here. Expand the Cortex and drop your own device on it.'):'')(c.nodes.filter(i=>devNode(i)&&devOf(devNode(i).dev).missing).length)+'<span class="ebtn cxb" data-cxtog="1" title="Show the nodes inside">Expand</span>'),b=d.querySelector('.nbody'),io=cxIO(c),art=cxDraws(c).length;
+function renderCxBox(c){const d=nodeShell(c.id,c.name,'CORTEX','#6b2747','#ffc4dc',(n=>n?qm('? '+n+' missing','A device inside is missing here, or a Signal is still to be matched. Expand the Cortex to pick a device and match them.'):'')(c.nodes.reduce((k,i)=>{const n=devNode(i);return k+(n?(devOf(n.dev).missing?1:0)+listOf(n).filter(e=>!e.now).length:0);},0))+'<span class="ebtn cxb" data-cxtog="1" title="Show the nodes inside">Expand</span>'),b=d.querySelector('.nbody'),io=cxIO(c),art=cxDraws(c).length;
   d.style.width=CXW+'px';b.style.alignItems='stretch';
   b.innerHTML=`<div style="display:flex;justify-content:space-between;gap:6px"><div class="cxcol">${io.ins.map(i=>i.want?slotHtml(i.kind,i.name,false,{socket:true,attrs:`data-cxwant="${i.kind}" data-to="${i.to}" data-f="${i.f||''}" title="${esc(i.tip)}"`}):slotHtml(i.kind,i.name,true,{attrs:`data-cxin="${esc(i.p)}" data-cxto="${i.to}" data-cxf="${i.f||''}" title="${esc(i.tip)}"`})).join('')}</div>
     <div class="cxcol" style="align-items:flex-end">${io.outs.map(o=>pieceHtml(o.kind,pieceName(o.p),{id:o.p}).replace('data-piece=',`data-kind="${o.kind}" ${SIGS[o.p]?`data-node="${o.own}" `:''}data-for="${o.at||''}" title="${esc(o.tip)}" data-piece=`)).join('')}</div></div>
@@ -1458,7 +1497,7 @@ function placeCx(data,at,whole){const d=structuredClone(data),en={},kn={},sn={},
   const free=b=>SV_LIB.freeName(b,[...(inG('eng')?[ENG.name]:[]),...(inG('kin')?[KIN.name]:[]),...(inG('eng2')?['Grid Square']:[]),S.nnName,...S.syns.map(s=>s.name),...S.extras.map(x=>x.name)]);
   if(!whole)d.syns.forEach(s=>Object.values(s.rows).forEach(r=>{if(r.input&&(d.outs||[]).includes(r.input.name))toWant(r);}));
   const dn={},oN=whole&&d.outs||[];if(oN.length){const m=putDev(SIGS[oN[0]].dev.id,{x:at.x,y:at.y});moved.delete(m.id);dn.out=m.id;at={x:at.x+OUTW,y:at.y};}
-  d.devs.forEach(g=>{const {pos,id,...v}=g,n={...v,id:newDev(g.dev).id};S.devs.push(n);S.pos[n.id]=P(pos);nodes.push(n.id);dn[id]=n.id;});
+  d.devs.forEach(g=>{const {pos,id,...v}=g,n={...structuredClone(v),id:newDev(g.dev).id};S.devs.push(n);S.pos[n.id]=P(pos);nodes.push(n.id);dn[id]=n.id;});
   d.syns.forEach(s=>inputsOf(s).forEach(i=>{if(SIGS[i.name]){const n=dn[i.node]||(d.devs.length?dn[d.devs[0].id]:dn.out);if(n)i.node=n;else delete i.node;}}));
   d.plugs.forEach(p=>{if(!inG(p.id)){putPlug(PLUGS[p.id],P(p.pos));nodes.push(p.id);}});
   d.engs.forEach(e=>{const name=en[e.name]=free(e.name),{pos,full,id,...r}=e;
@@ -1603,7 +1642,7 @@ const enc=o=>JSON.parse(JSON.stringify(o,(k,v)=>v instanceof Set?{$s:[...v]}:v))
 const dec=v=>Array.isArray(v)?v.map(dec):v&&typeof v==='object'?(v.$s?new Set(v.$s):Object.fromEntries(Object.entries(v).map(([k,x])=>[k,dec(x)]))):v;
 const KEEP=['sel','viz','pos','stack','layers','nnName','devs','has','extras','note','cx','topY'];
 function snap(){const o={};KEEP.forEach(k=>o[k]=S[k]);
-  return enc({miss:Object.keys(SIGS).filter(isMiss),S:o,syns:S.syns.map(s=>({...s,engrams:s.engrams.length,kin:s.kin.map(k=>k.name),glia:s.glia.length,plug:s.plug.map(p=>p.id)})),E:ENG,K:KIN,G:GLIA,P:PL.map(p=>({on:p.on,open:p.open,secs:{...p.secs}})),moved});}
+  return enc({miss:Object.keys(SIGS).filter(n=>isMiss(n)||S.syns.flatMap(inputsOf).some(i=>i.name===n&&waits(i))),S:o,syns:S.syns.map(s=>({...s,engrams:s.engrams.length,kin:s.kin.map(k=>k.name),glia:s.glia.length,plug:s.plug.map(p=>p.id)})),E:ENG,K:KIN,G:GLIA,P:PL.map(p=>({on:p.on,open:p.open,secs:{...p.secs}})),moved});}
 function load(d){d=dec(d);S.multi.clear();Object.assign(S,d.S);const put=(o,v)=>{Object.keys(o).forEach(k=>delete o[k]);Object.assign(o,v);};put(ENG,d.E);put(KIN,d.K);put(GLIA,d.G);
   PL.forEach((p,i)=>Object.assign(p,d.P[i]));PL.forEach(setLog);moved.clear();d.moved.forEach(m=>moved.add(m));
   S.syns=d.syns.map(s=>({...s,engrams:s.engrams?[ENG]:[],kin:s.kin.map(kinOf).filter(Boolean),glia:s.glia?[GLIA]:[],plug:s.plug.map(i=>PLUGS[i])}));}
@@ -1740,8 +1779,8 @@ const DEVPIC={left:['Left stick',STICK(false)],right:['Right stick',STICK(true)]
   pad:['Gamepad',PIC('<path d="M14 13h20c6 0 9 6 10 15 1 8-6 10-9 5l-3-4H16l-3 4c-3 5-10 3-9-5 1-9 4-15 10-15z"/><path d="M15 17v8M11 21h8" fill="none"/><circle cx="31" cy="23" r="1.500"/><circle cx="35" cy="19" r="1.500"/>')],
   box:['Button box',PIC('<rect x="5" y="9" width="38" height="30" rx="4"/><circle cx="14" cy="18" r="3"/><circle cx="24" cy="18" r="3"/><circle cx="34" cy="18" r="3"/><circle cx="14" cy="30" r="3"/><circle cx="24" cy="30" r="3"/><circle cx="34" cy="30" r="3"/>')],
   other:['Something else',PIC('<rect x="8" y="16" width="32" height="24" rx="4"/><path d="M24 16V6M17 28h14M24 21v14" fill="none"/>')]};
-DEVS[0].icon='left';DEVS[1].icon='right';
-const ICONS={get LV(){return DEVPIC[DEVS[0].icon][1];},get RV(){return DEVPIC[DEVS[1].icon][1];},yt:TAG('#e62117','YT'),tw:TAG('#9146ff','TW')};
+DEVS[0].icon='left';DEVS[1].icon='right';DEVS[2].icon='throttle';
+const ICONS={get LV(){return DEVPIC[DEVS[0].icon][1];},get RV(){return DEVPIC[DEVS[1].icon][1];},get TH(){return DEVPIC[DEVS[2].icon][1];},yt:TAG('#e62117','YT'),tw:TAG('#9146ff','TW')};
 /* the pane is icons: drag one out to get its node. A Signal is on its device's node. In a Synapse's tab the graph is out of sight, so there the picked device opens under the icons. A plugin's icon opens its connection under it, with or without a node on the graph */
 const leftKey=()=>[cur,act&&act.id,...S.devs.map(n=>n.dev)].join();
 const paneView={},usedKey=()=>act&&act.kind==='syn'&&synOf(act.id)?inputsOf(synOf(act.id)).map(i=>i.name).join():'';
