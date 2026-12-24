@@ -643,7 +643,7 @@ function renderDev(n){const d=devOf(n.dev),used=usedOn(n),w=document.createEleme
   const x=nodeShell(n.id,d.name,'DEVICE','#6b3a12','#ffd9b0',`<span class="x" data-devx="1" style="margin-left:auto;padding:0 4px;cursor:pointer;opacity:.75">×</span>`),b=x.querySelector('.nbody');b.style.width='290px';
   b.innerHTML=`<div class="dvtop"><span class="on1" data-only="1" style="margin-left:auto">In use only<span class="tgl sm ${n.only?'on':''}"><i></i></span></span></div>`+devBody(d,n,used,n)+(n.only&&!used.size?'<div class="emptyhint">Nothing has a wire yet. Switch off In use only to see every Signal.</div>':'')+devInfo(d,n.info);hookInfo(b,()=>n.info=!n.info,d);
   hookDev(b,n,render);const o=b.querySelector('[data-only]');o.addEventListener('pointerdown',e=>e.stopPropagation());o.onclick=()=>{n.only=!n.only;hideTip();render();};tipOn(o,()=>n.only?'Only the Signals with a wire are shown. Click to see all of them.':'Click to show only the Signals with a wire, so the node gets small.');
-  const c=x.querySelector('[data-devx]');c.addEventListener('pointerdown',e=>e.stopPropagation());c.onclick=()=>dropDev(n);tipOn(c,()=>S.devs.some(q=>q!==n&&q.dev===n.dev)?'Take this node off the graph.\nIts wires move to the other node of this device.':'Take this device off the graph, with its wires.');
+  const c=x.querySelector('[data-devx]');c.addEventListener('pointerdown',e=>e.stopPropagation());c.onclick=()=>dropDev(n);tipOn(c,'Take this node off the graph, with its wires.');
   const t=x.querySelector('.tname');t.ondblclick=()=>editName(t,d.name,v=>nameDev(d,v));tipOn(t,'Double-click to name this device.\nEvery node of it, and its icon at left, shows the same name.');
   return x;}
 function editName(t,was,ok){hideTip();t.innerHTML=`<input class="te" value="${esc(was)}" style="width:150px;font-weight:400">`;const i=t.firstChild;i.focus();i.select();i.addEventListener('pointerdown',e=>e.stopPropagation());i.addEventListener('dblclick',e=>e.stopPropagation());
@@ -658,8 +658,8 @@ function renameSig(g,v){const old=g.piece;let b=v.trim().replace(/[^A-Za-z0-9_]+
   if(n!==v.trim())toast(`It is called ${n}: a name in a formula has no spaces, and no two are the same`);renderLeft();render();}
 function swapName(s,p,n,node){const re=new RegExp('\\b'+p+'\\b','g'),sub=f=>typeof f==='string'?f.replace(re,n):f;let hit=false;
   Object.values(s.rows).forEach(r=>{[r.input,...(r.more||[])].forEach(i=>{if(i&&i.name===p){i.name=n;hit=true;if(node)i.node=node;}});r.formula=sub(r.formula);});s.locals.forEach(l=>l.expr=sub(l.expr));if(s.mult)s.mult.text=sub(s.mult.text);return hit;}
-function dropDev(n){hideTip();const other=S.devs.find(q=>q!==n&&q.dev===n.dev);
-  S.syns.forEach(s=>Object.entries(s.rows).forEach(([f,r])=>{if([r.input,...(r.more||[])].some(i=>i&&nodeOf(i)===n)){if(other)[r.input,...(r.more||[])].forEach(i=>{if(i&&nodeOf(i)===n)i.node=other.id;});else unplug(s,f);}}));
+function dropDev(n){hideTip();
+  S.syns.forEach(s=>Object.entries(s.rows).forEach(([f,r])=>{if([r.input,...(r.more||[])].some(i=>i&&nodeOf(i)===n))unplug(s,f);}));
   goneDev(n);render();}
 function goneDev(n){S.devs=S.devs.filter(q=>q!==n);S.cx.forEach(c=>c.nodes=c.nodes.filter(k=>k!==n.id));S.cx=S.cx.filter(c=>c.nodes.length);moved.delete(n.id);S.multi.delete(n.id);if(S.sel===n.id)S.sel='viz';}
 /* your own device on a missing one: the node becomes yours, and every wire goes to the axis or button with the same number. What your device does not have stays behind */
@@ -1122,7 +1122,7 @@ function legend(){return `<div class="legend"><b>Latest change (Alan, 2026-12-23
   <b>Device Info,</b> folded at the bottom of the node, has the VID, PID, serial number and the rest. StarVizion guesses the device's icon; pick another one there. All icons are placeholders for now. <br><br>
   <b>A streaming plugin's connection.</b> Click its icon under Input Sources: its key, its address, Connect and the Try buttons open under the icons. It works with no node on the graph. Click the icon again to close it.<br><br>
   <b>Names.</b> Double-click the title to name the device. The name belongs to the device, so every node of it shows it, in every Vizlet. Double-click a Signal to name that.<br><br>
-  <b>The same device twice.</b> Drag it out again, to keep wires short or to have one inside a Cortex. × takes a node off; its wires move to the other one.<br><br>
+  <b>The same device twice.</b> Drag it out again, to keep wires short or to have one inside a Cortex. × takes that node off with its wires; the other one keeps its own.<br><br>
   <b>A missing device.</b> A shared Vizlet brings the device along with a question mark and only the Signals it used. Drop your own device on it, and each wire goes to the axis or button with the same number. What your device does not have waits there; drop any Signal of yours on it. Make a Vizlet from Shared Gauge to try it: Left stick has everything, Right stick has no button 24.<br><br>
   <b>Engram and Kinesis meet in a Synapse.</b> The Engram is the drawing, the Kinesis is how it moves, and the Synapse puts them together. An Engram plugs into a Synapse or straight into a NeuroNode, where it sits in the centre. A Kinesis plugs into a Synapse only, one for each Synapse. Glia too. Drop a second one and it asks if you want to reset the first to its defaults; the second one then goes away, unless another Synapse uses it.<br><br>
   <b>Order in a NeuroNode.</b> It takes any number of Synapses and Engrams in one list. The top is drawn in front. Drag an attachment up or down to change the order. The NeuroNodes on the Vizlet work the same way.<br><br>
