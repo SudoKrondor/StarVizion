@@ -26,6 +26,7 @@ mod files;
 mod graph;
 mod id;
 mod library;
+mod name;
 mod neuronode;
 mod preset;
 mod signal;
@@ -52,6 +53,7 @@ pub use graph::{
 };
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
 pub use library::Library;
+pub use name::{NameError, checked_name, free_name};
 pub use neuronode::NeuroNode;
 pub use preset::{PRESETS, Preset};
 pub use signal::{Signal, SignalKind};

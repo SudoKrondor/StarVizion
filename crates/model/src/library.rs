@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    Engram, EngramId, Item, ItemId, NeuroNode, NeuroNodeId, NodeKind, Synapse, SynapseId, Vizlet,
-    VizletId,
+    Engram, EngramId, Item, ItemId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse,
+    SynapseId, Vizlet, VizletId, checked_name,
 };
 
 /// Every Vizlet, and everything a graph can refer to, by id. Files are read into it once at start, so nothing on the
@@ -95,6 +95,29 @@ impl Library {
         self.vizlets.values()
     }
 
+    /// The name `typed` gives the Vizlet `id`, or `None` if that is its name already.
+    ///
+    /// # Errors
+    ///
+    /// A name that is blank, or that another Vizlet has.
+    pub fn new_name_of_vizlet(
+        &self,
+        id: VizletId,
+        typed: &str,
+    ) -> Result<Option<String>, NameError> {
+        let unchanged = self
+            .vizlet(id)
+            .is_some_and(|vizlet| vizlet.name == typed.trim());
+        if unchanged {
+            return Ok(None);
+        }
+        let others = self
+            .vizlets()
+            .filter(|vizlet| vizlet.id() != id)
+            .map(|vizlet| vizlet.name.as_str());
+        checked_name(typed, others).map(Some)
+    }
+
     /// Gives every Vizlet its own Synapses, Engrams and NeuroNodes: where files make two Vizlets
     /// use one, the oldest Vizlet keeps it and the others get copies (D44). Returns what is new
     /// or changed, to be saved; nothing when nothing was shared.
@@ -144,5 +167,46 @@ impl Library {
                 Some((NodeKind::NeuroNode(copy.id()), Item::NeuroNode(copy)))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CaptureBackground, WindowPosition, WindowSettings, WindowSize};
+
+    fn vizlet(name: &str) -> Vizlet {
+        let window = WindowSettings {
+            size: WindowSize::new(100.0, 100.0).unwrap(),
+            position: WindowPosition { x: 0.0, y: 0.0 },
+            always_on_top: true,
+            click_through: false,
+            locked: false,
+            overlay: true,
+            capture_window: false,
+            capture_background: CaptureBackground::Transparent,
+            open_at_start: false,
+        };
+        Vizlet::new(name, "", window)
+    }
+
+    #[test]
+    fn a_vizlet_takes_a_trimmed_name_that_no_other_vizlet_has() {
+        let mut library = Library::default();
+        let stick = vizlet("Stick");
+        let id = stick.id();
+        library.insert_vizlet(stick);
+        library.insert_vizlet(vizlet("Throttle"));
+        library.insert_synapse(Synapse::new("Gear"));
+
+        let named = |typed| library.new_name_of_vizlet(id, typed);
+
+        assert_eq!(named("  Gear "), Ok(Some("Gear".to_owned())), "a Synapse's");
+        assert_eq!(named(" Stick "), Ok(None), "its own");
+        assert_eq!(named("   "), Err(NameError::Blank));
+        assert_eq!(
+            named("Throttle"),
+            Err(NameError::Taken("Throttle".to_owned()))
+        );
     }
 }

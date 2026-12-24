@@ -488,6 +488,16 @@ mod tests {
     }
 
     #[test]
+    fn a_window_is_titled_with_its_vizlets_name() {
+        let mut vizlet = Vizlet::new("Stick", "", window());
+        vizlet.name = "Left Stick".to_owned();
+
+        let title = builder(&vizlet, Pos2::ZERO).title;
+
+        assert_eq!(title.as_deref(), Some("Left Stick"));
+    }
+
+    #[test]
     fn vizlets_set_to_open_at_start_are_shown_after_those_shown_at_the_last_quit() {
         let mut library = Library::default();
         let mut ids = Vec::new();

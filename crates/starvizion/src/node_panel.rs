@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
-use eframe::egui::{self, RichText, TextEdit, Ui, WidgetText};
+use eframe::egui::{self, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
     EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
@@ -182,7 +182,9 @@ pub fn synapse(
     takes_text: bool,
     wired: &HashSet<PinId>,
 ) {
-    kind_card(ui, "SYNAPSE", |ui| name_field(ui, &mut synapse.name));
+    kind_card(ui, "SYNAPSE", |ui| {
+        name_field(ui, &mut synapse.name);
+    });
     section(ui, "INPUT PINS", |ui| input_pins(ui, synapse, check, wired));
     section(ui, "OBJECT PINS", |ui| object_pins(ui, synapse));
     section(ui, "LOCALS (SCRIPT)", |ui| locals(ui, synapse, check));
@@ -197,7 +199,9 @@ pub fn synapse(
 /// An Engram: what it draws, what it feeds, its look and its effects. Plain values, no StarCalc.
 /// A Text's font is one of `fonts`.
 pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &SystemFonts) {
-    kind_card(ui, "ENGRAM", |ui| name_field(ui, &mut engram.name));
+    kind_card(ui, "ENGRAM", |ui| {
+        name_field(ui, &mut engram.name);
+    });
     section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram, fonts));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
@@ -257,7 +261,9 @@ pub fn neuronode(
     mode: Option<NeuroNodeMode>,
     drawn_by: Option<String>,
 ) {
-    kind_card(ui, "NEURONODE", |ui| name_field(ui, &mut neuronode.name));
+    kind_card(ui, "NEURONODE", |ui| {
+        name_field(ui, &mut neuronode.name);
+    });
     section(ui, "LAYER", |ui| {
         let mode = match mode {
             Some(NeuroNodeMode::Live) => "LIVE (data reaches it)",
@@ -278,10 +284,29 @@ pub fn neuronode(
     );
 }
 
-/// The Vizlet node: its name and its layers, top first. Returns whether the user asked for the
+/// The Vizlet node's name, `name` until something is typed. `typing` keeps the text while the
+/// field has the focus. Returns the text once Enter or a click elsewhere keeps it; Escape drops it.
+///
+/// WHY: the name is not changed on every key, because "Throttle 2" would be refused at
+/// "Throttle" if another Vizlet has that name.
+pub fn vizlet_name(ui: &mut Ui, name: &str, typing: &mut Option<String>) -> Option<String> {
+    let mut text = typing.clone().unwrap_or_else(|| name.to_owned());
+    let mut has_focus = false;
+    kind_card(ui, "VIZLET", |ui| {
+        has_focus = name_field(ui, &mut text).has_focus();
+    });
+    if has_focus {
+        *typing = Some(text);
+        return None;
+    }
+    typing.take()?;
+    let dropped = ui.input(|input| input.key_pressed(Key::Escape));
+    (!dropped).then_some(text)
+}
+
+/// The Vizlet node below its name: its layers, top first. Returns whether the user asked for the
 /// Vizlet Window tab.
-pub fn vizlet_node(ui: &mut Ui, vizlet: &mut Vizlet, library: &Library) -> bool {
-    kind_card(ui, "VIZLET", |ui| name_field(ui, &mut vizlet.name));
+pub fn vizlet_node(ui: &mut Ui, vizlet: &Vizlet, library: &Library) -> bool {
     let graph = &vizlet.graph;
     section(ui, "LAYERS (TOP TO BOTTOM)", |ui| {
         if graph.layers().is_empty() {
@@ -937,8 +962,8 @@ fn kind_card(ui: &mut Ui, kind: &str, name: impl FnOnce(&mut Ui)) {
     ui.separator();
 }
 
-fn name_field(ui: &mut Ui, name: &mut String) {
-    ui.add(TextEdit::singleline(name).desired_width(f32::INFINITY));
+fn name_field(ui: &mut Ui, name: &mut String) -> Response {
+    ui.add(TextEdit::singleline(name).desired_width(f32::INFINITY))
 }
 
 fn section(ui: &mut Ui, title: &str, contents: impl FnOnce(&mut Ui)) {

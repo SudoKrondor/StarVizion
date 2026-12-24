@@ -32,7 +32,7 @@ use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, Endpoint, Engram, Graph, GraphError, GraphPosition, Item, Library, Look,
     NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba, RowsView, Signal, Synapse,
-    SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
+    SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
 };
 
 use crate::device_names::DeviceNames;
@@ -67,6 +67,8 @@ pub struct GraphEditor {
     synapse_check: CheckCache,
     /// The tab whose name is being typed, after a double-click on it.
     renaming: Option<Renaming>,
+    /// The Vizlet whose name is being typed in the Selected Node tab, and the text so far.
+    panel_name: Option<(VizletId, String)>,
 }
 
 /// A tab being renamed: the Vizlet and the name typed so far.
@@ -137,6 +139,7 @@ impl Default for GraphEditor {
             refused: None,
             synapse_check: CheckCache::default(),
             renaming: None,
+            panel_name: None,
         }
     }
 }
@@ -373,21 +376,31 @@ impl GraphEditor {
         let Some(index) = self.document_index(id) else {
             return edits;
         };
+        // WHY: a click on another node or tab takes the name field away before it can report what
+        // was typed in it.
+        let field_shown = self.documents[index].selected == Some(Source::Vizlet);
+        if let Some((typed_for, typed)) = self
+            .panel_name
+            .take_if(|(typed_for, _)| *typed_for != id || !field_shown)
+        {
+            edits.items.extend(self.rename(typed_for, &typed, library));
+        }
         let document = &mut self.documents[index];
         let Some(source) = document.selected else {
             ui.weak("Select something on the graph.");
             return edits;
         };
         let vizlet = &document.vizlet;
+        let mut typing = self.panel_name.take().map(|(_, text)| text);
+        let mut typed_name = None;
         let changed = ui
             .push_id(source, |ui| {
                 egui::ScrollArea::vertical()
                     .show(ui, |ui| match source {
                         Source::Vizlet => {
-                            let mut after = vizlet.clone();
-                            edits.open_window_tab =
-                                node_panel::vizlet_node(ui, &mut after, library);
-                            (after != *vizlet).then_some(Item::Vizlet(after))
+                            typed_name = node_panel::vizlet_name(ui, &vizlet.name, &mut typing);
+                            edits.open_window_tab = node_panel::vizlet_node(ui, vizlet, library);
+                            None
                         }
                         Source::Node(node) => {
                             let check = &mut self.synapse_check;
@@ -398,6 +411,11 @@ impl GraphEditor {
                     .inner
             })
             .inner;
+        self.panel_name = typing.map(|text| (id, text));
+        if let Some(typed) = typed_name {
+            edits.items.extend(self.rename(id, &typed, library));
+            return edits;
+        }
         let Some(item) = changed else {
             return edits;
         };
@@ -409,9 +427,6 @@ impl GraphEditor {
                 library.insert_vizlet(document.vizlet.clone());
                 edits.items.push(Item::Vizlet(document.vizlet.clone()));
             }
-        }
-        if let Item::Vizlet(after) = &item {
-            document.vizlet = after.clone();
         }
         insert_item(library, item.clone());
         edits.items.push(item);
@@ -530,16 +545,21 @@ impl GraphEditor {
     }
 
     /// Renames an open Vizlet and puts it in the library. Returns it to be saved, or nothing if
-    /// the name is blank or unchanged.
-    fn rename(&mut self, id: VizletId, name: &str, library: &mut Library) -> Option<Item> {
-        let name = name.trim();
+    /// the name is unchanged or refused; the reason then shows above the graph.
+    fn rename(&mut self, id: VizletId, typed: &str, library: &mut Library) -> Option<Item> {
         let index = self.document_index(id)?;
+        let name = match library.new_name_of_vizlet(id, typed) {
+            Ok(name) => name?,
+            Err(error) => {
+                tracing::warn!("{error}");
+                self.refused = Some(error.to_string());
+                return None;
+            }
+        };
+        self.refused = None;
         let document = &mut self.documents[index];
-        if name.is_empty() || name == document.vizlet.name {
-            return None;
-        }
         tracing::info!(from = %document.vizlet.name, to = %name, "Vizlet renamed");
-        document.vizlet.name = name.to_owned();
+        document.vizlet.name = name;
         library.insert_vizlet(document.vizlet.clone());
         Some(Item::Vizlet(document.vizlet.clone()))
     }
@@ -993,7 +1013,7 @@ fn new_vizlet_name(library: &Library) -> String {
 }
 
 /// Makes a new Synapse, Engram or NeuroNode as the mockup's toolbar does, puts it in the library
-/// and adds it to the graph at `at`. Returns the edits and the node, if it was added.
+/// and adds it to the graph at `at`, numbered if a node of its kind in this graph has its name. Returns the edits and the node, if it was added.
 fn add_node(
     graph: &mut Graph,
     new: NewNode,
@@ -1002,17 +1022,21 @@ fn add_node(
 ) -> (Edits, Option<NodeId>) {
     let (kind, item) = match new {
         NewNode::Synapse => {
-            let synapse = Synapse::new("New Synapse");
+            let is_synapse = |kind: &NodeKind| matches!(kind, NodeKind::Synapse(_));
+            let synapse = Synapse::new(&free_node_name("New Synapse", graph, library, is_synapse));
             library.insert_synapse(synapse.clone());
             (NodeKind::Synapse(synapse.id()), Item::Synapse(synapse))
         }
         NewNode::Engram => {
-            let engram = new_engram();
+            let is_engram = |kind: &NodeKind| matches!(kind, NodeKind::Engram(_));
+            let engram = new_engram(&free_node_name("New Circle", graph, library, is_engram));
             library.insert_engram(engram.clone());
             (NodeKind::Engram(engram.id()), Item::Engram(engram))
         }
         NewNode::NeuroNode => {
-            let neuronode = NeuroNode::new("New NeuroNode");
+            let is_neuronode = |kind: &NodeKind| matches!(kind, NodeKind::NeuroNode(_));
+            let name = free_node_name("New NeuroNode", graph, library, is_neuronode);
+            let neuronode = NeuroNode::new(&name);
             library.insert_neuronode(neuronode.clone());
             (
                 NodeKind::NeuroNode(neuronode.id()),
@@ -1025,6 +1049,22 @@ fn add_node(
     let mut edits = Edits::from_result(added.map(|_| ()));
     edits.items.push(item);
     (edits, node)
+}
+
+/// `base`, numbered if a node of the same kind in `graph` has that name.
+fn free_node_name(
+    base: &str,
+    graph: &Graph,
+    library: &Library,
+    same_kind: impl Fn(&NodeKind) -> bool,
+) -> String {
+    let taken: Vec<String> = graph
+        .nodes()
+        .iter()
+        .filter(|node| same_kind(&node.kind))
+        .map(|node| graph.label(node.id, library))
+        .collect();
+    free_name(base, &taken)
 }
 
 /// Gives what a piece's name is the name of (D43) the name `typed`. Returns the item changed, to
@@ -1107,12 +1147,12 @@ fn synapse_at<'a>(graph: &Graph, library: &'a Library, node: NodeId) -> Option<&
     }
 }
 
-fn new_engram() -> Engram {
+fn new_engram(name: &str) -> Engram {
     let orange = Rgba::opaque(0xFF, 0x71, 0x00);
     let mut look = Look::solid(orange);
     look.glow = 0.5;
     let circle = Preset::named("Circle").expect("the shape picker has a Circle");
-    Engram::new("New Circle", circle, look)
+    Engram::new(name, circle, look)
 }
 
 /// What can be dropped on a slot, a socket or a row.
@@ -2511,6 +2551,175 @@ mod tests {
     }
 
     #[test]
+    fn a_name_another_vizlet_has_is_refused_with_the_reason_above_the_graph() {
+        let (mut editor, mut library, [left, right]) = side_by_side();
+        let taken = library.vizlet(right).unwrap().name.clone();
+        let before = library.vizlet(left).unwrap().name.clone();
+
+        assert!(editor.rename(left, &taken, &mut library).is_none());
+
+        assert_eq!(library.vizlet(left).unwrap().name, before);
+        let refused = editor.refused.as_deref().expect("the reason is shown");
+        assert!(refused.contains(&taken), "{refused}");
+        assert!(editor.rename(left, "Free", &mut library).is_some());
+        assert!(editor.refused.is_none(), "a name that is free clears it");
+    }
+
+    /// The Selected Node tab of a Vizlet, with its name field focused, one event per pass.
+    struct NamePanel {
+        editor: GraphEditor,
+        library: Library,
+        context: egui::Context,
+        id: VizletId,
+    }
+
+    impl NamePanel {
+        fn new() -> NamePanel {
+            let mut library = Library::default();
+            let vizlet = new_vizlet(&library);
+            let id = vizlet.id();
+            library.insert_vizlet(vizlet);
+            let mut editor = GraphEditor::default();
+            editor.open(id, &library);
+            editor.documents[0].selected = Some(Source::Vizlet);
+            let mut panel = NamePanel {
+                editor,
+                library,
+                context: egui::Context::default(),
+                id,
+            };
+            panel.pass(Vec::new());
+            for pressed in [true, false] {
+                let pos = pos2(200.0, 12.0);
+                panel.pass(vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ]);
+            }
+            assert!(panel.editor.panel_name.is_some(), "the field has the focus");
+            panel
+        }
+
+        fn pass(&mut self, events: Vec<Event>) -> Vec<Item> {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 600.0))),
+                events,
+                ..RawInput::default()
+            };
+            let (signals, fonts) = (SignalTable::default(), SystemFonts::none());
+            let mut names = DeviceNames::unsaved();
+            let mut edits = PanelEdits::default();
+            let mut output = self.context.run_ui(input, |ui| {
+                let pass =
+                    self.editor
+                        .selected_node(ui, &mut self.library, &signals, &mut names, &fonts);
+                edits.items.extend(pass.items);
+            });
+            output.textures_delta.clear();
+            edits.items
+        }
+
+        fn press(&mut self, key: Key) -> Vec<Item> {
+            self.pass(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }])
+        }
+
+        fn name(&self) -> &str {
+            &self.library.vizlet(self.id).unwrap().name
+        }
+    }
+
+    #[test]
+    fn the_name_typed_in_selected_node_is_kept_on_enter_and_not_before() {
+        let mut panel = NamePanel::new();
+        let before = panel.name().to_owned();
+        panel.press(Key::End);
+
+        let while_typing = panel.pass(vec![Event::Text(" Left".to_owned())]);
+
+        assert!(while_typing.is_empty());
+        assert_eq!(panel.name(), before);
+        assert_eq!(panel.press(Key::Enter).len(), 1, "handed back to be saved");
+        assert_eq!(panel.name(), format!("{before} Left"));
+        assert!(panel.pass(Vec::new()).is_empty(), "renamed once");
+    }
+
+    #[test]
+    fn escape_in_selected_node_keeps_the_old_name_and_selecting_a_node_keeps_the_new_one() {
+        let mut panel = NamePanel::new();
+        let before = panel.name().to_owned();
+        panel.press(Key::End);
+        panel.pass(vec![Event::Text(" X".to_owned())]);
+        assert!(panel.press(Key::Escape).is_empty());
+        assert_eq!(panel.name(), before);
+
+        let mut panel = NamePanel::new();
+        panel.press(Key::End);
+        panel.pass(vec![Event::Text(" Y".to_owned())]);
+        panel.editor.documents[0].selected = None;
+        assert_eq!(panel.pass(Vec::new()).len(), 1);
+        assert_eq!(panel.name(), format!("{before} Y"));
+    }
+
+    #[test]
+    fn new_nodes_are_numbered_per_kind_and_per_vizlet() {
+        let mut library = Library::default();
+        let mut graphs = [Graph::default(), Graph::default()];
+        let kinds = [NewNode::Synapse, NewNode::Engram, NewNode::NeuroNode];
+        for new in kinds.into_iter().chain(kinds) {
+            add_node(&mut graphs[0], new, GraphPosition::default(), &mut library);
+        }
+        add_node(
+            &mut graphs[1],
+            NewNode::Synapse,
+            GraphPosition::default(),
+            &mut library,
+        );
+
+        let names = graphs.each_ref().map(|graph| {
+            let nodes = graph.nodes().iter();
+            nodes
+                .map(|node| graph.label(node.id, &library))
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            names[0],
+            [
+                "New Synapse",
+                "New Circle",
+                "New NeuroNode",
+                "New Synapse 2",
+                "New Circle 2",
+                "New NeuroNode 2"
+            ]
+        );
+        assert_eq!(names[1], ["New Synapse"], "another Vizlet starts again");
+    }
+
+    #[test]
+    fn a_node_may_take_the_name_of_another_node() {
+        let (mut bench, xy, _, _) = renaming_bench();
+        let [_, _, _, second] = bench_nodes(&bench);
+        let mut names = DeviceNames::unsaved();
+
+        for node in [xy, second] {
+            let saved = rename_in(&mut bench, &NameOf::Item(node), "XY Position", &mut names);
+            assert!(saved.is_some());
+        }
+    }
+
+    #[test]
     fn plus_synapse_adds_an_empty_plain_synapse() {
         let mut library = Library::default();
         let mut graph = Graph::default();
@@ -3279,7 +3488,7 @@ mod tests {
         let node = bench.add(NewNode::Synapse);
         let naming = bench.document.naming.as_ref().expect("the title is open");
         assert_eq!(naming.field, NameField::Title(Source::Node(node)));
-        assert_eq!(naming.text, "New Synapse");
+        assert_eq!(naming.text, "New Synapse 3", "the graph has two already");
 
         bench.type_text("Pitch Gauge");
         let edits = bench.press(Key::Enter);

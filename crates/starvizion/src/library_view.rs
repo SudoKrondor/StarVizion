@@ -19,7 +19,7 @@ pub enum LibraryAction {
     Show(VizletId, bool),
     /// Delete it for good, with its file; the user has confirmed.
     Delete(VizletId),
-    /// Give it this name, already trimmed, not blank and not its name now.
+    /// Give it this name, already checked and not its name now.
     Rename(VizletId, String),
 }
 
@@ -71,6 +71,16 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
     let asking = Id::unique("library_delete_vizlet");
     let renaming_id = Id::unique("library_rename_vizlet");
     let mut renaming = ui.data(|data| data.get_temp::<Renaming>(renaming_id));
+    let refused_id = Id::unique("library_refused_name");
+    let mut refused = ui.data(|data| data.get_temp::<String>(refused_id));
+    if let Some(message) = refused.clone() {
+        ui.horizontal(|ui| {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("⚠ {message}"));
+            if ui.small_button("×").on_hover_text("Dismiss").clicked() {
+                refused = None;
+            }
+        });
+    }
     for &(name, id) in &vizlets {
         ui.horizontal(|ui| {
             let shown = windows.is_shown(id);
@@ -93,7 +103,13 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
                     Renamed::Typing => {}
                     Renamed::Dropped => renaming = None,
                     Renamed::Kept(typed) => {
-                        action = renamed_to(name, &typed).map(|new| LibraryAction::Rename(id, new));
+                        match library.new_name_of_vizlet(id, &typed) {
+                            Ok(new) => action = new.map(|new| LibraryAction::Rename(id, new)),
+                            Err(error) => {
+                                tracing::warn!("{error}");
+                                refused = Some(error.to_string());
+                            }
+                        }
                         renaming = None;
                     }
                 }
@@ -107,6 +123,7 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
             }
             ui.menu_button("…", |ui| {
                 if ui.button("Rename…").clicked() {
+                    refused = None;
                     renaming = Some(Renaming {
                         id,
                         name: name.to_owned(),
@@ -130,6 +147,12 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
             data.insert_temp(renaming_id, renaming);
         }
         None => data.remove::<Renaming>(renaming_id),
+    });
+    ui.data_mut(|data| match refused {
+        Some(message) => {
+            data.insert_temp(refused_id, message);
+        }
+        None => data.remove::<String>(refused_id),
     });
     let pending = ui.data(|data| data.get_temp::<VizletId>(asking));
     if let Some(id) = pending {
@@ -183,13 +206,6 @@ fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Renamed {
     Renamed::Kept(renaming.name.clone())
 }
 
-/// The name `typed` renames a Vizlet named `before` to: trimmed, and nothing when it is blank or
-/// the same name.
-fn renamed_to(before: &str, typed: &str) -> Option<String> {
-    let typed = typed.trim();
-    (!typed.is_empty() && typed != before).then(|| typed.to_owned())
-}
-
 /// "Are you sure?" for deleting the Vizlet `name`: `Some(true)` when confirmed, `Some(false)`
 /// when cancelled (Cancel, Escape or a click outside), `None` while it is still open.
 fn confirm_delete(ui: &mut Ui, name: &str) -> Option<bool> {
@@ -215,23 +231,4 @@ fn confirm_delete(ui: &mut Ui, name: &str) -> Option<bool> {
         answer = Some(false);
     }
     answer
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_typed_name_is_trimmed() {
-        assert_eq!(
-            renamed_to("New Vizlet 1", "  Throttle  ").as_deref(),
-            Some("Throttle")
-        );
-    }
-
-    #[test]
-    fn a_blank_or_unchanged_name_renames_nothing() {
-        assert_eq!(renamed_to("New Vizlet 1", "   "), None);
-        assert_eq!(renamed_to("New Vizlet 1", " New Vizlet 1 "), None);
-    }
 }

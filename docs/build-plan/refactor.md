@@ -28,6 +28,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 | Path | What it is | Slice |
 |---|---|---|
+| `crates/model/src/name.rs` | The name rule: `checked_name` (trimmed; blank or taken refused as a `NameError`) and `free_name` ("New Synapse 2"). Both take the names of one kind | 2 |
+| `crates/model/src/library.rs` | `Library::new_name_of_vizlet`: the rule for a Vizlet, used by the tab, the Vizlet node, Selected Node and the Library view | 2 |
 
 ## Open questions
 
@@ -91,6 +93,20 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-24, slice 2 built, to be checked on screen: renaming a Vizlet in all four places, to a free and to a taken name.
+  - Decided (Krondor, approving the plan; recorded in `docs/ui-layout.md`): new nodes are numbered within their own Vizlet,
+    renaming a node to a name another node has stays allowed, and capitals count. What is saved on Alan's and Krondor's
+    computers today is throw-away test data, so no slice has to keep it.
+  - **Only Vizlets are refused so far.** `Library` holds the nodes of every Vizlet, and nothing can be saved to the user's
+    Library before slice 28. Slice 28 calls `checked_name` with the Library's names of one kind.
+  - Changed on purpose: the name in Selected Node is kept on Enter or a click elsewhere, not on every key.
+  - "Must keep working", each by a test: two Vizlets can have nodes of the same name; the window's title is the Vizlet's
+    name. Signal names were not touched. New Vizlets are still "New Vizlet 1" (`new_vizlet_name` in the app).
+  - Tests changed: `a_new_nodes_title_opens_with_its_name_selected_and_enter_keeps_what_was_typed` now expects a number. The
+    two tests of `renamed_to` in `library_view.rs` went with it; a test in `library.rs` covers the same.
+  - For slice 3: `UNIQUE (section, kind, name)` compares capitals, as the rule does. Items of the section "mine" other than
+    Vizlets are nodes and must not fall under it.
+
 - 2026-12-24, slice 1 done (documents only, no code).
   - Recorded: Part 1 as D58 to D80, each with what Alan decided apart from what was chosen for the plan. Every row of
     section 1.9 is marked in the decision or design doc it names. Beyond that list, with Krondor's OK: D9 is amended for the
@@ -114,7 +130,7 @@ Hand-off notes, newest first:
 **Done when:** no doc still tells a reader to build something in 1.9's left column, and each new decision says who made it.
 **Depends on:** nothing. Alan agreed to Part 1 on 2026-12-24.
 
-#### 2. Names and ids: **next**
+#### 2. Names and ids: **built** 2026-12-24, to be checked on screen
 
 **Today:** planned as Model 6, for separate files.
 **Produces:** the parts of Model 6 that do not depend on files: names unique per kind in the Library, with new items numbered ("New Synapse 2"), checked wherever something is named, renamed or saved. The version stamps go to slice 3, and a fresh id for a clash goes to import, slice 36.
@@ -262,7 +278,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** turning on the shadow's main switch shows it with no Signal on the property row; its other values come from the Glia; a number typed on the property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from the graph; one Glia gives two Engrams on a Synapse the same shadow, and a Signal can drive the opacity. **To check on screen, in all the ways to play:** a drop shadow and a half see-through drawing look right, without a box or an edge around them.
 **Depends on:** 5, 9, whose question about a second one it uses too.
 
-#### 16. Trial: can we draw glow, blur and blending: todo
+#### 16. Trial: can we draw glow, blur and blending: **next**
 
 **Today:** none of these has ever been drawn.
 **Produces:** a throwaway trial and a short report: glow, blur and the blend modes in a see-through Vizlet window on Windows and Linux, and in every way to play from section 2.1, with what each costs. What cannot be done well on Windows is brought to Alan, and on Linux to Krondor.

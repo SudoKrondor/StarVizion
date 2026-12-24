@@ -166,13 +166,18 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Renaming.** Double-click a tab to type a new name: Enter or a click elsewhere keeps it, Escape drops it, and a
   blank name is ignored. The Vizlet node's Selected Node panel has the same name as an editable field. The file is
   renamed with it (*Krondor, 2026-12-05*).
+  *Changed 2026-12-24 (Refactor slice 2):* a name that is blank, or that another Vizlet has, is refused wherever a
+  Vizlet is renamed, and the old name stays. The reason shows above the graph, or above the list in the Library view,
+  and in the Output Log. The Selected Node field keeps its name on Enter or a click elsewhere, not on every key.
+  Capitals count: "Throttle" and "throttle" are two names (*Krondor*).
 - **A new Vizlet** is called "New Vizlet 1", "New Vizlet 2" and so on, taking the lowest number no Vizlet has yet
   (*Krondor, 2026-12-05*), with a 300 × 300 window at (200, 200), always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
 - **The toolbar's starting points:** **+ Synapse** is an empty Synapse (*since Render 13c; it replaced + Sensory
   Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across) with glow 0.5; **+ NeuroNode**
-  is a shown, blank NeuroNode. A node is added in the middle of the visible graph; a Signal where it is dropped.
+  is a shown, blank NeuroNode. New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
+  (*Krondor, 2026-12-24, Refactor slice 2*). Renaming a node to a name another node has is allowed. A node is added in the middle of the visible graph; a Signal where it is dropped.
 - **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
   pin puts it at that place (moving it if it was a layer already); taking the wire off removes the layer, not the
   NeuroNode. Only a NeuroNode's Layer goes into the Vizlet node.
