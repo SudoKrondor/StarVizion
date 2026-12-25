@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use starvizion_model::{
-    Analysis, CaptureBackground, Endpoint, Engram, Graph, Library, NodeId, NodeKind, PinId, Port,
-    Signal, SourceSignal, Synapse, Vizlet, VizletId, WindowSize, Wire,
+    Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Graph, Library, NodeId,
+    NodeKind, PinId, Port, SourceSignal, Synapse, Vizlet, VizletId, WindowSize, Wire,
 };
 use starvizion_starcalc::Clock;
 
@@ -72,7 +72,7 @@ struct Sources {
 /// What a node refers to, as it is in the library; `None` if it is not there.
 #[derive(Debug, PartialEq)]
 enum Item {
-    Signal(Signal),
+    Device(DeviceIdentity),
     Source(SourceSignal),
     Synapse(Option<Synapse>),
     Engram(Option<Engram>),
@@ -258,11 +258,13 @@ impl Program {
             return match from.port {
                 Port::VizletWidth => InputSource::Number(f64::from(size.width())),
                 Port::VizletHeight => InputSource::Number(f64::from(size.height())),
-                Port::Fixed | Port::Pin(_) => InputSource::Default,
+                _ => InputSource::Default,
             };
         }
         match graph.node(from.node).map(|node| &node.kind) {
-            Some(NodeKind::Signal(signal)) => InputSource::Signal(signal.clone()),
+            Some(NodeKind::Device(_)) => graph
+                .signal_at(from)
+                .map_or(InputSource::Default, InputSource::Signal),
             Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
             Some(NodeKind::Synapse(id)) => {
                 let output = library.synapse(*id).and_then(|synapse| {
@@ -344,7 +346,8 @@ impl Sources {
     fn of(vizlet: &Vizlet, library: &Library) -> Sources {
         let graph = &vizlet.graph;
         let item = |kind: &NodeKind| match kind {
-            NodeKind::Signal(signal) => Item::Signal(signal.clone()),
+            // WHY: only which device it is. What its node shows changes nothing drawn.
+            NodeKind::Device(node) => Item::Device(node.device.clone()),
             NodeKind::Source(signal) => Item::Source(signal.clone()),
             NodeKind::Synapse(id) => Item::Synapse(library.synapse(*id).cloned()),
             NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
@@ -389,8 +392,8 @@ mod tests {
     use eframe::egui::{Color32, Pos2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        DeviceIdentity, GraphPosition, Look, NeuroNode, Preset, Rgba, SettingValue, Units,
-        ValueType, WindowPosition, WindowSettings,
+        DeviceNode, GraphPosition, Look, NeuroNode, Preset, Rgba, SettingValue, Units, ValueType,
+        WindowPosition, WindowSettings,
     };
     use starvizion_render::{Paint, Primitive};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -475,12 +478,11 @@ mod tests {
             self.add(NodeKind::Synapse(synapse.id()))
         }
 
-        fn axis(&mut self, number: u16) -> NodeId {
-            self.add(NodeKind::Signal(Signal {
-                device: device(),
-                kind: SignalKind::Axis,
-                number: NonZeroU16::new(number).unwrap(),
-            }))
+        /// One of the stick's axes, on a node of its own.
+        fn axis(&mut self, number: u16) -> (NodeId, Port) {
+            let node = self.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 2, 0)));
+            let number = NonZeroU16::new(number).unwrap();
+            (node, Port::Signal(SignalKind::Axis, number))
         }
 
         fn wire(&mut self, from: (NodeId, Port), to: (NodeId, Port)) {
@@ -628,7 +630,7 @@ mod tests {
         let dot = bench.circle(10.0);
         let node = bench.synapse(first);
         for (signal, input) in signals.into_iter().zip(first.inputs()) {
-            bench.wire((signal, Port::Fixed), (node, Port::Pin(input.id())));
+            bench.wire(signal, (node, Port::Pin(input.id())));
         }
         bench.wire((dot, Port::Fixed), (node, Port::Pin(first.objects()[0])));
         let mut nodes = vec![node];
@@ -716,7 +718,7 @@ mod tests {
         let dot = bench.circle(10.0);
         let (first, second) = (bench.synapse(&steady), bench.synapse(&mover));
         let layer = bench.neuronode(true);
-        bench.wire((signal, Port::Fixed), (first, Port::Pin(axis)));
+        bench.wire(signal, (first, Port::Pin(axis)));
         bench.wire((first, Port::Pin(sign)), (second, Port::Pin(side)));
         bench.wire((dot, Port::Fixed), (second, Port::Pin(mover.objects()[0])));
         bench.draw(second, layer);
@@ -1160,5 +1162,36 @@ mod tests {
         bench.runtime.library_changed();
         bench.frame();
         assert_eq!(size(&bench), (249.0, 249.0));
+    }
+
+    #[test]
+    fn one_axis_drives_three_synapses_and_how_its_node_looks_runs_none_of_them() {
+        let mut bench = Bench::new();
+        let axis = bench.axis(1);
+        let mut layers = Vec::new();
+        for name in ["One", "Two", "Three"] {
+            let mut synapse = changer(name);
+            let input = synapse.add_input("Axis1", ValueType::Number);
+            synapse.slots.x = Some("Axis1".to_owned());
+            let (dot, layer) = (bench.circle(10.0), bench.neuronode(true));
+            let node = bench.synapse(&synapse);
+            bench.wire(axis, (node, Port::Pin(input)));
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+            bench.draw(node, layer);
+            layers.push(layer);
+        }
+        bench.layers(layers);
+        bench.frame();
+
+        bench.move_axis(1, 0.5);
+        assert_eq!(bench.frame(), 3);
+        assert_eq!(bench.frame(), 0, "the stick is still");
+
+        let device = bench.vizlet.graph.device_mut(axis.0).unwrap();
+        device.name = "Left stick".to_owned();
+        device.in_use_only = true;
+        device.toggle_group(0);
+        bench.runtime.library_changed();
+        assert_eq!(bench.frame(), 0);
     }
 }

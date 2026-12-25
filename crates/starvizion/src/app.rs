@@ -22,11 +22,13 @@ use starvizion_model::{
 use tracing::Level;
 
 use crate::device_names::DeviceNames;
+use crate::devices::Devices;
 use crate::editor_tab::LeftPane;
 use crate::editor_view::{EditorPart, PanelWidths};
 use crate::folders::Folders;
 use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
+use crate::input_sources::{self, InputSourcesState};
 use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
@@ -34,7 +36,6 @@ use crate::per_second::PerSecond;
 use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
-use crate::signals_panel::{self, SignalsPanelState};
 use crate::storage::{self, Opened};
 use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
@@ -49,7 +50,7 @@ pub struct StarVizionApp {
     signals: SignalTable,
     /// The user's names for devices and Signals.
     names: DeviceNames,
-    signals_panel: SignalsPanelState,
+    input_sources: InputSourcesState,
     /// The YouTube chat data source; connected only when the pilot asks.
     youtube: YouTubeChat,
     output_log: OutputLog,
@@ -134,7 +135,7 @@ impl StarVizionApp {
             input,
             signals: SignalTable::default(),
             names: DeviceNames::default(),
-            signals_panel: SignalsPanelState::default(),
+            input_sources: InputSourcesState::default(),
             youtube: YouTubeChat::load(&folders),
             output_log,
             library: Library::default(),
@@ -335,6 +336,7 @@ impl StarVizionApp {
         for event in input.events() {
             self.signals.apply(event);
         }
+        self.names.devices_seen(&self.signals);
     }
 
     /// Takes in items changed in the library: the runtime picks them up, and autosave writes the
@@ -471,8 +473,9 @@ impl StarVizionApp {
         }
     }
 
-    /// Names each wired input of the loaded Vizlets (a window or a tab) after its source, and
-    /// renames what its formulas read to match (D43). Other Vizlets follow when they load.
+    /// Brings what the loaded Vizlets (a window or a tab) keep of their devices up to date (D64),
+    /// names each wired input after its source, and renames what its formulas read to match (D43).
+    /// Other Vizlets follow when they load.
     /// Runs only after something a name comes from changed ([`PinNameSources`]).
     fn sync_pin_names(&mut self) {
         let unchanged = self.pin_names_synced.as_ref().is_some_and(|synced| {
@@ -485,12 +488,17 @@ impl StarVizionApp {
             return;
         }
         let loaded: Vec<VizletId> = self.loaded_vizlets().collect();
+        self.refresh_device_nodes(&loaded);
+        let devices = Devices {
+            names: &self.names,
+            table: &self.signals,
+        };
         let mut changed = Vec::new();
         for &id in &loaded {
             let Some(vizlet) = self.library.vizlet(id) else {
                 continue;
             };
-            for synapse in pin_names::sync(vizlet, &self.library, &self.names, &self.signals) {
+            for synapse in pin_names::sync(vizlet, &self.library, devices) {
                 tracing::info!(synapse = %synapse.name, "inputs renamed after their sources");
                 self.library.insert_synapse(synapse.clone());
                 changed.push(Item::Synapse(synapse));
@@ -507,6 +515,22 @@ impl StarVizionApp {
             devices: self.signals.revision(),
             loaded,
         });
+    }
+
+    fn refresh_device_nodes(&mut self, loaded: &[VizletId]) {
+        for &id in loaded {
+            let devices = Devices {
+                names: &self.names,
+                table: &self.signals,
+            };
+            let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
+                continue;
+            };
+            if let Some(graph) = devices.refreshed(&vizlet.graph) {
+                vizlet.graph = graph;
+                self.vizlet_changed(vizlet);
+            }
+        }
     }
 
     /// The Vizlets loaded: shown in a window or open in a tab. A Vizlet both shown and open
@@ -528,13 +552,15 @@ impl StarVizionApp {
             #[cfg(test)]
             EditorPart::Left(LeftPane::Test) => {}
             EditorPart::Left(LeftPane::InputSources) => {
-                signals_panel::show(
-                    ui,
-                    &mut self.signals_panel,
-                    (&self.signals, &mut self.names),
-                    input_error,
-                    &mut self.youtube,
-                );
+                let devices = Devices {
+                    names: &self.names,
+                    table: &self.signals,
+                };
+                let (state, youtube) = (&mut self.input_sources, &mut self.youtube);
+                let clicked = input_sources::show(ui, state, devices, input_error, youtube);
+                if let Some(device) = clicked {
+                    self.graph_editor.select_device(&device, &self.signals);
+                }
             }
             EditorPart::Centre => {
                 let (signals, names) = (&self.signals, &mut self.names);

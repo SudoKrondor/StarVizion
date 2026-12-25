@@ -128,7 +128,7 @@ impl Library {
     fn remove_parts(&mut self, vizlet: &Vizlet) {
         for node in vizlet.graph.nodes() {
             match &node.kind {
-                NodeKind::Signal(_) | NodeKind::Source(_) => {}
+                NodeKind::Device(_) | NodeKind::Source(_) => {}
                 NodeKind::Synapse(id) => {
                     self.synapses.remove(id);
                 }
@@ -170,7 +170,7 @@ impl Library {
         };
         for node in whole.vizlet.graph.nodes() {
             match &node.kind {
-                NodeKind::Signal(_) | NodeKind::Source(_) => {}
+                NodeKind::Device(_) | NodeKind::Source(_) => {}
                 NodeKind::Synapse(id) => whole.synapses.extend(self.synapse(*id).cloned()),
                 NodeKind::Engram(id) => whole.engrams.extend(self.engram(*id).cloned()),
                 NodeKind::NeuroNode(id) => {

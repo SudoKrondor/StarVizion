@@ -45,6 +45,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/engram_node.rs` | The Engram's node: Visible, its piece and the folding sections | 4 |
 | `crates/starvizion/src/editor_tab.rs` | `EditorTab` and `LeftPane`: what a tab holds, which Vizlet it belongs to, and the left pane beside it. A test tab, in the tests only, stands in for the Engram and Synapse editors | 26 |
 | `crates/starvizion/src/graph_editor/graph_place.rs` | `GraphView` and `Place`: a graph's zoom and place, the first fit, Fit all, the zoom controls and the scroll bars | 26 |
+| `crates/model/src/device_node.rs`, `database/upgrades/0003__device_nodes.sql` | `DeviceNode`: what a graph keeps of a device; its tables, and the old Signal nodes removed | 3a |
+| `crates/starvizion/src/devices.rs` | `Devices`: a device's name, Signal names, icon and values, whether StarVizion knows it or only its node does; which Signals a node shows | 3a |
+| `crates/starvizion/src/device_icon.rs` | The temporary icons, drawn, and the guess from the model | 3a |
+| `crates/starvizion/src/graph_editor/device_node.rs` | The device's node: axes, groups of buttons, Device Info | 3a |
+| `crates/starvizion/src/input_sources.rs` | The Input sources pane, and `DraggedInput`: what is dragged out of it. Replaces `signals_panel.rs` | 3a |
 
 ## Open questions
 
@@ -90,6 +95,35 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 3a built. Started once on Linux with three real sticks on an empty data folder: icons, counts and live
+  axes were right. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): dragging an icon onto the graph, bars
+  and lamps, a name for a device and a Signal, another icon, unplugging and plugging in, a restart, and no redraws while
+  the sticks are still. On Windows also the ways to play.
+  - Decided (Krondor, approving the plan): [D64](../DECISIONS.md#d64-a-device-is-one-node), "How it is built".
+  - **Tell Alan before he starts this build: the device Signals on Vizlets he has are gone, with their wires.** The rest of
+    each Vizlet stays. Drag the device in again and wire it. The database is copied first, as before each upgrade.
+  - **(ours), so Alan can change them:** the first group of buttons open on a new node; small bars on a folded AXES line; In use
+    only shows no group lines; an unnamed device shows its model, no longer "Device 1"; the Signals found by the search are a
+    list and cannot be dragged; which words give which icon; × only on a device's title so far; a device let go on a
+    Synapse is refused.
+  - The slice said "a name with a device's id in front". D64 is newer and wins: the name, and the id only without one.
+  - The YouTube tab is now the YouTube icon under PLUGINS. Its content and its nodes are the same.
+  - Changed tests: those that dropped a device's Signal from the panel now drag it from its node, or drop a YouTube field; a
+    device without a name now reads back from the database; the upgrade test of slice 4 also expects the Signal's node to
+    go. **Removed:** two of `signals_panel.rs` (renaming a row, dragging a row) and the one for a Signal's title in
+    `device_names.rs`, all three for things that are gone. Tests on the node, the pane and the names take their place.
+  - **For slice 3b:** `devices` has every device seen. A node knows its device's model, counts and names without it, and
+    `Devices` already shows those when StarVizion does not know the device. Letting a device go on another device's node makes a
+    second node for now.
+  - **For slice 5:** a device's Signal is `Port::Signal(kind, number)`, and `node_panel::fed_by_signals` names the rows.
+  - **For slice 5, found by Krondor (2026-12-25), who made the same mistake twice:** a YouTube text dropped on "drop a Signal or
+    value here" is accepted and nothing shows. It has to go on the Text row, which was hard to find among the other rows, and
+    a Synapse without a Text Engram has no Text row at all. The socket stays until slice 6, so slice 5 also adds a message
+    (Krondor, 2026-12-25): when text is dropped on the socket and no formula uses it, "Drop it on the Text row to show it", or
+    "Add a Text Engram first" when none is plugged in. The text is still accepted, because a formula may read it later. The
+    wording is **(ours)**, so Alan can change it.
+  - **For slice 13:** `DraggedInput::Source` and `NodeKind::Source` are what is left of single Signals on the graph.
 
 - 2026-12-25, slice 26 built. Checked by hand on Linux (Krondor): folding the panes, the zoom and Fit all, dropping a Signal and
   resizing a Synapse at a small and a large zoom, each Vizlet's zoom after a restart, floating and renaming a tab, and the
@@ -242,7 +276,7 @@ Hand-off notes, newest first:
 
 A later slice that has to change the layout of the tables also converts the database, after making a copy of it, so that the Vizlets Alan tests with survive. If that is not worth the work, the hand-off note says so before Alan starts the new build **(ours)**.
 
-#### 3a. Device nodes: **next**
+#### 3a. Device nodes: **built** 2026-12-25, to be checked by hand
 
 **Today:** each Signal is a node of its own, and the left panel has a tab for each device with its Signals.
 **Produces:** the Device node in 1.4: its Signals as pull-offs, the axes, the folding groups of eight buttons, live bars and lights, In use only, Device Info at the bottom, names, and the way it is saved. The left pane becomes Input sources with the devices as icons with their names underneath, temporary ones, guessed and changeable, and dropping one on the graph makes its node. The node for a single Signal goes. Plugins stay as they are in the pane until slice 13.
@@ -270,7 +304,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** every shape can be set up on its node without the panel, a change in one shows in the other, and sections fold and remember it.
 **Depends on:** 3.
 
-#### 5. In Synapse switches and Synapse properties: todo
+#### 5. In Synapse switches and Synapse properties: **next**
 
 **Today:** the "Engram properties" box has fixed property rows and "+ More".
 **Produces:** a switch per Engram property; the renamed box, whose property rows are what is switched on; an unwired property row showing the value from its node; "Filled only", a button on the box that shows only the property rows with a Signal or a formula. What each kind of Signal does on each kind of property row, and which Engrams a property row changes, is in 1.4. The Synapse's own X, Y and Rotation property rows stay until slice 9, Opacity until slice 15 and Glow until slice 18. Property rows for settings picked from a list come in slice 7. The Outputs side goes, and the title says SYNAPSE for every Synapse. The panel's lists of input pins and Object pins go. Locals are called Variables everywhere the user sees the word. A property row can take several Signals, each with its own ×.
@@ -606,10 +640,11 @@ the first release the database may also be thrown away, and the hand-off note th
 | `folded_sections` | One folded section of a node |
 | `wires` | One wire, with its place in the list |
 | `cortexes` | One Cortex, which the program still calls a group |
-| `signals`, `source_fields`, `neuronodes` | What a node of that kind has |
+| `device_nodes`, `device_node_signals`, `open_button_groups` | A device's node: which device, its counts and In use only; the name of one Signal in use; one open group of eight buttons |
+| `source_fields`, `neuronodes` | What a node of that kind has |
 | `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_outputs`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists |
 | `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others |
-| `devices`, `signal_names` | A device the user has named something on; one Signal's name |
+| `devices`, `signal_names` | A device the user has had, with its model, name and icon; one Signal's name |
 
 - **Deleting an item or a node deletes everything that hangs on it,** by foreign keys.
 - **A Vizlet is saved whole,** in one transaction: its old rows go and its new ones come. Only a node that could not be read
@@ -617,8 +652,8 @@ the first release the database may also be thrown away, and the hand-off note th
 - **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
   `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
-- **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins; the old Signal of a wire (3b); a
-  device's icon and model (3a); descriptions, pictures and the Library's and templates' items (27 to 30); HoloFrames (31).
+- **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins; the old Signal of a wire (3b);
+  descriptions, pictures and the Library's and templates' items (27 to 30); HoloFrames (31).
 
 #### How export uses this later (slice 36)
 

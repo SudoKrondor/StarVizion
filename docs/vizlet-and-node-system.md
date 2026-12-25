@@ -94,13 +94,13 @@ The mode is not an explicit setting. A NeuroNode is Live if any value it uses co
 
 ### Authoring Workflow: NeuroNode-First, Bind-on-Demand
 
-*For 0.5: read "the Signals panel" as a Device node, and "copied from the Template Library" as straight into the Vizlet ([D60](DECISIONS.md#d60-the-start-screen), [D64](DECISIONS.md#d64-a-device-is-one-node)).*
+*For 0.5: read "copied from the Template Library" as straight into the Vizlet ([D60](DECISIONS.md#d60-the-start-screen), [D64](DECISIONS.md#d64-a-device-is-one-node)).*
 
 A Vizlet is authored **layer-first**, not input-first. The user creates a Vizlet, adds a NeuroNode and an Engram, and designs how the Engram looks — the layer starts in Static mode by default, with no input source chosen yet. Only when the user decides a specific layer needs to react to something does the editor require them to choose an input source for it; making that choice is what turns the layer Live. There is no upfront step where the user must pick a controller, axis, or button before they can start building a Vizlet's visuals.
 
 This deliberately generalizes "input source" beyond just a physical controller — see [Binding a NeuroNode](#binding-a-neuronode) below for the full set of source types a Live NeuroNode can call out to.
 
-When a layer needs to react, the user wires it in the Editor's node graph: a Signal from the Signals panel and the Engram into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse's Draw output into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers of a Vizlet can share one cleaned-up value instead of repeating the same maths; another Vizlet gets its own copy ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)). See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
+When a layer needs to react, the user wires it in the Editor's node graph: a Signal of a Device node and the Engram into a Synapse (picked from the User Library, copied from the Template Library, or built new), and the Synapse's Draw output into the NeuroNode. Processing (smoothing, deadbands, combining inputs) belongs in Synapses, so several layers of a Vizlet can share one cleaned-up value instead of repeating the same maths; another Vizlet gets its own copy ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)). See [Signals and Synapses](signals-and-synapses.md) and [UI Layout](ui-layout.md).
 
 ### Engrams
 

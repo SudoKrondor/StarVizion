@@ -4,10 +4,10 @@ use std::num::NonZeroU16;
 use std::path::PathBuf;
 
 use starvizion_model::{
-    Anchor, CaptureBackground, DeviceIdentity, Endpoint, Engram, Gradient, GradientStop,
-    GraphPosition, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset, Rgba, RowsView,
-    Section, SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize,
+    Anchor, CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, Gradient,
+    GradientStop, GraphPosition, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset,
+    Rgba, RowsView, Section, SettingValue, SignalKind, SignalNaming, Synapse, Units, ValueType,
+    Vizlet, WholeVizlet, WindowPosition, WindowSettings, WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -63,7 +63,7 @@ impl StickDot {
         let graph = &mut vizlet.graph;
         let at = |x: f32| GraphPosition { x, y: 10.0 };
         let axis = graph
-            .add_node(NodeKind::Signal(signal()), at(0.0), &library)
+            .add_node(NodeKind::Device(stick()), at(0.0), &library)
             .unwrap();
         let xy = graph
             .add_node(NodeKind::Synapse(synapse.id()), at(100.0), &library)
@@ -82,7 +82,11 @@ impl StickDot {
             node,
             port: Port::Pin(pin),
         };
-        graph.connect(fixed(axis), pin(xy, x), &library).unwrap();
+        let roll = Endpoint {
+            node: axis,
+            port: Port::Signal(SignalKind::Axis, NonZeroU16::MIN),
+        };
+        graph.connect(roll, pin(xy, x), &library).unwrap();
         // WHY: the Vizlet's width feeds the Synapse that draws on the Vizlet's own layer (D50).
         let vizlet_width = Endpoint {
             node: NodeId::VIZLET,
@@ -168,12 +172,19 @@ fn library_of(synapse: &Synapse, engram: &Engram, neuronode: &NeuroNode) -> Libr
     library
 }
 
-fn signal() -> Signal {
-    Signal {
-        device: DeviceIdentity::new(0x231d, 0x0200, Some("A1"), "/dev/input/event5"),
+/// A stick with nothing left as a new node has it, its axis 1 named.
+fn stick() -> DeviceNode {
+    let device = DeviceIdentity::new(0x231d, 0x0200, Some("A1"), "/dev/input/event5");
+    let mut stick = DeviceNode::new(device, "Gladiator", 6, 33);
+    stick.name = "Left stick".to_owned();
+    stick.signals.push(SignalNaming {
         kind: SignalKind::Axis,
-        number: NonZeroU16::new(1).unwrap(),
-    }
+        number: NonZeroU16::MIN,
+        name: "Roll".to_owned(),
+    });
+    stick.in_use_only = true;
+    stick.toggle_group(4);
+    stick
 }
 
 fn window() -> WindowSettings {

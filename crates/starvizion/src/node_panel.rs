@@ -7,16 +7,17 @@
 //! here from the model as plain data, so it is tested without a window.
 
 use std::collections::HashSet;
+use std::num::NonZeroU16;
 
 use eframe::egui::{self, Key, Response, RichText, TextEdit, Ui, WidgetText};
-use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, Paint, PinId, Port, Rgba, Shadow, Signal, SignalKind, Slots,
-    SourceSignal, Synapse, Units, ValueType, Vizlet,
+    DeviceNode, Endpoint, Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES,
+    MOST_SHOWING_SECONDS, NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint, PinId, Port, Rgba,
+    Shadow, SignalKind, Slots, SourceSignal, Synapse, Units, ValueType, Vizlet,
 };
 
-use crate::device_names::{DeviceNames, numbered};
+use crate::device_names::DeviceNames;
+use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place, see_through_colour_button};
 use crate::fonts::SystemFonts;
 use crate::pin_names;
@@ -25,59 +26,81 @@ use crate::synapse_check::{
     EngramField, FieldKind, SynapseCheck, engram_fields, engram_has, filled_slots, formula_name,
     suggest_name,
 };
+use crate::synapse_rows;
 
-/// A Signal: its name, which is the user's to give, where it comes from and its live value.
-pub fn signal(ui: &mut Ui, signal: &Signal, signals: &SignalTable, names: &mut DeviceNames) {
-    let device = &signal.device;
-    let tab = match signals.tab_of(device) {
-        Some(tab) => match names.device_name(device, signals) {
-            Some(name) => format!("{name} (Device {})", tab + 1),
-            None => format!("Device {}", tab + 1),
-        },
-        None => "A device not seen this session".to_owned(),
+/// A device (D64): its name, which is the user's to give, which device it is, and what its Signals
+/// feed.
+pub fn device(
+    ui: &mut Ui,
+    node: &DeviceNode,
+    feeds: &[(SignalKind, NonZeroU16, String)],
+    signals: &SignalTable,
+    names: &mut DeviceNames,
+) {
+    let devices = Devices {
+        names,
+        table: signals,
     };
-    let serial = device.serial().unwrap_or("no serial");
-    let (kind, type_text, range) = match signal.kind {
-        SignalKind::Axis => ("Axis", "Axis (number)", "−1 .. 1"),
-        SignalKind::Button => ("Button", "Button (on/off)", "off / on"),
+    let mut name = devices.name(node).unwrap_or_default().to_owned();
+    let status = if devices.is_connected(node) {
+        "connected"
+    } else {
+        "not connected"
     };
-    let value = match signals.value(device, signal.kind, signal.number) {
-        Some(SignalValue::Axis(value)) => format!("{value:.3}"),
-        Some(SignalValue::Button(pressed)) => if pressed { "on" } else { "off" }.to_owned(),
-        None => "—".to_owned(),
-    };
-    kind_card(ui, "SIGNAL", |ui| {
-        let name = names.signal_name(device, signal.kind, signal.number, signals);
-        let mut name = name.unwrap_or_default().to_owned();
+    let fed: Vec<(String, String)> = feeds
+        .iter()
+        .map(|(kind, number, to)| (devices.piece_name(node, *kind, *number), to.clone()))
+        .collect();
+    kind_card(ui, "DEVICE", |ui| {
         let field = TextEdit::singleline(&mut name)
-            .hint_text(numbered(signal.kind, signal.number))
+            .hint_text(&node.model)
             .desired_width(f32::INFINITY);
         if ui.add(field).changed() {
-            names.set_signal_name(device, signal.kind, signal.number, signals, name);
+            names.adopt(node, signals);
+            names.set_device_name(&node.device, signals, name);
         }
     });
     section(ui, "SOURCE", |ui| {
-        read_only_rows(
-            ui,
-            "signal_source",
-            &[
-                ("From", tab),
-                (
-                    "Device",
-                    format!(
-                        "{:04x}:{:04x}, {serial}",
-                        device.vendor_id(),
-                        device.product_id()
-                    ),
-                ),
-                ("Signal", format!("{kind} {}", signal.number)),
-                ("Type", type_text.to_owned()),
-                ("Range", range.to_owned()),
-                ("Live value", value),
-            ],
-        );
+        let mut rows = devices::info(node).to_vec();
+        rows.push(("Status", status.to_owned()));
+        read_only_rows(ui, "device_source", &rows);
     });
-    ui.weak("A Signal carries no meaning. Wire it into a Sensory Synapse to give it one.");
+    if !fed.is_empty() {
+        section(ui, "WHAT THIS NODE FEEDS", |ui| {
+            read_only_rows(ui, "device_feeds", &fed);
+        });
+    }
+}
+
+/// What the Signals of a device's node feed: each with the row it is on and the Synapse, in the
+/// order of the Signals.
+pub fn fed_by_signals(
+    graph: &Graph,
+    node: NodeId,
+    library: &Library,
+) -> Vec<(SignalKind, NonZeroU16, String)> {
+    let mut feeds = Vec::new();
+    for (kind, number) in graph.signals_in_use(node) {
+        let from = Endpoint {
+            node,
+            port: Port::Signal(kind, number),
+        };
+        for wire in graph.wires().iter().filter(|wire| wire.from == from) {
+            let synapse = graph.label(wire.to.node, library);
+            let row = match (
+                graph.node(wire.to.node).map(|node| &node.kind),
+                wire.to.port,
+            ) {
+                (Some(NodeKind::Synapse(id)), Port::Pin(pin)) => library
+                    .synapse(*id)
+                    .and_then(|synapse| synapse_rows::input_label(synapse, pin)),
+                _ => None,
+            };
+            let to = row.map_or(synapse.clone(), |row| format!("{row} on {synapse}"));
+            feeds.push((kind, number, to));
+        }
+    }
+    feeds
 }
 
 /// What was changed on a data source field's node.
@@ -161,7 +184,7 @@ pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
              before the first one. Good for fading or moving something after an event.",
         );
     } else {
-        ui.weak("Its live value is in the Signals panel's YouTube tab.");
+        ui.weak("Its live value is under YouTube in Input sources.");
     }
     changed
 }
@@ -439,8 +462,8 @@ fn input_pins(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, wired: &
                         egui::Label::new(RichText::new(&input.name).monospace()),
                     )
                     .on_hover_text(
-                        "Named by what is wired in. Rename that (a Signal in the Signals \
-                             panel, or the other Synapse's output) and this name follows.",
+                        "Named by what is wired in. Rename that (a Signal on its \
+                             device's node, or the other Synapse's output) and this name follows.",
                     );
                 } else if let Some(typed) = committed_name(ui, &input.name, 110.0) {
                     rename = Some((id, typed));

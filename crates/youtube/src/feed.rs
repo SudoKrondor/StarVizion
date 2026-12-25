@@ -12,11 +12,11 @@ use crate::message::{ChatMessage, Membership, SuperChat};
 pub const AGE_LIMIT: f64 = 600.0;
 
 /// How long a `showing` field is true after its event, in seconds, unless the Signal node reading
-/// it says otherwise. What the Signals panel shows.
+/// it says otherwise. What Input sources shows.
 pub const SHOWING_SECONDS: f64 = 5.0;
 
-/// How many lines `chat.history` holds unless the Signal node reading it says otherwise. What the
-/// Signals panel shows.
+/// How many lines `chat.history` holds unless the Signal node reading it says otherwise. What
+/// Input sources shows.
 pub const HISTORY_LINES: usize = 5;
 
 /// The most chat lines kept for `chat.history`.
@@ -167,7 +167,7 @@ impl ChatFeed {
     }
 
     // WHY: one list, so the order the panel shows is read in one place.
-    /// Every field at `now`, in the order the Signals panel lists them. The counts rise by one
+    /// Every field at `now`, in the order Input sources lists them. The counts rise by one
     /// with each event, so a Vizlet can tell a new one from the last one again; `age` and
     /// `showing` give an event a length, as holding a button does.
     pub fn fields(&self, now: f64) -> [Field<'_>; 21] {

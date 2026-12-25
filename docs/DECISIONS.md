@@ -923,7 +923,8 @@ replaces the Sensory and Motor buttons, and a new Synapse is empty: drop sockets
   pull off Axis1, drop Axis2, and the formulas say `Axis2`.
 - **Renaming a filled slot renames the piece plugged into it**, a Signal's new name going to the device names: one
   name everywhere.
-- **Clashes.** A pin normally has the plain name (`Axis1`). When two clash, both get the device ID in front:
+- **Clashes.** A pin normally has the plain name (`Axis1`). When two clash, both get the device ID in front (*its name, if it has one,
+  since [D64](#d64-a-device-is-one-node)*):
   VID_serial, or VID_PID without a serial. A StarCalc name cannot start with a digit, so a fixed letter goes first:
   `D3344_080E2000_Axis1`. The plain names come back once the clash is gone. Two Synapse outputs that clash get their
   Synapse's name in front; what is still tied gets `_2`.
@@ -1524,6 +1525,18 @@ to tell them apart. So the database does not make `signal_names.name` unique.
 **In one Synapse they get the device's name in front** (*Alan, 2026-12-24, on Krondor's suggestion*): `LeftStick_Trigger` and
 `RightStick_Trigger`. A device the user has not named keeps its id there, as today (`D3344_080E2000_Trigger`). This changes
 D43, which always used the id. Built in slice 3a.
+
+**How it is built** (*Refactor slice 3a, 2026-12-25; Krondor approved the plan*)
+
+- A wire from a device holds the kind and the number of its Signal. The node holds the device, and a copy of its model, its
+  counts, its name and the names of the Signals in use. While StarVizion knows the device, the names in the database win.
+- **Every device seen is saved**, with its model and its icon, not only those with a name. Alike devices without a serial are
+  told apart by their path, which changes on Linux; a saved one that the user gave nothing is then used again, so they do
+  not add up.
+- A device without a name is called by its model, in Input sources and on its node.
+- `_2` still goes behind names that are the same after the device's name is in front, such as with two devices of one name.
+- The nodes for single device Signals made before are removed with their wires, not converted (Krondor, 2026-12-25: all of it
+  was for tests).
 
 **Replaces:** one node for each Signal (D31, D43, D53), the device tabs of the Signals panel (D24).
 

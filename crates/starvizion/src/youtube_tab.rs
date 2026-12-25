@@ -1,6 +1,6 @@
-//! The Signals panel's YouTube tab: the connection's settings, Connect, its status, made-up
+//! What Input sources shows for the YouTube plugin: the connection's settings, Connect, its status, made-up
 //! events to try a Vizlet without a stream, and every YouTube field live, each one dragged onto
-//! the graph like a device Signal (`docs/ui-layout.md`, Signals Panel; D31, D53).
+//! the graph like a device (`docs/ui-layout.md`, Input Sources; D31, D53).
 
 use std::time::Duration;
 
@@ -11,12 +11,11 @@ use starvizion_youtube::{
     video_id,
 };
 
-use crate::signals_panel::{self, CONNECTED, DraggedSignal, MISSING};
+use crate::input_sources::{self, CONNECTED, DraggedInput, MISSING};
 use crate::youtube_chat::{TestKind, YouTubeChat};
 
-/// The tab's label colour: green while connected, as a connected device's is. `None` (the usual
-/// text colour) while not: offline is how a Vizlet is built and tried, not a missing device.
-pub fn tab_colour(chat: &YouTubeChat) -> Option<Color32> {
+/// The dot on its icon: green while connected, as a connected device's is. None while not: offline is how a Vizlet is built and tried, not a missing device.
+pub fn status_colour(chat: &YouTubeChat) -> Option<Color32> {
     chat.feed().is_connected().then_some(CONNECTED)
 }
 
@@ -236,16 +235,16 @@ fn test_form(ui: &mut Ui, chat: &mut YouTubeChat) {
         });
 }
 
-/// Every field, live. Each row is dragged onto the graph, or onto a Synapse's row, as a device
-/// Signal is.
+/// Every field, live. Each row is dragged onto the graph, or onto a Synapse's row, and makes a
+/// node of its own.
 fn field_rows(ui: &mut Ui, chat: &YouTubeChat, search: &str) {
     for field in chat.feed().fields(chat.now()) {
         if !field.name.contains(search) {
             continue;
         }
-        let dragged = DraggedSignal::Source(SourceSignal::new(YOUTUBE.id, field.name));
+        let dragged = DraggedInput::Source(SourceSignal::new(YOUTUBE.id, field.name));
         let id = ui.make_persistent_id(("youtube_field", field.name));
-        let row = signals_panel::draggable(ui, id, dragged, |ui| {
+        let row = input_sources::draggable(ui, id, dragged, |ui| {
             ui.horizontal(|ui| {
                 ui.add_sized(
                     [130.0, 16.0],
@@ -372,7 +371,7 @@ mod tests {
                 let to = Pos2::new(x, from.y + 40.0);
                 bench.frame(vec![Event::PointerMoved(to)], search);
             }
-            let payload = egui::DragAndDrop::payload::<DraggedSignal>(&bench.context);
+            let payload = egui::DragAndDrop::payload::<DraggedInput>(&bench.context);
             bench.button(Pos2::new(200.0, from.y + 40.0), false, search);
             egui::DragAndDrop::clear_payload(&bench.context);
             payload
@@ -381,7 +380,7 @@ mod tests {
         assert!(!bench.chat.is_running());
         assert_eq!(
             dragged.as_deref(),
-            Some(&DraggedSignal::Source(SourceSignal::new(
+            Some(&DraggedInput::Source(SourceSignal::new(
                 "youtube",
                 "superchat.author"
             )))

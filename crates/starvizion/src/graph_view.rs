@@ -14,18 +14,21 @@
 //! A Synapse is shown as two halves (D48, Mockup E): its Engram properties box, a row per property
 //! of the Engrams plugged in, each row a slot for one Signal, with the Engram notches under it; and
 //! its Outputs box. [`SynapseView`] holds what both show; its pins are the rows, the notches and
-//! the outputs, and two hidden pins draw the halves.
+//! the outputs, and two hidden pins draw the halves. A device's node (D64) is drawn by one hidden
+//! pin too, and its other pins are the Signals it shows.
 
 use std::collections::HashMap;
+use std::num::NonZeroU16;
 
 use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    Analysis, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
-    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, Signal,
-    SignalKind, SourceSignal, SynapseKind, ValueType, Vizlet,
+    Analysis, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
+    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, SignalKind,
+    SourceSignal, SynapseKind, ValueType, Vizlet,
 };
 
+use crate::devices::{self, Devices};
 use crate::pin_names;
 use crate::synapse_rows::{self, PropertyRow};
 
@@ -112,6 +115,8 @@ pub enum Tint {
 /// What kind of node it is, as the tag after its title says (D43, Mockup E).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    Device,
+    /// A data source's field (D53).
     Signal,
     Engram,
     /// No Engram plugged in: a plain Synapse, or one with only outputs (a constants Synapse).
@@ -128,6 +133,7 @@ impl Kind {
     /// The tag's text.
     pub fn tag(self) -> &'static str {
         match self {
+            Kind::Device => "DEVICE",
             Kind::Signal => "SIGNAL",
             Kind::Engram => "ENGRAM",
             Kind::Synapse => "SYNAPSE",
@@ -149,9 +155,10 @@ pub enum Badge {
 /// the piece itself; on a filled slot, the piece plugged in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameOf {
-    /// A Signal: the name belongs to its device (D43).
-    Signal(Signal),
-    /// The Synapse, Engram or NeuroNode of this node, in this Vizlet only (D44).
+    /// A Signal of the device at this node: the name belongs to the device (D43).
+    Signal(NodeId, SignalKind, NonZeroU16),
+    /// The Synapse, Engram or NeuroNode of this node, in this Vizlet only (D44), or its device,
+    /// everywhere (D64).
     Item(NodeId),
     /// An input of the Synapse at this node with nothing wired in.
     Input(NodeId, PinId),
@@ -225,7 +232,8 @@ pub enum PinRole {
     /// [`SynapseView::rows`]. A row with a piece on it is its input's [`PinRole::Port`].
     Row(usize),
     /// A Synapse's half, drawn by its first input (the Engram properties) or first output (the
-    /// Outputs): no place of its own and no wire.
+    /// Outputs), or a device's whole node, drawn by its first output: no place of its own and no
+    /// wire.
     Half,
 }
 
@@ -270,27 +278,6 @@ pub enum Unwire {
     Layer(usize),
 }
 
-/// How a Signal is shown, with the user's names.
-pub struct SignalLabels {
-    /// The node's title: "Roll (Left Stick)".
-    pub title: String,
-    /// Its piece's name, as formulas read it: `Roll`.
-    pub piece: String,
-    /// The user's own name for it, which renaming its piece starts from: "Roll (L)", or the
-    /// piece's name when it has none.
-    pub name: String,
-}
-
-/// How a data source's field is shown (D53). Its names are the field's own: it is not renamed.
-pub fn source_labels(signal: &SourceSignal) -> SignalLabels {
-    let piece = pin_names::source_piece_name(signal);
-    SignalLabels {
-        title: signal.label(),
-        name: piece.clone(),
-        piece,
-    }
-}
-
 /// The line under a data source field's title: how long a `showing` field stays true, how many
 /// lines a `history` holds, or that StarVizion has no such field.
 fn source_summary(signal: &SourceSignal) -> Option<String> {
@@ -310,12 +297,7 @@ fn source_summary(signal: &SourceSignal) -> Option<String> {
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates
 /// the rest and their positions, adds new ones, and lays every wire again.
-pub fn sync(
-    snarl: &mut Snarl<GraphNode>,
-    vizlet: &Vizlet,
-    library: &Library,
-    signal_labels: &dyn Fn(&Signal) -> SignalLabels,
-) {
+pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, devices: Devices) {
     let graph = &vizlet.graph;
     // WHY: a hand-edited graph with a loop cannot be analysed; it is still shown, without badges.
     let analysis = graph.analyse(library).ok();
@@ -337,7 +319,7 @@ pub fn sync(
     let vizlet_node = describe_vizlet(vizlet, library);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
     for node in graph.nodes() {
-        let mut described = describe(node, graph, library, analysis.as_ref(), signal_labels);
+        let mut described = describe(node, graph, library, analysis.as_ref(), devices);
         // WHY: only a Synapse is resized (Alan, 2026-12-18); the rest fit what they show.
         if described.synapse.is_some() {
             described.size = node.size;
@@ -616,7 +598,7 @@ fn describe(
     graph: &Graph,
     library: &Library,
     analysis: Option<&Analysis>,
-    signal_labels: &dyn Fn(&Signal) -> SignalLabels,
+    devices: Devices,
 ) -> GraphNode {
     let title = graph.label(node.id, library);
     let source = Source::Node(node.id);
@@ -629,33 +611,21 @@ fn describe(
         row: None,
     };
     match &node.kind {
-        NodeKind::Signal(signal) => {
-            let value_type = match signal.kind {
-                SignalKind::Axis => ValueType::Number,
-                SignalKind::Button => ValueType::Boolean,
-            };
-            let labels = signal_labels(signal);
-            GraphNode {
-                source,
-                title: labels.title,
-                tint: Tint::Signal,
-                kind: Kind::Signal,
-                badge: None,
-                summary: None,
-                inputs: Vec::new(),
-                outputs: vec![fixed(
-                    &labels.piece,
-                    Nib::Value(value_type),
-                    NameOf::Signal(signal.clone()),
-                )],
-                synapse: None,
-                size: None,
-            }
-        }
+        NodeKind::Device(device) => GraphNode {
+            source,
+            title: devices.title(device),
+            tint: Tint::Signal,
+            kind: Kind::Device,
+            badge: None,
+            summary: None,
+            inputs: Vec::new(),
+            outputs: device_pins(node, device, graph, devices),
+            synapse: None,
+            size: None,
+        },
         NodeKind::Source(signal) => {
-            let labels = source_labels(signal);
             let outputs = signal.value_type().map(|value_type| GraphPin {
-                label: labels.piece.clone(),
+                label: pin_names::source_piece_name(signal),
                 nib: Nib::Value(value_type),
                 role: PinRole::Port(Port::Fixed),
                 socket: false,
@@ -664,7 +634,7 @@ fn describe(
             });
             GraphNode {
                 source,
-                title: labels.title,
+                title: signal.label(),
                 tint: Tint::Signal,
                 kind: Kind::Signal,
                 badge: None,
@@ -766,6 +736,40 @@ fn describe(
     }
 }
 
+/// A device's pins: the hidden one drawing its node, then a piece for each Signal it shows.
+fn device_pins(node: &Node, device: &DeviceNode, graph: &Graph, devices: Devices) -> Vec<GraphPin> {
+    let in_use = graph.signals_in_use(node.id);
+    let pieces = devices::shown_signals(node, device, &in_use)
+        .into_iter()
+        .map(|(kind, number)| GraphPin {
+            label: devices.piece_name(device, kind, number),
+            nib: Nib::Value(match kind {
+                SignalKind::Axis => ValueType::Number,
+                SignalKind::Button => ValueType::Boolean,
+            }),
+            role: PinRole::Port(Port::Signal(kind, number)),
+            socket: false,
+            name_of: Some(NameOf::Signal(node.id, kind, number)),
+            row: None,
+        });
+    [half(Nib::Value(ValueType::Number))]
+        .into_iter()
+        .chain(pieces)
+        .collect()
+}
+
+/// The hidden pin that draws a Synapse's half or a device's node.
+fn half(nib: Nib) -> GraphPin {
+    GraphPin {
+        label: String::new(),
+        nib,
+        role: PinRole::Half,
+        socket: false,
+        name_of: None,
+        row: None,
+    }
+}
+
 /// A Synapse's pins and its two halves (D48). Inputs: the hidden pin drawing the Engram
 /// properties, one per row, the Engram notches, "drop an Engram here", then any value input on no
 /// row (one added in the Selected Node panel), which formulas still read. Outputs: the hidden pin
@@ -805,14 +809,6 @@ fn synapse_pins(
             RowView { row, plugged }
         })
         .collect();
-    let half = |nib| GraphPin {
-        label: String::new(),
-        nib,
-        role: PinRole::Half,
-        socket: false,
-        name_of: None,
-        row: None,
-    };
     let mut inputs = vec![half(Nib::Engram)];
     let mut on_rows = Vec::new();
     for (at, view) in rows.iter().enumerate() {
@@ -946,12 +942,14 @@ fn drawing_slot(graph: &Graph, library: &Library, to: Endpoint, empty: &str) -> 
 /// What the name of the piece at `from` is the name of.
 fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
     match (&graph.node(from.node)?.kind, from.port) {
-        (NodeKind::Signal(signal), _) => Some(NameOf::Signal(signal.clone())),
+        (NodeKind::Device(_), Port::Signal(kind, number)) => {
+            Some(NameOf::Signal(from.node, kind, number))
+        }
         // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
         (NodeKind::Source(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
         (_, Port::Pin(pin)) => Some(NameOf::Output(from.node, pin)),
-        (_, Port::VizletWidth | Port::VizletHeight) => None,
+        (_, Port::Signal(..) | Port::VizletWidth | Port::VizletHeight) => None,
     }
 }
 
@@ -979,14 +977,14 @@ fn engram_summary(engram: &Engram) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU16;
-
     use starvizion_model::{
         CaptureBackground, DeviceIdentity, FIELD_X, Look, NeuroNode, PinId, Preset, Rgba, RowInput,
         Synapse, WindowPosition, WindowSettings, WindowSize,
     };
 
     use super::*;
+    use crate::device_names::DeviceNames;
+    use crate::signal_table::SignalTable;
 
     /// The Stick Dot chain: Axis 1 → XY Position (with an Orange Circle) → Stick Dot → the Vizlet.
     struct Chain {
@@ -1019,11 +1017,12 @@ mod tests {
         );
         let neuronode = NeuroNode::new("Stick Dot");
         let kinds = [
-            NodeKind::Signal(Signal {
-                device: DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5"),
-                kind: SignalKind::Axis,
-                number: NonZeroU16::new(1).unwrap(),
-            }),
+            NodeKind::Device(DeviceNode::new(
+                DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5"),
+                "Stick",
+                2,
+                0,
+            )),
             NodeKind::Synapse(synapse.id()),
             NodeKind::Engram(engram.id()),
             NodeKind::NeuroNode(neuronode.id()),
@@ -1045,7 +1044,7 @@ mod tests {
             node,
             port: Port::Pin(pin),
         };
-        graph.connect(fixed(axis), pin(xy, x), &library).unwrap();
+        graph.connect(roll(axis), pin(xy, x), &library).unwrap();
         graph
             .connect(fixed(circle), pin(xy, object), &library)
             .unwrap();
@@ -1078,17 +1077,32 @@ mod tests {
         }
     }
 
-    fn labels(_: &Signal) -> SignalLabels {
-        SignalLabels {
-            title: "Roll (Left)".to_owned(),
-            piece: "Roll".to_owned(),
-            name: "Roll".to_owned(),
+    /// The Signal the chain starts with: axis 1 of the stick at `node`.
+    fn roll(node: NodeId) -> Endpoint {
+        Endpoint {
+            node,
+            port: Port::Signal(SignalKind::Axis, NonZeroU16::MIN),
         }
+    }
+
+    /// [`sync`] with the stick called "Left" and its axis 1 "Roll".
+    fn sync_named(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library) {
+        let table = SignalTable::default();
+        let mut names = DeviceNames::default();
+        let stick = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5");
+        names.set_device_name(&stick, &table, "Left".to_owned());
+        let (kind, name) = (SignalKind::Axis, "Roll".to_owned());
+        names.set_signal_name(&stick, kind, NonZeroU16::MIN, &table, name);
+        let devices = Devices {
+            names: &names,
+            table: &table,
+        };
+        sync(snarl, vizlet, library, devices);
     }
 
     fn shown(chain: &Chain) -> Snarl<GraphNode> {
         let mut snarl = Snarl::new();
-        sync(&mut snarl, &chain.vizlet, &chain.library, &labels);
+        sync_named(&mut snarl, &chain.vizlet, &chain.library);
         snarl
     }
 
@@ -1140,7 +1154,10 @@ mod tests {
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
         assert_eq!(
             (axis.title.as_str(), labels(&axis.outputs)),
-            ("Roll (Left)", vec!["Roll".to_owned()])
+            (
+                "Left",
+                vec![String::new(), "Roll".to_owned(), "Axis2".to_owned()]
+            )
         );
         let stick_dot = &snarl[snarl_id(&snarl, Source::Node(chain.stick_dot))];
         assert_eq!(stick_dot.badge, Some(Badge::Live));
@@ -1172,7 +1189,7 @@ mod tests {
         let snarl = shown(&chain);
         let kind = |snarl: &Snarl<GraphNode>, source| snarl[snarl_id(snarl, source)].kind;
 
-        assert_eq!(kind(&snarl, Source::Node(chain.axis)), Kind::Signal);
+        assert_eq!(kind(&snarl, Source::Node(chain.axis)), Kind::Device);
         assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::SensorySynapse);
         assert_eq!(kind(&snarl, Source::Node(chain.circle)), Kind::Engram);
         assert_eq!(kind(&snarl, Source::Node(chain.stick_dot)), Kind::NeuroNode);
@@ -1196,15 +1213,15 @@ mod tests {
         let names = |pins: &[GraphPin]| -> Vec<Option<NameOf>> {
             pins.iter().map(|pin| pin.name_of.clone()).collect()
         };
-        let signal = match &chain.vizlet.graph.node(chain.axis).unwrap().kind {
-            NodeKind::Signal(signal) => signal.clone(),
-            _ => panic!("the first node is the Signal"),
+        let signal = |number| {
+            let number = NonZeroU16::new(number).unwrap();
+            Some(NameOf::Signal(chain.axis, SignalKind::Axis, number))
         };
         let item = |node| Some(NameOf::Item(node));
 
         assert_eq!(
             names(&node(Source::Node(chain.axis)).outputs),
-            vec![Some(NameOf::Signal(signal.clone()))]
+            vec![None, signal(1), signal(2)]
         );
         let xy = node(Source::Node(chain.xy));
         let circle = at(&xy.inputs, |pin| pin.label == "Orange Circle");
@@ -1212,7 +1229,7 @@ mod tests {
         assert_eq!(
             (&xy_names[..3], &xy_names[circle..]),
             (
-                &[None, Some(NameOf::Signal(signal)), None][..],
+                &[None, signal(1), None][..],
                 &[item(chain.circle), None, None][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
@@ -1260,7 +1277,7 @@ mod tests {
         let snarl = shown(&chain);
         let from = OutPinId {
             node: snarl_id(&snarl, Source::Node(chain.axis)),
-            output: 0,
+            output: 1,
         };
         let xy = snarl_id(&snarl, Source::Node(chain.xy));
         let to = InPinId {
@@ -1280,10 +1297,7 @@ mod tests {
         assert_eq!(
             drop_edit(&snarl, axis, to),
             DropEdit::Row {
-                from: Endpoint {
-                    node: chain.axis,
-                    port: Port::Fixed
-                },
+                from: roll(chain.axis),
                 node: chain.xy,
                 row: 0,
             }
@@ -1361,10 +1375,7 @@ mod tests {
         let inputs = &snarl[xy].inputs;
         let socket = at(inputs, |pin| pin.role == PinRole::Socket(Socket::Object));
         let y_row = at(inputs, |pin| pin.row == Some(1));
-        let axis = Endpoint {
-            node: chain.axis,
-            port: Port::Fixed,
-        };
+        let axis = roll(chain.axis);
         let circle = Endpoint {
             node: chain.circle,
             port: Port::Fixed,
@@ -1415,7 +1426,7 @@ mod tests {
             port: Port::Fixed,
         });
         let mut snarl = snarl;
-        sync(&mut snarl, &chain.vizlet, &chain.library, &labels);
+        sync_named(&mut snarl, &chain.vizlet, &chain.library);
 
         let stick_dot = node(&snarl, chain.stick_dot);
         assert!(stick_dot.inputs[0].socket);
@@ -1430,7 +1441,7 @@ mod tests {
         let vizlet_before = snarl_id(&snarl, Source::Vizlet);
 
         chain.vizlet.graph.remove_node(chain.xy).unwrap();
-        sync(&mut snarl, &chain.vizlet, &chain.library, &labels);
+        sync_named(&mut snarl, &chain.vizlet, &chain.library);
 
         assert_eq!(snarl.nodes().count(), 4);
         assert_eq!(snarl_id(&snarl, Source::Node(chain.circle)), circle_before);

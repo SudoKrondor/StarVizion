@@ -90,26 +90,41 @@ Per [Export and Import](holoframes-and-persistence.md#export-and-import): *Expor
 
 > **Changed for 0.5** by [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs) and [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane): panels do not tear off onto another monitor in 0.5, and Edit opens the Synapse editor. Of D34 below, tearing off comes after 0.5, and a double-click on an empty part of a Synapse opens its editor ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)).
 
-Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Signals, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as its own window onto another monitor. Panels dock in the main window or in any torn-off window, and the layout and window positions are remembered between sessions.
+Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Input sources, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as its own window onto another monitor. Panels dock in the main window or in any torn-off window, and the layout and window positions are remembered between sessions.
 
-### Signals Panel (left)
+### Input Sources (left)
 
-> **Replaced for 0.5** by Input sources ([D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)), the Device node ([D64](DECISIONS.md#d64-a-device-is-one-node)) and the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)), in slices 3a (devices) and 13 (YouTube) of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The `.svdevice` files go in slice 3. The Simulator comes after 0.5, as an icon under Input sources.
+*Built 2026-12-25 (Refactor slice 3a, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D64](DECISIONS.md#d64-a-device-is-one-node)). It replaced the Signals panel, which had a tab for each device.*
 
-One tab per attached device (Device 1, Device 2, ...) and one tab per loaded input plugin (for example Elite Intel, Frameshift Command). A device tab shows its source (USB vendor ID, product ID and serial, from SDL3), a connected/missing dot, and every [Signal](signals-and-synapses.md#signals) live: Axis 1..N with a value bar, Button 1..N as on/off. A **Simulator** tab, shown like an input plugin, holds the user's virtual axes and buttons ([Simulator Signals](signals-and-synapses.md#simulator-signals)). Device Signals are numbered, and can be given names here (Render slice 13a, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)); plugin Signal names come from the plugin. A search box filters the list. Dragging a Signal onto the graph adds it as a Signal node. This replaces the Device Input Monitor, the Input Simulation Panel and the Signal Inspector.
+- **DEVICES** shows every device seen since the start as an icon with its name under it, or its model while the user has not named it. A green dot says it is connected, a grey one that it is not. Dragged onto the graph, an icon makes that device's node. A click on it selects the device's node, if the graph has one. A device that comes back takes the place of the missing one its identity matches (the exact identity first, else the first with the same vendor, product and serial).
+- **The icons are temporary**: left stick, right stick, throttle, pedals, wheel, gamepad, button box and something else. StarVizion guesses one from the words in the model, and the user can pick another under Device Info on the node.
+- **The search box** finds devices by name and model, and Signals by name and number. The Signals found are listed with their device, at most eight.
+- **PLUGINS** has the YouTube icon until slice 13 of the [refactor brief](build-plan/refactor.md) makes it the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)). A click shows its fields and settings under it; each field is still dragged on its own. The Simulator comes after 0.5, as an icon here.
 
-*Built 2026-12-04 (Render and editor slice 2):* device tabs are numbered in the order devices first appear in the session and never move. An unplugged device keeps its tab, greyed, with its last values; a device that comes back takes the missing tab whose identity matches it (the exact identity first, else the first missing tab with the same vendor, product and serial), otherwise it gets a new tab. A dragged Signal carries the device's identity, kind and number, never the short-lived key of this run, so a graph built from it finds the device again after a replug or restart. Signals of a missing device can still be dragged. The search box matches the row label ("Axis 3", "Button 12"), case ignored.
+What a device's Signals do now is on its node, and nowhere else.
 
-*Built 2026-12-13 (Render and editor slice 13a, Alan, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)):* a device and each of its Signals can be named. The device's name is a field under its model; a Signal's row is renamed with a double-click (Enter keeps it, Escape puts the old name back, blank takes the name away), or in the Selected Node panel of its node. The device's tab, the row and the Signal's node ("Throttle (Left Stick)") show the names, and the search matches both the name and the number.
+### The Device Node
 
-*Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** tab follows the device tabs, green while connected. It holds the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. *2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)):* each field is dragged onto the graph, or onto a Synapse's row, as a device Signal is; a selected one shows its source and type, and a `showing` field's seconds, in the Selected Node panel. Under **Try without a stream**, **Try chat line**, **Try Super Chat** and **Try membership** each feed the next of a few made-up examples, and **Type your own** sends a chat line, Super Chat (amount and tier) or membership event with the text typed. Nothing is sent to YouTube. *Krondor, 2026-12-21: offline first.* A pilot builds and tries a Vizlet with no stream and no API quota spent, so the tab is not greyed out while offline (green while connected), says so at the top, and lists the Try tools, then the fields, then **Go live** (the key, the stream and Connect, folded away until wanted).
+*Built 2026-12-25 (Refactor slice 3a, [D64](DECISIONS.md#d64-a-device-is-one-node)).*
+
+- **Title:** the user's name for the device, or its model. A double-click names it, and a blank name takes the name away. × takes the node and its wires off this graph.
+- **Under the title:** whether it is connected, its model, and **In use only**, which shows only the Signals with a wire.
+- **AXES:** each axis with a bar that fills from the middle, its value and its piece. Folded, the line shows every axis as a small bar.
+- **BUTTONS:** each button with a lamp and its piece, in groups of eight that fold. A folded group has a lamp that is lit while a button in it is pressed. A hat's four directions are the last buttons. A new node has the first group open.
+- **DEVICE INFO,** folded at first: device, VID, PID, serial, how many axes and buttons it has, and its icon.
+- A Signal with a wire always shows, whatever is folded, and the line then says how many are in use.
+- A device that is not connected shows its last values, greyed.
+- A device let go on a Synapse is refused with a message: it goes on the graph, and one of its Signals goes on the row.
+
+### The YouTube Plugin in Input Sources
+
+*Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** icon under PLUGINS (a tab until 2026-12-25), its dot green while connected. Clicked, it shows the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. *2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)):* each field is dragged onto the graph, or onto a Synapse's row; a selected one shows its source and type, and a `showing` field's seconds, in the Selected Node panel. Under **Try without a stream**, **Try chat line**, **Try Super Chat** and **Try membership** each feed the next of a few made-up examples, and **Type your own** sends a chat line, Super Chat (amount and tier) or membership event with the text typed. Nothing is sent to YouTube. *Krondor, 2026-12-21: offline first.* A pilot builds and tries a Vizlet with no stream and no API quota spent, so nothing is greyed out while offline; it says so at the top, and lists the Try tools, then the fields, then **Go live** (the key, the stream and Connect, folded away until wanted).
 
 ### Document Tabs and the Graph (centre)
 
 > **Partly replaced for 0.5.** The tabs, the puzzle pieces, renaming on a piece and pulling pieces off stand. In the
 > slices of the [refactor brief](build-plan/refactor.md) these change, so do not build more of them:
 >
-> - a node for each Signal: a Device node (3a, [D64](DECISIONS.md#d64-a-device-is-one-node))
 > - Sensory and Motor Synapses, and a Synapse's value outputs: one kind, only the drawing comes out (5, [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out))
 > - the socket "drop a Signal or value here": Signals go on property rows, several to a row (5 and 6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
 > - one drawing per NeuroNode: any number, in one list (8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings))
@@ -121,7 +136,7 @@ A tab dragged out of the tab bar floats, and dragging it back onto the tab bar d
 the only tab does not stay floating, and a floating tab docks by itself when the last docked one is closed (2026-12-25,
 Krondor found that the only tab could not be docked again).
 
-Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
+Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
 *Decided by Alan, 2026-12-12 ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)), built 2026-12-16 (Render and editor slice 13c; renaming on the piece, slice 13d, 2026-12-17; dragging a pin into a formula dropped by [D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):* connections are puzzle pieces.
 
@@ -138,23 +153,23 @@ Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Syna
 - **Sockets.** A Synapse ends in two dashed sockets, "drop a Signal or value here" (adds a named input) and "drop an
   Engram or Synapse here" (adds an Object pin); a NeuroNode's Draw slot is a socket, "drop an Engram or Synapse
   here", until filled; the Vizlet node ends in "drop a NeuroNode here" (*D48, 2026-12-17*).
-- **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a Signal from the Signals panel, and let
-  go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held (a Signal from
-  the panel arrives as a new Signal node left of the Synapse). One piece feeds any number of slots. A refused piece
+- **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a YouTube field from Input sources, and
+  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held (a field
+  arrives as a new Signal node left of the Synapse). One piece feeds any number of slots. A refused piece
   changes nothing; the reason shows above the graph.
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
   Synapse's slot removes the slot.
 - **One "+ Synapse" button** adds an empty, plain Synapse: sockets only, no starting pins.
 - *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
-  - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: SIGNAL, ENGRAM, SYNAPSE, MOTOR
+  - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: DEVICE, SIGNAL (a YouTube
+    field), ENGRAM, SYNAPSE, MOTOR
     SYNAPSE or SENSORY SYNAPSE (worked out from what is plugged in), NEURONODE, VIZLET. A NeuroNode keeps its LIVE or
     STATIC badge after the tag. They replace the PLAIN, MOTOR and SENSORY badges.
   - **Naming a new node.** + Synapse, + Engram and + NeuroNode open the new node's title for typing, its default
     name selected: typing replaces it, Enter or a click elsewhere keeps it, Escape keeps the default.
   - **Renaming on the piece.** A click on a piece's name (a drag still takes it or pulls it off) opens the name for
-    typing, the same keys keeping or dropping it. A Signal's piece names the Signal in its device's `.svdevice`
-    file, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
+    typing, the same keys keeping or dropping it. A Signal's piece names the Signal on its device, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
     layer rename that item in this Vizlet (D44); a Synapse's value output gets the StarCalc name typed. A click on a
     filled slot renames the piece plugged into it; on an unwired input, the input itself, with its formulas.
 

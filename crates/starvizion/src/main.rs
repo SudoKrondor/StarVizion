@@ -8,7 +8,9 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod device_icon;
 mod device_names;
+mod devices;
 mod editor_tab;
 mod editor_view;
 mod engram_rows;
@@ -16,6 +18,7 @@ mod folders;
 mod fonts;
 mod graph_editor;
 mod graph_view;
+mod input_sources;
 mod library_view;
 mod node_panel;
 mod notice;
@@ -30,7 +33,6 @@ mod screen_pointer;
 mod settings_file;
 mod shell;
 mod signal_table;
-mod signals_panel;
 mod sources;
 mod storage;
 mod synapse_check;

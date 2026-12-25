@@ -1,18 +1,18 @@
-//! A wired input is named by what feeds it (D43): a Signal by its name in the device names, a
-//! data source's field by the field (D53), a Synapse output by its own name. When the source is renamed or replaced, the input and every
+//! A wired input is named by what feeds it (D43): a Signal by the user's name for
+//! it, a data source's field by the field (D53), a Synapse output by its own name. When the source is renamed or replaced, the input and every
 //! formula of its Synapse that reads it follow. Run on the Vizlets that are loaded (a window or
 //! a tab open), so other files are never rewritten for a rename.
 
 use std::collections::HashSet;
+use std::num::NonZeroU16;
 
 use starvizion_model::{
-    Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port, Signal, Slots, SourceSignal, Synapse,
-    Vizlet,
+    DeviceIdentity, DeviceNode, Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port,
+    SignalKind, Slots, SourceSignal, Synapse, Vizlet,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
-use crate::device_names::{DeviceNames, numbered};
-use crate::signal_table::SignalTable;
+use crate::devices::Devices;
 use crate::synapse_check::{formula_name, numbered_name};
 
 /// The name a source gives an input, plainly and with something in front for a clash.
@@ -20,19 +20,14 @@ use crate::synapse_check::{formula_name, numbered_name};
 struct Wanted {
     pin: PinId,
     plain: String,
-    /// With the device ID in front for a Signal (`D3344_080E2000_Axis1`), the Synapse's name for
+    /// With the device in front for a Signal (`LeftStick_Trigger`), the Synapse's name for
     /// a Synapse output (`Throttle_Out`).
     prefixed: String,
 }
 
 /// The Synapses of `vizlet` whose inputs are not named after their sources, renamed, with their
 /// formulas changed to the new names. Empty when every name is as it should be.
-pub fn sync(
-    vizlet: &Vizlet,
-    library: &Library,
-    names: &DeviceNames,
-    table: &SignalTable,
-) -> Vec<Synapse> {
+pub fn sync(vizlet: &Vizlet, library: &Library, devices: Devices) -> Vec<Synapse> {
     let graph = &vizlet.graph;
     graph
         .nodes()
@@ -40,7 +35,7 @@ pub fn sync(
         .filter_map(|node| match node.kind {
             NodeKind::Synapse(id) => {
                 let synapse = library.synapse(id)?;
-                let wanted = wanted_names(graph, node.id, synapse, library, names, table);
+                let wanted = wanted_names(graph, node.id, synapse, library, devices);
                 renamed(synapse, &wanted)
             }
             _ => None,
@@ -54,8 +49,7 @@ fn wanted_names(
     node: NodeId,
     synapse: &Synapse,
     library: &Library,
-    names: &DeviceNames,
-    table: &SignalTable,
+    devices: Devices,
 ) -> Vec<Wanted> {
     let mut wanted = Vec::new();
     for input in synapse.inputs() {
@@ -78,7 +72,9 @@ fn wanted_names(
             continue;
         };
         let source = match (&from.kind, wire.from.port) {
-            (NodeKind::Signal(signal), _) => signal_names(signal, names, table),
+            (NodeKind::Device(node), Port::Signal(kind, number)) => {
+                Some(signal_names(node, (kind, number), devices))
+            }
             (NodeKind::Source(signal), _) => Some(source_names(signal)),
             (NodeKind::Synapse(id), Port::Pin(pin)) => library
                 .synapse(*id)
@@ -105,35 +101,35 @@ pub fn vizlet_output_name(from: Endpoint) -> Option<&'static str> {
     match from.port {
         Port::VizletWidth => Some("VizletWidth"),
         Port::VizletHeight => Some("VizletHeight"),
-        Port::Fixed | Port::Pin(_) => None,
+        _ => None,
     }
 }
 
-/// A Signal's name for a pin: the user's name for it, else `Axis1`; and with its device ID.
+/// A Signal's name for a pin, and with its device in front: the user's name for the device
+/// (`LeftStick_Trigger`), or its ID while it has none.
 fn signal_names(
-    signal: &Signal,
-    names: &DeviceNames,
-    table: &SignalTable,
-) -> Option<(String, String)> {
-    let plain = piece_name(signal, names, table);
-    let device = &signal.device;
-    // WHY: a StarCalc name cannot start with a digit, so a fixed letter goes first (D43).
-    let id = match device.serial().map(formula_part) {
-        Some(serial) if !serial.is_empty() => format!("D{:04X}_{serial}", device.vendor_id()),
-        _ => format!("D{:04X}_{:04X}", device.vendor_id(), device.product_id()),
+    node: &DeviceNode,
+    (kind, number): (SignalKind, NonZeroU16),
+    devices: Devices,
+) -> (String, String) {
+    let plain = devices.piece_name(node, kind, number);
+    let name = devices.name(node).map(formula_name).unwrap_or_default();
+    let device = if name.is_empty() {
+        device_id(&node.device)
+    } else {
+        name
     };
-    Some((plain.clone(), format!("{id}_{plain}")))
+    let prefixed = format!("{device}_{plain}");
+    (plain, prefixed)
 }
 
-/// A Signal's piece name, the plain name an input it feeds gets: its name in the device names
-/// as a StarCalc name, else `Axis1`, `Button3`.
-pub fn piece_name(signal: &Signal, names: &DeviceNames, table: &SignalTable) -> String {
-    let own = numbered(signal.kind, signal.number);
-    let given = names.signal_name(&signal.device, signal.kind, signal.number, table);
-    given
-        .map(formula_name)
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| formula_name(&own))
+/// A device's ID as part of a name: `D3344_080E2000`.
+fn device_id(device: &DeviceIdentity) -> String {
+    // WHY: a StarCalc name cannot start with a digit, so a fixed letter goes first (D43).
+    match device.serial().map(formula_part) {
+        Some(serial) if !serial.is_empty() => format!("D{:04X}_{serial}", device.vendor_id()),
+        _ => format!("D{:04X}_{:04X}", device.vendor_id(), device.product_id()),
+    }
 }
 
 /// A data source field's name for a pin, and with its source in front:
@@ -305,15 +301,15 @@ fn slot_formulas(slots: &mut Slots, mut apply: impl FnMut(&mut String)) {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU16;
-
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent};
     use starvizion_model::{
-        CaptureBackground, DeviceIdentity, Endpoint, GraphPosition, Local, SignalKind, ValueType,
-        WindowPosition, WindowSettings, WindowSize,
+        CaptureBackground, GraphPosition, Local, ValueType, WindowPosition, WindowSettings,
+        WindowSize,
     };
 
     use super::*;
+    use crate::device_names::DeviceNames;
+    use crate::signal_table::SignalTable;
 
     fn left() -> DeviceIdentity {
         DeviceIdentity::new(0x3344, 0x83f4, Some("080E2000"), "a")
@@ -323,12 +319,9 @@ mod tests {
         DeviceIdentity::new(0x3344, 0x03f5, None, "b")
     }
 
-    fn axis(device: &DeviceIdentity, number: u16) -> Signal {
-        Signal {
-            device: device.clone(),
-            kind: SignalKind::Axis,
-            number: NonZeroU16::new(number).unwrap(),
-        }
+    /// One axis of a device.
+    fn axis(device: &DeviceIdentity, number: u16) -> (DeviceIdentity, NonZeroU16) {
+        (device.clone(), NonZeroU16::new(number).unwrap())
     }
 
     /// A Vizlet being wired, the Library it uses, both sticks connected and no names yet.
@@ -395,15 +388,25 @@ mod tests {
             graph.connect(from, to, &self.library).unwrap();
         }
 
-        fn signal_into(&mut self, signal: Signal, to: (NodeId, PinId)) -> NodeId {
-            let node = self.add(NodeKind::Signal(signal));
-            self.wire((node, Port::Fixed), to);
-            node
+        fn signal_into(
+            &mut self,
+            (device, number): (DeviceIdentity, NonZeroU16),
+            to: (NodeId, PinId),
+        ) {
+            let node = self.add(NodeKind::Device(DeviceNode::new(device, "Stick", 4, 8)));
+            self.wire((node, Port::Signal(SignalKind::Axis, number)), to);
         }
 
         /// Runs the sync, keeps what it changed, and returns how many Synapses changed.
         fn sync(&mut self) -> usize {
-            let changed = sync(&self.vizlet, &self.library, &self.names, &self.table);
+            let changed = sync(
+                &self.vizlet,
+                &self.library,
+                Devices {
+                    names: &self.names,
+                    table: &self.table,
+                },
+            );
             let count = changed.len();
             for synapse in changed {
                 self.library.insert_synapse(synapse);
@@ -545,6 +548,27 @@ mod tests {
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now)[0], "Axis1");
         assert_eq!(now.slots.x.as_deref(), Some("Axis1"));
+    }
+
+    #[test]
+    fn a_clash_between_named_devices_puts_their_names_in_front() {
+        let mut bench = Bench::new();
+        let (synapse, one, two) = xy();
+        let node = bench.synapse(&synapse);
+        bench.signal_into(axis(&left(), 1), (node, one));
+        bench.signal_into(axis(&right(), 1), (node, two));
+        for (device, name) in [(left(), "Left stick"), (right(), "Right stick")] {
+            let (names, table) = (&mut bench.names, &bench.table);
+            names.set_device_name(&device, table, name.to_owned());
+            let kind = SignalKind::Axis;
+            names.set_signal_name(&device, kind, NonZeroU16::MIN, table, "Roll".to_owned());
+        }
+
+        bench.sync();
+
+        let now = bench.current(&synapse);
+        assert_eq!(input_names(&now), ["LeftStick_Roll", "RightStick_Roll"]);
+        assert_eq!(now.slots.y.as_deref(), Some("RightStick_Roll * 2"));
     }
 
     #[test]

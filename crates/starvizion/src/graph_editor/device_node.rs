@@ -1,0 +1,535 @@
+//! A device's node (Refactor 3a, D64): its Signals with what they do now, each with its piece. AXES,
+//! BUTTONS and DEVICE INFO fold, and the buttons fold in groups of eight. A Signal with a wire
+//! always shows, or the wire would end in nothing.
+//!
+//! The first of the node's outputs is hidden and draws all of this. The others are the pieces.
+
+use std::num::NonZeroU16;
+use std::ops::RangeInclusive;
+
+use eframe::egui::{
+    self, Align, Color32, Layout, Pos2, Rect, Response, RichText, Sense, Ui, Vec2, pos2, vec2,
+};
+use egui_snarl::{NodeId as SnarlId, OutPinId, Snarl};
+use starvizion_model::{
+    BUTTONS_IN_A_GROUP, DeviceNode, NodeId, NodeKind, Port, Section, SignalKind, button_group,
+};
+
+use super::engram_node::fold_line;
+use super::synapse_node::Side;
+use super::{Edits, Viewer};
+use crate::device_icon::{self, ICONS};
+use crate::devices;
+use crate::graph_view::{GraphNode, Kind, PinRole, Source};
+use crate::input_sources::{CONNECTED, MISSING};
+
+/// How wide what the node holds is (the mockup's).
+const WIDTH: f32 = 290.0;
+/// How wide its name can be in the title bar, beside the tag and the ×.
+pub(super) const TITLE_WIDTH: f32 = 190.0;
+const SPACING: Vec2 = vec2(6.0, 4.0);
+const BAR: Vec2 = vec2(80.0, 8.0);
+const LAMP: f32 = 5.0;
+/// Said when a device is dropped where only a Signal goes.
+pub(super) const DEVICE_GOES_ON_THE_GRAPH: &str =
+    "a device goes on the graph. Then drag one of its Signals here";
+
+/// One Signal shown, and its piece.
+#[derive(Clone, Copy)]
+struct Row {
+    kind: SignalKind,
+    number: NonZeroU16,
+    pin: OutPinId,
+}
+
+/// The node being drawn.
+struct Shown<'a> {
+    id: NodeId,
+    device: &'a DeviceNode,
+    connected: bool,
+}
+
+impl Viewer<'_> {
+    /// All of a device's node under its title.
+    pub(super) fn device_body(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
+        let Source::Node(id) = snarl[node].source else {
+            return;
+        };
+        // WHY: taken off with its × this frame, the graph does not have it any more.
+        let Some(NodeKind::Device(device)) = self.graph.node(id).map(|node| node.kind.clone())
+        else {
+            return;
+        };
+        let shown = Shown {
+            id,
+            connected: self.devices.is_connected(&device),
+            device: &device,
+        };
+        let rows = rows(snarl, node);
+        ui.allocate_ui_with_layout(vec2(WIDTH, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(WIDTH);
+            ui.spacing_mut().item_spacing = SPACING;
+            self.device_line(ui, &shown);
+            self.axes(ui, snarl, &shown, &rows);
+            self.buttons(ui, snarl, &shown, &rows);
+            self.device_info(ui, &shown);
+        });
+    }
+
+    /// Whether it is connected, what it calls itself, and In use only.
+    fn device_line(&mut self, ui: &mut Ui, shown: &Shown) {
+        ui.horizontal(|ui| {
+            let (colour, status) = if shown.connected {
+                (CONNECTED, "Connected")
+            } else {
+                (MISSING, "Not connected")
+            };
+            dot(ui, Some(colour)).on_hover_text(status);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let mut in_use_only = shown.device.in_use_only;
+                let ticked = ui
+                    .checkbox(&mut in_use_only, "In use only")
+                    .on_hover_text("Show only the Signals that have a wire")
+                    .changed();
+                if ticked {
+                    self.change_device(ui, shown.id, |device| device.in_use_only = in_use_only);
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let model = RichText::new(&shown.device.model).small().weak();
+                    ui.add(egui::Label::new(model).truncate());
+                });
+            });
+        });
+    }
+
+    /// AXES. Folded, its line shows every axis as a small bar.
+    fn axes(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
+        let count = shown.device.axes;
+        let rows = of_kind(rows, SignalKind::Axis);
+        if count == 0 && rows.is_empty() {
+            return;
+        }
+        let note = self.count_note(shown, SignalKind::Axis, count);
+        let fold = self.section(ui, shown.id, Section::Axes, &note);
+        if !fold.open {
+            let values = numbers(count).map(|number| self.devices.axis(shown.device, number));
+            small_bars(ui, fold.line, values);
+        }
+        for row in rows {
+            self.signal_row(ui, snarl, shown, row);
+        }
+    }
+
+    /// BUTTONS, in groups of eight. Folded, its line has a lamp, lit while any button is pressed.
+    fn buttons(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
+        let count = shown.device.buttons;
+        let rows = of_kind(rows, SignalKind::Button);
+        if count == 0 && rows.is_empty() {
+            return;
+        }
+        let note = self.count_note(shown, SignalKind::Button, count);
+        let fold = self.section(ui, shown.id, Section::Buttons, &note);
+        if !fold.open {
+            self.line_lamp(ui, fold.line, shown, 1..=count);
+        }
+        if !fold.open || shown.device.in_use_only {
+            for row in rows {
+                self.signal_row(ui, snarl, shown, row);
+            }
+            return;
+        }
+        let last = rows.iter().map(|row| row.number.get()).max().unwrap_or(0);
+        for group in 0..count.max(last).div_ceil(BUTTONS_IN_A_GROUP) {
+            let mut in_group = rows.clone();
+            in_group.retain(|row| button_group(row.number) == group);
+            self.button_group(ui, shown, group);
+            for row in in_group {
+                self.signal_row(ui, snarl, shown, row);
+            }
+        }
+    }
+
+    /// The line of one group of buttons, "9–16", which folds it.
+    fn button_group(&mut self, ui: &mut Ui, shown: &Shown, group: u16) {
+        let count = shown.device.buttons;
+        let first = group * BUTTONS_IN_A_GROUP + 1;
+        if first > count {
+            // WHY: Signals in use that the device no longer has are shown without a line.
+            return;
+        }
+        let last = (first + BUTTONS_IN_A_GROUP - 1).min(count);
+        let open = shown.device.open_groups.contains(&group);
+        let mut text = format!("{first}–{last}");
+        if !open {
+            let in_use = self.graph.signals_in_use(shown.id);
+            let in_group = in_use.iter().filter(|(kind, number)| {
+                *kind == SignalKind::Button && button_group(*number) == group
+            });
+            text += &in_use_note(in_group.count());
+        }
+        let id = group_id(self.vizlet, shown.id, group);
+        let line = fold_line(ui, id, open, RichText::new(text).small());
+        if !open {
+            self.line_lamp(ui, line.rect, shown, first..=last);
+        }
+        if line.clicked() {
+            self.change_device(ui, shown.id, |device| device.toggle_group(group));
+        }
+    }
+
+    /// A Signal: its number, what it does now, and its piece.
+    fn signal_row(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, row: Row) {
+        let look = ui
+            .horizontal(|ui| {
+                ui.scope(|ui| {
+                    if !shown.connected {
+                        // WHY: the last values of a device that is gone, and not its values now.
+                        ui.multiply_opacity(0.5);
+                    }
+                    self.value(ui, shown, row);
+                });
+                let most = ui.available_width();
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.output_piece(ui, snarl, row.pin, most)
+                })
+                .inner
+            })
+            .inner;
+        let pin = (row.pin.node, Side::Out, row.pin.output);
+        self.anchors.insert(pin, look.anchor);
+    }
+
+    fn value(&self, ui: &mut Ui, shown: &Shown, row: Row) {
+        let number = RichText::new(row.number.to_string()).small().weak();
+        ui.add_sized([20.0, 16.0], egui::Label::new(number));
+        match row.kind {
+            SignalKind::Axis => {
+                let value = self.devices.axis(shown.device, row.number);
+                bar(ui, value);
+                ui.monospace(format!("{value:+.2}"));
+            }
+            SignalKind::Button if self.devices.is_pressed(shown.device, row.number) => {
+                dot(ui, Some(CONNECTED));
+                ui.colored_label(CONNECTED, RichText::new("ON").strong());
+            }
+            SignalKind::Button => {
+                dot(ui, None);
+                ui.weak("off");
+            }
+        }
+    }
+
+    /// DEVICE INFO: which device it is, and its icon.
+    fn device_info(&mut self, ui: &mut Ui, shown: &Shown) {
+        if !self.section(ui, shown.id, Section::DeviceInfo, "").open {
+            return;
+        }
+        for (label, value) in devices::info(shown.device) {
+            ui.horizontal(|ui| {
+                ui.add_sized([50.0, 16.0], egui::Label::new(RichText::new(label).weak()));
+                ui.add(egui::Label::new(value).truncate());
+            });
+        }
+        ui.label(RichText::new("Icon").weak());
+        let picked = self.devices.icon(shown.device);
+        ui.horizontal(|ui| {
+            for (icon, name) in ICONS {
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                let mut colour = ui.visuals().text_color();
+                if icon == picked {
+                    let fill = ui.visuals().selection.bg_fill;
+                    ui.painter().rect_filled(rect, 4.0, fill);
+                    colour = ui.visuals().strong_text_color();
+                }
+                device_icon::paint(ui.painter(), rect.shrink(3.0), icon, colour);
+                if response.on_hover_text(name).clicked() {
+                    self.edits.icons.push((shown.id, icon));
+                }
+            }
+        });
+    }
+
+    /// The × of a device's title bar, which takes the node off this graph with its wires.
+    pub(super) fn remove_device(&mut self, ui: &mut Ui, shown: &GraphNode) {
+        let Source::Node(node) = shown.source else {
+            return;
+        };
+        let button = ui.small_button("×").on_hover_text("Remove from this graph");
+        if shown.kind == Kind::Device && button.clicked() {
+            let result = self.graph.remove_node(node);
+            self.edits.merge(Edits::from_result(result));
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// " (6)", and how many are in use while not all of them are shown.
+    fn count_note(&self, shown: &Shown, kind: SignalKind, count: u16) -> String {
+        let section = match kind {
+            SignalKind::Axis => Section::Axes,
+            SignalKind::Button => Section::Buttons,
+        };
+        let folded = (self.graph.node(shown.id)).is_some_and(|n| n.folded.contains(&section));
+        let mut note = format!(" ({count})");
+        if folded || shown.device.in_use_only {
+            let in_use = self.graph.signals_in_use(shown.id);
+            note += &in_use_note(in_use.iter().filter(|(used, _)| *used == kind).count());
+        }
+        note
+    }
+
+    /// The lamp at the right of a folded line, lit while one of the buttons in it is pressed.
+    fn line_lamp(&self, ui: &Ui, line: Rect, shown: &Shown, buttons: RangeInclusive<u16>) {
+        let lit = self.devices.any_pressed(shown.device, buttons);
+        let at = pos2(line.right() - LAMP - 2.0, line.center().y);
+        paint_dot(ui, at, lit.then_some(CONNECTED));
+    }
+
+    /// Changes what the node keeps of how it is shown.
+    fn change_device(&mut self, ui: &Ui, node: NodeId, change: impl FnOnce(&mut DeviceNode)) {
+        if let Some(device) = self.graph.device_mut(node) {
+            change(device);
+            self.edits.graph_changed = true;
+            // WHY: this frame still shows it as it was.
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// The Signals the node shows, from its pieces.
+fn rows(snarl: &Snarl<GraphNode>, node: SnarlId) -> Vec<Row> {
+    let outputs = snarl[node].outputs.iter().enumerate();
+    outputs
+        .filter_map(|(output, pin)| match pin.role {
+            PinRole::Port(Port::Signal(kind, number)) => Some(Row {
+                kind,
+                number,
+                pin: OutPinId { node, output },
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn of_kind(rows: &[Row], kind: SignalKind) -> Vec<Row> {
+    rows.iter()
+        .copied()
+        .filter(|row| row.kind == kind)
+        .collect()
+}
+
+fn numbers(count: u16) -> impl Iterator<Item = NonZeroU16> {
+    (1..=count).filter_map(NonZeroU16::new)
+}
+
+fn in_use_note(count: usize) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    format!(" · {count} in use")
+}
+
+/// The id of the line of a group of buttons on the node `node` of `vizlet`.
+fn group_id(vizlet: starvizion_model::VizletId, node: NodeId, group: u16) -> egui::Id {
+    egui::Id::unique(("button_group", vizlet, node, group))
+}
+
+/// A lamp: `lit` in that colour, or dark.
+fn dot(ui: &mut Ui, lit: Option<Color32>) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(LAMP * 2.0 + 2.0), Sense::hover());
+    paint_dot(ui, rect.center(), lit);
+    response
+}
+
+fn paint_dot(ui: &Ui, at: Pos2, lit: Option<Color32>) {
+    let colour = lit.unwrap_or(ui.visuals().extreme_bg_color);
+    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+    ui.painter().circle(at, LAMP, colour, stroke);
+}
+
+/// An axis's value, filled from the middle.
+fn bar(ui: &mut Ui, value: f64) {
+    let (rect, _) = ui.allocate_exact_size(BAR, Sense::hover());
+    let end = egui::lerp(rect.left()..=rect.right(), fraction(value));
+    let filled = Rect::from_x_y_ranges(ordered(rect.center().x, end), rect.y_range());
+    paint_bar(ui, rect, filled);
+}
+
+/// Every axis as a small upright bar, at the right end of a folded line.
+fn small_bars(ui: &Ui, line: Rect, values: impl Iterator<Item = f64>) {
+    let mut values: Vec<f64> = values.take(MOST_SMALL_BARS).collect();
+    values.reverse();
+    let mut right = line.right() - 2.0;
+    for value in values {
+        let rect = Rect::from_min_max(
+            pos2(right - 5.0, line.top() + 1.0),
+            pos2(right, line.bottom() - 1.0),
+        );
+        let end = egui::lerp(rect.bottom()..=rect.top(), fraction(value));
+        let filled = Rect::from_x_y_ranges(rect.x_range(), ordered(rect.center().y, end));
+        paint_bar(ui, rect, filled);
+        right -= 8.0;
+    }
+}
+
+const MOST_SMALL_BARS: usize = 12;
+
+fn paint_bar(ui: &Ui, rect: Rect, filled: Rect) {
+    let visuals = ui.visuals();
+    ui.painter()
+        .rect_filled(rect, 2.0, visuals.extreme_bg_color);
+    ui.painter()
+        .rect_filled(filled, 0.0, visuals.selection.bg_fill);
+}
+
+/// Where a value from -1 to 1 lies, from 0 to 1.
+fn fraction(value: f64) -> f32 {
+    ((value + 1.0) / 2.0).clamp(0.0, 1.0) as f32
+}
+
+fn ordered(a: f32, b: f32) -> RangeInclusive<f32> {
+    a.min(b)..=a.max(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Event, Id};
+    use starvizion_model::{Endpoint, GraphPosition, ValueType};
+
+    use super::super::engram_node::section_id;
+    use super::super::tests::{Bench, axis_of, stick};
+    use super::super::{Edits, NameField};
+    use super::*;
+    use crate::graph_view::NameOf;
+
+    /// The bench with the stick on it, the other nodes out of the way, drawn.
+    fn bench() -> (Bench, NodeId) {
+        let mut bench = Bench::new();
+        let at = GraphPosition {
+            x: -400.0,
+            y: -400.0,
+        };
+        let graph = &mut bench.document.vizlet.graph;
+        let others: Vec<NodeId> = graph.nodes().iter().map(|node| node.id).collect();
+        for (away, other) in others.into_iter().enumerate() {
+            let away = GraphPosition {
+                x: -3000.0,
+                y: 500.0 * away as f32,
+            };
+            graph.move_node(other, away).unwrap();
+        }
+        let kind = NodeKind::Device(stick());
+        let node = graph.add_node(kind, at, &bench.library).unwrap();
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        (bench, node)
+    }
+
+    fn shown_as(bench: &Bench, node: NodeId) -> SnarlId {
+        let mut nodes = bench.document.snarl.node_ids();
+        let found = nodes.find(|(_, shown)| shown.source == Source::Node(node));
+        found.expect("the node is shown").0
+    }
+
+    /// The Signals whose pieces the node has.
+    fn signals(bench: &Bench, node: NodeId) -> Vec<(SignalKind, u16)> {
+        let rows = rows(&bench.document.snarl, shown_as(bench, node)).into_iter();
+        rows.map(|row| (row.kind, row.number.get())).collect()
+    }
+
+    /// Where what has the id `id` was drawn, on screen.
+    fn drawn_at(bench: &Bench, id: Id) -> Rect {
+        let rect = bench.context.read_response(id).expect("it was drawn").rect;
+        bench.document.view.to_screen() * rect
+    }
+
+    fn click(bench: &mut Bench, id: Id) {
+        let rect = drawn_at(bench, id);
+        bench.click_screen(pos2(rect.left() + 30.0, rect.center().y));
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+    }
+
+    #[test]
+    fn its_sections_and_groups_fold_and_open_and_a_wired_signal_stays() {
+        let (mut bench, node) = bench();
+        let vizlet = bench.document.vizlet.id();
+        assert_eq!(signals(&bench, node).len(), 6 + 8);
+
+        click(&mut bench, group_id(vizlet, node, 1));
+        assert_eq!(signals(&bench, node).len(), 6 + 12, "9 to 12 are open too");
+
+        let synapse = bench.document.vizlet.graph.nodes()[0].clone();
+        let NodeKind::Synapse(item) = synapse.kind else {
+            panic!("the first node is a Synapse");
+        };
+        let mut with_input = bench.library.synapse(item).unwrap().clone();
+        let to = Endpoint {
+            node: synapse.id,
+            port: Port::Pin(with_input.add_input("Axis3", ValueType::Number)),
+        };
+        bench.library.insert_synapse(with_input);
+        let graph = &mut bench.document.vizlet.graph;
+        graph.connect(axis_of(node, 3), to, &bench.library).unwrap();
+        for section in [Section::Buttons, Section::Axes] {
+            click(&mut bench, section_id(vizlet, node, section));
+        }
+
+        assert_eq!(signals(&bench, node), [(SignalKind::Axis, 3)]);
+        assert_eq!(bench.document.snarl.wires().count(), 1, "still drawn");
+    }
+
+    #[test]
+    fn its_cross_takes_it_off_the_graph_and_out_of_the_selection() {
+        let (mut bench, node) = bench();
+        let frame = Id::unique(("node_frame", bench.document.vizlet.id(), Source::Node(node)));
+        let frame: Rect = (bench.context.data(|data| data.get_temp(frame))).expect("it was drawn");
+        // WHY: where the × is depends on how wide the title is; this finds it as a pointer would.
+        let is_gone = (0..60).any(|step| {
+            let at = pos2(frame.left() + 5.0 * step as f32, frame.top() + 14.0);
+            let at = bench.document.view.to_screen() * at;
+            bench.click_screen(at);
+            bench.document.vizlet.graph.node(node).is_none()
+        });
+        assert!(is_gone, "no × on the title bar");
+        bench.frame(Vec::new());
+        assert_eq!(bench.document.selected, None);
+    }
+
+    #[test]
+    fn a_signals_piece_opens_with_the_users_name_for_it() {
+        let (mut bench, node) = bench();
+        let (names, table) = (&mut bench.names, &bench.table);
+        let (kind, number) = (SignalKind::Axis, NonZeroU16::MIN);
+        names.set_signal_name(&stick().device, kind, number, table, "Roll (L)".to_owned());
+        for _ in 0..2 {
+            bench.frame(Vec::new());
+        }
+        let pin = OutPinId {
+            node: shown_as(&bench, node),
+            output: 1,
+        };
+        assert_eq!(bench.document.snarl[pin.node].outputs[1].label, "RollL");
+        let field = NameField::Piece(pin);
+        let piece = Id::unique(("piece", bench.document.vizlet.id(), field));
+        let at = drawn_at(&bench, piece).center();
+
+        bench.click_screen(at);
+
+        let naming = bench.document.naming.take().expect("the piece is open");
+        assert_eq!(naming.of, NameOf::Signal(node, kind, number));
+        assert_eq!(naming.text, "Roll (L)");
+    }
+
+    #[test]
+    fn a_stick_that_does_not_move_asks_for_no_frames_and_changes_nothing() {
+        let (mut bench, _) = bench();
+        let mut edits = Edits::default();
+        for _ in 0..10 {
+            edits.merge(bench.frame(Vec::<Event>::new()));
+        }
+        assert!(!edits.graph_changed && edits.items.is_empty());
+        assert!(!bench.context.has_requested_repaint());
+    }
+}

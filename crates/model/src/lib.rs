@@ -23,6 +23,7 @@ mod autosave;
 mod color;
 mod database;
 mod device;
+mod device_node;
 mod engram;
 mod graph;
 mod id;
@@ -41,6 +42,7 @@ pub use autosave::{Autosave, Delays, Loaded, SaveStatus};
 pub use color::{ColorParseError, Rgba};
 pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;
+pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
     Anchor, AnchorError, Anchors, EndCaps, Engram, FILL_SETTING, Gradient, GradientError,
     GradientStop, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
@@ -53,7 +55,7 @@ pub use graph::{
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
 pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
-pub use naming::{DeviceNaming, SignalNaming};
+pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
 pub use preset::{PRESETS, Preset};
 pub use signal::{Signal, SignalKind};

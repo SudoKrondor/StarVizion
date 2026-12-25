@@ -12,12 +12,13 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::num::NonZeroU16;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DeviceIdentity, EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind, SourceSignal,
-    SynapseId, SynapsePin, ValueType,
+    DeviceIdentity, DeviceNode, EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind,
+    SourceSignal, SynapseId, SynapsePin, ValueType,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -84,6 +85,12 @@ pub enum Section {
     Draws,
     /// An Engram's LOOK.
     Look,
+    /// A device's AXES.
+    Axes,
+    /// A device's BUTTONS.
+    Buttons,
+    /// A device's DEVICE INFO, folded at the start.
+    DeviceInfo,
 }
 
 /// Which Engram property rows a Synapse node shows (Alan, 2026-12-18).
@@ -105,12 +112,13 @@ impl RowsView {
     }
 }
 
-/// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a Signal, from a
-/// device or a data source, is stored in the graph itself.
+/// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a device and a data
+/// source's field are stored in the graph itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
-    Signal(Signal),
+    /// A controller, its Signals the pull-offs on it (D64). It can be in a graph more than once.
+    Device(DeviceNode),
     /// A field of a built-in data source, such as YouTube chat (D53).
     Source(SourceSignal),
     Synapse(SynapseId),
@@ -122,11 +130,13 @@ pub enum NodeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Port {
-    /// The node's one fixed pin: a Signal's value, an Engram's visual object, a Synapse's Draw
-    /// output or a NeuroNode's Draw input.
+    /// The node's one fixed pin: a data source field's value, an Engram's visual object, a
+    /// Synapse's Draw output or a NeuroNode's Draw input.
     Fixed,
     /// One of a Synapse's own pins.
     Pin(PinId),
+    /// One Signal of a device, an output.
+    Signal(SignalKind, NonZeroU16),
     /// The Vizlet's window width in pixels, an output of the Vizlet node ([`NodeId::VIZLET`]).
     VizletWidth,
     /// The Vizlet's window height in pixels, an output of the Vizlet node.
@@ -196,7 +206,7 @@ impl Graph {
         position: GraphPosition,
         library: &Library,
     ) -> Result<NodeId, GraphError> {
-        let is_item = !matches!(kind, NodeKind::Signal(_) | NodeKind::Source(_));
+        let is_item = !matches!(kind, NodeKind::Device(_) | NodeKind::Source(_));
         if let Some(existing) = self.nodes.iter().find(|node| is_item && node.kind == kind) {
             return Err(GraphError::AlreadyInGraph {
                 node: self.label(existing.id, library),
@@ -204,13 +214,17 @@ impl Graph {
         }
         let id = NodeId(self.next_node);
         self.next_node += 1;
+        let folded = match kind {
+            NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
+            _ => BTreeSet::new(),
+        };
         self.nodes.push(Node {
             id,
             kind,
             position,
             size: None,
             rows_view: RowsView::Usual,
-            folded: BTreeSet::new(),
+            folded,
         });
         Ok(id)
     }
@@ -231,7 +245,7 @@ impl Graph {
         let input = self.input_type(to, library)?;
         if output != input {
             return Err(GraphError::TypeMismatch {
-                from: self.label(from.node, library),
+                from: self.output_label(from, library),
                 to: self.label(to.node, library),
                 output,
                 input,
@@ -471,16 +485,56 @@ impl Graph {
         }
     }
 
-    /// This graph with the serials of `devices` saved in the Signals stored without one
+    /// The device at `node`, to be changed; `None` for another kind of node.
+    pub fn device_mut(&mut self, node: NodeId) -> Option<&mut DeviceNode> {
+        let found = self.nodes.iter_mut().find(|found| found.id == node)?;
+        match &mut found.kind {
+            NodeKind::Device(device) => Some(device),
+            _ => None,
+        }
+    }
+
+    /// The device's Signal the output `end` sends; `None` for any other output.
+    pub fn signal_at(&self, end: Endpoint) -> Option<Signal> {
+        let (NodeKind::Device(node), Port::Signal(kind, number)) =
+            (&self.node(end.node)?.kind, end.port)
+        else {
+            return None;
+        };
+        Some(Signal {
+            device: node.device.clone(),
+            kind,
+            number,
+        })
+    }
+
+    /// The Signals of the device at `node` that have a wire: the axes, then the buttons, by
+    /// number.
+    pub fn signals_in_use(&self, node: NodeId) -> Vec<(SignalKind, NonZeroU16)> {
+        let mut signals: Vec<(SignalKind, NonZeroU16)> = self
+            .wires
+            .iter()
+            .filter(|wire| wire.from.node == node)
+            .filter_map(|wire| match wire.from.port {
+                Port::Signal(kind, number) => Some((kind, number)),
+                _ => None,
+            })
+            .collect();
+        signals.sort_unstable_by_key(|&(kind, number)| (kind == SignalKind::Button, number));
+        signals.dedup();
+        signals
+    }
+
+    /// This graph with the serials of `devices` saved in the device nodes stored without one
     /// ([`DeviceIdentity::lacks_serial_of`]); `None` if there is nothing to save.
     pub fn with_serials<'a>(
         &self,
         devices: impl Iterator<Item = &'a DeviceIdentity> + Clone,
     ) -> Option<Graph> {
         let found = |kind: &NodeKind| match kind {
-            NodeKind::Signal(signal) => devices
+            NodeKind::Device(node) => devices
                 .clone()
-                .find(|device| signal.device.lacks_serial_of(device)),
+                .find(|device| node.device.lacks_serial_of(device)),
             _ => None,
         };
         // WHY: asked every frame, so the graph is copied only when something changes.
@@ -490,15 +544,15 @@ impl Graph {
         let mut graph = self.clone();
         for node in &mut graph.nodes {
             let device = found(&node.kind);
-            if let (NodeKind::Signal(signal), Some(device)) = (&mut node.kind, device) {
-                signal.device = device.clone();
+            if let (NodeKind::Device(node), Some(device)) = (&mut node.kind, device) {
+                node.device = device.clone();
             }
         }
         Some(graph)
     }
 
-    /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a Signal as
-    /// "Axis 3 (231d:0200)".
+    /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a
+    /// device by the user's name for it, else its model.
     pub fn label(&self, id: NodeId, library: &Library) -> String {
         if id == NodeId::VIZLET {
             return "the Vizlet".to_owned();
@@ -507,19 +561,8 @@ impl Graph {
             return format!("unknown node {}", id.0);
         };
         match &node.kind {
-            NodeKind::Signal(signal) => {
-                let kind = match signal.kind {
-                    SignalKind::Axis => "Axis",
-                    SignalKind::Button => "Button",
-                };
-                let device = &signal.device;
-                format!(
-                    "{kind} {} ({:04x}:{:04x})",
-                    signal.number,
-                    device.vendor_id(),
-                    device.product_id()
-                )
-            }
+            NodeKind::Device(device) if device.name.trim().is_empty() => device.model.clone(),
+            NodeKind::Device(device) => device.name.clone(),
             NodeKind::Source(signal) => signal.label(),
             NodeKind::Synapse(item) => library
                 .synapse(*item)
@@ -533,6 +576,17 @@ impl Graph {
         }
     }
 
+    /// How an output is named in a message: a device's Signal as "Axis 3 of Left stick", any other
+    /// as its node.
+    fn output_label(&self, end: Endpoint, library: &Library) -> String {
+        let node = self.label(end.node, library);
+        match end.port {
+            Port::Signal(SignalKind::Axis, number) => format!("Axis {number} of {node}"),
+            Port::Signal(SignalKind::Button, number) => format!("Button {number} of {node}"),
+            _ => node,
+        }
+    }
+
     /// The type an output pin sends.
     ///
     /// # Errors
@@ -542,7 +596,7 @@ impl Graph {
         if end.node == NodeId::VIZLET {
             return match end.port {
                 Port::VizletWidth | Port::VizletHeight => Ok(PinType::Value(ValueType::Number)),
-                Port::Fixed | Port::Pin(_) => Err(GraphError::NoSuchOutput {
+                _ => Err(GraphError::NoSuchOutput {
                     node: self.label(end.node, library),
                 }),
             };
@@ -551,7 +605,9 @@ impl Graph {
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;
         let found = match (&node.kind, end.port) {
-            (NodeKind::Signal(signal), Port::Fixed) => Some(PinType::Value(match signal.kind {
+            // WHY: any number is taken. A wire stays when the device turns out to have fewer
+            // Signals than it had, and reads nothing.
+            (NodeKind::Device(_), Port::Signal(kind, _)) => Some(PinType::Value(match kind {
                 SignalKind::Axis => ValueType::Number,
                 SignalKind::Button => ValueType::Boolean,
             })),
@@ -567,7 +623,7 @@ impl Graph {
                         Some(SynapsePin::Output(value_type)) => Some(PinType::Value(value_type)),
                         _ => None,
                     },
-                    Port::VizletWidth | Port::VizletHeight => None,
+                    Port::Signal(..) | Port::VizletWidth | Port::VizletHeight => None,
                 }
             }
             _ => None,

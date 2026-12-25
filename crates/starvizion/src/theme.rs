@@ -21,8 +21,8 @@ fn scroll_bars() -> ScrollStyle {
         floating: true,
         bar_width: BAR_WIDTH,
         floating_width: 3.0,
-        // WHY: egui's floating bars take no room, so they cover the end of each row (an axis
-        // value in the Signals panel). Reserving their width keeps every row fully readable.
+        // WHY: egui's floating bars take no room, so they cover the end of each row (a
+        // value in Input sources). Reserving their width keeps every row fully readable.
         floating_allocated_width: BAR_WIDTH + GAP,
         // WHY: the track is egui's darkest colour, which reads as a heavy black bar; the handle
         // alone shows the position.

@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Delays, DeviceIdentity, DeviceNaming, Engram, GameModeId,
-    Graph, GraphPosition, GraphSize, Library, Local, Look, ModeVisibility, NodeKind, PRESETS,
-    Paint, Rgba, RowInput, Shadow, Signal, SignalKind, SignalNaming, SourceSignal, Synapse,
-    WholeVizlet,
+    Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
+    DeviceNode, Engram, GameModeId, Graph, GraphPosition, GraphSize, Library, Local, Look,
+    ModeVisibility, NodeKind, PRESETS, Paint, Rgba, RowInput, Shadow, SignalKind, SignalNaming,
+    SourceSignal, Synapse, WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -286,19 +286,36 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// `whole` as layout 1 had it: one colour with its alpha, and an outline only without a fill.
+/// `whole` as layout 1 had it: one colour with its alpha, an outline only without a fill, and a
+/// node for each Signal.
 fn save_in_layout_1(path: &Path, whole: &WholeVizlet) {
     save(path, &[whole]);
     let connection = Connection::open(path).unwrap();
     connection
         .execute_batch(
             "DROP TABLE folded_sections;
+             DROP TABLE device_nodes;
+             DROP TABLE device_node_signals;
+             DROP TABLE open_button_groups;
+             ALTER TABLE devices DROP COLUMN model;
+             ALTER TABLE devices DROP COLUMN icon;
+             CREATE TABLE signals (
+                 item_id TEXT NOT NULL, node INTEGER NOT NULL, vendor_id INTEGER NOT NULL,
+                 product_id INTEGER NOT NULL, serial TEXT, path TEXT NOT NULL,
+                 kind TEXT NOT NULL, number INTEGER NOT NULL,
+                 PRIMARY KEY (item_id, node),
+                 FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
+             ) STRICT;
+             INSERT INTO signals SELECT item_id, number, 1, 2, NULL, 'a', 'axis', 1
+                 FROM nodes WHERE kind = 'device';
+             UPDATE nodes SET kind = 'signal' WHERE kind = 'device';
+             UPDATE wires SET from_port = 'fixed', from_pin = NULL WHERE from_port = 'axis';
              ALTER TABLE engrams DROP COLUMN fill_alpha;
              ALTER TABLE engrams DROP COLUMN outline;
              ALTER TABLE engrams DROP COLUMN outline_colour;
              ALTER TABLE engrams DROP COLUMN outline_alpha;
              UPDATE engrams SET colour = '#4090C080';
-             DELETE FROM upgrades WHERE name = '0002__engram_look';",
+             DELETE FROM upgrades WHERE name <> '0001__first_tables';",
         )
         .unwrap();
 }
@@ -337,7 +354,13 @@ fn an_engram_of_layout_1_looks_the_same_after_the_upgrade_and_a_copy_is_kept() {
         assert_eq!(look.outline_color, None);
         assert_eq!(look.fill_alpha, 128.0 / 255.0);
         assert_eq!(look.outline_alpha, 128.0 / 255.0);
-        assert_eq!(upgraded.vizlet.graph.wires(), whole.vizlet.graph.wires());
+        // The Signal's node went with its wire (layout 3), and nothing else did.
+        let mut without_signal = whole.vizlet.graph.clone();
+        let signal = without_signal.nodes()[0].id;
+        without_signal.remove_node(signal).unwrap();
+        let graph = &upgraded.vizlet.graph;
+        assert_eq!(graph.wires(), without_signal.wires());
+        assert_eq!(graph.nodes().len(), without_signal.nodes().len());
 
         let copies = copies(&path);
         assert_eq!(copies.len(), 3, "{copies:?}");
@@ -361,7 +384,7 @@ fn a_new_or_up_to_date_database_is_not_copied() {
 }
 
 #[test]
-fn names_of_devices_and_signals_read_back_trimmed_and_blank_ones_are_gone() {
+fn devices_read_back_with_their_names_trimmed_and_without_blank_signal_names() {
     let folder = TempFolder::new();
     let device = |serial, path| DeviceIdentity::new(0x3344, 0x83f4, serial, path);
     let signal = |number, name: &str| SignalNaming {
@@ -371,16 +394,26 @@ fn names_of_devices_and_signals_read_back_trimmed_and_blank_ones_are_gone() {
     };
     let naming = |device: &DeviceIdentity, name: &str, signals| DeviceNaming {
         device: device.clone(),
+        model: "Stick".to_owned(),
+        icon: Some(DeviceIcon::Throttle),
         name: name.to_owned(),
         signals,
     };
     let (left, right) = (device(Some("A1"), "a"), device(None, "b"));
-    let gone = device(None, "c");
+    let seen = device(None, "c");
+    let unnamed = DeviceNaming {
+        icon: None,
+        ..naming(&seen, "", Vec::new())
+    };
     change(&folder.database(), |autosave| {
         autosave.names_changed(vec![
             naming(&left, " Left ", vec![signal(1, "Trigger "), signal(2, " ")]),
             naming(&right, "", vec![signal(1, "Trigger")]),
-            naming(&gone, " ", vec![signal(1, "")]),
+            DeviceNaming {
+                name: " ".to_owned(),
+                signals: vec![signal(1, "")],
+                ..unnamed.clone()
+            },
         ]);
     });
 
@@ -389,6 +422,7 @@ fn names_of_devices_and_signals_read_back_trimmed_and_blank_ones_are_gone() {
     let expected = vec![
         naming(&left, "Left", vec![signal(1, "Trigger")]),
         naming(&right, "", vec![signal(1, "Trigger")]),
+        unnamed,
     ];
     assert_eq!(database.device_names().unwrap(), (expected, Vec::new()));
 }
@@ -468,20 +502,15 @@ fn stopping_starvizion_by_force_while_it_saves_leaves_a_whole_vizlet() {
 
 fn graph_reading(device: &DeviceIdentity) -> Graph {
     let mut graph = Graph::default();
-    let signal = Signal {
-        device: device.clone(),
-        kind: SignalKind::Axis,
-        number: NonZeroU16::MIN,
-    };
     let library = Library::default();
-    let kind = NodeKind::Signal(signal);
+    let kind = NodeKind::Device(DeviceNode::new(device.clone(), "Stick", 2, 0));
     let at = GraphPosition::default();
     graph.add_node(kind, at, &library).unwrap();
     graph
 }
 
 #[test]
-fn a_signal_stored_without_a_serial_takes_it_from_the_stick_on_its_path_only() {
+fn a_device_stored_without_a_serial_takes_it_from_the_stick_on_its_path_only() {
     let stick = |serial, path| DeviceIdentity::new(0x231d, 0x0200, serial, path);
     let graph = graph_reading(&stick(None, "a"));
     let elsewhere = [stick(Some("B2"), "b")];

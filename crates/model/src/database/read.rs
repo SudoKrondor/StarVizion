@@ -7,19 +7,19 @@ use jiff::Timestamp;
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
 
-use super::words;
+use super::words::{self, Word};
 use super::write::{FIXED, PIN, VIZLET_HEIGHT, VIZLET_WIDTH};
 use super::{DatabaseError, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
 use crate::synapse::PinId;
 use crate::{
-    Anchor, Anchors, CaptureBackground, DeviceIdentity, Endpoint, Engram, EngramId, GameModeId,
-    Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Line, Local, Look,
+    Anchor, Anchors, CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
+    GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Line, Local, Look,
     ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point, Port, Rgba,
-    RowInput, Setting, SettingValue, Shadow, Shape, Signal, Slots, SourceSignal, Synapse,
-    SynapseId, Text, ValueInput, ValueOutput, Vizlet, VizletId, VizletSummary, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize, Wire,
+    RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, SourceSignal,
+    Synapse, SynapseId, Text, ValueInput, ValueOutput, Vizlet, VizletId, VizletSummary,
+    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -242,7 +242,10 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
         VIZLET_WIDTH => Port::VizletWidth,
         VIZLET_HEIGHT => Port::VizletHeight,
-        other => return Err(unknown_word(other)),
+        other => {
+            let kind = SignalKind::from_word(other).ok_or_else(|| unknown_word(other))?;
+            Port::Signal(kind, row.get(column + 1)?)
+        }
     })
 }
 
@@ -259,7 +262,7 @@ impl Place<'_> {
         let part = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
         let name = &row.name;
         let kind = match row.kind.as_str() {
-            "signal" => NodeKind::Signal(self.signal()?),
+            "device" => NodeKind::Device(self.device(name)?),
             "source_field" => NodeKind::Source(self.source_field()?),
             "synapse" => {
                 let id = SynapseId(part()?);
@@ -332,15 +335,42 @@ impl Place<'_> {
         list(self.connection, &query, params![self.item, self.node], read)
     }
 
-    fn signal(&self) -> Result<Signal, RowError> {
-        let columns = "SELECT vendor_id, product_id, serial, path, kind, number FROM signals";
+    fn device(&self, name: &str) -> Result<DeviceNode, RowError> {
+        let of_node = "WHERE item_id = ?1 AND node = ?2";
+        let signals = list(
+            self.connection,
+            &format!(
+                "SELECT kind, number, name FROM device_node_signals {of_node} ORDER BY kind, number"
+            ),
+            params![self.item, self.node],
+            |row| {
+                Ok(SignalNaming {
+                    kind: word(row, 0)?,
+                    number: row.get(1)?,
+                    name: row.get(2)?,
+                })
+            },
+        )?;
+        let open_groups = list(
+            self.connection,
+            &format!("SELECT button_group FROM open_button_groups {of_node}"),
+            params![self.item, self.node],
+            |row| Ok(row.get(0)?),
+        )?;
+        let columns = "SELECT vendor_id, product_id, serial, path, model, axes, buttons, \
+                       in_use_only FROM device_nodes";
         self.one(columns, "node", |row| {
             let serial: Option<String> = row.get(2)?;
             let path: String = row.get(3)?;
-            Ok(Signal {
+            Ok(DeviceNode {
                 device: DeviceIdentity::new(row.get(0)?, row.get(1)?, serial.as_deref(), &path),
-                kind: word(row, 4)?,
-                number: row.get(5)?,
+                model: row.get(4)?,
+                name: name.to_owned(),
+                axes: row.get(5)?,
+                buttons: row.get(6)?,
+                signals,
+                in_use_only: row.get(7)?,
+                open_groups: open_groups.into_iter().collect(),
             })
         })
     }
@@ -541,7 +571,7 @@ impl Place<'_> {
     }
 }
 
-fn one<T>(
+pub(super) fn one<T>(
     connection: &Connection,
     query: &str,
     values: impl Params,

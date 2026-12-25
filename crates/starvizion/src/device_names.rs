@@ -1,19 +1,21 @@
-//! The user's names for devices and their Signals, keyed by device (D43). A Vizlet stores no Signal
-//! name of its own, so a new name shows everywhere at once. They are saved in the database, all
+//! Every device the user has had, with the names and the icon given to it (D43, D64). A device has
+//! one set of them, so a new name shows everywhere at once. They are saved in the database, all
 //! together (D77).
 
 use std::num::NonZeroU16;
 
-use starvizion_model::{DeviceIdentity, DeviceNaming, Signal, SignalKind, SignalNaming};
+use starvizion_model::{
+    DeviceIcon, DeviceIdentity, DeviceNaming, DeviceNode, SignalKind, SignalNaming,
+};
 
 use crate::signal_table::SignalTable;
 
 #[derive(Default)]
 pub struct DeviceNames {
     devices: Vec<DeviceNaming>,
-    /// Counts the edits to the names, so a caller can tell they changed.
+    /// Counts the changes to the names and the devices, so a caller can tell they changed.
     revision: u64,
-    /// The names changed since they were last handed over to be saved.
+    /// They changed since they were last handed over to be saved.
     changed: bool,
 }
 
@@ -29,6 +31,82 @@ impl DeviceNames {
     /// Every name, if one changed since the last call: to be saved.
     pub fn take_changed(&mut self) -> Option<Vec<DeviceNaming>> {
         std::mem::take(&mut self.changed).then(|| self.devices.clone())
+    }
+
+    /// Takes in every device of `table` that is new here, or calls itself something else now.
+    /// Nothing changes for one that is known already.
+    pub fn devices_seen(&mut self, table: &SignalTable) {
+        for device in table.devices() {
+            let known = self.entry_of(&device.identity, table);
+            if known.is_some_and(|index| self.devices[index].model == device.name) {
+                continue;
+            }
+            // WHY: two alike devices without a serial are told apart by their path only, and on
+            // Linux that is another one after each start. Without this, each start would add one.
+            let index = known.or_else(|| self.unused_entry(&device.identity, table));
+            match index {
+                Some(index) => {
+                    let entry = &mut self.devices[index];
+                    entry.model.clone_from(&device.name);
+                    if known.is_none() {
+                        entry.device.clone_from(&device.identity);
+                    }
+                }
+                None => self.devices.push(DeviceNaming {
+                    device: device.identity.clone(),
+                    model: device.name.clone(),
+                    icon: None,
+                    name: String::new(),
+                    signals: Vec::new(),
+                }),
+            }
+            self.changed();
+        }
+    }
+
+    /// Takes in a device that is not known here with the names its node was saved with, so that
+    /// giving it one new name does not lose the others.
+    pub fn adopt(&mut self, node: &DeviceNode, table: &SignalTable) {
+        if self.knows(&node.device, table) {
+            return;
+        }
+        self.devices.push(DeviceNaming {
+            device: node.device.clone(),
+            model: node.model.clone(),
+            icon: None,
+            name: node.name.clone(),
+            signals: node.signals.clone(),
+        });
+        self.changed();
+    }
+
+    /// An entry that can be `device`, that the user gave nothing, and that no device seen this
+    /// session has.
+    fn unused_entry(&self, device: &DeviceIdentity, table: &SignalTable) -> Option<usize> {
+        self.devices.iter().position(|entry| {
+            let is_plain = given(&entry.name).is_none()
+                && entry.icon.is_none()
+                && entry.signals.iter().all(|s| given(&s.name).is_none());
+            let mut seen = table.devices().iter();
+            is_plain
+                && entry.device.matches(device)
+                && !seen.any(|seen| seen.identity == entry.device)
+        })
+    }
+
+    /// Whether the user has had this device.
+    pub fn knows(&self, device: &DeviceIdentity, table: &SignalTable) -> bool {
+        self.entry_of(device, table).is_some()
+    }
+
+    /// The icon the user picked for a device.
+    pub fn icon(&self, device: &DeviceIdentity, table: &SignalTable) -> Option<DeviceIcon> {
+        self.devices[self.entry_of(device, table)?].icon
+    }
+
+    pub fn set_icon(&mut self, device: &DeviceIdentity, table: &SignalTable, icon: DeviceIcon) {
+        self.entry_mut(device, table).icon = Some(icon);
+        self.changed();
     }
 
     /// The user's name for a device.
@@ -53,20 +131,6 @@ impl DeviceNames {
         given(&signal.name)
     }
 
-    /// A Signal with its device, as its node shows it: "Throttle (Left Stick)", or
-    /// "Axis 3 (3344:83f4)" without names.
-    pub fn signal_title(&self, signal: &Signal, table: &SignalTable) -> String {
-        let device = &signal.device;
-        let name = self
-            .signal_name(device, signal.kind, signal.number, table)
-            .map_or_else(|| numbered(signal.kind, signal.number), str::to_owned);
-        let device = self.device_name(device, table).map_or_else(
-            || format!("{:04x}:{:04x}", device.vendor_id(), device.product_id()),
-            str::to_owned,
-        );
-        format!("{name} ({device})")
-    }
-
     /// Names a device; a blank name takes the name away.
     pub fn set_device_name(&mut self, device: &DeviceIdentity, table: &SignalTable, name: String) {
         self.entry_mut(device, table).name = name;
@@ -88,7 +152,7 @@ impl DeviceNames {
         self.changed();
     }
 
-    /// Changes whenever a device or Signal name is edited.
+    /// Changes whenever a device is added, or a name or an icon is edited.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -126,6 +190,8 @@ impl DeviceNames {
         let index = entry.unwrap_or_else(|| {
             self.devices.push(DeviceNaming {
                 device: identity.clone(),
+                model: String::new(),
+                icon: None,
                 name: String::new(),
                 signals: Vec::new(),
             });
@@ -233,19 +299,51 @@ mod tests {
     }
 
     #[test]
-    fn a_title_uses_the_names_there_are() {
-        let device = stick(Some("A1"), "a");
-        let table = table_of(&[&device]);
-        let signal = Signal {
-            device: device.clone(),
-            kind: AXIS,
-            number: ONE,
-        };
+    fn a_device_seen_is_saved_once_with_its_model() {
+        let left = stick(Some("A1"), "a");
+        let table = table_of(&[&left]);
         let mut names = DeviceNames::default();
-        assert_eq!(names.signal_title(&signal, &table), "Axis 1 (3344:83f4)");
-        names.set_device_name(&device, &table, "Left".to_owned());
-        assert_eq!(names.signal_title(&signal, &table), "Axis 1 (Left)");
-        names.set_signal_name(&device, AXIS, ONE, &table, "Roll".to_owned());
-        assert_eq!(names.signal_title(&signal, &table), "Roll (Left)");
+        assert!(!names.knows(&left, &table));
+
+        names.devices_seen(&table);
+
+        let saved = names.take_changed().unwrap();
+        assert_eq!((saved.len(), saved[0].model.as_str()), (1, "Stick"));
+        assert!(names.knows(&left, &table));
+        names.devices_seen(&table);
+        assert_eq!(names.take_changed(), None, "nothing new");
+    }
+
+    #[test]
+    fn alike_devices_on_new_paths_after_each_start_do_not_add_up() {
+        let mut names = DeviceNames::default();
+        for start in 0..4 {
+            let (a, b) = (format!("a{start}"), format!("b{start}"));
+            names.devices_seen(&table_of(&[&stick(None, &a), &stick(None, &b)]));
+        }
+        assert_eq!(names.devices.len(), 2);
+
+        // One with a name is never given to another device.
+        let (a, b) = (stick(None, "a3"), stick(None, "b3"));
+        let table = table_of(&[&a, &b]);
+        names.set_device_name(&a, &table, "Left".to_owned());
+        names.set_device_name(&b, &table, "Right".to_owned());
+        names.devices_seen(&table_of(&[&stick(None, "c"), &stick(None, "d")]));
+        for (stick, name) in [(a, "Left"), (b, "Right")] {
+            let kept = names.devices.iter().find(|entry| entry.device == stick);
+            assert_eq!(kept.map(|entry| entry.name.as_str()), Some(name));
+        }
+    }
+
+    #[test]
+    fn an_icon_is_kept_with_the_device() {
+        let left = stick(Some("A1"), "a");
+        let table = table_of(&[&left]);
+        let mut names = DeviceNames::default();
+        names.devices_seen(&table);
+        assert_eq!(names.icon(&left, &table), None);
+        names.set_icon(&left, &table, DeviceIcon::Pedals);
+        let names = DeviceNames::new(names.take_changed().unwrap());
+        assert_eq!(names.icon(&left, &table), Some(DeviceIcon::Pedals));
     }
 }

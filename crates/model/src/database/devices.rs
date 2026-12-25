@@ -1,12 +1,15 @@
-//! The user's names for devices and their Signals, in and out of the database (D43, D64).
+//! The devices the user has had, with the names and the icon given to them, in and out of the
+//! database (D43, D64).
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Transaction};
 
+use super::read::one;
 use super::words::Word;
 use super::{RowError, word};
 use crate::{DeviceIdentity, DeviceNaming, SignalNaming};
 
-/// Every device the user has named something on, and a line for each that could not be read.
+/// Every device the user has had, and a line for each that could not be read.
 pub(super) fn read(
     connection: &Connection,
 ) -> Result<(Vec<DeviceNaming>, Vec<String>), rusqlite::Error> {
@@ -31,20 +34,18 @@ pub(super) fn read(
 }
 
 fn read_one(connection: &Connection, id: i64, name: &str) -> Result<DeviceNaming, RowError> {
-    let device = connection.query_row(
-        "SELECT vendor_id, product_id, serial, path FROM devices WHERE id = ?1",
-        [id],
-        |row| {
-            let serial: Option<String> = row.get(2)?;
-            let path: String = row.get(3)?;
-            Ok(DeviceIdentity::new(
-                row.get(0)?,
-                row.get(1)?,
-                serial.as_deref(),
-                &path,
-            ))
-        },
-    )?;
+    let query =
+        "SELECT vendor_id, product_id, serial, path, model, icon FROM devices WHERE id = ?1";
+    let (device, model, icon) = one(connection, query, [id], |row| {
+        let serial: Option<String> = row.get(2)?;
+        let path: String = row.get(3)?;
+        let device = DeviceIdentity::new(row.get(0)?, row.get(1)?, serial.as_deref(), &path);
+        let icon = match row.get_ref(5)? {
+            ValueRef::Null => None,
+            _ => Some(word(row, 5)?),
+        };
+        Ok((device, row.get(4)?, icon))
+    })?;
     let mut signals = connection.prepare_cached(
         "SELECT kind, number, name FROM signal_names WHERE device_id = ?1 ORDER BY kind, number",
     )?;
@@ -59,13 +60,15 @@ fn read_one(connection: &Connection, id: i64, name: &str) -> Result<DeviceNaming
     }
     Ok(DeviceNaming {
         device,
+        model,
+        icon,
         name: name.to_owned(),
         signals,
     })
 }
 
-/// Puts `devices` in place of all the names there are. Names are saved trimmed, blank ones not at
-/// all, and so is a device left with none.
+/// Puts `devices` in place of all there are. Names are saved trimmed, and a Signal's blank one not
+/// at all.
 pub(super) fn write(
     transaction: &Transaction<'_>,
     devices: &[DeviceNaming],
@@ -73,26 +76,26 @@ pub(super) fn write(
     transaction.execute("DELETE FROM devices", [])?;
     for DeviceNaming {
         device,
+        model,
+        icon,
         name,
         signals,
     } in devices
     {
-        let mut named = signals
+        let named = signals
             .iter()
-            .filter(|signal| !signal.name.trim().is_empty())
-            .peekable();
-        if name.trim().is_empty() && named.peek().is_none() {
-            continue;
-        }
+            .filter(|signal| !signal.name.trim().is_empty());
         transaction.execute(
-            "INSERT INTO devices (vendor_id, product_id, serial, path, name) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO devices (vendor_id, product_id, serial, path, name, model, icon) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             (
                 device.vendor_id(),
                 device.product_id(),
                 device.serial(),
                 device.path(),
                 name.trim(),
+                model,
+                icon.map(|icon| icon.word()),
             ),
         )?;
         let id = transaction.last_insert_rowid();

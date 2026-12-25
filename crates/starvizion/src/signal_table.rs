@@ -1,5 +1,5 @@
-//! Every device seen this session and its Signals' current values, as the Signals panel shows
-//! them. Filled from the input layer's events at the start of each frame. Plain data, so the
+//! Every device seen this session and its Signals' current values, as the devices'
+//! nodes show them. Filled from the input layer's events at the start of each frame. Plain data, so the
 //! rules are tested without a device.
 
 use std::num::NonZeroU16;
@@ -7,7 +7,7 @@ use std::num::NonZeroU16;
 use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalKind, SignalValue};
 use starvizion_model::DeviceIdentity;
 
-/// One device tab. It stays when the device is unplugged, so a replugged device comes back to it.
+/// One device. It stays when the device is unplugged, so a replugged device comes back to it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceEntry {
     pub identity: DeviceIdentity,

@@ -121,9 +121,9 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
   in the Vizlet once it loads (its window or tab opens). On another path it may be a second stick of that model, so
   the Vizlet works but is not changed.
 - **Names** (*Alan, 2026-12-13, [D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name)*). The user's names for devices and
-  their Signals are kept by device identity, one `.svdevice` file per device in `StarVizion/Devices` in the
-  per-user config folder (D45). A Vizlet stores
-  none, so a new name shows everywhere at once. A hat's four directions are named as the buttons they are.
+  their Signals are kept by device identity, in the database (D77), with every device that was ever connected, its
+  model and its icon. A new name shows everywhere at once. A Vizlet keeps a copy of the names it uses, shown only where
+  StarVizion does not know the device (*Refactor slice 3a, 2026-12-25*). A hat's four directions are named as the buttons they are.
 - **While a device is connected**, Signals carry a short-lived device key instead of the full identity. A replugged
   device gets a new key and is found again by its identity.
 
@@ -141,7 +141,7 @@ colour row takes directly; Signals never carry text style or font.*
 > **Replaced for 0.5** by the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)), in slice 13 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it.
 
 *Krondor, 2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)).*
-A built-in data source's field is a Signal on the graph like a device's: dragged from its tab in the Signals panel
+A built-in data source's field is a Signal on the graph, with a node of its own: dragged from under YouTube in Input sources
 onto the graph or a Synapse's row, its piece named after the field (`SuperchatAuthor`). The graph stores the source
 and the field; the type comes from StarVizion's list of the source's fields. Each kind of event has its latest
 fields, a `count`, an `age` and a `showing`, which make an event last as a held button does.
@@ -177,7 +177,7 @@ Gifted memberships as each viewer receives them are not read: one gift to fifty 
 
 *After 0.5, as an icon under Input sources (plan, section 2.5).*
 
-*Alan, 2026-12-04.* A built-in **Signal Simulator** shows in the Signals panel as an input plugin tab of its own, next
+*Alan, 2026-12-04.* A built-in **Signal Simulator** shows under Input sources as a plugin of its own, next
 to Elite Intel and Frameshift Command. The user adds virtual axes (sliders, −1.0..1.0) and buttons (toggles or
 press-and-hold) and wires them like any Signal. It is for testing a Synapse, NeuroNode or Vizlet without the device
 plugged in, building a template for a device the user does not own, and driving a [placeholder](#placeholder-signals)
@@ -195,7 +195,7 @@ ones: a Vizlet Krondor builds on a VKB stick, used by Alan with a Virpil stick, 
   (axis or button) and, as a hint only, the label it had for the sender ("VKB Gladiator, Axis 2"), but no device
   identity. Templates in the Template Library use placeholders the same way.
 - **On import**, every placeholder is listed in **Problems** ("needs a Signal"), with "Show in graph". The user drops
-  one of their own Signals from the Signals panel onto the placeholder node, which replaces it; the wiring behind it is
+  one of their own Signals from a Device node onto the placeholder node, which replaces it; the wiring behind it is
   kept. A placeholder only accepts a Signal of its type.
 - **Until then**, the Vizlet loads and renders: Static layers work fully, and anything fed by a placeholder rests at
   its pin defaults: each Synapse input a placeholder feeds reads its settable default

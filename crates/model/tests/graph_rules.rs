@@ -4,9 +4,9 @@
 use std::num::NonZeroU16;
 
 use starvizion_model::{
-    DeviceIdentity, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Signal, SignalKind, SourceSignal,
-    Synapse, SynapseKind, ValueType,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look,
+    NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Section, SignalKind,
+    SourceSignal, Synapse, SynapseKind, ValueType, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -29,12 +29,10 @@ impl Bench {
             .unwrap()
     }
 
-    fn signal(&mut self, kind: SignalKind, number: u16) -> NodeId {
-        self.add(NodeKind::Signal(Signal {
-            device: DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5"),
-            kind,
-            number: NonZeroU16::new(number).unwrap(),
-        }))
+    /// A stick on a node of its own, and the output of one of its Signals.
+    fn signal(&mut self, kind: SignalKind, number: u16) -> Endpoint {
+        let node = self.add(NodeKind::Device(stick()));
+        signal_of(node, kind, number)
     }
 
     fn synapse(&mut self, synapse: Synapse) -> NodeId {
@@ -73,6 +71,18 @@ impl Bench {
     fn neuronode_mode(&self, node: NodeId) -> NeuroNodeMode {
         let analysis = self.graph.analyse(&self.library).unwrap();
         analysis.neuronode_mode(node).unwrap()
+    }
+}
+
+fn stick() -> DeviceNode {
+    let device = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5");
+    DeviceNode::new(device, "Gladiator", 6, 33)
+}
+
+fn signal_of(node: NodeId, kind: SignalKind, number: u16) -> Endpoint {
+    Endpoint {
+        node,
+        port: Port::Signal(kind, NonZeroU16::new(number).unwrap()),
     }
 }
 
@@ -139,7 +149,7 @@ fn a_signal_makes_its_synapse_sensory_and_the_neuronode_it_draws_on_live() {
     let xy = xy_position(&mut bench);
     let circle = bench.engram("Orange Circle");
     let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
     bench
         .connect(fixed(circle), pin(xy.node, xy.object))
         .unwrap();
@@ -175,7 +185,7 @@ fn a_live_neuronode_can_also_take_a_motor_synapse() {
     let xy = xy_position(&mut bench);
     let circle = bench.engram("Orange Circle");
     let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(fixed(axis), pin(xy.node, xy.y)).unwrap();
+    bench.connect(axis, pin(xy.node, xy.y)).unwrap();
     bench
         .connect(pin(breathe, glow_out), pin(xy.node, xy.glow))
         .unwrap();
@@ -222,7 +232,7 @@ fn a_synapse_is_plain_until_an_engram_makes_it_motor_and_a_signal_sensory() {
     let mut pressed = Synapse::new("Pressed");
     let on = pressed.add_input("Button1", ValueType::Boolean);
     let pressed = bench.synapse(pressed);
-    bench.connect(fixed(button), pin(pressed, on)).unwrap();
+    bench.connect(button, pin(pressed, on)).unwrap();
     assert_eq!(bench.synapse_kind(pressed), SynapseKind::Sensory);
 }
 
@@ -246,16 +256,16 @@ fn plugging_into_a_filled_slot_replaces_what_was_there() {
     let first = bench.signal(SignalKind::Axis, 1);
     let second = bench.signal(SignalKind::Axis, 2);
     let xy = xy_position(&mut bench);
-    bench.connect(fixed(first), pin(xy.node, xy.x)).unwrap();
+    bench.connect(first, pin(xy.node, xy.x)).unwrap();
 
     let replaced = bench
         .graph
-        .plug(fixed(second), pin(xy.node, xy.x), &bench.library)
+        .plug(second, pin(xy.node, xy.x), &bench.library)
         .unwrap();
 
-    assert_eq!(replaced.map(|wire| wire.from), Some(fixed(first)));
+    assert_eq!(replaced.map(|wire| wire.from), Some(first));
     assert_eq!(bench.graph.wires().len(), 1);
-    assert_eq!(bench.graph.wires()[0].from, fixed(second));
+    assert_eq!(bench.graph.wires()[0].from, second);
 }
 
 #[test]
@@ -264,18 +274,16 @@ fn a_refused_plug_leaves_the_old_piece_in_place() {
     let axis = bench.signal(SignalKind::Axis, 1);
     let button = bench.signal(SignalKind::Button, 1);
     let xy = xy_position(&mut bench);
-    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
 
-    let refused = bench
-        .graph
-        .plug(fixed(button), pin(xy.node, xy.x), &bench.library);
+    let refused = bench.graph.plug(button, pin(xy.node, xy.x), &bench.library);
 
     assert!(
         matches!(refused, Err(GraphError::TypeMismatch { .. })),
         "{refused:?}"
     );
     assert_eq!(bench.graph.wires().len(), 1);
-    assert_eq!(bench.graph.wires()[0].from, fixed(axis));
+    assert_eq!(bench.graph.wires()[0].from, axis);
 }
 
 #[test]
@@ -286,7 +294,7 @@ fn a_chain_of_synapses_carries_data_through_to_the_neuronode() {
     let (edge_warning, object) = engram_changer(&mut bench, "Edge Warning");
     let circle = bench.engram("Orange Circle");
     let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
     bench
         .connect(fixed(circle), pin(xy.node, xy.object))
         .unwrap();
@@ -315,7 +323,7 @@ fn the_evaluation_order_puts_every_node_after_what_feeds_it() {
     bench
         .connect(fixed(xy.node), pin(edge_warning, object))
         .unwrap();
-    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
     bench
         .connect(fixed(circle), pin(xy.node, xy.object))
         .unwrap();
@@ -323,7 +331,7 @@ fn the_evaluation_order_puts_every_node_after_what_feeds_it() {
     let analysis = bench.graph.analyse(&bench.library).unwrap();
     assert_eq!(
         analysis.evaluation_order(),
-        [axis, circle, xy.node, edge_warning, stick_dot]
+        [axis.node, circle, xy.node, edge_warning, stick_dot]
     );
 }
 
@@ -360,12 +368,10 @@ fn a_wire_between_different_types_is_refused() {
     let circle = bench.engram("Orange Circle");
     let xy = xy_position(&mut bench);
 
-    let refused = bench
-        .connect(fixed(button), pin(xy.node, xy.x))
-        .unwrap_err();
+    let refused = bench.connect(button, pin(xy.node, xy.x)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "Button 3 (231d:0200) gives on/off, but XY Position takes a number"
+        "Button 3 of Gladiator gives on/off, but XY Position takes a number"
     );
     let engram_as_number = bench.connect(fixed(circle), pin(xy.node, xy.x));
     assert!(matches!(
@@ -380,9 +386,9 @@ fn an_input_takes_one_wire_only() {
     let first = bench.signal(SignalKind::Axis, 1);
     let second = bench.signal(SignalKind::Axis, 2);
     let xy = xy_position(&mut bench);
-    bench.connect(fixed(first), pin(xy.node, xy.x)).unwrap();
+    bench.connect(first, pin(xy.node, xy.x)).unwrap();
 
-    let second_wire = bench.connect(fixed(second), pin(xy.node, xy.x));
+    let second_wire = bench.connect(second, pin(xy.node, xy.x));
     assert!(matches!(second_wire, Err(GraphError::InputTaken { .. })));
 }
 
@@ -466,7 +472,7 @@ fn removing_a_node_takes_its_wires_layer_and_group_membership_with_it() {
     let xy = xy_position(&mut bench);
     let circle = bench.engram("Orange Circle");
     let stick_dot = bench.neuronode("Stick Dot");
-    bench.connect(fixed(axis), pin(xy.node, xy.x)).unwrap();
+    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
     bench
         .connect(fixed(circle), pin(xy.node, xy.object))
         .unwrap();
@@ -499,12 +505,12 @@ fn disconnecting_an_input_frees_it_for_another_wire() {
     let first = bench.signal(SignalKind::Axis, 1);
     let second = bench.signal(SignalKind::Axis, 2);
     let xy = xy_position(&mut bench);
-    bench.connect(fixed(first), pin(xy.node, xy.x)).unwrap();
+    bench.connect(first, pin(xy.node, xy.x)).unwrap();
 
     let removed = bench.graph.disconnect(pin(xy.node, xy.x)).unwrap();
-    assert_eq!(removed.from, fixed(first));
+    assert_eq!(removed.from, first);
     assert_eq!(bench.graph.disconnect(pin(xy.node, xy.x)), None);
-    bench.connect(fixed(second), pin(xy.node, xy.x)).unwrap();
+    bench.connect(second, pin(xy.node, xy.x)).unwrap();
 }
 
 #[test]
@@ -528,7 +534,7 @@ fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
     let deadband_id = deadband.id();
     let deadband = bench.synapse(deadband);
     let xy = xy_position(&mut bench);
-    bench.connect(fixed(axis), pin(deadband, input)).unwrap();
+    bench.connect(axis, pin(deadband, input)).unwrap();
     bench
         .connect(pin(deadband, output), pin(xy.node, xy.x))
         .unwrap();
@@ -730,4 +736,59 @@ fn only_a_history_field_takes_a_line_count() {
         panic!("a source field");
     };
     assert_eq!(signal.history_lines(), 12);
+}
+
+#[test]
+fn one_axis_drives_three_synapses_and_ten_signals_of_one_device_are_in_use_together() {
+    let mut bench = Bench::new();
+    let node = bench.add(NodeKind::Device(stick()));
+    let axis = signal_of(node, SignalKind::Axis, 1);
+    for _ in 0..3 {
+        let xy = xy_position(&mut bench);
+        bench.connect(axis, pin(xy.node, xy.x)).unwrap();
+    }
+    let mut synapse = Synapse::new("Lights");
+    let inputs: Vec<PinId> = (0..9)
+        .map(|_| synapse.add_input("In", ValueType::Boolean))
+        .collect();
+    let lights = bench.synapse(synapse);
+    for (number, input) in (12..).zip(inputs) {
+        let button = signal_of(node, SignalKind::Button, number);
+        bench.connect(button, pin(lights, input)).unwrap();
+    }
+
+    let in_use = bench.graph.signals_in_use(node);
+
+    assert_eq!(in_use.len(), 10);
+    assert_eq!(in_use[0], (SignalKind::Axis, NonZeroU16::MIN));
+    assert!(in_use[1..].is_sorted_by_key(|(_, number)| *number));
+}
+
+#[test]
+fn a_device_twice_in_a_graph_loses_only_the_wires_of_the_node_taken_off() {
+    let mut bench = Bench::new();
+    let first = bench.signal(SignalKind::Axis, 1);
+    let second = bench.signal(SignalKind::Axis, 1);
+    let xy = xy_position(&mut bench);
+    bench.connect(first, pin(xy.node, xy.x)).unwrap();
+    bench.connect(second, pin(xy.node, xy.y)).unwrap();
+
+    bench.graph.remove_node(first.node).unwrap();
+
+    let left: Vec<Endpoint> = bench.graph.wires().iter().map(|wire| wire.from).collect();
+    assert_eq!(left, [second]);
+    let device = bench.graph.signal_at(second).unwrap().device;
+    assert_eq!(device, stick().device);
+}
+
+#[test]
+fn a_new_device_opens_with_its_first_buttons_and_without_its_details() {
+    let mut bench = Bench::new();
+    let id = bench.add(NodeKind::Device(stick()));
+    let folded = &bench.graph.node(id).unwrap().folded;
+    assert!(folded.iter().eq([&Section::DeviceInfo]));
+    let node = bench.graph.device_mut(id).unwrap();
+    assert!(node.open_groups.iter().eq([&0]));
+    let group = |number| button_group(NonZeroU16::new(number).unwrap());
+    assert_eq!([1, 8, 9, 33].map(group), [0, 0, 1, 4]);
 }

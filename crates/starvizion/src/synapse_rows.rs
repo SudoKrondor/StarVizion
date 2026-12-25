@@ -160,6 +160,16 @@ fn row(synapse: &Synapse, field: &str, value_type: ValueType, only: Option<Strin
 }
 
 /// What a row is called in its tooltip.
+/// What an input is called on its Synapse's node: its row, or its own name on none.
+pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
+    let mut rows = synapse.slots.rows.iter();
+    if let Some(row) = rows.find(|row| row.input == input) {
+        return Some(label(&row.field));
+    }
+    let mut inputs = synapse.inputs().iter();
+    Some(inputs.find(|found| found.id() == input)?.name.clone())
+}
+
 fn label(field: &str) -> String {
     match field {
         FIELD_X => "Position X".to_owned(),
@@ -579,7 +589,9 @@ fn model_type(value_type: starcalc::ValueType) -> ValueType {
 mod tests {
     use std::num::NonZeroU16;
 
-    use starvizion_model::{DeviceIdentity, GraphPosition, Look, Preset, Rgba, Signal, SignalKind};
+    use starvizion_model::{
+        DeviceIdentity, DeviceNode, GraphPosition, Look, Preset, Rgba, SignalKind,
+    };
 
     use super::*;
 
@@ -624,19 +636,15 @@ mod tests {
             };
             graph.connect(fixed, to, &library).unwrap();
         }
-        let signal = |kind| {
-            NodeKind::Signal(Signal {
-                device: DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5"),
-                kind,
-                number: NonZeroU16::new(1).unwrap(),
-            })
+        let device = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5");
+        let stick = NodeKind::Device(DeviceNode::new(device, "Stick", 1, 1));
+        let stick = graph.add_node(stick, at, &library).unwrap();
+        let signal = |kind| Endpoint {
+            node: stick,
+            port: Port::Signal(kind, NonZeroU16::MIN),
         };
-        let mut fixed = |kind| Endpoint {
-            node: graph.add_node(kind, at, &library).unwrap(),
-            port: Port::Fixed,
-        };
-        let axis = fixed(signal(SignalKind::Axis));
-        let button = fixed(signal(SignalKind::Button));
+        let axis = signal(SignalKind::Axis);
+        let button = signal(SignalKind::Button);
         Bench {
             graph,
             library,
@@ -675,6 +683,16 @@ mod tests {
                 label,
             )
         }
+    }
+
+    #[test]
+    fn what_a_devices_signals_feed_is_named_by_the_row_and_the_synapse() {
+        let mut bench = bench(&[("Circle", "Circle")]);
+        bench.plug("X", bench.axis, "Axis1").unwrap();
+        let feeds =
+            crate::node_panel::fed_by_signals(&bench.graph, bench.axis.node, &bench.library);
+        let to = "Position X on Dot".to_owned();
+        assert_eq!(feeds, [(SignalKind::Axis, NonZeroU16::MIN, to)]);
     }
 
     #[test]

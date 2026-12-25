@@ -1,5 +1,5 @@
 //! The YouTube chat data source (D31): its settings, its connection while one is open, and the
-//! fields it feeds. The Signals panel's YouTube tab shows and edits it.
+//! fields it feeds. The YouTube plugin in Input sources shows and edits it.
 
 use std::time::Instant;
 

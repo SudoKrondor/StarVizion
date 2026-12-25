@@ -5,13 +5,14 @@
 //! the toolbar and the right panel work on it.
 //!
 //! Every connection is a jigsaw piece (D43, `pieces.rs`). A piece is plugged in by dragging a wire
-//! from its nib, by dragging its name, or by dragging a Signal from the Signals panel: onto a
+//! from its nib, by dragging its name, or by dragging a YouTube field from Input sources: onto a
 //! slot, where it replaces what is there, or onto a socket, which adds a pin for it. Dragging a
 //! plugged piece's name pulls it off and leaves the slot empty; × removes the slot.
 //!
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
+mod device_node;
 mod engram_node;
 pub mod graph_place;
 mod node_resize;
@@ -32,22 +33,24 @@ use egui_dock::{DockArea, DockState, TabViewer};
 use egui_snarl::ui::{PinPlacement, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
-    CaptureBackground, Endpoint, Engram, Graph, GraphError, GraphPosition, Item, Library, Look,
-    NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba, RowsView, Signal, Synapse,
-    SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
+    CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, Graph, GraphError,
+    GraphPosition, Item, Library, Look, NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset,
+    Rgba, RowsView, Synapse, SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings,
+    WindowSize, free_name,
 };
 
 use crate::device_names::DeviceNames;
+use crate::devices::Devices;
 use crate::editor_tab::EditorTab;
 use crate::fonts::SystemFonts;
 use crate::graph_view::{
-    self, Badge, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, SignalLabels, Socket,
-    Source, Tint, Unwire,
+    self, Badge, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Socket, Source, Tint,
+    Unwire,
 };
+use crate::input_sources::DraggedInput;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::pin_names;
 use crate::signal_table::SignalTable;
-use crate::signals_panel::DraggedSignal;
 use crate::synapse_check::{CheckCache, formula_name, suggest_name};
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
@@ -284,17 +287,11 @@ impl GraphEditor {
             }
             edits.push((focused, added));
         }
-        let labels = |signal: &Signal| {
-            let piece = pin_names::piece_name(signal, names, signals);
-            SignalLabels {
-                title: names.signal_title(signal, signals),
-                name: names
-                    .signal_name(&signal.device, signal.kind, signal.number, signals)
-                    .map_or_else(|| piece.clone(), str::to_owned),
-                piece,
-            }
+        let devices = Devices {
+            names,
+            table: signals,
         };
-        edits.extend(self.dock_area(ui, library, (&labels, fonts), focused));
+        edits.extend(self.dock_area(ui, library, (devices, fonts), focused));
         let open = self.close_with_their_graph();
         self.keep_one_docked();
         for document in &self.documents {
@@ -308,10 +305,18 @@ impl GraphEditor {
             .take_if(|renaming| !open.contains(&renaming.id));
         for (id, mut edits) in edits {
             let renamed = std::mem::take(&mut edits.renamed);
+            let icons = std::mem::take(&mut edits.icons);
             changed.extend(self.take_edits(id, edits, library));
             let Some(index) = self.document_index(id) else {
                 continue;
             };
+            for (node, icon) in icons {
+                let graph = &self.documents[index].vizlet.graph;
+                if let Some(NodeKind::Device(device)) = graph.node(node).map(|node| &node.kind) {
+                    names.adopt(device, signals);
+                    names.set_icon(&device.device, signals, icon);
+                }
+            }
             for (of, typed) in renamed {
                 if of == NameOf::Vizlet {
                     changed.extend(self.rename(id, &typed, library));
@@ -377,13 +382,13 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        (signal_labels, fonts): (&dyn Fn(&Signal) -> SignalLabels, &SystemFonts),
+        (devices, fonts): (Devices, &SystemFonts),
         focused: Option<VizletId>,
     ) -> Vec<(VizletId, Edits)> {
         let mut viewer = Tabs {
             documents: &mut self.documents,
             library,
-            signal_labels,
+            devices,
             fonts,
             focused,
             edits: Vec::new(),
@@ -591,6 +596,23 @@ impl GraphEditor {
         }
     }
 
+    /// Selects a device's node on the graph in focus, if it has one.
+    pub fn select_device(&mut self, device: &DeviceIdentity, table: &SignalTable) {
+        let Some(index) = self.focused().and_then(|id| self.document_index(id)) else {
+            return;
+        };
+        let document = &mut self.documents[index];
+        let wanted = table.tab_of(device);
+        let mut nodes = document.vizlet.graph.nodes().iter();
+        let found = nodes.find(|node| match &node.kind {
+            NodeKind::Device(node) => table.tab_of(&node.device) == wanted,
+            _ => false,
+        });
+        if let Some(node) = found {
+            document.selected = Some(Source::Node(node.id));
+        }
+    }
+
     /// The Vizlets open as tabs.
     pub fn open_vizlets(&self) -> impl Iterator<Item = VizletId> {
         self.documents.iter().map(|document| document.vizlet.id())
@@ -708,7 +730,7 @@ fn tab_label(name: &str) -> &str {
 struct Tabs<'a> {
     documents: &'a mut Vec<Document>,
     library: &'a mut Library,
-    signal_labels: &'a dyn Fn(&Signal) -> SignalLabels,
+    devices: Devices<'a>,
     fonts: &'a SystemFonts,
     /// The Vizlet in focus, which alone takes the Delete key.
     focused: Option<VizletId>,
@@ -749,7 +771,7 @@ impl TabViewer for Tabs<'_> {
             return;
         };
         let focused = self.focused == Some(id);
-        let edits = document.show(ui, self.library, (self.signal_labels, self.fonts), focused);
+        let edits = document.show(ui, self.library, (self.devices, self.fonts), focused);
         self.edits.push((id, edits));
     }
 
@@ -812,7 +834,7 @@ impl Document {
         self.vizlet.graph.wires().len() < before
     }
 
-    /// The graph, a Signal dropped on it, selecting by a click, and the Delete key.
+    /// The graph, a device or a field dropped on it, selecting by a click, and the Delete key.
     ///
     /// Only the document in `focused` takes the Delete key: with two graphs shown, a key press
     /// belongs to the one last clicked.
@@ -820,10 +842,10 @@ impl Document {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        (signal_labels, fonts): (&dyn Fn(&Signal) -> SignalLabels, &SystemFonts),
+        (devices, fonts): (Devices, &SystemFonts),
         focused: bool,
     ) -> Edits {
-        graph_view::sync(&mut self.snarl, &self.vizlet, library, signal_labels);
+        graph_view::sync(&mut self.snarl, &self.vizlet, library, devices);
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
         ui.style_mut().interaction.selectable_labels = false;
         let id = ui.make_persistent_id(("vizlet_graph", self.vizlet.id()));
@@ -837,7 +859,7 @@ impl Document {
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
             library,
-            signal_labels,
+            devices,
             fonts,
             to_screen: self.view.to_screen(),
             view: &mut self.view,
@@ -881,11 +903,11 @@ impl Document {
         }
         let released = ui.input(|input| input.pointer.any_released());
         let dropped = (on_graph && released)
-            .then(|| egui::DragAndDrop::take_payload::<DraggedSignal>(ui.ctx()))
+            .then(|| egui::DragAndDrop::take_payload::<DraggedInput>(ui.ctx()))
             .flatten();
-        if let (Some(signal), Some(pos)) = (dropped, pointer) {
+        if let (Some(input), Some(pos)) = (dropped, pointer) {
             let at = self.to_graph(pos);
-            let added = self.vizlet.graph.add_node(signal.node_kind(), at, library);
+            let added = self.vizlet.graph.add_node(input.node_kind(), at, library);
             edits.merge(Edits::from_result(added.map(|_| ())));
         }
         let delete = focused
@@ -894,6 +916,12 @@ impl Document {
             && ui.memory(|memory| memory.focused().is_none());
         if delete {
             edits.merge(self.delete_selected(id, ui));
+        }
+        // WHY: a device's × takes its node off, and the click on it selects the node.
+        if let Some(Source::Node(node)) = self.selected
+            && self.vizlet.graph.node(node).is_none()
+        {
+            self.selected = None;
         }
         if edits.graph_changed || !edits.items.is_empty() {
             self.drop_rows_without_engram(library, &mut edits);
@@ -967,8 +995,9 @@ fn edit_node(
     let graph = &vizlet.graph;
     let kind = &graph.node(node)?.kind;
     match kind {
-        NodeKind::Signal(signal) => {
-            node_panel::signal(ui, signal, signals, names);
+        NodeKind::Device(device) => {
+            let feeds = node_panel::fed_by_signals(graph, node, library);
+            node_panel::device(ui, device, &feeds, signals, names);
             None
         }
         NodeKind::Source(signal) => {
@@ -999,7 +1028,7 @@ fn edit_node(
                 .filter(|wire| wire.to.node == node)
                 .filter_map(|wire| match wire.to.port {
                     Port::Pin(pin) => Some(pin),
-                    Port::Fixed | Port::VizletWidth | Port::VizletHeight => None,
+                    _ => None,
                 })
                 .collect();
             node_panel::synapse(ui, &mut synapse, check, &settings, takes_text, &wired);
@@ -1061,6 +1090,8 @@ struct Edits {
     refused: Option<String>,
     /// Names typed in place, to be given to what they name.
     renamed: Vec<(NameOf, String)>,
+    /// Icons picked on the nodes of devices.
+    icons: Vec<(NodeId, DeviceIcon)>,
 }
 
 impl Edits {
@@ -1069,6 +1100,7 @@ impl Edits {
         self.window_changed |= other.window_changed;
         self.items.extend(other.items);
         self.renamed.extend(other.renamed);
+        self.icons.extend(other.icons);
         if other.refused.is_some() {
             self.refused = other.refused;
         }
@@ -1203,9 +1235,9 @@ fn free_node_name(
 }
 
 /// Gives what a piece's name is the name of (D43) the name `typed`. Returns the item changed, to
-/// be saved, already in the library; a Signal's name goes into `names`, with its
-/// device. A blank name takes a Signal's name away, so it is called
-/// `Axis1` again, and renames nothing else.
+/// be saved, already in the library; a device's or a Signal's name goes into
+/// `names`. A blank name takes theirs away, so a Signal is called `Axis1` again and a device by
+/// its model, and renames nothing else.
 fn rename(
     of: &NameOf,
     typed: &str,
@@ -1215,19 +1247,28 @@ fn rename(
 ) -> Option<Item> {
     let name = typed.trim();
     let item = match of {
-        NameOf::Signal(signal) => {
+        NameOf::Signal(node, kind, number) => {
+            let NodeKind::Device(node) = &graph.node(*node)?.kind else {
+                return None;
+            };
             tracing::info!(to = %name, "Signal renamed on its piece");
-            let (device, kind, number) = (&signal.device, signal.kind, signal.number);
-            names.set_signal_name(device, kind, number, signals, name.to_owned());
+            names.adopt(node, signals);
+            names.set_signal_name(&node.device, *kind, *number, signals, name.to_owned());
             return None;
         }
         NameOf::Item(node) => {
+            if let NodeKind::Device(node) = &graph.node(*node)?.kind {
+                tracing::info!(to = %name, "device renamed on its node");
+                names.adopt(node, signals);
+                names.set_device_name(&node.device, signals, name.to_owned());
+                return None;
+            }
             if name.is_empty() {
                 return None;
             }
             let renamed = |old: &mut String| (old != name).then(|| name.clone_into(old));
             match &graph.node(*node)?.kind {
-                NodeKind::Signal(_) | NodeKind::Source(_) => return None,
+                NodeKind::Device(_) | NodeKind::Source(_) => return None,
                 NodeKind::Synapse(id) => {
                     let mut synapse = library.synapse(*id)?.clone();
                     renamed(&mut synapse.name)?;
@@ -1293,7 +1334,7 @@ fn new_engram(name: &str) -> Engram {
 /// What can be dropped on a slot, a socket or a row.
 enum Dropped {
     Piece(Arc<DraggedPiece>),
-    Signal(Arc<DraggedSignal>),
+    Input(Arc<DraggedInput>),
 }
 
 /// Takes what is being dragged, if it is a piece or a Signal; anything else is left being
@@ -1304,22 +1345,18 @@ enum Dropped {
 fn take_dropped(context: &egui::Context) -> Option<Dropped> {
     if egui::DragAndDrop::has_payload_of_type::<DraggedPiece>(context) {
         egui::DragAndDrop::take_payload::<DraggedPiece>(context).map(Dropped::Piece)
-    } else if egui::DragAndDrop::has_payload_of_type::<DraggedSignal>(context) {
-        egui::DragAndDrop::take_payload::<DraggedSignal>(context).map(Dropped::Signal)
+    } else if egui::DragAndDrop::has_payload_of_type::<DraggedInput>(context) {
+        egui::DragAndDrop::take_payload::<DraggedInput>(context).map(Dropped::Input)
     } else {
         None
     }
 }
 
-/// What renaming the title of `shown` renames: its Signal's name on the device, its own item, or
-/// the Vizlet.
+/// What renaming the title of `shown` renames: its device, its own item, or the Vizlet.
 fn title_name_of(shown: &GraphNode) -> NameOf {
     match shown.source {
         Source::Vizlet => NameOf::Vizlet,
-        Source::Node(node) => match shown.outputs.first().and_then(|pin| pin.name_of.clone()) {
-            Some(signal @ NameOf::Signal(_)) => signal,
-            _ => NameOf::Item(node),
-        },
+        Source::Node(node) => NameOf::Item(node),
     }
 }
 
@@ -1387,7 +1424,7 @@ fn add_pin(
 struct Viewer<'a> {
     graph: &'a mut Graph,
     library: &'a mut Library,
-    signal_labels: &'a dyn Fn(&Signal) -> SignalLabels,
+    devices: Devices<'a>,
     /// The fonts a Text can be drawn in.
     fonts: &'a SystemFonts,
     to_screen: TSTransform,
@@ -1407,7 +1444,7 @@ struct Viewer<'a> {
     naming: &'a mut Option<Naming>,
     /// The Vizlet shown, which keeps the ids of its pieces apart from another graph's.
     vizlet: VizletId,
-    /// Where each pin of a Synapse node was drawn this frame by the half it is in.
+    /// Where each pin of a Synapse or a device was drawn this frame by the half it is in.
     anchors: HashMap<(egui_snarl::NodeId, Side, usize), Pos2>,
     /// What the Synapse nodes keep between frames.
     synapse_ui: &'a mut SynapseUi,
@@ -1453,8 +1490,20 @@ impl Viewer<'_> {
     /// The name `of` has now, which typing starts from.
     fn current_name(&self, of: &NameOf) -> String {
         match of {
-            NameOf::Signal(signal) => (self.signal_labels)(signal).name,
-            NameOf::Item(node) => self.graph.label(*node, self.library),
+            NameOf::Signal(node, kind, number) => match self.graph.node(*node).map(|n| &n.kind) {
+                Some(NodeKind::Device(device)) => self
+                    .devices
+                    .signal_name(device, *kind, *number)
+                    .map_or_else(
+                        || self.devices.piece_name(device, *kind, *number),
+                        str::to_owned,
+                    ),
+                _ => String::new(),
+            },
+            NameOf::Item(node) => match self.graph.node(*node).map(|node| &node.kind) {
+                Some(NodeKind::Device(device)) => self.devices.title(device),
+                _ => self.graph.label(*node, self.library),
+            },
             NameOf::Input(node, pin) => synapse_at(self.graph, self.library, *node)
                 .and_then(|synapse| synapse.inputs().iter().find(|input| input.id() == *pin))
                 .map(|input| input.name.clone())
@@ -1560,18 +1609,14 @@ impl Viewer<'_> {
         }
     }
 
-    /// Plugs a Signal dragged from the Signals panel into `to`: its node goes left of the node it
-    /// feeds, and goes again if the drop is refused.
-    fn drop_signal(
-        &mut self,
-        snarl: &Snarl<GraphNode>,
-        signal: &DraggedSignal,
-        to: InPinId,
-    ) -> Edits {
-        let label = match signal {
-            DraggedSignal::Device(signal) => (self.signal_labels)(signal).piece,
-            DraggedSignal::Source(signal) => graph_view::source_labels(signal).piece,
+    /// Plugs a data source's field dragged from Input sources into `to`: its node goes left of
+    /// the node it feeds, and goes again if the drop is refused. A device is refused: it has many
+    /// Signals, and nothing says which one is meant.
+    fn drop_input(&mut self, snarl: &Snarl<GraphNode>, input: &DraggedInput, to: InPinId) -> Edits {
+        let DraggedInput::Source(signal) = input else {
+            return Edits::refused(device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned());
         };
+        let label = pin_names::source_piece_name(signal);
         let target = snarl
             .get_node_info(to.node)
             .expect("the pin dropped on is on a shown node")
@@ -1580,7 +1625,7 @@ impl Viewer<'_> {
             x: target.x - 220.0,
             y: target.y,
         };
-        let node = match self.graph.add_node(signal.node_kind(), at, self.library) {
+        let node = match self.graph.add_node(input.node_kind(), at, self.library) {
             Ok(node) => node,
             Err(error) => return Edits::refused(error.to_string()),
         };
@@ -1592,7 +1637,7 @@ impl Viewer<'_> {
         if edits.refused.is_some() {
             self.graph
                 .remove_node(node)
-                .expect("the Signal node was just added");
+                .expect("the field's node was just added");
         }
         edits
     }
@@ -1620,13 +1665,19 @@ impl Viewer<'_> {
         let pointer = ui.input(|input| input.pointer.interact_pos());
         // WHY: `rect` is in graph space, the pointer in screen space.
         let over = pointer.is_some_and(|pos| rect.contains(self.to_screen.inverse() * pos));
-        let value = egui::DragAndDrop::has_payload_of_type::<DraggedSignal>(ui.ctx())
+        let value = egui::DragAndDrop::has_payload_of_type::<DraggedInput>(ui.ctx())
             || egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
                 .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)));
         if !(released && over && value) {
             return;
         }
+        let dropped = egui::DragAndDrop::take_payload::<DraggedInput>(ui.ctx());
         egui::DragAndDrop::clear_payload(ui.ctx());
+        if let Some(DraggedInput::Device(_)) = dropped.as_deref() {
+            let reason = device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned();
+            self.edits.merge(Edits::refused(reason));
+            return;
+        }
         if view.has_engram
             && view.rows_view == RowsView::Filled
             && let Source::Node(node) = shown.source
@@ -1665,7 +1716,7 @@ impl Viewer<'_> {
     fn drop(&mut self, snarl: &Snarl<GraphNode>, dropped: Dropped, to: InPinId) {
         let edits = match dropped {
             Dropped::Piece(dragged) => self.drop_piece(snarl, dragged.piece, &dragged.label, to),
-            Dropped::Signal(signal) => self.drop_signal(snarl, &signal, to),
+            Dropped::Input(input) => self.drop_input(snarl, &input, to),
         };
         self.edits.merge(edits);
     }
@@ -1886,12 +1937,19 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             self.typed(ui, field, output);
         } else {
             let of = title_name_of(shown);
-            let title = ui
-                .add(
-                    egui::Label::new(RichText::new(&shown.title).strong().color(Color32::WHITE))
-                        .sense(egui::Sense::click()),
-                )
-                .on_hover_text("Double-click to rename");
+            let text = RichText::new(&shown.title).strong().color(Color32::WHITE);
+            let label = egui::Label::new(text).sense(egui::Sense::click());
+            let title = if kind == Kind::Device {
+                // WHY: what a device calls itself can be long, and must not widen its node.
+                ui.scope(|ui| {
+                    ui.set_max_width(device_node::TITLE_WIDTH);
+                    ui.add(label.truncate())
+                })
+                .inner
+            } else {
+                ui.add(label)
+            };
+            let title = title.on_hover_text("Double-click to rename");
             if title.double_clicked() {
                 self.start_naming(field, of);
             }
@@ -1901,6 +1959,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         if let Some(badge) = badge {
             let (text, colour) = badge_look(badge);
             ui.label(RichText::new(text).small().strong().color(colour));
+        }
+        if kind == Kind::Device {
+            self.remove_device(ui, shown);
         }
         if snarl[node].synapse.is_some() {
             self.draw_piece(ui, snarl, node, left);
@@ -1914,10 +1975,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         _outputs: &[OutPin],
         snarl: &Snarl<GraphNode>,
     ) -> bool {
-        snarl[node].synapse.is_some()
+        snarl[node].synapse.is_some() || snarl[node].kind == Kind::Device
     }
 
-    /// A Synapse's halves are drawn by one pin each, and its other pins take no room: no space
+    /// A Synapse's halves and a device's node are drawn by one pin each, and its other pins take no room: no space
     /// between pins, or each would add some under the halves.
     fn apply_node_style(
         &mut self,
@@ -2000,6 +2061,12 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         if node.synapse.is_some() {
             if node.outputs[pin.id.output].role == PinRole::Half {
                 self.right_half(ui, snarl, pin.id.node);
+            }
+            return self.half_pin(snarl, pin.id.node, Side::Out, pin.id.output);
+        }
+        if node.kind == Kind::Device {
+            if node.outputs[pin.id.output].role == PinRole::Half {
+                self.device_body(ui, snarl, pin.id.node);
             }
             return self.half_pin(snarl, pin.id.node, Side::Out, pin.id.output);
         }
@@ -2160,7 +2227,7 @@ const KIND_GAP: f32 = 2.0;
 /// colour (Mockup E).
 fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
     let colour = match kind {
-        Kind::Signal => Color32::from_rgb(0xFF, 0xD9, 0xB0),
+        Kind::Device | Kind::Signal => Color32::from_rgb(0xFF, 0xD9, 0xB0),
         Kind::Engram => Color32::from_rgb(0xF3, 0xE6, 0xA3),
         Kind::Synapse | Kind::MotorSynapse | Kind::SensorySynapse => {
             Color32::from_rgb(0x8F, 0xE3, 0xEF)
@@ -2187,9 +2254,11 @@ fn badge_look(badge: Badge) -> (&'static str, Color32) {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU16;
+
     use eframe::egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
 
-    use starvizion_model::Section;
+    use starvizion_model::{DeviceNode, Section, SignalKind};
 
     use super::*;
 
@@ -2199,6 +2268,8 @@ mod tests {
         pub(super) context: egui::Context,
         pub(super) document: Document,
         pub(super) library: Library,
+        pub(super) names: DeviceNames,
+        pub(super) table: SignalTable,
         time: f64,
     }
 
@@ -2237,6 +2308,8 @@ mod tests {
                 context: egui::Context::default(),
                 document: Document::new(vizlet, Some(Place::full_size(vec2(525.0, 440.0)))),
                 library,
+                names: DeviceNames::default(),
+                table: SignalTable::default(),
                 time: 0.0,
             };
             for _ in 0..3 {
@@ -2264,11 +2337,15 @@ mod tests {
                 ..RawInput::default()
             };
             let mut edits = Edits::default();
+            let devices = Devices {
+                names: &self.names,
+                table: &self.table,
+            };
             let mut output = self.context.run_ui(input, |ui| {
                 edits = self.document.show(
                     ui,
                     &mut self.library,
-                    (&axis_labels, &SystemFonts::none()),
+                    (devices, &SystemFonts::none()),
                     true,
                 );
             });
@@ -2382,14 +2459,6 @@ mod tests {
             for _ in 0..3 {
                 self.frame(Vec::new());
             }
-        }
-    }
-
-    fn axis_labels(_: &Signal) -> SignalLabels {
-        SignalLabels {
-            title: "Axis 1".to_owned(),
-            piece: "Axis1".to_owned(),
-            name: "Axis1".to_owned(),
         }
     }
 
@@ -2578,16 +2647,44 @@ mod tests {
         assert!(bench.library.engram(item).is_some());
     }
 
-    fn axis_signal(number: u16) -> Signal {
-        Signal {
-            device: starvizion_model::DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a"),
-            kind: starvizion_model::SignalKind::Axis,
-            number: std::num::NonZeroU16::new(number).unwrap(),
+    /// A stick with six axes and twelve buttons.
+    pub(super) fn stick() -> DeviceNode {
+        let device = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a");
+        DeviceNode::new(device, "Gladiator", 6, 12)
+    }
+
+    pub(super) fn axis_of(node: NodeId, number: u16) -> Endpoint {
+        let number = NonZeroU16::new(number).unwrap();
+        Endpoint {
+            node,
+            port: Port::Signal(SignalKind::Axis, number),
         }
     }
 
-    fn axis(number: u16) -> DraggedSignal {
-        DraggedSignal::Device(axis_signal(number))
+    impl Bench {
+        /// The stick's node, put on the graph out of the way the first time.
+        fn stick_node(&mut self) -> NodeId {
+            let graph = &mut self.document.vizlet.graph;
+            let mut nodes = graph.nodes().iter();
+            if let Some(node) = nodes.find(|node| matches!(node.kind, NodeKind::Device(_))) {
+                return node.id;
+            }
+            let at = GraphPosition { x: -3000.0, y: 0.0 };
+            let node = graph
+                .add_node(NodeKind::Device(stick()), at, &self.library)
+                .unwrap();
+            self.frame(Vec::new());
+            node
+        }
+
+        /// The piece of one of the stick's axes, as dragged by its name.
+        fn axis(&mut self, number: u16) -> DraggedPiece {
+            DraggedPiece {
+                piece: Piece::Output(axis_of(self.stick_node(), number)),
+                label: "Axis1".to_owned(),
+                nib: Nib::Value(starvizion_model::ValueType::Number),
+            }
+        }
     }
 
     /// A graph editor with the bench's Vizlet open and a Signal wired into an input given to its
@@ -2601,17 +2698,13 @@ mod tests {
         let input = Port::Pin(with_input.add_input("Axis1", starvizion_model::ValueType::Number));
         bench.library.insert_synapse(with_input);
         let graph = &mut bench.document.vizlet.graph;
-        let kind = axis(1).node_kind();
+        let kind = NodeKind::Device(stick());
         let from = graph
             .add_node(kind, GraphPosition::default(), &bench.library)
             .unwrap();
         let pin = |node, port| starvizion_model::Endpoint { node, port };
         graph
-            .connect(
-                pin(from, Port::Fixed),
-                pin(synapse.id, input),
-                &bench.library,
-            )
+            .connect(axis_of(from, 1), pin(synapse.id, input), &bench.library)
             .unwrap();
         let id = bench.document.vizlet.id();
         bench.library.insert_vizlet(bench.document.vizlet.clone());
@@ -3319,7 +3412,10 @@ mod tests {
         let mut viewer = Viewer {
             graph: &mut bench.document.vizlet.graph,
             library: &mut bench.library,
-            signal_labels: &axis_labels,
+            devices: Devices {
+                names: &bench.names,
+                table: &bench.table,
+            },
             fonts: &SystemFonts::none(),
             to_screen: TSTransform::IDENTITY,
             view: &mut bench.document.view,
@@ -3419,8 +3515,9 @@ mod tests {
     }
 
     fn drop_axis(bench: &mut Bench, number: u16, on: InPinId) -> Edits {
+        let dragged = bench.axis(number);
         with_viewer(bench, |viewer, snarl| {
-            viewer.edits = viewer.drop_signal(snarl, &axis(number), on);
+            viewer.edits = viewer.drop_piece(snarl, dragged.piece, &dragged.label, on);
         })
     }
 
@@ -3470,7 +3567,7 @@ mod tests {
         bench.frame(Vec::new());
     }
 
-    /// The wires into the Synapse `node` from Signal nodes.
+    /// The wires into the Synapse `node` from devices.
     fn signal_wires_into(bench: &Bench, node: NodeId) -> usize {
         let graph = &bench.document.vizlet.graph;
         graph
@@ -3480,16 +3577,16 @@ mod tests {
             .filter(|wire| {
                 matches!(
                     graph.node(wire.from.node).map(|from| &from.kind),
-                    Some(NodeKind::Signal(_))
+                    Some(NodeKind::Device(_))
                 )
             })
             .count()
     }
 
     fn drop_youtube(bench: &mut Bench, field: &str, on: InPinId) -> Edits {
-        let signal = DraggedSignal::Source(starvizion_model::SourceSignal::new("youtube", field));
+        let signal = DraggedInput::Source(starvizion_model::SourceSignal::new("youtube", field));
         with_viewer(bench, |viewer, snarl| {
-            viewer.edits = viewer.drop_signal(snarl, &signal, on);
+            viewer.edits = viewer.drop_input(snarl, &signal, on);
         })
     }
 
@@ -3512,9 +3609,7 @@ mod tests {
             bench.frame(Vec::new());
         }
         let socket = value_socket(&bench, second);
-        let edits = with_viewer(&mut bench, |viewer, snarl| {
-            viewer.edits = viewer.drop_signal(snarl, &axis(1), socket);
-        });
+        let edits = drop_axis(&mut bench, 1, socket);
         assert_eq!(edits.refused, None, "a device Signal too");
 
         let inputs = |node| -> Vec<(String, starvizion_model::ValueType)> {
@@ -3747,6 +3842,7 @@ mod tests {
         let circle = out_pin(&bench, Source::Node(engram), 0);
         let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
         let layer = out_pin(&bench, Source::Node(neuronode), 0);
+        bench.stick_node();
         let nodes_before = bench.document.vizlet.graph.nodes().len();
 
         let refusals = [
@@ -3756,6 +3852,8 @@ mod tests {
             }),
             drop_axis(&mut bench, 1, object_socket),
             drop_axis(&mut bench, 1, draw_slot),
+            drop_youtube(&mut bench, "superchat.age", object_socket),
+            drop_youtube(&mut bench, "superchat.age", draw_slot),
             with_viewer(&mut bench, |viewer, snarl| {
                 let piece = graph_view::piece(snarl, layer).unwrap();
                 viewer.edits = viewer.drop_piece(snarl, piece, "New NeuroNode", x_row);
@@ -3775,7 +3873,7 @@ mod tests {
         assert_eq!(
             bench.document.vizlet.graph.nodes().len(),
             nodes_before,
-            "a refused Signal's node goes again"
+            "a refused field's node goes again"
         );
     }
 
@@ -3829,7 +3927,7 @@ mod tests {
             self.document.view.to_screen() * rect
         }
 
-        /// Drags `payload` in from outside the graph, as from the Signals panel, and lets go at
+        /// Drags `payload` in from outside the graph, as from Input sources, and lets go at
         /// `at`, on screen.
         fn drop_at<T: std::any::Any + Send + Sync>(&mut self, payload: T, at: Pos2) -> Edits {
             egui::DragAndDrop::set_payload(&self.context, payload);
@@ -3854,7 +3952,8 @@ mod tests {
         bench.frame(Vec::new());
         let at = bench.row_rect(row(&bench, xy, "Y")).center();
 
-        let edits = bench.drop_at(axis(1), at);
+        let axis = bench.axis(1);
+        let edits = bench.drop_at(axis, at);
 
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
         assert_eq!(synapse(&bench, xy).slots.y.as_deref(), Some("Axis1"));
@@ -3867,7 +3966,8 @@ mod tests {
         plug_engram(&mut bench, xy);
         bench.frame(Vec::new());
         let at = bench.row_rect(row(&bench, xy, "X")).center();
-        bench.drop_at(axis(1), at);
+        let axis = bench.axis(1);
+        bench.drop_at(axis, at);
         assert_eq!(synapse(&bench, xy).slots.x.as_deref(), Some("Axis1"));
         let chip = bench.piece_rect(NameField::Slot(row(&bench, xy, "X")));
         // × sits at the chip's right end.
@@ -3876,7 +3976,8 @@ mod tests {
 
         for (number, field) in [(2, "Y"), (3, "X")] {
             let at = bench.row_rect(row(&bench, xy, field)).center();
-            let edits = bench.drop_at(axis(number), at);
+            let axis = bench.axis(number);
+            let edits = bench.drop_at(axis, at);
             assert!(edits.refused.is_none(), "{field}: {:?}", edits.refused);
         }
         let synapse = synapse(&bench, xy);
@@ -3892,7 +3993,8 @@ mod tests {
         plug_engram(&mut bench, xy);
         bench.frame(Vec::new());
         let at = bench.row_rect(row(&bench, xy, "X")).center();
-        bench.drop_at(axis(1), at);
+        let axis = bench.axis(1);
+        bench.drop_at(axis, at);
         let chip = bench
             .piece_rect(NameField::Slot(row(&bench, xy, "X")))
             .center();
@@ -3921,7 +4023,8 @@ mod tests {
         assert_eq!(moved.slots.x, None);
         assert_eq!(moved.slots.y.as_deref(), Some("Axis1"));
         let at = bench.row_rect(row(&bench, xy, "X")).center();
-        let edits = bench.drop_at(axis(2), at);
+        let axis = bench.axis(2);
+        let edits = bench.drop_at(axis, at);
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
         assert!(
             synapse(&bench, xy).slots.x.is_some(),
@@ -3935,6 +4038,7 @@ mod tests {
         let [xy, _, _, second] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         bench.frame(Vec::new());
+        let axis = bench.axis(1);
         let nodes = bench.document.vizlet.graph.nodes().len();
         // Just above the first row: the "Engram properties" heading.
         let x_row = bench.row_rect(row(&bench, xy, "X"));
@@ -3947,15 +4051,27 @@ mod tests {
             (heading, "rows, such as Position X"),
             (empty, "or an Engram first"),
         ] {
-            let edits = bench.drop_at(axis(1), at);
-            let refused = edits.refused.expect("refused");
-            assert!(refused.contains(says), "{refused}");
+            let field = starvizion_model::SourceSignal::new("youtube", "superchat.age");
+            for edits in [
+                bench.drop_at(axis.clone(), at),
+                bench.drop_at(DraggedInput::Source(field), at),
+            ] {
+                let refused = edits.refused.expect("refused");
+                assert!(refused.contains(says), "{refused}");
+            }
+        }
+        for at in [heading, empty, x_row.center()] {
+            let edits = bench.drop_at(DraggedInput::Device(stick()), at);
+            let refused = edits
+                .refused
+                .expect("a whole device is refused on a Synapse");
+            assert!(refused.contains("drag one of its Signals"), "{refused}");
         }
 
         assert_eq!(
             bench.document.vizlet.graph.nodes().len(),
             nodes,
-            "no loose Signal node"
+            "no loose node"
         );
         assert!(synapse(&bench, xy).inputs().is_empty());
         assert!(synapse(&bench, second).inputs().is_empty());
@@ -4065,12 +4181,12 @@ mod tests {
     #[test]
     fn a_double_click_on_any_title_opens_it_for_renaming() {
         let mut bench = Bench::new();
-        let signal = bench
+        bench
             .document
             .vizlet
             .graph
             .add_node(
-                axis(1).node_kind(),
+                NodeKind::Device(stick()),
                 GraphPosition {
                     x: -300.0,
                     y: 300.0,
@@ -4087,14 +4203,7 @@ mod tests {
             .graph
             .nodes()
             .iter()
-            .map(|node| {
-                let of = if node.id == signal {
-                    NameOf::Signal(axis_signal(1))
-                } else {
-                    NameOf::Item(node.id)
-                };
-                (node.position, Source::Node(node.id), of)
-            })
+            .map(|node| (node.position, Source::Node(node.id), NameOf::Item(node.id)))
             .collect();
         let vizlet_at = bench.document.vizlet.graph.vizlet_node_position;
         titles.push((vizlet_at, Source::Vizlet, NameOf::Vizlet));
@@ -4534,7 +4643,7 @@ mod tests {
 
         bench.click_screen(at);
         let naming = bench.document.naming.take().expect("the slot is open");
-        assert!(matches!(naming.of, NameOf::Signal(_)), "{:?}", naming.of);
+        assert!(matches!(naming.of, NameOf::Signal(..)), "{:?}", naming.of);
         assert_eq!(naming.text, "Axis1");
         for _ in 0..2 {
             bench.frame(Vec::new());
@@ -4654,27 +4763,26 @@ mod tests {
         let mut bench = Bench::new();
         let mut names = DeviceNames::default();
         let signals = SignalTable::default();
-        let signal = axis_signal(1);
+        let (device, node) = (stick().device, bench.stick_node());
+        let (kind, number) = (SignalKind::Axis, NonZeroU16::MIN);
+        let of = NameOf::Signal(node, kind, number);
 
-        let saved = rename_in(
-            &mut bench,
-            &NameOf::Signal(signal.clone()),
-            "Roll (L)",
-            &mut names,
-        );
+        let saved = rename_in(&mut bench, &of, "Roll (L)", &mut names);
 
         assert!(
             saved.is_none(),
             "no Vizlet file changes for a Signal's name"
         );
-        let name = names.signal_name(&signal.device, signal.kind, signal.number, &signals);
+        let name = names.signal_name(&device, kind, number, &signals);
         assert_eq!(name, Some("Roll (L)"));
-        rename_in(&mut bench, &NameOf::Signal(signal.clone()), " ", &mut names);
-        let name = names.signal_name(&signal.device, signal.kind, signal.number, &signals);
+        rename_in(&mut bench, &of, " ", &mut names);
+        let name = names.signal_name(&device, kind, number, &signals);
         assert_eq!(
             name, None,
             "a blank name gives the Signal its own name back"
         );
+        rename_in(&mut bench, &NameOf::Item(node), "Left stick", &mut names);
+        assert_eq!(names.device_name(&device, &signals), Some("Left stick"));
     }
 
     impl Bench {
@@ -5158,7 +5266,8 @@ mod tests {
             "nothing is in use, so no row shows"
         );
 
-        let edits = bench.drop_at(axis(1), heading);
+        let axis = bench.axis(1);
+        let edits = bench.drop_at(axis, heading);
 
         let said = edits.refused.expect("it says where to drop it");
         assert!(said.contains("every row"), "{said}");

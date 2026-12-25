@@ -74,46 +74,74 @@ impl Viewer<'_> {
         summary: Option<&str>,
     ) {
         let rows = EngramRows::new(engram, Place::Node, self.fonts);
-        if self.section(ui, node, Section::Draws) {
+        if self.section(ui, node, Section::Draws, "").open {
             rows.what_it_draws(ui, engram);
         } else if let Some(summary) = summary {
             ui.weak(RichText::new(summary).small());
         }
-        if self.section(ui, node, Section::Look) {
+        if self.section(ui, node, Section::Look, "").open {
             rows.look(ui, &mut engram.look);
         }
     }
 
-    /// The title of `section`, which folds it or opens it when clicked. Whether it is folded is
-    /// kept in the graph, so it is saved. Returns whether it is open.
-    fn section(&mut self, ui: &mut Ui, node: NodeId, section: Section) -> bool {
+    /// The title of `section` with `note` after it, which folds it or opens it when clicked.
+    /// Whether it is folded is kept in the graph, so it is saved.
+    pub(super) fn section(
+        &mut self,
+        ui: &mut Ui,
+        node: NodeId,
+        section: Section,
+        note: &str,
+    ) -> Fold {
         let open = (self.graph.node(node)).is_some_and(|node| !node.folded.contains(&section));
-        let mark = if open { "⏷" } else { "⏵" };
-        let title = RichText::new(format!("{mark} {}", title(section)))
+        let title = RichText::new(format!("{}{note}", title(section)))
             .small()
             .strong();
         ui.separator();
-        let id = section_id(self.vizlet, node, section);
-        let label = ui.add(egui::Label::new(title).sense(egui::Sense::hover()));
-        // WHY: the whole line can be clicked, not only its words.
-        let line = label.rect.with_max_x(ui.max_rect().right());
-        let response = ui
-            .interact(line, id, egui::Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if response.clicked() {
+        let line = fold_line(ui, section_id(self.vizlet, node, section), open, title);
+        if line.clicked() {
             let result = self.graph.toggle_section(node, section);
             self.edits.merge(Edits::from_result(result));
             // WHY: this frame still shows it as it was.
             ui.ctx().request_repaint();
         }
-        open
+        Fold {
+            open,
+            line: line.rect,
+        }
     }
+}
+
+/// A section's title as it was drawn.
+pub(super) struct Fold {
+    pub open: bool,
+    /// Its whole line.
+    pub line: egui::Rect,
+}
+
+/// A line that folds what is under it when clicked, with the arrow that says whether it is open.
+pub(super) fn fold_line(ui: &mut Ui, id: egui::Id, open: bool, title: RichText) -> egui::Response {
+    let mark = if open { "⏷" } else { "⏵" };
+    let label = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(RichText::new(mark).small().strong());
+            ui.label(title);
+        })
+        .response;
+    // WHY: the whole line can be clicked, not only its words.
+    let line = label.rect.with_max_x(ui.max_rect().right());
+    ui.interact(line, id, egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn title(section: Section) -> &'static str {
     match section {
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",
+        Section::Axes => "AXES",
+        Section::Buttons => "BUTTONS",
+        Section::DeviceInfo => "DEVICE INFO",
     }
 }
 

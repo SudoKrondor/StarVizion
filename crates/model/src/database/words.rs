@@ -3,7 +3,8 @@
 //! existing database means.
 
 use crate::{
-    EndCaps, RowsView, Section, Shape, SignalKind, TextAlignment, TextGrowth, Units, ValueType,
+    DeviceIcon, EndCaps, RowsView, Section, Shape, SignalKind, TextAlignment, TextGrowth, Units,
+    ValueType,
 };
 
 /// A value the database holds as one word.
@@ -40,6 +41,17 @@ words!(SignalKind {
     SignalKind::Button => "button",
 });
 
+words!(DeviceIcon {
+    DeviceIcon::LeftStick => "left_stick",
+    DeviceIcon::RightStick => "right_stick",
+    DeviceIcon::Throttle => "throttle",
+    DeviceIcon::Pedals => "pedals",
+    DeviceIcon::Wheel => "wheel",
+    DeviceIcon::Gamepad => "gamepad",
+    DeviceIcon::ButtonBox => "button_box",
+    DeviceIcon::Other => "other",
+});
+
 words!(ValueType {
     ValueType::Number => "number",
     ValueType::Boolean => "boolean",
@@ -61,6 +73,9 @@ words!(RowsView {
 words!(Section {
     Section::Draws => "draws",
     Section::Look => "look",
+    Section::Axes => "axes",
+    Section::Buttons => "buttons",
+    Section::DeviceInfo => "device_info",
 });
 
 words!(EndCaps {

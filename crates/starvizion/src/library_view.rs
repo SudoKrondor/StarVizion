@@ -7,7 +7,7 @@
 use eframe::egui::{self, Id, Key, RichText, Ui};
 use starvizion_model::{Library, VizletId};
 
-use crate::signals_panel::{CONNECTED, MISSING};
+use crate::input_sources::{CONNECTED, MISSING};
 use crate::vizlet_windows::VizletWindows;
 
 /// What the user asked for in the Library view.

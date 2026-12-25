@@ -6,7 +6,7 @@
 //! open (`liveChatMessages.streamList`), which YouTube pushes messages down as they are posted. A
 //! dropped stream is reopened from where it left off, so nothing is shown twice.
 //!
-//! [`ChatFeed`] keeps what the connection reported, as the fields the Signals panel shows. Nothing
+//! [`ChatFeed`] keeps what the connection reported, as the fields Input sources shows. Nothing
 //! above this crate knows that gRPC or tokio do the reading. StarVizion only reads the chat: it
 //! never posts to it.
 

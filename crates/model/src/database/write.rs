@@ -7,9 +7,9 @@ use rusqlite::{Transaction, params};
 use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
-    CaptureBackground, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION,
-    FIELD_TEXT, FIELD_X, FIELD_Y, ModeVisibility, Node, NodeKind, Paint, Point, Port, SettingValue,
-    Shape, Signal, SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
+    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
+    FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y, ModeVisibility, Node, NodeKind, Paint, Point,
+    Port, SettingValue, Shape, SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
 };
 
 type Written = Result<(), rusqlite::Error>;
@@ -214,9 +214,9 @@ fn node_rows(
     let missing =
         || rusqlite::Error::ToSqlConversionFailure("one of its nodes is not in the library".into());
     match &node.kind {
-        NodeKind::Signal(signal) => {
-            place.node(whole, node, "signal", None, "")?;
-            place.signal(signal)
+        NodeKind::Device(device) => {
+            place.node(whole, node, "device", None, &device.name)?;
+            place.device(device)
         }
         NodeKind::Source(field) => {
             place.node(whole, node, "source_field", None, "")?;
@@ -293,12 +293,13 @@ impl Place<'_> {
         Ok(())
     }
 
-    fn signal(&self, signal: &Signal) -> Written {
-        let device = &signal.device;
+    fn device(&self, node: &DeviceNode) -> Written {
+        let device = &node.device;
         self.execute(
-            "INSERT INTO signals \
-             (item_id, node, vendor_id, product_id, serial, path, kind, number) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO device_nodes \
+             (item_id, node, vendor_id, product_id, serial, path, model, axes, buttons, \
+              in_use_only) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 self.item,
                 self.node,
@@ -306,10 +307,32 @@ impl Place<'_> {
                 device.product_id(),
                 device.serial(),
                 device.path(),
-                signal.kind.word(),
-                signal.number,
+                node.model,
+                node.axes,
+                node.buttons,
+                node.in_use_only,
             ],
-        )
+        )?;
+        for signal in &node.signals {
+            self.execute(
+                "INSERT INTO device_node_signals (item_id, node, kind, number, name) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    self.item,
+                    self.node,
+                    signal.kind.word(),
+                    signal.number,
+                    signal.name
+                ],
+            )?;
+        }
+        for group in &node.open_groups {
+            self.execute(
+                "INSERT INTO open_button_groups (item_id, node, button_group) VALUES (?1, ?2, ?3)",
+                params![self.item, self.node, group],
+            )?;
+        }
+        Ok(())
     }
 
     fn source_field(&self, field: &SourceSignal) -> Written {
@@ -577,6 +600,7 @@ fn port(end: Endpoint) -> (&'static str, Option<u32>) {
     match end.port {
         Port::Fixed => (FIXED, None),
         Port::Pin(pin) => (PIN, Some(pin.0)),
+        Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),
         Port::VizletWidth => (VIZLET_WIDTH, None),
         Port::VizletHeight => (VIZLET_HEIGHT, None),
     }
