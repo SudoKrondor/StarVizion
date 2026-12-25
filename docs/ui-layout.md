@@ -126,7 +126,6 @@ What a device's Signals do now is on its node, and nowhere else.
 > slices of the [refactor brief](build-plan/refactor.md) these change, so do not build more of them:
 >
 > - the socket "drop a Signal or value here": Signals go on property rows (6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
-> - one drawing per NeuroNode: any number, in one list (8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings))
 > - a deleted node staying in the User Library: it is gone unless it was saved there (3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database))
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet", above the tabs, creates one, and its window appears on the desktop at once. Double-clicking a tab renames it in a field beside that button. *Alan, 2026-12-14 ([D46](DECISIONS.md#d46-vizlet-tabs-split-and-float-the-window-layout-is-saved)):* a tab dragged to an edge of the graph area splits it, so two Vizlets show side by side; dragged out of the tab bar, it floats. The graph last clicked is in focus: the toolbar adds to it and the right panel shows it. The layout, with the main window's place and the panel sizes, is saved and comes back on the next start.
@@ -150,10 +149,13 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
   `Roll`); an Engram, a Synapse's drawing and a NeuroNode's layer carry the item's name. A slot for an Engram or a
   drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
 - **Sockets.** A Synapse ends in two dashed sockets, "drop a Signal or value here" (adds a named input) and "drop an
-  Engram or Synapse here" (adds an Object pin); a NeuroNode's Draw slot is a socket, "drop an Engram or Synapse
-  here", until filled; the Vizlet node ends in "drop a NeuroNode here" (*D48, 2026-12-17*).
+  Engram or Synapse here" (adds an Object pin); a NeuroNode's list ends in "drop an Engram or Synapse
+  here", and the Vizlet node's in "drop a NeuroNode here" (*D48, 2026-12-17*).
+- **Lists** (*built 2026-12-25, Refactor slice 8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)*)**.** A NeuroNode's drawings and the Vizlet node's
+  NeuroNodes are lists, the top line in front. A line is dragged up or down on its node, outlined in orange, and the
+  picture follows at once. Dragged off its node, it is pulled off. × unplugs it.
 - **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a YouTube field from Input sources, and
-  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held (a field
+  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held, except on a NeuroNode, whose list it joins (a field
   arrives as a new Signal node left of the Synapse). One piece feeds any number of slots. A refused piece
   changes nothing; the reason shows above the graph.
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
@@ -201,7 +203,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   is a shown, blank NeuroNode. New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
   (*Krondor, 2026-12-24, Refactor slice 2*). Renaming a node to a name another node has is allowed. A node is added in the middle of the visible graph; a Signal where it is dropped.
 - **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
-  pin puts it at that place (moving it if it was a layer already); taking the wire off removes the layer, not the
+  pin puts it at that place (moving it if it was a layer already), and into the free pin puts it in front; taking the wire off removes the layer, not the
   NeuroNode. Only a NeuroNode's Layer goes into the Vizlet node.
 - **Wires.** A wire the model refuses (wrong type, a loop) is never drawn: the reason shows
   above the graph and in the Output Log. *Since Render 13c an input already wired takes the new piece instead.* It is not listed in Problems, which holds only what still needs fixing.
@@ -269,7 +271,7 @@ Edits whatever is selected on the graph:
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
 - **Synapse:** *since 2026-12-25 (Refactor slice 5):* its name, its **Variables**, and one formula field for each property row. The lists of pins are gone. *Before:* a Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
 - **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; the size anchor and rotation pivot, each picked with a 9-dot grid; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
-- **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
+- **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (its drawings, top to bottom). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
 
 *Built 2026-12-05 (Render and editor slice 10, decided by Krondor). What it says of outputs and of editing the pins in this

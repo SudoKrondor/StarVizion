@@ -6,7 +6,7 @@ use std::num::NonZeroU16;
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look,
     NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Section, SignalKind,
-    SourceSignal, Synapse, ValueType, button_group,
+    SourceSignal, Synapse, ValueType, Wire, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -221,6 +221,93 @@ fn a_refused_plug_leaves_the_old_piece_in_place() {
     );
     assert_eq!(bench.graph.wires().len(), 1);
     assert_eq!(bench.graph.wires()[0].from, axis);
+}
+
+/// A NeuroNode with the Engrams E1 and E2 and then the Synapses S1 and S2 plugged in: the list is
+/// S1, S2, E1, E2.
+fn list_of_four(bench: &mut Bench) -> (NodeId, [NodeId; 4]) {
+    let layer = bench.neuronode("Layer");
+    let engrams = ["E1", "E2"].map(|name| bench.engram(name));
+    let synapses = ["S1", "S2"].map(|name| engram_changer(bench, name).0);
+    for drawing in engrams.into_iter().chain(synapses) {
+        bench.connect(fixed(drawing), fixed(layer)).unwrap();
+    }
+    (layer, [synapses[0], synapses[1], engrams[0], engrams[1]])
+}
+
+fn drawings(bench: &Bench, layer: NodeId) -> Vec<NodeId> {
+    bench.graph.drawings(layer).map(|from| from.node).collect()
+}
+
+#[test]
+fn a_new_synapse_lands_above_the_engrams_and_under_the_synapses_and_an_engram_at_the_bottom() {
+    let mut bench = Bench::new();
+    let (layer, [s1, s2, e1, e2]) = list_of_four(&mut bench);
+    assert_eq!(drawings(&bench, layer), [s1, s2, e1, e2]);
+
+    // With an Engram moved to the top, a new Synapse still lands above every Engram.
+    assert!(bench.graph.move_drawing(layer, fixed(e2), 0));
+    let (s3, _) = engram_changer(&mut bench, "S3");
+    bench
+        .graph
+        .plug(fixed(s3), fixed(layer), &bench.library)
+        .unwrap();
+    assert_eq!(drawings(&bench, layer), [s3, e2, s1, s2, e1]);
+}
+
+#[test]
+fn a_neuronode_takes_the_same_drawing_once() {
+    let mut bench = Bench::new();
+    let (layer, [s1, _, e1, _]) = list_of_four(&mut bench);
+    let before = bench.graph.clone();
+    for drawing in [s1, e1] {
+        let refused = bench
+            .graph
+            .plug(fixed(drawing), fixed(layer), &bench.library);
+        assert!(
+            matches!(&refused, Err(GraphError::AlreadyDrawn { node, .. }) if node == "Layer"),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(bench.graph, before);
+}
+
+#[test]
+fn a_drawing_moves_in_its_own_list_only_and_unplugging_one_leaves_the_rest() {
+    let mut bench = Bench::new();
+    let (layer, [s1, s2, e1, e2]) = list_of_four(&mut bench);
+    let other = bench.neuronode("Other");
+    for drawing in [e2, e1] {
+        bench.connect(fixed(drawing), fixed(other)).unwrap();
+    }
+
+    assert!(bench.graph.move_drawing(layer, fixed(s1), 2));
+    assert_eq!(drawings(&bench, layer), [s2, e1, s1, e2]);
+    assert!(bench.graph.move_drawing(layer, fixed(s2), 99));
+    assert_eq!(drawings(&bench, layer), [e1, s1, e2, s2]);
+    assert!(!bench.graph.move_drawing(layer, fixed(e1), 0));
+    assert!(!bench.graph.move_drawing(other, fixed(s1), 0));
+
+    let wire = Wire {
+        from: fixed(e1),
+        to: fixed(layer),
+    };
+    assert!(bench.graph.unplug(wire));
+    assert!(!bench.graph.unplug(wire));
+    assert_eq!(drawings(&bench, layer), [s1, e2, s2]);
+    assert_eq!(drawings(&bench, other), [e2, e1]);
+}
+
+#[test]
+fn one_driven_drawing_among_several_makes_the_neuronode_live() {
+    let mut bench = Bench::new();
+    let (layer, _) = list_of_four(&mut bench);
+    assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
+    let axis = bench.signal(SignalKind::Axis, 1);
+    let xy = xy_position(&mut bench);
+    bench.connect(axis, pin(xy.node, xy.x)).unwrap();
+    bench.connect(fixed(xy.node), fixed(layer)).unwrap();
+    assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Live);
 }
 
 #[test]

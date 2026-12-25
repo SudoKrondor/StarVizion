@@ -225,36 +225,31 @@ impl Program {
             let incoming = synapse
                 .objects()
                 .iter()
-                .flat_map(|&pin| self.engrams_into(graph, node, Port::Pin(pin), library))
+                .filter_map(|&pin| wired_into(graph, node, Port::Pin(pin)))
+                .flat_map(|from| self.engrams_from(graph, from, library))
                 .collect();
             let old = old_steps.remove(&node);
             let step = Step::new(synapse, inputs, incoming, &self.steps, old);
             self.steps.push(step);
             self.nodes.push(node);
         }
-        // WHY: the layers, and the Engrams on each, are listed top first; drawing goes bottom
+        // WHY: the layers, the drawings on each and the Engrams in each drawing are listed top first; drawing goes bottom
         // first.
         for &node in graph.layers().iter().rev() {
             if !is_shown_neuronode(graph, node, library) {
                 continue;
             }
-            let engrams = self.engrams_into(graph, node, Port::Fixed, library);
+            let engrams: Vec<EngramSource> = graph
+                .drawings(node)
+                .flat_map(|from| self.engrams_from(graph, from, library))
+                .collect();
             self.layers.extend(engrams.into_iter().rev());
         }
     }
 
-    /// The Engrams wired into `port` of `node`, top first: one from an Engram node, or all those
-    /// a Synapse draws.
-    fn engrams_into(
-        &self,
-        graph: &Graph,
-        node: NodeId,
-        port: Port,
-        library: &Library,
-    ) -> Vec<EngramSource> {
-        let Some(from) = wired_into(graph, node, port) else {
-            return Vec::new();
-        };
+    /// The Engrams the output `from` sends, top first: one from an Engram node, or all those a
+    /// Synapse draws.
+    fn engrams_from(&self, graph: &Graph, from: Endpoint, library: &Library) -> Vec<EngramSource> {
         match graph.node(from.node).map(|node| &node.kind) {
             Some(NodeKind::Engram(id)) => library
                 .engram(*id)
@@ -1145,6 +1140,68 @@ mod tests {
         bench.frame();
         let centre = Pos2::new(150.0, 100.0);
         assert_eq!(bench.circles(), [(centre, 50.0), (centre, 5.0)]);
+    }
+
+    #[test]
+    fn one_engram_is_drawn_twice_through_two_synapses() {
+        let mut bench = Bench::new();
+        let (dot, layer) = (bench.circle(5.0), bench.neuronode(true));
+        let other_layer = bench.neuronode(true);
+        for (x, layer) in [("10", layer), ("20", other_layer)] {
+            let mut synapse = changer("Mover");
+            synapse.slots.x = Some(x.to_owned());
+            synapse.slots.x_units = Units::Pixels;
+            let node = bench.synapse(&synapse);
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+            bench.draw(node, layer);
+        }
+        bench.layers(vec![layer, other_layer]);
+        bench.frame();
+        let across: Vec<f32> = bench.circles().iter().map(|circle| circle.0.x).collect();
+        assert_eq!(across, [170.0, 160.0]);
+    }
+
+    #[test]
+    fn three_engrams_and_two_synapses_draw_in_the_order_of_the_list() {
+        let mut bench = Bench::new();
+        let layer = bench.neuronode(true);
+        let fixed = |node| Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let engrams = [1.0, 2.0, 3.0].map(|radius| bench.circle(radius));
+        for engram in engrams {
+            bench.draw(engram, layer);
+        }
+        let synapses = [4.0, 5.0].map(|radius| {
+            let changer = changer("Changer");
+            let (dot, node) = (bench.circle(radius), bench.synapse(&changer));
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(changer.objects()[0])));
+            bench.draw(node, layer);
+            node
+        });
+        bench.layers(vec![layer]);
+        // Drawn back to front, so the bottom of the list comes first.
+        let drawn = |bench: &mut Bench| -> Vec<f32> {
+            bench.runtime.library_changed();
+            bench.frame();
+            bench.circles().iter().map(|circle| circle.1).collect()
+        };
+        assert_eq!(drawn(&mut bench), [3.0, 2.0, 1.0, 5.0, 4.0]);
+
+        let graph = &mut bench.vizlet.graph;
+        assert!(graph.move_drawing(layer, fixed(engrams[2]), 0));
+        assert_eq!(
+            drawn(&mut bench),
+            [2.0, 1.0, 5.0, 4.0, 3.0],
+            "an Engram above both Synapses"
+        );
+
+        assert!(bench.vizlet.graph.unplug(Wire {
+            from: fixed(synapses[1]),
+            to: fixed(layer),
+        }));
+        assert_eq!(drawn(&mut bench), [2.0, 1.0, 4.0, 3.0]);
     }
 
     #[test]

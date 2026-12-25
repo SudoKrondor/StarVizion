@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::{Graph, GraphError, Library, NodeId, NodeKind};
 
-/// A NeuroNode is Live if what feeds its Draw pin carries data, else Static.
+/// A NeuroNode is Live if any of its drawings carries data, else Static.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NeuroNodeMode {
     Live,

@@ -54,6 +54,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/database/upgrades/0004__in_synapse.sql` | The switches, on for what was in use; the value outputs and what they fed removed | 5 |
 | `crates/starvizion/src/synapse_rows.rs` | `PropertyRow`, `RowSignal`: the property rows, their Signals and the formula each Signal gives; `set_picked`, `unplug_signal` | 5 |
 | `crates/starvizion/src/synapse_check.rs` | `engram_takes`: which properties of an Engram a Synapse may change; `FieldKind`, every property a formula reads | 5 |
+| `crates/model/src/graph.rs` | `Graph::drawings`, `move_drawing`, `unplug`: a NeuroNode's list, kept as the order of its wires; `connect` puts a new drawing in its place | 8 |
+| `crates/starvizion/src/graph_editor/list_drag.rs` | `ListDrag`: dragging a line into order, or off its node, on a NeuroNode and on the Vizlet node | 8 |
 
 ## Open questions
 
@@ -99,6 +101,29 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 8 built. All tests pass. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): dragging lines up and
+  down on a NeuroNode and on the Vizlet node with the window open, dragging one off onto another NeuroNode, ×, a restart,
+  and how it looks. Not started on a screen yet.
+  - Decided (Krondor, approving the plan): "How it is built" in
+    [D74](../DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings).
+  - **(ours), so Alan can change them:** a drag on the node orders and a drag off it pulls the piece off (the mockup only orders); a
+    line stays on the list up to 12 points off its node; a new Synapse lands above the topmost Engram; a drawing dropped on a
+    filled line joins the list; a NeuroNode already on the Vizlet, dropped on the socket, moves to the front; "DRAWN BY (TOP TO
+    BOTTOM)" in Selected Node.
+  - **Changed for the user:** a NeuroNode dropped on the Vizlet's socket now lands in front, and landed at the back before.
+  - No upgrade of the database: wires were saved in order already. An older build opens such a Vizlet, but draws only the top
+    drawing of each NeuroNode.
+  - "Must keep working", how each was checked: one drawing, by the tests that were there; the same Engram through two Synapses, by a
+    test written first and passed on the old code; the order of the NeuroNodes, by the tests that were there and the one of
+    the restart; the name and Visible are the same code. LIVE and STATIC were in the title already; a test has several drawings now.
+  - Vizlet windows and how they are drawn are not touched, so the ways to play were not looked at again.
+  - Changed tests, all in `graph_view.rs`: a filled NeuroNode now has its socket too (2), and the Vizlet's socket means the front (1).
+    In `node_panel.rs` a line for the removed `feeding` went. No test was removed.
+  - Known limits: a Synapse that loses its last Engram drops off the NeuroNode, as before, and comes back as a new one, not in its
+    old place. A drawing whose node cannot be read from the database goes to the bottom of its list at the next save.
+  - **For slice 33:** a drag changes the graph at each line it passes; one Undo should take the whole drag back.
+  - **For slice 34:** a Cortex's drawings are lines of the same list, `Graph::drawings`.
 
 - 2026-12-25, slice 5 built. All tests pass, and the upgrade ran on a copy of Krondor's database. **To be checked by hand** on
   Linux (Krondor, with a stick) and on Windows (Alan): the switches on an Engram's node, one and two Signals on a row, the
@@ -323,7 +348,7 @@ A later slice that has to change the layout of the tables also converts the data
 **Done when:** a stick dragged from its icon gives a node with the right number of axes and buttons; moving the stick moves the bars, and pressing a button in a folded group lights that group; one axis drives property rows on three Synapses at once, and ten Signals of one device are in use together; In use only and folding never hide a wire's Signal; a name given to a Signal shows in the formulas that use it and after a restart; an icon changed in Device Info shows in the pane and after a restart; the same device works from two nodes, and taking one off removes its wires and leaves the other's alone; and with the stick still, the app does not redraw.
 **Depends on:** 3.
 
-#### 3b. Choosing another device, missing and unplugged devices: todo
+#### 3b. Choosing another device, missing and unplugged devices: **next**
 
 **Today:** not planned before. Start by checking what the app does now with a device it has never seen.
 **Produces:** the marked node of a missing device; the device picker and the matching list on every device node, with setting a match by moving an axis or pressing a button, and what is saved for them; and dropping a single Signal on one line of a marked node. All of it as in 1.4. Also what 1.4 says about a device that is unplugged, which takes the place of Render 5b.
@@ -369,7 +394,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** each alignment and style looks right on a circle, a star and a line; a button turns a solid outline dashed, with the two pickers and with a formula; a colour saved to the palette is there after a restart; and a mistyped option name gives a message that lists the real ones.
 **Depends on:** 5.
 
-#### 8. A NeuroNode's list of drawings: **next**
+#### 8. A NeuroNode's list of drawings: **built** 2026-12-25, to be checked by hand
 
 **Today:** exactly one drawing.
 **Produces:** any number of Synapses and Engrams in one NeuroNode, in one list with a socket for the next one; dragging a connection up or down to change what is in front; new ones landing as in 1.4; the same dragging for the NeuroNodes on the Vizlet node; LIVE or STATIC shown.

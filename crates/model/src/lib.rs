@@ -3,7 +3,7 @@
 //! - A [`Synapse`] shapes Signals in StarCalc and, through its [`Slots`], moves and changes the
 //!   [`Engram`]s (stored drawings) wired into it (D26). An Engram's shape comes from a [`Preset`]
 //!   and has named settings (D33).
-//! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws what its Draw pin gets.
+//! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws its list of drawings.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
 //!   and group. [`Graph::analyse`] works out the evaluation order, and Live or Static.
 //!

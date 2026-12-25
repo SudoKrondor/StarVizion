@@ -3,7 +3,8 @@
 //! D26, D27, D29).
 //!
 //! Wires are checked as they are added: an output into an input of the same type, one wire per
-//! input, no loops. A Synapse, Engram or NeuroNode is in a graph at most once; to use one twice,
+//! input, no loops. Only a NeuroNode's Draw input takes any number of wires: they are its list of
+//! drawings, in the order of [`Graph::wires`], the first in front (D74). A Synapse, Engram or NeuroNode is in a graph at most once; to use one twice,
 //! duplicate it.
 //!
 //! The Vizlet node is implied, never stored as a node: its layer pins are [`Graph::layers`], and
@@ -25,6 +26,7 @@ use crate::{
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Graph {
     pub(crate) nodes: Vec<Node>,
+    /// The order of those into one NeuroNode is the order of its drawings, first = in front.
     pub(crate) wires: Vec<Wire>,
     /// NeuroNode nodes, first = top (frontmost) layer.
     pub(crate) layers: Vec<NodeId>,
@@ -227,12 +229,51 @@ impl Graph {
         Ok(id)
     }
 
-    /// Wires an output into an input.
+    /// The drawings on the NeuroNode at `node`, first = in front.
+    pub fn drawings(&self, node: NodeId) -> impl Iterator<Item = Endpoint> {
+        let list = Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        self.wires
+            .iter()
+            .filter(move |wire| wire.to == list)
+            .map(|wire| wire.from)
+    }
+
+    /// Moves the drawing from `from` to place `to` in the list of the NeuroNode at `node`, the
+    /// last place if there are fewer. Returns whether the order changed.
+    pub fn move_drawing(&mut self, node: NodeId, from: Endpoint, to: usize) -> bool {
+        let mut order: Vec<Endpoint> = self.drawings(node).collect();
+        let Some(old) = order.iter().position(|&drawing| drawing == from) else {
+            return false;
+        };
+        let to = to.min(order.len() - 1);
+        if old == to {
+            return false;
+        }
+        order.remove(old);
+        order.insert(to, from);
+        let list = Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let places = self.wires.iter_mut().filter(|wire| wire.to == list);
+        for (wire, from) in places.zip(order) {
+            wire.from = from;
+        }
+        true
+    }
+
+    /// Wires an output into an input. In a NeuroNode's list, a Synapse's drawing lands just above
+    /// the topmost Engram, so nothing plugged straight in hides it, and an Engram at the bottom
+    /// (D74).
     ///
     /// # Errors
     ///
     /// Refused, with the nodes named, if either end is not a pin of that kind, the types differ,
-    /// the input already has a wire, or the wire would close a loop.
+    /// the input already has a wire, the NeuroNode already has that drawing, or the wire would
+    /// close a loop.
     pub fn connect(
         &mut self,
         from: Endpoint,
@@ -249,7 +290,14 @@ impl Graph {
                 input,
             });
         }
-        if self.wires.iter().any(|wire| wire.to == to) {
+        let is_list = self.is_list(to);
+        if is_list && self.drawings(to.node).any(|drawing| drawing == from) {
+            return Err(GraphError::AlreadyDrawn {
+                drawing: self.label(from.node, library),
+                node: self.label(to.node, library),
+            });
+        }
+        if !is_list && self.wires.iter().any(|wire| wire.to == to) {
             return Err(GraphError::InputTaken {
                 node: self.label(to.node, library),
             });
@@ -259,12 +307,33 @@ impl Graph {
                 nodes: path.into_iter().map(|id| self.label(id, library)).collect(),
             });
         }
-        self.wires.push(Wire { from, to });
+        let at = if is_list && !self.is_engram(from.node) {
+            self.wires
+                .iter()
+                .position(|wire| wire.to == to && self.is_engram(wire.from.node))
+        } else {
+            None
+        };
+        self.wires
+            .insert(at.unwrap_or(self.wires.len()), Wire { from, to });
         Ok(())
     }
 
-    /// Plugs an output into an input, replacing whatever was plugged in there (D43). Returns the
-    /// wire it replaced.
+    /// Whether `to` is a NeuroNode's Draw input, which takes a list of drawings.
+    fn is_list(&self, to: Endpoint) -> bool {
+        to.port == Port::Fixed
+            && self
+                .node(to.node)
+                .is_some_and(|node| matches!(node.kind, NodeKind::NeuroNode(_)))
+    }
+
+    fn is_engram(&self, node: NodeId) -> bool {
+        self.node(node)
+            .is_some_and(|node| matches!(node.kind, NodeKind::Engram(_)))
+    }
+
+    /// Plugs an output into an input, replacing whatever was plugged in there (D43), or adds it
+    /// to a NeuroNode's list, which replaces nothing. Returns the wire it replaced.
     ///
     /// # Errors
     ///
@@ -276,7 +345,8 @@ impl Graph {
         to: Endpoint,
         library: &Library,
     ) -> Result<Option<Wire>, GraphError> {
-        let Some(index) = self.wires.iter().position(|wire| wire.to == to) else {
+        let taken = self.wires.iter().position(|wire| wire.to == to);
+        let Some(index) = taken.filter(|_| !self.is_list(to)) else {
             return self.connect(from, to, library).map(|()| None);
         };
         let old = self.wires.remove(index);
@@ -287,7 +357,16 @@ impl Graph {
         Ok(Some(old))
     }
 
-    /// Takes the wire off an input, returning it; `None` if the input had none.
+    /// Takes one wire off, such as one drawing out of a NeuroNode's list. Returns whether the
+    /// graph had it.
+    pub fn unplug(&mut self, wire: Wire) -> bool {
+        let before = self.wires.len();
+        self.wires.retain(|&other| other != wire);
+        before != self.wires.len()
+    }
+
+    /// Takes the wire off an input that holds one, returning it; `None` if the input had none.
+    /// For a NeuroNode's list, see [`Graph::unplug`].
     pub fn disconnect(&mut self, to: Endpoint) -> Option<Wire> {
         let index = self.wires.iter().position(|wire| wire.to == to)?;
         Some(self.wires.remove(index))
@@ -709,6 +788,11 @@ pub enum GraphError {
     InputTaken {
         node: String,
     },
+    /// The NeuroNode's list already has this drawing.
+    AlreadyDrawn {
+        drawing: String,
+        node: String,
+    },
     /// A loop: for a refused wire, the nodes it would close the loop through; for a stored graph,
     /// the nodes that cannot be ordered (the loop and whatever it feeds).
     Loop {
@@ -746,6 +830,9 @@ impl fmt::Display for GraphError {
                 input,
             } => write!(f, "{from} gives {output}, but {to} takes {input}"),
             Self::InputTaken { node } => write!(f, "this input of {node} already has a wire"),
+            Self::AlreadyDrawn { drawing, node } => {
+                write!(f, "{drawing} is already plugged into {node}")
+            }
             Self::Loop { nodes } => write!(f, "a loop through {}", nodes.join(" → ")),
             Self::NotANeuroNode { node } => write!(f, "{node} is not a NeuroNode, so not a layer"),
             Self::RepeatedLayer { node } => write!(f, "{node} is listed as a layer twice"),

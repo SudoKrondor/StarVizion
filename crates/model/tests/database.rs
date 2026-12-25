@@ -125,6 +125,41 @@ fn every_part_of_a_vizlet_reads_back_exactly_as_it_was_saved() {
 }
 
 #[test]
+fn the_order_of_a_neuronodes_drawings_survives_a_restart() {
+    let folder = TempFolder::new();
+    let mut whole = everything();
+    let mut library = Library::default();
+    library.load(whole.clone());
+    let graph = &mut whole.vizlet.graph;
+    let layer = graph.layers()[0];
+    let fixed = |node| Endpoint {
+        node,
+        port: Port::Fixed,
+    };
+    let engrams: Vec<NodeId> = graph
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Engram(_)))
+        .map(|node| node.id)
+        .take(3)
+        .collect();
+    for &engram in &engrams {
+        graph
+            .connect(fixed(engram), fixed(layer), &library)
+            .unwrap();
+    }
+    assert!(graph.move_drawing(layer, fixed(engrams[2]), 0));
+    let order: Vec<Endpoint> = graph.drawings(layer).collect();
+    assert_eq!(order.len(), 4, "the Synapse and three Engrams");
+
+    save(&folder.database(), &[&whole]);
+
+    let read = read(&folder.database(), &whole);
+    let read: Vec<Endpoint> = read.vizlet.graph.drawings(layer).collect();
+    assert_eq!(read, order);
+}
+
+#[test]
 fn two_vizlets_each_have_their_own_xy_position() {
     let folder = TempFolder::new();
     let left = StickDot::new();

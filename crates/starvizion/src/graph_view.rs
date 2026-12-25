@@ -25,7 +25,7 @@ use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
     NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, SignalKind,
-    SourceSignal, ValueType, Vizlet,
+    SourceSignal, ValueType, Vizlet, Wire,
 };
 
 use crate::devices::{self, Devices};
@@ -156,8 +156,8 @@ pub struct GraphPin {
     /// The nib of what it carries; on a slot, of what is plugged in or what it takes.
     pub nib: Nib,
     pub role: PinRole,
-    /// Drawn as a dashed drop socket: a Synapse's sockets, an empty NeuroNode, the Vizlet's free
-    /// layer.
+    /// Drawn as a dashed drop socket: a Synapse's sockets, and the end of a NeuroNode's and of
+    /// the Vizlet's list.
     pub socket: bool,
     /// What clicking the name renames; nothing on a socket or an empty Engram slot.
     pub name_of: Option<NameOf>,
@@ -202,10 +202,13 @@ pub enum Socket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinRole {
     Port(Port),
+    /// The drawing from this output, on a NeuroNode's list. The socket under the list is the
+    /// NeuroNode's [`Port::Fixed`].
+    Drawing(Endpoint),
     /// A NeuroNode's way into the Vizlet node.
     LayerOutput,
     /// The Vizlet node's layer pin at this place, top first; one past the last layer is the
-    /// socket.
+    /// socket, which puts a NeuroNode in front.
     Layer(usize),
     /// One of a Synapse's drop sockets.
     Socket(Socket),
@@ -220,7 +223,7 @@ pub enum PinRole {
 /// What a piece dropped on a slot or a socket asks the model to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropEdit {
-    /// Plug into the slot, replacing what is plugged in there.
+    /// Plug into the slot, replacing what is plugged in there, or add to a NeuroNode's list.
     Plug {
         from: Endpoint,
         to: Endpoint,
@@ -249,6 +252,8 @@ pub enum DropEdit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unwire {
     Input(Endpoint),
+    /// Take one drawing off a NeuroNode's list.
+    Drawing(Wire),
     /// Take the Signal on `input` off its row of the Synapse at `node`; the row stays.
     Signal {
         node: NodeId,
@@ -364,6 +369,8 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
     }
     match (piece, in_node.source, in_role) {
         (Piece::Layer(node), Source::Vizlet, PinRole::Layer(at)) => {
+            // WHY: a new NeuroNode lands in front (D74), though the socket is under the list.
+            let at = if in_pin.socket { 0 } else { at };
             DropEdit::PlaceLayer { node, at }
         }
         (Piece::Layer(_), _, _) => {
@@ -372,6 +379,13 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
         (Piece::Output(from), Source::Node(node), PinRole::Port(port)) => DropEdit::Plug {
             from,
             to: Endpoint { node, port },
+        },
+        (Piece::Output(from), Source::Node(node), PinRole::Drawing(_)) => DropEdit::Plug {
+            from,
+            to: Endpoint {
+                node,
+                port: Port::Fixed,
+            },
         },
         (Piece::Output(from), Source::Node(node), PinRole::Socket(socket)) => {
             DropEdit::AddPin { from, node, socket }
@@ -391,6 +405,13 @@ pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
             Some(Unwire::Signal { node, input })
         }
         (Source::Node(node), PinRole::Port(port)) => Some(Unwire::Input(Endpoint { node, port })),
+        (Source::Node(node), PinRole::Drawing(from)) => Some(Unwire::Drawing(Wire {
+            from,
+            to: Endpoint {
+                node,
+                port: Port::Fixed,
+            },
+        })),
         (Source::Vizlet, PinRole::Layer(at)) => Some(Unwire::Layer(at)),
         _ => None,
     }
@@ -462,7 +483,14 @@ fn lay_wires(snarl: &mut Snarl<GraphNode>, graph: &Graph, shown: &HashMap<Source
             pin_index(pins, PinRole::Port(wire.from.port))
         });
         let to = find_pin(snarl, shown, wire.to.node, |pins| {
-            pin_index(pins, PinRole::Port(wire.to.port))
+            pin_index(
+                pins,
+                match wire.to.port {
+                    // WHY: a NeuroNode's list is the only fixed input.
+                    Port::Fixed => PinRole::Drawing(wire.from),
+                    port => PinRole::Port(port),
+                },
+            )
         });
         // WHY: a wire to a pin the Synapse no longer has (its file was edited by hand, or is
         // missing and was reported at load) stays in the model but cannot be drawn.
@@ -680,15 +708,7 @@ fn describe(
                 .neuronode(*item)
                 .filter(|neuronode| !neuronode.shown)
                 .map(|_| "hidden".to_owned()),
-            inputs: vec![drawing_slot(
-                graph,
-                library,
-                Endpoint {
-                    node: node.id,
-                    port: Port::Fixed,
-                },
-                "drop an Engram or Synapse here",
-            )],
+            inputs: drawing_list(graph, library, node.id),
             outputs: vec![GraphPin {
                 label: title.clone(),
                 nib: Nib::Layer,
@@ -869,7 +889,25 @@ fn synapse_pins(
     (inputs, outputs, view)
 }
 
-/// A slot that takes an Engram or a Synapse's drawing: named after what is plugged in, else
+/// A NeuroNode's list: a line for each drawing on it, the one in front first, and the socket for
+/// the next one.
+fn drawing_list(graph: &Graph, library: &Library, node: NodeId) -> Vec<GraphPin> {
+    let socket = GraphPin {
+        label: "drop an Engram or Synapse here".to_owned(),
+        nib: Nib::Engram,
+        role: PinRole::Port(Port::Fixed),
+        socket: true,
+        name_of: None,
+        row: None,
+    };
+    graph
+        .drawings(node)
+        .map(|from| plugged_drawing(graph, library, from, PinRole::Drawing(from)))
+        .chain([socket])
+        .collect()
+}
+
+/// A Synapse's slot that takes an Engram or a Synapse's drawing: named after what is plugged in, else
 /// `empty`, which also makes it a socket.
 fn drawing_slot(graph: &Graph, library: &Library, to: Endpoint, empty: &str) -> GraphPin {
     let plugged = graph.wires().iter().find(|wire| wire.to == to);
@@ -884,12 +922,17 @@ fn drawing_slot(graph: &Graph, library: &Library, to: Endpoint, empty: &str) -> 
             row: None,
         };
     };
+    plugged_drawing(graph, library, wire.from, role)
+}
+
+/// A slot with the drawing from `from` plugged in.
+fn plugged_drawing(graph: &Graph, library: &Library, from: Endpoint, role: PinRole) -> GraphPin {
     GraphPin {
-        label: graph.label(wire.from.node, library),
-        nib: nib_of(graph, wire.from, library),
+        label: graph.label(from.node, library),
+        nib: nib_of(graph, from, library),
         role,
         socket: false,
-        name_of: name_of_output(graph, wire.from),
+        name_of: name_of_output(graph, from),
         row: None,
     }
 }
@@ -1116,7 +1159,10 @@ mod tests {
         );
         let stick_dot = &snarl[snarl_id(&snarl, Source::Node(chain.stick_dot))];
         assert_eq!(stick_dot.badge, Some(Badge::Live));
-        assert_eq!(labels(&stick_dot.inputs), ["XY Position"]);
+        assert_eq!(
+            labels(&stick_dot.inputs),
+            ["XY Position", "drop an Engram or Synapse here"]
+        );
         assert_eq!(labels(&stick_dot.outputs), ["Stick Dot"]);
         let vizlet = &snarl[snarl_id(&snarl, Source::Vizlet)];
         assert_eq!(
@@ -1184,7 +1230,7 @@ mod tests {
         assert_eq!(names(&xy.outputs), vec![item(chain.xy)]);
         assert_eq!(
             names(&node(Source::Node(chain.stick_dot)).inputs),
-            vec![item(chain.xy)]
+            vec![item(chain.xy), None]
         );
         assert_eq!(
             names(&node(Source::Vizlet).inputs),
@@ -1288,8 +1334,9 @@ mod tests {
             drop_edit(&snarl, layer, free_layer),
             DropEdit::PlaceLayer {
                 node: chain.stick_dot,
-                at: 1
-            }
+                at: 0
+            },
+            "the socket puts it in front"
         );
         assert!(matches!(
             drop_edit(&snarl, engram, free_layer),

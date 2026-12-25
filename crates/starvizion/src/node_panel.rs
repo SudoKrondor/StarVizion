@@ -269,13 +269,13 @@ fn shadow_rows(ui: &mut Ui, shadow: &mut Option<Shadow>) {
     ui.weak("Logical pixels right and down. The colour's alpha sets how dark it is.");
 }
 
-/// A NeuroNode: its name, whether it is shown, its mode and what draws on it. `mode` is `None`
+/// A NeuroNode: its name, whether it is shown, its mode and its drawings, top first. `mode` is `None`
 /// when the graph cannot be analysed (a loop in a hand-edited file).
 pub fn neuronode(
     ui: &mut Ui,
     neuronode: &mut NeuroNode,
     mode: Option<NeuroNodeMode>,
-    drawn_by: Option<String>,
+    drawings: &[String],
 ) {
     kind_card(ui, "NEURONODE", |ui| {
         name_field(ui, &mut neuronode.name);
@@ -286,17 +286,24 @@ pub fn neuronode(
             Some(NeuroNodeMode::Static) => "STATIC (no data)",
             None => "unknown: the graph has a loop",
         };
-        let drawn_by = drawn_by.unwrap_or_else(|| "(nothing wired)".to_owned());
-        read_only_rows(
-            ui,
-            "neuronode_layer",
-            &[("Mode", mode.to_owned()), ("Drawn by", drawn_by)],
-        );
+        read_only_rows(ui, "neuronode_layer", &[("Mode", mode.to_owned())]);
         ui.checkbox(&mut neuronode.shown, "Shown");
     });
+    section(ui, "DRAWN BY (TOP TO BOTTOM)", |ui| {
+        if drawings.is_empty() {
+            ui.weak("Nothing yet: drop an Engram or a Synapse on the NeuroNode.");
+            return;
+        }
+        let rows: Vec<(String, String)> = drawings
+            .iter()
+            .enumerate()
+            .map(|(at, name)| (format!("Drawing {}", at + 1), name.clone()))
+            .collect();
+        read_only_rows(ui, "neuronode_drawings", &rows);
+    });
     ui.weak(
-        "A NeuroNode is a blank pane the size of the Vizlet window: whatever is wired into Draw \
-         is drawn on it.",
+        "A NeuroNode is a blank pane the size of the Vizlet window: whatever is plugged in is \
+         drawn on it, the top of the list in front.",
     );
 }
 
@@ -413,13 +420,12 @@ pub fn fed_by(graph: &Graph, node: NodeId, library: &Library) -> Vec<String> {
         .collect()
 }
 
-/// What is wired into a node's fixed input, by name: what draws on a NeuroNode.
-pub fn feeding(graph: &Graph, node: NodeId, library: &Library) -> Option<String> {
+/// The drawings on a NeuroNode by name, the one in front first.
+pub fn drawing_names(graph: &Graph, node: NodeId, library: &Library) -> Vec<String> {
     graph
-        .wires()
-        .iter()
-        .find(|wire| wire.to.node == node && wire.to.port == Port::Fixed)
-        .map(|wire| graph.label(wire.from.node, library))
+        .drawings(node)
+        .map(|from| graph.label(from.node, library))
+        .collect()
 }
 
 /// Renames an unwired input to `typed`, as a StarCalc name, and every formula that reads it. A
@@ -872,6 +878,5 @@ mod tests {
         assert_eq!(taken(nodes[1]), ["Colour", "Width"]);
         assert_eq!(taken(nodes[2]), ["Colour"]);
         assert_eq!(fed_by(&graph, bar_node, &library), ["S0"]);
-        assert_eq!(feeding(&graph, nodes[2], &library), None);
     }
 }

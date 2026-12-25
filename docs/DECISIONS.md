@@ -1768,6 +1768,18 @@ new NeuroNode in front.
 
 **Replaces:** exactly one drawing per NeuroNode (D43).
 
+**How it is built** (*2026-12-25, Refactor slice 8, Krondor approving the plan*)
+
+- The order of the wires into a NeuroNode is its list, so nothing in the database's layout changes.
+- **A line is dragged up or down on its node** and the picture follows while it is held. Dragged off the node, it is
+  pulled off as before (D43) and plugs in where it is let go. × unplugs it. This holds for the Vizlet node's list too.
+- A new Synapse lands just above the topmost Engram, as in the mockup. Where the user has moved an Engram above Synapses, it
+  lands above those Synapses too.
+- What is dropped on a filled line of a NeuroNode joins the list by the same rule and replaces nothing. A drawing that is
+  already on the list is refused.
+- A NeuroNode dropped on the Vizlet's socket goes in front, also when it was in the list already. Dropped on a line, it
+  takes that place, as before.
+
 ## D75. Cortexes: folding part of a graph away
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Cortexes).*
