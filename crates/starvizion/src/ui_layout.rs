@@ -7,6 +7,7 @@ use egui_dock::{DockState, Node};
 use serde::{Deserialize, Serialize};
 use starvizion_model::VizletId;
 
+use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
 use crate::shell::Shell;
 
@@ -62,12 +63,9 @@ pub struct LayoutFile {
 impl LayoutFile {
     /// The saved layout, and where to save it again. A file that cannot be read is logged and
     /// the built-in layout used; it is written over with the next change.
-    pub fn load() -> (LayoutFile, Layout) {
-        let path = settings_file::path(FILE);
-        let loaded = path
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|path| settings_file::load::<Layout>(path));
+    pub fn load(folders: &Folders) -> (LayoutFile, Layout) {
+        let path = folders.settings_file(FILE);
+        let loaded = settings_file::load::<Layout>(&path);
         let layout = match loaded {
             Ok(layout) => layout.unwrap_or_default(),
             Err(error) => {
@@ -83,7 +81,7 @@ impl LayoutFile {
             .as_ref()
             .and_then(|tabs| serde_json::to_value(tabs).ok());
         let file = LayoutFile {
-            save: LatestSave::new(path, "window layout"),
+            save: LatestSave::new(Ok(path), "window layout"),
             saved: layout.clone(),
             saved_tabs,
         };

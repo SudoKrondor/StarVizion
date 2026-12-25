@@ -1,0 +1,123 @@
+//! The words the database holds for the model's enums, such as `axis` or `center`. They are
+//! written out here, not taken from the Rust names, so renaming a variant never changes what an
+//! existing database means.
+
+use crate::{EndCaps, RowsView, Shape, SignalKind, TextAlignment, TextGrowth, Units, ValueType};
+
+/// A value the database holds as one word.
+pub(super) trait Word: Sized {
+    fn word(&self) -> &'static str;
+
+    /// The value of a word, `None` if it is not one of them.
+    fn from_word(word: &str) -> Option<Self>;
+}
+
+// WHY: both directions from one list, so a word can never be written and not read back. The
+// `match` in `word` makes the compiler refuse a variant without one.
+macro_rules! words {
+    ($type:ty { $($variant:path => $word:literal),+ $(,)? }) => {
+        impl Word for $type {
+            fn word(&self) -> &'static str {
+                match self {
+                    $($variant => $word),+
+                }
+            }
+
+            fn from_word(word: &str) -> Option<$type> {
+                match word {
+                    $($word => Some($variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+words!(SignalKind {
+    SignalKind::Axis => "axis",
+    SignalKind::Button => "button",
+});
+
+words!(ValueType {
+    ValueType::Number => "number",
+    ValueType::Boolean => "boolean",
+    ValueType::Color => "colour",
+    ValueType::Text => "text",
+});
+
+words!(Units {
+    Units::Fit => "fit",
+    Units::Pixels => "pixels",
+});
+
+words!(RowsView {
+    RowsView::Usual => "usual",
+    RowsView::All => "all",
+    RowsView::Filled => "filled",
+});
+
+words!(EndCaps {
+    EndCaps::Flat => "flat",
+    EndCaps::Round => "round",
+    EndCaps::Square => "square",
+});
+
+words!(TextAlignment {
+    TextAlignment::Left => "left",
+    TextAlignment::Center => "center",
+    TextAlignment::Right => "right",
+});
+
+words!(TextGrowth {
+    TextGrowth::Up => "up",
+    TextGrowth::Both => "both",
+    TextGrowth::Down => "down",
+});
+
+pub(super) const LINE: &str = "line";
+pub(super) const PATH: &str = "path";
+pub(super) const TEXT: &str = "text";
+
+/// The shape's word. A Line, a Path and a Text have more to them, in columns and tables of their
+/// own.
+pub(super) fn of_shape(shape: &Shape) -> &'static str {
+    match shape {
+        Shape::Ellipse => "ellipse",
+        Shape::Rectangle => "rectangle",
+        Shape::Triangle => "triangle",
+        Shape::Polygon => "polygon",
+        Shape::Trapezoid => "trapezoid",
+        Shape::Star => "star",
+        Shape::Line(_) => LINE,
+        Shape::Path(_) => PATH,
+        Shape::Arc => "arc",
+        Shape::Cross => "cross",
+        Shape::Arrow => "arrow",
+        Shape::Crosshair => "crosshair",
+        Shape::TickMarks => "tick_marks",
+        Shape::BracketCorners => "bracket_corners",
+        Shape::Heart => "heart",
+        Shape::Text(_) => TEXT,
+    }
+}
+
+/// The shape a word stands for, if it is one that has nothing more to it.
+pub(super) fn plain_shape(word: &str) -> Option<Shape> {
+    [
+        Shape::Ellipse,
+        Shape::Rectangle,
+        Shape::Triangle,
+        Shape::Polygon,
+        Shape::Trapezoid,
+        Shape::Star,
+        Shape::Arc,
+        Shape::Cross,
+        Shape::Arrow,
+        Shape::Crosshair,
+        Shape::TickMarks,
+        Shape::BracketCorners,
+        Shape::Heart,
+    ]
+    .into_iter()
+    .find(|shape| of_shape(shape) == word)
+}

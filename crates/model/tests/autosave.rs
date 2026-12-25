@@ -1,207 +1,131 @@
-//! Autosave: changes are written by the saver thread, the latest version of each item once, and
-//! a failed write is reported and tried again rather than dropped, and so is a failed delete,
-//! whose item never loads again (D51).
+//! Autosave: changes are written by a thread of its own, the latest version of each once; what
+//! fails is reported and tried again rather than dropped; and a Vizlet read back has every
+//! change in it, saved or not.
 
 mod common;
 
-use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use common::{StickDot, TempFolder};
-use starvizion_model::{Attempt, Autosave, Item, ItemId, LibraryFolder, SaveStatus};
+use rusqlite::Connection;
+use starvizion_model::{Autosave, Database, Delays, SaveStatus};
 
 /// Long enough that nothing is written before the test drops the Autosave.
-const NEVER: Duration = Duration::from_secs(3600);
+const NEVER: Delays = Delays {
+    save: Duration::from_secs(3600),
+    retry: Duration::from_secs(3600),
+};
 
-/// How long a test waits for the saver thread before failing.
+const SOON: Delays = Delays {
+    save: Duration::from_millis(1),
+    retry: Duration::from_millis(20),
+};
+
+/// How long a test waits for the thread before failing.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 #[test]
-fn the_latest_change_is_written_once_and_what_is_unsaved_is_written_when_it_stops() {
+fn the_latest_change_is_written_when_it_stops_and_nothing_before_its_time() {
     let folder = TempFolder::new();
     let mut stick = StickDot::new();
-    let library = LibraryFolder::open(folder.path()).unwrap().folder;
-    let autosave = Autosave::start(library, NEVER, |_| {}).unwrap();
+    let id = stick.vizlet.id();
+    let database = Database::open(&folder.database()).unwrap();
+    let autosave = Autosave::start(database, NEVER, |_| {}).unwrap();
 
-    for item in stick.items() {
-        autosave.mark_dirty(item);
-    }
+    autosave.vizlet_changed(stick.whole());
     stick.synapse.name = "XY Pos".to_owned();
-    autosave.mark_dirty(Item::Synapse(stick.synapse.clone()));
-    assert_eq!(folder.file_names(), Vec::<String>::new());
+    autosave.vizlet_changed(stick.whole());
+    autosave.shown_changed(vec![id]);
+    let other = Database::open(&folder.database()).unwrap();
+    assert!(other.summaries().unwrap().is_empty());
     drop(autosave);
 
-    let names = folder.file_names();
-    assert_eq!(names.len(), 4, "{names:?}");
-    assert!(names.contains(&format!("XY Pos-{}.svsynapse", stick.synapse.id())));
-    let reopened = LibraryFolder::open(folder.path()).unwrap();
-    assert!(reopened.problems.is_empty(), "{:?}", reopened.problems);
-    assert_eq!(
-        reopened.library.synapse(stick.synapse.id()),
-        Some(&stick.synapse)
-    );
-    assert_eq!(
-        reopened.library.vizlet(stick.vizlet.id()),
-        Some(&stick.vizlet)
-    );
+    let mut reopened = Database::open(&folder.database()).unwrap();
+    assert_eq!(reopened.read_vizlet(id).unwrap().vizlet, stick.whole());
+    assert_eq!(reopened.shown().unwrap(), [id]);
 }
 
 #[test]
-fn a_failed_write_is_reported_and_tried_again_with_the_next_change() {
+fn a_vizlet_read_back_has_the_changes_that_are_not_saved_yet() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
-    let path = folder.path().join("User Library");
-    let library = LibraryFolder::open(&path).unwrap().folder;
-    let (statuses, reported) = mpsc::channel();
-    let autosave = Autosave::start(library, Duration::ZERO, move |status: &SaveStatus| {
-        statuses.send(status.clone()).unwrap();
-    })
-    .unwrap();
+    let database = Database::open(&folder.database()).unwrap();
+    let (asked, answered) = mpsc::channel();
+    let report = move |_: &SaveStatus| asked.send(()).unwrap_or_default();
+    let autosave = Autosave::start(database, NEVER, report).unwrap();
+
+    autosave.vizlet_changed(stick.whole());
+    autosave.load(stick.vizlet.id());
+
+    let loaded = loop {
+        answered.recv_timeout(PATIENCE).unwrap();
+        if let Some(loaded) = autosave.loaded().next() {
+            break loaded;
+        }
+    };
+    assert_eq!(loaded.id, stick.vizlet.id());
+    assert_eq!(loaded.vizlet.unwrap().vizlet, stick.whole());
+}
+
+#[test]
+fn a_failed_save_is_reported_and_tried_again_until_it_is_done() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    let id = stick.vizlet.id();
+    let database = Database::open(&folder.database()).unwrap();
+    let other = Connection::open(folder.database()).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON items \
+             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+        )
+        .unwrap();
+    let (reported, statuses) = mpsc::channel();
+    let report = move |status: &SaveStatus| reported.send(status.clone()).unwrap_or_default();
+    let autosave = Autosave::start(database, SOON, report).unwrap();
     let wait_for = |wanted: fn(&SaveStatus) -> bool| loop {
-        let status = reported.recv_timeout(PATIENCE).unwrap();
+        let status = statuses.recv_timeout(PATIENCE).unwrap();
         if wanted(&status) {
-            return status;
+            break status;
         }
     };
 
-    std::fs::remove_dir(&path).unwrap();
-    autosave.mark_dirty(Item::Engram(stick.engram.clone()));
-    let SaveStatus::Failed(failures) = wait_for(|s| matches!(s, SaveStatus::Failed(_))) else {
-        unreachable!()
-    };
-    assert_eq!(failures.len(), 1);
-    assert_eq!(failures[0].item, "Orange Bar");
-    assert_eq!(autosave.status(), SaveStatus::Failed(failures));
+    autosave.vizlet_changed(stick.whole());
 
-    std::fs::create_dir(&path).unwrap();
-    autosave.mark_dirty(Item::NeuroNode(stick.neuronode.clone()));
-    wait_for(|s| *s == SaveStatus::Saved);
+    let failed = wait_for(|status| matches!(status, SaveStatus::Failed(_)));
+    assert!(format!("{failed:?}").contains("refused by the test"));
 
-    let reopened = LibraryFolder::open(&path).unwrap();
-    assert!(reopened.library.engram(stick.engram.id()).is_some());
-    assert!(reopened.library.neuronode(stick.neuronode.id()).is_some());
-}
-
-/// Puts a folder with a file in it where `file` was, so removing `file` fails on every system,
-/// as it does for a file another program holds open. Returns what `file` held.
-fn lock(file: &Path) -> String {
-    let contents = std::fs::read_to_string(file).unwrap();
-    std::fs::remove_file(file).unwrap();
-    std::fs::create_dir(file).unwrap();
-    std::fs::write(file.join("held"), "").unwrap();
-    contents
-}
-
-fn unlock(file: &Path) {
-    std::fs::remove_dir_all(file).unwrap();
-}
-
-/// The saved Stick Dot, the folder opened on it, and its Vizlet's file.
-fn saved_stick_dot(folder: &TempFolder) -> (StickDot, LibraryFolder, PathBuf) {
-    let stick = StickDot::new();
-    let mut library = LibraryFolder::open(folder.path()).unwrap().folder;
-    for item in stick.items() {
-        library.save(&item).unwrap();
-    }
-    let file = folder
-        .path()
-        .join(format!("Stick-{}.svvizlet", stick.vizlet.id()));
-    assert!(file.is_file());
-    (stick, library, file)
-}
-
-/// Starts saving into `library` with no delay, every status it reports sent to the receiver.
-fn start_reporting(library: LibraryFolder) -> (Autosave, mpsc::Receiver<SaveStatus>) {
-    let (statuses, reported) = mpsc::channel();
-    let autosave = Autosave::start(library, Duration::ZERO, move |status: &SaveStatus| {
-        statuses.send(status.clone()).unwrap();
-    })
-    .unwrap();
-    (autosave, reported)
-}
-
-fn wait_for(reported: &mpsc::Receiver<SaveStatus>, wanted: fn(&SaveStatus) -> bool) -> SaveStatus {
-    loop {
-        let status = reported.recv_timeout(PATIENCE).unwrap();
-        if wanted(&status) {
-            return status;
-        }
-    }
-}
-
-#[test]
-fn a_failed_delete_is_shown_through_later_saves_and_restarts_until_it_is_done() {
-    let folder = TempFolder::new();
-    let (mut stick, library, file) = saved_stick_dot(&folder);
-    let pending = folder.path().join("pending-deletes.json");
-    lock(&file);
-
-    let (autosave, reported) = start_reporting(library);
-    autosave.delete(ItemId::Vizlet(stick.vizlet.id()));
-    let SaveStatus::Failed(failures) = wait_for(&reported, |s| matches!(s, SaveStatus::Failed(_)))
-    else {
-        unreachable!()
-    };
-    assert_eq!(failures.len(), 1, "{failures:?}");
-    assert_eq!(failures[0].attempt, Attempt::Delete);
-    assert_eq!(failures[0].file, file);
-    assert!(pending.is_file(), "the delete still owed is listed");
-
-    stick.engram.name = "Renamed Bar".to_owned();
-    autosave.mark_dirty(Item::Engram(stick.engram.clone()));
+    other.execute_batch("DROP TRIGGER refuse").unwrap();
+    wait_for(|status| *status == SaveStatus::Saved);
     drop(autosave);
-    let renamed = format!("Renamed Bar-{}.svengram", stick.engram.id());
-    assert!(folder.file_names().contains(&renamed), "the save was done");
-    let after: Vec<SaveStatus> = reported.try_iter().collect();
-    assert!(
-        !after.contains(&SaveStatus::Saved),
-        "a later save does not hide the delete still owed: {after:?}"
-    );
+    let mut reopened = Database::open(&folder.database()).unwrap();
+    assert_eq!(reopened.read_vizlet(id).unwrap().vizlet, stick.whole());
+}
 
-    let reopened = LibraryFolder::open(folder.path()).unwrap();
-    assert!(reopened.library.vizlet(stick.vizlet.id()).is_none());
-    let (autosave, reported) = start_reporting(reopened.folder);
-    wait_for(&reported, |s| matches!(s, SaveStatus::Failed(_)));
+#[test]
+fn one_vizlet_the_database_refuses_does_not_keep_another_from_being_saved() {
+    let folder = TempFolder::new();
+    let good = StickDot::new();
+    let mut bad = StickDot::new();
+    bad.vizlet.name = "Bad".to_owned();
+    // WHY: SQLite stores a number that is not one as NULL, which the column refuses.
+    bad.vizlet.window.position.x = f32::NAN;
+    let database = Database::open(&folder.database()).unwrap();
+    let autosave = Autosave::start(database, NEVER, |_| {}).unwrap();
 
-    unlock(&file);
-    autosave.mark_dirty(Item::NeuroNode(stick.neuronode.clone()));
-    wait_for(&reported, |s| *s == SaveStatus::Saved);
+    autosave.vizlet_changed(bad.whole());
+    autosave.vizlet_changed(good.whole());
     drop(autosave);
-    assert!(!file.exists());
-    assert!(!pending.exists(), "nothing is owed, so there is no list");
-}
 
-#[test]
-fn a_deleted_vizlet_whose_file_stayed_never_loads_and_its_file_goes_at_the_next_start() {
-    let folder = TempFolder::new();
-    let (stick, mut library, file) = saved_stick_dot(&folder);
-    let contents = lock(&file);
-    let owed = library.delete(ItemId::Vizlet(stick.vizlet.id()));
-    assert_eq!(owed.len(), 1, "{owed:?}");
-    drop(library);
-    unlock(&file);
-    std::fs::write(&file, contents).unwrap();
-
-    let reopened = LibraryFolder::open(folder.path()).unwrap();
-    assert!(reopened.library.vizlet(stick.vizlet.id()).is_none());
-    assert!(reopened.library.synapse(stick.synapse.id()).is_some());
-    assert!(file.is_file(), "opening only leaves it out");
-
-    drop(Autosave::start(reopened.folder, NEVER, |_| {}).unwrap());
-    assert!(!file.exists(), "the saver removes it when it starts");
-    let again = LibraryFolder::open(folder.path()).unwrap();
-    assert!(again.problems.is_empty(), "{:?}", again.problems);
-    assert!(again.library.vizlet(stick.vizlet.id()).is_none());
-}
-
-#[test]
-fn a_deleted_item_is_never_written_again() {
-    let folder = TempFolder::new();
-    let (stick, mut library, file) = saved_stick_dot(&folder);
-    assert!(library.delete(ItemId::Vizlet(stick.vizlet.id())).is_empty());
-
-    library.save(&Item::Vizlet(stick.vizlet.clone())).unwrap();
-
-    assert!(!file.exists());
+    let mut reopened = Database::open(&folder.database()).unwrap();
+    let names: Vec<String> = reopened
+        .summaries()
+        .unwrap()
+        .into_iter()
+        .map(|vizlet| vizlet.name)
+        .collect();
+    assert_eq!(names, ["Stick"]);
+    let read = reopened.read_vizlet(good.vizlet.id()).unwrap();
+    assert_eq!(read.vizlet, good.whole());
 }

@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::NeuroNodeId;
 
-/// One NeuroNode, as stored in its own file.
+/// One NeuroNode. It belongs to one Vizlet (D77).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NeuroNode {
-    id: NeuroNodeId,
+    pub(crate) id: NeuroNodeId,
     pub name: String,
     pub shown: bool,
 }
@@ -21,14 +21,6 @@ impl NeuroNode {
             id: NeuroNodeId::generate(),
             name: name.to_owned(),
             shown: true,
-        }
-    }
-
-    /// An independent copy, with an id of its own.
-    pub fn duplicate(&self) -> NeuroNode {
-        NeuroNode {
-            id: NeuroNodeId::generate(),
-            ..self.clone()
         }
     }
 

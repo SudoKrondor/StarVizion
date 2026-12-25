@@ -89,9 +89,6 @@ pub fn show(
     if let Some(error) = input_error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
-    if let Some(error) = names.error() {
-        ui.colored_label(ui.visuals().error_fg_color, error);
-    }
     ui.label(RichText::new("DEVICES").small().weak());
     if devices.is_empty() {
         ui.weak("No devices yet.");
@@ -372,7 +369,7 @@ mod tests {
             let mut bench = Bench {
                 context: egui::Context::default(),
                 table,
-                names: DeviceNames::unsaved(),
+                names: DeviceNames::default(),
                 renaming: None,
                 time: 0.0,
             };

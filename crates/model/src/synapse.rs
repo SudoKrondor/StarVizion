@@ -7,29 +7,28 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Engram, SynapseId};
 
-/// One Synapse, as stored in its own file. At most one Vizlet uses it: using it in another makes
-/// a copy (D44).
+/// One Synapse. It belongs to one Vizlet (D77).
 ///
 /// Its pins are added through it, so each gets an id no other pin of this Synapse has had; wires
 /// refer to that id, so renaming or reordering a pin never breaks a wire (D29).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Synapse {
-    id: SynapseId,
+    pub(crate) id: SynapseId,
     pub name: String,
-    inputs: Vec<ValueInput>,
+    pub(crate) inputs: Vec<ValueInput>,
     /// Object pins, top first: with two Objects, the first is drawn on top.
-    objects: Vec<PinId>,
+    pub(crate) objects: Vec<PinId>,
     /// The Script view: named values in order, each able to read the ones above it (D29).
     pub locals: Vec<Local>,
-    outputs: Vec<ValueOutput>,
+    pub(crate) outputs: Vec<ValueOutput>,
     pub slots: Slots,
-    next_pin: u32,
+    pub(crate) next_pin: u32,
 }
 
 /// A pin's id, unique within its Synapse and never reused there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct PinId(u32);
+pub struct PinId(pub(crate) u32);
 
 /// StarCalc's four value types, as a pin carries them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,7 +44,7 @@ pub enum ValueType {
 /// A named input that reads a value: a Signal or another Synapse's output.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueInput {
-    id: PinId,
+    pub(crate) id: PinId,
     /// Its one name (D43): shown on the pin and read by the Synapse's StarCalc, such as `Axis1`.
     /// A wired input is named by what feeds it (`crates/starvizion/src/pin_names.rs`).
     pub name: String,
@@ -65,7 +64,7 @@ pub struct Local {
 /// A named, typed output and the StarCalc that computes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueOutput {
-    id: PinId,
+    pub(crate) id: PinId,
     /// The label on the node: any text. Nothing reads an output by name; a wire carries it.
     pub name: String,
     pub value_type: ValueType,
@@ -263,14 +262,6 @@ impl Synapse {
         self.id
     }
 
-    /// An independent copy, with an id of its own. Pin ids stay, so a graph's wires fit the copy.
-    pub fn duplicate(&self) -> Synapse {
-        Synapse {
-            id: SynapseId::generate(),
-            ..self.clone()
-        }
-    }
-
     pub fn inputs(&self) -> &[ValueInput] {
         &self.inputs
     }
@@ -356,25 +347,6 @@ impl Synapse {
             .map(|output| SynapsePin::Output(output.value_type))
     }
 
-    /// Makes a Synapse read from a file safe to use: see [`Synapse::repair_next_pin`].
-    pub(crate) fn repair(&mut self) {
-        self.repair_next_pin();
-    }
-
-    /// Moves the next pin id past every stored one, so a Synapse read from a hand-edited file
-    /// never gives a new pin an id in use.
-    fn repair_next_pin(&mut self) {
-        let stored = self
-            .inputs
-            .iter()
-            .map(|input| input.id)
-            .chain(self.objects.iter().copied())
-            .chain(self.outputs.iter().map(|output| output.id));
-        if let Some(highest) = stored.map(|id| id.0).max() {
-            self.next_pin = self.next_pin.max(highest.saturating_add(1));
-        }
-    }
-
     fn next_pin_id(&mut self) -> PinId {
         let id = PinId(self.next_pin);
         self.next_pin += 1;
@@ -399,17 +371,6 @@ mod tests {
             Some(SynapsePin::Output(ValueType::Number))
         );
         assert_eq!(synapse.pin(PinId(99)), None);
-    }
-
-    #[test]
-    fn repair_moves_the_next_pin_id_past_every_stored_one() {
-        let mut synapse = Synapse::new("Edited by hand");
-        synapse.add_input("x", ValueType::Number);
-        let object = synapse.add_object();
-        synapse.next_pin = 0;
-        synapse.repair();
-        let new = synapse.add_input("y", ValueType::Number);
-        assert!(new.0 > object.0, "{new:?}");
     }
 
     #[test]

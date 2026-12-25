@@ -101,7 +101,7 @@ Every device is read generically, from what it reports about itself. There is no
 
 ### Device identity
 
-*For 0.5 the names and the identity are in the database, not in `.svdevice` files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). How a device is recognised does not change.*
+*Since 2026-12-24 the names and the identity are in the database, not in `.svdevice` files (Refactor slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). How a device is recognised does not change.*
 
 A device is identified by **vendor ID + product ID + serial number**, with the **device path** as the tie-break when
 the serial is missing or two devices share one. Vizlet files store this identity, so a Vizlet finds its device

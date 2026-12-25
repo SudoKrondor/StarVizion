@@ -1,7 +1,7 @@
-//! The app's own small settings files, in `StarVizion/` in the per-user config folder
-//! (`~/.config` on Linux, `%APPDATA%` on Windows): `youtube.json`, `shown-vizlets.json`, and
-//! each device's `.svdevice` file in `Devices`.
-//! Each is JSON with the shared format version first (D28), written whole to a temporary file
+//! The app's own small settings files, `youtube.json` and `ui-layout.json`, in the folder
+//! [`crate::folders`] says. What the user makes is in the database instead; these stay out of it
+//! (Krondor, 2026-12-24, D77).
+//! Each is JSON with a format version first (D28), written whole to a temporary file
 //! and renamed into place, so a crash never leaves half a file. Only their owner can read them,
 //! as one holds the YouTube API key.
 
@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
-use directories::BaseDirs;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use starvizion_model::FORMAT_VERSION;
+
+/// The format version every settings file carries.
+const FORMAT_VERSION: u64 = 2;
 
 /// A file as written: the format version, then the settings' own fields.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -22,12 +23,6 @@ struct Versioned<T> {
     format: u64,
     #[serde(flatten)]
     settings: T,
-}
-
-/// Where the settings file `name` lives.
-pub fn path(name: &str) -> Result<PathBuf, String> {
-    let base = BaseDirs::new().ok_or("the per-user config folder could not be found")?;
-    Ok(base.config_dir().join("StarVizion").join(name))
 }
 
 /// The settings in `path`; `None` if nothing was saved there yet.

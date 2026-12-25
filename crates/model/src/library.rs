@@ -1,24 +1,67 @@
-//! The User Library in memory, by id: the Vizlets, and the Synapses, Engrams and NeuroNodes their
-//! graphs refer to.
+//! What the user made, in memory, by id. Only the Vizlets in use are here in full, with the
+//! Synapses, Engrams and NeuroNodes their graphs refer to; of the others there is only a
+//! [`VizletSummary`] (D77).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::{
-    Engram, EngramId, Item, ItemId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse,
-    SynapseId, Vizlet, VizletId, checked_name,
+    Engram, EngramId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse, SynapseId, Vizlet,
+    VizletId, checked_name,
 };
 
-/// Every Vizlet, and everything a graph can refer to, by id. Files are read into it once at start, so nothing on the
-/// render thread touches a file.
+/// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
+/// touches the database.
 #[derive(Debug, Clone, Default)]
 pub struct Library {
     synapses: HashMap<SynapseId, Synapse>,
     engrams: HashMap<EngramId, Engram>,
     neuronodes: HashMap<NeuroNodeId, NeuroNode>,
+    /// The loaded ones.
     vizlets: HashMap<VizletId, Vizlet>,
+    /// The ones that are only in the database.
+    not_loaded: HashMap<VizletId, VizletSummary>,
+}
+
+/// One thing the user builds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Synapse(Synapse),
+    Engram(Engram),
+    NeuroNode(NeuroNode),
+    Vizlet(Vizlet),
+}
+
+/// What is known of a Vizlet that is not loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VizletSummary {
+    pub id: VizletId,
+    pub name: String,
+    /// Its window opens by itself when StarVizion starts (D49).
+    pub open_at_start: bool,
+}
+
+/// A Vizlet with the Synapses, Engrams and NeuroNodes of its graph: what is saved, and read back,
+/// as one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WholeVizlet {
+    pub vizlet: Vizlet,
+    pub synapses: Vec<Synapse>,
+    pub engrams: Vec<Engram>,
+    pub neuronodes: Vec<NeuroNode>,
 }
 
 impl Library {
+    /// A library with none of its Vizlets loaded.
+    pub fn of(vizlets: Vec<VizletSummary>) -> Library {
+        Library {
+            not_loaded: vizlets
+                .into_iter()
+                .map(|summary| (summary.id, summary))
+                .collect(),
+            ..Library::default()
+        }
+    }
+
     /// Adds a Synapse, replacing one with the same id.
     pub fn insert_synapse(&mut self, synapse: Synapse) {
         self.synapses.insert(synapse.id(), synapse);
@@ -36,7 +79,67 @@ impl Library {
 
     /// Adds a Vizlet, replacing one with the same id.
     pub fn insert_vizlet(&mut self, vizlet: Vizlet) {
+        self.not_loaded.remove(&vizlet.id());
         self.vizlets.insert(vizlet.id(), vizlet);
+    }
+
+    /// Adds a Vizlet as read from the database, with all its parts.
+    pub fn load(&mut self, whole: WholeVizlet) {
+        for synapse in whole.synapses {
+            self.insert_synapse(synapse);
+        }
+        for engram in whole.engrams {
+            self.insert_engram(engram);
+        }
+        for neuronode in whole.neuronodes {
+            self.insert_neuronode(neuronode);
+        }
+        self.insert_vizlet(whole.vizlet);
+    }
+
+    /// Takes a Vizlet that is no longer in use out of memory, with its parts. It stays known by
+    /// its name.
+    pub fn unload(&mut self, id: VizletId) {
+        let Some(vizlet) = self.vizlets.remove(&id) else {
+            return;
+        };
+        self.remove_parts(&vizlet);
+        let summary = VizletSummary {
+            id,
+            name: vizlet.name,
+            open_at_start: vizlet.window.open_at_start,
+        };
+        self.not_loaded.insert(id, summary);
+    }
+
+    /// Deletes a Vizlet, with the Synapses, Engrams and NeuroNodes of its graph. Returns whether
+    /// it was here.
+    pub fn remove_vizlet(&mut self, id: VizletId) -> bool {
+        if self.not_loaded.remove(&id).is_some() {
+            return true;
+        }
+        let Some(vizlet) = self.vizlets.remove(&id) else {
+            return false;
+        };
+        self.remove_parts(&vizlet);
+        true
+    }
+
+    fn remove_parts(&mut self, vizlet: &Vizlet) {
+        for node in vizlet.graph.nodes() {
+            match &node.kind {
+                NodeKind::Signal(_) | NodeKind::Source(_) => {}
+                NodeKind::Synapse(id) => {
+                    self.synapses.remove(id);
+                }
+                NodeKind::Engram(id) => {
+                    self.engrams.remove(id);
+                }
+                NodeKind::NeuroNode(id) => {
+                    self.neuronodes.remove(id);
+                }
+            }
+        }
     }
 
     pub fn synapse(&self, id: SynapseId) -> Option<&Synapse> {
@@ -51,48 +154,69 @@ impl Library {
         self.neuronodes.get(&id)
     }
 
+    /// A loaded Vizlet.
     pub fn vizlet(&self, id: VizletId) -> Option<&Vizlet> {
         self.vizlets.get(&id)
     }
 
-    /// Deletes a Vizlet, with the Synapses, Engrams and NeuroNodes of its graph that no other
-    /// Vizlet uses: each Vizlet has its own (D44), so nothing else could show them. Returns the
-    /// ids of everything deleted, the Vizlet last, for their files to be deleted; nothing if the
-    /// Vizlet is not here.
-    pub fn remove_vizlet(&mut self, id: VizletId) -> Vec<ItemId> {
-        let Some(vizlet) = self.vizlets.remove(&id) else {
-            return Vec::new();
+    /// A loaded Vizlet with a copy of all its parts, to be saved.
+    pub fn whole_vizlet(&self, id: VizletId) -> Option<WholeVizlet> {
+        let vizlet = self.vizlet(id)?.clone();
+        let mut whole = WholeVizlet {
+            vizlet,
+            synapses: Vec::new(),
+            engrams: Vec::new(),
+            neuronodes: Vec::new(),
         };
-        let used_elsewhere: HashSet<&NodeKind> = self
-            .vizlets
-            .values()
-            .flat_map(|other| other.graph.nodes().iter().map(|node| &node.kind))
-            .collect();
-        let mut removed = Vec::new();
-        for node in vizlet.graph.nodes() {
-            if used_elsewhere.contains(&node.kind) {
-                continue;
-            }
-            let gone = match node.kind {
-                NodeKind::Signal(_) | NodeKind::Source(_) => None,
-                NodeKind::Synapse(item) => {
-                    self.synapses.remove(&item).map(|_| ItemId::Synapse(item))
+        for node in whole.vizlet.graph.nodes() {
+            match &node.kind {
+                NodeKind::Signal(_) | NodeKind::Source(_) => {}
+                NodeKind::Synapse(id) => whole.synapses.extend(self.synapse(*id).cloned()),
+                NodeKind::Engram(id) => whole.engrams.extend(self.engram(*id).cloned()),
+                NodeKind::NeuroNode(id) => {
+                    whole.neuronodes.extend(self.neuronode(*id).cloned());
                 }
-                NodeKind::Engram(item) => self.engrams.remove(&item).map(|_| ItemId::Engram(item)),
-                NodeKind::NeuroNode(item) => self
-                    .neuronodes
-                    .remove(&item)
-                    .map(|_| ItemId::NeuroNode(item)),
-            };
-            removed.extend(gone);
+            }
         }
-        removed.push(ItemId::Vizlet(id));
-        removed
+        Some(whole)
     }
 
-    /// Every Vizlet, in no particular order.
-    pub fn vizlets(&self) -> impl Iterator<Item = &Vizlet> {
-        self.vizlets.values()
+    /// The loaded Vizlet `item` belongs to; `None` for a part no graph uses, such as one whose
+    /// node was removed.
+    pub fn vizlet_of(&self, item: &Item) -> Option<VizletId> {
+        let kind = match item {
+            Item::Vizlet(vizlet) => return Some(vizlet.id()),
+            Item::Synapse(synapse) => NodeKind::Synapse(synapse.id()),
+            Item::Engram(engram) => NodeKind::Engram(engram.id()),
+            Item::NeuroNode(neuronode) => NodeKind::NeuroNode(neuronode.id()),
+        };
+        self.vizlets
+            .values()
+            .find(|vizlet| vizlet.graph.nodes().iter().any(|node| node.kind == kind))
+            .map(Vizlet::id)
+    }
+
+    /// The Vizlets that are loaded, in no particular order.
+    pub fn loaded_vizlets(&self) -> impl Iterator<Item = VizletId> + '_ {
+        self.vizlets.keys().copied()
+    }
+
+    /// Every Vizlet's name, loaded or not, in no particular order.
+    pub fn vizlet_names(&self) -> impl Iterator<Item = (VizletId, &str)> {
+        let loaded = self
+            .vizlets
+            .values()
+            .map(|vizlet| (vizlet.id(), vizlet.name.as_str()));
+        let not_loaded = self
+            .not_loaded
+            .values()
+            .map(|summary| (summary.id, summary.name.as_str()));
+        loaded.chain(not_loaded)
+    }
+
+    /// Whether there is such a Vizlet, loaded or not.
+    pub fn has_vizlet(&self, id: VizletId) -> bool {
+        self.vizlets.contains_key(&id) || self.not_loaded.contains_key(&id)
     }
 
     /// The name `typed` gives the Vizlet `id`, or `None` if that is its name already.
@@ -106,67 +230,16 @@ impl Library {
         typed: &str,
     ) -> Result<Option<String>, NameError> {
         let unchanged = self
-            .vizlet(id)
-            .is_some_and(|vizlet| vizlet.name == typed.trim());
+            .vizlet_names()
+            .any(|(other, name)| other == id && name == typed.trim());
         if unchanged {
             return Ok(None);
         }
         let others = self
-            .vizlets()
-            .filter(|vizlet| vizlet.id() != id)
-            .map(|vizlet| vizlet.name.as_str());
+            .vizlet_names()
+            .filter(|&(other, _)| other != id)
+            .map(|(_, name)| name);
         checked_name(typed, others).map(Some)
-    }
-
-    /// Gives every Vizlet its own Synapses, Engrams and NeuroNodes: where files make two Vizlets
-    /// use one, the oldest Vizlet keeps it and the others get copies (D44). Returns what is new
-    /// or changed, to be saved; nothing when nothing was shared.
-    pub fn separate_vizlets(&mut self) -> Vec<Item> {
-        let mut vizlets: Vec<Vizlet> = self.vizlets.values().cloned().collect();
-        // WHY: the map has no order; the id settles two Vizlets made in the same second.
-        vizlets.sort_by_cached_key(|vizlet| (vizlet.created(), vizlet.id().to_string()));
-        let mut used: HashSet<NodeKind> = HashSet::new();
-        let mut changed = Vec::new();
-        for mut vizlet in vizlets {
-            let before = changed.len();
-            for kind in vizlet.graph.kinds_mut() {
-                if used.insert(kind.clone()) {
-                    continue;
-                }
-                if let Some((copy, item)) = self.copy_item(kind) {
-                    *kind = copy;
-                    changed.push(item);
-                }
-            }
-            if changed.len() > before {
-                self.insert_vizlet(vizlet.clone());
-                changed.push(Item::Vizlet(vizlet));
-            }
-        }
-        changed
-    }
-
-    /// Adds a copy of the item `kind` refers to. `None` for a Signal, which is the graph's own,
-    /// and for an item that is not in the library.
-    fn copy_item(&mut self, kind: &NodeKind) -> Option<(NodeKind, Item)> {
-        match kind {
-            NodeKind::Signal(_) | NodeKind::Source(_) => None,
-            NodeKind::Synapse(id) => {
-                let copy = self.synapse(*id)?.duplicate();
-                self.insert_synapse(copy.clone());
-                Some((NodeKind::Synapse(copy.id()), Item::Synapse(copy)))
-            }
-            NodeKind::Engram(id) => {
-                let copy = self.engram(*id)?.duplicate();
-                self.insert_engram(copy.clone());
-                Some((NodeKind::Engram(copy.id()), Item::Engram(copy)))
-            }
-            NodeKind::NeuroNode(id) => {
-                let copy = self.neuronode(*id)?.duplicate();
-                self.insert_neuronode(copy.clone());
-                Some((NodeKind::NeuroNode(copy.id()), Item::NeuroNode(copy)))
-            }
-        }
     }
 }
 
@@ -192,11 +265,15 @@ mod tests {
 
     #[test]
     fn a_vizlet_takes_a_trimmed_name_that_no_other_vizlet_has() {
-        let mut library = Library::default();
+        let throttle = vizlet("Throttle");
+        let mut library = Library::of(vec![VizletSummary {
+            id: throttle.id(),
+            name: throttle.name.clone(),
+            open_at_start: false,
+        }]);
         let stick = vizlet("Stick");
         let id = stick.id();
         library.insert_vizlet(stick);
-        library.insert_vizlet(vizlet("Throttle"));
         library.insert_synapse(Synapse::new("Gear"));
 
         let named = |typed| library.new_name_of_vizlet(id, typed);
@@ -206,7 +283,24 @@ mod tests {
         assert_eq!(named("   "), Err(NameError::Blank));
         assert_eq!(
             named("Throttle"),
-            Err(NameError::Taken("Throttle".to_owned()))
+            Err(NameError::Taken("Throttle".to_owned())),
+            "one that is not loaded"
         );
+    }
+
+    #[test]
+    fn an_unloaded_vizlet_is_known_by_its_name_only() {
+        let mut library = Library::default();
+        let stick = vizlet("Stick");
+        let id = stick.id();
+        library.insert_vizlet(stick);
+
+        library.unload(id);
+
+        assert_eq!(library.vizlet(id), None);
+        assert!(library.has_vizlet(id));
+        assert_eq!(library.vizlet_names().collect::<Vec<_>>(), [(id, "Stick")]);
+        assert!(library.remove_vizlet(id));
+        assert!(!library.has_vizlet(id));
     }
 }

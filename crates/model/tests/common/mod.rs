@@ -1,13 +1,13 @@
-//! What the file tests share: a folder of their own, and a small Stick Dot Vizlet to save.
+//! What the database tests share: a folder of their own, and a small Stick Dot Vizlet to save.
 
 use std::num::NonZeroU16;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use starvizion_model::{
     Anchor, CaptureBackground, DeviceIdentity, Endpoint, Engram, Gradient, GradientStop,
-    GraphPosition, Item, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset, Rgba,
-    RowsView, SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WindowPosition,
-    WindowSettings, WindowSize,
+    GraphPosition, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset, Rgba, RowsView,
+    SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -23,18 +23,9 @@ impl TempFolder {
         TempFolder(path)
     }
 
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-
-    /// The names of the files in the folder, sorted.
-    pub fn file_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(&self.0)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        names.sort();
-        names
+    /// Where the test's database goes.
+    pub fn database(&self) -> PathBuf {
+        self.0.join("starvizion.db")
     }
 }
 
@@ -118,13 +109,13 @@ impl StickDot {
         }
     }
 
-    pub fn items(&self) -> [Item; 4] {
-        [
-            Item::Synapse(self.synapse.clone()),
-            Item::Engram(self.engram.clone()),
-            Item::NeuroNode(self.neuronode.clone()),
-            Item::Vizlet(self.vizlet.clone()),
-        ]
+    pub fn whole(&self) -> WholeVizlet {
+        WholeVizlet {
+            vizlet: self.vizlet.clone(),
+            synapses: vec![self.synapse.clone()],
+            engrams: vec![self.engram.clone()],
+            neuronodes: vec![self.neuronode.clone()],
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 //! The Library view, the landing page: Vizlets, HoloFrames and Properties, in thirds
 //! (`docs/ui-layout.md`, Library View). Until the Library view slice, the Vizlets pane is a plain
-//! list of the Vizlets read from the User Library: each with a play button that switches its
+//! list of every Vizlet: each with a play button that switches its
 //! window on or off and its ON/OFF status; double-clicking a name opens it in the Editor; its
 //! "more" menu renames it in place, or deletes it after asking.
 
@@ -17,7 +17,7 @@ pub enum LibraryAction {
     Open(VizletId),
     /// Switch its window on (`true`) or off.
     Show(VizletId, bool),
-    /// Delete it for good, with its file; the user has confirmed.
+    /// Delete it for good; the user has confirmed.
     Delete(VizletId),
     /// Give it this name, already checked and not its name now.
     Rename(VizletId, String),
@@ -57,8 +57,8 @@ fn pane(ui: &mut Ui, title: &str, empty: &str) {
 
 fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<LibraryAction> {
     let mut vizlets: Vec<(&str, VizletId)> = library
-        .vizlets()
-        .map(|vizlet| (vizlet.name.as_str(), vizlet.id()))
+        .vizlet_names()
+        .map(|(id, name)| (name, id))
         .collect();
     if vizlets.is_empty() {
         pane(ui, "Vizlets", "No Vizlets yet.");
@@ -214,8 +214,8 @@ fn confirm_delete(ui: &mut Ui, name: &str) -> Option<bool> {
         ui.set_max_width(360.0);
         ui.heading("Delete this Vizlet?");
         ui.label(format!(
-            "Are you sure? \"{name}\" and its file are deleted from the User Library for good, \
-             with its own Synapses, Engrams and NeuroNodes. Its window closes."
+            "Are you sure? \"{name}\" is deleted for good, with everything in it. Its window \
+             closes."
         ));
         ui.add_space(8.0);
         ui.horizontal(|ui| {

@@ -39,7 +39,7 @@ as any third-party plugin and shipped with StarVizion already installed. It stay
 | Path | What it is |
 |---|---|
 | `crates/starvizion` | The application: wires everything together and hosts the editor |
-| `crates/model` | Vizlets, NeuroNodes, HoloFrames, and their files |
+| `crates/model` | Vizlets, NeuroNodes, HoloFrames, and the database they are saved in |
 | `crates/starcalc` | The StarCalc expression language |
 | `crates/input` | Controllers (SDL3 joystick API), mouse, and opt-in keyboard capture, published as Signals |
 | `crates/render` | Composes a frame and presents it on the desktop |

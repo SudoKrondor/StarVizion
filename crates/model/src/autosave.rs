@@ -1,25 +1,25 @@
-//! Saving as things change, with no Save button (D24): each change is handed to a saver thread,
-//! which writes everything changed a short delay after the first unsaved change. Files are never
-//! written on the caller's thread, so the render thread never waits on a disk.
+//! Saving as things change, with no Save button (D24): each change is handed to a thread of its
+//! own, which writes everything changed a short delay after the first unsaved change. That thread
+//! owns the database, so it also reads the Vizlets that are opened or switched on later. The
+//! caller's thread never waits on a disk.
 //!
-//! A delete that could not be done is tried again with every save and when the thread starts,
-//! and reported until it is done (D51).
+//! What could not be saved is kept and tried again until it is.
 
-use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::{DeleteProblem, FileError, Item, ItemId, LibraryFolder};
+use crate::database::Changes;
+use crate::{Database, DatabaseError, DeviceNaming, ReadVizlet, VizletId, WholeVizlet};
 
-/// The saver thread, owning the User Library folder. Dropping it writes whatever is still
-/// unsaved, then stops the thread.
+/// The thread that owns the database. Dropping it writes whatever is still unsaved, then stops
+/// the thread.
 pub struct Autosave {
     messages: Sender<Message>,
-    /// Written by the saver thread, read by whoever shows it.
+    loaded: Receiver<Loaded>,
+    /// Written by the thread, read by whoever shows it.
     status: Arc<Mutex<SaveStatus>>,
     saver: Option<JoinHandle<()>>,
 }
@@ -30,70 +30,70 @@ pub enum SaveStatus {
     Saved,
     /// Changes are waiting for the delay to pass.
     Saving,
-    /// These items could not be written, or these files of deleted items could not be removed,
-    /// at the last attempt. They are tried again with the next change, a delete also at the next
-    /// start, and stay here until they are done.
-    Failed(Vec<SaveFailure>),
+    /// Why each thing could not be saved at the last attempt. They are tried again until they
+    /// are.
+    Failed(Vec<String>),
 }
 
-/// One item that could not be written, or one deleted item's file that could not be removed, and
-/// why.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SaveFailure {
-    pub attempt: Attempt,
-    /// The item's name; for a delete, its file's name.
-    pub item: String,
-    pub file: PathBuf,
-    pub reason: String,
+/// The answer to [`Autosave::load`].
+#[derive(Debug)]
+pub struct Loaded {
+    pub id: VizletId,
+    pub vizlet: Result<ReadVizlet, DatabaseError>,
 }
 
-/// What a [`SaveFailure`] was trying to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Attempt {
-    Save,
-    Delete,
+/// When things are written.
+#[derive(Debug, Clone, Copy)]
+pub struct Delays {
+    /// How long after the first unsaved change.
+    pub save: Duration,
+    /// How long after a failed save it is tried again.
+    pub retry: Duration,
 }
 
 enum Message {
-    Changed(Box<Item>),
-    Deleted(ItemId),
+    Changed(Box<WholeVizlet>),
+    Deleted(VizletId),
+    Shown(Vec<VizletId>),
+    Names(Vec<DeviceNaming>),
+    Load(VizletId),
     Stop,
 }
 
-/// The saver thread's own state.
+/// The thread's own state.
 struct Saver<R> {
-    folder: LibraryFolder,
-    delay: Duration,
-    /// The latest version of each changed item.
-    pending: HashMap<ItemId, Item>,
-    /// The items that could not be written at the last save.
-    save_failures: Vec<SaveFailure>,
-    /// The deletes still owed, as of the last delete or retry.
-    delete_failures: Vec<SaveFailure>,
+    database: Database,
+    delays: Delays,
+    /// What is not saved yet, the latest of each.
+    pending: Changes,
+    /// When `pending` is to be written.
+    due: Option<Instant>,
+    loaded: Sender<Loaded>,
     status: Arc<Mutex<SaveStatus>>,
     report: R,
 }
 
 impl Autosave {
-    /// Starts the saver thread. `report` is called on that thread whenever the status changes,
-    /// for example to log a failure and ask for a repaint.
+    /// Starts the thread. `report` is called on it whenever the status changes and whenever a
+    /// Vizlet was loaded, for example to log a failure and ask for a repaint.
     ///
     /// # Errors
     ///
     /// If the operating system cannot start a thread.
     pub fn start(
-        folder: LibraryFolder,
-        delay: Duration,
+        database: Database,
+        delays: Delays,
         report: impl Fn(&SaveStatus) + Send + 'static,
     ) -> io::Result<Autosave> {
         let (messages, received) = mpsc::channel();
+        let (loaded, answers) = mpsc::channel();
         let status = Arc::new(Mutex::new(SaveStatus::Saved));
         let saver = Saver {
-            folder,
-            delay,
-            pending: HashMap::new(),
-            save_failures: Vec::new(),
-            delete_failures: Vec::new(),
+            database,
+            delays,
+            pending: Changes::default(),
+            due: None,
+            loaded,
             status: Arc::clone(&status),
             report,
         };
@@ -102,25 +102,42 @@ impl Autosave {
             .spawn(move || saver.run(&received))?;
         Ok(Autosave {
             messages,
+            loaded: answers,
             status,
             saver: Some(handle),
         })
     }
 
-    /// Hands over the item as it is now, to be written after the delay. Never blocks.
-    pub fn mark_dirty(&self, item: Item) {
-        self.messages
-            .send(Message::Changed(Box::new(item)))
-            .expect("the saver thread runs until the Autosave is dropped");
+    /// Hands over a Vizlet as it is now, to be written after the delay. Never blocks.
+    pub fn vizlet_changed(&self, vizlet: WholeVizlet) {
+        self.send(Message::Changed(Box::new(vizlet)));
     }
 
-    /// Deletes the item for good, on the saver thread, and drops any change to it still waiting.
-    /// Never blocks. A file that cannot be removed is reported as a failure until it is, and the
-    /// item never loads again (D51).
-    pub fn delete(&self, id: ItemId) {
-        self.messages
-            .send(Message::Deleted(id))
-            .expect("the saver thread runs until the Autosave is dropped");
+    /// Deletes a Vizlet for good, with everything in it, and drops any change to it still
+    /// waiting. Never blocks.
+    pub fn delete(&self, id: VizletId) {
+        self.send(Message::Deleted(id));
+    }
+
+    /// Hands over which Vizlets are on now. Never blocks.
+    pub fn shown_changed(&self, shown: Vec<VizletId>) {
+        self.send(Message::Shown(shown));
+    }
+
+    /// Hands over all the names of devices and Signals as they are now. Never blocks.
+    pub fn names_changed(&self, names: Vec<DeviceNaming>) {
+        self.send(Message::Names(names));
+    }
+
+    /// Asks for a Vizlet to be read. Never blocks; the answer comes in [`Autosave::loaded`], with
+    /// every change handed over before this in it, saved or not.
+    pub fn load(&self, id: VizletId) {
+        self.send(Message::Load(id));
+    }
+
+    /// The Vizlets read since the last call.
+    pub fn loaded(&self) -> impl Iterator<Item = Loaded> + '_ {
+        self.loaded.try_iter()
     }
 
     pub fn status(&self) -> SaveStatus {
@@ -128,6 +145,12 @@ impl Autosave {
             .lock()
             .expect("the saver thread never panics while holding the status")
             .clone()
+    }
+
+    fn send(&self, message: Message) {
+        self.messages
+            .send(message)
+            .expect("the saver thread runs until the Autosave is dropped");
     }
 }
 
@@ -146,80 +169,75 @@ impl Drop for Autosave {
 
 impl<R: Fn(&SaveStatus)> Saver<R> {
     fn run(mut self, messages: &Receiver<Message>) {
-        // WHY: deletes owed from an earlier run are tried at once, and shown until they are done.
-        self.retry_deletes();
-        self.show_failures();
-        let mut due: Option<Instant> = None;
         loop {
-            let message = match due {
+            // WHY: checked first, so a steady stream of changes never puts a save off.
+            if self.due.is_some_and(|due| due <= Instant::now()) {
+                self.save();
+            }
+            let message = match self.due {
                 None => messages.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 Some(due) => messages.recv_timeout(due.saturating_duration_since(Instant::now())),
             };
             match message {
-                Ok(Message::Changed(item)) => {
-                    self.pending.insert(item.id(), *item);
-                    due.get_or_insert_with(|| Instant::now() + self.delay);
-                    if self.status() == SaveStatus::Saved {
-                        self.set_status(SaveStatus::Saving);
-                    }
-                }
-                Ok(Message::Deleted(id)) => {
-                    self.pending.remove(&id);
-                    let problems = self.folder.delete(id);
-                    self.delete_failures = problems.iter().map(SaveFailure::of_delete).collect();
-                    self.show_failures();
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    self.save_pending();
-                    due = None;
-                }
+                Ok(Message::Load(id)) => self.load(id),
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => {
-                    self.save_pending();
+                    if !self.pending.is_empty() {
+                        self.save();
+                    }
                     return;
                 }
+                // WHY: due now; saved at the top of the loop.
+                Err(RecvTimeoutError::Timeout) => {}
+                Ok(change) => self.keep(change),
             }
         }
     }
 
-    /// Writes every pending item, the ones that fail staying pending, and tries the deletes still
-    /// owed again.
-    fn save_pending(&mut self) {
-        let mut failures = Vec::new();
-        let folder = &mut self.folder;
-        self.pending.retain(|_, item| match folder.save(item) {
-            Ok(()) => false,
-            Err(error) => {
-                failures.push(SaveFailure::new(item, &error));
-                true
+    /// Keeps a change until it is saved.
+    fn keep(&mut self, change: Message) {
+        match change {
+            Message::Changed(vizlet) => {
+                self.pending.vizlets.insert(vizlet.vizlet.id(), *vizlet);
             }
-        });
-        self.save_failures = failures;
-        self.retry_deletes();
-        self.show_failures();
+            Message::Deleted(id) => {
+                self.pending.vizlets.remove(&id);
+                self.pending.deleted.insert(id);
+            }
+            Message::Shown(shown) => self.pending.shown = Some(shown),
+            Message::Names(names) => self.pending.names = Some(names),
+            Message::Load(_) | Message::Stop => return,
+        }
+        let soon = Instant::now() + self.delays.save;
+        self.due = Some(self.due.map_or(soon, |due| due.min(soon)));
+        // WHY: a failure stays on show until a save succeeds.
+        if self.status() == SaveStatus::Saved {
+            self.set_status(SaveStatus::Saving);
+        }
     }
 
-    fn retry_deletes(&mut self) {
-        let problems = self.folder.retry_deletes();
-        self.delete_failures = problems.iter().map(SaveFailure::of_delete).collect();
-    }
-
-    /// Shows the failures of the last save and the deletes still owed; when there are none,
-    /// whether changes are still waiting.
-    fn show_failures(&self) {
-        let failures: Vec<SaveFailure> = self
-            .save_failures
-            .iter()
-            .chain(&self.delete_failures)
-            .cloned()
-            .collect();
-        let status = if !failures.is_empty() {
-            SaveStatus::Failed(failures)
-        } else if self.pending.is_empty() {
-            SaveStatus::Saved
+    fn save(&mut self) {
+        let failures = self.database.save(&mut self.pending);
+        if failures.is_empty() {
+            self.due = None;
+            self.set_status(SaveStatus::Saved);
         } else {
-            SaveStatus::Saving
+            self.due = Some(Instant::now() + self.delays.retry);
+            self.set_status(SaveStatus::Failed(failures));
+        }
+    }
+
+    fn load(&mut self, id: VizletId) {
+        let vizlet = match self.pending.vizlets.get(&id) {
+            // WHY: newer than what the database has, which it may not even get for a while.
+            Some(unsaved) => Ok(ReadVizlet {
+                vizlet: unsaved.clone(),
+                problems: Vec::new(),
+            }),
+            None => self.database.read_vizlet(id),
         };
-        self.set_status(status);
+        // WHY: sending fails only when the Autosave is being dropped, and then no one asks.
+        let _ = self.loaded.send(Loaded { id, vizlet });
+        (self.report)(&self.status());
     }
 
     fn status(&self) -> SaveStatus {
@@ -242,57 +260,5 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
             *current = status.clone();
         }
         (self.report)(&status);
-    }
-}
-
-impl SaveFailure {
-    fn new(item: &Item, error: &FileError) -> SaveFailure {
-        SaveFailure {
-            attempt: Attempt::Save,
-            item: item.name().to_owned(),
-            file: error.path.clone(),
-            reason: error.kind.to_string(),
-        }
-    }
-
-    fn of_delete(problem: &DeleteProblem) -> SaveFailure {
-        let (attempt, item, error) = match problem {
-            DeleteProblem::FileKept(error) => {
-                let file = error.path.file_name().unwrap_or_default();
-                (Attempt::Delete, file.to_string_lossy().into_owned(), error)
-            }
-            DeleteProblem::ListNotWritten(error) => (
-                Attempt::Save,
-                "the list of files still to delete".to_owned(),
-                error,
-            ),
-        };
-        SaveFailure {
-            attempt,
-            item,
-            file: error.path.clone(),
-            reason: error.kind.to_string(),
-        }
-    }
-}
-
-impl std::fmt::Display for SaveFailure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.attempt {
-            Attempt::Save => write!(
-                f,
-                "could not save \"{}\" to {}: {}",
-                self.item,
-                self.file.display(),
-                self.reason
-            ),
-            Attempt::Delete => write!(
-                f,
-                "could not delete {}, the file of a deleted item: {}; it is tried again until it \
-                 is gone",
-                self.file.display(),
-                self.reason
-            ),
-        }
     }
 }

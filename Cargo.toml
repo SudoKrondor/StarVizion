@@ -48,7 +48,11 @@ serde = { version = "1.0", features = ["derive"] }
 uuid = { version = "1.29", features = ["v4", "serde"] }
 # WHY: stored dates are ISO 8601 UTC timestamps (D28, D29). Only `std` and `serde`: no time zone database.
 jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
-# WHY: every file in the User Library is JSON (docs/holoframes-and-persistence.md, Vizlet Persistence).
+# WHY: everything the user makes is in one SQLite database (D77). `bundled` builds SQLite into the program, so there is
+# nothing to install; it needs a C compiler, as SDL does. No default features: `cache` keeps prepared statements,
+# `fallible_uint` takes a `usize`, a place in a list.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+# WHY: the app's own small settings files, the window layout and the YouTube key, are JSON (D77).
 serde_json = "1.0"
 # WHY: Vizlet windows are drawn outside eframe, on StarVizion's own winit event loop with their own OpenGL
 # contexts (D47, crates/starvizion/src/own_window.rs). All are the versions eframe 0.37 already builds with; the x11, glx and wayland features are for Linux, where eframe itself

@@ -35,8 +35,7 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
 ## The Database (0.5)
 
 *Alan, 2026-12-23, and Krondor, 2026-12-24 ([D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database), [D78](DECISIONS.md#d78-after-05-export-import-and-backups)). Built in slice 3 of the
-[refactor brief](build-plan/refactor.md#the-database), which has the proposed tables and the questions Krondor answers
-first. The full text is in [the refactor plan](StarVizion-Refactor-Plan.md), sections 1.6a and 1.6b.*
+[refactor brief](build-plan/refactor.md#the-database) (2026-12-24), which describes the tables. The full text is in [the refactor plan](StarVizion-Refactor-Plan.md), sections 1.6a and 1.6b.*
 
 - **One SQLite database** holds the Vizlets with all their parts, the Library, and the templates in a read-only section.
 - **Every part belongs to one** Vizlet, Library item or template. Using or copying makes new parts, and deleting a node
@@ -47,12 +46,16 @@ first. The full text is in [the refactor plan](StarVizion-Refactor-Plan.md), sec
   in full.
 - **A new layout converts the database, after making a copy.** Nothing stored before the database is kept, and no
   importer is written.
-- **A damaged database** is reported, left where it is, and never replaced without asking.
+- **A damaged database** is reported, left where it is, and never replaced without asking. Starting a new one renames
+  the old one and keeps it.
+- **Where it is:** `StarVizion/starvizion.db` in the per-user data folder (`~/.local/share` on Linux, `%APPDATA%` on
+  Windows). The YouTube key (`youtube.json`) and the window layout (`ui-layout.json`) are outside it, in `StarVizion` in
+  the per-user config folder.
 - **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups.
 
 ## Vizlet Persistence
 
-> **Replaced for 0.5** by [the database](#the-database-05), in slice 3 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. That there is no unsaved state, that writes happen off the render thread, and that names are unique per kind in the Library only stand.
+> **Replaced for 0.5** by [the database](#the-database-05), in slice 3 of the [refactor brief](build-plan/refactor.md), 2026-12-24. What follows is how the app worked before, and the code for it is gone. That there is no unsaved state, that writes happen off the render thread, and that names are unique per kind in the Library only stand.
 
 Every Vizlet is stored as its own document file. There is no unsaved state — edits are written immediately (with debouncing to avoid excessive disk writes). This file is the single source of truth for that Vizlet.
 

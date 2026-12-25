@@ -4,8 +4,8 @@
 
 `crates/model` holds what the user builds as plain data: Synapses, NeuroNodes, Vizlets (with their window settings
 and graph) and HoloFrames. It works out what the design derives (Sensory or Motor, Live or Static, graph errors,
-evaluation order) and reads and writes the user's files: one file per Synapse, per NeuroNode and per Vizlet, until
-[Refactor 3](refactor.md) puts them in one database. It knows nothing about rendering, devices or windows.
+evaluation order) and reads and saves them in one database
+(since [Refactor 3](refactor.md#the-database); before that, one file per Synapse, per NeuroNode and per Vizlet). It knows nothing about rendering, devices or windows.
 
 ## Sources
 
@@ -17,6 +17,10 @@ evaluation order) and reads and writes the user's files: one file per Synapse, p
 - `docs/CODING_STANDARD.md`: typed serde structs, `#![forbid(unsafe_code)]`, dependencies point towards `model`.
 
 ## Built
+
+*Refactor slice 3 (2026-12-24) removed the files of the User Library and everything that read them (`files.rs`,
+`user_library.rs`, `.svdevice` and `shown-vizlets.json`). Rows here that name them describe how it was; what replaced
+them is in the Built table of [refactor.md](refactor.md#built).*
 
 | Path | What it is | Slice |
 |---|---|---|

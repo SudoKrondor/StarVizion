@@ -149,7 +149,7 @@ pub enum Badge {
 /// the piece itself; on a filled slot, the piece plugged in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameOf {
-    /// A Signal: the name goes to its device's `.svdevice` file (D45).
+    /// A Signal: the name belongs to its device (D43).
     Signal(Signal),
     /// The Synapse, Engram or NeuroNode of this node, in this Vizlet only (D44).
     Item(NodeId),

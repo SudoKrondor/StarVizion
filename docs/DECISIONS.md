@@ -1787,8 +1787,31 @@ ending `.svcortex` for export.
 memory; only Vizlets that are on or open are loaded in full; a damaged database is reported and never replaced without
 asking; the theme and the window's layout stay outside.
 
-*Open, for Krondor in slice 3:* whether the theme and the window's layout go into the database too, the key, and the
-fields the proposed tables lack ([refactor brief](build-plan/refactor.md#open-questions)).
+**How it is built** (*Krondor, 2026-12-24, before slice 3; built the same day in `crates/model/src/database.rs`*)
+
+- **Upgrades as in Elite Intel,** where they are proven from version 0.5 to 2.0: numbered SQL scripts, run once each, in
+  order, and recorded by name in the database. A script runs completely or not at all.
+- **Before the first release** the database may be thrown away and started over. After it, never. The last three copies
+  made before a change of layout are kept.
+- **Real columns, no JSON.** We decide what the settings are, and plain SQL can change them later. What every node has is in
+  `nodes`; what one kind has is in a table of its own; lists have a row for each entry. This replaces the JSON `settings`
+  field of the plan. A plugin's values, whose names we cannot know, will have a row each.
+- **One file, and one thread that uses it.** Nothing is read or written while Vizlets are only being shown.
+- **A node that cannot be read** is listed in Problems, the rest of its Vizlet loads, and its rows stay as they are.
+- **Renaming a Signal** does not touch the Vizlets that are not in use. Wires hold the device, kind and number; the names in
+  formulas follow when a Vizlet is opened or turned on.
+- **A save that fails** (a full disk, a locked file) is shown in the top bar and tried again every 5 seconds. The change stays
+  in memory.
+- **A second StarVizion is refused** with a message, since two would write over each other's changes. `--data-folder FOLDER`
+  starts one with a folder of its own, for development.
+- **A damaged database, or one from a newer StarVizion,** is asked about. Starting a new one renames the old one and keeps it.
+- **Undo** stays in memory. **The pictures** on the cards go in the database, in a table of their own. **The templates** are
+  replaced all at once by a new version.
+- **Outside the database:** the YouTube key, the theme and the layout of the main window. The Twitch channel name will
+  probably be too. At worst the built-in ones are used.
+
+*Claude's choices within that:* `rusqlite` with SQLite built in (approved by Krondor), WAL, `synchronous=FULL`, foreign keys
+on, a wait of 5 seconds for a lock.
 
 **Replaces:** one file per item and the User Library folder (D28, D30, D45), the planned one file per Vizlet (D45, Model
 7), `.svdevice` files (D45), `pending-deletes.json` (D51), `shown-vizlets.json` (D49), a deleted node's item staying in

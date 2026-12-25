@@ -1,0 +1,572 @@
+//! Writing a Vizlet, with every part of it, in one transaction.
+
+use std::collections::HashSet;
+
+use rusqlite::{Transaction, params};
+
+use super::words::{self, Word};
+use crate::graph::NodeId;
+use crate::{
+    CaptureBackground, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION,
+    FIELD_TEXT, FIELD_X, FIELD_Y, ModeVisibility, Node, NodeKind, Paint, Point, Port, SettingValue,
+    Shape, Signal, SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
+};
+
+type Written = Result<(), rusqlite::Error>;
+
+/// Which node a row belongs to.
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    transaction: &'a Transaction<'a>,
+    item: &'a str,
+    node: u32,
+}
+
+pub(super) fn delete(transaction: &Transaction<'_>, id: VizletId) -> Written {
+    transaction.execute("DELETE FROM items WHERE id = ?1", [id.to_string()])?;
+    Ok(())
+}
+
+/// Takes the Vizlet's name away until [`vizlet`] gives it its new one. An id is no other
+/// Vizlet's name.
+pub(super) fn park_name(transaction: &Transaction<'_>, id: VizletId) -> Written {
+    transaction.execute("UPDATE items SET name = id WHERE id = ?1", [id.to_string()])?;
+    Ok(())
+}
+
+/// Puts `shown` in place of the list of Vizlets that are on. One that is not saved is left out.
+pub(super) fn shown(transaction: &Transaction<'_>, shown: &[VizletId]) -> Written {
+    transaction.execute("DELETE FROM shown_vizlets", [])?;
+    for (position, id) in shown.iter().enumerate() {
+        transaction.execute(
+            "INSERT INTO shown_vizlets (item_id, position) SELECT id, ?2 FROM items WHERE id = ?1",
+            (id.to_string(), position),
+        )?;
+    }
+    Ok(())
+}
+
+/// Puts `whole` in place of the Vizlet as it was. The nodes in `unread` are not in `whole`,
+/// because they could not be read: they keep their rows and their wires.
+pub(super) fn vizlet(
+    transaction: &Transaction<'_>,
+    whole: &WholeVizlet,
+    unread: Option<&HashSet<u32>>,
+) -> Written {
+    let vizlet = &whole.vizlet;
+    let item = &vizlet.id().to_string();
+    item_row(transaction, item, vizlet)?;
+    vizlet_rows(transaction, item, vizlet)?;
+    window_row(transaction, item, vizlet)?;
+    let kept = unread.map_or_else(Vec::new, |unread| unread.iter().copied().collect());
+    let kept_wires = remove_nodes(transaction, item, &kept)?;
+    for (number, group) in vizlet.graph.groups().iter().enumerate() {
+        transaction
+            .prepare_cached(
+                "INSERT INTO cortexes (item_id, number, name, is_open, x, y) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?
+            .execute(params![
+                item,
+                number,
+                group.name,
+                !group.collapsed,
+                group.collapsed_position.x,
+                group.collapsed_position.y,
+            ])?;
+    }
+    for node in vizlet.graph.nodes() {
+        node_rows(transaction, item, whole, node)?;
+    }
+    wires(transaction, item, vizlet, &kept_wires)
+}
+
+fn item_row(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
+    transaction.execute(
+        "INSERT INTO items (id, section, kind, name, created_at, changed_at) \
+         VALUES (?1, 'mine', 'vizlet', ?2, ?3, ?4) \
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, changed_at = excluded.changed_at",
+        params![
+            item,
+            vizlet.name,
+            vizlet.created().to_string(),
+            super::now()
+        ],
+    )?;
+    Ok(())
+}
+
+fn vizlet_rows(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
+    let (visibility, modes) = match &vizlet.visibility {
+        ModeVisibility::Always => ("always", &[][..]),
+        ModeVisibility::VisibleIn(modes) => ("visible_in", &modes[..]),
+        ModeVisibility::HiddenIn(modes) => ("hidden_in", &modes[..]),
+    };
+    let at = vizlet.graph.vizlet_node_position;
+    transaction.execute(
+        "INSERT OR REPLACE INTO vizlets \
+         (item_id, author, visibility, node_x, node_y, next_node) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            item,
+            vizlet.author,
+            visibility,
+            at.x,
+            at.y,
+            vizlet.graph.next_node
+        ],
+    )?;
+    transaction.execute("DELETE FROM vizlet_tags WHERE item_id = ?1", [item])?;
+    for (position, tag) in vizlet.tags.iter().enumerate() {
+        transaction.execute(
+            "INSERT INTO vizlet_tags (item_id, position, tag) VALUES (?1, ?2, ?3)",
+            params![item, position, tag],
+        )?;
+    }
+    transaction.execute("DELETE FROM vizlet_modes WHERE item_id = ?1", [item])?;
+    for (position, mode) in modes.iter().enumerate() {
+        transaction.execute(
+            "INSERT INTO vizlet_modes (item_id, position, mode) VALUES (?1, ?2, ?3)",
+            params![item, position, mode.0],
+        )?;
+    }
+    Ok(())
+}
+
+fn window_row(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
+    let window = &vizlet.window;
+    let background = match window.capture_background {
+        CaptureBackground::Transparent => None,
+        CaptureBackground::Solid(colour) => Some(colour.to_string()),
+    };
+    transaction.execute(
+        "INSERT OR REPLACE INTO windows \
+         (item_id, x, y, width, height, on_top, click_through, locked, overlay, capture_window, \
+          capture_background, open_at_start) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![
+            item,
+            window.position.x,
+            window.position.y,
+            window.size.width(),
+            window.size.height(),
+            window.always_on_top,
+            window.click_through,
+            window.locked,
+            window.overlay,
+            window.capture_window,
+            background,
+            window.open_at_start,
+        ],
+    )?;
+    Ok(())
+}
+
+/// A row of `wires`, without its place in the list.
+type WireRow = (Option<u32>, String, Option<u32>, u32, String, Option<u32>);
+
+/// Removes every node but `kept`, with all that hangs on them, and every Cortex. Returns the
+/// wires of the kept nodes, which go with the nodes at their other ends.
+fn remove_nodes(
+    transaction: &Transaction<'_>,
+    item: &str,
+    kept: &[u32],
+) -> Result<Vec<WireRow>, rusqlite::Error> {
+    let mut wires = Vec::new();
+    let mut numbers = transaction.prepare_cached("SELECT number FROM nodes WHERE item_id = ?1")?;
+    let numbers: Vec<u32> = numbers
+        .query_map([item], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    if !kept.is_empty() {
+        let mut rows = transaction.prepare_cached(
+            "SELECT from_node, from_port, from_pin, to_node, to_port, to_pin FROM wires \
+             WHERE item_id = ?1 ORDER BY position",
+        )?;
+        let mut rows = rows.query([item])?;
+        while let Some(row) = rows.next()? {
+            let wire: WireRow = row.try_into()?;
+            let from_kept = wire.0.is_some_and(|from| kept.contains(&from));
+            if from_kept || kept.contains(&wire.3) {
+                wires.push(wire);
+            }
+        }
+    }
+    transaction.execute("DELETE FROM wires WHERE item_id = ?1", [item])?;
+    transaction.execute("DELETE FROM cortexes WHERE item_id = ?1", [item])?;
+    let mut remove =
+        transaction.prepare_cached("DELETE FROM nodes WHERE item_id = ?1 AND number = ?2")?;
+    for number in numbers.iter().filter(|number| !kept.contains(number)) {
+        remove.execute(params![item, number])?;
+    }
+    Ok(wires)
+}
+
+fn node_rows(
+    transaction: &Transaction<'_>,
+    item: &str,
+    whole: &WholeVizlet,
+    node: &Node,
+) -> Written {
+    let place = Place {
+        transaction,
+        item,
+        node: node.id.0,
+    };
+    let missing =
+        || rusqlite::Error::ToSqlConversionFailure("one of its nodes is not in the library".into());
+    match &node.kind {
+        NodeKind::Signal(signal) => {
+            place.node(whole, node, "signal", None, "")?;
+            place.signal(signal)
+        }
+        NodeKind::Source(field) => {
+            place.node(whole, node, "source_field", None, "")?;
+            place.source_field(field)
+        }
+        NodeKind::Synapse(id) => {
+            let synapse = whole.synapses.iter().find(|synapse| synapse.id() == *id);
+            let synapse = synapse.ok_or_else(missing)?;
+            place.node(whole, node, "synapse", Some(id.to_string()), &synapse.name)?;
+            place.synapse(synapse)
+        }
+        NodeKind::Engram(id) => {
+            let engram = whole.engrams.iter().find(|engram| engram.id() == *id);
+            let engram = engram.ok_or_else(missing)?;
+            place.node(whole, node, "engram", Some(id.to_string()), &engram.name)?;
+            place.engram(engram)
+        }
+        NodeKind::NeuroNode(id) => {
+            let found = whole.neuronodes.iter().find(|found| found.id() == *id);
+            let neuronode = found.ok_or_else(missing)?;
+            let part = Some(id.to_string());
+            place.node(whole, node, "neuronode", part, &neuronode.name)?;
+            place.execute(
+                "INSERT INTO neuronodes (item_id, node, shown) VALUES (?1, ?2, ?3)",
+                params![item, place.node, neuronode.shown],
+            )
+        }
+    }
+}
+
+impl Place<'_> {
+    fn execute(&self, sql: &str, values: impl rusqlite::Params) -> Written {
+        self.transaction.prepare_cached(sql)?.execute(values)?;
+        Ok(())
+    }
+
+    fn node(
+        &self,
+        whole: &WholeVizlet,
+        node: &Node,
+        kind: &str,
+        part: Option<String>,
+        name: &str,
+    ) -> Written {
+        let graph = &whole.vizlet.graph;
+        let layer = graph.layers().iter().position(|&layer| layer == node.id);
+        let mut groups = graph.groups().iter();
+        let cortex = groups.position(|group| group.members.contains(&node.id));
+        self.execute(
+            "INSERT INTO nodes \
+             (item_id, number, kind, part_id, name, x, y, width, height, rows_view, layer, cortex) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                self.item,
+                self.node,
+                kind,
+                part,
+                name,
+                node.position.x,
+                node.position.y,
+                node.size.map(|size| size.width),
+                node.size.map(|size| size.height),
+                node.rows_view.word(),
+                layer,
+                cortex,
+            ],
+        )
+    }
+
+    fn signal(&self, signal: &Signal) -> Written {
+        let device = &signal.device;
+        self.execute(
+            "INSERT INTO signals \
+             (item_id, node, vendor_id, product_id, serial, path, kind, number) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                self.item,
+                self.node,
+                device.vendor_id(),
+                device.product_id(),
+                device.serial(),
+                device.path(),
+                signal.kind.word(),
+                signal.number,
+            ],
+        )
+    }
+
+    fn source_field(&self, field: &SourceSignal) -> Written {
+        self.execute(
+            "INSERT INTO source_fields \
+             (item_id, node, source, field, showing_seconds, history_lines) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                self.item,
+                self.node,
+                field.source,
+                field.field,
+                field.showing_seconds,
+                field.history_lines,
+            ],
+        )
+    }
+
+    fn synapse(&self, synapse: &Synapse) -> Written {
+        let (item, node) = (self.item, self.node);
+        let slots = &synapse.slots;
+        self.execute(
+            "INSERT INTO synapses (item_id, node, x_units, y_units, next_pin) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                item,
+                node,
+                slots.x_units.word(),
+                slots.y_units.word(),
+                synapse.next_pin
+            ],
+        )?;
+        for (at, input) in synapse.inputs().iter().enumerate() {
+            self.execute(
+                "INSERT INTO synapse_inputs \
+                 (item_id, node, position, pin, name, value_type, unwired_value) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    item,
+                    node,
+                    at,
+                    input.id().0,
+                    input.name,
+                    input.value_type.word(),
+                    input.default
+                ],
+            )?;
+        }
+        for (at, pin) in synapse.objects().iter().enumerate() {
+            self.execute(
+                "INSERT INTO synapse_objects (item_id, node, position, pin) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![item, node, at, pin.0],
+            )?;
+        }
+        for (at, local) in synapse.locals.iter().enumerate() {
+            self.execute(
+                "INSERT INTO synapse_locals (item_id, node, position, name, formula) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![item, node, at, local.name, local.expression],
+            )?;
+        }
+        for (at, output) in synapse.outputs().iter().enumerate() {
+            self.execute(
+                "INSERT INTO synapse_outputs \
+                 (item_id, node, position, pin, name, value_type, formula) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    item,
+                    node,
+                    at,
+                    output.id().0,
+                    output.name,
+                    output.value_type.word(),
+                    output.expression
+                ],
+            )?;
+        }
+        self.synapse_properties(synapse)
+    }
+
+    /// The formula of every property the Synapse drives, and what is plugged onto its rows.
+    fn synapse_properties(&self, synapse: &Synapse) -> Written {
+        let slots = &synapse.slots;
+        let fields = [
+            (FIELD_X, &slots.x),
+            (FIELD_Y, &slots.y),
+            (FIELD_ROTATION, &slots.rotation),
+            (FIELD_COLOUR, &slots.color),
+            (FIELD_GLOW, &slots.glow),
+            (FIELD_OPACITY, &slots.opacity),
+            (FIELD_TEXT, &slots.text),
+        ];
+        let fields = fields
+            .into_iter()
+            .filter_map(|(name, formula)| Some((name, formula.as_deref()?)));
+        let settings = slots
+            .settings
+            .iter()
+            .map(|slot| (slot.name.as_str(), slot.formula.as_str()));
+        for (at, (property, formula)) in fields.chain(settings).enumerate() {
+            self.execute(
+                "INSERT INTO synapse_formulas (item_id, node, position, property, formula) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![self.item, self.node, at, property, formula],
+            )?;
+        }
+        for (at, row) in slots.rows.iter().enumerate() {
+            self.execute(
+                "INSERT INTO synapse_rows (item_id, node, position, property, pin, inverted) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    self.item,
+                    self.node,
+                    at,
+                    row.field,
+                    row.input.0,
+                    row.inverted
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn engram(&self, engram: &Engram) -> Written {
+        let (item, node) = (self.item, self.node);
+        let look = &engram.look;
+        let colour = match &look.color {
+            Paint::Solid(colour) => Some(colour.to_string()),
+            Paint::Gradient(_) => None,
+        };
+        let (line, text) = match engram.shape() {
+            Shape::Line(line) => (Some(line), None),
+            Shape::Text(text) => (None, Some(text)),
+            _ => (None, None),
+        };
+        let pivot = engram.anchors.pivot;
+        self.execute(
+            "INSERT INTO engrams \
+             (item_id, node, shape, preset, anchor_x, anchor_y, pivot_x, pivot_y, fill, \
+              outline_thickness, colour, opacity, shown, glow, glow_colour, edge_fade, edge_line, \
+              edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
+              grows) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+            params![
+                item,
+                node,
+                words::of_shape(engram.shape()),
+                engram.preset(),
+                engram.anchors.size.x(),
+                engram.anchors.size.y(),
+                pivot.map(|pivot| pivot.x()),
+                pivot.map(|pivot| pivot.y()),
+                look.fill,
+                look.outline_thickness,
+                colour,
+                look.opacity,
+                look.shown,
+                look.glow,
+                look.glow_color.to_string(),
+                look.edge_fade,
+                look.edge_line,
+                look.edge_color.to_string(),
+                look.shadow.map(|shadow| shadow.x),
+                look.shadow.map(|shadow| shadow.y),
+                look.shadow.map(|shadow| shadow.color.to_string()),
+                line.map(|line| line.end_caps.word()),
+                text.map(|text| &text.content),
+                text.and_then(|text| text.font_family.as_ref()),
+                text.map(|text| text.alignment.word()),
+                text.map(|text| text.grows.word()),
+            ],
+        )?;
+        for setting in engram.settings() {
+            let (number, is_on) = match setting.value() {
+                SettingValue::Number(number) => (Some(number), None),
+                SettingValue::OnOff(is_on) => (None, Some(is_on)),
+            };
+            self.execute(
+                "INSERT INTO engram_settings (item_id, node, name, number, is_on) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![item, node, setting.name(), number, is_on],
+            )?;
+        }
+        self.engram_lists(engram)
+    }
+
+    /// The points of a Line or a Path, and the stops of a gradient.
+    fn engram_lists(&self, engram: &Engram) -> Written {
+        let points: Vec<Point> = match engram.shape() {
+            Shape::Line(line) => vec![line.start, line.end],
+            Shape::Path(path) => path.points.clone(),
+            _ => Vec::new(),
+        };
+        for (at, point) in points.iter().enumerate() {
+            self.execute(
+                "INSERT INTO engram_points (item_id, node, position, x, y) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![self.item, self.node, at, point.x, point.y],
+            )?;
+        }
+        let Paint::Gradient(gradient) = &engram.look.color else {
+            return Ok(());
+        };
+        for (at, stop) in gradient.stops().iter().enumerate() {
+            self.execute(
+                "INSERT INTO engram_gradient_stops (item_id, node, position, at, colour) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    self.item,
+                    self.node,
+                    at,
+                    stop.position,
+                    stop.color.to_string()
+                ],
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// The Vizlet's wires, then the `kept` ones whose two nodes are both still there.
+fn wires(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet, kept: &[WireRow]) -> Written {
+    let graph = &vizlet.graph;
+    let of_graph = graph.wires().iter().map(|wire| {
+        let from = (wire.from.node != NodeId::VIZLET).then_some(wire.from.node.0);
+        let (from_port, from_pin) = port(wire.from);
+        let (to_port, to_pin) = port(wire.to);
+        (
+            from,
+            from_port.to_owned(),
+            from_pin,
+            wire.to.node.0,
+            to_port.to_owned(),
+            to_pin,
+        )
+    });
+    let mut insert = transaction.prepare_cached(
+        "INSERT INTO wires \
+         (item_id, position, from_node, from_port, from_pin, to_node, to_port, to_pin) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 \
+         WHERE (?3 IS NULL OR EXISTS (SELECT 1 FROM nodes WHERE item_id = ?1 AND number = ?3)) \
+         AND EXISTS (SELECT 1 FROM nodes WHERE item_id = ?1 AND number = ?6)",
+    )?;
+    for (position, wire) in of_graph.chain(kept.iter().cloned()).enumerate() {
+        let (from, from_port, from_pin, to, to_port, to_pin) = wire;
+        insert.execute(params![
+            item, position, from, from_port, from_pin, to, to_port, to_pin
+        ])?;
+    }
+    Ok(())
+}
+
+pub(super) const FIXED: &str = "fixed";
+pub(super) const PIN: &str = "pin";
+pub(super) const VIZLET_WIDTH: &str = "vizlet_width";
+pub(super) const VIZLET_HEIGHT: &str = "vizlet_height";
+
+fn port(end: Endpoint) -> (&'static str, Option<u32>) {
+    match end.port {
+        Port::Fixed => (FIXED, None),
+        Port::Pin(pin) => (PIN, Some(pin.0)),
+        Port::VizletWidth => (VIZLET_WIDTH, None),
+        Port::VizletHeight => (VIZLET_HEIGHT, None),
+    }
+}

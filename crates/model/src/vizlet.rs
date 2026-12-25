@@ -9,16 +9,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Graph, Rgba, VizletId};
 
-/// One Vizlet, as stored in its own file.
+/// One Vizlet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Vizlet {
-    id: VizletId,
+    pub(crate) id: VizletId,
     pub name: String,
     pub tags: Vec<String>,
     /// The attribution name from the global settings when the Vizlet was made; may be empty.
     pub author: String,
     /// When the Vizlet was made, in UTC to the second: stored as `2026-12-04T23:24:00Z` (D28).
-    created: Timestamp,
+    pub(crate) created: Timestamp,
     pub window: WindowSettings,
     pub visibility: ModeVisibility,
     pub graph: Graph,

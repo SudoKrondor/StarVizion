@@ -1,5 +1,5 @@
 //! The ids of the things a user builds. Each is generated once, when the thing is made, and never
-//! changes: every reference resolves through it, never through a name or a file name
+//! changes: every reference resolves through it, never through a name
 //! (`docs/holoframes-and-persistence.md`, Vizlet Persistence).
 
 use std::fmt;
@@ -14,7 +14,7 @@ macro_rules! item_id {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(transparent)]
-        pub struct $name(Uuid);
+        pub struct $name(pub(crate) Uuid);
 
         impl $name {
             /// A new, random (v4) id.

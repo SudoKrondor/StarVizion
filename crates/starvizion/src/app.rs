@@ -1,22 +1,29 @@
 //! The main window: top bar, the current view, the drawer and the bottom bar
 //! (`docs/ui-layout.md`). It repaints only on input or when something asks for it (D21).
 //!
-//! Edits made in the graph editor are kept in the library and handed to autosave.
+//! Edits made in the graph editor are kept in the library and handed to autosave. The library
+//! holds in full only the Vizlets that are on or open in the Editor; the others are read when
+//! they are needed (D77).
 //!
 //! It also keeps every shown Vizlet's window up to date. That happens in
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
 use starvizion_input::InputThread;
-use starvizion_model::{Attempt, Autosave, Item, Library, SaveStatus, Vizlet, VizletId};
+use starvizion_model::{
+    Autosave, Database, DatabaseError, Item, Library, Loaded, SaveStatus, Vizlet, VizletId,
+};
 use tracing::Level;
 
 use crate::device_names::DeviceNames;
 use crate::editor_view::{EditorPart, PanelWidths};
+use crate::folders::Folders;
 use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
 use crate::library_view::LibraryAction;
@@ -27,11 +34,12 @@ use crate::runtime::{Problem, Runtime};
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::signals_panel::{self, SignalsPanelState};
+use crate::storage::{self, Opened};
 use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
-use crate::{editor_view, library_view, pin_names, theme, ui_layout, user_library};
+use crate::{editor_view, library_view, pin_names, theme, ui_layout};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -44,10 +52,21 @@ pub struct StarVizionApp {
     /// The YouTube chat data source; connected only when the pilot asks.
     youtube: YouTubeChat,
     output_log: OutputLog,
-    /// Everything read from the User Library folder at start.
     library: Library,
-    /// The saver, or why the User Library could not be opened. The editor works without it.
-    autosave: Result<Autosave, String>,
+    /// What reads and saves, or why the database could not be opened. The editor works without.
+    autosave: Result<Autosave, DatabaseError>,
+    database_path: PathBuf,
+    /// Why starting a new database did not work, while the user is asked about the old one.
+    new_database_failed: Option<String>,
+    /// The Vizlets asked for that did not come yet, or could not be read.
+    asked: HashSet<VizletId>,
+    /// To be opened in the Editor once it is loaded.
+    to_open: Option<VizletId>,
+    /// To be renamed once they are loaded.
+    to_rename: HashMap<VizletId, String>,
+    /// What could not be read of the Vizlets in use.
+    load_problems: HashMap<VizletId, Vec<Problem>>,
+    name_problems: Vec<Problem>,
     graph_editor: GraphEditor,
     /// The windows of the Vizlets switched on.
     windows: VizletWindows,
@@ -91,6 +110,7 @@ impl StarVizionApp {
     pub fn new(
         context: &egui::Context,
         output_log: OutputLog,
+        folders: Folders,
         (layout_file, layout): (LayoutFile, UiLayout),
         (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
     ) -> StarVizionApp {
@@ -102,30 +122,31 @@ impl StarVizionApp {
             tracing::error!(%error, "controller input is off");
             error.to_string()
         });
-        let (library, autosave) = match user_library::open(context) {
-            Ok((library, autosave)) => (library, Ok(autosave)),
-            Err(error) => {
-                // WHY: the editor still works without its folder; nothing is saved, and the top
-                // bar says why.
-                tracing::error!(%error, "the User Library is off");
-                (Library::default(), Err(error))
-            }
-        };
+        let tabs: Vec<VizletId> = layout
+            .tabs
+            .iter()
+            .flat_map(|tabs| tabs.iter_all_tabs().map(|(_, id)| *id))
+            .collect();
         let fonts = SystemFonts::search();
-        let windows = VizletWindows::load(&library, own_windows, Arc::clone(&fonts));
-        let graph_editor = GraphEditor::restore(layout.tabs.clone(), &library);
-        StarVizionApp {
+        let mut app = StarVizionApp {
             shell: layout.placement.shell.clone(),
             input,
             signals: SignalTable::default(),
-            names: DeviceNames::load(),
+            names: DeviceNames::default(),
             signals_panel: SignalsPanelState::default(),
-            youtube: YouTubeChat::load(),
+            youtube: YouTubeChat::load(&folders),
             output_log,
-            library,
-            autosave,
-            graph_editor,
-            windows,
+            library: Library::default(),
+            autosave: Err(DatabaseError::Failed("it is not open yet".to_owned())),
+            database_path: folders.database(),
+            new_database_failed: None,
+            asked: HashSet::new(),
+            to_open: None,
+            to_rename: HashMap::new(),
+            load_problems: HashMap::new(),
+            name_problems: Vec::new(),
+            graph_editor: GraphEditor::default(),
+            windows: VizletWindows::new(own_windows, Arc::clone(&fonts)),
             fonts,
             runtime: Runtime::default(),
             started: Instant::now(),
@@ -141,6 +162,164 @@ impl StarVizionApp {
             monitors: Some(monitors),
             library_revision: 0,
             pin_names_synced: None,
+        };
+        app.open_database(context, &tabs);
+        if app.autosave.is_ok() {
+            app.graph_editor = GraphEditor::restore(layout.tabs, &app.library);
+        }
+        app
+    }
+
+    /// Opens the database and takes in what is in it, `tabs` being the Vizlets open in the
+    /// Editor. When it cannot be used, nothing is saved: the top bar says why, and a damaged one
+    /// is asked about ([`StarVizionApp::ask_about_database`]).
+    fn open_database(&mut self, context: &egui::Context, tabs: &[VizletId]) {
+        match storage::open(context, &self.database_path, tabs) {
+            Ok(opened) => {
+                let Opened {
+                    library,
+                    autosave,
+                    shown,
+                    names,
+                    problems,
+                    name_problems,
+                } = opened;
+                self.library = library;
+                self.autosave = Ok(autosave);
+                self.windows.start_with(shown);
+                self.names = DeviceNames::new(names);
+                self.load_problems = problems;
+                self.name_problems = name_problems;
+                self.library_revision += 1;
+                self.runtime.library_changed();
+            }
+            Err(error) => {
+                tracing::error!(path = %self.database_path.display(), "{error}");
+                self.autosave = Err(error);
+            }
+        }
+    }
+
+    /// Whether the database is there but cannot be used, so the user is asked what to do.
+    fn database_unusable(&self) -> bool {
+        matches!(
+            self.autosave,
+            Err(DatabaseError::Damaged(_) | DatabaseError::NewerVersion { .. })
+        )
+    }
+
+    /// Asks what to do about a database that cannot be used. A new one is started only when the
+    /// user says so, and the old one is renamed and kept.
+    fn ask_about_database(&mut self, context: &egui::Context) {
+        let Err(error) = &self.autosave else {
+            return;
+        };
+        match database_question(context, error, self.new_database_failed.as_deref()) {
+            None => {}
+            Some(DatabaseAnswer::Quit) => context.send_viewport_cmd(ViewportCommand::Close),
+            Some(DatabaseAnswer::StartNew) => match Database::set_aside(&self.database_path) {
+                Ok(kept) => {
+                    tracing::info!(kept = %kept.display(), "the old database was set aside");
+                    self.new_database_failed = None;
+                    self.open_database(context, &[]);
+                }
+                Err(error) => {
+                    tracing::error!("{error}");
+                    self.new_database_failed = Some(error.to_string());
+                }
+            },
+        }
+    }
+
+    /// Reads the Vizlets that came into use, and forgets the parts of those no longer in use:
+    /// only what is on, or open in the Editor, is in memory in full.
+    fn keep_loaded(&mut self) {
+        let Ok(autosave) = &self.autosave else {
+            return;
+        };
+        let arrived: Vec<Loaded> = autosave.loaded().collect();
+        for loaded in arrived {
+            self.vizlet_loaded(loaded);
+        }
+        let in_use: HashSet<VizletId> = self
+            .loaded_vizlets()
+            .chain(self.to_open)
+            .chain(self.to_rename.keys().copied())
+            .collect();
+        self.asked.retain(|id| in_use.contains(id));
+        self.load_problems.retain(|id, _| in_use.contains(id));
+        let Ok(autosave) = &self.autosave else {
+            return;
+        };
+        for &id in &in_use {
+            let missing = self.library.vizlet(id).is_none() && self.library.has_vizlet(id);
+            if missing && !self.load_problems.contains_key(&id) && self.asked.insert(id) {
+                autosave.load(id);
+            }
+        }
+        let unused: Vec<VizletId> = self
+            .library
+            .loaded_vizlets()
+            .filter(|id| !in_use.contains(id))
+            .collect();
+        for id in unused {
+            self.library.unload(id);
+        }
+    }
+
+    /// A Vizlet was read: it goes into the library, and what waited for it is done.
+    fn vizlet_loaded(&mut self, loaded: Loaded) {
+        let Loaded { id, vizlet } = loaded;
+        // WHY: asked for twice, as when switched off and on again quickly, it comes twice; the
+        // second must not undo a change made since the first. One deleted meanwhile stays gone.
+        if self.library.vizlet(id).is_some() || !self.library.has_vizlet(id) {
+            return;
+        }
+        let name = storage::name_of(&self.library, id);
+        let messages = match vizlet {
+            Ok(read) => {
+                self.library.load(read.vizlet);
+                read.problems
+            }
+            Err(error) => vec![storage::not_read(&error)],
+        };
+        let problems = storage::problems_of(&name, messages);
+        if !problems.is_empty() {
+            self.load_problems.insert(id, problems);
+        }
+        self.asked.remove(&id);
+        self.library_revision += 1;
+        self.runtime.library_changed();
+        if self.to_open.take_if(|open| *open == id).is_some() {
+            self.graph_editor.open(id, &self.library);
+        }
+        if let Some(name) = self.to_rename.remove(&id) {
+            self.rename_vizlet(id, name);
+        }
+    }
+
+    /// Opens a Vizlet in the Editor, now or as soon as it is loaded.
+    fn open_in_editor(&mut self, id: VizletId) {
+        self.shell.view = View::Editor;
+        if self.library.vizlet(id).is_some() {
+            self.graph_editor.open(id, &self.library);
+        } else {
+            self.to_open = Some(id);
+        }
+    }
+
+    /// Hands which Vizlets are on, and the names of devices, over to be saved if they changed.
+    fn save_shown_and_names(&mut self) {
+        let shown = self.windows.take_shown_changed();
+        let names = self.names.take_changed();
+        let Ok(autosave) = &self.autosave else {
+            return;
+        };
+        if let Some(shown) = shown {
+            autosave.shown_changed(shown);
+        }
+        if let Some(names) = names {
+            autosave.names_changed(names);
         }
     }
 
@@ -154,8 +333,8 @@ impl StarVizionApp {
         }
     }
 
-    /// Takes in items changed in the library: the runtime picks them up and autosave writes them.
-    /// Without a User Library nothing is saved; the top bar says so.
+    /// Takes in items changed in the library: the runtime picks them up, and autosave writes the
+    /// Vizlets they are in. Without a database nothing is saved; the top bar says so.
     fn library_changed(&mut self, changed: Vec<Item>) {
         if changed.is_empty() {
             return;
@@ -165,33 +344,38 @@ impl StarVizionApp {
         let Ok(autosave) = &self.autosave else {
             return;
         };
-        for item in changed {
-            autosave.mark_dirty(item);
-        }
-    }
-
-    /// Deletes a Vizlet for good: its window closes, its tab closes, and it goes from the User
-    /// Library with its own items and their files.
-    fn delete_vizlet(&mut self, id: VizletId) {
-        self.windows.set_shown(id, false);
-        self.graph_editor.close(id);
-        let removed = self.library.remove_vizlet(id);
-        if removed.is_empty() {
-            return;
-        }
-        tracing::info!(items = removed.len(), "Vizlet deleted");
-        self.library_revision += 1;
-        self.runtime.library_changed();
-        if let Ok(autosave) = &self.autosave {
-            for item in removed {
-                autosave.delete(item);
+        let vizlets: HashSet<VizletId> = changed
+            .iter()
+            .filter_map(|item| self.library.vizlet_of(item))
+            .collect();
+        for id in vizlets {
+            if let Some(vizlet) = self.library.whole_vizlet(id) {
+                autosave.vizlet_changed(vizlet);
             }
         }
     }
 
-    /// Renames a Vizlet from the Library view: its open tab and its file take the name too.
+    /// Deletes a Vizlet for good: its window closes, its tab closes, and it goes from the
+    /// database with everything in it.
+    fn delete_vizlet(&mut self, id: VizletId) {
+        self.windows.set_shown(id, false);
+        self.graph_editor.close(id);
+        if !self.library.remove_vizlet(id) {
+            return;
+        }
+        tracing::info!("Vizlet deleted");
+        self.library_revision += 1;
+        self.runtime.library_changed();
+        if let Ok(autosave) = &self.autosave {
+            autosave.delete(id);
+        }
+    }
+
+    /// Renames a Vizlet from the Library view, now or as soon as it is loaded: its open tab and
+    /// its window take the name too.
     fn rename_vizlet(&mut self, id: VizletId, name: String) {
         let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
+            self.to_rename.insert(id, name);
             return;
         };
         tracing::info!(from = %vizlet.name, to = %name, "Vizlet renamed");
@@ -227,8 +411,7 @@ impl StarVizionApp {
         for (id, action) in self.windows.take_actions() {
             match action {
                 WindowAction::Edit => {
-                    self.graph_editor.open(id, &self.library);
-                    self.shell.view = View::Editor;
+                    self.open_in_editor(id);
                     context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
                 }
                 WindowAction::Close => self.windows.set_shown(id, false),
@@ -240,7 +423,7 @@ impl StarVizionApp {
     }
 
     /// A Vizlet's window was locked, unlocked or dragged: the change goes into the library, the
-    /// open document's copy and the Vizlet's file.
+    /// open document's copy and the database.
     fn change_window(&mut self, id: VizletId, action: WindowAction) {
         let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
             return;
@@ -256,7 +439,7 @@ impl StarVizionApp {
         self.vizlet_changed(vizlet);
     }
 
-    /// A Vizlet was changed outside the editor: the library, the open document and the file take
+    /// A Vizlet was changed outside the editor: the library, the open document and the database take
     /// the change.
     fn vizlet_changed(&mut self, vizlet: Vizlet) {
         self.graph_editor.vizlet_changed(&vizlet);
@@ -442,6 +625,45 @@ impl StarVizionApp {
     }
 }
 
+/// What the user wants done about a database that cannot be used.
+enum DatabaseAnswer {
+    StartNew,
+    Quit,
+}
+
+/// The question about a database that cannot be used, `error` saying why; `failed` is why
+/// starting a new one did not work the last time. `None` until the user answers.
+fn database_question(
+    context: &egui::Context,
+    error: &DatabaseError,
+    failed: Option<&str>,
+) -> Option<DatabaseAnswer> {
+    let mut answer = None;
+    egui::Modal::new(egui::Id::unique("database_question")).show(context, |ui| {
+        ui.set_max_width(420.0);
+        ui.heading("StarVizion cannot open your Vizlets");
+        ui.label(format!("The reason: {error}."));
+        ui.add_space(4.0);
+        ui.label(
+            "You can start with a new, empty database. The old one is renamed and stays in the \
+             same folder.",
+        );
+        if let Some(failed) = failed {
+            ui.colored_label(ui.visuals().error_fg_color, failed);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Start with a new one").clicked() {
+                answer = Some(DatabaseAnswer::StartNew);
+            }
+            if ui.button("Quit").clicked() {
+                answer = Some(DatabaseAnswer::Quit);
+            }
+        });
+    });
+    answer
+}
+
 /// The main window to save: where it is now, or, while maximised, where it was before.
 fn main_window(
     before: Option<MainWindow>,
@@ -470,9 +692,10 @@ impl eframe::App for StarVizionApp {
         self.drain_input();
         self.save_serials();
         self.sync_pin_names();
-        self.names.save_when_due(context);
         self.youtube.drain();
         self.window_actions(context);
+        self.keep_loaded();
+        self.save_shown_and_names();
         // WHY: egui runs the pass again when a layout asks for it; ticking the clock twice in one
         // frame would let the second run hide a `rising()` the first one saw.
         self.run_vizlets(context, context.current_pass_index() == 0);
@@ -480,7 +703,9 @@ impl eframe::App for StarVizionApp {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell, &self.autosave));
-        let problems = self.runtime.problems(&self.library);
+        let mut problems = self.runtime.problems(&self.library);
+        problems.extend(self.load_problems.values().flatten().cloned());
+        problems.extend(self.name_problems.iter().cloned());
         let rates = (self.evaluations.rate(), self.redraws.rate());
         egui::Panel::bottom("bottom_bar").show(ui, |ui| {
             bottom_bar(ui, &mut self.shell, problems.len(), rates)
@@ -491,10 +716,7 @@ impl eframe::App for StarVizionApp {
         }
         match self.shell.view {
             View::Library => match library_view::show(ui, &self.library, &self.windows) {
-                Some(LibraryAction::Open(id)) => {
-                    self.graph_editor.open(id, &self.library);
-                    self.shell.view = View::Editor;
-                }
+                Some(LibraryAction::Open(id)) => self.open_in_editor(id),
                 Some(LibraryAction::Show(id, shown)) => self.windows.set_shown(id, shown),
                 Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
                 Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
@@ -502,7 +724,15 @@ impl eframe::App for StarVizionApp {
             },
             View::Editor => self.editor(ui),
         }
-        self.save_layout(ui.ctx());
+        if self.database_unusable() {
+            // WHY: the layout is not saved meanwhile: without the Vizlets it has no tabs, and
+            // the user may quit and mend the database.
+            self.ask_about_database(ui.ctx());
+        } else {
+            self.save_layout(ui.ctx());
+        }
+        self.keep_loaded();
+        self.save_shown_and_names();
         // WHY: a window switched on or an item edited this pass is drawn in its window now, not
         // on the next input.
         self.run_vizlets(ui.ctx(), false);
@@ -517,7 +747,7 @@ impl eframe::App for StarVizionApp {
 
 /// View switch on the left; save state, Undo/Redo and settings on the right. No menus, no Save
 /// button: everything is saved as it changes (D24).
-fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, String>) {
+fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, DatabaseError>) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("STARVIZION").strong());
         ui.separator();
@@ -535,12 +765,12 @@ fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, String>) 
     });
 }
 
-fn save_status(ui: &mut Ui, autosave: &Result<Autosave, String>) {
+fn save_status(ui: &mut Ui, autosave: &Result<Autosave, DatabaseError>) {
     let status = match autosave {
         Ok(autosave) => autosave.status(),
         Err(error) => {
             ui.colored_label(ui.visuals().error_fg_color, "⚠ Not saving")
-                .on_hover_text(error);
+                .on_hover_text(error.to_string());
             return;
         }
     };
@@ -553,17 +783,8 @@ fn save_status(ui: &mut Ui, autosave: &Result<Autosave, String>) {
             ui.weak("Saving…");
         }
         SaveStatus::Failed(failures) => {
-            let details: Vec<String> = failures.iter().map(ToString::to_string).collect();
-            let only_deletes = failures
-                .iter()
-                .all(|failure| failure.attempt == Attempt::Delete);
-            let label = if only_deletes {
-                "⚠ Not deleted"
-            } else {
-                "⚠ Not saved"
-            };
-            ui.colored_label(ui.visuals().error_fg_color, label)
-                .on_hover_text(details.join("\n"));
+            ui.colored_label(ui.visuals().error_fg_color, "⚠ Not saved")
+                .on_hover_text(failures.join("\n"));
         }
     }
 }

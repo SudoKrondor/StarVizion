@@ -8,8 +8,9 @@
 //!   and group. [`Graph::analyse`] works out the evaluation order, Sensory or Motor, and Live or
 //!   Static.
 //!
-//! - The [`LibraryFolder`] reads every item from its own file at start and writes it back;
-//!   [`Autosave`] does the writing on its own thread as things change.
+//! - The [`Database`] holds all of it, and the user's names for devices and Signals; after the
+//!   start [`Autosave`] owns it and reads and writes on its own thread. The [`Library`] is what is
+//!   in memory: only the Vizlets in use are there in full.
 //!
 //! StarCalc is stored as text and compiled by the app. This crate knows nothing about rendering
 //! or windows, and reads no device: it only stores which device a Signal came from
@@ -20,13 +21,14 @@
 mod analysis;
 mod autosave;
 mod color;
+mod database;
 mod device;
 mod engram;
-mod files;
 mod graph;
 mod id;
 mod library;
 mod name;
+mod naming;
 mod neuronode;
 mod preset;
 mod signal;
@@ -35,25 +37,23 @@ mod synapse;
 mod vizlet;
 
 pub use analysis::{Analysis, NeuroNodeMode, SynapseKind};
-pub use autosave::{Attempt, Autosave, SaveFailure, SaveStatus};
+pub use autosave::{Autosave, Delays, Loaded, SaveStatus};
 pub use color::{ColorParseError, Rgba};
+pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use engram::{
     Anchor, AnchorError, Anchors, EndCaps, Engram, FILL_SETTING, Gradient, GradientError,
     GradientStop, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
     Shape, ShapeKind, Text, TextAlignment, TextGrowth,
 };
-pub use files::{
-    DeleteProblem, FORMAT_VERSION, FileError, FileErrorKind, Item, ItemId, LibraryFolder,
-    LoadProblem, OpenedLibrary, file_safe_name,
-};
 pub use graph::{
-    DanglingReference, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId,
-    NodeKind, PinType, Port, RowsView, Wire,
+    Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
+    Port, RowsView, Wire,
 };
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
-pub use library::Library;
+pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
+pub use naming::{DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
 pub use preset::{PRESETS, Preset};
 pub use signal::{Signal, SignalKind};

@@ -30,6 +30,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 |---|---|---|
 | `crates/model/src/name.rs` | The name rule: `checked_name` (trimmed; blank or taken refused as a `NameError`) and `free_name` ("New Synapse 2"). Both take the names of one kind | 2 |
 | `crates/model/src/library.rs` | `Library::new_name_of_vizlet`: the rule for a Vizlet, used by the tab, the Vizlet node, Selected Node and the Library view | 2 |
+| `crates/model/src/library.rs` | `Library`: the loaded Vizlets with their parts, the others as a `VizletSummary`; `WholeVizlet`, `Item` | 3 |
+| `crates/model/src/database.rs`, `database/` | `Database`: opens, upgrades, reads and saves; `DatabaseError`. `upgrades/` has the SQL scripts, `words.rs` the words for enums | 3 |
+| `crates/model/src/autosave.rs` | `Autosave`: the thread that owns the database, saves after a delay, tries again, and reads Vizlets when asked | 3 |
+| `crates/model/src/naming.rs` | `DeviceNaming`, `SignalNaming`: the user's names, as saved | 3 |
+| `crates/model/tests/database.rs`, `tests/autosave.rs` | Round trips, a stop by force, a damaged or newer database, a node that cannot be read, retries | 3 |
+| `crates/starvizion/src/storage.rs`, `folders.rs`, `notice.rs` | Opening at start; where things are, `--data-folder` and the lock; the window that says why StarVizion does not start | 3 |
 
 ## Open questions
 
@@ -41,15 +47,6 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | Keyboard and mouse (Input 2), which the plan does not mention: in 0.5 or after? | After | 0.5 |
 | D34 has panels tearing off onto other monitors, and a double-click on a Synapse opening its editor. The plan has neither in 0.5 and does not list D34 as replaced | The plan wins on both | 25, 26 |
 | D11 has a pilot's theme colour what plugins show. The plan says a theme never changes what a Vizlet draws | Two separate things; D11 stays for later | 26a |
-
-**For Krondor,** in slice 3, beside the twelve questions under [The database](#the-database):
-
-- **Fields the proposed tables lack** that the app saves today: a device's **path**, which tells two alike sticks without a
-  serial apart (D20, D25); the **capture window** switch, which on Linux also decides the kind of window (D52), its
-  background and the overlay switch; a Vizlet's **tags**, **author** and **game-mode visibility**.
-- **Do the theme and the window's layout go into the database,** in a settings table, so they can be migrated too? The plan
-  keeps them outside, marked (ours). Our pick: into the database.
-- **The YouTube key.** Our pick: outside the database, in a file only its owner can read, so a copied database never has it.
 
 ## The order
 
@@ -92,12 +89,27 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-24, slice 3 built. Checked on Linux (Krondor): a restart with Vizlets on, renaming a device, a Signal and a
+  Vizlet that is off, and a second start. **To be checked** on Windows (Alan): the ways to play, and that a Vizlet placed with Desktop+ is in the same place after a restart.
+  - Decided (Krondor): D77, "How it is built". The tables are described under [The database](#the-database).
+  - **Vizlets, device names and Signal names from before are gone from StarVizion.** The old files stay on the disk. The
+    database is `StarVizion/starvizion.db` in `~/.local/share` or `%APPDATA%`.
+  - Measured (Linux, release build, 40 nodes in each Vizlet, two Vizlets on): with 500 saved it starts as fast as with 2, about
+    1 second to the open database, most of it the window and graphics; memory was 261 MB against 256 to 285 MB. The
+    file is 18 MB. While Vizlets were only shown, the files did not change and the database thread never woke.
+  - Only the Vizlets that are on or open in the Editor are in memory in full (`app.rs`, `keep_loaded`). Anything that needs
+    another Vizlet's graph has to ask for it: `Library::vizlet` returns only loaded ones, `Library::vizlet_names` all.
+  - **For slice 4:** a new Engram property is a column in `engrams` or a row in `engram_settings`, by a second script. Before
+    the first release, starting the database over is allowed too; tell Alan first.
+  - **For slice 3a:** `devices` holds only devices with a name so far; the slice adds every device seen, its model and icon.
+  - **For the first slice that changes the layout with a script:** build the copy made before it, the last three kept (D77).
+
 - 2026-12-24, slice 16 built, to be checked in every way to play. The report, with the table to fill in, is
   [glow-blur-trial.md](../glow-blur-trial.md); the program is `trials/effects`, with a README on how to run it.
   - Decided (Krondor, approving the plan): the trial is on this branch as a Cargo project of its own, which the app's build
     and CI leave out, and it is deleted once slices 18 and 19 are built. The report stays.
   - Found on Linux (RTX 3090): every effect and blend mode can be drawn see-through, and all pixel checks pass. On
-    Windows it works over Elite Dangerous in borderless, click-through included, and in VR (Alan, 2026-12-24). OBS, the costs on Alan's computer, and Linux over a game are still open.
+    Windows it works over Elite Dangerous in borderless, click-through included, in VR and in OBS (Alan, 2026-12-24). The costs on Alan's computer, and Linux over a game are still open.
   - For slice 18: the mockup's edge fade makes thin lines and text disappear, so the trial does it another way; a glow is
     cut off at the window's border; the mockup's sizes are twice the trial's. The report has the details.
   - **For slice 3:** two devices can each have a Signal with the same name (Alan, 2026-12-24), so `signal_names.name` is not
@@ -154,7 +166,7 @@ Hand-off notes, newest first:
 **Done when:** a name that is taken is refused within its kind and allowed across kinds, and new items are numbered.
 **Depends on:** nothing. It can run beside slice 1.
 
-#### 3. The database: **next**
+#### 3. The database: **done** 2026-12-24, to be checked on Windows
 
 **Today:** Synapses, Engrams, NeuroNodes and Vizlets are separate files in one folder, and each device has a file for its names.
 **Produces:** what section 1.6a says, up to "After 0.5": the database with its tables (section 1.6b), the version and layout number in it, the three sections (mine, library, template), saving as changes are made, and loading only what is in use. The template section stays empty until slice 29. The code that reads and writes the separate files goes, and so do the `.svdevice` files. What was made before is not carried over. This replaces Model 7. No export, import or backups.
@@ -184,7 +196,7 @@ A later slice that has to change the layout of the tables also converts the data
 **Done when:** a Vizlet made with another device opens with that node marked and still draws; picking a device on it, and dropping one on it, both open the list with the same numbers filled in, and what that device lacks says "to match"; changing a line moves all wires of that Signal and the names in the formulas, and nothing else; picking a Signal that another line has makes the two trade places; moving an axis or pressing a button sets a line, an axis is refused for a button's line, and a stick that only trembles sets nothing; the list opens again after a restart with the old names in it; after two changes, picking the first device puts every wire back; another node of the old device stays as it was; it works in the same way for a device the user owns; a single axis dropped on one line takes over that one, and a button is refused there with a short message; a known device that is only unplugged is not marked; and pulling a stick's cable while its Vizlet is on freezes the drawing, leaves the window open and puts one line in Problems, and plugging it back in makes the drawing carry on by itself.
 **Depends on:** 3a, 5.
 
-#### 4. Properties on the Engram node: todo
+#### 4. Properties on the Engram node: **next**
 
 **Today:** the node shows a title and a piece. Everything is edited in the Selected Node panel.
 **Produces:** the folding sections WHAT IT DRAWS and LOOK on the node, and Visible under the title. Number boxes that can be typed in, dragged and stepped, for every node from here on. Fill alpha, Outline alpha and Outline colour are new. The two anchors, overall opacity, shadow, gradient and typewriter stay where they are until slices 9, 11, 15 and 17.
@@ -501,131 +513,39 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ## The database
 
-*Section 1.6b of the plan, copied here because slice 3 starts by going through it with Krondor and then brings it into line
-with the answers. The rules it has to keep are in section 1.6a and D77. All of it is **(ours)**, a proposal.*
+*Built in slice 3 (2026-12-24) as Krondor answered the questions of section 1.6b of the plan; the answers are in
+[D77](../DECISIONS.md#d77-everything-the-user-makes-is-in-one-database). The rules it keeps are in section 1.6a of the plan.*
 
-Where the questions at the end of this section come out differently, the answers win over this section. We tried these tables and the example below in SQLite: making the Vizlet, copying it to the Library, exporting and importing it, and deleting it all worked.
+The tables, with every column, are in `crates/model/src/database/upgrades/0001__first_tables.sql`. **To change them, add the
+next numbered script** to `crates/model/src/database/upgrades.rs`; a script that has been released is never changed. Until
+the first release the database may also be thrown away, and the hand-off note then says so before Alan starts the build.
 
-#### The columns
+| Table | One row is |
+|---|---|
+| `about`, `upgrades` | The StarVizion that wrote it and its layout number; one script that has run |
+| `items` | One Vizlet; later one thing in the Library, or one template |
+| `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
+| `shown_vizlets` | One Vizlet that is on |
+| `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
+| `wires` | One wire, with its place in the list |
+| `cortexes` | One Cortex, which the program still calls a group |
+| `signals`, `source_fields`, `neuronodes` | What a node of that kind has |
+| `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_outputs`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists |
+| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others |
+| `devices`, `signal_names` | A device the user has named something on; one Signal's name |
 
-```sql
-CREATE TABLE about (
-  app_version TEXT NOT NULL,      -- "0.5.0"
-  layout      INTEGER NOT NULL    -- goes up when the tables change
-) STRICT;
-
-CREATE TABLE items (
-  id          TEXT PRIMARY KEY,   -- made once, never changes
-  section     TEXT NOT NULL CHECK (section IN ('mine', 'library', 'template')),
-  kind        TEXT NOT NULL,      -- vizlet, cortex, engram, synapse, kinesis, glia, plugin, neuronode
-  name        TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  picture     BLOB,               -- the still on the card
-  created_at  TEXT NOT NULL,      -- "2026-12-24T05:00:00Z"
-  changed_at  TEXT NOT NULL,
-  UNIQUE (section, kind, name)
-) STRICT;
-
-CREATE TABLE windows (
-  item_id       TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
-  x INTEGER NOT NULL, y INTEGER NOT NULL,
-  width INTEGER NOT NULL, height INTEGER NOT NULL,
-  on_top INTEGER NOT NULL, click_through INTEGER NOT NULL, locked INTEGER NOT NULL,
-  open_at_start INTEGER NOT NULL,
-  is_on         INTEGER NOT NULL  -- was it on when StarVizion last closed
-) STRICT;
-
-CREATE TABLE cortexes (
-  id      TEXT PRIMARY KEY,
-  item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  name    TEXT NOT NULL,
-  is_open INTEGER NOT NULL,
-  x REAL NOT NULL, y REAL NOT NULL
-) STRICT;
-
-CREATE TABLE nodes (
-  id        TEXT PRIMARY KEY,
-  item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  kind      TEXT NOT NULL,        -- device, plugin, engram, kinesis, glia, synapse, neuronode, vizlet
-  name      TEXT NOT NULL,
-  x REAL NOT NULL, y REAL NOT NULL,
-  cortex_id TEXT REFERENCES cortexes(id) ON DELETE SET NULL,
-  settings  TEXT NOT NULL CHECK (json_valid(settings))
-) STRICT;
-CREATE INDEX nodes_by_item ON nodes(item_id);
-
-CREATE TABLE wires (
-  id        TEXT PRIMARY KEY,
-  item_id   TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  from_node TEXT REFERENCES nodes(id) ON DELETE CASCADE,  -- empty: a place that waits for a new Signal
-  from_port TEXT NOT NULL,        -- "axis 1", "button 24", "drawing"; "to match" while it waits
-  old_signal TEXT,                -- the old Signal this wire was made with, after another device was chosen; else empty
-  to_node   TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-  to_port   TEXT NOT NULL,        -- "row PositionX", "engram", "kinesis", "list"
-  position  INTEGER NOT NULL      -- its place in the list; 0 is the top
-) STRICT;
-CREATE INDEX wires_by_item ON wires(item_id);
-
-CREATE TABLE devices (
-  id     TEXT PRIMARY KEY,
-  vid    INTEGER NOT NULL, pid INTEGER NOT NULL,
-  serial TEXT,                    -- empty when the device has none
-  model  TEXT NOT NULL,
-  name   TEXT NOT NULL,           -- the user's name for it
-  icon   TEXT NOT NULL
-) STRICT;
-
-CREATE TABLE signal_names (
-  device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-  kind      TEXT NOT NULL CHECK (kind IN ('axis', 'button')),
-  number    INTEGER NOT NULL,
-  name      TEXT NOT NULL UNIQUE,
-  PRIMARY KEY (device_id, kind, number)
-) STRICT;
-```
-
-What this makes the database take care of by itself:
-
-- Deleting an item deletes its window, nodes, wires and Cortexes. Taking a node off the graph deletes its wires, as the × on a Device node has to. In SQLite this only works when `PRAGMA foreign_keys` is switched on each time the database is opened.
-- Two things of one kind in one section cannot have the same name. Two Synapses inside two Vizlets can, because those are nodes and not items.
-- A hat's four directions are buttons, with the numbers the app gives them today. So `signal_names` needs no kind of its own for them.
-- Text that is not valid JSON is refused as settings. Whether the settings make sense, such as a radius being a number, is checked by StarVizion.
-- A wire with nothing in `from_node` is the empty place a saved Cortex keeps for a Signal that was left outside. `from_port` still says what was there.
-- **Choosing another device** (section 1.4) changes the node's settings and `from_port` of its wires. Each wire also gets `old_signal`, the key of one entry in the node's settings, such as `"old_signals": {"a": {"model": "Right flight stick", "vid": 4617, "pid": 2, "signal": "axis 1", "name": "Roll"}}`. The matching list is made from the two together. A wire keeps its `old_signal` when the device is changed again, so the list always shows what the Vizlet was first made with, and the first device can be put back. The serial number of the old device is kept there as well, and left out of an exported file as everywhere.
-
-#### An example: a dot that follows the stick's roll
-
-The Vizlet "Roll Gauge" is a white dot that moves half as far as the stick. It is one row in `items`, one in `windows`, six in `nodes` and five in `wires`. Ids are shortened here.
-
-**`nodes`** (the settings are shortened too)
-
-| id | kind | name | settings |
-|---|---|---|---|
-| n1 | device | Right stick | `{"vid": 4617, "pid": 2, "serial": "B07", "model": "Right flight stick", "signals": {"axis 1": "Roll"}, "in_use_only": true}` |
-| n2 | engram | Dot | `{"shape": "Circle", "Width": 20, "Height": 20, "look": {"fill": true, "colour": "#ffffff", "alpha": 1}, "in_synapse": []}` |
-| n3 | kinesis | Dot Moves | `{"PositionX": 0, "PositionY": 0, "Rotation": 0, "unit": "fit", "in_synapse": ["PositionX"]}` |
-| n4 | synapse | Roll Dot | `{"formulas": {"PositionX": "Roll / 2"}, "steps": [], "copies": false}` |
-| n5 | neuronode | Dot Layer | `{}` |
-| n6 | vizlet | Roll Gauge | `{}` |
-
-**`wires`**
-
-| from_node | from_port | to_node | to_port | position |
-|---|---|---|---|---|
-| n1 | axis 1 | n4 | row PositionX | 0 |
-| n2 | drawing | n4 | engram | 0 |
-| n3 | kinesis | n4 | kinesis | 0 |
-| n4 | drawing | n5 | list | 0 |
-| n5 | layer | n6 | list | 0 |
-
-- **Changing the dot's width** writes one field in one row, n2.
-- **Opening the Vizlet** reads its row in `items`, and every row in `nodes`, `wires` and `cortexes` with its id.
-- **A YouTube node** would be one more row, with settings such as `{"plugin": "youtube", "version": "1", "items": {"chat.message": {"in_synapse": true}, "chat.showing": {"seconds": 5}}}`. StarVizion does not need to know those names in advance.
-- **All settings are written, also those the user never changed.** Otherwise a later version with another default would change how an old gauge looks.
+- **Deleting an item or a node deletes everything that hangs on it,** by foreign keys.
+- **A Vizlet is saved whole,** in one transaction: its old rows go and its new ones come. Only a node that could not be read
+  keeps its rows and wires.
+- **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
+  `database/write.rs`. A new setting is a new column. The compiler points out an enum value without a word
+  (`database/words.rs`).
+- **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins; the old Signal of a wire (3b); a
+  device's icon and model (3a); descriptions, pictures and the Library's and templates' items (27 to 30); HoloFrames (31).
 
 #### How export uses this later (slice 36)
 
-Alan's idea (2026-12-23), from Krondor's tables in Elite Intel: the settings are JSON in a field already, so exporting is mostly taking them out as they are. That holds. An exported file is one JSON text:
+The settings are in columns now (D77), so the JSON is made from the rows. An exported file is one JSON text:
 
 ```json
 {
@@ -646,27 +566,10 @@ Alan's idea (2026-12-23), from Krondor's tables in Elite Intel: the settings are
 
 (Only the first node and wire are shown.)
 
-- **Export** takes the item's rows from each table and puts each node's settings in unchanged, except that serial numbers are left out, also the ones of old devices. Whether the Vizlet is on is left out too.
+- **Export** takes the item's rows from each table, except that serial numbers are left out, also the ones of old devices. Whether the Vizlet is on is left out too.
 - **Import** gives everything a new id, changes the wires to match, and adds a number to a name that is taken.
 - Saving to the Library, using a template and duplicating a Vizlet do the same steps without the file. They are built in slices 3 and 28, so most of export is done by then.
 - The layout number tells an importing StarVizion whether to convert the file first, with the same steps that convert the database.
-
-#### The questions for Krondor, before slice 3 is built
-
-Krondor's Claude Code asks these one at a time, each with what it recommends and why, until nothing is left open.
-
-1. **Elite Intel.** How are the tables there set up, and which fields hold JSON? What worked well, what was a nuisance, and what would you do differently now? Is there code or a way of working we should follow?
-2. **The library.** SQLite through `rusqlite`, which is MIT licensed and can build SQLite into the program, or what Elite Intel uses? How does it build on Windows and Linux?
-3. **One table for all nodes.** Does it hold up for a graph with hundreds of nodes? Which settings deserve a column of their own, because we search or sort by them?
-4. **Checking the JSON.** What happens when a setting is missing, unknown or of the wrong type when it is read: a default, a line in Problems, or the node marked as damaged?
-5. **Renaming a Signal.** Formulas use its name, also in Vizlets that are not loaded. Does renaming change the text in every formula in the database, or does the database store something that never changes and show the name in its place?
-6. **Saving.** On which thread, and are changes gathered for half a second as now? What does the user see when the disk is full, or when another program holds the database?
-7. **Two StarVizions at once.** Is a second one refused, or does it open the same database?
-8. **Undo.** Does Undo (slice 33) stay in memory as planned, or would the database help?
-9. **Pictures.** Are the stills in the database, or beside it, with hundreds of Vizlets? How large are they, and when is a new one made?
-10. **Migration.** How is a layout change numbered, written and tested? Are the changes to tables and the changes inside the JSON handled in the same way? Where does the copy go, and when is it removed?
-11. **Templates.** How do they get into their section at the first start, and how does a new version replace them?
-12. **The YouTube key.** Does it stay outside the database, or is it encrypted as in Elite Intel?
 
 ## What happened to the slices already planned
 

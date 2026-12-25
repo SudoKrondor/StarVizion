@@ -10,11 +10,13 @@
 mod app;
 mod device_names;
 mod editor_view;
+mod folders;
 mod fonts;
 mod graph_editor;
 mod graph_view;
 mod library_view;
 mod node_panel;
+mod notice;
 mod output_log;
 mod own_window;
 mod per_second;
@@ -27,13 +29,13 @@ mod shell;
 mod signal_table;
 mod signals_panel;
 mod sources;
+mod storage;
 mod synapse_check;
 mod synapse_rows;
 mod synapse_step;
 mod theme;
 mod typewriter;
 mod ui_layout;
-mod user_library;
 mod vizlet_picture;
 mod vizlet_windows;
 mod window_panel;
@@ -43,6 +45,7 @@ mod youtube_tab;
 use std::io::IsTerminal;
 
 use app::StarVizionApp;
+use folders::Folders;
 use output_log::OutputLog;
 use std::sync::Arc;
 use tracing_subscriber::filter::LevelFilter;
@@ -65,7 +68,17 @@ fn main() -> eframe::Result {
     let output_log = OutputLog::default();
     install_logging(&output_log);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "StarVizion starting");
-    let (layout_file, layout) = LayoutFile::load();
+    let folders = match Folders::from_arguments(std::env::args_os().skip(1)) {
+        Ok(folders) => folders,
+        Err(message) => return notice::show(message),
+    };
+    // WHY: held until StarVizion ends, so a second one is refused.
+    let _lock = match folders.lock() {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return notice::show("StarVizion is already running.".to_owned()),
+        Err(message) => return notice::show(message),
+    };
+    let (layout_file, layout) = LayoutFile::load(&folders);
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("StarVizion")
         .with_inner_size([1400.0, 860.0])
@@ -100,7 +113,7 @@ fn main() -> eframe::Result {
         Box::new(move |creation| {
             let layout = (layout_file, layout);
             let links = (app_link, app_monitors);
-            let app = StarVizionApp::new(&creation.egui_ctx, output_log, layout, links);
+            let app = StarVizionApp::new(&creation.egui_ctx, output_log, folders, layout, links);
             Ok(Box::new(app))
         }),
         &event_loop,

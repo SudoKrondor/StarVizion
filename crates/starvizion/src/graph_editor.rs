@@ -1008,7 +1008,7 @@ fn new_vizlet(library: &Library) -> Vizlet {
 fn new_vizlet_name(library: &Library) -> String {
     (1..)
         .map(|n| format!("New Vizlet {n}"))
-        .find(|name| library.vizlets().all(|vizlet| vizlet.name != *name))
+        .find(|name| library.vizlet_names().all(|(_, taken)| taken != name))
         .expect("an unbounded range always yields an unused name")
 }
 
@@ -1068,8 +1068,8 @@ fn free_node_name(
 }
 
 /// Gives what a piece's name is the name of (D43) the name `typed`. Returns the item changed, to
-/// be saved, already in the library; a Signal's name goes into `names`, which saves it in its
-/// device's `.svdevice` file (D45). A blank name takes a Signal's name away, so it is called
+/// be saved, already in the library; a Signal's name goes into `names`, with its
+/// device. A blank name takes a Signal's name away, so it is called
 /// `Axis1` again, and renames nothing else.
 fn rename(
     of: &NameOf,
@@ -2303,7 +2303,7 @@ mod tests {
     fn showing_the_panel_for_each_node_changes_nothing() {
         let mut bench = Bench::new();
         let (mut editor, _, _) = editor_with_a_signal(&mut bench);
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
         let signals = SignalTable::default();
         let sources: Vec<Source> = editor.documents[0]
             .vizlet
@@ -2424,7 +2424,7 @@ mod tests {
             events,
             ..RawInput::default()
         };
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
         let signals = SignalTable::default();
         let mut output = context.run_ui(input, |ui| {
             editor.show(ui, library, &signals, &mut names);
@@ -2612,7 +2612,7 @@ mod tests {
                 ..RawInput::default()
             };
             let (signals, fonts) = (SignalTable::default(), SystemFonts::none());
-            let mut names = DeviceNames::unsaved();
+            let mut names = DeviceNames::default();
             let mut edits = PanelEdits::default();
             let mut output = self.context.run_ui(input, |ui| {
                 let pass =
@@ -2711,7 +2711,7 @@ mod tests {
     fn a_node_may_take_the_name_of_another_node() {
         let (mut bench, xy, _, _) = renaming_bench();
         let [_, _, _, second] = bench_nodes(&bench);
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
 
         for node in [xy, second] {
             let saved = rename_in(&mut bench, &NameOf::Item(node), "XY Position", &mut names);
@@ -4046,7 +4046,7 @@ mod tests {
     fn renaming_on_the_piece_renames_the_item_output_or_input_it_names() {
         let (mut bench, xy, input, output) = renaming_bench();
         let [_, engram, neuronode, _] = bench_nodes(&bench);
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
 
         for (node, name) in [(xy, "Pitch Gauge"), (engram, "Dot"), (neuronode, "Stick")] {
             let saved = rename_in(
@@ -4087,7 +4087,7 @@ mod tests {
     #[test]
     fn a_blank_or_unchanged_name_on_a_piece_renames_nothing() {
         let (mut bench, xy, _, output) = renaming_bench();
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
 
         for (of, typed) in [
             (NameOf::Item(xy), "   "),
@@ -4106,7 +4106,7 @@ mod tests {
     #[test]
     fn renaming_a_signals_piece_names_the_signal_on_its_device() {
         let mut bench = Bench::new();
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
         let signals = SignalTable::default();
         let signal = axis_signal(1);
 
@@ -4248,7 +4248,7 @@ mod tests {
         let pos = editor.documents[index].to_screen * rect.center();
 
         let mut changed = Vec::new();
-        let mut names = DeviceNames::unsaved();
+        let mut names = DeviceNames::default();
         let signals = SignalTable::default();
         let press = |pressed| Event::PointerButton {
             pos,

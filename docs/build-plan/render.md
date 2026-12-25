@@ -22,6 +22,10 @@ only when something it shows changed.
 
 ## Built
 
+*Refactor slice 3 (2026-12-24) removed the files of the User Library and everything that read them (`files.rs`,
+`user_library.rs`, `.svdevice` and `shown-vizlets.json`). Rows here that name them describe how it was; what replaced
+them is in the Built table of [refactor.md](refactor.md#built).*
+
 | Path | What it is | Slice |
 |---|---|---|
 | `crates/starvizion/src/main.rs` | Starts logging (`tracing-subscriber`, to stderr), builds the winit event loop and runs eframe inside it with `eframe::create_native` (D47), the main window on wgpu on Linux and OpenGL (glow) on Windows (D32); no console window in Windows release builds | 1, 4, D47 |

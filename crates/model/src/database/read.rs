@@ -1,0 +1,586 @@
+//! Reading what is saved: the list of Vizlets, which are on, and one Vizlet with every part of
+//! it.
+
+use std::collections::HashSet;
+
+use jiff::Timestamp;
+use rusqlite::{Connection, Params, Row, params};
+use uuid::Uuid;
+
+use super::words;
+use super::write::{FIXED, PIN, VIZLET_HEIGHT, VIZLET_WIDTH};
+use super::{DatabaseError, ReadVizlet, RowError, unknown_word, word};
+use crate::engram::StoredEngram;
+use crate::graph::NodeId;
+use crate::synapse::PinId;
+use crate::{
+    Anchor, Anchors, CaptureBackground, DeviceIdentity, Endpoint, Engram, EngramId, GameModeId,
+    Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Line, Local, Look,
+    ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point, Port, Rgba,
+    RowInput, Setting, SettingValue, Shadow, Shape, Signal, Slots, SourceSignal, Synapse,
+    SynapseId, Text, ValueInput, ValueOutput, Vizlet, VizletId, VizletSummary, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize, Wire,
+};
+
+pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
+    let query = "SELECT id, name, open_at_start FROM items JOIN windows ON item_id = id \
+                 WHERE section = 'mine' AND kind = 'vizlet' ORDER BY name";
+    list(connection, query, [], |row| {
+        Ok(VizletSummary {
+            id: VizletId(uuid(row, 0)?),
+            name: row.get(1)?,
+            open_at_start: row.get(2)?,
+        })
+    })
+}
+
+pub(super) fn shown(connection: &Connection) -> Result<Vec<VizletId>, RowError> {
+    let query = "SELECT item_id FROM shown_vizlets ORDER BY position";
+    list(connection, query, [], |row| Ok(VizletId(uuid(row, 0)?)))
+}
+
+/// The Vizlet, and the numbers of its nodes that could not be read.
+pub(super) fn vizlet(
+    connection: &Connection,
+    id: VizletId,
+) -> Result<(ReadVizlet, HashSet<u32>), DatabaseError> {
+    let item = &id.to_string();
+    let mut whole = WholeVizlet {
+        vizlet: vizlet_row(connection, id, item)?,
+        synapses: Vec::new(),
+        engrams: Vec::new(),
+        neuronodes: Vec::new(),
+    };
+    let mut problems = Vec::new();
+    let mut unread = HashSet::new();
+    let rows = list(
+        connection,
+        "SELECT number, name, kind, layer, cortex FROM nodes WHERE item_id = ?1 ORDER BY number",
+        [item],
+        |row| {
+            Ok(NodeRow {
+                number: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                layer: row.get(3)?,
+                cortex: row.get(4)?,
+            })
+        },
+    )?;
+    let mut groups = groups(connection, item)?;
+    let mut layers = Vec::new();
+    for row in rows {
+        let place = Place {
+            connection,
+            item,
+            node: row.number,
+        };
+        let node = match place.node(&row, &mut whole) {
+            Ok(node) => node,
+            Err(RowError::Sql(error)) => return Err(error.into()),
+            Err(RowError::Invalid(why)) => {
+                let name = match row.name.as_str() {
+                    "" => format!("node {}", row.number),
+                    name => format!("\"{name}\""),
+                };
+                problems.push(format!("{name} could not be read and was left out: {why}"));
+                unread.insert(row.number);
+                continue;
+            }
+        };
+        if let Some(layer) = row.layer {
+            layers.push((layer, node.id));
+        }
+        let group = row
+            .cortex
+            .and_then(|cortex| groups.iter_mut().find(|(number, _)| *number == cortex));
+        if let Some((_, group)) = group {
+            group.members.push(node.id);
+        }
+        whole.vizlet.graph.nodes.push(node);
+    }
+    layers.sort_unstable_by_key(|&(layer, _)| layer);
+    let graph = &mut whole.vizlet.graph;
+    graph.layers = layers.into_iter().map(|(_, node)| node).collect();
+    graph.groups = groups.into_iter().map(|(_, group)| group).collect();
+    graph.wires = wires(connection, item)?;
+    // WHY: a wire of a node that was left out has nothing to hold on to. The database keeps it.
+    graph
+        .wires
+        .retain(|wire| !unread.contains(&wire.from.node.0) && !unread.contains(&wire.to.node.0));
+    Ok((
+        ReadVizlet {
+            vizlet: whole,
+            problems,
+        },
+        unread,
+    ))
+}
+
+struct NodeRow {
+    number: u32,
+    name: String,
+    kind: String,
+    layer: Option<u32>,
+    cortex: Option<u32>,
+}
+
+fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizlet, RowError> {
+    let tags = list(
+        connection,
+        "SELECT tag FROM vizlet_tags WHERE item_id = ?1 ORDER BY position",
+        [item],
+        |row| Ok(row.get(0)?),
+    )?;
+    let modes = list(
+        connection,
+        "SELECT mode FROM vizlet_modes WHERE item_id = ?1 ORDER BY position",
+        [item],
+        |row| Ok(GameModeId(row.get(0)?)),
+    )?;
+    let window = window(connection, item)?;
+    one(
+        connection,
+        "SELECT name, created_at, author, visibility, node_x, node_y, next_node \
+         FROM items JOIN vizlets ON item_id = id WHERE id = ?1",
+        [item],
+        |row| {
+            let created: String = row.get(1)?;
+            let visibility: String = row.get(3)?;
+            Ok(Vizlet {
+                id,
+                name: row.get(0)?,
+                tags,
+                author: row.get(2)?,
+                created: created
+                    .parse::<Timestamp>()
+                    .map_err(|error| RowError::Invalid(error.to_string()))?,
+                window,
+                visibility: match visibility.as_str() {
+                    "always" => ModeVisibility::Always,
+                    "visible_in" => ModeVisibility::VisibleIn(modes),
+                    "hidden_in" => ModeVisibility::HiddenIn(modes),
+                    other => return Err(unknown_word(other)),
+                },
+                graph: Graph {
+                    vizlet_node_position: position(row, 4)?,
+                    next_node: row.get(6)?,
+                    ..Graph::default()
+                },
+            })
+        },
+    )
+}
+
+fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowError> {
+    one(
+        connection,
+        "SELECT x, y, width, height, on_top, click_through, locked, overlay, capture_window, \
+         capture_background, open_at_start FROM windows WHERE item_id = ?1",
+        [item],
+        |row| {
+            Ok(WindowSettings {
+                position: WindowPosition {
+                    x: row.get(0)?,
+                    y: row.get(1)?,
+                },
+                size: WindowSize::new(row.get(2)?, row.get(3)?).map_err(invalid)?,
+                always_on_top: row.get(4)?,
+                click_through: row.get(5)?,
+                locked: row.get(6)?,
+                overlay: row.get(7)?,
+                capture_window: row.get(8)?,
+                capture_background: match optional_colour(row, 9)? {
+                    Some(colour) => CaptureBackground::Solid(colour),
+                    None => CaptureBackground::Transparent,
+                },
+                open_at_start: row.get(10)?,
+            })
+        },
+    )
+}
+
+/// The groups with their numbers, their members still to be filled in.
+fn groups(connection: &Connection, item: &str) -> Result<Vec<(u32, Group)>, RowError> {
+    let query = "SELECT number, name, is_open, x, y FROM cortexes WHERE item_id = ?1 \
+                 ORDER BY number";
+    list(connection, query, [item], |row| {
+        let is_open: bool = row.get(2)?;
+        let group = Group {
+            name: row.get(1)?,
+            members: Vec::new(),
+            collapsed: !is_open,
+            collapsed_position: position(row, 3)?,
+        };
+        Ok((row.get(0)?, group))
+    })
+}
+
+fn wires(connection: &Connection, item: &str) -> Result<Vec<Wire>, RowError> {
+    let query = "SELECT from_node, from_port, from_pin, to_node, to_port, to_pin FROM wires \
+                 WHERE item_id = ?1 ORDER BY position";
+    list(connection, query, [item], |row| {
+        let from: Option<u32> = row.get(0)?;
+        Ok(Wire {
+            from: Endpoint {
+                node: from.map_or(NodeId::VIZLET, NodeId),
+                port: port(row, 1)?,
+            },
+            to: Endpoint {
+                node: NodeId(row.get(3)?),
+                port: port(row, 4)?,
+            },
+        })
+    })
+}
+
+/// The port in `column`, with its pin in the next one.
+fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
+    let port: String = row.get(column)?;
+    Ok(match port.as_str() {
+        FIXED => Port::Fixed,
+        PIN => Port::Pin(PinId(row.get(column + 1)?)),
+        VIZLET_WIDTH => Port::VizletWidth,
+        VIZLET_HEIGHT => Port::VizletHeight,
+        other => return Err(unknown_word(other)),
+    })
+}
+
+/// Which node is being read.
+struct Place<'a> {
+    connection: &'a Connection,
+    item: &'a str,
+    node: u32,
+}
+
+impl Place<'_> {
+    /// Reads the node, and puts the Synapse, Engram or NeuroNode it is into `whole`.
+    fn node(&self, row: &NodeRow, whole: &mut WholeVizlet) -> Result<Node, RowError> {
+        let part = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
+        let name = &row.name;
+        let kind = match row.kind.as_str() {
+            "signal" => NodeKind::Signal(self.signal()?),
+            "source_field" => NodeKind::Source(self.source_field()?),
+            "synapse" => {
+                let id = SynapseId(part()?);
+                whole.synapses.push(self.synapse(id, name)?);
+                NodeKind::Synapse(id)
+            }
+            "engram" => {
+                let id = EngramId(part()?);
+                whole.engrams.push(self.engram(id, name)?);
+                NodeKind::Engram(id)
+            }
+            "neuronode" => {
+                let id = NeuroNodeId(part()?);
+                let shown =
+                    self.one(
+                        "SELECT shown FROM neuronodes",
+                        "node",
+                        |row| Ok(row.get(0)?),
+                    )?;
+                whole.neuronodes.push(NeuroNode {
+                    id,
+                    name: name.clone(),
+                    shown,
+                });
+                NodeKind::NeuroNode(id)
+            }
+            other => return Err(unknown_word(other)),
+        };
+        let columns = "SELECT x, y, width, height, rows_view FROM nodes";
+        self.one(columns, "number", |row| {
+            let size: (Option<f32>, Option<f32>) = (row.get(2)?, row.get(3)?);
+            Ok(Node {
+                id: NodeId(self.node),
+                kind,
+                position: position(row, 0)?,
+                size: match size {
+                    (Some(width), Some(height)) => Some(GraphSize { width, height }),
+                    _ => None,
+                },
+                rows_view: word(row, 4)?,
+            })
+        })
+    }
+
+    /// The node's one row of a table; `number` is the column that says which node.
+    fn one<T>(
+        &self,
+        select: &str,
+        number: &str,
+        read: impl FnOnce(&Row<'_>) -> Result<T, RowError>,
+    ) -> Result<T, RowError> {
+        let query = format!("{select} WHERE item_id = ?1 AND {number} = ?2");
+        one(self.connection, &query, params![self.item, self.node], read)
+    }
+
+    /// The node's rows of a table that is a list, in its order.
+    fn list<T>(
+        &self,
+        select: &str,
+        read: impl FnMut(&Row<'_>) -> Result<T, RowError>,
+    ) -> Result<Vec<T>, RowError> {
+        let query = format!("{select} WHERE item_id = ?1 AND node = ?2 ORDER BY position");
+        list(self.connection, &query, params![self.item, self.node], read)
+    }
+
+    fn signal(&self) -> Result<Signal, RowError> {
+        let columns = "SELECT vendor_id, product_id, serial, path, kind, number FROM signals";
+        self.one(columns, "node", |row| {
+            let serial: Option<String> = row.get(2)?;
+            let path: String = row.get(3)?;
+            Ok(Signal {
+                device: DeviceIdentity::new(row.get(0)?, row.get(1)?, serial.as_deref(), &path),
+                kind: word(row, 4)?,
+                number: row.get(5)?,
+            })
+        })
+    }
+
+    fn source_field(&self) -> Result<SourceSignal, RowError> {
+        let columns = "SELECT source, field, showing_seconds, history_lines FROM source_fields";
+        self.one(columns, "node", |row| {
+            Ok(SourceSignal {
+                source: row.get(0)?,
+                field: row.get(1)?,
+                showing_seconds: row.get(2)?,
+                history_lines: row.get(3)?,
+            })
+        })
+    }
+
+    fn synapse(&self, id: SynapseId, name: &str) -> Result<Synapse, RowError> {
+        let columns = "SELECT pin, name, value_type, unwired_value FROM synapse_inputs";
+        let inputs = self.list(columns, |row| {
+            Ok(ValueInput {
+                id: PinId(row.get(0)?),
+                name: row.get(1)?,
+                value_type: word(row, 2)?,
+                default: row.get(3)?,
+            })
+        })?;
+        let objects = self.list("SELECT pin FROM synapse_objects", |row| {
+            Ok(PinId(row.get(0)?))
+        })?;
+        let locals = self.list("SELECT name, formula FROM synapse_locals", |row| {
+            Ok(Local {
+                name: row.get(0)?,
+                expression: row.get(1)?,
+            })
+        })?;
+        let columns = "SELECT pin, name, value_type, formula FROM synapse_outputs";
+        let outputs = self.list(columns, |row| {
+            Ok(ValueOutput {
+                id: PinId(row.get(0)?),
+                name: row.get(1)?,
+                value_type: word(row, 2)?,
+                expression: row.get(3)?,
+            })
+        })?;
+        let mut slots = self.slots()?;
+        let columns = "SELECT x_units, y_units, next_pin FROM synapses";
+        let next_pin = self.one(columns, "node", |row| {
+            slots.x_units = word(row, 0)?;
+            slots.y_units = word(row, 1)?;
+            Ok(row.get(2)?)
+        })?;
+        Ok(Synapse {
+            id,
+            name: name.to_owned(),
+            inputs,
+            objects,
+            locals,
+            outputs,
+            slots,
+            next_pin,
+        })
+    }
+
+    /// The formulas and the plugged rows; the units are still to be filled in.
+    fn slots(&self) -> Result<Slots, RowError> {
+        let mut slots = Slots::default();
+        let formulas = self.list("SELECT property, formula FROM synapse_formulas", |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for (property, formula) in formulas {
+            slots.set_formula(&property, Some(&formula));
+        }
+        let columns = "SELECT property, pin, inverted FROM synapse_rows";
+        slots.rows = self.list(columns, |row| {
+            Ok(RowInput {
+                field: row.get(0)?,
+                input: PinId(row.get(1)?),
+                inverted: row.get(2)?,
+            })
+        })?;
+        Ok(slots)
+    }
+
+    fn engram(&self, id: EngramId, name: &str) -> Result<Engram, RowError> {
+        let settings = list(
+            self.connection,
+            "SELECT name, number, is_on FROM engram_settings WHERE item_id = ?1 AND node = ?2",
+            params![self.item, self.node],
+            |row| {
+                let name: String = row.get(0)?;
+                let value = match row.get(1)? {
+                    Some(number) => SettingValue::Number(number),
+                    None => SettingValue::OnOff(row.get(2)?),
+                };
+                Ok(Setting::new(&name, value))
+            },
+        )?;
+        let columns = "SELECT preset, anchor_x, anchor_y, pivot_x, pivot_y FROM engrams";
+        let (preset, anchors) = self.one(columns, "node", |row| {
+            let pivot: (Option<f64>, Option<f64>) = (row.get(3)?, row.get(4)?);
+            let pivot = match pivot {
+                (Some(x), Some(y)) => Some(Anchor::new(x, y).map_err(invalid)?),
+                _ => None,
+            };
+            let size = Anchor::new(row.get(1)?, row.get(2)?).map_err(invalid)?;
+            Ok((row.get(0)?, Anchors { size, pivot }))
+        })?;
+        let stored = StoredEngram {
+            id,
+            name: name.to_owned(),
+            shape: self.shape()?,
+            preset,
+            settings,
+            look: self.look()?,
+            anchors,
+        };
+        Engram::try_from(stored).map_err(RowError::Invalid)
+    }
+
+    fn shape(&self) -> Result<Shape, RowError> {
+        let points = self.list("SELECT x, y FROM engram_points", |row| {
+            Ok(Point {
+                x: row.get(0)?,
+                y: row.get(1)?,
+            })
+        })?;
+        let columns = "SELECT shape, end_caps, text, font, alignment, grows FROM engrams";
+        self.one(columns, "node", |row| {
+            let shape: String = row.get(0)?;
+            Ok(match shape.as_str() {
+                words::LINE => {
+                    let &[start, end] = points.as_slice() else {
+                        return Err(RowError::Invalid(format!(
+                            "a Line has 2 points, not {}",
+                            points.len()
+                        )));
+                    };
+                    Shape::Line(Line {
+                        start,
+                        end,
+                        end_caps: word(row, 1)?,
+                    })
+                }
+                words::PATH => Shape::Path(Path { points }),
+                words::TEXT => Shape::Text(Text {
+                    content: row.get(2)?,
+                    font_family: row.get(3)?,
+                    alignment: word(row, 4)?,
+                    grows: word(row, 5)?,
+                }),
+                plain => words::plain_shape(plain).ok_or_else(|| unknown_word(plain))?,
+            })
+        })
+    }
+
+    fn look(&self) -> Result<Look, RowError> {
+        let stops = self.list("SELECT at, colour FROM engram_gradient_stops", |row| {
+            Ok(GradientStop {
+                position: row.get(0)?,
+                color: colour(row, 1)?,
+            })
+        })?;
+        let columns = "SELECT fill, outline_thickness, colour, opacity, shown, glow, glow_colour, \
+                       edge_fade, edge_line, edge_colour, shadow_x, shadow_y, shadow_colour \
+                       FROM engrams";
+        self.one(columns, "node", |row| {
+            let color = match optional_colour(row, 2)? {
+                Some(colour) => Paint::Solid(colour),
+                None => Paint::Gradient(Gradient::new(stops).map_err(invalid)?),
+            };
+            let shadow = match optional_colour(row, 12)? {
+                Some(color) => Some(Shadow {
+                    x: row.get(10)?,
+                    y: row.get(11)?,
+                    color,
+                }),
+                None => None,
+            };
+            Ok(Look {
+                fill: row.get(0)?,
+                outline_thickness: row.get(1)?,
+                color,
+                opacity: row.get(3)?,
+                shown: row.get(4)?,
+                glow: row.get(5)?,
+                glow_color: colour(row, 6)?,
+                edge_fade: row.get(7)?,
+                edge_line: row.get(8)?,
+                edge_color: colour(row, 9)?,
+                shadow,
+            })
+        })
+    }
+}
+
+fn one<T>(
+    connection: &Connection,
+    query: &str,
+    values: impl Params,
+    read: impl FnOnce(&Row<'_>) -> Result<T, RowError>,
+) -> Result<T, RowError> {
+    let mut statement = connection.prepare_cached(query)?;
+    let mut rows = statement.query(values)?;
+    match rows.next()? {
+        Some(row) => read(row),
+        None => Err(rusqlite::Error::QueryReturnedNoRows.into()),
+    }
+}
+
+fn list<T>(
+    connection: &Connection,
+    query: &str,
+    values: impl Params,
+    mut read: impl FnMut(&Row<'_>) -> Result<T, RowError>,
+) -> Result<Vec<T>, RowError> {
+    let mut statement = connection.prepare_cached(query)?;
+    let mut rows = statement.query(values)?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        found.push(read(row)?);
+    }
+    Ok(found)
+}
+
+fn invalid(error: impl std::error::Error) -> RowError {
+    RowError::Invalid(error.to_string())
+}
+
+fn uuid(row: &Row<'_>, column: usize) -> Result<Uuid, RowError> {
+    let text: String = row.get(column)?;
+    Uuid::parse_str(&text).map_err(invalid)
+}
+
+/// The X in `column` and the Y in the next one.
+fn position(row: &Row<'_>, column: usize) -> Result<GraphPosition, RowError> {
+    Ok(GraphPosition {
+        x: row.get(column)?,
+        y: row.get(column + 1)?,
+    })
+}
+
+fn colour(row: &Row<'_>, column: usize) -> Result<Rgba, RowError> {
+    let text: String = row.get(column)?;
+    Rgba::try_from(text).map_err(invalid)
+}
+
+fn optional_colour(row: &Row<'_>, column: usize) -> Result<Option<Rgba>, RowError> {
+    let text: Option<String> = row.get(column)?;
+    text.map(Rgba::try_from).transpose().map_err(invalid)
+}

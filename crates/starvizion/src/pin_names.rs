@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use starvizion_model::{
     Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port, Signal, Slots, SourceSignal, Synapse,
-    Vizlet, file_safe_name,
+    Vizlet,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
@@ -172,7 +172,7 @@ fn output_names(source: &Synapse, pin: PinId) -> Option<(String, String)> {
 
 /// The letters, digits and `_` of a serial, which go into a name as they are.
 fn formula_part(serial: &str) -> String {
-    file_safe_name(serial)
+    serial
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
         .collect()
@@ -366,7 +366,7 @@ mod tests {
                 vizlet: Vizlet::new("Test", "", window),
                 library: Library::default(),
                 table,
-                names: DeviceNames::unsaved(),
+                names: DeviceNames::default(),
             }
         }
 

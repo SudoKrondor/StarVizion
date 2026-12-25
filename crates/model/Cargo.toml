@@ -1,6 +1,6 @@
 [package]
 name = "starvizion-model"
-description = "Synapses, Engrams, NeuroNodes, Vizlets and HoloFrames, and their files"
+description = "Synapses, Engrams, NeuroNodes, Vizlets and HoloFrames, and the database they are saved in"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,9 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+rusqlite.workspace = true
 uuid.workspace = true
 jiff.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

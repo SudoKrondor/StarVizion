@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use crate::folders::Folders;
 use crate::settings_file::LatestSave;
 use crate::sources::SourceFeeds;
 
@@ -164,12 +165,9 @@ const MEMBERSHIPS: &[(&str, MembershipKind, &str)] = &[
 impl YouTubeChat {
     /// Reads the saved settings. If they cannot be read, the tab starts empty and the Output Log
     /// says why.
-    pub fn load() -> YouTubeChat {
-        let settings_path = settings_file::path(SETTINGS_FILE);
-        let stored = settings_path
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|path| settings_file::load::<StoredSettings>(path));
+    pub fn load(folders: &Folders) -> YouTubeChat {
+        let settings_path = folders.settings_file(SETTINGS_FILE);
+        let stored = settings_file::load::<StoredSettings>(&settings_path);
         let settings = match stored {
             Ok(Some(stored)) => Settings {
                 api_key: stored.api_key,
@@ -186,7 +184,7 @@ impl YouTubeChat {
         YouTubeChat {
             settings,
             show_key: false,
-            settings_save: LatestSave::new(settings_path, "YouTube chat settings"),
+            settings_save: LatestSave::new(Ok(settings_path), "YouTube chat settings"),
             connection: None,
             feed: ChatFeed::default(),
             started: Instant::now(),

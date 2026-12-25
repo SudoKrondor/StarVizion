@@ -1,0 +1,340 @@
+//! The database everything the user makes is in (D77): the Vizlets with all their parts, which of
+//! them are on, and the names of devices and Signals. One SQLite file, `starvizion.db`.
+//!
+//! One thread uses it: [`crate::Autosave`] owns it after the start. A change is saved whole or not
+//! at all. A node that cannot be read is reported and left out, the rest of its Vizlet loads, and
+//! its rows stay in the database as they are.
+
+mod devices;
+mod read;
+mod upgrades;
+mod words;
+mod write;
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use jiff::Timestamp;
+use rusqlite::{Connection, ErrorCode, OpenFlags, Row, TransactionBehavior};
+
+use crate::{DeviceNaming, VizletId, VizletSummary, WholeVizlet};
+use words::Word;
+
+/// How long a write waits for another program that has the database locked, such as a backup.
+const BUSY: Duration = Duration::from_secs(5);
+
+/// The open database.
+#[derive(Debug)]
+pub struct Database {
+    connection: Connection,
+    /// The nodes of each Vizlet read so far that could not be read. Saving the Vizlet leaves
+    /// their rows alone.
+    unread: HashMap<VizletId, HashSet<u32>>,
+}
+
+/// Why the database cannot be used, or something in it not read or written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DatabaseError {
+    /// The file is not a database, or is damaged.
+    Damaged(String),
+    /// A newer StarVizion changed its tables.
+    NewerVersion { app_version: String },
+    /// Anything else, such as a full disk or a file another program has locked.
+    Failed(String),
+}
+
+/// A Vizlet as read, and a line for each node that could not be.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadVizlet {
+    pub vizlet: WholeVizlet,
+    pub problems: Vec<String>,
+}
+
+/// What is still to be saved. [`Database::save`] takes out what it saved.
+#[derive(Debug, Default)]
+pub(crate) struct Changes {
+    pub vizlets: HashMap<VizletId, WholeVizlet>,
+    pub deleted: HashSet<VizletId>,
+    pub shown: Option<Vec<VizletId>>,
+    pub names: Option<Vec<DeviceNaming>>,
+}
+
+impl Database {
+    /// Opens the database at `path`, making it and its folder if there is none, and brings its
+    /// tables up to date.
+    ///
+    /// # Errors
+    ///
+    /// If it is damaged or from a newer StarVizion, which leaves it as it is; or if the file
+    /// cannot be opened or made.
+    pub fn open(path: &Path) -> Result<Database, DatabaseError> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(|error| {
+                DatabaseError::Failed(format!("{} could not be made: {error}", folder.display()))
+            })?;
+        }
+        let mut connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        connection.busy_timeout(BUSY)?;
+        let found: String = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+        if found != "ok" {
+            return Err(DatabaseError::Damaged(found));
+        }
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        // WHY: FULL, not the usual NORMAL for WAL: a change is written at most twice a second, so
+        // waiting for the disk costs nothing, and the last change survives a power cut.
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        // WHY: SQLite has this off for every new connection, and deleting an item relies on it.
+        connection.pragma_update(None, "foreign_keys", true)?;
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
+        connection.set_prepared_statement_cache_capacity(64);
+        upgrades::run(&mut connection)?;
+        Ok(Database {
+            connection,
+            unread: HashMap::new(),
+        })
+    }
+
+    /// Moves a database that cannot be used out of the way, so a new one can be started, and
+    /// returns where it is now. Nothing is deleted.
+    ///
+    /// # Errors
+    ///
+    /// If the file cannot be renamed. It is then still where it was.
+    pub fn set_aside(path: &Path) -> Result<PathBuf, DatabaseError> {
+        let time = Timestamp::now().strftime("%Y-%m-%d-%H%M%S").to_string();
+        let aside = path.with_file_name(format!("starvizion-old-{time}.db"));
+        let beside = |file: &Path, end: &str| {
+            let mut name = file.as_os_str().to_owned();
+            name.push(end);
+            PathBuf::from(name)
+        };
+        // WHY: SQLite keeps the newest changes in these two files beside the database. The
+        // database goes last, so if one fails it is still found and the user is asked again.
+        for end in ["-wal", "-shm", ""] {
+            let from = beside(path, end);
+            if !end.is_empty() && !from.exists() {
+                continue;
+            }
+            std::fs::rename(&from, beside(&aside, end)).map_err(|error| {
+                DatabaseError::Failed(format!("{} could not be renamed: {error}", from.display()))
+            })?;
+        }
+        Ok(aside)
+    }
+
+    /// Every Vizlet's name and whether it opens at start; none is loaded.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn summaries(&self) -> Result<Vec<VizletSummary>, DatabaseError> {
+        Ok(read::summaries(&self.connection)?)
+    }
+
+    /// The Vizlets that are on, in the order they were switched on.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn shown(&self) -> Result<Vec<VizletId>, DatabaseError> {
+        Ok(read::shown(&self.connection)?)
+    }
+
+    /// The names of devices and their Signals, and a line for each device whose names could not be
+    /// read.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn device_names(&self) -> Result<(Vec<DeviceNaming>, Vec<String>), DatabaseError> {
+        Ok(devices::read(&self.connection)?)
+    }
+
+    /// Reads one Vizlet with all its parts.
+    ///
+    /// # Errors
+    ///
+    /// If it is not there, or the Vizlet itself cannot be read. A node that cannot be read is a
+    /// line in [`ReadVizlet::problems`].
+    pub fn read_vizlet(&mut self, id: VizletId) -> Result<ReadVizlet, DatabaseError> {
+        // WHY: one transaction, so what is read belongs together.
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let (read, unread) = read::vizlet(&transaction, id)?;
+        drop(transaction);
+        self.unread.insert(id, unread);
+        Ok(read)
+    }
+
+    /// Saves `changes`, all together. Returns why for each thing that could not be saved; those
+    /// stay in `changes`.
+    pub(crate) fn save(&mut self, changes: &mut Changes) -> Vec<String> {
+        let Err(error) = self.save_together(changes) else {
+            *changes = Changes::default();
+            return Vec::new();
+        };
+        if !matches!(error, DatabaseError::Failed(_)) || changes.parts() == 1 {
+            return vec![format!("could not save: {error}")];
+        }
+        // WHY: one thing the database refuses must not keep the others from being saved.
+        self.save_apart(changes)
+    }
+
+    fn save_together(&mut self, changes: &Changes) -> Result<(), DatabaseError> {
+        let transaction = self.connection.transaction()?;
+        for id in &changes.deleted {
+            write::delete(&transaction, *id)?;
+        }
+        // WHY: two Vizlets can have taken each other's old names since the last save. No Vizlet's
+        // new name may meet another's old one halfway.
+        for id in changes.vizlets.keys() {
+            write::park_name(&transaction, *id)?;
+        }
+        for (id, vizlet) in &changes.vizlets {
+            write::vizlet(&transaction, vizlet, self.unread.get(id))?;
+        }
+        if let Some(shown) = &changes.shown {
+            write::shown(&transaction, shown)?;
+        }
+        if let Some(names) = &changes.names {
+            devices::write(&transaction, names)?;
+        }
+        Ok(transaction.commit()?)
+    }
+
+    fn save_apart(&mut self, changes: &mut Changes) -> Vec<String> {
+        let mut failures = Vec::new();
+        for id in changes.deleted.clone() {
+            let one = Changes {
+                deleted: HashSet::from([id]),
+                ..Changes::default()
+            };
+            match self.save_together(&one) {
+                Ok(()) => {
+                    changes.deleted.remove(&id);
+                }
+                Err(error) => failures.push(format!("could not delete a Vizlet: {error}")),
+            }
+        }
+        for (id, vizlet) in std::mem::take(&mut changes.vizlets) {
+            let name = vizlet.vizlet.name.clone();
+            let mut one = Changes {
+                vizlets: HashMap::from([(id, vizlet)]),
+                ..Changes::default()
+            };
+            if let Err(error) = self.save_together(&one) {
+                failures.push(format!("could not save the Vizlet \"{name}\": {error}"));
+                changes.vizlets.extend(one.vizlets.drain());
+            }
+        }
+        let one = Changes {
+            shown: changes.shown.take(),
+            ..Changes::default()
+        };
+        if let Err(error) = self.save_together(&one) {
+            failures.push(format!("could not save which Vizlets are on: {error}"));
+            changes.shown = one.shown;
+        }
+        let one = Changes {
+            names: changes.names.take(),
+            ..Changes::default()
+        };
+        if let Err(error) = self.save_together(&one) {
+            failures.push(format!("could not save the device names: {error}"));
+            changes.names = one.names;
+        }
+        failures
+    }
+}
+
+impl Changes {
+    pub fn is_empty(&self) -> bool {
+        self.parts() == 0
+    }
+
+    /// How many things there are to save.
+    fn parts(&self) -> usize {
+        self.vizlets.len()
+            + self.deleted.len()
+            + usize::from(self.shown.is_some())
+            + usize::from(self.names.is_some())
+    }
+}
+
+/// Now, to the second, as the database holds times: `2026-12-24T05:00:00Z`.
+fn now() -> String {
+    Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Why a row was not read: SQLite failed, or what the row holds makes no sense.
+enum RowError {
+    Sql(rusqlite::Error),
+    Invalid(String),
+}
+
+impl From<rusqlite::Error> for RowError {
+    fn from(error: rusqlite::Error) -> RowError {
+        match error {
+            rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::InvalidColumnType(..) => RowError::Invalid(error.to_string()),
+            rusqlite::Error::QueryReturnedNoRows => {
+                RowError::Invalid("a part of it is missing".to_owned())
+            }
+            error => RowError::Sql(error),
+        }
+    }
+}
+
+/// The enum value a column holds as a word.
+fn word<T: Word>(row: &Row<'_>, column: usize) -> Result<T, RowError> {
+    let word: String = row.get(column)?;
+    T::from_word(&word).ok_or_else(|| unknown_word(&word))
+}
+
+fn unknown_word(word: &str) -> RowError {
+    RowError::Invalid(format!("\"{word}\" is not something this StarVizion knows"))
+}
+
+impl From<rusqlite::Error> for DatabaseError {
+    fn from(error: rusqlite::Error) -> DatabaseError {
+        match error.sqlite_error_code() {
+            Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => {
+                DatabaseError::Damaged(error.to_string())
+            }
+            _ => DatabaseError::Failed(error.to_string()),
+        }
+    }
+}
+
+impl From<RowError> for DatabaseError {
+    fn from(error: RowError) -> DatabaseError {
+        match error {
+            RowError::Sql(error) => error.into(),
+            RowError::Invalid(why) => DatabaseError::Failed(why),
+        }
+    }
+}
+
+impl fmt::Display for DatabaseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DatabaseError::Damaged(why) => write!(f, "the database is damaged ({why})"),
+            DatabaseError::NewerVersion { app_version } => write!(
+                f,
+                "the database was made by a newer StarVizion, version {app_version}"
+            ),
+            DatabaseError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for DatabaseError {}

@@ -2,7 +2,7 @@
 
 *Refactor slice 16, 2026-12-24. Program: `trials/effects`, thrown away once slices 18 and 19 are built. **Not finished:**
 Alan has seen it work on Windows, over Elite Dangerous in borderless and in the headset, and the windows stay visible over a
-windowed game. They keep moving on a second monitor beside exclusive fullscreen. OBS is not checked yet, and the cost is
+windowed game. They keep moving on a second monitor beside exclusive fullscreen. OBS works too (Windows, Alan, 2026-12-24). The cost is
 measured on one Linux computer only.*
 
 ## The answer so far
@@ -78,7 +78,7 @@ Look for a box, a dark or a hard edge, a window that stops moving, and a game th
 | Borderless with click-through | **works**, 2026-12-24 (Alan) | not checked yet |
 | Windowed | **stays visible**, 2026-12-24 (Alan) | not checked yet |
 | Exclusive fullscreen, window on a second monitor | **keeps moving**, 2026-12-24 (Alan). On the same monitor the game covers it, as expected | not checked yet |
-| OBS, also with the window covered | not checked yet | not checked yet |
+| OBS, also with the window covered | **works**, 2026-12-24 (Alan). It keeps moving in OBS with the window in the background | not checked yet |
 | Costs with Elite Dangerous running | not measured yet | not measured yet |
 
 Still to hear from Alan: whether every effect was looked at, whether the windows kept moving and the game stayed smooth

@@ -15,7 +15,7 @@ use crate::{EngramId, Preset, Rgba};
 /// own settings (*D33's on/off settings; Krondor, 2026-12-11*).
 pub const FILL_SETTING: &str = "Fill";
 
-/// One Engram, as stored in its own file. Its values are plain values set in the editor, not
+/// One Engram. It belongs to one Vizlet (D77). Its values are plain values set in the editor, not
 /// StarCalc. Its settings always match its shape: they change only together, through a
 /// [`Preset`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -280,14 +280,6 @@ impl Engram {
         engram
     }
 
-    /// An independent copy, with an id of its own.
-    pub fn duplicate(&self) -> Engram {
-        Engram {
-            id: EngramId::generate(),
-            ..self.clone()
-        }
-    }
-
     pub fn id(&self) -> EngramId {
         self.id
     }
@@ -528,16 +520,16 @@ impl Anchor {
     }
 }
 
-/// An Engram as it is read from a file, checked before it becomes an [`Engram`].
+/// An Engram as it is read back, checked before it becomes an [`Engram`].
 #[derive(Deserialize)]
-struct StoredEngram {
-    id: EngramId,
-    name: String,
-    shape: Shape,
-    preset: String,
-    settings: Vec<Setting>,
-    look: Look,
-    anchors: Anchors,
+pub(crate) struct StoredEngram {
+    pub id: EngramId,
+    pub name: String,
+    pub shape: Shape,
+    pub preset: String,
+    pub settings: Vec<Setting>,
+    pub look: Look,
+    pub anchors: Anchors,
 }
 
 impl TryFrom<StoredEngram> for Engram {

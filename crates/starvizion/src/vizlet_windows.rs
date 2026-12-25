@@ -4,9 +4,8 @@
 //! is locked; right-click gives Edit, Lock/Unlock and Close (`docs/ui-layout.md`, Live Vizlet
 //! Context Menu). A window redraws only when what it shows changed.
 //!
-//! Which Vizlets are shown is kept in `shown-vizlets.json` in the per-user config folder, not in
-//! the Vizlet's own file. A Vizlet set to open when StarVizion starts is switched on at start as
-//! well, and that setting is in its file, so it travels with it (D49).
+//! Which Vizlets are shown is saved in the database, apart from the Vizlets (D77). A Vizlet set
+//! to open when StarVizion starts is switched on at start as well (D49, `storage.rs`).
 //!
 //! The windows are not eframe's (D47): `own_window.rs` draws them on StarVizion's own event loop
 //! and timer. This module decides which windows there are and what each draws: the main window
@@ -24,17 +23,12 @@ use eframe::egui::{
 };
 
 use crate::own_window::{OwnWindowsLink, Wanted};
-use crate::settings_file::LatestSave;
-use serde::{Deserialize, Serialize};
 use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
 use starvizion_render::{Face, TextFont};
 
 use crate::fonts::{self, SystemFonts};
 use crate::runtime::Runtime;
-use crate::settings_file;
 use crate::vizlet_picture::Picture;
-
-const SHOWN_FILE: &str = "shown-vizlets.json";
 
 /// What the pilot did in a Vizlet's window, for the main window to carry out.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,18 +46,13 @@ pub enum WindowAction {
 pub struct VizletWindows {
     /// The Vizlets switched on, in the order they were switched on.
     shown: Vec<VizletId>,
-    shown_save: LatestSave<StoredShown>,
+    /// `shown` changed since it was last handed over to be saved.
+    shown_changed: bool,
     open: HashMap<VizletId, OpenWindow>,
     /// The windows `own_window.rs` should have open, and what each draws.
     own: OwnWindowsLink,
     /// The installed fonts the windows' Texts are drawn in.
     fonts: Arc<SystemFonts>,
-}
-
-/// The shown list as stored.
-#[derive(Serialize, Deserialize)]
-struct StoredShown {
-    shown: Vec<VizletId>,
 }
 
 struct OpenWindow {
@@ -162,31 +151,20 @@ impl Shared {
 }
 
 impl VizletWindows {
-    /// Reads which Vizlets were shown when StarVizion last ran. Vizlets no longer in `library`
-    /// are left out.
-    pub fn load(library: &Library, own: OwnWindowsLink, fonts: Arc<SystemFonts>) -> VizletWindows {
-        let shown_path = settings_file::path(SHOWN_FILE);
-        let stored = shown_path
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|path| settings_file::load::<StoredShown>(path));
-        let stored = match stored {
-            Ok(Some(stored)) => stored.shown,
-            Ok(None) => Vec::new(),
-            Err(error) => {
-                // WHY: losing which windows were open is an inconvenience, not a reason to stop.
-                tracing::error!("which Vizlets were shown was not read: {error}");
-                Vec::new()
-            }
-        };
-        let shown = shown_at_start(stored, library);
+    /// With no Vizlet switched on.
+    pub fn new(own: OwnWindowsLink, fonts: Arc<SystemFonts>) -> VizletWindows {
         VizletWindows {
-            shown,
-            shown_save: LatestSave::new(shown_path, "shown Vizlets"),
+            shown: Vec::new(),
+            shown_changed: false,
             open: HashMap::new(),
             own,
             fonts,
         }
+    }
+
+    /// Switches on the Vizlets that are on at start.
+    pub fn start_with(&mut self, shown: Vec<VizletId>) {
+        self.shown = shown;
     }
 
     pub fn is_shown(&self, id: VizletId) -> bool {
@@ -198,7 +176,12 @@ impl VizletWindows {
         &self.shown
     }
 
-    /// Switches a Vizlet's window on or off, and saves which are shown.
+    /// The Vizlets switched on, if that changed since the last call: to be saved.
+    pub fn take_shown_changed(&mut self) -> Option<Vec<VizletId>> {
+        std::mem::take(&mut self.shown_changed).then(|| self.shown.clone())
+    }
+
+    /// Switches a Vizlet's window on or off.
     pub fn set_shown(&mut self, id: VizletId, shown: bool) {
         if shown == self.is_shown(id) {
             return;
@@ -208,10 +191,7 @@ impl VizletWindows {
         } else {
             self.shown.retain(|&other| other != id);
         }
-        let stored = StoredShown {
-            shown: self.shown.clone(),
-        };
-        self.shown_save.save(stored);
+        self.shown_changed = true;
     }
 
     /// Hands each shown window what it should draw now, and asks it to redraw only if that
@@ -292,22 +272,6 @@ impl OpenWindow {
             self.known_at = saved;
         }
     }
-}
-
-/// The Vizlets to show at start: those `stored` as shown at the last quit, then those set to open
-/// when StarVizion starts. Vizlets no longer in `library` are left out.
-fn shown_at_start(stored: Vec<VizletId>, library: &Library) -> Vec<VizletId> {
-    // WHY: a Vizlet deleted by hand since is simply no longer shown.
-    let mut shown: Vec<VizletId> = stored
-        .into_iter()
-        .filter(|&id| library.vizlet(id).is_some())
-        .collect();
-    for vizlet in library.vizlets() {
-        if vizlet.window.open_at_start && !shown.contains(&vizlet.id()) {
-            shown.push(vizlet.id());
-        }
-    }
-    shown
 }
 
 fn position(vizlet: &Vizlet) -> Pos2 {
@@ -462,13 +426,7 @@ mod tests {
 
     #[test]
     fn a_position_the_window_reported_itself_does_not_move_it_back() {
-        let mut windows = VizletWindows {
-            shown: Vec::new(),
-            shown_save: LatestSave::new(Err("no folder in tests".to_owned()), "shown Vizlets"),
-            open: HashMap::new(),
-            own: OwnWindowsLink::default(),
-            fonts: SystemFonts::none(),
-        };
+        let mut windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
         let id = VizletId::generate();
         windows.open.insert(id, open_window());
         let open = &windows.open[&id];
@@ -495,45 +453,5 @@ mod tests {
         let title = builder(&vizlet, Pos2::ZERO).title;
 
         assert_eq!(title.as_deref(), Some("Left Stick"));
-    }
-
-    #[test]
-    fn vizlets_set_to_open_at_start_are_shown_after_those_shown_at_the_last_quit() {
-        let mut library = Library::default();
-        let mut ids = Vec::new();
-        for (name, open_at_start) in [("Last", false), ("Starts", true), ("Off", false)] {
-            let vizlet = Vizlet::new(
-                name,
-                "",
-                starvizion_model::WindowSettings {
-                    open_at_start,
-                    ..window()
-                },
-            );
-            ids.push(vizlet.id());
-            library.insert_vizlet(vizlet);
-        }
-        let gone = VizletId::generate();
-
-        let shown = shown_at_start(vec![gone, ids[0]], &library);
-
-        assert_eq!(shown, vec![ids[0], ids[1]]);
-    }
-
-    #[test]
-    fn a_vizlet_both_shown_at_the_last_quit_and_set_to_open_at_start_is_shown_once() {
-        let mut library = Library::default();
-        let vizlet = Vizlet::new(
-            "Both",
-            "",
-            starvizion_model::WindowSettings {
-                open_at_start: true,
-                ..window()
-            },
-        );
-        let id = vizlet.id();
-        library.insert_vizlet(vizlet);
-
-        assert_eq!(shown_at_start(vec![id], &library), vec![id]);
     }
 }

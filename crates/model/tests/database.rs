@@ -1,0 +1,424 @@
+//! The database: what is saved reads back exactly, each Vizlet has its own parts, a deleted one
+//! leaves nothing behind, and nothing that cannot be read is ever written over (D77).
+
+mod common;
+
+use std::num::{NonZeroU8, NonZeroU16};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use common::{StickDot, TempFolder};
+use rusqlite::Connection;
+use starvizion_model::{
+    Autosave, Database, DatabaseError, Delays, DeviceIdentity, DeviceNaming, Engram, GameModeId,
+    Graph, GraphPosition, GraphSize, Library, Local, Look, ModeVisibility, NodeKind, PRESETS, Rgba,
+    RowInput, Shadow, Signal, SignalKind, SignalNaming, SourceSignal, Synapse, WholeVizlet,
+};
+
+/// Saved only when the Autosave stops.
+const AT_THE_END: Delays = Delays {
+    save: Duration::from_secs(3600),
+    retry: Duration::from_secs(3600),
+};
+
+fn change(path: &Path, make: impl FnOnce(&Autosave)) {
+    let database = Database::open(path).unwrap();
+    let autosave = Autosave::start(database, AT_THE_END, |_| {}).unwrap();
+    make(&autosave);
+}
+
+fn save(path: &Path, vizlets: &[&WholeVizlet]) {
+    change(path, |autosave| {
+        for vizlet in vizlets {
+            autosave.vizlet_changed((*vizlet).clone());
+        }
+    });
+}
+
+fn read(path: &Path, vizlet: &WholeVizlet) -> WholeVizlet {
+    let mut database = Database::open(path).unwrap();
+    let read = database.read_vizlet(vizlet.vizlet.id()).unwrap();
+    assert!(read.problems.is_empty(), "{:?}", read.problems);
+    read.vizlet
+}
+
+/// A Vizlet with everything a Vizlet can hold: every shape, a YouTube field, and each value that
+/// is usually left as it is.
+fn everything() -> WholeVizlet {
+    let mut stick = StickDot::new();
+    let synapse = &mut stick.synapse;
+    synapse.locals.push(Local {
+        name: "half".to_owned(),
+        expression: "X / 2".to_owned(),
+    });
+    synapse.slots.color = Some("#FF0000FF".to_owned());
+    synapse.slots.text = Some("\"it's\"".to_owned());
+    synapse.slots.rows.push(RowInput {
+        field: "X".to_owned(),
+        input: synapse.inputs()[0].id(),
+        inverted: true,
+    });
+    let mut whole = stick.whole();
+    whole.vizlet.visibility = ModeVisibility::HiddenIn(vec![GameModeId("on_foot".to_owned())]);
+    let mut library = Library::default();
+    library.load(whole.clone());
+    let graph = &mut whole.vizlet.graph;
+    let resized = graph.nodes()[1].id;
+    let size = GraphSize {
+        width: 240.5,
+        height: 90.0,
+    };
+    graph.resize_node(resized, Some(size)).unwrap();
+    let at = GraphPosition { x: -5.5, y: 3.25 };
+    graph.vizlet_node_position = at;
+    let field = |name: &str| SourceSignal {
+        source: "youtube".to_owned(),
+        field: name.to_owned(),
+        showing_seconds: None,
+        history_lines: None,
+    };
+    let showing = SourceSignal {
+        showing_seconds: NonZeroU16::new(8),
+        ..field("superchat.showing")
+    };
+    let history = SourceSignal {
+        history_lines: NonZeroU8::new(12),
+        ..field("chat.history")
+    };
+    for source in [showing, history] {
+        let kind = NodeKind::Source(source);
+        graph.add_node(kind, at, &library).unwrap();
+    }
+    for preset in PRESETS {
+        let mut look = Look::solid(Rgba::WHITE);
+        look.shadow = Some(Shadow::DEFAULT);
+        let engram = Engram::new(preset.name(), preset, look);
+        let kind = NodeKind::Engram(engram.id());
+        graph.add_node(kind, at, &library).unwrap();
+        whole.engrams.push(engram);
+    }
+    whole
+}
+
+#[test]
+fn every_part_of_a_vizlet_reads_back_exactly_as_it_was_saved() {
+    let folder = TempFolder::new();
+    let whole = everything();
+    save(&folder.database(), &[&whole]);
+    assert_eq!(read(&folder.database(), &whole), whole);
+
+    // Saved over itself, with a node and its wires gone.
+    let mut whole = whole;
+    let bar = whole.engrams.remove(0);
+    let graph = &mut whole.vizlet.graph;
+    let node = graph
+        .nodes()
+        .iter()
+        .find(|node| node.kind == NodeKind::Engram(bar.id()))
+        .unwrap()
+        .id;
+    graph.remove_node(node).unwrap();
+    save(&folder.database(), &[&whole]);
+    assert_eq!(read(&folder.database(), &whole), whole);
+}
+
+#[test]
+fn two_vizlets_each_have_their_own_xy_position() {
+    let folder = TempFolder::new();
+    let left = StickDot::new();
+    let mut right = StickDot::new();
+    right.vizlet.name = "Right".to_owned();
+    assert_eq!(left.synapse.name, right.synapse.name);
+    save(&folder.database(), &[&left.whole(), &right.whole()]);
+
+    right.synapse.slots.x = Some("-X".to_owned());
+    save(&folder.database(), &[&right.whole()]);
+
+    assert_eq!(read(&folder.database(), &left.whole()), left.whole());
+    assert_eq!(read(&folder.database(), &right.whole()), right.whole());
+}
+
+#[test]
+fn two_vizlets_can_take_each_others_names_between_two_saves() {
+    let folder = TempFolder::new();
+    let mut left = StickDot::new();
+    let mut right = StickDot::new();
+    left.vizlet.name = "Left".to_owned();
+    right.vizlet.name = "Right".to_owned();
+    save(&folder.database(), &[&left.whole(), &right.whole()]);
+
+    std::mem::swap(&mut left.vizlet.name, &mut right.vizlet.name);
+    save(&folder.database(), &[&left.whole(), &right.whole()]);
+
+    assert_eq!(read(&folder.database(), &left.whole()).vizlet.name, "Right");
+    assert_eq!(read(&folder.database(), &right.whole()).vizlet.name, "Left");
+}
+
+/// How many rows each table has that a Vizlet writes to.
+fn rows_of_vizlets(path: &Path) -> Vec<(String, u32)> {
+    let connection = Connection::open(path).unwrap();
+    let mut tables = connection
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+             AND name NOT IN ('about', 'upgrades', 'devices', 'signal_names')",
+        )
+        .unwrap();
+    let tables: Vec<String> = tables
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let count = |table: &String| {
+        let query = format!("SELECT count(*) FROM {table}");
+        connection.query_row(&query, [], |row| row.get(0)).unwrap()
+    };
+    tables
+        .iter()
+        .map(|table| (table.clone(), count(table)))
+        .collect()
+}
+
+#[test]
+fn a_deleted_vizlet_stays_deleted_and_leaves_no_part_behind() {
+    let folder = TempFolder::new();
+    let whole = everything();
+    let id = whole.vizlet.id();
+    change(&folder.database(), |autosave| {
+        autosave.vizlet_changed(whole.clone());
+        autosave.shown_changed(vec![id]);
+    });
+    let filled = rows_of_vizlets(&folder.database());
+    assert!(filled.iter().all(|(_, rows)| *rows > 0), "{filled:?}");
+
+    change(&folder.database(), |autosave| {
+        autosave.vizlet_changed(whole.clone());
+        autosave.delete(id);
+    });
+
+    let left = rows_of_vizlets(&folder.database());
+    assert!(left.iter().all(|(_, rows)| *rows == 0), "{left:?}");
+}
+
+#[test]
+fn a_node_that_cannot_be_read_is_reported_and_kept_as_it_is() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let stick = StickDot::new();
+    save(&path, &[&stick.whole()]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute("UPDATE engrams SET shape = 'hypercube'", [])
+        .unwrap();
+
+    let mut database = Database::open(&path).unwrap();
+    let mut read = database.read_vizlet(stick.vizlet.id()).unwrap();
+    assert_eq!(read.problems.len(), 1, "{:?}", read.problems);
+    assert!(
+        read.problems[0].contains("Orange Bar"),
+        "{:?}",
+        read.problems
+    );
+    assert!(
+        read.problems[0].contains("hypercube"),
+        "{:?}",
+        read.problems
+    );
+    let graph = &read.vizlet.vizlet.graph;
+    assert_eq!(graph.nodes().len(), stick.vizlet.graph.nodes().len() - 1);
+    assert_eq!(graph.wires().len(), stick.vizlet.graph.wires().len() - 1);
+
+    // The Vizlet is changed and saved without it; then the Engram is mended.
+    read.vizlet.vizlet.name = "Renamed".to_owned();
+    let autosave = Autosave::start(database, AT_THE_END, |_| {}).unwrap();
+    autosave.vizlet_changed(read.vizlet);
+    drop(autosave);
+    connection
+        .execute("UPDATE engrams SET shape = 'rectangle'", [])
+        .unwrap();
+
+    let mut database = Database::open(&path).unwrap();
+    let mended = database.read_vizlet(stick.vizlet.id()).unwrap();
+    assert!(mended.problems.is_empty(), "{:?}", mended.problems);
+    assert_eq!(mended.vizlet.vizlet.name, "Renamed");
+    assert_eq!(mended.vizlet.engrams, [stick.engram]);
+    let wires = mended.vizlet.vizlet.graph.wires();
+    assert_eq!(wires.len(), stick.vizlet.graph.wires().len());
+}
+
+#[test]
+fn a_damaged_database_is_refused_and_can_be_set_aside_as_it_is() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let damaged = "not a database at all, ".repeat(100);
+    std::fs::write(&path, &damaged).unwrap();
+
+    assert!(matches!(
+        Database::open(&path),
+        Err(DatabaseError::Damaged(_))
+    ));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), damaged);
+
+    let aside = Database::set_aside(&path).unwrap();
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), damaged);
+    let new = Database::open(&path).unwrap();
+    assert!(new.summaries().unwrap().is_empty());
+}
+
+#[test]
+fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let stick = StickDot::new();
+    save(&path, &[&stick.whole()]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO upgrades VALUES ('9999__later', 'later'); \
+             UPDATE about SET app_version = '7.0.0'",
+        )
+        .unwrap();
+
+    let refused = Database::open(&path).unwrap_err();
+
+    let app_version = "7.0.0".to_owned();
+    assert_eq!(refused, DatabaseError::NewerVersion { app_version });
+}
+
+#[test]
+fn names_of_devices_and_signals_read_back_trimmed_and_blank_ones_are_gone() {
+    let folder = TempFolder::new();
+    let device = |serial, path| DeviceIdentity::new(0x3344, 0x83f4, serial, path);
+    let signal = |number, name: &str| SignalNaming {
+        kind: SignalKind::Axis,
+        number: NonZeroU16::new(number).unwrap(),
+        name: name.to_owned(),
+    };
+    let naming = |device: &DeviceIdentity, name: &str, signals| DeviceNaming {
+        device: device.clone(),
+        name: name.to_owned(),
+        signals,
+    };
+    let (left, right) = (device(Some("A1"), "a"), device(None, "b"));
+    let gone = device(None, "c");
+    change(&folder.database(), |autosave| {
+        autosave.names_changed(vec![
+            naming(&left, " Left ", vec![signal(1, "Trigger "), signal(2, " ")]),
+            naming(&right, "", vec![signal(1, "Trigger")]),
+            naming(&gone, " ", vec![signal(1, "")]),
+        ]);
+    });
+
+    let database = Database::open(&folder.database()).unwrap();
+
+    let expected = vec![
+        naming(&left, "Left", vec![signal(1, "Trigger")]),
+        naming(&right, "", vec![signal(1, "Trigger")]),
+    ];
+    assert_eq!(database.device_names().unwrap(), (expected, Vec::new()));
+}
+
+/// Set for the copy of this test program that is to be stopped by force, to the database it
+/// writes.
+const WRITER: &str = "STARVIZION_TEST_WRITER";
+
+/// A Vizlet whose every part says `number`.
+fn numbered(mut whole: WholeVizlet, number: u32) -> WholeVizlet {
+    whole.vizlet.name = format!("{number}");
+    for synapse in &mut whole.synapses {
+        synapse.name = format!("{number}");
+    }
+    for engram in &mut whole.engrams {
+        engram.name = format!("{number}");
+    }
+    for neuronode in &mut whole.neuronodes {
+        neuronode.name = format!("{number}");
+    }
+    whole
+}
+
+#[test]
+fn stopping_starvizion_by_force_while_it_saves_leaves_a_whole_vizlet() {
+    if let Some(path) = std::env::var_os(WRITER) {
+        let database = Database::open(Path::new(&path)).unwrap();
+        let now = Delays {
+            save: Duration::ZERO,
+            retry: Duration::ZERO,
+        };
+        let autosave = Autosave::start(database, now, |_| {}).unwrap();
+        let whole = everything();
+        for number in 0..=u32::MAX {
+            autosave.vizlet_changed(numbered(whole.clone(), number));
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    }
+    let test = "stopping_starvizion_by_force_while_it_saves_leaves_a_whole_vizlet";
+    for round in 0..5 {
+        let folder = TempFolder::new();
+        let path = folder.database();
+        let mut writer = Command::new(std::env::current_exe().unwrap())
+            .args([test, "--exact"])
+            .env(WRITER, &path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        let saved = || {
+            // WHY: only reads; opening it as a Database would wait for the busy writer.
+            let connection = Connection::open(&path).ok()?;
+            let query = "SELECT count(*) FROM items";
+            connection
+                .query_row(query, [], |row| row.get::<_, u32>(0))
+                .ok()
+        };
+        while saved().is_none_or(|items| items == 0) {
+            assert!(started.elapsed() < Duration::from_secs(30), "nothing saved");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(17 * round));
+        writer.kill().unwrap();
+        writer.wait().unwrap();
+
+        let mut database = Database::open(&path).unwrap();
+        let summaries = database.summaries().unwrap();
+        assert_eq!(summaries.len(), 1);
+        let read = database.read_vizlet(summaries[0].id).unwrap();
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        let number = summaries[0].name.parse().unwrap();
+        assert_eq!(numbered(read.vizlet.clone(), number), read.vizlet);
+        assert_eq!(read.vizlet.engrams.len(), PRESETS.len() + 1);
+    }
+}
+
+fn graph_reading(device: &DeviceIdentity) -> Graph {
+    let mut graph = Graph::default();
+    let signal = Signal {
+        device: device.clone(),
+        kind: SignalKind::Axis,
+        number: NonZeroU16::MIN,
+    };
+    let library = Library::default();
+    let kind = NodeKind::Signal(signal);
+    let at = GraphPosition::default();
+    graph.add_node(kind, at, &library).unwrap();
+    graph
+}
+
+#[test]
+fn a_signal_stored_without_a_serial_takes_it_from_the_stick_on_its_path_only() {
+    let stick = |serial, path| DeviceIdentity::new(0x231d, 0x0200, serial, path);
+    let graph = graph_reading(&stick(None, "a"));
+    let elsewhere = [stick(Some("B2"), "b")];
+    assert_eq!(graph.with_serials(elsewhere.iter()), None);
+    let here = [stick(Some("B2"), "b"), stick(Some("A1"), "a")];
+    let found = graph.with_serials(here.iter()).unwrap();
+    assert_eq!(found, graph_reading(&here[1]));
+}
+
+#[test]
+fn a_part_of_no_vizlet_is_not_looked_for() {
+    let library = Library::default();
+    let item = starvizion_model::Item::Synapse(Synapse::new("Loose"));
+    assert_eq!(library.vizlet_of(&item), None);
+}
