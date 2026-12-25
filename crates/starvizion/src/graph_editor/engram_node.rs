@@ -1,0 +1,331 @@
+//! An Engram's node (Refactor 4): Visible and its piece on one line under the title, then its
+//! sections WHAT IT DRAWS and LOOK, which fold. The rows are the Selected Node panel's
+//! (`engram_rows.rs`), and a change goes into the library at once, so the panel shows it too.
+//!
+//! egui-snarl draws the node's one output; that draws all of this.
+
+use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
+use egui_snarl::{OutPinId, Snarl};
+use starvizion_model::{Engram, Item, NodeId, NodeKind, Section};
+
+use super::{Edits, Viewer};
+use crate::engram_rows::{EngramRows, Place};
+use crate::graph_view::{GraphNode, Source};
+use crate::pieces::PieceLook;
+
+/// How wide what the node holds is (the mockup's).
+const WIDTH: f32 = 360.0;
+
+impl Viewer<'_> {
+    /// All of an Engram's node under its title. Returns its piece.
+    pub(super) fn engram_body(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        pin: OutPinId,
+    ) -> PieceLook {
+        let Some((node, before)) = self.engram_at(snarl[pin.node].source) else {
+            return self.output_piece(ui, snarl, pin, WIDTH);
+        };
+        let mut engram = before.clone();
+        let layout = Layout::top_down(Align::Min);
+        let look = ui
+            .allocate_ui_with_layout(vec2(WIDTH, 0.0), layout, |ui| {
+                ui.set_width(WIDTH);
+                let look = ui
+                    .horizontal(|ui| {
+                        ui.checkbox(&mut engram.look.shown, "Visible")
+                            .on_hover_text("Unticked, nothing of this Engram is drawn");
+                        let most = ui.available_width();
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.output_piece(ui, snarl, pin, most)
+                        })
+                        .inner
+                    })
+                    .inner;
+                let summary = snarl[pin.node].summary.as_deref();
+                self.engram_sections(ui, node, &mut engram, summary);
+                look
+            })
+            .inner;
+        if engram != before {
+            self.library.insert_engram(engram.clone());
+            self.edits.items.push(Item::Engram(engram));
+        }
+        look
+    }
+
+    fn engram_at(&self, source: Source) -> Option<(NodeId, Engram)> {
+        let Source::Node(node) = source else {
+            return None;
+        };
+        let NodeKind::Engram(engram) = self.graph.node(node)?.kind else {
+            return None;
+        };
+        Some((node, self.library.engram(engram)?.clone()))
+    }
+
+    /// WHAT IT DRAWS and LOOK. Folded, the first leaves `summary`, the shape's name and size.
+    fn engram_sections(
+        &mut self,
+        ui: &mut Ui,
+        node: NodeId,
+        engram: &mut Engram,
+        summary: Option<&str>,
+    ) {
+        let rows = EngramRows::new(engram, Place::Node, self.fonts);
+        if self.section(ui, node, Section::Draws) {
+            rows.what_it_draws(ui, engram);
+        } else if let Some(summary) = summary {
+            ui.weak(RichText::new(summary).small());
+        }
+        if self.section(ui, node, Section::Look) {
+            rows.look(ui, &mut engram.look);
+        }
+    }
+
+    /// The title of `section`, which folds it or opens it when clicked. Whether it is folded is
+    /// kept in the graph, so it is saved. Returns whether it is open.
+    fn section(&mut self, ui: &mut Ui, node: NodeId, section: Section) -> bool {
+        let open = (self.graph.node(node)).is_some_and(|node| !node.folded.contains(&section));
+        let mark = if open { "⏷" } else { "⏵" };
+        let title = RichText::new(format!("{mark} {}", title(section)))
+            .small()
+            .strong();
+        ui.separator();
+        let id = section_id(self.vizlet, node, section);
+        let label = ui.add(egui::Label::new(title).sense(egui::Sense::hover()));
+        // WHY: the whole line can be clicked, not only its words.
+        let line = label.rect.with_max_x(ui.max_rect().right());
+        let response = ui
+            .interact(line, id, egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            let result = self.graph.toggle_section(node, section);
+            self.edits.merge(Edits::from_result(result));
+            // WHY: this frame still shows it as it was.
+            ui.ctx().request_repaint();
+        }
+        open
+    }
+}
+
+fn title(section: Section) -> &'static str {
+    match section {
+        Section::Draws => "WHAT IT DRAWS",
+        Section::Look => "LOOK",
+    }
+}
+
+/// The id of a section's title on the node `node` of `vizlet`.
+pub fn section_id(vizlet: starvizion_model::VizletId, node: NodeId, section: Section) -> egui::Id {
+    egui::Id::unique(("section", vizlet, node, section))
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Event, Id, Key, Pos2, Rect};
+    use starvizion_model::{PRESETS, Preset};
+
+    use super::super::tests::Bench;
+    use super::super::{NewNode, edit_node};
+    use super::*;
+    use crate::device_names::DeviceNames;
+    use crate::engram_rows;
+    use crate::fonts::SystemFonts;
+    use crate::signal_table::SignalTable;
+    use crate::synapse_check::CheckCache;
+
+    /// A graph with an Engram of the shape `preset` clear of the other nodes, and its node.
+    fn bench(preset: &str) -> (Bench, NodeId) {
+        let mut bench = Bench::new();
+        let others: Vec<NodeId> = bench
+            .document
+            .vizlet
+            .graph
+            .nodes()
+            .iter()
+            .map(|n| n.id)
+            .collect();
+        for other in others {
+            bench.document.vizlet.graph.remove_node(other).unwrap();
+        }
+        let node = bench.add(NewNode::Engram);
+        bench.press(Key::Escape);
+        let mut engram = engram(&bench, node);
+        engram.apply_preset(Preset::named(preset).unwrap());
+        bench.library.insert_engram(engram);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        (bench, node)
+    }
+
+    fn engram(bench: &Bench, node: NodeId) -> Engram {
+        let NodeKind::Engram(id) = bench.document.vizlet.graph.node(node).unwrap().kind else {
+            panic!("not an Engram");
+        };
+        bench.library.engram(id).unwrap().clone()
+    }
+
+    fn number(bench: &Bench, node: NodeId, label: &str) -> f64 {
+        match engram(bench, node).setting(label) {
+            Some(starvizion_model::SettingValue::Number(value)) => value,
+            other => panic!("{label} is {other:?}"),
+        }
+    }
+
+    fn rect_of(bench: &Bench, id: Id) -> Option<Rect> {
+        let response = bench.context.read_response(id)?;
+        Some(bench.document.to_screen * response.rect)
+    }
+
+    fn box_rect(bench: &Bench, node: NodeId, label: &str) -> Option<Rect> {
+        let id = engram_rows::number_id(&engram(bench, node), Place::Node, label);
+        rect_of(bench, id)
+    }
+
+    fn place(bench: &Bench, node: NodeId) -> starvizion_model::GraphPosition {
+        bench.document.vizlet.graph.node(node).unwrap().position
+    }
+
+    #[test]
+    fn dragging_a_number_changes_it_and_leaves_the_node_where_it_is() {
+        let (mut bench, node) = bench("Rectangle");
+        let (width, at) = (number(&bench, node, "Width"), place(&bench, node));
+        let middle = box_rect(&bench, node, "Width").unwrap().center();
+        bench.drag(middle, middle + vec2(60.0, 0.0));
+        assert!(number(&bench, node, "Width") > width);
+        assert_eq!(place(&bench, node), at);
+    }
+
+    #[test]
+    fn typing_in_a_box_with_delete_and_backspace_keeps_the_node() {
+        let (mut bench, node) = bench("Rectangle");
+        let middle = box_rect(&bench, node, "Width").unwrap().center();
+        bench.click_screen(middle);
+        bench.frame(Vec::new());
+        bench.press(Key::Delete);
+        bench.press(Key::Backspace);
+        bench.type_text("85");
+        let edits = bench.press(Key::Enter);
+        let kept = [edits, bench.frame(Vec::new())];
+        assert_eq!(number(&bench, node, "Width"), 85.0);
+        let saved = kept.iter().flat_map(|edits| &edits.items);
+        assert_eq!(saved.count(), 1, "handed over once, to be saved");
+    }
+
+    #[test]
+    fn a_folded_section_hides_its_rows_and_is_kept_in_the_graph() {
+        let (mut bench, node) = bench("Rectangle");
+        let title = section_id(bench.document.vizlet.id(), node, Section::Draws);
+        let height = |bench: &Bench| {
+            let look = section_id(bench.document.vizlet.id(), node, Section::Look);
+            rect_of(bench, look).unwrap().top() - rect_of(bench, title).unwrap().top()
+        };
+        let open = height(&bench);
+
+        let at = rect_of(&bench, title).unwrap().right_center() - vec2(20.0, 0.0);
+        bench.click_screen(at);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let folded = &bench.document.vizlet.graph.node(node).unwrap().folded;
+        assert!(folded.contains(&Section::Draws) && !folded.contains(&Section::Look));
+        assert!(box_rect(&bench, node, "Width").is_none());
+        assert!(height(&bench) < open / 2.0);
+
+        let at = rect_of(&bench, title).unwrap().center();
+        bench.click_screen(at);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        assert!(box_rect(&bench, node, "Width").is_some());
+    }
+
+    /// Draws the Selected Node panel for `node` on a screen of its own.
+    fn panel(bench: &mut Bench, context: &egui::Context, node: NodeId, events: Vec<Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 1200.0))),
+            events,
+            ..egui::RawInput::default()
+        };
+        let (signals, fonts) = (SignalTable::default(), SystemFonts::none());
+        let mut names = DeviceNames::default();
+        let mut changed = None;
+        let mut output = context.run_ui(input, |ui| {
+            let panel = (&signals, &mut names, &*fonts);
+            let vizlet = &bench.document.vizlet;
+            let mut check = CheckCache::default();
+            changed = edit_node(ui, vizlet, node, &bench.library, panel, &mut check);
+        });
+        output.textures_delta.clear();
+        if let Some(Item::Engram(engram)) = changed {
+            bench.library.insert_engram(engram);
+        }
+    }
+
+    #[test]
+    fn the_panel_and_the_node_change_the_same_engram() {
+        let (mut bench, node) = bench("Rectangle");
+        let context = egui::Context::default();
+        let click = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for _ in 0..3 {
+            panel(&mut bench, &context, node, Vec::new());
+        }
+        let id = engram_rows::number_id(&engram(&bench, node), Place::Panel, "Width");
+        let at = context.read_response(id).unwrap().rect.center();
+        panel(&mut bench, &context, node, vec![Event::PointerMoved(at)]);
+        panel(&mut bench, &context, node, vec![click(at, true)]);
+        panel(&mut bench, &context, node, vec![click(at, false)]);
+        panel(&mut bench, &context, node, Vec::new());
+        panel(&mut bench, &context, node, Vec::new());
+        panel(
+            &mut bench,
+            &context,
+            node,
+            vec![Event::Text("77".to_owned())],
+        );
+        let elsewhere = Pos2::new(390.0, 1190.0);
+        panel(
+            &mut bench,
+            &context,
+            node,
+            vec![Event::PointerMoved(elsewhere)],
+        );
+        panel(&mut bench, &context, node, vec![click(elsewhere, true)]);
+        assert_eq!(number(&bench, node, "Width"), 77.0);
+
+        // The node's box starts from what the panel set.
+        let up = box_rect(&bench, node, "Width").unwrap().right_top() + vec2(-3.0, 3.0);
+        bench.click_screen(up);
+        assert_eq!(number(&bench, node, "Width"), 78.0);
+    }
+
+    #[test]
+    fn every_shape_has_all_its_numbers_on_its_node_and_none_of_them_changes_by_being_shown() {
+        for preset in PRESETS {
+            let (mut bench, node) = bench(preset.name());
+            let before = engram(&bench, node);
+            let edits = bench.frame(Vec::new());
+            assert!(edits.items.is_empty(), "{}", preset.name());
+            assert_eq!(engram(&bench, node), before);
+            for setting in before.settings() {
+                let is_number =
+                    matches!(setting.value(), starvizion_model::SettingValue::Number(_));
+                if is_number && setting.name() != "TypeWriterSpeed" {
+                    let shown = box_rect(&bench, node, setting.name());
+                    assert!(shown.is_some(), "{} {}", preset.name(), setting.name());
+                }
+            }
+            for label in ["Fill alpha", "Outline thickness", "Outline alpha"] {
+                assert!(box_rect(&bench, node, label).is_some(), "{label}");
+            }
+        }
+    }
+}

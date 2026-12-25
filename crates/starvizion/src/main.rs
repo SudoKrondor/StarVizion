@@ -10,6 +10,7 @@
 mod app;
 mod device_names;
 mod editor_view;
+mod engram_rows;
 mod folders;
 mod fonts;
 mod graph_editor;
@@ -17,6 +18,7 @@ mod graph_view;
 mod library_view;
 mod node_panel;
 mod notice;
+mod number_box;
 mod output_log;
 mod own_window;
 mod per_second;

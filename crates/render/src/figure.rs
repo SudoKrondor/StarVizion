@@ -20,11 +20,11 @@ const MAX_DASHES: f32 = 10_000.0;
 /// What a native shape draws.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Figure {
-    /// Filled, or outlined with the outline thickness, by the layer's [`Style`](crate::Style).
+    /// Filled, outlined or both, as the layer says.
     pub areas: Vec<Area>,
     /// A closed Path's inside: filled while Fill is on, not drawn when it is off.
     pub inside: Option<Area>,
-    /// Drawn at their own thickness whatever the style.
+    /// Drawn at their own thickness, filled or not.
     pub strokes: Vec<Polyline>,
 }
 
@@ -67,29 +67,28 @@ pub struct Dashes {
 }
 
 impl Figure {
-    /// The egui shapes that draw it: areas by `style` in `color`, strokes in `color`.
-    pub(crate) fn shapes(&self, style: crate::Style, color: Color32) -> Vec<Shape> {
+    /// The egui shapes that draw it in `color`, without its outline: its areas if `filled`, and
+    /// its lines.
+    pub(crate) fn body(&self, filled: bool, color: Color32) -> Vec<Shape> {
         let mut shapes = Vec::new();
-        for area in &self.areas {
-            match style {
-                crate::Style::Filled => shapes.push(Shape::mesh(area.fill(color))),
-                crate::Style::Outlined { thickness } => {
-                    let stroke = Stroke::new(thickness.max(0.0), color);
-                    shapes.extend(
-                        area.contours
-                            .iter()
-                            .map(|contour| Shape::closed_line(contour.clone(), stroke)),
-                    );
-                }
-            }
-        }
-        if let (Some(inside), crate::Style::Filled) = (&self.inside, style) {
-            shapes.push(Shape::mesh(inside.fill(color)));
+        if filled {
+            let areas = self.areas.iter().chain(&self.inside);
+            shapes.extend(areas.map(|area| Shape::mesh(area.fill(color))));
         }
         for stroke in &self.strokes {
             stroke.shapes(color, &mut shapes);
         }
         shapes
+    }
+
+    /// The egui shapes that draw the edge of its areas.
+    // WHY: not of a closed Path's inside, whose edge is a line of its own.
+    pub(crate) fn edge(&self, stroke: Stroke) -> Vec<Shape> {
+        self.areas
+            .iter()
+            .flat_map(|area| &area.contours)
+            .map(|contour| Shape::closed_line(contour.clone(), stroke))
+            .collect()
     }
 
     /// The same figure moved by `by`.

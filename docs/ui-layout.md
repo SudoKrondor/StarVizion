@@ -199,6 +199,23 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 **Every Vizlet has a live window.** There is no separate preview in the app: the Vizlet's own window on the desktop updates live as the user edits ("every change is reflected immediately; no OK, no Apply"). The mockup's "Vizlet Preview" view only simulates those windows, because a browser has no desktop.
 
+### An Engram's Node
+
+*Built 2026-12-24 (Refactor slice 4, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)).*
+
+- **Under the title:** Visible on the left, the Engram's piece on the right.
+- **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: a Text's style (B, I), words, Lines align, Lines grow
+  and font; a Line's end caps.
+- **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline colour (with "same as fill" once it has its own),
+  Outline alpha.
+- **A click on a section's title folds it.** That is saved with the Vizlet. Both start open. With WHAT IT DRAWS folded, the
+  shape's name and size are left.
+- **Number boxes** are dragged left or right (2 points a step), stepped with the arrows at their end (held, they repeat) or the
+  up and down keys, or clicked and typed in: Enter or a click elsewhere keeps the number, Escape the old one. A step is 1,
+  or 0.05 for fractions; Shift makes it 10 times bigger, Alt 10 times finer.
+- **Selected Node shows the same rows.** It also has what is not on the node: overall opacity, the effects, the gradient's
+  stops, the typewriter and the anchors.
+
 ### Right Panel: Selected Node
 
 > **Replaced for 0.5** by editing on the node and in the Engram and Synapse editors ([D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) to [D70](DECISIONS.md#d70-glia-effects), [D76](DECISIONS.md#d76-starcalc-in-both-editors)), in slices 4, 5, 7, 9, 11, 15, 17, 22, 23 and 25 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The tab stays, shows the same rows and values as the node, and starts folded.
@@ -244,8 +261,8 @@ Edits whatever is selected on the graph:
   setting by its formula name (a number or an on/off box), a Text's words, font and alignment, a Line's end caps.
   Each number field has a range (*code-integrity review, 2026-12-12*): counts 3 to 100 (Tick marks 0 to 100),
   angles −360 to 360, Top point position −1 to 1, Width-to-height ratio 0.05 to 20, Top offset and Bend amount
-  −10,000 to 10,000, every other length 0 to 10,000; a value that is not finite is refused. **Look:** Fill, outline thickness, colour (or a gradient's stop colours, whose
-  positions wait for the gradient editor), opacity and shown. **Anchors** are shown read-only until the 9-dot grid.
+  −10,000 to 10,000, every other length 0 to 10,000; a value that is not finite is refused. **Look:** the rows of [the Engram's node](#an-engrams-node) (or a gradient's stop colours, whose
+  positions wait for the gradient editor), opacity and Visible. **Anchors** are shown read-only until the 9-dot grid.
 
 ### Vizlet Window Panel
 

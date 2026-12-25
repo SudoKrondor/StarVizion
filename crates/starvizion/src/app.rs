@@ -530,8 +530,8 @@ impl StarVizionApp {
             }
             EditorPart::Graph => {
                 let (signals, names) = (&self.signals, &mut self.names);
-                let library = &mut self.library;
-                changed.extend(self.graph_editor.show(ui, library, signals, names));
+                let (library, fonts) = (&mut self.library, &self.fonts);
+                changed.extend(self.graph_editor.show(ui, library, signals, names, fonts));
             }
             EditorPart::SelectedNode => {
                 let edits = self.graph_editor.selected_node(

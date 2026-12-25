@@ -2,7 +2,9 @@
 //! written out here, not taken from the Rust names, so renaming a variant never changes what an
 //! existing database means.
 
-use crate::{EndCaps, RowsView, Shape, SignalKind, TextAlignment, TextGrowth, Units, ValueType};
+use crate::{
+    EndCaps, RowsView, Section, Shape, SignalKind, TextAlignment, TextGrowth, Units, ValueType,
+};
 
 /// A value the database holds as one word.
 pub(super) trait Word: Sized {
@@ -54,6 +56,11 @@ words!(RowsView {
     RowsView::Usual => "usual",
     RowsView::All => "all",
     RowsView::Filled => "filled",
+});
+
+words!(Section {
+    Section::Draws => "draws",
+    Section::Look => "look",
 });
 
 words!(EndCaps {

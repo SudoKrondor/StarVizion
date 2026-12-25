@@ -283,7 +283,14 @@ impl Place<'_> {
                 layer,
                 cortex,
             ],
-        )
+        )?;
+        for section in &node.folded {
+            self.execute(
+                "INSERT INTO folded_sections (item_id, node, section) VALUES (?1, ?2, ?3)",
+                params![self.item, self.node, section.word()],
+            )?;
+        }
+        Ok(())
     }
 
     fn signal(&self, signal: &Signal) -> Written {
@@ -445,9 +452,9 @@ impl Place<'_> {
              (item_id, node, shape, preset, anchor_x, anchor_y, pivot_x, pivot_y, fill, \
               outline_thickness, colour, opacity, shown, glow, glow_colour, edge_fade, edge_line, \
               edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
-              grows) \
+              grows, fill_alpha, outline, outline_colour, outline_alpha) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
             params![
                 item,
                 node,
@@ -475,6 +482,10 @@ impl Place<'_> {
                 text.and_then(|text| text.font_family.as_ref()),
                 text.map(|text| text.alignment.word()),
                 text.map(|text| text.grows.word()),
+                look.fill_alpha,
+                look.outline,
+                look.outline_color.map(|colour| colour.to_string()),
+                look.outline_alpha,
             ],
         )?;
         for setting in engram.settings() {

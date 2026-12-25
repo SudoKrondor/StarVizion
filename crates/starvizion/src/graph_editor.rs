@@ -12,6 +12,7 @@
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
+mod engram_node;
 mod node_resize;
 mod synapse_node;
 mod window_controls;
@@ -241,6 +242,7 @@ impl GraphEditor {
         library: &mut Library,
         signals: &SignalTable,
         names: &mut DeviceNames,
+        fonts: &SystemFonts,
     ) -> Vec<Item> {
         let mut changed = self.top_row(ui, library);
         let focused = self.focused();
@@ -272,7 +274,7 @@ impl GraphEditor {
                 piece,
             }
         };
-        edits.extend(self.dock_area(ui, library, &labels, focused));
+        edits.extend(self.dock_area(ui, library, (&labels, fonts), focused));
         // WHY: a tab closed with its × is gone from the dock; its document goes with it.
         let open: HashSet<VizletId> = self.dock.iter_all_tabs().map(|(_, id)| *id).collect();
         self.documents
@@ -303,13 +305,14 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        signal_labels: &dyn Fn(&Signal) -> SignalLabels,
+        (signal_labels, fonts): (&dyn Fn(&Signal) -> SignalLabels, &SystemFonts),
         focused: VizletId,
     ) -> Vec<(VizletId, Edits)> {
         let mut viewer = Tabs {
             documents: &mut self.documents,
             library,
             signal_labels,
+            fonts,
             focused,
             edits: Vec::new(),
             rename: None,
@@ -610,6 +613,7 @@ struct Tabs<'a> {
     documents: &'a mut Vec<Document>,
     library: &'a mut Library,
     signal_labels: &'a dyn Fn(&Signal) -> SignalLabels,
+    fonts: &'a SystemFonts,
     /// The Vizlet in focus, which alone takes the Delete key.
     focused: VizletId,
     /// What each graph did this frame.
@@ -643,7 +647,7 @@ impl TabViewer for Tabs<'_> {
             return;
         };
         let focused = *tab == self.focused;
-        let edits = document.show(ui, self.library, self.signal_labels, focused);
+        let edits = document.show(ui, self.library, (self.signal_labels, self.fonts), focused);
         self.edits.push((*tab, edits));
     }
 
@@ -698,7 +702,7 @@ impl Document {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        signal_labels: &dyn Fn(&Signal) -> SignalLabels,
+        (signal_labels, fonts): (&dyn Fn(&Signal) -> SignalLabels, &SystemFonts),
         focused: bool,
     ) -> Edits {
         graph_view::sync(&mut self.snarl, &self.vizlet, library, signal_labels);
@@ -711,6 +715,7 @@ impl Document {
             graph: &mut self.vizlet.graph,
             library,
             signal_labels,
+            fonts,
             to_screen: self.to_screen,
             edits: Edits::default(),
             click: plain_click(ui),
@@ -1253,6 +1258,8 @@ struct Viewer<'a> {
     graph: &'a mut Graph,
     library: &'a mut Library,
     signal_labels: &'a dyn Fn(&Signal) -> SignalLabels,
+    /// The fonts a Text can be drawn in.
+    fonts: &'a SystemFonts,
     to_screen: TSTransform,
     edits: Edits,
     /// Where a plain click landed this frame, if there was one.
@@ -1592,7 +1599,7 @@ impl Viewer<'_> {
                 if window_controls::number_box(ui, row, number, self.window) {
                     self.edits.window_changed = true;
                 }
-                let look = self.output_piece(ui, snarl, OutPinId { node, output });
+                let look = self.output_piece(ui, snarl, OutPinId { node, output }, f32::INFINITY);
                 self.anchors.insert((node, Side::Out, output), look.anchor);
             });
         }
@@ -1651,7 +1658,15 @@ impl Viewer<'_> {
 impl Viewer<'_> {
     /// A piece: its name box with the nib sticking out, which, dragged by the name, takes the
     /// piece to drop on a slot or socket; clicked, its name is typed in place.
-    fn output_piece(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, pin: OutPinId) -> PieceLook {
+    ///
+    /// A name that would make the piece wider than `most` is cut short.
+    fn output_piece(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        pin: OutPinId,
+        most: f32,
+    ) -> PieceLook {
         let graph_pin = &snarl[pin.node].outputs[pin.output];
         let field = NameField::Piece(pin);
         if self.naming_at(field) {
@@ -1663,7 +1678,15 @@ impl Viewer<'_> {
             return look;
         }
         let id = self.id("piece", field);
-        let (body, look) = pieces::show(ui, id, &graph_pin.label, graph_pin.nib, PinState::Piece);
+        let (body, look) = {
+            let (label, nib) = (&graph_pin.label, graph_pin.nib);
+            let width = if most.is_finite() {
+                pieces::natural_width(ui, label).min(most)
+            } else {
+                most
+            };
+            pieces::show_within(ui, id, label, nib, PinState::Piece, width)
+        };
         if body.clicked()
             && let Some(of) = graph_pin.name_of.clone()
         {
@@ -1853,12 +1876,16 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
                 None => PieceLook::hidden(nib, ui.min_rect().center()),
             };
         }
-        self.output_piece(ui, snarl, pin.id)
+        if node.kind == Kind::Engram {
+            return self.engram_body(ui, snarl, pin.id);
+        }
+        self.output_piece(ui, snarl, pin.id, f32::INFINITY)
     }
 
     /// The summary line, and the room that makes a resized node as tall as it was made.
     fn has_footer(&mut self, node: &GraphNode) -> bool {
-        node.summary.is_some() || node.size.is_some()
+        // WHY: an Engram's own body says it, where the section it sums up is folded.
+        (node.summary.is_some() && node.kind != Kind::Engram) || node.size.is_some()
     }
 
     fn show_footer(
@@ -1942,8 +1969,10 @@ const SELECTED_OUTLINE: Color32 = Color32::from_rgb(0xFF, 0x71, 0x00);
 /// Where the primary button was clicked this frame without Shift or Ctrl, which egui-snarl keeps
 /// for its own selection gestures.
 fn plain_click(ui: &Ui) -> Option<Pos2> {
+    // WHY: a click in a list or a colour picker opened on a node is not on what lies under it.
+    let popup_open = egui::Popup::is_any_open(ui.ctx());
     ui.input(|input| {
-        let plain = !input.modifiers.shift && !input.modifiers.command;
+        let plain = !popup_open && !input.modifiers.shift && !input.modifiers.command;
         (plain && input.pointer.primary_clicked())
             .then(|| input.pointer.interact_pos())
             .flatten()
@@ -2016,19 +2045,21 @@ fn badge_look(badge: Badge) -> (&'static str, Color32) {
 mod tests {
     use eframe::egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
 
+    use starvizion_model::Section;
+
     use super::*;
 
     /// A document with a Synapse, an Engram, a NeuroNode and a second Synapse, drawn a few times
     /// in a 1200 × 800 window so egui-snarl has laid them out.
-    struct Bench {
-        context: egui::Context,
-        document: Document,
-        library: Library,
+    pub(super) struct Bench {
+        pub(super) context: egui::Context,
+        pub(super) document: Document,
+        pub(super) library: Library,
         time: f64,
     }
 
     impl Bench {
-        fn new() -> Bench {
+        pub(super) fn new() -> Bench {
             let mut library = Library::default();
             let mut vizlet = new_vizlet(&library);
             let kinds = [
@@ -2044,7 +2075,14 @@ mod tests {
                     x: -300.0 + 200.0 * step,
                     y: -350.0 + 200.0 * step,
                 };
-                add_node(&mut vizlet.graph, new, at, &mut library);
+                let (_, node) = add_node(&mut vizlet.graph, new, at, &mut library);
+                if new == NewNode::Engram {
+                    // WHY: open, its sections reach over the node below it.
+                    let node = node.expect("the Engram was added");
+                    for section in [Section::Draws, Section::Look] {
+                        vizlet.graph.toggle_section(node, section).unwrap();
+                    }
+                }
             }
             vizlet.graph.vizlet_node_position = GraphPosition {
                 x: 450.0,
@@ -2072,7 +2110,7 @@ mod tests {
             bench
         }
 
-        fn frame(&mut self, events: Vec<Event>) -> Edits {
+        pub(super) fn frame(&mut self, events: Vec<Event>) -> Edits {
             self.time += 0.05;
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
@@ -2082,9 +2120,12 @@ mod tests {
             };
             let mut edits = Edits::default();
             let mut output = self.context.run_ui(input, |ui| {
-                edits = self
-                    .document
-                    .show(ui, &mut self.library, &axis_labels, true);
+                edits = self.document.show(
+                    ui,
+                    &mut self.library,
+                    (&axis_labels, &SystemFonts::none()),
+                    true,
+                );
             });
             output.textures_delta.clear();
             edits
@@ -2104,7 +2145,7 @@ mod tests {
             }
         }
 
-        fn press(&mut self, key: Key) -> Edits {
+        pub(super) fn press(&mut self, key: Key) -> Edits {
             self.frame(vec![Event::Key {
                 key,
                 physical_key: None,
@@ -2128,7 +2169,7 @@ mod tests {
             self.document.to_screen * rect
         }
 
-        fn click_screen(&mut self, pos: Pos2) {
+        pub(super) fn click_screen(&mut self, pos: Pos2) {
             self.frame(vec![Event::PointerMoved(pos)]);
             for pressed in [true, false] {
                 self.frame(vec![Event::PointerButton {
@@ -2140,12 +2181,12 @@ mod tests {
             }
         }
 
-        fn type_text(&mut self, text: &str) -> Edits {
+        pub(super) fn type_text(&mut self, text: &str) -> Edits {
             self.frame(vec![Event::Text(text.to_owned())])
         }
 
         /// Adds a node as the toolbar does, its title open for typing, and draws it.
-        fn add(&mut self, new: NewNode) -> NodeId {
+        pub(super) fn add(&mut self, new: NewNode) -> NodeId {
             let at = GraphPosition { x: 0.0, y: 200.0 };
             let (_, node) = add_node(&mut self.document.vizlet.graph, new, at, &mut self.library);
             let node = node.expect("the node was added");
@@ -2174,7 +2215,7 @@ mod tests {
         }
 
         /// The primary button pressed at `from`, moved to `to` in steps and let go there.
-        fn drag(&mut self, from: Pos2, to: Pos2) {
+        pub(super) fn drag(&mut self, from: Pos2, to: Pos2) {
             self.frame(vec![Event::PointerMoved(from)]);
             self.frame(vec![Event::PointerButton {
                 pos: from,
@@ -2427,7 +2468,7 @@ mod tests {
         let mut names = DeviceNames::default();
         let signals = SignalTable::default();
         let mut output = context.run_ui(input, |ui| {
-            editor.show(ui, library, &signals, &mut names);
+            editor.show(ui, library, &signals, &mut names, &SystemFonts::none());
         });
         output.textures_delta.clear();
     }
@@ -2778,6 +2819,7 @@ mod tests {
             graph: &mut bench.document.vizlet.graph,
             library: &mut bench.library,
             signal_labels: &axis_labels,
+            fonts: &SystemFonts::none(),
             to_screen: TSTransform::IDENTITY,
             edits: Edits::default(),
             click: None,
@@ -4263,7 +4305,13 @@ mod tests {
                 ..RawInput::default()
             };
             let mut output = context.run_ui(input, |ui| {
-                changed.extend(editor.show(ui, &mut library, &signals, &mut names));
+                changed.extend(editor.show(
+                    ui,
+                    &mut library,
+                    &signals,
+                    &mut names,
+                    &SystemFonts::none(),
+                ));
             });
             output.textures_delta.clear();
         }

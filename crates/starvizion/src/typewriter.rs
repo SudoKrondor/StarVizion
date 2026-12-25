@@ -135,6 +135,8 @@ mod tests {
                     wrap: f32::INFINITY,
                 },
                 paint: Paint::Solid(Color32::WHITE),
+                filled: true,
+                outline: None,
                 opacity: 1.0,
                 turn: None,
                 shadow: None,

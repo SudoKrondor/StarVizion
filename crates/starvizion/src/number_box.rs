@@ -1,0 +1,593 @@
+//! The number box on the nodes and in the Selected Node panel (Refactor 4): drag it left or right,
+//! click or hold its arrows, or click it and type. Shift makes the steps bigger, Alt finer. How
+//! far each goes is as in the mockups (`docs/mockups/device-nodes/StarVizion_Common.js`).
+
+use std::ops::RangeInclusive;
+
+use eframe::egui::{
+    self, Color32, CursorIcon, Event, Id, Key, Modifiers, Rect, Response, Sense, Shape, Stroke,
+    StrokeKind, Ui, WidgetInfo, pos2,
+    text::{CCursor, CCursorRange},
+    vec2,
+};
+
+/// How wide a number box is.
+const WIDTH: f32 = 72.0;
+/// How wide its arrows are, at its right end.
+const ARROWS: f32 = 14.0;
+/// How far the pointer moves, in points on screen, before a press is a drag and not a click.
+const DRAG_STARTS: f32 = 4.0;
+/// How far the pointer moves for one step.
+const POINTS_A_STEP: f64 = 2.0;
+/// How long an arrow is held before it repeats, and how often it then does, in seconds.
+const REPEAT_AFTER: f64 = 0.4;
+const REPEAT_EVERY: f64 = 0.07;
+
+/// The numbers a box takes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Numbers {
+    pub range: RangeInclusive<f64>,
+    /// How far one step goes.
+    pub step: f64,
+    /// Only whole numbers.
+    pub whole: bool,
+}
+
+impl Numbers {
+    /// Any number in `range`, in steps of 1.
+    pub fn within(range: RangeInclusive<f64>) -> Numbers {
+        Numbers {
+            range,
+            step: 1.0,
+            whole: false,
+        }
+    }
+
+    /// From 0 to 1, in steps of 0.05.
+    pub fn fraction() -> Numbers {
+        Numbers {
+            step: 0.05,
+            ..Numbers::within(0.0..=1.0)
+        }
+    }
+
+    /// `value` as the box can hold it: in the range, and with four decimals at most.
+    fn fitted(&self, value: f64) -> f64 {
+        let value = if self.whole {
+            value.round()
+        } else {
+            (value * 10_000.0).round() / 10_000.0
+        };
+        value.clamp(*self.range.start(), *self.range.end())
+    }
+
+    /// How far a step goes with `modifiers` held.
+    fn step_with(&self, modifiers: Modifiers) -> f64 {
+        if modifiers.shift {
+            self.step * 10.0
+        } else if modifiers.alt && !self.whole {
+            self.step * 0.1
+        } else {
+            self.step
+        }
+    }
+}
+
+/// What a box is in the middle of, kept between frames under its id.
+#[derive(Debug, Clone)]
+enum Doing {
+    /// Pressed beside the arrows: `moved` so far, a drag once that is far enough. `value` is
+    /// where the drag is, before it is rounded to a step.
+    Pressed {
+        value: f64,
+        moved: f32,
+        dragging: bool,
+    },
+    /// An arrow is held, up or down, and steps again at `next`.
+    Holding { up: bool, next: f64 },
+    /// A number is being typed. `focused` once the field has the keyboard.
+    Typing { text: String, focused: bool },
+}
+
+/// A number box holding `value`, its state kept under `id`. Shows `words` instead of the number,
+/// if given, until it is typed in. Returns whether `value` changed.
+pub fn show(
+    ui: &mut Ui,
+    id: Id,
+    value: &mut f64,
+    numbers: &Numbers,
+    words: Option<&str>,
+) -> (Response, bool) {
+    let doing = ui.data_mut(|data| data.get_temp::<Doing>(id));
+    let (response, doing, new) = match doing {
+        Some(Doing::Typing { text, focused }) => typing(ui, id, *value, numbers, text, focused),
+        doing => handled(ui, id, *value, numbers, words, doing),
+    };
+    ui.data_mut(|data| match doing {
+        Some(doing) => {
+            data.insert_temp(id, doing);
+        }
+        None => data.remove::<Doing>(id),
+    });
+    let new = new.filter(|new| new != value);
+    if let Some(new) = new {
+        *value = new;
+    }
+    (response, new.is_some())
+}
+
+type Outcome = (Response, Option<Doing>, Option<f64>);
+
+/// The box while nothing is typed in it.
+fn handled(
+    ui: &mut Ui,
+    id: Id,
+    value: f64,
+    numbers: &Numbers,
+    words: Option<&str>,
+    doing: Option<Doing>,
+) -> Outcome {
+    let size = vec2(WIDTH, ui.spacing().interact_size.y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let on_arrow = |at: egui::Pos2| (at.x > rect.right() - ARROWS).then(|| at.y < rect.center().y);
+    paint(ui, rect, &response, &text_of(value), words);
+
+    let (now, modifiers, moved, down) = ui.input(|input| {
+        let pointer = &input.pointer;
+        (
+            input.time,
+            input.modifiers,
+            pointer.delta().x,
+            pointer.primary_down(),
+        )
+    });
+    let step = |up: bool| {
+        let by = numbers.step_with(modifiers);
+        numbers.fitted(if up { value + by } else { value - by })
+    };
+    let start_typing = || Doing::Typing {
+        text: text_of(value),
+        focused: false,
+    };
+    let held = down && response.is_pointer_button_down_on();
+    let arrow = response.interact_pointer_pos().and_then(on_arrow);
+    let (doing, new) = match doing {
+        None if held => match arrow {
+            Some(up) => {
+                let next = now + REPEAT_AFTER;
+                (Some(Doing::Holding { up, next }), Some(step(up)))
+            }
+            None => {
+                let pressed = Doing::Pressed {
+                    value,
+                    moved: 0.0,
+                    dragging: false,
+                };
+                (Some(pressed), None)
+            }
+        },
+        // WHY: pressed and let go within one frame, as a tap on a touchpad can be.
+        None if response.clicked() => match arrow {
+            Some(up) => (None, Some(step(up))),
+            None => (Some(start_typing()), None),
+        },
+        None if response.gained_focus() => (Some(start_typing()), None),
+        Some(Doing::Holding { up, next }) if held => {
+            if now >= next {
+                let next = now + REPEAT_EVERY;
+                (Some(Doing::Holding { up, next }), Some(step(up)))
+            } else {
+                (Some(Doing::Holding { up, next }), None)
+            }
+        }
+        Some(Doing::Pressed {
+            value: at,
+            moved: before,
+            dragging,
+        }) if held => dragged(numbers, modifiers, (at, before, dragging), moved),
+        Some(Doing::Pressed {
+            dragging: false, ..
+        }) => (Some(start_typing()), None),
+        _ => (None, None),
+    };
+    if let Some(Doing::Holding { next, .. }) = doing {
+        let wait = std::time::Duration::from_secs_f64((next - now).max(0.0));
+        ui.ctx().request_repaint_after(wait);
+    }
+    if matches!(doing, Some(Doing::Typing { .. })) {
+        ui.ctx().request_repaint();
+    }
+    let response = response
+        .on_hover_cursor(CursorIcon::ResizeHorizontal)
+        .on_hover_text(
+            "Drag left or right, use the arrows, or click and type. Shift = bigger steps, \
+             Alt = finer.",
+        );
+    (response, doing, new)
+}
+
+/// One frame of a press that `moved` the pointer: nothing until it has gone far enough to be a
+/// drag, then the number it is at, on a whole step.
+fn dragged(
+    numbers: &Numbers,
+    modifiers: Modifiers,
+    (at, before, dragging): (f64, f32, bool),
+    moved: f32,
+) -> (Option<Doing>, Option<f64>) {
+    let total = before + moved;
+    if !dragging {
+        let pressed = Doing::Pressed {
+            value: at,
+            moved: total,
+            dragging: total.abs() >= DRAG_STARTS,
+        };
+        return (Some(pressed), None);
+    }
+    let by = f64::from(moved) / POINTS_A_STEP * numbers.step_with(modifiers);
+    let value = (at + by).clamp(*numbers.range.start(), *numbers.range.end());
+    // WHY: Shift only makes the drag faster; what it lands on is still any whole step.
+    let grid = numbers.step_with(modifiers).min(numbers.step);
+    let new = (moved != 0.0).then(|| numbers.fitted((value / grid).round() * grid));
+    let pressed = Doing::Pressed {
+        value,
+        moved: total,
+        dragging: true,
+    };
+    (Some(pressed), new)
+}
+
+/// The box while a number is typed in it: kept on Enter or a click elsewhere, put back on Escape
+/// or if it is no number. The up and down keys step it.
+fn typing(
+    ui: &mut Ui,
+    id: Id,
+    value: f64,
+    numbers: &Numbers,
+    mut text: String,
+    focused: bool,
+) -> Outcome {
+    let field_id = id.with("typed");
+    let mut new = None;
+    for (up, modifiers) in arrow_keys(ui, field_id) {
+        let from = new.or_else(|| number_in(&text)).unwrap_or(value);
+        let by = numbers.step_with(modifiers);
+        let stepped = numbers.fitted(if up { from + by } else { from - by });
+        text = text_of(stepped);
+        new = Some(stepped);
+    }
+    let field = egui::TextEdit::singleline(&mut text)
+        .id(field_id)
+        .desired_width(WIDTH)
+        .min_size(vec2(WIDTH, ui.spacing().interact_size.y))
+        .margin(vec2(4.0, 0.0))
+        .align(egui::Align2::LEFT_CENTER);
+    let size = vec2(WIDTH, ui.spacing().interact_size.y);
+    let output = ui.allocate_ui(size, |ui| field.show(ui)).inner;
+    let response = output.response.response;
+    if !focused {
+        response.request_focus();
+        let mut state = output.state;
+        let end = CCursor::new(text.chars().count());
+        let all = CCursorRange::two(CCursor::new(0), end);
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), field_id);
+        return (
+            response,
+            Some(Doing::Typing {
+                text,
+                focused: true,
+            }),
+            new,
+        );
+    }
+    // WHY: egui takes the focus away a frame later, when the click may already have taken the box
+    // away with what was typed in it: another node selected, or its section folded.
+    let left = ui.input(|input| input.pointer.any_pressed()) && !response.contains_pointer();
+    if left {
+        response.surrender_focus();
+    } else if response.has_focus() {
+        return (response, Some(Doing::Typing { text, focused }), new);
+    }
+    let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+    // WHY: a number left as it was shown is no change, though it may be shown rounded.
+    if (left || response.lost_focus()) && !escaped && text != text_of(value) {
+        new = number_in(&text).map(|typed| numbers.fitted(typed)).or(new);
+    }
+    (response, None, new)
+}
+
+/// Takes the up and down keys pressed while `field` has the keyboard, with what was held.
+fn arrow_keys(ui: &Ui, field: Id) -> Vec<(bool, Modifiers)> {
+    if !ui.memory(|memory| memory.has_focus(field)) {
+        return Vec::new();
+    }
+    let mut pressed = Vec::new();
+    ui.input_mut(|input| {
+        input.events.retain(|event| match event {
+            Event::Key {
+                key: key @ (Key::ArrowUp | Key::ArrowDown),
+                pressed: true,
+                modifiers,
+                ..
+            } => {
+                pressed.push((*key == Key::ArrowUp, *modifiers));
+                false
+            }
+            _ => true,
+        });
+    });
+    pressed
+}
+
+/// The number typed, if it is one: `inf` and `nan` are not.
+fn number_in(text: &str) -> Option<f64> {
+    let number: f64 = text.trim().parse().ok()?;
+    number.is_finite().then_some(number)
+}
+
+/// `value` as a box shows it: four decimals at most, none that say nothing.
+fn text_of(value: f64) -> String {
+    // WHY: + 0.0 turns -0 into 0.
+    format!("{}", (value * 10_000.0).round() / 10_000.0 + 0.0)
+}
+
+fn paint(ui: &Ui, rect: Rect, response: &Response, number: &str, words: Option<&str>) {
+    let visuals = ui.visuals();
+    let hovered = response.hovered() || response.is_pointer_button_down_on();
+    let edge = if hovered {
+        visuals.widgets.hovered.bg_stroke
+    } else {
+        visuals.widgets.noninteractive.bg_stroke
+    };
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    painter.rect(
+        rect,
+        visuals.widgets.inactive.corner_radius,
+        visuals.text_edit_bg_color(),
+        edge,
+        StrokeKind::Inside,
+    );
+    let (text, color, style) = match words {
+        Some(words) => (words, visuals.weak_text_color(), egui::TextStyle::Small),
+        None => (number, visuals.text_color(), egui::TextStyle::Body),
+    };
+    painter.text(
+        pos2(rect.left() + 4.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        style.resolve(ui.style()),
+        color,
+    );
+    let ink = if hovered {
+        visuals.text_color()
+    } else {
+        visuals.weak_text_color()
+    };
+    for (up, y) in [(true, 0.3), (false, 0.7)] {
+        let middle = pos2(rect.right() - ARROWS / 2.0, rect.top() + rect.height() * y);
+        painter.add(arrow(middle, up, ink));
+    }
+    response.widget_info(|| {
+        WidgetInfo::drag_value(ui.is_enabled(), number.parse().unwrap_or_default())
+    });
+}
+
+/// A small triangle around `middle`, pointing up or down.
+fn arrow(middle: egui::Pos2, up: bool, ink: Color32) -> Shape {
+    let tip = if up { -2.0 } else { 2.0 };
+    Shape::convex_polygon(
+        vec![
+            middle + vec2(0.0, tip),
+            middle + vec2(3.0, -tip),
+            middle + vec2(-3.0, -tip),
+        ],
+        ink,
+        Stroke::NONE,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{PointerButton, Pos2, RawInput};
+
+    use super::*;
+
+    /// One number box at the top left of an empty screen.
+    struct Bench {
+        context: egui::Context,
+        value: f64,
+        numbers: Numbers,
+        time: f64,
+        modifiers: Modifiers,
+    }
+
+    impl Bench {
+        fn new(value: f64, numbers: Numbers) -> Bench {
+            let mut bench = Bench {
+                context: egui::Context::default(),
+                value,
+                numbers,
+                time: 0.0,
+                modifiers: Modifiers::NONE,
+            };
+            bench.frame(Vec::new());
+            bench
+        }
+
+        fn frame(&mut self, mut events: Vec<Event>) {
+            self.time += 0.01;
+            events.insert(0, Event::ModifiersChanged(self.modifiers));
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let (value, numbers) = (&mut self.value, &self.numbers);
+            let mut output = self.context.run_ui(input, |ui| {
+                show(ui, box_id(), value, numbers, None);
+            });
+            output.textures_delta.clear();
+        }
+
+        fn rect(&self) -> Rect {
+            self.context.read_response(box_id()).unwrap().rect
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: self.modifiers,
+            }]);
+        }
+
+        fn press(&mut self, at: Pos2) {
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.button(at, true);
+        }
+
+        /// Pressed in the middle, moved right by `points` a point at a time, and let go.
+        fn drag(&mut self, points: i32) {
+            let mut at = self.rect().center();
+            self.press(at);
+            for _ in 0..points.abs() {
+                at.x += points.signum() as f32;
+                self.frame(vec![Event::PointerMoved(at)]);
+            }
+            self.button(at, false);
+            self.frame(Vec::new());
+        }
+
+        /// Clicked in the middle, which opens it for typing.
+        fn open(&mut self) {
+            let at = self.rect().center();
+            self.press(at);
+            self.button(at, false);
+            self.frame(Vec::new());
+            self.frame(Vec::new());
+        }
+
+        fn key(&mut self, key: Key) {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: self.modifiers,
+            }]);
+            self.frame(Vec::new());
+        }
+
+        fn typed(&mut self, text: &str) {
+            self.frame(vec![Event::Text(text.to_owned())]);
+        }
+    }
+
+    fn box_id() -> Id {
+        Id::unique("number_box_test")
+    }
+
+    #[test]
+    fn dragging_steps_every_two_points_and_stays_in_the_range() {
+        let mut bench = Bench::new(40.0, Numbers::within(0.0..=100.0));
+        bench.drag(24);
+        assert_eq!(bench.value, 50.0, "4 points to start, then 20 for 10 steps");
+        bench.drag(-300);
+        assert_eq!(bench.value, 0.0);
+
+        let mut bench = Bench::new(0.5, Numbers::fraction());
+        bench.drag(8);
+        assert_eq!(bench.value, 0.6);
+        bench.modifiers = Modifiers::ALT;
+        bench.drag(6);
+        assert_eq!(bench.value, 0.605);
+        bench.modifiers = Modifiers::SHIFT;
+        bench.drag(6);
+        assert_eq!(bench.value, 1.0);
+    }
+
+    #[test]
+    fn an_arrow_steps_once_and_repeats_while_it_is_held() {
+        let mut bench = Bench::new(3.0, Numbers::within(0.0..=100.0));
+        let rect = bench.rect();
+        let up = pos2(rect.right() - 5.0, rect.top() + 3.0);
+        let down = pos2(rect.right() - 5.0, rect.bottom() - 3.0);
+        bench.press(up);
+        assert_eq!(bench.value, 4.0);
+        bench.time += 0.3;
+        bench.frame(Vec::new());
+        assert_eq!(bench.value, 4.0, "not held long enough to repeat");
+        bench.time += 0.1;
+        bench.frame(Vec::new());
+        assert_eq!(bench.value, 5.0);
+        bench.button(up, false);
+        bench.time += 1.0;
+        bench.frame(Vec::new());
+        assert_eq!(bench.value, 5.0);
+
+        bench.modifiers = Modifiers::SHIFT;
+        bench.press(down);
+        bench.button(down, false);
+        assert_eq!(bench.value, 0.0, "10 down, but not below the range");
+    }
+
+    #[test]
+    fn a_number_typed_replaces_the_old_one_on_enter_or_a_click_elsewhere() {
+        let mut bench = Bench::new(40.0, Numbers::within(0.0..=100.0));
+        bench.open();
+        bench.typed("62.5");
+        assert_eq!(bench.value, 40.0, "not before it is finished");
+        bench.key(Key::Enter);
+        assert_eq!(bench.value, 62.5);
+
+        bench.open();
+        bench.typed("400");
+        bench.press(pos2(300.0, 200.0));
+        bench.button(pos2(300.0, 200.0), false);
+        assert_eq!(bench.value, 100.0, "no more than the range");
+    }
+
+    #[test]
+    fn escape_and_what_is_no_number_keep_the_old_one() {
+        let mut bench = Bench::new(40.0, Numbers::within(0.0..=100.0));
+        bench.open();
+        bench.typed("7");
+        bench.key(Key::Escape);
+        assert_eq!(bench.value, 40.0);
+        for text in ["nan", "inf", "wide", ""] {
+            bench.open();
+            bench.key(Key::Delete);
+            bench.typed(text);
+            bench.key(Key::Enter);
+            assert_eq!(bench.value, 40.0, "{text:?}");
+        }
+        let mut third = Bench::new(1.0 / 3.0, Numbers::fraction());
+        third.open();
+        third.key(Key::Enter);
+        assert_eq!(third.value, 1.0 / 3.0, "shown rounded, but not changed");
+    }
+
+    #[test]
+    fn the_up_and_down_keys_step_what_is_typed() {
+        let mut bench = Bench::new(
+            4.0,
+            Numbers {
+                whole: true,
+                ..Numbers::within(3.0..=100.0)
+            },
+        );
+        bench.open();
+        bench.typed("8");
+        bench.key(Key::ArrowUp);
+        assert_eq!(bench.value, 9.0);
+        bench.modifiers = Modifiers::SHIFT;
+        bench.key(Key::ArrowDown);
+        assert_eq!(bench.value, 3.0);
+        bench.modifiers = Modifiers::NONE;
+        bench.key(Key::Enter);
+        assert_eq!(bench.value, 3.0);
+    }
+}

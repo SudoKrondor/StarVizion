@@ -1587,6 +1587,18 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 **Chosen for the plan:** a switched-on point gives two property rows, X and Y. Fill colour keeps the name `Colour` in
 formulas, as in the mockup.
 
+**How the look is built** (*Krondor, 2026-12-24, approving our picks for Refactor slice 4; Alan has not been heard on them*)
+
+- **Fill and Outline are two switches,** already in slice 4 and not only in slice 7. Both can be on; the outline is drawn over
+  the fill. Before, a shape without a fill was drawn as its outline. Shapes made before keep their look: without a fill,
+  their outline is switched on. A Synapse that switches Fill off no longer brings the outline by itself.
+- **The outline has the fill's colour until another is picked,** also while a Synapse drives the fill colour. "same as
+  fill" goes back to that.
+- **Alpha is a number of its own,** 0 to 1, that multiplies the colour's, also a colour a Synapse sets. The colour buttons
+  for fill and outline no longer have an alpha. A gradient's stops keep theirs until slice 17.
+- **Lines and words have the fill's colour and alpha,** and are drawn with Fill off too: Line, Path, Crosshair, Tick marks,
+  Bracket corners and Text. The outline settings do nothing on them.
+
 **Replaces:** glow, edge fade, edge line and overall opacity on the Engram (D26, D33, D37; edge line and its colour do not
 come back), the gradient there (D33, D41), the drop shadow there (D55), the two anchors (D33), the Bar growing from its
 left end by itself (D33), an Engram that reads nothing at all (D26).
@@ -1793,6 +1805,9 @@ asking; the theme and the window's layout stay outside.
   order, and recorded by name in the database. A script runs completely or not at all.
 - **Before the first release** the database may be thrown away and started over. After it, never. The last three copies
   made before a change of layout are kept.
+- **The copy** is made by StarVizion itself just before the first script that changes an existing database, in the same folder:
+  `starvizion-copy-<date and time>-layout-<number>.db`. If it cannot be made, nothing is changed. Older copies go only after
+  the upgrade worked (built in slice 4, 2026-12-24).
 - **Real columns, no JSON.** We decide what the settings are, and plain SQL can change them later. What every node has is in
   `nodes`; what one kind has is in a table of its own; lists have a row for each entry. This replaces the JSON `settings`
   field of the plan. A plugin's values, whose names we cannot know, will have a row each.

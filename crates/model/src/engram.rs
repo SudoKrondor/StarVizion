@@ -162,11 +162,20 @@ pub enum SettingError {
 /// The base look every shape has.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Look {
-    /// Filled, or drawn as an outline only.
+    /// Whether areas are filled. Lines and words are drawn either way.
     pub fill: bool,
+    /// The fill's, and that of lines and words.
+    pub color: Paint,
+    /// 0.0 (invisible) to 1.0, on top of `color`'s own alpha.
+    pub fill_alpha: f64,
+    /// Whether the edge of areas is drawn, over the fill.
+    pub outline: bool,
     /// In logical pixels.
     pub outline_thickness: f64,
-    pub color: Paint,
+    /// `None` while the outline has the fill's colour, whatever changes that.
+    pub outline_color: Option<Rgba>,
+    /// 0.0 (invisible) to 1.0.
+    pub outline_alpha: f64,
     /// 0.0 (invisible) to 1.0: the resting value a Synapse's Opacity slot changes.
     pub opacity: f64,
     pub shown: bool,
@@ -424,12 +433,16 @@ impl SettingValue {
 }
 
 impl Look {
-    /// A filled, fully opaque shape of one colour, shown, with no effects.
+    /// A filled, fully opaque shape of one colour, shown, with no outline and no effects.
     pub fn solid(color: Rgba) -> Look {
         Look {
             fill: true,
-            outline_thickness: 2.0,
             color: Paint::Solid(color),
+            fill_alpha: 1.0,
+            outline: false,
+            outline_thickness: 2.0,
+            outline_color: None,
+            outline_alpha: 1.0,
             opacity: 1.0,
             shown: true,
             glow: 0.0,

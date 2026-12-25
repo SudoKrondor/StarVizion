@@ -48,7 +48,7 @@ pub use engram::{
 };
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
-    Port, RowsView, Wire,
+    Port, RowsView, Section, Wire,
 };
 pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
 pub use library::{Item, Library, VizletSummary, WholeVizlet};

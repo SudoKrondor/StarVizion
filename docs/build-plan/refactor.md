@@ -37,6 +37,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/tests/database.rs`, `tests/autosave.rs` | Round trips, a stop by force, a damaged or newer database, a node that cannot be read, retries | 3 |
 | `crates/starvizion/src/storage.rs`, `folders.rs`, `notice.rs` | Opening at start; where things are, `--data-folder` and the lock; the window that says why StarVizion does not start | 3 |
 
+| `crates/model/src/database/upgrades/0002__engram_look.sql` | The fill's alpha, the outline's switch, colour and alpha, and folded sections. `upgrades.rs` makes the copy before it and keeps the last three | 4 |
+| `crates/model/src/graph.rs` | `Section`, `Node::folded`, `Graph::toggle_section`: which sections of a node are folded | 4 |
+| `crates/render/src/layer.rs` | `Layer::filled` and `Outline`: the fill and the outline drawn apart, in a paint each | 4 |
+| `crates/starvizion/src/number_box.rs` | `show` and `Numbers`: the number box that is dragged, stepped or typed in, for every node | 4 |
+| `crates/starvizion/src/engram_rows.rs` | `EngramRows`: the rows of WHAT IT DRAWS and LOOK, the same on the node and in Selected Node (`Place`) | 4 |
+| `crates/starvizion/src/graph_editor/engram_node.rs` | The Engram's node: Visible, its piece and the folding sections | 4 |
+
 ## Open questions
 
 **For Alan,** written up 2026-12-24. Do not adopt our pick before Alan answers.
@@ -46,6 +53,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | Problems with "Show in graph" and Ctrl+F (the rest of Render 11): in 0.5 or after? Section 2.5 keeps it as a slice "after 26", but it is not in the build order | In 0.5, as slice 26b after 26a | after 26a |
 | Keyboard and mouse (Input 2), which the plan does not mention: in 0.5 or after? | After | 0.5 |
 | D34 has panels tearing off onto other monitors, and a double-click on a Synapse opening its editor. The plan has neither in 0.5 and does not list D34 as replaced | The plan wins on both | 25, 26 |
+| Fill and Outline are two switches since slice 4, as in D67 and the mockup. Is it right that a Synapse switching Fill off now leaves nothing, unless Outline is on? It is built this way, on Krondor's approval | Yes | 5 |
 | D11 has a pilot's theme colour what plugins show. The plan says a theme never changes what a Vizlet draws | Two separate things; D11 stays for later | 26a |
 
 ## The order
@@ -88,6 +96,31 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-24, slice 4 built. **Not checked yet:** the node with a mouse, on Linux (Krondor) and on Windows (Alan), and the
+  ways to play on Windows, since every shape now goes through changed drawing code.
+  - Decided (Krondor, approving our picks): [D67](../DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), "How the look is
+    built". **(ours), so Alan can change them:** the Outline switch now and not in slice 7, both sections open at first, the
+    shape's name left when WHAT IT DRAWS is folded, and "same as fill".
+  - **The database is converted at the first start, and a copy is made first** (D77). An older build then refuses the database;
+    to go back, put the copy in its place as `starvizion.db`.
+  - "Must keep working", how each was checked: every preset, filled and not, with and without a gradient, plain and turned
+    with a shadow, was drawn by the old and the new code and compared: all 288 the same. The ranges are the old ones, and
+    a test checks every preset against them. The Text rows and the panel are the same code as the node's rows.
+  - Two differences to know: Fill switched off by a Synapse no longer brings the outline; and on a shape that was partly
+    see-through, a colour set by a Synapse is now see-through as well, because the alpha is apart from the colour.
+  - Changed test: the database's own upgrade test no longer assumes there is one script. None was removed.
+  - The node is 360 points wide and tall while open, so it covers its neighbours in graphs laid out before. Fold it or
+    move them.
+  - Not done, on purpose: the Vizlet node's W, H, X and Y boxes are still typed in only. "For every node from here on" was
+    read as new boxes. `number_box.rs` is ready for them. The effects, gradient stops, typewriter and overall opacity are only
+    in the panel.
+  - On some Linux desktops Alt and a drag moves the window, so there the finer steps work only with the arrows (Krondor's
+    side, D79).
+  - **For slice 5:** a property's switch goes at the end of its row in `engram_rows.rs`. The new properties (Fill alpha, Outline and
+    its colour, thickness and alpha) cannot be driven yet.
+  - **For slice 7:** Outline alignment, style and dash spacing go into `Outline` in `render/src/layer.rs`.
+  - **For 26:** nothing.
 
 - 2026-12-24, slice 3 built. Checked on Linux (Krondor): a restart with Vizlets on, renaming a device, a Signal and a
   Vizlet that is off, and a second start. **To be checked** on Windows (Alan): the ways to play, and that a Vizlet placed with Desktop+ is in the same place after a restart.
@@ -196,7 +229,7 @@ A later slice that has to change the layout of the tables also converts the data
 **Done when:** a Vizlet made with another device opens with that node marked and still draws; picking a device on it, and dropping one on it, both open the list with the same numbers filled in, and what that device lacks says "to match"; changing a line moves all wires of that Signal and the names in the formulas, and nothing else; picking a Signal that another line has makes the two trade places; moving an axis or pressing a button sets a line, an axis is refused for a button's line, and a stick that only trembles sets nothing; the list opens again after a restart with the old names in it; after two changes, picking the first device puts every wire back; another node of the old device stays as it was; it works in the same way for a device the user owns; a single axis dropped on one line takes over that one, and a button is refused there with a short message; a known device that is only unplugged is not marked; and pulling a stick's cable while its Vizlet is on freezes the drawing, leaves the window open and puts one line in Problems, and plugging it back in makes the drawing carry on by itself.
 **Depends on:** 3a, 5.
 
-#### 4. Properties on the Engram node: **next**
+#### 4. Properties on the Engram node: **done** 2026-12-24
 
 **Today:** the node shows a title and a piece. Everything is edited in the Selected Node panel.
 **Produces:** the folding sections WHAT IT DRAWS and LOOK on the node, and Visible under the title. Number boxes that can be typed in, dragged and stepped, for every node from here on. Fill alpha, Outline alpha and Outline colour are new. The two anchors, overall opacity, shadow, gradient and typewriter stay where they are until slices 9, 11, 15 and 17.
@@ -392,7 +425,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, the StarCalc area and its pieces are there on a Synapse with nothing plugged in, the preview's window can be made tall or wide, Try it never changes the real Signals, the left pane lists what is attached and nothing else, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.
 **Depends on:** 3a, 7, 9, 13, 15, 20, 23, 26.
 
-#### 26. Editor layout: todo
+#### 26. Editor layout: **next**
 
 **Today:** close to this already, without folding panes, the Library tab, the one-row toolbar, or tabs for anything but Vizlets.
 **Produces:** the layout in 1.3, with a row of tabs that can hold other things than a Vizlet, each with its own left pane, ready for the Engram and Synapse editors (slices 23 and 25); the zoom controls and the rules for zooming in 1.3. The Library tab and "+ New Vizlet from template" are added by slices 28 and 30.
@@ -516,7 +549,8 @@ The Selected Node panel shows the same values, here and in every later slice tha
 *Built in slice 3 (2026-12-24) as Krondor answered the questions of section 1.6b of the plan; the answers are in
 [D77](../DECISIONS.md#d77-everything-the-user-makes-is-in-one-database). The rules it keeps are in section 1.6a of the plan.*
 
-The tables, with every column, are in `crates/model/src/database/upgrades/0001__first_tables.sql`. **To change them, add the
+The tables, with every column, are in `crates/model/src/database/upgrades/`: `0001__first_tables.sql`, and what later scripts
+add. The database is copied before a script changes it, and the last three copies are kept. **To change them, add the
 next numbered script** to `crates/model/src/database/upgrades.rs`; a script that has been released is never changed. Until
 the first release the database may also be thrown away, and the hand-off note then says so before Alan starts the build.
 
@@ -527,6 +561,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
 | `shown_vizlets` | One Vizlet that is on |
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
+| `folded_sections` | One folded section of a node |
 | `wires` | One wire, with its place in the list |
 | `cortexes` | One Cortex, which the program still calls a group |
 | `signals`, `source_fields`, `neuronodes` | What a node of that kind has |
@@ -538,7 +573,7 @@ the first release the database may also be thrown away, and the hand-off note th
 - **A Vizlet is saved whole,** in one transaction: its old rows go and its new ones come. Only a node that could not be read
   keeps its rows and wires.
 - **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
-  `database/write.rs`. A new setting is a new column. The compiler points out an enum value without a word
+  `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
 - **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins; the old Signal of a wire (3b); a
   device's icon and model (3a); descriptions, pictures and the Library's and templates' items (27 to 30); HoloFrames (31).

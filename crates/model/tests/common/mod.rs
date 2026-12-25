@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use starvizion_model::{
     Anchor, CaptureBackground, DeviceIdentity, Endpoint, Engram, Gradient, GradientStop,
     GraphPosition, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset, Rgba, RowsView,
-    SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WholeVizlet,
+    Section, SettingValue, Signal, SignalKind, Synapse, Units, ValueType, Vizlet, WholeVizlet,
     WindowPosition, WindowSettings, WindowSize,
 };
 
@@ -97,6 +97,7 @@ impl StickDot {
         graph.connect(fixed(xy), fixed(layer), &library).unwrap();
         graph.set_layers(vec![layer], &library).unwrap();
         graph.set_rows_view(xy, RowsView::Filled).unwrap();
+        graph.toggle_section(bar, Section::Look).unwrap();
         graph
             .add_group("Dot", vec![xy, bar], at(80.0), &library)
             .unwrap();
@@ -127,6 +128,10 @@ fn orange_bar() -> Engram {
     look.opacity = 0.9;
     look.glow = 0.1;
     look.edge_line = 1.5;
+    look.fill_alpha = 0.75;
+    look.outline = true;
+    look.outline_color = Some(Rgba::WHITE);
+    look.outline_alpha = 0.25;
     look.color = Paint::Gradient(
         Gradient::new(vec![
             GradientStop {

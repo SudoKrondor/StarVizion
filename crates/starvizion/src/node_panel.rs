@@ -7,18 +7,17 @@
 //! here from the model as plain data, so it is tested without a window.
 
 use std::collections::HashSet;
-use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    EndCaps, Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
-    NeuroNode, NeuroNodeMode, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Rgba, SettingValue,
-    Shadow, ShapeKind, Signal, SignalKind, Slots, SourceSignal, Synapse, Text, TextAlignment,
-    TextGrowth, Units, ValueType, Vizlet,
+    Engram, FIELD_TEXT, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS, NeuroNode,
+    NeuroNodeMode, NodeId, NodeKind, Paint, PinId, Port, Rgba, Shadow, Signal, SignalKind, Slots,
+    SourceSignal, Synapse, Units, ValueType, Vizlet,
 };
 
 use crate::device_names::{DeviceNames, numbered};
+use crate::engram_rows::{EngramRows, Place, see_through_colour_button};
 use crate::fonts::SystemFonts;
 use crate::pin_names;
 use crate::signal_table::SignalTable;
@@ -202,7 +201,8 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
     kind_card(ui, "ENGRAM", |ui| {
         name_field(ui, &mut engram.name);
     });
-    section(ui, "WHAT IT DRAWS", |ui| what_it_draws(ui, engram, fonts));
+    let rows = EngramRows::new(engram, Place::Panel, fonts);
+    section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()
@@ -212,7 +212,14 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
         read_only_rows(ui, "engram_used_by", &[("Feeds", feeds)]);
         ui.weak("One Engram can feed several Synapses. Each changes its own copy.");
     });
-    section(ui, "LOOK", |ui| look(ui, engram));
+    section(ui, "LOOK", |ui| {
+        rows.look(ui, &mut engram.look);
+        if matches!(engram.look.color, Paint::Gradient(_)) {
+            ui.weak("A gradient's stops are moved in the Engram editor, which comes later.");
+        }
+        fraction_row(ui, "Opacity", &mut engram.look.opacity);
+        ui.checkbox(&mut engram.look.shown, "Visible");
+    });
     section(ui, "ANCHORS", |ui| anchors(ui, engram));
     let look = &mut engram.look;
     section(ui, "EFFECTS", |ui| {
@@ -755,186 +762,6 @@ fn formula_field(ui: &mut Ui, slot: &mut Option<String>, width: f32) -> bool {
     changed
 }
 
-/// The preset picked, the shape's settings and the values only that shape has.
-fn what_it_draws(ui: &mut Ui, engram: &mut Engram, fonts: &SystemFonts) {
-    let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.label("Shape");
-        egui::ComboBox::from_id_salt("shape")
-            .selected_text(engram.preset())
-            .height(400.0)
-            .show_ui(ui, |ui| {
-                for preset in PRESETS {
-                    let selected = preset.name() == engram.preset();
-                    if ui.selectable_label(selected, preset.name()).clicked() {
-                        picked = Some(preset);
-                    }
-                }
-            });
-    });
-    if let Some(preset) = picked {
-        engram.apply_preset(preset);
-    }
-    setting_rows(ui, engram);
-    if let Some(text) = engram.text_mut() {
-        text_values(ui, text, fonts);
-    }
-    if let Some(line) = engram.line_mut() {
-        end_caps(ui, &mut line.end_caps);
-    }
-    if engram.shape().kind() == ShapeKind::Points {
-        ui.weak("Its points are placed in the Engram editor, which comes later.");
-    }
-    ui.weak("Settings are in logical pixels and degrees (0 right, 90 down).");
-}
-
-/// One row per setting, by the name formulas read it by.
-fn setting_rows(ui: &mut Ui, engram: &mut Engram) {
-    egui::Grid::new("engram_settings")
-        .num_columns(2)
-        .show(ui, |ui| {
-            for setting in engram.settings_mut() {
-                ui.monospace(setting.name());
-                let edited = match setting.value() {
-                    SettingValue::Number(mut value) => {
-                        let range = setting_range(setting.name());
-                        let field = egui::DragValue::new(&mut value).speed(0.5).range(range);
-                        let field = if setting.name() == "WrapWidth" {
-                            field.custom_formatter(|value, _| {
-                                if value <= 0.0 {
-                                    "window edge".to_owned()
-                                } else {
-                                    format!("{value}")
-                                }
-                            })
-                        } else {
-                            field
-                        };
-                        let response = ui.add(field);
-                        if let Some(help) = setting_help(setting.name()) {
-                            response.on_hover_text(help);
-                        }
-                        SettingValue::Number(value)
-                    }
-                    SettingValue::OnOff(mut on) => {
-                        ui.checkbox(&mut on, "");
-                        SettingValue::OnOff(on)
-                    }
-                };
-                if edited != setting.value()
-                    && let Err(error) = setting.set(edited)
-                {
-                    // WHY: only "nan" typed into the field gets past its range; the setting
-                    // keeps its value and the field shows it again next frame.
-                    tracing::info!("{error}; the value typed was not taken");
-                }
-                ui.end_row();
-            }
-        });
-}
-
-/// What a setting's field says when hovered; most say nothing more than their name.
-fn setting_help(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "WrapWidth" => {
-            "How wide a line gets before its words go on to the next, in logical pixels. 0 wraps at \
-             the window's edge, so words never run off it."
-        }
-        "TypeWriterSpeed" => "Characters a second. 0 shows the whole text at once.",
-        _ => return None,
-    })
-}
-
-/// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
-/// to 100, angles up to a turn either way, a Triangle's top point and the Heart's ratio in their
-/// own ranges, lengths that may run either way (an offset, a bend) signed, every other length
-/// from 0. Each ends well inside what a window can draw.
-// WHY: a field without a range takes "inf" or 1e300, which no shape can draw (code-integrity
-// review, 2026-12-12).
-fn setting_range(name: &str) -> RangeInclusive<f64> {
-    const LONGEST: f64 = 10_000.0;
-    match name {
-        "Sides" | "PointCount" => 3.0..=100.0,
-        "Count" => 0.0..=100.0,
-        "StartAngle" | "Angle" | "Sweep" => -360.0..=360.0,
-        "TopPointPosition" => -1.0..=1.0,
-        "WidthToHeightRatio" => 0.05..=20.0,
-        "TopOffset" | "BendAmount" => -LONGEST..=LONGEST,
-        _ => 0.0..=LONGEST,
-    }
-}
-
-fn text_values(ui: &mut Ui, text: &mut Text, fonts: &SystemFonts) {
-    ui.horizontal(|ui| {
-        ui.label("Text");
-        ui.add(TextEdit::singleline(&mut text.content).desired_width(f32::INFINITY));
-    });
-    font_choice(ui, &mut text.font_family, fonts);
-    ui.horizontal(|ui| {
-        ui.label("Align");
-        for (alignment, label) in [
-            (TextAlignment::Left, "left"),
-            (TextAlignment::Center, "centre"),
-            (TextAlignment::Right, "right"),
-        ] {
-            ui.radio_value(&mut text.alignment, alignment, label);
-        }
-    })
-    .response
-    .on_hover_text(
-        "Where the lines sit in the Text's box: as wide as WrapWidth, or the window when that is \
-         0, placed by X and Y.",
-    );
-    ui.horizontal(|ui| {
-        ui.label("Lines grow");
-        for (grows, label) in [
-            (TextGrowth::Up, "up"),
-            (TextGrowth::Both, "both ways"),
-            (TextGrowth::Down, "down"),
-        ] {
-            ui.radio_value(&mut text.grows, grows, label);
-        }
-    })
-    .response
-    .on_hover_text(
-        "For words of several lines, such as a chat history: up keeps the newest line where X and \
-         Y place it, and the older ones rise above it.",
-    );
-}
-
-fn end_caps(ui: &mut Ui, caps: &mut EndCaps) {
-    ui.horizontal(|ui| {
-        ui.label("End caps");
-        for (choice, label) in [
-            (EndCaps::Flat, "flat"),
-            (EndCaps::Round, "round"),
-            (EndCaps::Square, "square"),
-        ] {
-            ui.radio_value(caps, choice, label);
-        }
-    });
-}
-
-/// Fill, outline, colour (or a gradient's stop colours), opacity and shown.
-fn look(ui: &mut Ui, engram: &mut Engram) {
-    let look = &mut engram.look;
-    ui.checkbox(&mut look.fill, "Fill");
-    number_row(ui, "Outline thickness", &mut look.outline_thickness);
-    match &mut look.color {
-        Paint::Solid(color) => colour_row(ui, "Colour", color),
-        Paint::Gradient(gradient) => {
-            for (index, color) in gradient.colors_mut().enumerate() {
-                ui.push_id(("stop", index), |ui| {
-                    colour_row(ui, &format!("Stop {}", index + 1), color);
-                });
-            }
-            ui.weak("A gradient's stops are moved in the Engram editor, which comes later.");
-        }
-    }
-    fraction_row(ui, "Opacity", &mut look.opacity);
-    ui.checkbox(&mut look.shown, "Shown");
-}
-
 /// Where the shape grows from and turns around, as X and Y on its box (−1..1).
 fn anchors(ui: &mut Ui, engram: &Engram) {
     let at = |anchor: starvizion_model::Anchor| format!("{}, {}", anchor.x(), anchor.y());
@@ -1019,63 +846,6 @@ fn remove_button(ui: &mut Ui) -> bool {
     ui.small_button("×").on_hover_text("Remove").clicked()
 }
 
-/// What the font list calls the bundled font.
-const BUNDLED_FONT: &str = "Bundled font";
-
-/// The font picker: the bundled font, then every installed family, narrowed by what is typed in
-/// its search field. A family not installed on this computer says it is drawn in the bundled
-/// font (`docs/vizlet-and-node-system.md`, Text Properties).
-fn font_choice(ui: &mut Ui, family: &mut Option<String>, fonts: &SystemFonts) {
-    ui.horizontal(|ui| {
-        ui.label("Font");
-        let search_id = ui.scope_id().with("font_search");
-        egui::ComboBox::from_id_salt("font_family")
-            .selected_text(family.as_deref().unwrap_or(BUNDLED_FONT))
-            .width(ui.available_width())
-            .height(400.0)
-            // WHY: a click in the search field must not close the list.
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show_ui(ui, |ui| {
-                let mut search: String =
-                    ui.data(|data| data.get_temp(search_id)).unwrap_or_default();
-                let field = TextEdit::singleline(&mut search).hint_text("search fonts");
-                if ui.add(field).changed() {
-                    ui.data_mut(|data| data.insert_temp(search_id, search.clone()));
-                }
-                if ui
-                    .selectable_label(family.is_none(), BUNDLED_FONT)
-                    .clicked()
-                {
-                    *family = None;
-                    ui.close();
-                }
-                let Some(installed) = fonts.families() else {
-                    ui.weak("Looking for the installed fonts…");
-                    return;
-                };
-                let search = search.to_lowercase();
-                let matching = installed
-                    .iter()
-                    .filter(|name| name.to_lowercase().contains(&search));
-                for name in matching {
-                    let picked = family.as_deref() == Some(name.as_str());
-                    if ui.selectable_label(picked, name).clicked() {
-                        *family = Some(name.clone());
-                        ui.close();
-                    }
-                }
-            });
-    });
-    if let Some(name) = family.as_deref()
-        && fonts.has(name) == Some(false)
-    {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            format!("⚠ {name} is not installed on this computer: drawn in the bundled font"),
-        );
-    }
-}
-
 fn error_line(ui: &mut Ui, error: Option<&impl ToString>) {
     if let Some(error) = error {
         ui.colored_label(
@@ -1083,13 +853,6 @@ fn error_line(ui: &mut Ui, error: Option<&impl ToString>) {
             format!("✖ {}", error.to_string()),
         );
     }
-}
-
-fn number_row(ui: &mut Ui, label: &str, value: &mut f64) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(egui::DragValue::new(value).speed(0.1).range(0.0..=10_000.0));
-    });
 }
 
 fn fraction_row(ui: &mut Ui, label: &str, value: &mut f64) {
@@ -1102,15 +865,7 @@ fn fraction_row(ui: &mut Ui, label: &str, value: &mut f64) {
 fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
     ui.horizontal(|ui| {
         ui.label(label);
-        let mut channels = [color.r, color.g, color.b, color.a];
-        if ui
-            .color_edit_button_srgba_unmultiplied(&mut channels)
-            .changed()
-        {
-            let [r, g, b, a] = channels;
-            *color = Rgba { r, g, b, a };
-        }
-        ui.monospace(color.to_string());
+        see_through_colour_button(ui, color);
     });
 }
 
@@ -1352,23 +1107,5 @@ mod tests {
         );
         assert_eq!(fed_by(&graph, bar_node, &library), ["S0"]);
         assert_eq!(feeding(&graph, nodes[2], &library), None);
-    }
-
-    #[test]
-    fn every_presets_starting_values_lie_inside_their_fields_ranges() {
-        for preset in PRESETS {
-            let engram = Engram::new(preset.name(), preset, Look::solid(Rgba::WHITE));
-            for setting in engram.settings() {
-                if let SettingValue::Number(value) = setting.value() {
-                    let range = setting_range(setting.name());
-                    assert!(
-                        range.contains(&value),
-                        "{} {} = {value} is outside {range:?}",
-                        preset.name(),
-                        setting.name()
-                    );
-                }
-            }
-        }
     }
 }

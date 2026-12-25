@@ -10,6 +10,7 @@
 //! its two outputs, the window's width and height, are wire ends at [`NodeId::VIZLET`] (D50). No
 //! wire goes into it, so reading its size never closes a loop.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,19 @@ pub struct Node {
     /// for every other node.
     #[serde(default, skip_serializing_if = "RowsView::is_usual")]
     pub rows_view: RowsView,
+    /// Its folded sections. Left out of the file when all are open.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded: BTreeSet<Section>,
+}
+
+/// A section of a node that folds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    /// An Engram's WHAT IT DRAWS.
+    Draws,
+    /// An Engram's LOOK.
+    Look,
 }
 
 /// Which Engram property rows a Synapse node shows (Alan, 2026-12-18).
@@ -196,6 +210,7 @@ impl Graph {
             position,
             size: None,
             rows_view: RowsView::Usual,
+            folded: BTreeSet::new(),
         });
         Ok(id)
     }
@@ -347,6 +362,23 @@ impl Graph {
             .find(|node| node.id == id)
             .ok_or(GraphError::UnknownNode(id))?;
         node.rows_view = view;
+        Ok(())
+    }
+
+    /// Folds an open section of a node, or opens a folded one.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] if the graph has no such node.
+    pub fn toggle_section(&mut self, id: NodeId, section: Section) -> Result<(), GraphError> {
+        let node = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .ok_or(GraphError::UnknownNode(id))?;
+        if !node.folded.remove(&section) {
+            node.folded.insert(section);
+        }
         Ok(())
     }
 

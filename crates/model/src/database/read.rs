@@ -288,6 +288,12 @@ impl Place<'_> {
             }
             other => return Err(unknown_word(other)),
         };
+        let folded = list(
+            self.connection,
+            "SELECT section FROM folded_sections WHERE item_id = ?1 AND node = ?2",
+            params![self.item, self.node],
+            |row| word(row, 0),
+        )?;
         let columns = "SELECT x, y, width, height, rows_view FROM nodes";
         self.one(columns, "number", |row| {
             let size: (Option<f32>, Option<f32>) = (row.get(2)?, row.get(3)?);
@@ -300,6 +306,7 @@ impl Place<'_> {
                     _ => None,
                 },
                 rows_view: word(row, 4)?,
+                folded: folded.into_iter().collect(),
             })
         })
     }
@@ -497,7 +504,8 @@ impl Place<'_> {
             })
         })?;
         let columns = "SELECT fill, outline_thickness, colour, opacity, shown, glow, glow_colour, \
-                       edge_fade, edge_line, edge_colour, shadow_x, shadow_y, shadow_colour \
+                       edge_fade, edge_line, edge_colour, shadow_x, shadow_y, shadow_colour, \
+                       fill_alpha, outline, outline_colour, outline_alpha \
                        FROM engrams";
         self.one(columns, "node", |row| {
             let color = match optional_colour(row, 2)? {
@@ -514,8 +522,12 @@ impl Place<'_> {
             };
             Ok(Look {
                 fill: row.get(0)?,
-                outline_thickness: row.get(1)?,
                 color,
+                fill_alpha: row.get(13)?,
+                outline: row.get(14)?,
+                outline_thickness: row.get(1)?,
+                outline_color: optional_colour(row, 15)?,
+                outline_alpha: row.get(16)?,
                 opacity: row.get(3)?,
                 shown: row.get(4)?,
                 glow: row.get(5)?,

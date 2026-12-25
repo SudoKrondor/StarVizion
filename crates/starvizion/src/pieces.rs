@@ -29,7 +29,7 @@ const PADDING: f32 = 6.0;
 const CORNER: f32 = 4.0;
 
 /// What a pin is to egui-snarl: where its wires attach, and their colour. The piece itself is
-/// drawn with its name ([`show`]).
+/// drawn with its name ([`show_within`]).
 pub struct PieceLook {
     pub nib: Nib,
     /// The nib's tip on an output, the hole's middle on an input.
@@ -116,18 +116,9 @@ impl SnarlPin for PieceLook {
 /// A pin as a piece: its name in a box with the nib sticking out on the right (an output) or the
 /// hole cut into the left (an input). Returns the box's response, which is dragged to take the
 /// piece or to pull it off, and clicked to rename it, and the pin's [`PieceLook`].
-pub fn show(
-    ui: &mut Ui,
-    id: egui::Id,
-    label: &str,
-    nib: Nib,
-    state: PinState,
-) -> (Response, PieceLook) {
-    show_within(ui, id, label, nib, state, f32::INFINITY)
-}
-
-/// [`show`] at `width` across, nib included: the box stretched to it, or the name cut short with
-/// "…" to fit. An infinite width leaves the piece sized to its name.
+///
+/// It is `width` across, nib included: the box stretched to it, or the name cut short with "…" to
+/// fit. An infinite width leaves the piece sized to its name.
 pub fn show_within(
     ui: &mut Ui,
     id: egui::Id,
@@ -233,6 +224,11 @@ pub fn show_removable(
 pub fn removable_width(ui: &Ui, label: &str, width: f32) -> f32 {
     let chrome = CLOSE_SIZE + PADDING / 2.0 + 2.0 * PADDING + NIB_SIZE;
     elided(ui, label, width - chrome).size().x + chrome
+}
+
+/// How wide a piece named `label` is with all of its name, nib included.
+pub fn natural_width(ui: &Ui, label: &str) -> f32 {
+    elided(ui, label, f32::INFINITY).size().x + 2.0 * PADDING + NIB_SIZE
 }
 
 /// `label` on one line in the body font, cut short with "…" where it is wider than `width`.

@@ -3,19 +3,34 @@
 //! 2026-12-24, D77).
 //!
 //! To change the tables, add the next script to [`UPGRADES`]; never change one that has been
-//! released. A script runs completely or not at all.
+//! released. A script runs completely or not at all, and the database is copied before the first
+//! one that changes it (Alan, D77).
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
 use rusqlite::Connection;
 
 use super::DatabaseError;
 
 /// Every script, in the order they run. The layout number is how many there are.
-const UPGRADES: &[Upgrade] = &[Upgrade {
-    name: "0001__first_tables",
-    sql: include_str!("upgrades/0001__first_tables.sql"),
-}];
+const UPGRADES: &[Upgrade] = &[
+    Upgrade {
+        name: "0001__first_tables",
+        sql: include_str!("upgrades/0001__first_tables.sql"),
+    },
+    Upgrade {
+        name: "0002__engram_look",
+        sql: include_str!("upgrades/0002__engram_look.sql"),
+    },
+];
+
+/// What the name of every copy starts with.
+const COPY: &str = "starvizion-copy-";
+
+/// How many copies are kept (D77).
+const COPIES_KEPT: usize = 3;
 
 struct Upgrade {
     name: &'static str,
@@ -27,7 +42,8 @@ struct Upgrade {
 /// # Errors
 ///
 /// [`DatabaseError::NewerVersion`] if the database has had a script this StarVizion does not
-/// know: a newer one changed its tables, and nothing is touched.
+/// know: a newer one changed its tables, and nothing is touched. Nothing is changed either if the
+/// copy cannot be made.
 pub(super) fn run(connection: &mut Connection) -> Result<(), DatabaseError> {
     run_scripts(connection, UPGRADES)
 }
@@ -42,7 +58,16 @@ fn run_scripts(connection: &mut Connection, scripts: &[Upgrade]) -> Result<(), D
         let app_version = connection.query_row(query, [], |row| row.get(0))?;
         return Err(DatabaseError::NewerVersion { app_version });
     }
-    for script in scripts.iter().filter(|script| !done.contains(script.name)) {
+    let to_run: Vec<&Upgrade> = scripts
+        .iter()
+        .filter(|script| !done.contains(script.name))
+        .collect();
+    let copied_to = if done.is_empty() || to_run.is_empty() {
+        None
+    } else {
+        copy(connection, done.len())?
+    };
+    for script in to_run {
         let transaction = connection.transaction()?;
         transaction.execute_batch(script.sql)?;
         transaction.execute(
@@ -58,6 +83,55 @@ fn run_scripts(connection: &mut Connection, scripts: &[Upgrade]) -> Result<(), D
          WHERE app_version <> excluded.app_version OR layout <> excluded.layout",
         (env!("CARGO_PKG_VERSION"), scripts.len()),
     )?;
+    // WHY: only now, so an upgrade that keeps failing never pushes out the older copies.
+    if let Some(folder) = copied_to {
+        // WHY: the database is fine, and one copy too many harms nothing: the next upgrade tries
+        // again.
+        let _ = remove_old_copies(&folder);
+    }
+    Ok(())
+}
+
+/// Copies the database, whose layout is number `layout`, into its own folder, and returns that
+/// folder; `None` for one that is not in a file.
+fn copy(connection: &Connection, layout: usize) -> Result<Option<PathBuf>, DatabaseError> {
+    let Some(path) = connection.path().filter(|path| !path.is_empty()) else {
+        return Ok(None);
+    };
+    let path = Path::new(path);
+    let time = Timestamp::now().strftime("%Y-%m-%d-%H%M%S%3f");
+    let copy = path.with_file_name(format!("{COPY}{time}-layout-{layout}.db"));
+    let failed = |why: String| {
+        DatabaseError::Failed(format!(
+            "it was not changed, because it could not be copied to {} first: {why}",
+            copy.display()
+        ))
+    };
+    let name = copy
+        .to_str()
+        .ok_or_else(|| failed("not a name SQLite takes".to_owned()))?;
+    // WHY: unlike a copy of the file, this has the changes still in the file beside it (WAL).
+    connection
+        .execute("VACUUM INTO ?1", [name])
+        .map_err(|error| failed(error.to_string()))?;
+    Ok(path.parent().map(Path::to_owned))
+}
+
+/// Removes all but the newest [`COPIES_KEPT`] copies in `folder`.
+fn remove_old_copies(folder: &Path) -> std::io::Result<()> {
+    let mut copies = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        let name = path.file_name().and_then(|name| name.to_str());
+        if name.is_some_and(|name| name.starts_with(COPY) && name.ends_with(".db")) {
+            copies.push(path);
+        }
+    }
+    // WHY: the time comes first in their names, so by name is by age.
+    copies.sort();
+    for old in copies.iter().rev().skip(COPIES_KEPT) {
+        std::fs::remove_file(old)?;
+    }
     Ok(())
 }
 
@@ -87,16 +161,12 @@ mod tests {
         let mut connection = Connection::open_in_memory().unwrap();
         run(&mut connection).unwrap();
         let with = |sql| {
-            [
-                Upgrade {
-                    name: UPGRADES[0].name,
-                    sql: UPGRADES[0].sql,
-                },
-                Upgrade {
-                    name: "0002__more",
-                    sql,
-                },
-            ]
+            let known = UPGRADES.iter().map(|script| Upgrade { ..*script });
+            let more = Upgrade {
+                name: "9999__more",
+                sql,
+            };
+            known.chain([more]).collect::<Vec<_>>()
         };
 
         let broken = with("CREATE TABLE more (a TEXT) STRICT; CREATE TABLE more (b TEXT) STRICT;");
@@ -106,10 +176,10 @@ mod tests {
         let mended = with("CREATE TABLE more (a TEXT) STRICT;");
         run_scripts(&mut connection, &mended).unwrap();
         assert!(has_table(&connection, "more"));
-        let layout: i64 = connection
+        let layout: usize = connection
             .query_row("SELECT layout FROM about", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(layout, 2);
+        assert_eq!(layout, UPGRADES.len() + 1);
         assert!(matches!(
             run(&mut connection),
             Err(DatabaseError::NewerVersion { .. })

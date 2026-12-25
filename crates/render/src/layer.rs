@@ -21,13 +21,26 @@ use crate::{Figure, GradientStop, gradient};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
     pub primitive: Primitive,
+    /// The colour of the fill, and of a shape's lines and a Text's words.
     pub paint: Paint,
+    /// Whether areas are filled. Lines and words are drawn either way.
+    pub filled: bool,
+    /// Drawn over the fill, along the edge of areas; `None` for no outline. Lines and words have
+    /// none.
+    pub outline: Option<Outline>,
     /// 0.0 (invisible) to 1.0; anything outside is clamped.
     pub opacity: f32,
     /// How far it is turned, and around which point; `None` as drawn.
     pub turn: Option<Turn>,
     /// Drawn behind it; `None` for no shadow.
     pub shadow: Option<Shadow>,
+}
+
+/// A line `thickness` points wide, centred on the edge of a shape.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    pub thickness: f32,
+    pub paint: Paint,
 }
 
 /// A drop shadow: the layer again, in one colour, moved by `offset` in window coordinates
@@ -80,17 +93,9 @@ pub struct Turn {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Primitive {
     /// `radius` across and down.
-    Ellipse {
-        center: Pos2,
-        radius: Vec2,
-        style: Style,
-    },
+    Ellipse { center: Pos2, radius: Vec2 },
     /// `corner_radius` is cut to half the shorter side, so the largest makes a capsule.
-    Rectangle {
-        rect: Rect,
-        corner_radius: f32,
-        style: Style,
-    },
+    Rectangle { rect: Rect, corner_radius: f32 },
     /// Text in `font`, `size` points high, a line to each line break. `alignment` places the
     /// block at `anchor`, and its horizontal part also lines up the lines: a Text whose anchor is
     /// at its bottom grows up from it as lines are added (D56).
@@ -106,9 +111,9 @@ pub enum Primitive {
         /// The widest a line gets before its words wrap onto the next; infinite never wraps.
         wrap: f32,
     },
-    /// Any other native shape ([`Form`](crate::Form)): its areas by `style`, its lines at their
-    /// own thickness.
-    Figure { figure: Figure, style: Style },
+    /// Any other native shape ([`Form`](crate::Form)): its areas filled, outlined or both, its
+    /// lines at their own thickness.
+    Figure { figure: Figure },
 }
 
 /// A layer's colour: one colour, or a gradient across what is drawn, left to right (D33).
@@ -117,16 +122,6 @@ pub enum Paint {
     Solid(Color32),
     /// At least two stops, in order, the first at 0 and the last at 1.
     Gradient(Vec<GradientStop>),
-}
-
-/// Whether a shape is filled or drawn as its outline (an Engram's Fill, D33).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Style {
-    Filled,
-    /// `thickness` points wide, centred on the shape's edge.
-    Outlined {
-        thickness: f32,
-    },
 }
 
 /// Draws `layer` with `painter`, its shadow first. `face_of` says which face draws a Text's font
@@ -184,25 +179,45 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
     }
     if let Some(shadow) = layer.shadow {
         let color = faded(shadow.color, opacity);
-        let mut behind = tessellate(painter, shapes(&layer.primitive, color));
+        let mut shapes = body(&layer.primitive, layer.filled, color);
+        if let Some(outline) = &layer.outline {
+            shapes.extend(edge(&layer.primitive, outline.thickness, color));
+        }
+        let mut behind = tessellate(painter, shapes);
         if let Some(turn) = layer.turn {
             behind.rotate(Rot2::from_angle(turn.radians), turn.pivot);
         }
         behind.translate(shadow.offset);
         painter.add(Shape::mesh(behind));
     }
-    let mut mesh = match (&layer.paint, layer.turn) {
-        (Paint::Solid(color), None) => {
-            painter.extend(shapes(&layer.primitive, faded(*color, opacity)));
+    paint_shapes(painter, layer, &layer.paint, |color| {
+        body(&layer.primitive, layer.filled, color)
+    });
+    if let Some(outline) = &layer.outline {
+        paint_shapes(painter, layer, &outline.paint, |color| {
+            edge(&layer.primitive, outline.thickness, color)
+        });
+    }
+}
+
+/// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and turn.
+fn paint_shapes(
+    painter: &Painter,
+    layer: &Layer,
+    paint: &Paint,
+    shapes: impl Fn(Color32) -> Vec<Shape>,
+) {
+    let drawn = shapes(faded(paint.shape_color(), layer.opacity));
+    if drawn.is_empty() {
+        return;
+    }
+    let mut mesh = match (paint, layer.turn) {
+        (Paint::Solid(_), None) => {
+            painter.extend(drawn);
             return;
         }
-        (Paint::Solid(color), Some(_)) => {
-            tessellate(painter, shapes(&layer.primitive, faded(*color, opacity)))
-        }
-        (Paint::Gradient(stops), _) => {
-            let white = shapes(&layer.primitive, faded(Color32::WHITE, opacity));
-            gradient::apply(&tessellate(painter, white), stops)
-        }
+        (Paint::Solid(_), Some(_)) => tessellate(painter, drawn),
+        (Paint::Gradient(stops), _) => gradient::apply(&tessellate(painter, drawn), stops),
     };
     // WHY: turned after it is coloured, so a gradient turns with its shape.
     if let Some(turn) = layer.turn {
@@ -306,6 +321,14 @@ impl Paint {
             Paint::Gradient(stops) => stops[0].color,
         }
     }
+
+    /// The colour its shapes are made in: a gradient's in white, which the stops then colour.
+    fn shape_color(&self) -> Color32 {
+        match self {
+            Paint::Solid(color) => *color,
+            Paint::Gradient(_) => Color32::WHITE,
+        }
+    }
 }
 
 /// `shapes` as one mesh, anti-aliased as egui would draw them.
@@ -320,52 +343,64 @@ fn tessellate(painter: &Painter, shapes: Vec<Shape>) -> Mesh {
     mesh
 }
 
-/// The shapes that draw any primitive but a Text in `color`. A Text needs the painter's fonts
-/// to be laid out, so it has none here: [`paint`] draws it.
-fn shapes(primitive: &Primitive, color: Color32) -> Vec<Shape> {
+/// The shapes that draw any primitive but a Text in `color`, without its outline: its areas if
+/// `filled`, and its lines. A Text needs the painter's fonts to be laid out, so it has none here:
+/// [`paint`] draws it.
+fn body(primitive: &Primitive, filled: bool, color: Color32) -> Vec<Shape> {
     match primitive {
-        Primitive::Ellipse {
-            center,
-            radius,
-            style,
-        } => {
-            let radius = radius.max(Vec2::ZERO);
-            vec![match style {
-                Style::Filled => Shape::ellipse_filled(*center, radius, color),
-                Style::Outlined { thickness } => {
-                    Shape::ellipse_stroke(*center, radius, stroke(*thickness, color))
-                }
-            }]
+        Primitive::Figure { figure } => figure.body(filled, color),
+        Primitive::Ellipse { center, radius } if filled => {
+            vec![Shape::ellipse_filled(
+                *center,
+                radius.max(Vec2::ZERO),
+                color,
+            )]
         }
         Primitive::Rectangle {
             rect,
             corner_radius,
-            style,
-        } => {
-            // WHY: a Rectangle a Synapse sizes below 0 is drawn as nothing, not a panic in clamp.
-            let shortest = rect.size().min_elem().max(0.0);
-            let corners = CornerRadius::from(corner_radius.clamp(0.0, shortest / 2.0));
-            vec![match style {
-                Style::Filled => Shape::rect_filled(*rect, corners, color),
-                Style::Outlined { thickness } => Shape::rect_stroke(
-                    *rect,
-                    corners,
-                    stroke(*thickness, color),
-                    StrokeKind::Middle,
-                ),
-            }]
+        } if filled => vec![Shape::rect_filled(
+            *rect,
+            corners(*rect, *corner_radius),
+            color,
+        )],
+        Primitive::Ellipse { .. } | Primitive::Rectangle { .. } | Primitive::Text { .. } => {
+            Vec::new()
         }
-        Primitive::Figure { figure, style } => figure.shapes(*style, color),
+    }
+}
+
+/// The shapes that draw the edge of `primitive`'s areas.
+fn edge(primitive: &Primitive, thickness: f32, color: Color32) -> Vec<Shape> {
+    let stroke = Stroke::new(thickness.max(0.0), color);
+    match primitive {
+        Primitive::Ellipse { center, radius } => vec![Shape::ellipse_stroke(
+            *center,
+            radius.max(Vec2::ZERO),
+            stroke,
+        )],
+        Primitive::Rectangle {
+            rect,
+            corner_radius,
+        } => vec![Shape::rect_stroke(
+            *rect,
+            corners(*rect, *corner_radius),
+            stroke,
+            StrokeKind::Middle,
+        )],
+        Primitive::Figure { figure } => figure.edge(stroke),
         Primitive::Text { .. } => Vec::new(),
     }
 }
 
-fn faded(color: Color32, opacity: f32) -> Color32 {
-    color.gamma_multiply(opacity.clamp(0.0, 1.0))
+fn corners(rect: Rect, radius: f32) -> CornerRadius {
+    // WHY: a Rectangle a Synapse sizes below 0 is drawn as nothing, not a panic in clamp.
+    let shortest = rect.size().min_elem().max(0.0);
+    CornerRadius::from(radius.clamp(0.0, shortest / 2.0))
 }
 
-fn stroke(thickness: f32, color: Color32) -> Stroke {
-    Stroke::new(thickness.max(0.0), color)
+fn faded(color: Color32, opacity: f32) -> Color32 {
+    color.gamma_multiply(opacity.clamp(0.0, 1.0))
 }
 
 #[cfg(test)]
@@ -378,18 +413,18 @@ mod tests {
         Layer {
             primitive,
             paint: Paint::Solid(GREEN),
+            filled: true,
+            outline: None,
             opacity,
             turn: None,
             shadow: None,
         }
     }
 
-    /// What `layer` draws with a solid colour.
+    /// What `layer`, without its outline, draws with a solid colour.
     fn drawn(layer: &Layer) -> Vec<Shape> {
-        shapes(
-            &layer.primitive,
-            faded(layer.paint.start_color(), layer.opacity),
-        )
+        let color = faded(layer.paint.start_color(), layer.opacity);
+        body(&layer.primitive, layer.filled, color)
     }
 
     #[test]
@@ -398,7 +433,6 @@ mod tests {
             Primitive::Ellipse {
                 center: Pos2::new(10.0, 20.0),
                 radius: Vec2::new(5.0, 3.0),
-                style: Style::Filled,
             },
             0.5,
         );
@@ -427,7 +461,6 @@ mod tests {
             Primitive::Ellipse {
                 center: Pos2::ZERO,
                 radius: Vec2::new(-5.0, 2.0),
-                style: Style::Filled,
             },
             3.0,
         );
@@ -440,21 +473,35 @@ mod tests {
     }
 
     #[test]
-    fn an_outlined_shape_is_only_its_edge() {
-        let ring = layer(
+    fn the_fill_and_the_outline_are_drawn_apart_and_the_outline_on_top() {
+        let red = Color32::RED;
+        let mut disc = layer(
             Primitive::Ellipse {
                 center: Pos2::ZERO,
                 radius: Vec2::splat(10.0),
-                style: Style::Outlined { thickness: 2.0 },
             },
             1.0,
         );
-        let drawn = drawn(&ring);
-        let [Shape::Ellipse(ellipse)] = drawn.as_slice() else {
-            panic!("not one ellipse: {drawn:?}");
+        disc.outline = Some(Outline {
+            thickness: 2.0,
+            paint: Paint::Solid(red),
+        });
+        let ellipses = |layer: &Layer| -> Vec<(Color32, Stroke)> {
+            let shapes = painted(layer);
+            let ellipse = |shape: &Shape| match shape {
+                Shape::Ellipse(ellipse) => (ellipse.fill, ellipse.stroke),
+                other => panic!("not an ellipse: {other:?}"),
+            };
+            shapes.iter().map(ellipse).collect()
         };
-        assert_eq!(ellipse.fill, Color32::TRANSPARENT);
-        assert_eq!(ellipse.stroke, Stroke::new(2.0, GREEN));
+        let fill = (GREEN, Stroke::NONE);
+        let edge = (Color32::TRANSPARENT, Stroke::new(2.0, red));
+
+        assert_eq!(ellipses(&disc), [fill, edge]);
+        disc.filled = false;
+        assert_eq!(ellipses(&disc), [edge]);
+        disc.outline = None;
+        assert!(painted(&disc).is_empty());
     }
 
     #[test]
@@ -463,7 +510,6 @@ mod tests {
             Primitive::Rectangle {
                 rect: Rect::from_min_max(Pos2::new(10.0, 10.0), Pos2::ZERO),
                 corner_radius: 6.0,
-                style: Style::Filled,
             },
             1.0,
         );
@@ -480,7 +526,6 @@ mod tests {
             Primitive::Rectangle {
                 rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(60.0, 20.0)),
                 corner_radius: 50.0,
-                style: Style::Filled,
             },
             1.0,
         );
@@ -570,10 +615,9 @@ mod tests {
             let painter = ui.painter().clone();
             paint(&painter, layer, &Face::bundled);
             drawn = painter.ctx().graphics(|graphics| {
-                let list = graphics
-                    .get(painter.layer_id())
-                    .expect("something was painted");
-                list.all_entries()
+                let entries = graphics.get(painter.layer_id()).into_iter();
+                entries
+                    .flat_map(|list| list.all_entries())
                     .map(|clipped| clipped.shape.clone())
                     .collect()
             });
@@ -588,7 +632,6 @@ mod tests {
             Primitive::Ellipse {
                 center: Pos2::new(10.0, 20.0),
                 radius: Vec2::splat(5.0),
-                style: Style::Filled,
             },
             1.0,
         );

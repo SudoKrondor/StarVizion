@@ -12,8 +12,9 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIdentity, DeviceNaming, Engram, GameModeId,
-    Graph, GraphPosition, GraphSize, Library, Local, Look, ModeVisibility, NodeKind, PRESETS, Rgba,
-    RowInput, Shadow, Signal, SignalKind, SignalNaming, SourceSignal, Synapse, WholeVizlet,
+    Graph, GraphPosition, GraphSize, Library, Local, Look, ModeVisibility, NodeKind, PRESETS,
+    Paint, Rgba, RowInput, Shadow, Signal, SignalKind, SignalNaming, SourceSignal, Synapse,
+    WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -283,6 +284,80 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
     let app_version = "7.0.0".to_owned();
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
+}
+
+/// `whole` as layout 1 had it: one colour with its alpha, and an outline only without a fill.
+fn save_in_layout_1(path: &Path, whole: &WholeVizlet) {
+    save(path, &[whole]);
+    let connection = Connection::open(path).unwrap();
+    connection
+        .execute_batch(
+            "DROP TABLE folded_sections;
+             ALTER TABLE engrams DROP COLUMN fill_alpha;
+             ALTER TABLE engrams DROP COLUMN outline;
+             ALTER TABLE engrams DROP COLUMN outline_colour;
+             ALTER TABLE engrams DROP COLUMN outline_alpha;
+             UPDATE engrams SET colour = '#4090C080';
+             DELETE FROM upgrades WHERE name = '0002__engram_look';",
+        )
+        .unwrap();
+}
+
+fn copies(path: &Path) -> Vec<String> {
+    let mut copies: Vec<String> = std::fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("starvizion-copy-"))
+        .collect();
+    copies.sort();
+    copies
+}
+
+#[test]
+fn an_engram_of_layout_1_looks_the_same_after_the_upgrade_and_a_copy_is_kept() {
+    for fill in [true, false] {
+        let folder = TempFolder::new();
+        let path = folder.database();
+        let mut stick = StickDot::new();
+        stick.engram.look = Look::solid(Rgba::WHITE);
+        stick.engram.look.fill = fill;
+        let whole = stick.whole();
+        save_in_layout_1(&path, &whole);
+        for n in 0..4 {
+            let old = format!("starvizion-copy-2020-01-0{n}-000000000-layout-1.db");
+            std::fs::write(path.with_file_name(old), "").unwrap();
+        }
+
+        let upgraded = read(&path, &whole);
+
+        let look = &upgraded.engrams[0].look;
+        let blue = Rgba::opaque(0x40, 0x90, 0xC0);
+        assert_eq!(look.color, Paint::Solid(blue));
+        assert_eq!((look.fill, look.outline), (fill, !fill));
+        assert_eq!(look.outline_color, None);
+        assert_eq!(look.fill_alpha, 128.0 / 255.0);
+        assert_eq!(look.outline_alpha, 128.0 / 255.0);
+        assert_eq!(upgraded.vizlet.graph.wires(), whole.vizlet.graph.wires());
+
+        let copies = copies(&path);
+        assert_eq!(copies.len(), 3, "{copies:?}");
+        assert!(copies[0].contains("2020-01-02"), "{copies:?}");
+        let copy = Connection::open(path.with_file_name(&copies[2])).unwrap();
+        let colour: String = copy
+            .query_row("SELECT colour FROM engrams", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(colour, "#4090C080", "the copy is as it was");
+    }
+}
+
+#[test]
+fn a_new_or_up_to_date_database_is_not_copied() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let whole = StickDot::new().whole();
+    save(&path, &[&whole]);
+    read(&path, &whole);
+    assert!(copies(&path).is_empty());
 }
 
 #[test]

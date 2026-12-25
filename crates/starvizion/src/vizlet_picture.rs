@@ -9,11 +9,11 @@
 
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, EndCaps, Engram, Paint, Point, Rgba, SettingValue, Shape, TextAlignment,
-    TextGrowth, Vizlet,
+    CaptureBackground, EndCaps, Engram, Look, Paint, Point, Rgba, SettingValue, Shape,
+    TextAlignment, TextGrowth, Vizlet,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Layer, Primitive, Shadow, Style, TextFont, Turn,
+    Caps, Dashes, Form, GradientStop, Layer, Outline, Primitive, Shadow, TextFont, Turn,
 };
 
 /// The most sides, points or ticks a shape is drawn with.
@@ -169,20 +169,12 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
     if !look.shown {
         return None;
     }
-    let style = if look.fill {
-        Style::Filled
-    } else {
-        Style::Outlined {
-            thickness: to_f32(look.outline_thickness),
-        }
-    };
     let primitive = match engram.shape() {
         Shape::Ellipse => {
             let size = box_size(engram);
             Primitive::Ellipse {
                 center: box_around(engram, center, size).center(),
                 radius: size / 2.0,
-                style,
             }
         }
         Shape::Rectangle => {
@@ -195,7 +187,6 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
             Primitive::Rectangle {
                 rect: box_around(engram, center, size),
                 corner_radius,
-                style,
             }
         }
         // WHY: a text's box is known only once egui lays it out, so its alignment places it at
@@ -217,13 +208,14 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
             let form = form(engram, shape);
             Primitive::Figure {
                 figure: form.figure(origin_for(engram, center, form.bounds())),
-                style,
             }
         }
     };
     Some(Layer {
         primitive,
-        paint: paint(&look.color),
+        paint: paint(&look.color, look.fill_alpha),
+        filled: look.fill,
+        outline: look.outline.then(|| outline(look)),
         opacity: to_f32(look.opacity),
         turn: None,
         shadow: look.shadow.map(|shadow| Shadow {
@@ -364,7 +356,27 @@ fn origin_for(engram: &Engram, anchor_at: Pos2, bounds: Rect) -> Pos2 {
     anchor_at - on_box.to_vec2()
 }
 
-fn paint(color: &Paint) -> starvizion_render::Paint {
+fn outline(look: &Look) -> Outline {
+    let paint = match look.outline_color {
+        Some(color) => paint(&Paint::Solid(color), look.outline_alpha),
+        None => paint(&look.color, look.outline_alpha),
+    };
+    Outline {
+        thickness: to_f32(look.outline_thickness),
+        paint,
+    }
+}
+
+/// `color`, with `alpha` (0 to 1) on top of its own.
+fn paint(color: &Paint, alpha: f64) -> starvizion_render::Paint {
+    let color32 = |color: Rgba| {
+        let a = (f64::from(color.a) * alpha.clamp(0.0, 1.0)).round();
+        // WHY: the cast cannot lose anything: 0 to 255, rounded.
+        color32(Rgba {
+            a: a as u8,
+            ..color
+        })
+    };
     match color {
         Paint::Solid(color) => starvizion_render::Paint::Solid(color32(*color)),
         Paint::Gradient(gradient) => starvizion_render::Paint::Gradient(
@@ -448,9 +460,7 @@ fn text_alignment(alignment: TextAlignment, grows: TextGrowth) -> Align2 {
 
 #[cfg(test)]
 mod tests {
-    use starvizion_model::{
-        Anchor, Look, PRESETS, Preset, WindowPosition, WindowSettings, WindowSize,
-    };
+    use starvizion_model::{Anchor, PRESETS, Preset, WindowPosition, WindowSettings, WindowSize};
 
     use super::*;
 
@@ -565,7 +575,6 @@ mod tests {
             Primitive::Rectangle {
                 rect: Rect::from_min_max(Pos2::new(150.0, 95.0), Pos2::new(250.0, 105.0)),
                 corner_radius: 0.0,
-                style: Style::Filled,
             }
         );
         assert_eq!(
@@ -578,6 +587,7 @@ mod tests {
     fn an_unfilled_rounded_rectangle_is_its_outline_with_its_corners() {
         let mut capsule = engram("Capsule", Rgba::WHITE);
         capsule.look.fill = false;
+        capsule.look.outline = true;
         capsule.look.outline_thickness = 3.0;
         capsule.anchors.size = Anchor::new(1.0, 1.0).unwrap();
         let layer = layer(&capsule, CENTER).unwrap();
@@ -586,9 +596,10 @@ mod tests {
             Primitive::Rectangle {
                 rect: Rect::from_min_max(Pos2::new(90.0, 80.0), CENTER),
                 corner_radius: 10.0,
-                style: Style::Outlined { thickness: 3.0 },
             }
         );
+        assert!(!layer.filled);
+        assert_eq!(layer.outline.unwrap().thickness, 3.0);
     }
 
     #[test]
@@ -723,6 +734,30 @@ mod tests {
     }
 
     #[test]
+    fn the_outline_has_the_fills_colour_until_it_has_its_own() {
+        let solid = |r, g, b, a| {
+            starvizion_render::Paint::Solid(Color32::from_rgba_unmultiplied(r, g, b, a))
+        };
+        let mut disc = engram("Circle", Rgba::opaque(0xFF, 0, 0));
+        disc.look.outline = true;
+        disc.look.fill_alpha = 0.2;
+        disc.look.outline_alpha = 0.4;
+
+        let drawn = layer(&disc, CENTER).unwrap();
+        assert!(drawn.filled);
+        assert_eq!(drawn.paint, solid(0xFF, 0, 0, 51));
+        assert_eq!(drawn.outline.unwrap().paint, solid(0xFF, 0, 0, 102));
+
+        disc.look.color = Paint::Solid(Rgba::opaque(0, 0xFF, 0));
+        let drawn = layer(&disc, CENTER).unwrap();
+        assert_eq!(drawn.outline.unwrap().paint, solid(0, 0xFF, 0, 102));
+
+        disc.look.outline_color = Some(Rgba::opaque(0, 0, 0xFF));
+        let drawn = layer(&disc, CENTER).unwrap();
+        assert_eq!(drawn.outline.unwrap().paint, solid(0, 0, 0xFF, 102));
+    }
+
+    #[test]
     fn every_preset_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
@@ -746,13 +781,7 @@ mod tests {
             top_point: 0.0,
         }
         .figure(CENTER + Vec2::splat(20.0));
-        assert_eq!(
-            layer.primitive,
-            Primitive::Figure {
-                figure: expected,
-                style: Style::Filled,
-            }
-        );
+        assert_eq!(layer.primitive, Primitive::Figure { figure: expected });
     }
 
     #[test]
@@ -766,13 +795,7 @@ mod tests {
             start_angle: 270.0,
         }
         .figure(CENTER);
-        assert_eq!(
-            layer.primitive,
-            Primitive::Figure {
-                figure: expected,
-                style: Style::Filled,
-            }
-        );
+        assert_eq!(layer.primitive, Primitive::Figure { figure: expected });
     }
 
     #[test]
@@ -804,7 +827,7 @@ mod tests {
         ];
         let gradient = Paint::Gradient(starvizion_model::Gradient::new(stops).unwrap());
         assert_eq!(
-            paint(&gradient),
+            paint(&gradient, 1.0),
             starvizion_render::Paint::Gradient(vec![
                 GradientStop {
                     position: 0.0,
