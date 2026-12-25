@@ -22,6 +22,7 @@ use starvizion_model::{
 use tracing::Level;
 
 use crate::device_names::DeviceNames;
+use crate::editor_tab::LeftPane;
 use crate::editor_view::{EditorPart, PanelWidths};
 use crate::folders::Folders;
 use crate::fonts::SystemFonts;
@@ -125,7 +126,7 @@ impl StarVizionApp {
         let tabs: Vec<VizletId> = layout
             .tabs
             .iter()
-            .flat_map(|tabs| tabs.iter_all_tabs().map(|(_, id)| *id))
+            .flat_map(|tabs| tabs.iter_all_tabs().map(|(_, tab)| tab.vizlet()))
             .collect();
         let fonts = SystemFonts::search();
         let mut app = StarVizionApp {
@@ -154,7 +155,7 @@ impl StarVizionApp {
             redraws: PerSecond::default(),
             main_window: layout.placement.window,
             panel_widths: PanelWidths {
-                signals: layout.placement.signals_width,
+                left: layout.placement.signals_width,
                 right: layout.placement.right_width,
             },
             drawer_height: layout.placement.drawer_height,
@@ -165,7 +166,10 @@ impl StarVizionApp {
         };
         app.open_database(context, &tabs);
         if app.autosave.is_ok() {
-            app.graph_editor = GraphEditor::restore(layout.tabs, &app.library);
+            app.graph_editor = {
+                let places = layout.placement.graph_places;
+                GraphEditor::restore(layout.tabs, places, &app.library)
+            };
         }
         app
     }
@@ -517,9 +521,13 @@ impl StarVizionApp {
         let input_error = self.input.as_ref().err().map(String::as_str);
         let mut open_window_tab = false;
         let mut changed = Vec::new();
-        let tab = &mut self.shell.right_tab;
-        editor_view::show(ui, tab, &mut self.panel_widths, |ui, part| match part {
-            EditorPart::Signals => {
+        let mut selected_node_shown = false;
+        let tab = self.graph_editor.focused_tab();
+        let (shell, widths) = (&mut self.shell, &mut self.panel_widths);
+        editor_view::show(ui, tab, shell, widths, |ui, part| match part {
+            #[cfg(test)]
+            EditorPart::Left(LeftPane::Test) => {}
+            EditorPart::Left(LeftPane::InputSources) => {
                 signals_panel::show(
                     ui,
                     &mut self.signals_panel,
@@ -528,12 +536,13 @@ impl StarVizionApp {
                     &mut self.youtube,
                 );
             }
-            EditorPart::Graph => {
+            EditorPart::Centre => {
                 let (signals, names) = (&self.signals, &mut self.names);
                 let (library, fonts) = (&mut self.library, &self.fonts);
                 changed.extend(self.graph_editor.show(ui, library, signals, names, fonts));
             }
             EditorPart::SelectedNode => {
+                selected_node_shown = true;
                 let edits = self.graph_editor.selected_node(
                     ui,
                     &mut self.library,
@@ -551,6 +560,9 @@ impl StarVizionApp {
                 changed.extend(self.graph_editor.vizlet_window(ui, library, &readout));
             }
         });
+        if !selected_node_shown {
+            changed.extend(self.graph_editor.keep_typed_name(&mut self.library));
+        }
         self.library_changed(changed);
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
@@ -563,7 +575,7 @@ impl StarVizionApp {
 
 impl StarVizionApp {
     /// Saves the window layout if anything in it moved: the main window, a panel, the view, the
-    /// drawer, or a Vizlet tab (D46).
+    /// drawer, a tab (D46), or a graph's view (D61).
     fn save_layout(&mut self, context: &egui::Context) {
         let (outer, inner, maximized, minimized) = context.input(|input| {
             let viewport = input.viewport();
@@ -581,10 +593,11 @@ impl StarVizionApp {
         }
         let placement = Placement {
             window: self.main_window,
-            signals_width: self.panel_widths.signals,
+            signals_width: self.panel_widths.left,
             right_width: self.panel_widths.right,
             drawer_height: self.drawer_height,
             shell: self.shell.clone(),
+            graph_places: self.graph_editor.places().clone(),
         };
         // WHY: the pilot changes the tabs only with the pointer: a click on a tab or its ×, or
         // a drag that ends. Code that opens a tab says so. A drag that ends outside the window

@@ -43,18 +43,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/number_box.rs` | `show` and `Numbers`: the number box that is dragged, stepped or typed in, for every node | 4 |
 | `crates/starvizion/src/engram_rows.rs` | `EngramRows`: the rows of WHAT IT DRAWS and LOOK, the same on the node and in Selected Node (`Place`) | 4 |
 | `crates/starvizion/src/graph_editor/engram_node.rs` | The Engram's node: Visible, its piece and the folding sections | 4 |
+| `crates/starvizion/src/editor_tab.rs` | `EditorTab` and `LeftPane`: what a tab holds, which Vizlet it belongs to, and the left pane beside it. A test tab, in the tests only, stands in for the Engram and Synapse editors | 26 |
+| `crates/starvizion/src/graph_editor/graph_place.rs` | `GraphView` and `Place`: a graph's zoom and place, the first fit, Fit all, the zoom controls and the scroll bars | 26 |
 
 ## Open questions
 
-**For Alan,** written up 2026-12-24. Do not adopt our pick before Alan answers.
-
-| Question | Our pick | Needed by |
-|---|---|---|
-| Problems with "Show in graph" and Ctrl+F (the rest of Render 11): in 0.5 or after? Section 2.5 keeps it as a slice "after 26", but it is not in the build order | In 0.5, as slice 26b after 26a | after 26a |
-| Keyboard and mouse (Input 2), which the plan does not mention: in 0.5 or after? | After | 0.5 |
-| D34 has panels tearing off onto other monitors, and a double-click on a Synapse opening its editor. The plan has neither in 0.5 and does not list D34 as replaced | The plan wins on both | 25, 26 |
-| Fill and Outline are two switches since slice 4, as in D67 and the mockup. Is it right that a Synapse switching Fill off now leaves nothing, unless Outline is on? It is built this way, on Krondor's approval | Yes | 5 |
-| D11 has a pilot's theme colour what plugins show. The plan says a theme never changes what a Vizlet draws | Two separate things; D11 stays for later | 26a |
+None. Alan answered the last ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
 
 ## The order
 
@@ -68,7 +62,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 2 | 3 The database, **alone** | | |
 | 3 | 4 Engram node | 26 Editor layout | 3a Device nodes |
 | 4 | 5 Synapse properties | 8 NeuroNode list | |
-| 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes | |
+| 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes, then 26b Problems and Ctrl+F | |
 | 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
 | 7 | 33 Undo and Redo, **alone** | | |
 | 8 | 9 Kinesis | 22 Shape formulas | 28 Library |
@@ -97,8 +91,45 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
-- 2026-12-24, slice 4 built. **Not checked yet:** the node with a mouse, on Linux (Krondor) and on Windows (Alan), and the
-  ways to play on Windows, since every shape now goes through changed drawing code.
+- 2026-12-25, slice 26 built. Checked by hand on Linux (Krondor): folding the panes, the zoom and Fit all, dropping a Signal and
+  resizing a Synapse at a small and a large zoom, each Vizlet's zoom after a restart, floating and renaming a tab, and the
+  Vizlet Window tab with Capture window. **To be checked** on Windows (Alan): the same.
+  - Decided (Alan): [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan), the answers to all seven open questions. For this slice: no
+    Overlay switch, and the wheel stays as it was, with a tooltip on the zoom controls.
+  - **(ours), so Alan can change them:** the zoom row and the scroll bars are beside the graph and not over it, so they never cover a
+    node; − and + go in steps of 10%; the pane is titled Input sources already, over today's Signals; "Open when StarVizion
+    starts" is on the Vizlet Window tab too; the test tab is in the tests only, so nobody sees one in the app.
+  - "Must keep working", how each was checked. By tests: tabs side by side, the layout coming back, a layout file from before
+    this slice with its tabs, the main window moving to a screen that is there, renaming, closing a tab and not the
+    Vizlet, and selecting and dragging a node at 20% and at 150%. By running it on a copy of Krondor's data: the old layout
+    opened with its tab, and the bottom bar was as before. Always on top, click-through and locked
+    are the same code as before, and work on Linux (checked by hand, Krondor, 2026-12-25).
+  - Found by Krondor: the only tab, once floating, could not be docked again. One tab now always stays docked. Found with it:
+    egui_dock's `retain_tabs` and `filter_tabs` leave an empty window when a floating tab goes, and drawing that panics. It
+    would have hit a saved layout with a floating tab of a Vizlet that is gone and, in this slice's code before it was
+    committed, deleting a Vizlet with a floating tab. Tabs are now
+    closed one by one (`keep_tabs`); do not use `retain_tabs` or `filter_tabs` on the dock.
+    Checked by hand on Linux (Krondor, 2026-12-25): the only tab docks again, a floating tab docks when the last docked one is
+    closed, and deleting a Vizlet with a floating tab closes its window.
+  - The code of the Vizlets' windows is not changed. **Capture window can be switched on for the first time,** so the ways to play
+    need a look with it on. Not checked yet, on Windows: VR, borderless, windowed, a second monitor, and OBS with a colour as
+    background. On Linux, switching it closes and opens an always-on-top window again, and it is then no longer over a
+    fullscreen game (D52).
+  - Fit all stops at 20%, the smallest zoom. A graph wider than about five windows does not fit, and the scroll bars then show.
+  - Above 100% the words on the nodes are a little soft, because egui enlarges them.
+  - With no tab open the right pane stays as the user left it. It gets its Library tab in slice 28.
+  - Changed test: the one that the Selected Node panel keeps its width now opens the pane first. The test bench sets its graph to 100%,
+    as egui-snarl did before. None was removed.
+  - **For slice 3a:** the left pane's content is drawn in `app.rs` under `LeftPane::InputSources`; the pane has its title and fold arrow
+    already, so the "Signals" heading in `signals_panel.rs` can go.
+  - **For slices 23 and 25:** an editor's tab is a new kind of `EditorTab`, with its own `LeftPane`. Closing the Vizlet's tab closes it.
+    The compiler points at each place that needs it, except `Tabs` in `graph_editor.rs`, which draws only graphs so far. Edit is
+    also a double-click on an empty part of the Synapse node (D81).
+  - **For slice 26b:** showing a node that is out of view needs a way to move `GraphView` to it. There is none yet.
+
+- 2026-12-24, slice 4 built. Checked on Linux (Krondor): numbers dragged, stepped and typed on a node, the shape, font and
+  colour lists, and a restart with a section folded. **To be checked** on Windows (Alan): the same, and the ways to play, since
+  every shape now goes through changed drawing code.
   - Decided (Krondor, approving our picks): [D67](../DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), "How the look is
     built". **(ours), so Alan can change them:** the Outline switch now and not in slice 7, both sections open at first, the
     shape's name left when WHAT IT DRAWS is folded, and "same as fill".
@@ -211,7 +242,7 @@ Hand-off notes, newest first:
 
 A later slice that has to change the layout of the tables also converts the database, after making a copy of it, so that the Vizlets Alan tests with survive. If that is not worth the work, the hand-off note says so before Alan starts the new build **(ours)**.
 
-#### 3a. Device nodes: todo
+#### 3a. Device nodes: **next**
 
 **Today:** each Signal is a node of its own, and the left panel has a tab for each device with its Signals.
 **Produces:** the Device node in 1.4: its Signals as pull-offs, the axes, the folding groups of eight buttons, live bars and lights, In use only, Device Info at the bottom, names, and the way it is saved. The left pane becomes Input sources with the devices as icons with their names underneath, temporary ones, guessed and changeable, and dropping one on the graph makes its node. The node for a single Signal goes. Plugins stay as they are in the pane until slice 13.
@@ -419,13 +450,13 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 25. Synapse editor: todo
 
-**Produces:** the editor in 1.6, in a tab opened by Edit in the title bar, with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
+**Produces:** the editor in 1.6, in a tab opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24), with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
 **Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.
 **Must keep working:** Variables keep their order, and each can use the ones above it. Errors show where they are typed. A formula with an error keeps the last good value in the Vizlet.
 **Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, the StarCalc area and its pieces are there on a Synapse with nothing plugged in, the preview's window can be made tall or wide, Try it never changes the real Signals, the left pane lists what is attached and nothing else, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.
 **Depends on:** 3a, 7, 9, 13, 15, 20, 23, 26.
 
-#### 26. Editor layout: **next**
+#### 26. Editor layout: **done** 2026-12-25, to be checked on Windows
 
 **Today:** close to this already, without folding panes, the Library tab, the one-row toolbar, or tabs for anything but Vizlets.
 **Produces:** the layout in 1.3, with a row of tabs that can hold other things than a Vizlet, each with its own left pane, ready for the Engram and Synapse editors (slices 23 and 25); the zoom controls and the rules for zooming in 1.3. The Library tab and "+ New Vizlet from template" are added by slices 28 and 30.
@@ -442,6 +473,17 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Must keep working:** The dark theme looks as the app does now. The bottom bar's counters still go to 0 when nothing changes: the dashes redraw only the main window, never a Vizlet, and are not counted **(ours)**.
 **Done when:** a theme applies at once and is remembered; every screen, node and puzzle piece is readable in all four; in the colour-blind friendly one, nothing depends on telling two colours apart; Vizlets look the same in each; and the dashes run from the Signal to the property row, can be switched off, and stop while the main window is hidden.
 **Depends on:** 26. It comes before the start screen, so the new screens are built with themes in mind.
+
+#### 26b. Problems with "Show in graph", and Ctrl+F: todo
+
+*Alan, 2026-12-24: in 0.5, as its own small slice ([D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan)).*
+
+**Today:** Problems is a plain list, and a node is found by looking for it.
+**Produces:** "Show in graph" on a problem, which opens the Vizlet's tab and selects the node; Ctrl+F, which jumps to a node by its name. This is the one time the graph moves without the user moving it.
+**Removes or replaces:** Nothing.
+**Must keep working:** The list of problems and the count on its button. The zoom and place of every other graph.
+**Done when:** a formula error appears in Problems and "Show in graph" selects its node, also in a Vizlet that is not open and for a node far outside the view; Ctrl+F finds a node by a part of its name.
+**Depends on:** 26, 26a.
 
 ### Stage D. Library and start screen
 
@@ -616,7 +658,7 @@ The settings are in columns now (D77), so the JSON is made from the rows. An exp
 | Render 6, Library view | Replaced by slices 27 and 28 |
 | Render 7, Undo | Slice 33 |
 | Render 8, Signal Simulator | After this plan. It becomes an icon under Input sources |
-| Render 11, Vizlet Window and Problems | Vizlet Window goes to slice 26. Problems with "Show in graph" and Ctrl+F stay as their own slice, after 26 |
+| Render 11, Vizlet Window and Problems | Vizlet Window goes to slice 26. Problems with "Show in graph" and Ctrl+F are slice 26b, after 26a (Alan, 2026-12-24) |
 | Model 3, HoloFrames | Slice 31, saved in the database |
 | Model 4, export and import | Slice 36, on top of the database. A device stays as a marked node with its information, not as an empty placeholder (slice 3b) |
 | Model 6 | Names go to slice 2, version stamps to slice 3, fresh ids for a clash to slice 36 |

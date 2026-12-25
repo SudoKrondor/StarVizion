@@ -300,7 +300,7 @@ fn outline_colour(ui: &mut Ui, look: &mut Look) {
 
 /// A button that picks a colour. Its alpha is left alone: it has a number box of its own.
 /// Returns whether it changed.
-fn colour_button(ui: &mut Ui, color: &mut Rgba) -> bool {
+pub fn colour_button(ui: &mut Ui, color: &mut Rgba) -> bool {
     let mut channels = [color.r, color.g, color.b];
     let changed = ui.color_edit_button_srgb(&mut channels).changed();
     if changed {

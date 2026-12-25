@@ -227,8 +227,8 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
   outside are clamped. The bar's whole length is drawn as a faint track (its colour at 20%), so an empty bar still
   shows where it is.
 - **Bitmap:** centre position, size, rotation, opacity, visible. Size is the image's longer side, so the image keeps
-  its proportions. It turns about its own centre. It has no colour of its own: whether images are tinted by the theme
-  is open ([D11](DECISIONS.md#d11-starvizion-owns-colour-plugins-name-colour-roles)).
+  its proportions. It turns about its own centre. It has no colour of its own: a theme does not tint
+  images ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)).
 - **Fixed defaults** (what a property shows when its expression has never succeeded, per
   [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)): 0 for positions, sizes, rotation and
   fill; opacity 1; visible true; colour white.

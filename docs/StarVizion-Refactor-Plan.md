@@ -109,6 +109,7 @@ The files directly in `docs/mockups`, `StarVizion_Mockup_Graph_Krondor.html` inc
   - Clicking the strip opens the pane. Selecting a node does not. After that it stays the way the user left it **(ours)**.
 - **Moving dashes on Signal wires** show which way the data flows (Alan, 2026-12-23). A Plugin's wire has them too, as in the mockup **(ours)**. A switch in Settings turns them off, and they are on at the start **(ours)**. They stop while the main window is hidden or minimised, so they cost nothing during a flight **(ours)**.
 - **Zooming and moving the graph:**
+  - The wheel moves the graph and Ctrl+wheel zooms, as in the app today and not as in the mockup. A small tooltip says so (Alan, 2026-12-24).
   - It zooms from 20% to 150%, with a picker that shows the zoom and sets it (Alan, 2026-12-06, D35). It sits at the bottom right of the graph with − and + beside it, as in the mockup **(ours)**.
   - **The graph never zooms or moves by itself** while the user clicks, drags a node, or folds or opens something, also when that changes how big the graph is **(ours)**.
   - **Fit all** is always visible beside the picker and brings the whole graph into view, nodes that were dragged far away included **(ours)**. It replaces double-clicking empty space, which does this in the app today and is easy to do by accident **(ours)**.
@@ -463,7 +464,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 
 ## 1.6 Synapse editor
 
-- It opens in a tab of its own (section 1.1), and looks like the Synapse editor mockup (Alan, 2026-12-23).
+- It opens in a tab of its own (section 1.1), and looks like the Synapse editor mockup (Alan, 2026-12-23). Edit opens it, and so does a double-click on an empty part of the Synapse node. A double-click on the title renames it (Alan, 2026-12-24).
 - The Synapse's node with a live value on every property row, a preview, a **Try it** area, and two tabs: StarCalc and All formulas. No outputs.
 - **StarCalc:** one text for the whole Synapse, one `Name = formula` line for each property, with its result at the right. Any other name makes a Variable. Copies are written here too. Inserted functions leave gaps to fill in. The single text is **(ours)**.
 - **A value changed here changes only what this Synapse draws**, not the Engram's own box, because one Engram can feed several Synapses. A line that has not been changed here keeps showing the value from the Engram's box, also when that box changes (Alan, 2026-12-23).
@@ -790,7 +791,7 @@ Still standing: a drawing is moved off the centre only by a Synapse (D26, D33), 
 
 ## 1.10 What is open
 
-**For Alan:** nothing. Every question has been answered, the last ones on 2026-12-24, and the answers are part of the design above.
+**For Alan:** nothing. Every question has been answered, the last ones on 2026-12-25 ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
 
 What is left for Krondor to decide is how the database is built (section 1.6a), in slice 3, and how YouTube is shown (section 1.4, Plugin), in slice 21. Krondor also decides the Linux side (section 1.7a).
 
@@ -906,7 +907,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 2 | 3 The database, **alone** | | |
 | 3 | 4 Engram node | 26 Editor layout | 3a Device nodes |
 | 4 | 5 Synapse properties | 8 NeuroNode list | |
-| 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes | |
+| 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes, then 26b Problems and Ctrl+F | |
 | 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
 | 7 | 33 Undo and Redo, **alone** | | |
 | 8 | 9 Kinesis | 22 Shape formulas | 28 Library |
@@ -1173,7 +1174,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 25. Synapse editor: todo
 
-**Produces:** the editor in 1.6, in a tab opened by Edit in the title bar, with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
+**Produces:** the editor in 1.6, in a tab opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24), with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
 **Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.
 **Must keep working:** Variables keep their order, and each can use the ones above it. Errors show where they are typed. A formula with an error keeps the last good value in the Vizlet.
 **Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, the StarCalc area and its pieces are there on a Synapse with nothing plugged in, the preview's window can be made tall or wide, Try it never changes the real Signals, the left pane lists what is attached and nothing else, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.
@@ -1196,6 +1197,17 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Must keep working:** The dark theme looks as the app does now. The bottom bar's counters still go to 0 when nothing changes: the dashes redraw only the main window, never a Vizlet, and are not counted **(ours)**.
 **Done when:** a theme applies at once and is remembered; every screen, node and puzzle piece is readable in all four; in the colour-blind friendly one, nothing depends on telling two colours apart; Vizlets look the same in each; and the dashes run from the Signal to the property row, can be switched off, and stop while the main window is hidden.
 **Depends on:** 26. It comes before the start screen, so the new screens are built with themes in mind.
+
+#### 26b. Problems with "Show in graph", and Ctrl+F: todo
+
+*Alan, 2026-12-24: in 0.5, as its own small slice ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)).*
+
+**Today:** Problems is a plain list, and a node is found by looking for it.
+**Produces:** "Show in graph" on a problem, which opens the Vizlet's tab and selects the node; Ctrl+F, which jumps to a node by its name. This is the one time the graph moves without the user moving it.
+**Removes or replaces:** Nothing.
+**Must keep working:** The list of problems and the count on its button. The zoom and place of every other graph.
+**Done when:** a formula error appears in Problems and "Show in graph" selects its node, also in a Vizlet that is not open and for a node far outside the view; Ctrl+F finds a node by a part of its name.
+**Depends on:** 26, 26a.
 
 ### Stage D. Library and start screen
 
@@ -1308,7 +1320,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 | Render 6, Library view | Replaced by slices 27 and 28 |
 | Render 7, Undo | Slice 33 |
 | Render 8, Signal Simulator | After this plan. It becomes an icon under Input sources |
-| Render 11, Vizlet Window and Problems | Vizlet Window goes to slice 26. Problems with "Show in graph" and Ctrl+F stay as their own slice, after 26 |
+| Render 11, Vizlet Window and Problems | Vizlet Window goes to slice 26. Problems with "Show in graph" and Ctrl+F are slice 26b, after 26a (Alan, 2026-12-24) |
 | Model 3, HoloFrames | Slice 31, saved in the database |
 | Model 4, export and import | Slice 36, on top of the database. A device stays as a marked node with its information, not as an empty placeholder (slice 3b) |
 | Model 6 | Names go to slice 2, version stamps to slice 3, fresh ids for a clash to slice 36 |
@@ -1391,6 +1403,8 @@ message. Do not commit.
 - **HoloFrames**, with the list of HoloFrames a Vizlet belongs to.
 - **Export and import** (slice 36), and **backups** with putting single parts back (slice 37). Section 1.6a says how Alan wants them.
 - **The real icon set** for devices and plugins. Alan has ideas and wants to look into what is available first (Alan, 2026-12-23).
+- **Themes for Vizlets and HoloFrames** (Alan, 2026-12-25, ideas and not yet decided). Users build themes for both. A Vizlet has a "Follow theme" toggle on its node, beside the others. In time the user themes the whole app, and a Vizlet can be set to follow that theme. The idea Alan likes most is a HoloFrame theme that sets the colours of the Vizlets inside it.
+- **Keyboard and mouse as inputs** (Alan, 2026-12-24). First it has to be settled how StarVizion is not taken for a keylogger, and so for malware.
 - **Maybe: a Vesicle node, and sharing values between Synapses again** (Alan, 2026-12-23). This is an idea, and Alan has not decided to build it.
   - The outputs in the app today are removed in slice 5, because Alan thinks sending out a value from a Synapse was probably the wrong idea. If sharing values comes back, it is designed again from the start.
   - The idea for it is a node called Vesicle. It would hold one Variable, worked out from the Signals wired into it, with a pull-off that can go to any number of Synapses. The Variables in 1.4 stay inside their own Synapse.

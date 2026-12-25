@@ -876,7 +876,7 @@ mod tests {
 
     use super::*;
     use crate::editor_view::{self, EditorPart, PanelWidths};
-    use crate::shell::RightTab;
+    use crate::shell::Shell;
 
     #[test]
     fn the_formula_fields_take_the_width_of_the_panel() {
@@ -1000,8 +1000,10 @@ mod tests {
                 ..RawInput::default()
             };
             let mut output = context.run_ui(input, |ui| {
-                let mut tab = RightTab::SelectedNode;
-                editor_view::show(ui, &mut tab, &mut PanelWidths::default(), |ui, part| {
+                let mut shell = Shell::default();
+                shell.right_folded = false;
+                let mut panes = PanelWidths::default();
+                editor_view::show(ui, None, &mut shell, &mut panes, |ui, part| {
                     if part == EditorPart::SelectedNode {
                         widths.push(ui.max_rect().width());
                         locals(ui, &mut synapse, &check);

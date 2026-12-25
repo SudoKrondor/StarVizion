@@ -177,7 +177,7 @@ mod tests {
 
     fn rect_of(bench: &Bench, id: Id) -> Option<Rect> {
         let response = bench.context.read_response(id)?;
-        Some(bench.document.to_screen * response.rect)
+        Some(bench.document.view.to_screen() * response.rect)
     }
 
     fn box_rect(bench: &Bench, node: NodeId, label: &str) -> Option<Rect> {

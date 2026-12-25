@@ -44,8 +44,8 @@ A Vizlet can show as an overlay, as a capture window, or as both at once. Each i
 
 *One window per Vizlet, 2026-12-05 ([D32](DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)):* the same
 transparent window is captured by Desktop+, SteamVR and OBS with its transparency, so a Vizlet has one window, and
-its settings (always on top, click-through, background) decide how it behaves. What the Overlay and Capture-window
-switches become is settled with their controls (Render and editor slice 11). Whether a **click-through** window can
+its settings (always on top, click-through, background) decide how it behaves. Only Capture
+window has a switch; there is none for Overlay (Alan, 2026-12-24, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)). Whether a **click-through** window can
 still be captured is not tested yet.
 
 Overlays draw over a game in borderless windowed mode, not exclusive fullscreen, on every OS. Pilots already expect

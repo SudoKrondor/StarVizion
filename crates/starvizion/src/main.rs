@@ -9,6 +9,7 @@
 
 mod app;
 mod device_names;
+mod editor_tab;
 mod editor_view;
 mod engram_rows;
 mod folders;

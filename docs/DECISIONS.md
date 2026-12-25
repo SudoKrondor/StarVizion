@@ -144,6 +144,8 @@ Nothing compelling justifies that cost before the product exists.
 
 *Krondor, 2026-11-26.*
 
+> **Replaced** by [D81](#d81-alans-answers-on-the-05-plan) (Alan, 2026-12-25): a plugin's Vizlets keep the colours they come with.
+
 Every colour a plugin's content shows comes from the pilot's theme. A plugin never chooses colours. A card names a
 colour role (such as `primary`, `accent`, `warning`, `danger` or `muted`), and StarVizion fills it in from the active
 theme. The card contract has no way to send a literal colour. The Vizlet templates a plugin ships use theme roles for
@@ -655,6 +657,9 @@ from a Synapse and End caps set on the Engram only. Grid comes later.
 ## D34. Panels dock, tab or tear off; the Synapse editor is script only
 
 *Alan, 2026-12-06, in [Shape-Answers-2026-12-06.md](decisions/Shape-Answers-2026-12-06.md), Synapse editor and panels.*
+
+> **Changed for 0.5** by [D81](#d81-alans-answers-on-the-05-plan): tearing off onto other monitors comes after 0.5. A double-click on an empty part of the
+> Synapse node opens its editor, and so does its Edit button.
 
 - **Every panel can dock, sit in tabs, or tear off** as a floating window onto another monitor: Signals, Selected
   Node, the Synapse editor, Output Log and Problems. The layout is remembered between sessions.
@@ -1469,8 +1474,7 @@ and at every opening (`ui-layout.md`).
 **Chosen for the plan:** a fourth, high contrast theme; dark as the default; a line pattern for each kind of wire in the
 last two; and that a theme changes StarVizion's own screens and never what a Vizlet draws.
 
-*Open:* D11 has a pilot's theme colour what plugins show. Whether that stays for later or is dropped is asked in the
-[refactor brief](build-plan/refactor.md#open-questions). D11 stands until it is answered.
+D11, where the user's theme coloured what plugins show, is dropped ([D81](#d81-alans-answers-on-the-05-plan)).
 
 ## D63. What plugs into what: the Engram is the drawing, the Kinesis how it moves
 
@@ -1587,7 +1591,7 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 **Chosen for the plan:** a switched-on point gives two property rows, X and Y. Fill colour keeps the name `Colour` in
 formulas, as in the mockup.
 
-**How the look is built** (*Krondor, 2026-12-24, approving our picks for Refactor slice 4; Alan has not been heard on them*)
+**How the look is built** (*Krondor, 2026-12-24, approving our picks for Refactor slice 4; Alan confirmed the two switches, D81*)
 
 - **Fill and Outline are two switches,** already in slice 4 and not only in slice 7. Both can be on; the outline is drawn over
   the fill. Before, a shape without a fill was drawn as its outline. Shapes made before keep their look: without a fill,
@@ -1871,3 +1875,24 @@ What is different on Linux today (D32, D47, D52) stays unless Krondor changes it
 
 **Chosen for the plan:** only a long list opens from a picker. A box that holds a formula does not drag. Shift makes bigger
 steps, Alt finer ones.
+
+## D81. Alan's answers on the 0.5 plan
+
+*Alan, 2026-12-24 and 2026-12-25, in [Refactor-Answers-2026-12-25.md](decisions/Refactor-Answers-2026-12-25.md).*
+
+- **Vizlet Window has no Overlay switch,** only Capture window with its background, transparent or a colour. A Vizlet has
+  one window (D32), so Overlay had nothing left to do.
+- **On the graph the wheel moves the view and Ctrl+wheel zooms,** as before, and not as in the mockup. A small tooltip
+  tells people both.
+- **Panels do not tear off onto other monitors in 0.5.** The Edit button opens the Synapse editor, and so does a
+  double-click on an empty part of the Synapse node. A double-click on its title still renames it.
+- **Fill and Outline stay two switches.** With both off, nothing is drawn (D67).
+- **Problems with "Show in graph", and Ctrl+F, are in 0.5,** as slice 26b, after Settings and themes.
+- **Keyboard and mouse as inputs come after 0.5.** Capturing keys can be taken for a keylogger, as Elite Intel has seen on
+  Windows, so StarVizion could be taken for malware. This is settled before any keyboard input is planned or built (D5).
+- **A plugin's colours do not come from the user's theme.** Its Vizlets keep the colours they come with, and the user
+  changes them by hand. Themes in 0.5 change only StarVizion's own screens.
+
+**Replaces:** D11; D34's tear-off, until after 0.5; the Overlay switch (D18, D32).
+
+**Ideas for after 0.5** are in the plan, [section 2.8](StarVizion-Refactor-Plan.md#28-after-version-05).

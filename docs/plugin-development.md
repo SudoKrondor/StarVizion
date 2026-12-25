@@ -255,6 +255,9 @@ gauges, lists, images. **The element set is proposed.)**
 A card has an id; sending a card with the same id replaces it. A card has no scripts, no HTML and no free-form
 drawing. That keeps it cheap to render in VR and safe to accept from untrusted code.
 
+> **Replaced** by [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan) (Alan, 2026-12-25): a plugin's Vizlets keep the colours they come with, and the user
+> changes them by hand. How a card then gives its colours is settled with the plugin work. What follows is the older design.
+
 **Colour comes from the pilot's theme, not the plugin. (Settled, D11)** A card element names a colour role, and
 StarVizion takes the actual colour from the active theme. A card cannot carry a literal colour. Cards from every
 plugin therefore match each other and the pilot's own Vizlets, whether they are matched to the game's HUD or to an
@@ -286,8 +289,7 @@ Plugins may offer colour fields.
 
 A plugin can ship Vizlet templates in `assets/`, in StarVizion's own Vizlet format, bound to its fields. They appear
 in the Template Library; a pilot uses one (which copies it into their User Library) and edits it like any other Vizlet. **(Settled, D8; the file layout is
-proposed.)** A template's colours are theme roles, never literal colours **(Settled, D11)**, so it matches the rest of
-the pilot's cockpit as soon as it is placed.
+proposed.)** A template keeps the colours it comes with, and the user changes them by hand **(Settled, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan))**.
 
 The Vizlet file format is not settled before 1.0 (D9), so a template may need rebuilding against a newer StarVizion
 until then.
@@ -524,3 +526,4 @@ will carry the real slices.
 | 2026-11-26 | Added the Security section; Distribution and trust moved under it. |
 | 2026-11-26 | Bundled plugins are `.svplugin` files in the same sandbox; hardware visualization is not a plugin (D12). |
 | 2026-11-26 | Rust is the supported plugin language; Python is not supported, and the spike is Rust only (D15). |
+| 2026-12-25 | A plugin's colours no longer come from the theme (D81, replaces D11). |

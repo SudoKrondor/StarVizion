@@ -1,19 +1,147 @@
-//! The right panel's Vizlet Window tab (`docs/ui-layout.md`, Vizlet Window Panel). For now only
-//! how the window behaves; its identity, size, background and when it shows come with slice 11.
+//! The right pane's Vizlet Window tab (`docs/ui-layout.md`, Vizlet Window Panel): what the
+//! Vizlet is called, where its window is and how it behaves, and what it draws. The list of
+//! HoloFrames comes with Refactor 31, and when the window shows once a plugin reports game modes.
 
 use std::time::Duration;
 
-use eframe::egui::Ui;
-use starvizion_model::{Vizlet, WindowSettings};
+use eframe::egui::{self, Id, Ui};
+use starvizion_model::{
+    CaptureBackground, Rgba, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
+};
 
+use crate::engram_rows::colour_button;
+use crate::graph_editor::committed_text;
+use crate::number_box::{self, Numbers};
 use crate::vizlet_windows::Readout;
 
-/// `vizlet`'s window switches, and what its window drew lately (`readout`, `None` while it has
-/// no window). Returns its window settings if one was changed.
-pub fn show(ui: &mut Ui, vizlet: &Vizlet, readout: Option<Readout>) -> Option<WindowSettings> {
-    let mut window = vizlet.window.clone();
-    ui.strong(&vizlet.name);
-    ui.separator();
+/// The largest size and the farthest place a window can be given, in points. Far more than any
+/// desk of monitors.
+const LARGEST: f64 = 16_384.0;
+const FARTHEST: f64 = 100_000.0;
+/// How wide the name's and a new tag's field are.
+const NAME_WIDTH: f32 = 200.0;
+const TAG_WIDTH: f32 = 100.0;
+
+/// What the user changed.
+#[derive(Debug, Default)]
+pub struct WindowEdits {
+    /// The name typed, which can still be refused.
+    pub name: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub window: Option<WindowSettings>,
+}
+
+/// `vizlet`'s settings, and what its window drew lately (`readout`, `None` while it has no
+/// window).
+pub fn show(ui: &mut Ui, vizlet: &Vizlet, readout: Option<Readout>) -> WindowEdits {
+    egui::ScrollArea::vertical()
+        .show(ui, |ui| {
+            let mut edits = identity(ui, vizlet);
+            let mut window = vizlet.window.clone();
+            ui.separator();
+            size_and_position(ui, vizlet.id(), &mut window);
+            ui.separator();
+            behaviour(ui, &mut window);
+            ui.separator();
+            capture(ui, &mut window);
+            ui.separator();
+            show_readout(ui, readout);
+            edits.window = (window != vizlet.window).then_some(window);
+            edits
+        })
+        .inner
+}
+
+/// The id of one of the panel's fields for the Vizlet `id`.
+fn field(id: VizletId, name: &str) -> Id {
+    Id::unique(("vizlet_window", id, name))
+}
+
+/// The name, the tags, and the id, which cannot be changed.
+fn identity(ui: &mut Ui, vizlet: &Vizlet) -> WindowEdits {
+    let id = vizlet.id();
+    let mut edits = WindowEdits::default();
+    egui::Grid::new(field(id, "identity"))
+        .num_columns(2)
+        .show(ui, |ui| {
+            ui.label("Name");
+            let name = field(id, "name");
+            edits.name = committed_text(ui, name, &vizlet.name, NAME_WIDTH, false, false);
+            ui.end_row();
+            ui.label("Tags");
+            edits.tags = tags(ui, id, &vizlet.tags);
+            ui.end_row();
+            ui.label("ID");
+            ui.add(egui::Label::new(egui::RichText::new(id.to_string()).small()).selectable(true));
+            ui.end_row();
+        });
+    edits
+}
+
+/// The tags, each with an ×, and a field for a new one. Returns the tags if they changed.
+fn tags(ui: &mut Ui, id: VizletId, tags: &[String]) -> Option<Vec<String>> {
+    let mut removed = None;
+    let mut typed = None;
+    ui.horizontal_wrapped(|ui| {
+        for (index, tag) in tags.iter().enumerate() {
+            ui.label(tag);
+            let remove = ui.push_id(index, |ui| ui.small_button("×")).inner;
+            if remove.on_hover_text("Remove this tag").clicked() {
+                removed = Some(index);
+            }
+        }
+        typed = committed_text(ui, field(id, "tag"), "", TAG_WIDTH, false, false);
+    });
+    let mut changed = tags.to_vec();
+    if let Some(index) = removed {
+        changed.remove(index);
+    }
+    if let Some(tag) = typed {
+        add_tag(&mut changed, &tag);
+    }
+    (changed != tags).then_some(changed)
+}
+
+/// Adds a tag as typed, unless it is blank or there already, whatever its capitals.
+fn add_tag(tags: &mut Vec<String>, typed: &str) {
+    let tag = typed.trim();
+    let known = |known: &String| known.to_lowercase() == tag.to_lowercase();
+    if !tag.is_empty() && !tags.iter().any(known) {
+        tags.push(tag.to_owned());
+    }
+}
+
+fn size_and_position(ui: &mut Ui, id: VizletId, window: &mut WindowSettings) {
+    let sizes = Numbers::within(1.0..=LARGEST);
+    let places = Numbers::within(-FARTHEST..=FARTHEST);
+    let number = |ui: &mut Ui, name: &str, value: f32, numbers: &Numbers| {
+        ui.label(name);
+        let mut value = f64::from(value);
+        let (_, changed) = number_box::show(ui, field(id, name), &mut value, numbers, None);
+        changed.then_some(value as f32)
+    };
+    egui::Grid::new(field(id, "size"))
+        .num_columns(4)
+        .show(ui, |ui| {
+            let (width, height) = (window.size.width(), window.size.height());
+            let new_width = number(ui, "Width", width, &sizes);
+            let new_height = number(ui, "Height", height, &sizes);
+            ui.end_row();
+            if new_width.is_some() || new_height.is_some() {
+                let size =
+                    WindowSize::new(new_width.unwrap_or(width), new_height.unwrap_or(height));
+                window.size = size.unwrap_or(window.size);
+            }
+            let WindowPosition { x, y } = window.position;
+            window.position = WindowPosition {
+                x: number(ui, "X", x, &places).unwrap_or(x),
+                y: number(ui, "Y", y, &places).unwrap_or(y),
+            };
+            ui.end_row();
+        });
+}
+
+fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
     ui.checkbox(&mut window.always_on_top, "Always on top");
     ui.checkbox(&mut window.click_through, "Click-through")
         .on_hover_text(
@@ -22,11 +150,30 @@ pub fn show(ui: &mut Ui, vizlet: &Vizlet, readout: Option<Readout>) -> Option<Wi
         );
     ui.checkbox(&mut window.locked, "Locked")
         .on_hover_text("The window cannot be dragged.");
-    ui.separator();
-    show_readout(ui, readout);
-    ui.separator();
-    ui.weak("Size, background and when to show come in a later slice.");
-    (window != vizlet.window).then_some(window)
+    ui.checkbox(&mut window.open_at_start, "Open when StarVizion starts");
+}
+
+/// Whether other programs are to capture the window, and what is behind the drawing then. There is
+/// no switch for the overlay: a Vizlet has one window, which always is one (D81).
+fn capture(ui: &mut Ui, window: &mut WindowSettings) {
+    ui.checkbox(&mut window.capture_window, "Capture window")
+        .on_hover_text("For OBS and Desktop+, which show this window in their own picture.");
+    ui.add_enabled_ui(window.capture_window, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Background");
+            let background = &mut window.capture_background;
+            let transparent = *background == CaptureBackground::Transparent;
+            if ui.selectable_label(transparent, "Transparent").clicked() {
+                *background = CaptureBackground::Transparent;
+            }
+            if ui.selectable_label(!transparent, "Colour").clicked() && transparent {
+                *background = CaptureBackground::Solid(Rgba::opaque(0, 0, 0));
+            }
+            if let CaptureBackground::Solid(color) = background {
+                colour_button(ui, color);
+            }
+        });
+    });
 }
 
 /// Frames the window drew in the last second and their average time, so a pilot can see a
@@ -46,4 +193,18 @@ fn show_readout(ui: &mut Ui, readout: Option<Readout>) {
     );
     // WHY: the readout changes while nothing else in the main window does.
     ui.ctx().request_repaint_after(Duration::from_secs(1));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_is_added_once_and_a_blank_one_never() {
+        let mut tags = vec!["Racing".to_owned()];
+        for typed in ["  Elite ", "racing", "", "   "] {
+            add_tag(&mut tags, typed);
+        }
+        assert_eq!(tags, ["Racing", "Elite"]);
+    }
 }

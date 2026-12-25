@@ -1,13 +1,17 @@
 //! The main window as the user left it (D46): its place and size, the panel sizes, the view, tab
-//! and drawer shown, and where each open Vizlet's tab sits (side by side, floating). Kept in
-//! `ui-layout.json` in the per-user config folder, so StarVizion opens as it was closed.
+//! and drawer shown, and where each open tab sits (side by side, floating), and each
+//! graph's zoom and place. Kept in `ui-layout.json` in the per-user config folder, so StarVizion opens as it was closed.
+
+use std::collections::HashMap;
 
 use eframe::egui::{Pos2, Rect, vec2};
 use egui_dock::{DockState, Node};
 use serde::{Deserialize, Serialize};
 use starvizion_model::VizletId;
 
+use crate::editor_tab::EditorTab;
 use crate::folders::Folders;
+use crate::graph_editor::graph_place::Place;
 use crate::settings_file::{self, LatestSave};
 use crate::shell::Shell;
 
@@ -25,8 +29,8 @@ const MOVED_INSET: f32 = 50.0;
 pub struct Layout {
     #[serde(flatten)]
     pub placement: Placement,
-    /// The Editor's open Vizlet tabs and where each sits.
-    pub tabs: Option<DockState<VizletId>>,
+    /// The Editor's open tabs and where each sits.
+    pub tabs: Option<DockState<EditorTab>>,
 }
 
 /// The layout but for the tabs: cheap to compare, so it is compared every frame. A field never
@@ -39,6 +43,9 @@ pub struct Placement {
     pub right_width: Option<f32>,
     pub drawer_height: Option<f32>,
     pub shell: Shell,
+    /// Where each Vizlet's graph was left (D61). In here and not in the database: it is how the
+    /// window looks, not part of the Vizlet.
+    pub graph_places: HashMap<VizletId, Place>,
 }
 
 /// The main window's place and size on the desktop, in points.
@@ -90,7 +97,7 @@ impl LayoutFile {
 
     /// Saves the layout if it changed, off the render thread. `placement` is compared every
     /// frame. `tabs` is given only on a frame the dock may have changed in, and is compared then.
-    pub fn save_if_changed(&mut self, placement: Placement, tabs: Option<&DockState<VizletId>>) {
+    pub fn save_if_changed(&mut self, placement: Placement, tabs: Option<&DockState<EditorTab>>) {
         let tabs = tabs.and_then(|tabs| self.changed_tabs(tabs));
         if placement == self.saved.placement && tabs.is_none() {
             return;
@@ -103,7 +110,7 @@ impl LayoutFile {
     }
 
     /// `tabs`, made ready to save, if they differ from the tabs saved last.
-    fn changed_tabs(&mut self, tabs: &DockState<VizletId>) -> Option<DockState<VizletId>> {
+    fn changed_tabs(&mut self, tabs: &DockState<EditorTab>) -> Option<DockState<EditorTab>> {
         let mut tabs = tabs.clone();
         finite_rects(&mut tabs);
         let value = match serde_json::to_value(&tabs) {
@@ -138,7 +145,7 @@ pub fn onto_a_screen(window: Rect, monitors: &[Rect]) -> Option<Pos2> {
 /// WHY: JSON has no infinity, so serde writes it as `null` and then cannot read the file back.
 /// egui_dock works the rectangles out again every frame, so what is saved in them does not
 /// matter.
-fn finite_rects(tabs: &mut DockState<VizletId>) {
+fn finite_rects(tabs: &mut DockState<EditorTab>) {
     for (_, node) in tabs.iter_all_nodes_mut() {
         if node.rect().is_some_and(|rect| !rect.is_finite()) {
             node.set_rect(Rect::ZERO);
@@ -161,17 +168,43 @@ mod tests {
 
     #[test]
     fn a_layout_with_panes_never_drawn_loads_again() {
-        let (left, right) = (VizletId::generate(), VizletId::generate());
+        let left = EditorTab::Vizlet(VizletId::generate());
+        let right = EditorTab::Vizlet(VizletId::generate());
         let mut tabs = DockState::new(vec![left]);
         tabs.main_surface_mut()
             .split_right(NodeIndex::root(), 0.5, vec![right]);
         finite_rects(&mut tabs);
 
         let saved = serde_json::to_string(&tabs).expect("the layout saves");
-        let loaded: DockState<VizletId> = serde_json::from_str(&saved).expect("and loads");
+        let loaded: DockState<EditorTab> = serde_json::from_str(&saved).expect("and loads");
 
-        let open: Vec<VizletId> = loaded.iter_all_tabs().map(|(_, id)| *id).collect();
+        let open: Vec<EditorTab> = loaded.iter_all_tabs().map(|(_, tab)| *tab).collect();
         assert_eq!(open, [left, right]);
+    }
+
+    #[test]
+    fn a_layout_saved_when_there_were_only_vizlet_tabs_opens_with_its_tabs() {
+        let id = VizletId::generate();
+        let mut tabs = DockState::new(vec![id]);
+        for (_, node) in tabs.iter_all_nodes_mut() {
+            node.set_rect(Rect::ZERO);
+            if let Node::Leaf(leaf) = node {
+                leaf.viewport = Rect::ZERO;
+            }
+        }
+        let saved = serde_json::json!({
+            "signals_width": 300.0,
+            "shell": { "view": "Editor", "right_tab": "VizletWindow", "drawer": null },
+            "tabs": serde_json::to_value(&tabs).unwrap(),
+        });
+
+        let loaded: Layout = serde_json::from_value(saved).expect("it loads");
+
+        let tabs = loaded.tabs.expect("with its tabs");
+        let open: Vec<EditorTab> = tabs.iter_all_tabs().map(|(_, tab)| *tab).collect();
+        assert_eq!(open, [EditorTab::Vizlet(id)]);
+        assert!(loaded.placement.shell.right_folded);
+        assert!(loaded.placement.graph_places.is_empty());
     }
 
     #[test]

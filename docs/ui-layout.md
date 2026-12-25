@@ -4,6 +4,9 @@ StarVizion's main window holds its editor and management UI. All Vizlet windows 
 
 ## The 0.5 Layout
 
+*Built 2026-12-25 (Refactor 26): the folding panes, the one-row toolbar with the buttons there are so far, tabs that can hold other
+things than a Vizlet, the zoom, and the Vizlet Window tab.*
+
 *Alan, 2026-12-22 to 2026-12-24 ([D58](DECISIONS.md#d58-version-05-what-it-is-for-and-the-ways-to-play) to [D62](DECISIONS.md#d62-settings-and-themes), [D76](DECISIONS.md#d76-starcalc-in-both-editors), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)); the full text is in
 [the refactor plan](StarVizion-Refactor-Plan.md), sections 1.1 to 1.7. This section is what gets built. The sections
 after it describe the app as it is until the slice named in each is built.*
@@ -85,7 +88,7 @@ Per [Export and Import](holoframes-and-persistence.md#export-and-import): *Expor
 
 ## Editor View
 
-> **Changed for 0.5** by [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs) and [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane): panels do not tear off onto another monitor in 0.5, and Edit opens the Synapse editor. D34 below is Alan's and is not marked as replaced: what stays of it is asked in the [refactor brief](build-plan/refactor.md#open-questions).
+> **Changed for 0.5** by [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs) and [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane): panels do not tear off onto another monitor in 0.5, and Edit opens the Synapse editor. Of D34 below, tearing off comes after 0.5, and a double-click on an empty part of a Synapse opens its editor ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)).
 
 Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* every panel (Signals, Selected Node, the Synapse editor, Output Log, Problems) can dock, sit in tabs, or tear off as its own window onto another monitor. Panels dock in the main window or in any torn-off window, and the layout and window positions are remembered between sessions.
 
@@ -111,9 +114,12 @@ One tab per attached device (Device 1, Device 2, ...) and one tab per loaded inp
 > - the socket "drop a Signal or value here": Signals go on property rows, several to a row (5 and 6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
 > - one drawing per NeuroNode: any number, in one list (8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings))
 > - a deleted node staying in the User Library: it is gone unless it was saved there (3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database))
-> - fitting the graph on opening and on a double-click: Fit all (26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane))
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet", above the tabs, creates one, and its window appears on the desktop at once. Double-clicking a tab renames it in a field beside that button. *Alan, 2026-12-14 ([D46](DECISIONS.md#d46-vizlet-tabs-split-and-float-the-window-layout-is-saved)):* a tab dragged to an edge of the graph area splits it, so two Vizlets show side by side; dragged out of the tab bar, it floats. The graph last clicked is in focus: the toolbar adds to it and the right panel shows it. The layout, with the main window's place and the panel sizes, is saved and comes back on the next start.
+
+A tab dragged out of the tab bar floats, and dragging it back onto the tab bar docks it again. One tab is always docked:
+the only tab does not stay floating, and a floating tab docks by itself when the last docked one is closed (2026-12-25,
+Krondor found that the only tab could not be docked again).
 
 Nodes are wired left to right: **Signal → Sensory Synapse** (or a **Motor Synapse**, which takes no data) **→ NeuroNode → Vizlet**, with **Engrams** (stored drawings, [D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) plugged into a Synapse's **Object** pins. A Synapse's **Draw** output goes into a NeuroNode or into another Synapse's Object pin, so Synapses chain (XY Position → Edge Warning → Stick Dot). An Engram can also go straight into a NeuroNode. The Vizlet node's input pins are its layers, top to bottom (Z-order: the top pin renders frontmost). Wire colours show the type: number, on/off, visual object (gold diamond) or layer. Toolbar buttons add Sensory Synapses, Motor Synapses, Engrams and NeuroNodes. Each node shows a one-line summary underneath, such as a Synapse's filled slots (`colour = …`) or an Engram's preset. A NeuroNode shows **LIVE** only when a Sensory Synapse (or a Signal) feeds it, otherwise **STATIC** ([NeuroNode Modes](vizlet-and-node-system.md#neuronode-modes)). A loop in the wiring is refused with an error.
 
@@ -190,10 +196,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
   NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final; the
   Template Library can never be deleted or changed.
-- **Zoom** goes from 20% to 100%, never larger: opening a graph, or double-clicking empty graph space, fits the
-  nodes into view at 100% at most. *Changed by Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* 20% to 150%, up to 200% on 4K-class
-  screens if easy (check first whether egui's OS display scaling already covers them), with a visible readout of the
-  current percentage that also picks a level.
+- **Zoom and place** (*built 2026-12-25, Refactor 26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)*)**.** The zoom goes from 20% to 150%. Under the graph
+  at the right are −, a picker that shows the zoom and sets it, + and **Fit all**. The mouse wheel moves the graph and Ctrl+wheel
+  zooms ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)); a tooltip on the zoom says so. A scroll bar shows while a node is out of view. Nothing
+  else moves the graph. It is fitted into view, at 100% at most, the first time it is opened, and again when the window
+  changes size until the user moves it. Each Vizlet's zoom and place are kept in `ui-layout.json`.
 - Each Synapse shows its filled slots underneath (`colour = …`, then its setting slots, `Width = …`), an Engram the
   preset its shape was picked as (a Text its words), a hidden NeuroNode "hidden".
 
@@ -266,13 +273,13 @@ Edits whatever is selected on the graph:
 
 ### Vizlet Window Panel
 
-*For 0.5 this tab stays, in the folded right pane, and slice 26 completes it. The list of HoloFrames waits for slice 31, and "When to show" until a plugin reports game modes. File name goes with the files (slice 3).*
+*For 0.5 this tab stays, in the folded right pane, and was completed on 2026-12-25 (Refactor 26). The list of HoloFrames waits for slice 31, and "When to show" until a plugin reports game modes. File name goes with the files (slice 3).*
 
 The window itself (the same panel as in the Library):
 
 - **Identity:** name, tags; ID and file name read-only.
-- **Size and position.** Position also changes when the window is dragged on the desktop (unless locked). Size is set here only; Vizlet windows have no OS resize handles.
-- **Window kinds:** two switches, **Overlay** and **Capture window**, either or both, per [Vizlet Windows](vr-overlay.md#two-kinds-of-vizlet-window) (D18). With Capture window on: its background, transparent (for Desktop+) or a solid colour (black by default, for keying in OBS).
+- **Size and position.** Position also changes when the window is dragged on the desktop (unless locked). Size is set here and on the Vizlet node; Vizlet windows have no OS resize handles.
+- **Window kinds:** only **Capture window** has a switch: a Vizlet has one window, so one for Overlay would do nothing (Alan, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)). Before that it was two switches, **Overlay** and **Capture window**, either or both, per [Vizlet Windows](vr-overlay.md#two-kinds-of-vizlet-window) (D18). With Capture window on: its background, transparent (for Desktop+) or a solid colour (black by default, for keying in OBS).
 - **Behaviour:** always on top; **click-through**, a state (the mouse passes through to the game; turn it off here to drag or right-click the window); **locked**, a position property (the window cannot be moved). Two separate switches (*Alan, 2026-12-04*).
 - **HoloFrames ("Member of"):** a multi-select list of HoloFrames this Vizlet belongs to, with "+ New HoloFrame…". While the Vizlet is in a HoloFrame that switches by game mode, the group's rule replaces "When to show".
 - *Built 2026-12-12 (Render and editor slice 5a, Alan):* always on top, click-through and locked; the rest is slice 11.

@@ -91,7 +91,9 @@ Done when: unit tests on plain data for normalization (min, max, centre, clampin
 The user confirms with a real stick, including unplug and replug, through an `examples/` program or log output.
 New dependencies to approve: `sdl3` (joystick subsystem only, unused features off), `tracing`.
 
-### 2. Keyboard and mouse: todo (waits for Alan: in 0.5 or after)
+### 2. Keyboard and mouse: after 0.5
+
+*Alan, 2026-12-24 ([D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan)): first it has to be settled how StarVizion is not taken for a keylogger.*
 
 Produces: mouse buttons and axes as Signals, and opt-in global keyboard capture (D5), with key events kept out of
 logs. Not needed for 0.01.

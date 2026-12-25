@@ -28,12 +28,28 @@ pub enum Drawer {
     Problems,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shell {
     pub view: View,
     pub right_tab: RightTab,
+    /// The Editor's left pane is folded to its strip.
+    pub left_folded: bool,
+    /// The Editor's right pane is. It starts folded: most editing is on the nodes (D61).
+    pub right_folded: bool,
     drawer: Option<Drawer>,
+}
+
+impl Default for Shell {
+    fn default() -> Shell {
+        Shell {
+            view: View::default(),
+            right_tab: RightTab::default(),
+            left_folded: false,
+            right_folded: true,
+            drawer: None,
+        }
+    }
 }
 
 impl Shell {
