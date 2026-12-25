@@ -68,9 +68,9 @@ pub struct Node {
     /// it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<GraphSize>,
-    /// Which of a Synapse's Engram property rows show; the usual view, and left out of the file,
-    /// for every other node.
-    #[serde(default, skip_serializing_if = "RowsView::is_usual")]
+    /// Which of the rows in a Synapse's Synapse properties box show; all, and left out of the
+    /// file, for every other node.
+    #[serde(default, skip_serializing_if = "RowsView::is_all")]
     pub rows_view: RowsView,
     /// Its folded sections. Left out of the file when all are open.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -93,22 +93,20 @@ pub enum Section {
     DeviceInfo,
 }
 
-/// Which Engram property rows a Synapse node shows (Alan, 2026-12-18).
+/// Which Synapse property rows a Synapse node shows (Alan, 2026-12-18).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RowsView {
-    /// The main rows (Position X and Y, Fill colour) and every row in use.
+    /// Every row.
     #[default]
-    Usual,
-    /// Every row: "More".
     All,
-    /// Only the rows in use, with a Signal, a value or a typed formula on them: "Filled only".
+    /// Only the rows in use, with a Signal, a value or a formula on them: "Filled only".
     Filled,
 }
 
 impl RowsView {
-    pub fn is_usual(&self) -> bool {
-        *self == RowsView::Usual
+    pub fn is_all(&self) -> bool {
+        *self == RowsView::All
     }
 }
 
@@ -223,7 +221,7 @@ impl Graph {
             kind,
             position,
             size: None,
-            rows_view: RowsView::Usual,
+            rows_view: RowsView::All,
             folded,
         });
         Ok(id)
@@ -364,7 +362,7 @@ impl Graph {
         Ok(())
     }
 
-    /// Sets which Engram property rows a Synapse node shows.
+    /// Sets which Synapse property rows a Synapse node shows.
     ///
     /// # Errors
     ///
@@ -619,11 +617,9 @@ impl Graph {
                     .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
                 match port {
                     Port::Fixed => synapse.draws().then_some(PinType::Object),
-                    Port::Pin(pin) => match synapse.pin(pin) {
-                        Some(SynapsePin::Output(value_type)) => Some(PinType::Value(value_type)),
-                        _ => None,
-                    },
-                    Port::Signal(..) | Port::VizletWidth | Port::VizletHeight => None,
+                    Port::Pin(_) | Port::Signal(..) | Port::VizletWidth | Port::VizletHeight => {
+                        None
+                    }
                 }
             }
             _ => None,

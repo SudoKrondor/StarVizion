@@ -96,7 +96,7 @@ Hand-off notes, newest first:
 
 - 2026-12-12, slice 5b done.
   - Decided (Alan, 1A 2A 3B; recorded in D41, `docs/starcalc-expression-engine.md` Error Handling and Helper
-    Functions, `docs/signals-and-synapses.md` Engrams and slots and Failures): each Engram has its own `smooth()` and
+    Functions, `docs/signals-and-synapses.md` Engrams and property rows and Failures): each Engram has its own `smooth()` and
     `rising()` memory in a slot; reading a setting the Engram lacks fails that slot for that Engram only
     (`EvalError::MissingEngramSetting`); reading a gradient's `engram.Colour` keeps the Engram's own value without
     a failure. Built for every slot, not only Colour; Alan confirmed that on 2026-12-12.
@@ -175,7 +175,7 @@ Hand-off notes, newest first:
 - 2026-12-06 (docs, not a slice): **the slot questions are settled** in [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan; his answers and the Matrix
   follow-ups are in `docs/decisions/StarCalc-Slot-Answers-2026-12-06.md` and `docs/decisions/StarCalc-Slot-Followups-2026-12-06.md`).
   Recorded in `starcalc-expression-engine.md` (Names are strict, Locals do not remember, Helper Functions, Reserved
-  Names) and `signals-and-synapses.md` (Engrams and slots). What it means here:
+  Names) and `signals-and-synapses.md` (Engrams and property rows). What it means here:
   - Slot formulas read inputs by their variable, as plain names (`Axis1`). The only dotted name is `engram.<name>`,
     so the lexer allows `.` after `engram` only; `engram` is reserved. A slot runs once per Engram on the Synapse's
     Object pins, so `engram` is that Engram; locals run once per Synapse and cannot read it.

@@ -12,9 +12,9 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
-    DeviceNode, Engram, GameModeId, Graph, GraphPosition, GraphSize, Library, Local, Look,
-    ModeVisibility, NodeKind, PRESETS, Paint, Rgba, RowInput, Shadow, SignalKind, SignalNaming,
-    SourceSignal, Synapse, WholeVizlet,
+    DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, Library, Local,
+    Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Preset, Rgba, RowInput,
+    Shadow, SignalKind, SignalNaming, SourceSignal, Synapse, ValueType, WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -286,10 +286,30 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
+/// `whole` as layout 3 had it: no switches, and the usual rows shown on every node.
+fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
+    save(path, &[whole]);
+    let connection = Connection::open(path).unwrap();
+    connection
+        .execute_batch(
+            "DROP TABLE engram_in_synapse;
+             CREATE TABLE synapse_outputs (
+                 item_id TEXT NOT NULL, node INTEGER NOT NULL, position INTEGER NOT NULL,
+                 pin INTEGER NOT NULL, name TEXT NOT NULL, value_type TEXT NOT NULL,
+                 formula TEXT NOT NULL,
+                 PRIMARY KEY (item_id, node, position),
+                 FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
+             ) STRICT;
+             UPDATE nodes SET rows_view = 'usual';
+             DELETE FROM upgrades WHERE name = '0004__in_synapse';",
+        )
+        .unwrap();
+}
+
 /// `whole` as layout 1 had it: one colour with its alpha, an outline only without a fill, and a
 /// node for each Signal.
 fn save_in_layout_1(path: &Path, whole: &WholeVizlet) {
-    save(path, &[whole]);
+    save_in_layout_3(path, whole);
     let connection = Connection::open(path).unwrap();
     connection
         .execute_batch(
@@ -371,6 +391,130 @@ fn an_engram_of_layout_1_looks_the_same_after_the_upgrade_and_a_copy_is_kept() {
             .unwrap();
         assert_eq!(colour, "#4090C080", "the copy is as it was");
     }
+}
+
+/// A Synapse with `inputs` numbers, and its Engram input.
+fn synapse_with(name: &str, inputs: &[&str]) -> (Synapse, Vec<PinId>, PinId) {
+    let mut synapse = Synapse::new(name);
+    let inputs = inputs
+        .iter()
+        .map(|input| synapse.add_input(input, ValueType::Number))
+        .collect();
+    let object = synapse.add_object();
+    (synapse, inputs, object)
+}
+
+fn on_row(field: &str, input: PinId) -> RowInput {
+    RowInput {
+        field: field.to_owned(),
+        input,
+        inverted: false,
+    }
+}
+
+/// Layout 3: a Bar and a Text go through Size, which has Width, a row fed by Speed's output and
+/// a typed formula reading another of its outputs, and on through Shape, which has Height and
+/// Fill. Speed is a Synapse of values only.
+#[test]
+fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let engram = |name: &str| {
+        let look = Look::solid(Rgba::WHITE);
+        Engram::new(name, Preset::named(name).unwrap(), look)
+    };
+    let (bar, text, loose) = (engram("Bar"), engram("Text"), engram("Star"));
+    let (mut size, inputs, size_object) = synapse_with("Size", &["Wide", "Speed", "Turn"]);
+    let second_object = size.add_object();
+    let slots = &mut size.slots;
+    slots.set_setting("Width", "Wide");
+    slots.opacity = Some("(Speed ? 1 : 0)".to_owned());
+    slots.rotation = Some("Turn * 90".to_owned());
+    slots.rows = vec![
+        on_row("Width", inputs[0]),
+        on_row("Opacity", inputs[1]),
+        on_row("Rotation", inputs[2]),
+    ];
+    let (mut shape, _, shape_object) = synapse_with("Shape", &[]);
+    shape.slots.set_setting("Height", "time");
+    shape.slots.set_setting("Fill", "time > 3");
+    let (speed, _, _) = synapse_with("Speed", &[]);
+    let mut whole = StickDot::new().whole();
+    whole.vizlet.graph = Graph::default();
+    whole.neuronodes.clear();
+    whole.synapses = vec![size.clone(), shape.clone(), speed.clone()];
+    whole.engrams = vec![bar, text, loose];
+    let mut library = Library::default();
+    library.load(whole.clone());
+    let graph = &mut whole.vizlet.graph;
+    let at = GraphPosition::default();
+    let mut add = |kind| graph.add_node(kind, at, &library).unwrap();
+    let engrams: Vec<NodeId> = whole
+        .engrams
+        .iter()
+        .map(|engram| add(NodeKind::Engram(engram.id())))
+        .collect();
+    let size_node = add(NodeKind::Synapse(size.id()));
+    let shape_node = add(NodeKind::Synapse(shape.id()));
+    let speed_node = add(NodeKind::Synapse(speed.id()));
+    let fixed = |node| Endpoint {
+        node,
+        port: Port::Fixed,
+    };
+    let pin = |node, pin| Endpoint {
+        node,
+        port: Port::Pin(pin),
+    };
+    let drawn = [
+        (engrams[0], pin(size_node, size_object)),
+        (engrams[1], pin(size_node, second_object)),
+        (size_node, pin(shape_node, shape_object)),
+    ];
+    for (from, to) in drawn {
+        graph.connect(fixed(from), to, &library).unwrap();
+    }
+    let kept = graph.clone();
+    save_in_layout_3(&path, &whole);
+    let connection = Connection::open(&path).unwrap();
+    for (position, input) in [(10, inputs[1]), (11, inputs[2])] {
+        connection
+            .execute(
+                "INSERT INTO wires SELECT item_id, ?1, ?2, 'pin', 90, ?3, 'pin', ?4 \
+                 FROM vizlets",
+                (
+                    position,
+                    number(speed_node),
+                    number(size_node),
+                    number(input),
+                ),
+            )
+            .unwrap();
+    }
+    drop(connection);
+
+    let upgraded = read(&path, &whole);
+
+    let on =
+        |engram: usize| -> Vec<&str> { upgraded.engrams[engram].properties_in_synapse().collect() };
+    assert_eq!(on(0), ["Colour", "Fill", "Height", "Width"]);
+    assert_eq!(on(1), ["Colour", "Fill", "Text"], "a Text has no Width");
+    assert_eq!(on(2), ["Colour"], "it reaches no Synapse");
+    assert_eq!(upgraded.vizlet.graph, kept, "the outputs' wires went");
+    let after = &upgraded.synapses[0];
+    let left: Vec<PinId> = after.inputs().iter().map(|input| input.id()).collect();
+    assert_eq!(left, [inputs[0]]);
+    assert_eq!(after.slots.rows, [on_row("Width", inputs[0])]);
+    assert_eq!(after.slots.setting("Width"), Some("Wide"));
+    assert_eq!(after.slots.opacity, None, "StarVizion made it");
+    let typed = after.slots.rotation.as_deref();
+    assert_eq!(typed, Some("Turn * 90"), "the user typed it");
+    assert_eq!(upgraded.synapses[1], shape);
+}
+
+/// The number a node or a pin is stored under.
+fn number(id: impl serde::Serialize) -> u32 {
+    let id = serde_json::to_value(id).unwrap();
+    id.as_u64().unwrap().try_into().unwrap()
 }
 
 #[test]

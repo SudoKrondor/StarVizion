@@ -1,6 +1,6 @@
 //! One Synapse node of a running Vizlet: gathers its inputs and the Engrams on its Object pins,
 //! runs its StarCalc when one of them changed or it ticks, and writes the changed Engrams for
-//! whatever its Draw output feeds (`docs/signals-and-synapses.md`, Engrams and slots; D22, D33).
+//! whatever its Draw output feeds (`docs/signals-and-synapses.md`, Engrams and property rows; D22, D33).
 //!
 //! The same Synapse in two Vizlets is two steps, as each Vizlet wires it differently.
 
@@ -47,11 +47,6 @@ pub enum InputSource {
     Signal(Signal),
     /// A data source's field (D53).
     Source(SourceSignal),
-    /// An earlier step's output.
-    Output {
-        step: usize,
-        output: usize,
-    },
     /// The Vizlet window's width or height (D50): read only, the same until the window is
     /// resized, which builds the program again.
     Number(f64),
@@ -211,7 +206,7 @@ impl Step {
         self.drawn_changed = false;
         let mut due = self.fresh || (tick && self.ticks());
         for input in &mut self.inputs {
-            due |= input.refresh(done, readings);
+            due |= input.refresh(readings);
         }
         due |= self.incoming.iter().any(|source| source.changed(done));
         if !due {
@@ -246,22 +241,19 @@ impl Step {
     }
 
     /// Gives each outgoing Engram its slots' values, or the incoming Engram's where a slot leaves
-    /// it alone. Returns whether anything changed.
+    /// it alone or its In Synapse switch is off (D66). Returns whether anything changed.
     fn write_outgoing(&mut self, done: &[Step], half: HalfWindow) -> bool {
         let mut changed = false;
         for (index, (source, out)) in self.incoming.iter().zip(&mut self.outgoing).enumerate() {
             let incoming = source.engram(done);
             for (field, slot) in self.fields.iter().zip(&self.slot_of_field) {
+                let takes = synapse_check::engram_takes(field.kind.name(), &incoming.engram);
+                let slot = slot.filter(|_| takes);
                 let value = slot.and_then(|slot| self.state.slot(index, slot));
                 changed |= write_field(&field.kind, value, incoming, out, &self.synapse, half);
             }
         }
         changed
-    }
-
-    /// The value of this Synapse's output at `index`.
-    fn output(&self, index: usize) -> Value<'_> {
-        self.state.output(index)
     }
 
     /// What is wrong with this Synapse now: the parts that do not compile and the ones that
@@ -279,17 +271,9 @@ impl Step {
         }
         for (index, (local, check)) in synapse.locals.iter().zip(&self.check.locals).enumerate() {
             if let Some(error) = check {
-                problems.push(format!("local {}: {error}", local.name));
+                problems.push(format!("Variable {}: {error}", local.name));
             } else if let Some(error) = own_failure(self.state.local_failure(index)) {
-                problems.push(format!("local {}: {error}", local.name));
-            }
-        }
-        let outputs = synapse.outputs().iter().zip(&self.check.outputs);
-        for (index, (output, check)) in outputs.enumerate() {
-            if let Some(error) = check {
-                problems.push(format!("output {}: {error}", output.name));
-            } else if let Some(error) = own_failure(self.state.output_failure(index)) {
-                problems.push(format!("output {}: {error}", output.name));
+                problems.push(format!("Variable {}: {error}", local.name));
             }
         }
         problems.extend(self.slot_problems());
@@ -305,6 +289,10 @@ impl Step {
                 continue;
             }
             for (engram, drawn) in self.outgoing.iter().enumerate() {
+                // WHY: a property switched off is not changed, whatever its formula does there.
+                if !synapse_check::engram_takes(name, &drawn.engram) {
+                    continue;
+                }
                 if let Some(error) = own_failure(self.state.slot_failure(engram, slot)) {
                     problems.push(format!("{name} of {}: {error}", drawn.engram.name));
                 }
@@ -315,7 +303,7 @@ impl Step {
 }
 
 /// A failure worth listing.
-// WHY: an expression that reads a failed local fails with it; the local itself is listed.
+// WHY: an expression that reads a failed Variable fails with it; the Variable itself is listed.
 fn own_failure(failure: Option<EvalError>) -> Option<EvalError> {
     failure.filter(|&failure| failure != EvalError::LocalFailed)
 }
@@ -329,7 +317,7 @@ fn same_engrams(before: &[DrawnEngram], after: &[DrawnEngram]) -> bool {
 
 impl Input {
     /// Reads the source again. Returns whether the value changed.
-    fn refresh(&mut self, done: &[Step], readings: Readings) -> bool {
+    fn refresh(&mut self, readings: Readings) -> bool {
         let value = match &self.source {
             InputSource::Default => None,
             InputSource::Source(signal) => readings.sources.value(signal),
@@ -340,7 +328,6 @@ impl Input {
                     SignalValue::Axis(value) => Value::Number(value),
                     SignalValue::Button(pressed) => Value::Boolean(pressed),
                 }),
-            InputSource::Output { step, output } => Some(done[*step].output(*output)),
             InputSource::Number(number) => Some(Value::Number(*number)),
         };
         // WHY: the graph refuses a wire of the wrong type, but a hand-edited file may hold one;
@@ -437,12 +424,7 @@ fn incoming_value<'a>(
         FieldKind::Y => Value::Number(drawn.y / pixels_per_unit(slots.y_units, half.y)),
         FieldKind::Rotation => Value::Number(drawn.rotation),
         FieldKind::Colour => match &look.color {
-            Paint::Solid(color) => Value::Color(Color {
-                r: color.r,
-                g: color.g,
-                b: color.b,
-                a: color.a,
-            }),
+            Paint::Solid(color) => Value::Color(starcalc_colour(*color)),
             Paint::Gradient(_) => return EngramValue::Gradient,
         },
         FieldKind::Glow => Value::Number(look.glow),
@@ -451,7 +433,18 @@ fn incoming_value<'a>(
             Shape::Text(text) => Value::Text(&text.content),
             _ => return EngramValue::Missing,
         },
+        FieldKind::Visible => Value::Boolean(look.shown),
         FieldKind::Fill => Value::Boolean(look.fill),
+        FieldKind::FillAlpha => Value::Number(look.fill_alpha),
+        FieldKind::OutlineOn => Value::Boolean(look.outline),
+        FieldKind::OutlineThickness => Value::Number(look.outline_thickness),
+        // WHY: an outline without a colour of its own is drawn in the fill's.
+        FieldKind::OutlineColour => match (look.outline_color, &look.color) {
+            (Some(color), _) => Value::Color(starcalc_colour(color)),
+            (None, Paint::Solid(color)) => Value::Color(starcalc_colour(*color)),
+            (None, Paint::Gradient(_)) => return EngramValue::Gradient,
+        },
+        FieldKind::OutlineAlpha => Value::Number(look.outline_alpha),
         FieldKind::Setting(name) => match (engram.setting(name), field.value_type) {
             (Some(SettingValue::Number(number)), ValueType::Number) => Value::Number(number),
             (Some(SettingValue::OnOff(on)), ValueType::Boolean) => Value::Boolean(on),
@@ -459,6 +452,10 @@ fn incoming_value<'a>(
         },
     };
     EngramValue::Value(value)
+}
+
+fn starcalc_colour(Rgba { r, g, b, a }: Rgba) -> Color {
+    Color { r, g, b, a }
 }
 
 /// Sets one field of `out` to the slot's `value`, or to the incoming Engram's where there is
@@ -475,6 +472,14 @@ fn write_field(
         Some(Value::Number(number)) => Some(number),
         _ => None,
     };
+    let on = match value {
+        Some(Value::Boolean(on)) => Some(on),
+        _ => None,
+    };
+    let colour = match value {
+        Some(Value::Color(Color { r, g, b, a })) => Some(Rgba { r, g, b, a }),
+        _ => None,
+    };
     let slots = &synapse.slots;
     let (look, stored) = (&mut out.engram.look, &incoming.engram.look);
     match field {
@@ -489,17 +494,27 @@ fn write_field(
         FieldKind::Rotation => assign(&mut out.rotation, number.unwrap_or(incoming.rotation)),
         FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
         FieldKind::Opacity => assign(&mut look.opacity, number.unwrap_or(stored.opacity)),
-        FieldKind::Colour => match value {
-            Some(Value::Color(Color { r, g, b, a })) => {
-                assign(&mut look.color, Paint::Solid(Rgba { r, g, b, a }))
-            }
+        FieldKind::Colour => match colour {
+            Some(colour) => assign(&mut look.color, Paint::Solid(colour)),
             _ if look.color == stored.color => false,
             _ => assign(&mut look.color, stored.color.clone()),
         },
-        FieldKind::Fill => match value {
-            Some(Value::Boolean(on)) => assign(&mut look.fill, on),
-            _ => assign(&mut look.fill, stored.fill),
-        },
+        FieldKind::Visible => assign(&mut look.shown, on.unwrap_or(stored.shown)),
+        FieldKind::Fill => assign(&mut look.fill, on.unwrap_or(stored.fill)),
+        FieldKind::FillAlpha => assign(&mut look.fill_alpha, number.unwrap_or(stored.fill_alpha)),
+        FieldKind::OutlineOn => assign(&mut look.outline, on.unwrap_or(stored.outline)),
+        // WHY: a line cannot be thinner than nothing, and an axis goes below 0.
+        FieldKind::OutlineThickness => assign(
+            &mut look.outline_thickness,
+            number.map_or(stored.outline_thickness, |thickness| thickness.max(0.0)),
+        ),
+        FieldKind::OutlineColour => {
+            assign(&mut look.outline_color, colour.or(stored.outline_color))
+        }
+        FieldKind::OutlineAlpha => assign(
+            &mut look.outline_alpha,
+            number.unwrap_or(stored.outline_alpha),
+        ),
         FieldKind::Text => write_text(value, incoming, out),
         FieldKind::Setting(name) => write_setting(name, value, incoming, out),
     }

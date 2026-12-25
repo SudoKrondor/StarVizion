@@ -2,12 +2,16 @@
 //! and the Selected Node panel both draw these, so neither can say something the other does not
 //! (Refactor 4). Each edits the Engram it is given in place.
 
+use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
-use eframe::egui::{self, Id, RichText, TextEdit, Ui};
+use eframe::egui::{
+    self, Color32, Id, RichText, Sense, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
+};
 use starvizion_model::{
-    EndCaps, Engram, Look, PRESETS, Paint, Rgba, Setting, SettingValue, Shape, ShapeKind, Text,
-    TextAlignment, TextGrowth,
+    EndCaps, Engram, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Look,
+    PRESETS, Paint, Rgba, Setting, SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth,
 };
 
 use crate::fonts::SystemFonts;
@@ -45,25 +49,27 @@ impl EngramRows<'_> {
 
     /// The shape picked, its settings and the values only that shape has.
     pub fn what_it_draws(&self, ui: &mut Ui, engram: &mut Engram) {
-        self.grid(ui, "draws", |ui| {
-            shape_choice(ui, engram);
-            for setting in engram.settings_mut() {
-                self.setting_row(ui, setting);
-            }
-            if matches!(engram.shape(), Shape::Text(_)) {
-                style_row(ui, engram);
-            }
-            if let Some(text) = engram.text_mut() {
-                self.text_rows(ui, text);
-            }
-            if let Some(line) = engram.line_mut() {
-                let caps = [
-                    (EndCaps::Flat, "flat", ""),
-                    (EndCaps::Round, "round", ""),
-                    (EndCaps::Square, "square", ""),
-                ];
-                choice_row(ui, "End caps", &mut line.end_caps, caps);
-            }
+        self.with_switches(engram, |engram, switches| {
+            self.grid(ui, "draws", |ui| {
+                shape_choice(ui, engram);
+                for setting in engram.settings_mut() {
+                    self.setting_row(ui, setting, switches);
+                }
+                if matches!(engram.shape(), Shape::Text(_)) {
+                    style_row(ui, engram, switches);
+                }
+                if let Some(text) = engram.text_mut() {
+                    self.text_rows(ui, text, switches);
+                }
+                if let Some(line) = engram.line_mut() {
+                    let caps = [
+                        (EndCaps::Flat, "flat", ""),
+                        (EndCaps::Round, "round", ""),
+                        (EndCaps::Square, "square", ""),
+                    ];
+                    choice_row(ui, "End caps", &mut line.end_caps, caps);
+                }
+            });
         });
         if self.place == Place::Node {
             return;
@@ -75,44 +81,76 @@ impl EngramRows<'_> {
     }
 
     /// The fill and the outline, each with its switch, colour and alpha.
-    pub fn look(&self, ui: &mut Ui, look: &mut Look) {
-        self.grid(ui, "look", |ui| {
-            ui.label("Fill");
-            ui.checkbox(&mut look.fill, "");
-            ui.end_row();
-            self.fill_colour(ui, &mut look.color);
-            self.number_row(ui, "Fill alpha", &mut look.fill_alpha, &Numbers::fraction());
-            ui.label("Outline");
-            ui.checkbox(&mut look.outline, "");
-            ui.end_row();
-            let thickness = Numbers::within(0.0..=LONGEST);
-            self.number_row(
-                ui,
-                "Outline thickness",
-                &mut look.outline_thickness,
-                &thickness,
-            );
-            outline_colour(ui, look);
-            let alpha = &mut look.outline_alpha;
-            self.number_row(ui, "Outline alpha", alpha, &Numbers::fraction());
+    pub fn look(&self, ui: &mut Ui, engram: &mut Engram) {
+        self.with_switches(engram, |engram, switches| {
+            let look = &mut engram.look;
+            self.grid(ui, "look", |ui| {
+                ui.label("Fill");
+                ui.checkbox(&mut look.fill, "");
+                switches.end_row(ui, FIELD_FILL);
+                self.fill_colour(ui, &mut look.color, switches);
+                let whole = Numbers::fraction();
+                self.number_row(ui, "Fill alpha", &mut look.fill_alpha, &whole);
+                switches.end_row(ui, FIELD_FILL_ALPHA);
+                ui.label("Outline");
+                ui.checkbox(&mut look.outline, "");
+                switches.end_row(ui, FIELD_OUTLINE_ON);
+                let thickness = Numbers::within(0.0..=LONGEST);
+                let value = &mut look.outline_thickness;
+                self.number_row(ui, "Outline thickness", value, &thickness);
+                switches.end_row(ui, FIELD_OUTLINE);
+                outline_colour(ui, look);
+                switches.end_row(ui, FIELD_OUTLINE_COLOUR);
+                self.number_row(ui, "Outline alpha", &mut look.outline_alpha, &whole);
+                switches.end_row(ui, FIELD_OUTLINE_ALPHA);
+            });
         });
+    }
+
+    /// Whether anything of the Engram is drawn, with its In Synapse switch beside it.
+    pub fn visible(&self, ui: &mut Ui, engram: &mut Engram) {
+        self.with_switches(engram, |engram, switches| {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut engram.look.shown, "Visible")
+                    .on_hover_text("Unticked, nothing of this Engram is drawn");
+                switches.show(ui, FIELD_VISIBLE);
+            });
+        });
+    }
+
+    /// Draws rows of `engram` that hold In Synapse switches, and flips the one clicked.
+    fn with_switches(&self, engram: &mut Engram, draw: impl FnOnce(&mut Engram, &mut Switches)) {
+        let mut switches = Switches {
+            id: self.id.with("in_synapse"),
+            on: engram.properties_in_synapse().map(str::to_owned).collect(),
+            flipped: None,
+        };
+        draw(engram, &mut switches);
+        if let Some(name) = switches.flipped {
+            engram.set_in_synapse(&name, !engram.in_synapse(&name));
+        }
     }
 
     fn grid(&self, ui: &mut Ui, name: &str, rows: impl FnOnce(&mut Ui)) {
         egui::Grid::new(self.id.with(name))
-            .num_columns(2)
-            .show(ui, rows);
+            .num_columns(3)
+            .show(ui, |ui| {
+                ui.label("");
+                ui.label("");
+                ui.weak(RichText::new("In Synapse").small());
+                ui.end_row();
+                rows(ui);
+            });
     }
 
     fn number_row(&self, ui: &mut Ui, label: &str, value: &mut f64, numbers: &Numbers) {
         ui.label(label);
         number_box::show(ui, self.id.with(label), value, numbers, None);
-        ui.end_row();
     }
 
     /// A setting's row, by the name formulas read it by. The Style row has Bold and Italic; the
     /// typewriter is an effect, so only the panel has it.
-    fn setting_row(&self, ui: &mut Ui, setting: &mut Setting) {
+    fn setting_row(&self, ui: &mut Ui, setting: &mut Setting, switches: &mut Switches) {
         let name = setting.name().to_owned();
         let is_effect = name.starts_with("TypeWriter");
         if STYLES.iter().any(|(style, _)| *style == name)
@@ -138,13 +176,13 @@ impl EngramRows<'_> {
             }
         };
         set(setting, edited);
-        ui.end_row();
+        switches.end_row(ui, &name);
     }
 
-    fn text_rows(&self, ui: &mut Ui, text: &mut Text) {
+    fn text_rows(&self, ui: &mut Ui, text: &mut Text, switches: &mut Switches) {
         ui.label("Text");
         ui.add(TextEdit::singleline(&mut text.content).desired_width(TEXT_WIDTH));
-        ui.end_row();
+        switches.end_row(ui, FIELD_TEXT);
         let alignments = [
             (TextAlignment::Left, "left", ALIGN_HELP),
             (TextAlignment::Center, "centre", ALIGN_HELP),
@@ -167,28 +205,75 @@ impl EngramRows<'_> {
     }
 
     /// The fill's colour, or a gradient's stop colours, which only the panel has.
-    fn fill_colour(&self, ui: &mut Ui, paint: &mut Paint) {
+    fn fill_colour(&self, ui: &mut Ui, paint: &mut Paint, switches: &mut Switches) {
         match paint {
             Paint::Solid(color) => {
                 ui.label("Fill colour");
                 colour_button(ui, color);
-                ui.end_row();
+                switches.end_row(ui, FIELD_COLOUR);
             }
             Paint::Gradient(_) if self.place == Place::Node => {
                 ui.label("Fill colour");
                 ui.weak("gradient");
-                ui.end_row();
+                switches.end_row(ui, FIELD_COLOUR);
             }
             Paint::Gradient(gradient) => {
                 for (index, color) in gradient.colors_mut().enumerate() {
                     ui.label(format!("Stop {}", index + 1));
                     ui.push_id(("stop", index), |ui| see_through_colour_button(ui, color));
+                    if index == 0 {
+                        switches.show(ui, FIELD_COLOUR);
+                    }
                     ui.end_row();
                 }
             }
         }
     }
 }
+
+/// The In Synapse switches of an Engram while its rows are drawn (D66): each says whether a
+/// Synapse has a row for that property, and may change it.
+struct Switches {
+    id: Id,
+    on: HashSet<String>,
+    /// The property whose switch was clicked.
+    flipped: Option<String>,
+}
+
+impl Switches {
+    /// The switch of the property called `name`, as formulas read it, at the end of its row.
+    fn end_row(&mut self, ui: &mut Ui, name: &str) {
+        self.show(ui, name);
+        ui.end_row();
+    }
+
+    fn show(&mut self, ui: &mut Ui, name: &str) {
+        let on = self.on.contains(name);
+        let (rect, _) = ui.allocate_exact_size(SWITCH, Sense::hover());
+        let response = ui.interact(rect, self.id.with(name), Sense::click());
+        let (track, knob_x) = if on {
+            (SWITCH_ON, rect.right() - rect.height() / 2.0)
+        } else {
+            let off = ui.visuals().widgets.inactive.bg_fill;
+            (off, rect.left() + rect.height() / 2.0)
+        };
+        let radius = rect.height() / 2.0;
+        let painter = ui.painter();
+        let edge = ui.style().interact(&response).fg_stroke;
+        painter.rect(rect, radius, track, edge, StrokeKind::Inside);
+        let knob = pos2(knob_x, rect.center().y);
+        painter.circle_filled(knob, radius - 3.0, Color32::WHITE);
+        let state = if on { "a row" } else { "not a row" };
+        let tip = format!("{name}: {state} in the Synapse (click to switch)");
+        if response.on_hover_text(tip).clicked() {
+            self.flipped = Some(name.to_owned());
+        }
+    }
+}
+
+/// The size of an In Synapse switch, and its colour when on: an Engram's.
+const SWITCH: Vec2 = vec2(28.0, 15.0);
+const SWITCH_ON: Color32 = Color32::from_rgb(0x2F, 0x8A, 0x47);
 
 /// The longest a setting or an outline can be set to.
 const LONGEST: f64 = 10_000.0;
@@ -206,6 +291,12 @@ fn rows_id(engram: &Engram, place: Place) -> Id {
 #[cfg(test)]
 pub fn number_id(engram: &Engram, place: Place, label: &str) -> Id {
     rows_id(engram, place).with(label)
+}
+
+/// The id of the In Synapse switch of the property `name` of `engram` in `place`.
+#[cfg(test)]
+pub fn switch_id(engram: &Engram, place: Place, name: &str) -> Id {
+    rows_id(engram, place).with("in_synapse").with(name)
 }
 
 fn shape_choice(ui: &mut Ui, engram: &mut Engram) {
@@ -228,8 +319,8 @@ fn shape_choice(ui: &mut Ui, engram: &mut Engram) {
     }
 }
 
-/// Bold and italic, as buttons that stay down.
-fn style_row(ui: &mut Ui, engram: &mut Engram) {
+/// Bold and italic, as buttons that stay down, each with its In Synapse switch after it.
+fn style_row(ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
     ui.label("Style");
     ui.horizontal(|ui| {
         for (name, letter) in STYLES {
@@ -247,6 +338,7 @@ fn style_row(ui: &mut Ui, engram: &mut Engram) {
             if ui.add(button).on_hover_text(name).clicked() {
                 set(setting, SettingValue::OnOff(!on));
             }
+            switches.show(ui, name);
         }
     });
     ui.end_row();
@@ -295,7 +387,6 @@ fn outline_colour(ui: &mut Ui, look: &mut Look) {
             look.outline_color = None;
         }
     });
-    ui.end_row();
 }
 
 /// A button that picks a colour. Its alpha is left alone: it has a number box of its own.

@@ -18,8 +18,8 @@ use crate::{
     GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Line, Local, Look,
     ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point, Port, Rgba,
     RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, SourceSignal,
-    Synapse, SynapseId, Text, ValueInput, ValueOutput, Vizlet, VizletId, VizletSummary,
-    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -406,15 +406,6 @@ impl Place<'_> {
                 expression: row.get(1)?,
             })
         })?;
-        let columns = "SELECT pin, name, value_type, formula FROM synapse_outputs";
-        let outputs = self.list(columns, |row| {
-            Ok(ValueOutput {
-                id: PinId(row.get(0)?),
-                name: row.get(1)?,
-                value_type: word(row, 2)?,
-                expression: row.get(3)?,
-            })
-        })?;
         let mut slots = self.slots()?;
         let columns = "SELECT x_units, y_units, next_pin FROM synapses";
         let next_pin = self.one(columns, "node", |row| {
@@ -428,7 +419,6 @@ impl Place<'_> {
             inputs,
             objects,
             locals,
-            outputs,
             slots,
             next_pin,
         })
@@ -468,6 +458,12 @@ impl Place<'_> {
                 Ok(Setting::new(&name, value))
             },
         )?;
+        let in_synapse = list(
+            self.connection,
+            "SELECT property FROM engram_in_synapse WHERE item_id = ?1 AND node = ?2",
+            params![self.item, self.node],
+            |row| Ok(row.get::<_, String>(0)?),
+        )?;
         let columns = "SELECT preset, anchor_x, anchor_y, pivot_x, pivot_y FROM engrams";
         let (preset, anchors) = self.one(columns, "node", |row| {
             let pivot: (Option<f64>, Option<f64>) = (row.get(3)?, row.get(4)?);
@@ -486,6 +482,7 @@ impl Place<'_> {
             settings,
             look: self.look()?,
             anchors,
+            in_synapse: in_synapse.into_iter().collect(),
         };
         Engram::try_from(stored).map_err(RowError::Invalid)
     }

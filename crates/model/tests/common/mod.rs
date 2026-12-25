@@ -50,7 +50,6 @@ impl StickDot {
         let x = synapse.add_input("X", ValueType::Number);
         let width = synapse.add_input("VizletWidth", ValueType::Number);
         let object = synapse.add_object();
-        synapse.add_output("Distance", ValueType::Number, "abs(X)");
         synapse.slots.x = Some("X".to_owned());
         synapse.slots.y_units = Units::Pixels;
         synapse.slots.set_setting("Width", "abs(X) * 200");
@@ -124,7 +123,7 @@ impl StickDot {
     }
 }
 
-/// A Bar with an edited setting, a gradient and a moved pivot, so every part of an Engram is
+/// A Bar with an edited setting, a gradient, a moved pivot and Width in its Synapse, so every part of an Engram is
 /// written and read.
 fn orange_bar() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x88, 0x00);
@@ -161,6 +160,7 @@ fn orange_bar() -> Engram {
         .unwrap();
     height.set(SettingValue::Number(4.0)).unwrap();
     engram.anchors.pivot = Some(Anchor::new(0.5, -1.0).unwrap());
+    engram.set_in_synapse("Width", true);
     engram
 }
 

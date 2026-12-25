@@ -5,8 +5,7 @@
 //!   and has named settings (D33).
 //! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws what its Draw pin gets.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
-//!   and group. [`Graph::analyse`] works out the evaluation order, Sensory or Motor, and Live or
-//!   Static.
+//!   and group. [`Graph::analyse`] works out the evaluation order, and Live or Static.
 //!
 //! - The [`Database`] holds all of it, and the user's names for devices and Signals; after the
 //!   start [`Autosave`] owns it and reads and writes on its own thread. The [`Library`] is what is
@@ -37,15 +36,15 @@ mod source;
 mod synapse;
 mod vizlet;
 
-pub use analysis::{Analysis, NeuroNodeMode, SynapseKind};
+pub use analysis::{Analysis, NeuroNodeMode};
 pub use autosave::{Autosave, Delays, Loaded, SaveStatus};
 pub use color::{ColorParseError, Rgba};
 pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
-    Anchor, AnchorError, Anchors, EndCaps, Engram, FILL_SETTING, Gradient, GradientError,
-    GradientStop, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
+    Anchor, AnchorError, Anchors, EndCaps, Engram, Gradient, GradientError, GradientStop,
+    LOOK_PROPERTIES, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
     Shape, ShapeKind, Text, TextAlignment, TextGrowth,
 };
 pub use graph::{
@@ -64,9 +63,10 @@ pub use source::{
     SHOWING_SECONDS, SourceField, SourceSignal, YOUTUBE, data_source,
 };
 pub use synapse::{
-    FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y, Local,
-    PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, Units, ValueInput, ValueOutput,
-    ValueType,
+    FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_TEXT,
+    FIELD_VISIBLE, FIELD_X, FIELD_Y, Local, PinId, RowInput, SettingSlot, Slots, Synapse,
+    SynapsePin, Units, ValueInput, ValueType,
 };
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,

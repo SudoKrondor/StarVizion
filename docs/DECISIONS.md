@@ -814,6 +814,8 @@ covers plugins only: StarVizion and modified versions of it stay under the GPL.
   locals and no pin defaults, so StarCalc's evaluator is built for a Synapse's inputs, locals and outputs only. The
   NeuroNode context stays for a Parametric primitive's `x` and `y` (StarCalc slice 6). StarCalc slice 5 is split: 5a
   evaluates a Synapse's locals and outputs, 5b adds Engram slots.
+- *Since Refactor slice 5 a Synapse has no outputs ([D72](#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)), so the
+  next point no longer applies.*
 - **An output that has never succeeded holds its type's default**, the same as an unwired input's (D29): 0, off,
   white or empty text.
 - **A failed local fails only what reads it** on that evaluation, so a branch not taken that names it does not fail.
@@ -1587,6 +1589,20 @@ two decimals and a button as on or off; a typed formula stays, with an error, wh
 Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings that cannot be driven (D33), the socket
 "drop a Signal or value here" (D54), the width and height pieces on the Vizlet node (D50).
 
+**How it is built** (*2026-12-25, Refactor slice 5, Krondor approving the plan*)
+
+- The switches are kept with the Engram. A new Engram has its Fill colour on, and a Text also its words. The Synapse's own
+  X, Y, Rotation, Glow and Opacity are always rows until their slices.
+- On a Vizlet saved before, every property a Synapse changed gets its switch on. A Signal plugged onto a row whose switch
+  goes off is unplugged, and the row's formula goes too.
+- StarVizion writes the row's formula for the first Signal. On a colour row it goes from `engram.Colour` to the colour picked
+  beside it. A gradient cannot be blended, so with an axis it stays as it is (D41), and with a button it gives way to the
+  picked colour.
+- × takes one Signal off. A formula StarVizion wrote is written again for the next Signal on the row. A typed one stays,
+  and its ƒ turns red. A Signal another formula still reads stays wired, under "Other inputs".
+- Bold and Italic have a switch each on the Style row. The typewriter's two switches are only in the Selected Node panel
+  until slice 17. Settings picked from a list have none until slice 7.
+
 ## D67. An Engram is only a shape and its look
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Engram and Making your own shapes).*
@@ -1721,6 +1737,10 @@ A NeuroNode is still LIVE when a Signal or a plugin drives something in it, and 
 
 **Replaces:** Sensory, Motor and plain Synapses (D22, D26, D43, D48), the Outputs side (D43, D48), constants Synapses
 (D48), the word Locals (D29).
+
+**How it is built** (*2026-12-25, Refactor slice 5, Krondor approving the plan*): on a Vizlet saved before, the outputs and
+their wires go. A row fed only by an output goes back to the Engram's own value. A typed formula that read one stays and
+shows an error.
 
 ## D73. Copies and the Multiplier
 

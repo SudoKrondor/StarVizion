@@ -302,7 +302,7 @@ something is expensive.
 
 | Library | What it holds |
 |---|---|
-| **Template Library** | Ships with StarVizion, read-only. Template Synapses (Sensory and Motor), NeuroNodes and Vizlets |
+| **Template Library** | Ships with StarVizion, read-only. Template Synapses, NeuroNodes and Vizlets |
 | **User Library** | Copies of templates the user has used, plus everything they build themselves |
 
 - **Using a template makes a copy** in the User Library. Copying a Vizlet template copies the NeuroNodes and Synapses

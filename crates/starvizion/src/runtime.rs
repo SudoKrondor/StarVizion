@@ -220,7 +220,7 @@ impl Program {
             let inputs = synapse
                 .inputs()
                 .iter()
-                .map(|input| self.input_source(graph, node, input.id(), (library, size)))
+                .map(|input| input_source(graph, node, input.id(), size))
                 .collect();
             let incoming = synapse
                 .objects()
@@ -240,44 +240,6 @@ impl Program {
             }
             let engrams = self.engrams_into(graph, node, Port::Fixed, library);
             self.layers.extend(engrams.into_iter().rev());
-        }
-    }
-
-    /// What is wired into the value input `pin` of `node`; the Vizlet node's outputs read `size`.
-    fn input_source(
-        &self,
-        graph: &Graph,
-        node: NodeId,
-        pin: PinId,
-        (library, size): (&Library, WindowSize),
-    ) -> InputSource {
-        let Some(from) = wired_into(graph, node, Port::Pin(pin)) else {
-            return InputSource::Default;
-        };
-        if from.node == NodeId::VIZLET {
-            return match from.port {
-                Port::VizletWidth => InputSource::Number(f64::from(size.width())),
-                Port::VizletHeight => InputSource::Number(f64::from(size.height())),
-                _ => InputSource::Default,
-            };
-        }
-        match graph.node(from.node).map(|node| &node.kind) {
-            Some(NodeKind::Device(_)) => graph
-                .signal_at(from)
-                .map_or(InputSource::Default, InputSource::Signal),
-            Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
-            Some(NodeKind::Synapse(id)) => {
-                let output = library.synapse(*id).and_then(|synapse| {
-                    let mut outputs = synapse.outputs().iter();
-                    outputs.position(|output| Port::Pin(output.id()) == from.port)
-                });
-                match (self.step_of(from.node), output) {
-                    (Some(step), Some(output)) => InputSource::Output { step, output },
-                    // WHY: a wire to an output the Synapse no longer has carries nothing.
-                    _ => InputSource::Default,
-                }
-            }
-            Some(NodeKind::Engram(_) | NodeKind::NeuroNode(_)) | None => InputSource::Default,
         }
     }
 
@@ -366,6 +328,30 @@ impl Sources {
             layers: graph.layers().to_vec(),
             size: window.size,
             capture: (window.capture_window, window.capture_background),
+        }
+    }
+}
+
+/// What is wired into the value input `pin` of `node`; the Vizlet node's outputs read `size`.
+fn input_source(graph: &Graph, node: NodeId, pin: PinId, size: WindowSize) -> InputSource {
+    let Some(from) = wired_into(graph, node, Port::Pin(pin)) else {
+        return InputSource::Default;
+    };
+    if from.node == NodeId::VIZLET {
+        return match from.port {
+            Port::VizletWidth => InputSource::Number(f64::from(size.width())),
+            Port::VizletHeight => InputSource::Number(f64::from(size.height())),
+            _ => InputSource::Default,
+        };
+    }
+    match graph.node(from.node).map(|node| &node.kind) {
+        Some(NodeKind::Device(_)) => graph
+            .signal_at(from)
+            .map_or(InputSource::Default, InputSource::Signal),
+        Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
+        // WHY: only a drawing comes out of a Synapse.
+        Some(NodeKind::Engram(_) | NodeKind::Synapse(_) | NodeKind::NeuroNode(_)) | None => {
+            InputSource::Default
         }
     }
 }
@@ -463,6 +449,17 @@ mod tests {
             let id = engram.id();
             self.library.insert_engram(engram);
             self.add(NodeKind::Engram(id))
+        }
+
+        /// Switches In Synapse on for `property` of the Engram at `node`.
+        fn switch_on(&mut self, node: NodeId, property: &str) {
+            let NodeKind::Engram(id) = self.vizlet.graph.node(node).unwrap().kind else {
+                panic!("not an Engram");
+            };
+            let mut engram = self.library.engram(id).unwrap().clone();
+            engram.set_in_synapse(property, true);
+            self.library.insert_engram(engram);
+            self.runtime.library_changed();
         }
 
         fn neuronode(&mut self, shown: bool) -> NodeId {
@@ -706,30 +703,101 @@ mod tests {
     }
 
     #[test]
-    fn an_unchanged_output_stops_the_change() {
+    fn an_unchanged_drawing_stops_the_change() {
+        let mut steady = xy_position();
+        steady.slots.x = Some("sign(Axis1) / 2".to_owned());
         let mut bench = Bench::new();
-        let mut steady = Synapse::new("Steady");
-        let axis = steady.add_input("Axis1", ValueType::Number);
-        let sign = steady.add_output("Sign", ValueType::Number, "sign(Axis1)");
-        let mut mover = changer("Mover");
-        let side = mover.add_input("Side", ValueType::Number);
-        mover.slots.x = Some("Side / 2".to_owned());
-        let signal = bench.axis(1);
-        let dot = bench.circle(10.0);
-        let (first, second) = (bench.synapse(&steady), bench.synapse(&mover));
-        let layer = bench.neuronode(true);
-        bench.wire(signal, (first, Port::Pin(axis)));
-        bench.wire((first, Port::Pin(sign)), (second, Port::Pin(side)));
-        bench.wire((dot, Port::Fixed), (second, Port::Pin(mover.objects()[0])));
-        bench.draw(second, layer);
-        bench.layers(vec![layer]);
+        chain(&mut bench, &steady, &[changer("After")]);
         bench.frame();
 
         bench.move_axis(1, 0.2);
         assert_eq!(bench.frame(), 2);
         assert_eq!(bench.dot().x, 225.0);
         bench.move_axis(1, 0.9);
-        assert_eq!(bench.frame(), 1, "the sign is the same");
+        assert_eq!(bench.frame(), 1, "the drawing is the same");
+    }
+
+    #[test]
+    fn a_needle_turns_to_where_two_axes_point() {
+        let mut needle = xy_position();
+        needle.slots.x = None;
+        needle.slots.y = None;
+        needle.slots.rotation = Some("deg(atan2(Axis2, Axis1))".to_owned());
+        let mut bench = Bench::new();
+        chain(&mut bench, &needle, &[]);
+        for (x, y, degrees) in [(1.0, 0.0, 0.0_f32), (0.0, 1.0, 90.0), (-1.0, 0.0, 180.0)] {
+            bench.move_axis(1, x);
+            bench.move_axis(2, y);
+            bench.frame();
+            let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
+            let turned = layer.turn.map_or(0.0, |turn| turn.radians.to_degrees());
+            assert!((turned - degrees).abs() < 1e-3, "{turned}, not {degrees}");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_gradient_stays_with_an_axis_on_its_colour_and_a_button_replaces_it() {
+        let stop = |position, color| starvizion_model::GradientStop { position, color };
+        let stops = vec![stop(0.0, Rgba::WHITE), stop(1.0, Rgba::opaque(0, 0, 0xFF))];
+        let gradient = starvizion_model::Gradient::new(stops).unwrap();
+        let mut blend = xy_position();
+        blend.slots.color = Some("lerp(engram.Colour, #FF0000FF, (Axis1 + 1) / 2)".to_owned());
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &blend, &[]);
+        let NodeKind::Engram(id) = bench.vizlet.graph.nodes()[2].kind else {
+            panic!("not the Engram");
+        };
+        let mut engram = bench.library.engram(id).unwrap().clone();
+        engram.look.color = starvizion_model::Paint::Gradient(gradient);
+        bench.library.insert_engram(engram);
+        bench.runtime.library_changed();
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert!(matches!(colour(&bench), Paint::Gradient(_)));
+        assert_eq!(bench.problems(), [], "kept without a warning (D41)");
+
+        let pressed = "Axis1 > 0 ? #FF0000FF : engram.Colour";
+        bench.edit_synapse(nodes[0], |synapse| {
+            synapse.slots.color = Some(pressed.to_owned());
+        });
+        bench.frame();
+        assert_eq!(colour(&bench), Paint::Solid(Color32::RED));
+        bench.move_axis(1, -0.5);
+        bench.frame();
+        assert!(matches!(colour(&bench), Paint::Gradient(_)));
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_property_changes_only_the_engram_it_is_switched_on_in() {
+        let mut bench = Bench::new();
+        let mut wide = changer("Wide");
+        wide.add_object();
+        wide.slots.set_setting("Width", "60");
+        wide.slots.set_formula("Visible", Some("time < 0"));
+        let dots = [bench.circle(5.0), bench.circle(5.0)];
+        let node = bench.synapse(&wide);
+        for (dot, &pin) in dots.into_iter().zip(wide.objects()) {
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(pin)));
+        }
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let radii = |bench: &Bench| -> Vec<f32> {
+            let circles = bench.circles().into_iter();
+            circles.map(|(_, radius)| radius).collect()
+        };
+        bench.frame();
+        assert_eq!(radii(&bench), [5.0, 5.0], "neither is switched on");
+
+        bench.switch_on(dots[0], "Width");
+        bench.frame();
+        assert_eq!(radii(&bench), [5.0, 30.0], "the first is drawn on top");
+        bench.switch_on(dots[1], "Visible");
+        bench.frame();
+        assert_eq!(radii(&bench), [30.0], "the second is hidden");
+        assert_eq!(bench.problems(), []);
     }
 
     #[test]
@@ -749,6 +817,36 @@ mod tests {
         bench.move_axis(1, 1.0);
         bench.frame();
         assert_eq!(bench.dot(), Pos2::new(225.0, 100.0));
+    }
+
+    /// The colour of the first thing drawn.
+    fn colour(bench: &Bench) -> Paint {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        picture.layers[0].paint.clone()
+    }
+
+    #[test]
+    fn a_dot_one_synapse_moves_is_turned_red_by_a_second_and_keeps_its_colour_without_it() {
+        let mut fire = changer("Fire");
+        let button = fire.add_input("Fire", ValueType::Number);
+        fire.slots.color = Some("Fire > 0 ? #FF0000 : engram.Colour".to_owned());
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[fire]);
+        let trigger = bench.axis(2);
+        bench.wire(trigger, (nodes[1], Port::Pin(button)));
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_eq!(bench.dot().x, 225.0);
+        assert_eq!(colour(&bench), Paint::Solid(Color32::WHITE));
+
+        bench.move_axis(2, 1.0);
+        bench.frame();
+        assert_eq!(bench.dot().x, 225.0);
+        assert_eq!(colour(&bench), Paint::Solid(Color32::RED));
+
+        bench.edit_synapse(nodes[1], |fire| fire.slots.color = None);
+        bench.frame();
+        assert_eq!(colour(&bench), Paint::Solid(Color32::WHITE));
     }
 
     #[test]
@@ -1027,6 +1125,8 @@ mod tests {
         synapse.slots.set_setting("Width", "engram.Width * 3");
         let mut bench = Bench::new();
         chain(&mut bench, &synapse, &[]);
+        let dot = bench.vizlet.graph.nodes()[2].id;
+        bench.switch_on(dot, "Width");
         bench.frame();
         let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
         assert_eq!(layer.paint, Paint::Solid(Color32::RED));
@@ -1123,11 +1223,14 @@ mod tests {
     fn a_rectangle_sized_from_the_vizlet_follows_the_window_when_it_is_resized() {
         let mut bench = Bench::new();
         bench.vizlet.window.size = WindowSize::new(200.0, 200.0).unwrap();
-        let outline = Engram::new(
+        let mut outline = Engram::new(
             "Frame",
             Preset::named("Rectangle").unwrap(),
             Look::solid(Rgba::WHITE),
         );
+        for property in ["Width", "Height"] {
+            outline.set_in_synapse(property, true);
+        }
         let frame = outline.id();
         bench.library.insert_engram(outline);
         let frame = bench.add(NodeKind::Engram(frame));

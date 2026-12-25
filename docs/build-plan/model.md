@@ -10,7 +10,7 @@ evaluation order) and reads and saves them in one database
 ## Sources
 
 - `docs/holoframes-and-persistence.md`: Vizlet Persistence, HoloFrames, Export and Import.
-- `docs/signals-and-synapses.md`: Synapses, Sensory and Motor, Where Synapses live, Libraries and templates.
+- `docs/signals-and-synapses.md`: Synapses, Live and Static, Where Synapses live, Libraries and templates.
 - `docs/vizlet-and-node-system.md`: NeuroNode Modes, Primitives, Binding a NeuroNode.
 - `docs/ui-layout.md`: Editor View (what the graph holds), Vizlet Window Panel (window settings).
 - `docs/DECISIONS.md`: D9 (formats change freely before 1.0), D18 (window kinds), D22, D23, D24 (autosave).
@@ -30,19 +30,19 @@ them is in the Built table of [refactor.md](refactor.md#built).*
 | `crates/model/src/signal.rs` | `SignalKind` (moved from `input`, which re-exports it) and `Signal`: a graph's Signal node | 1 |
 | `crates/model/src/source.rs` | `SourceSignal` (a data source's field on the graph, `NodeKind::Source`, with a `showing` field's seconds and a `history` field's lines), `DataSource`, `SourceField`, `DATA_SOURCES` (YouTube's fields and types) | D53, D56 |
 | `crates/model/src/color.rs` | `Rgba`, stored as `"#RRGGBBAA"` | 1 |
-| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs (a label, a StarCalc variable, a literal default), Object pins, locals (the Script view), outputs, `Slots` (X and Y with `Units`, Rotation, Colour, Glow, Opacity, Text, `SettingSlot`s by name; `settings_for`, `set_setting`); `input_mut`, `output_mut`, `remove_pin` | 1, Render 10, 5 |
-| `crates/model/src/engram.rs` | `Engram`: `Shape` (the 15 shapes and Text; `ShapeKind`), the preset name, `Setting`s (always the shape's own, checked on load; one the shape gained since is added with its default, D57), `Look` with `Paint` (solid or a `Gradient` of 2 to 5 stops) and an optional `Shadow` (D55, left out of the file when off), a `Text`'s `TextGrowth` (D56), `Anchors` (size anchor, pivot following it until moved); `apply_preset`, `has_setting`, `FILL_SETTING` | 1, 5 |
+| `crates/model/src/synapse.rs` | `Synapse` with stable `PinId`s: value inputs (a label, a StarCalc variable, a literal default), Object pins, locals (Variables on screen), `Slots` (X and Y with `Units`, Rotation, Colour, Glow, Opacity, Text, `SettingSlot`s by name; `set_setting`; `rows`, the Signals on each property row); `input_mut`, `remove_pin`. No outputs since Refactor 5 (D72) | 1, Render 10, 5 |
+| `crates/model/src/engram.rs` | `Engram`: `Shape` (the 15 shapes and Text; `ShapeKind`), the preset name, `Setting`s (always the shape's own, checked on load; one the shape gained since is added with its default, D57), `Look` with `Paint` (solid or a `Gradient` of 2 to 5 stops) and an optional `Shadow` (D55, left out of the file when off), a `Text`'s `TextGrowth` (D56), `Anchors` (size anchor, pivot following it until moved); `apply_preset`; which properties are switched on for the Synapses (`in_synapse`, D66) | 1, 5, Refactor 5 |
 | `crates/model/src/preset.rs` | `Preset`, `PRESETS`: the shape picker's library, each shape's settings with starting values and the familiar names | 5 |
 | `crates/model/src/neuronode.rs` | `NeuroNode`: id, name, shown | 1 |
 | `crates/model/src/vizlet.rs` | `Vizlet` (created as a `jiff::Timestamp`), `WindowSettings`, `WindowSize` (checked, also on load), `CaptureBackground`, `ModeVisibility`, `GameModeId` | 1 |
 | `crates/model/src/library.rs` | `Library`: Synapses, Engrams, NeuroNodes and Vizlets in memory by id; `separate_vizlets` gives each Vizlet its own copies (D44) | 1, 2, Render 13a |
 | `crates/model/src/graph.rs` | `Graph`: nodes, wires (`Endpoint`, `Port`; the Vizlet node's width and height outputs at `NodeId::VIZLET`, `Port::VizletWidth` / `VizletHeight`, read only, D50), layer list, groups; `add_node`, `connect`, `set_layers`, `add_group` refuse what the rules forbid with a `GraphError` naming the nodes | 1 |
-| `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order (the Vizlet node left out, D50), `SynapseKind`, `NeuroNodeMode` | 1 |
+| `crates/model/src/analysis.rs` | `Graph::analyse` → `Analysis`: evaluation order (the Vizlet node left out, D50), `NeuroNodeMode` | 1 |
 | `crates/model/tests/graph_rules.rs` | The graph rules on the mockup's Stick Dot chain | 1 |
 | `crates/model/src/files.rs` | `LibraryFolder` (open, save), `Item`, `ItemId`, `OpenedLibrary`, `FileError`, `LoadProblem`: one `{Name}-{ID}.sv<kind>` file per item (D45), `"format": 2` (format 1 upgraded: old Engrams dropped, old slots dropped and reported), atomic writes, rename with the item | 2, 5 |
 | `crates/model/src/autosave.rs` | `Autosave` (`mark_dirty`, `status`), `SaveStatus`, `SaveFailure`: the debounced saver thread | 2 |
 | `Graph::disconnect`, `remove_node`, `move_node` | Take a wire off an input; take a node out with its wires, layer and group membership; move a node | Render 3 |
-| `Graph::set_rows_view`, `Node::rows_view`, `RowsView` | Which Engram property rows a Synapse node shows: usual, all ("More") or only those in use ("Filled only"), saved with the graph; the usual view is left out of the file | Alan's priorities, 2026-12-18 |
+| `Graph::set_rows_view`, `Node::rows_view`, `RowsView` | Which property rows a Synapse node shows: all, or only those in use ("Filled only"), saved with the graph (two views since Refactor 5) | Alan's priorities, 2026-12-18 |
 | `Graph::resize_node`, `Node::size` | The size a Synapse node was dragged to by its edges (`GraphSize`, inside its frame), saved with the graph; `None`, and left out of the file, for its usual size and for every other node, which fits what it shows | Alan's priorities, 2026-12-18 |
 | `Graph::remove_pin_wires` | Take every wire off one pin of a Synapse, after the pin was removed or retyped | Render 10 |
 | `Graph::repair`, `Synapse::repair` (crate-private) | On load: drop references to missing nodes, move next ids past stored ones; an input without a variable takes its label | 2, Render 10 |
@@ -114,7 +114,7 @@ Hand-off notes, newest first:
 
 - 2026-12-06 (docs, not a slice): [D33](../DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (Alan) **reshapes Engrams and Synapse slots**, so slice 5 is added
   before HoloFrames and is next, because 0.01 needs it and HoloFrames does not. Recorded in `vizlet-and-node-system.md`
-  (Engrams, Shape Presets), `signals-and-synapses.md` (Engrams and slots) and `starcalc-expression-engine.md`.
+  (Engrams, Shape Presets), `signals-and-synapses.md` (Engrams and property rows) and `starcalc-expression-engine.md`.
   - Replaces Krondor's slice 1 fill slot and D29's Engram size: there is no Bar type, no size and no position on an
     Engram. A shape is a preset (a formula with named settings), with two anchors.
   - `Slots` becomes X and Y, each with a Units choice, then Rotation, Colour, Glow, Opacity and Text, plus the shape
@@ -153,7 +153,7 @@ Hand-off notes, newest first:
 
 - 2026-12-05, slice 1 done.
   - Decided (Krondor): a Bar's fill is a seventh slot on every Synapse, acting on Bars only (recorded in
-    `vizlet-and-node-system.md`, Engrams, and `signals-and-synapses.md`, Engrams and slots); an Engram, like a Synapse
+    `vizlet-and-node-system.md`, Engrams, and `signals-and-synapses.md`, Engrams and property rows); an Engram, like a Synapse
     or NeuroNode, is in a graph at most once (`holoframes-and-persistence.md`, Vizlet Persistence); `SignalKind` moved
     into `model` (D25's follow-on note).
   - Built that way: a wire end is an `Endpoint` (node + `Port::Fixed` for the one fixed pin, or `Port::Pin(PinId)`

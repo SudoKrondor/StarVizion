@@ -125,8 +125,7 @@ What a device's Signals do now is on its node, and nowhere else.
 > **Partly replaced for 0.5.** The tabs, the puzzle pieces, renaming on a piece and pulling pieces off stand. In the
 > slices of the [refactor brief](build-plan/refactor.md) these change, so do not build more of them:
 >
-> - Sensory and Motor Synapses, and a Synapse's value outputs: one kind, only the drawing comes out (5, [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out))
-> - the socket "drop a Signal or value here": Signals go on property rows, several to a row (5 and 6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
+> - the socket "drop a Signal or value here": Signals go on property rows (6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
 > - one drawing per NeuroNode: any number, in one list (8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings))
 > - a deleted node staying in the User Library: it is gone unless it was saved there (3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database))
 
@@ -143,11 +142,11 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **Pieces and slots.** A pin's name box is the piece (*Alan, 2026-12-16*): an output's nib sticks out of the right
   edge of its box, an input's box has the matching hole cut into its left edge, and wires attach at the nib's tip
   and in the hole. A piece's box is its colour taken well down, with the name in white; a filled hole shows the
-  plugged piece's colour; an empty slot or a socket keeps its hole's outline, so it shows what fits. Nibs and colours, by what is carried: a Signal's or Synapse's number a
+  plugged piece's colour; an empty slot or a socket keeps its hole's outline, so it shows what fits. Nibs and colours, by what is carried: a Signal's number a
   round head in blue, on/off round in amber, text round in pink, a colour a teardrop in coral, an Engram a rounded
   square head in green, a Synapse's drawing a rounded arrow head in purple, a NeuroNode's layer a gold double bump
   (*Alan's "its own nib", settled 2026-12-16*). A slot takes the nib of what is plugged in.
-- **Names.** Every piece shows its name: a Signal's and a value output's is the name formulas read (`Axis1`,
+- **Names.** Every piece shows its name: a Signal's is the name formulas read (`Axis1`,
   `Roll`); an Engram, a Synapse's drawing and a NeuroNode's layer carry the item's name. A slot for an Engram or a
   drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
 - **Sockets.** A Synapse ends in two dashed sockets, "drop a Signal or value here" (adds a named input) and "drop an
@@ -163,20 +162,22 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **One "+ Synapse" button** adds an empty, plain Synapse: sockets only, no starting pins.
 - *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
   - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: DEVICE, SIGNAL (a YouTube
-    field), ENGRAM, SYNAPSE, MOTOR
-    SYNAPSE or SENSORY SYNAPSE (worked out from what is plugged in), NEURONODE, VIZLET. A NeuroNode keeps its LIVE or
+    field), ENGRAM, SYNAPSE, NEURONODE,
+    VIZLET. A NeuroNode keeps its LIVE or
     STATIC badge after the tag. They replace the PLAIN, MOTOR and SENSORY badges.
   - **Naming a new node.** + Synapse, + Engram and + NeuroNode open the new node's title for typing, its default
     name selected: typing replaces it, Enter or a click elsewhere keeps it, Escape keeps the default.
   - **Renaming on the piece.** A click on a piece's name (a drag still takes it or pulls it off) opens the name for
     typing, the same keys keeping or dropping it. A Signal's piece names the Signal on its device, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
-    layer rename that item in this Vizlet (D44); a Synapse's value output gets the StarCalc name typed. A click on a
+    layer rename that item in this Vizlet (D44). A click on a
     filled slot renames the piece plugged into it; on an unwired input, the input itself, with its formulas.
 
   - **Any value for the formulas** (*Krondor, 2026-12-21,
     [D54](DECISIONS.md#d54-a-synapse-takes-any-value-for-its-formulas-drop-a-signal-or-value-here)*). Every
     Synapse ends its left side with "drop a Signal or value here": whatever value is dropped, text included, becomes
-    an input named after it under "Other inputs, read by formulas", for any of its formulas to read.
+    an input named after it under "Other inputs, read by formulas", for any of its formulas to read. *Krondor,
+    2026-12-25:* text dropped there also gets a word on where it shows, above the graph: "Drop it on the Text row to show
+    it", or "Add a Text Engram first".
 
 The text below describes what slice 3 built; where it differs, the list above holds.
 
@@ -238,19 +239,41 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Selected Node shows the same rows.** It also has what is not on the node: overall opacity, the effects, the gradient's
   stops, the typewriter and the anchors.
 
+- **In Synapse** (*built 2026-12-25, Refactor slice 5,
+  [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
+  end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have none yet.
+
+### A Synapse's Node
+
+*Built 2026-12-25 (Refactor slice 5, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box),
+[D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)).*
+
+- **Title bar:** its name, SYNAPSE, and its drawing's piece, the one thing that comes out.
+- **Synapse properties:** a row for each property the Synapse may change
+  ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). A row has its hole, its name
+  (on X and Y a button that inverts, on Fill colour the colour), "New Square only" when it does not change every Engram,
+  its first Signal, and at the right Fit / Pixels on X and Y and ƒ, which opens the formula. ƒ is red while the formula has
+  an error. A colour row with a Signal has the picked colour before ƒ.
+- **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
+- **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between.
+- **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
+  piece let go beside the rows brings them all back.
+- **Under the box:** the Engram notches, "drop an Engram here", then the inputs no row has and their socket.
+
 ### Right Panel: Selected Node
 
-> **Replaced for 0.5** by editing on the node and in the Engram and Synapse editors ([D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) to [D70](DECISIONS.md#d70-glia-effects), [D76](DECISIONS.md#d76-starcalc-in-both-editors)), in slices 4, 5, 7, 9, 11, 15, 17, 22, 23 and 25 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The tab stays, shows the same rows and values as the node, and starts folded.
+> **Replaced for 0.5** by editing on the node and in the Engram and Synapse editors ([D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) to [D70](DECISIONS.md#d70-glia-effects), [D76](DECISIONS.md#d76-starcalc-in-both-editors)), in slices 7, 9, 11, 15, 17, 22, 23 and 25 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The tab stays, shows the same rows and values as the node, and starts folded.
 
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
-- **Synapse:** editable input and output pins (number, on/off, visual object). A Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
+- **Synapse:** *since 2026-12-25 (Refactor slice 5):* its name, its **Variables**, and one formula field for each property row. The lists of pins are gone. *Before:* a Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
 - **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; the size anchor and rotation pivot, each picked with a 9-dot grid; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (what is wired into its Draw pin). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
 
-*Built 2026-12-05 (Render and editor slice 10, decided by Krondor):*
+*Built 2026-12-05 (Render and editor slice 10, decided by Krondor). What it says of outputs and of editing the pins in this
+panel went with Refactor slice 5; an input is renamed or removed on the node:*
 
 - **An input has a label and a variable.** The label is any text and is what the node shows; the variable is the
   StarCalc name the Synapse's formulas read it by ([Synapses](signals-and-synapses.md#synapses)). A new input's
@@ -263,7 +286,7 @@ Edits whatever is selected on the graph:
 - **Every field is checked as it is typed:** an input's variable (the StarCalc name rules), its default (a value of
   the input's type, which may name nothing), each local and each output, the error shown under the field. Slots are
   checked the same way, against the Engrams that reach the Synapse (2026-12-12, Render slice 5a).
-- **Locals** are listed as rows, `name = expression`, each able to use the inputs and the locals above it. The
+- **Variables** are listed as rows, `name = expression`, each able to use the inputs and the Variables above it. The
   Synapse editor comes later (D34: script only, no Visual switch).
 - **Removing a pin, or changing its type, takes its wires off.** Only this Vizlet uses the Synapse
   ([D44](DECISIONS.md#d44-nothing-is-shared-live-between-vizlets)). Removing the last Object pin also takes off the Draw output's wires. A new type resets
@@ -273,7 +296,8 @@ Edits whatever is selected on the graph:
 - **Colours** use egui's own colour button (wheel, RGB, HSV and hex) until the [Colour Picker](#colour-picker) is
   built.
 
-*Built 2026-12-11 (Model slice 5, Krondor), until the Engram editor (a Render slice):*
+*Built 2026-12-11 (Model slice 5, Krondor), until the Engram editor (a Render slice). Since Refactor slice 5 the slots listed
+are the Synapse's own five and the properties switched on:*
 
 - **A Synapse's slots:** X and Y, each with its Units dropdown, Rotation, Colour, Glow, Opacity and Text, then
   **Shape settings**: `Fill` and every setting of the Engrams reaching its Object pins (straight or through other
@@ -319,18 +343,18 @@ Right-clicking an active Vizlet's own overlay window — the floating window its
 
 ## Expression Editing Design
 
-*For 0.5: "locals" are called **Variables**, a Synapse has no outputs, and "slots" are its property rows ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The larger editing surface is the StarCalc area in the Engram and Synapse editors ([D76](DECISIONS.md#d76-starcalc-in-both-editors)). The two principles stand.*
+*Since Refactor slice 5 (2026-12-25) "locals" are called **Variables**, a Synapse has no outputs, and "slots" are its property rows ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)). The larger editing surface is the StarCalc area in the Engram and Synapse editors ([D76](DECISIONS.md#d76-starcalc-in-both-editors)). The two principles stand.*
 
-This applies wherever StarCalc is typed: a Synapse's locals, outputs and slots, in the right panel's Selected Node tab and the Synapse editor. NeuroNodes hold no expressions (D40).
+This applies wherever StarCalc is typed: a Synapse's Variables and property rows, in the right panel's Selected Node tab and the Synapse editor. NeuroNodes hold no expressions (D40).
 
 Expression editing in StarVizion is designed around two principles, both drawn from the graphing-calculator UX pattern popularized by Desmos:
 
 1. **Every field is live.** Typing in an expression field immediately evaluates and updates the Vizlet. There is no submit action. Invalid expressions are flagged inline (a visual error indicator) without disrupting other fields or closing anything.
-2. **Expressions build on each other.** A Synapse's local expressions appear as a vertical list above its outputs and slots, matching a model where values are defined in one row and referenced in the next. The layout reads top to bottom — locals first, then outputs and slots — and each row can reference anything defined above it.
+2. **Expressions build on each other.** A Synapse's Variables appear as a vertical list above its property rows, matching a model where values are defined in one row and referenced in the next. The layout reads top to bottom — Variables first, then property rows — and each row can reference anything defined above it.
 
 The expression editor is not a modal dialog — it is a persistent panel within the editor UI that does not block interaction with the rest of the editor and does not dismiss when the user clicks elsewhere. Whether it is docked, floating, or collapsible is an implementation detail; what is required is that it stays open without the user having to fight it.
 
-Each expression field has a control that expands the field into a larger editing surface with: the expression text in a larger input area; a clickable list of all available variables (input pins, locals, time variables and, in a slot, `engram.` values); a clickable list of available functions; a live current-value readout; and a valid/invalid indicator. The specific layout of this expanded surface (inline expansion, side panel, or popover) is an implementation detail.
+Each expression field has a control that expands the field into a larger editing surface with: the expression text in a larger input area; a clickable list of all available variables (inputs, Variables, time variables and, in a property row, `engram.` values); a clickable list of available functions; a live current-value readout; and a valid/invalid indicator. The specific layout of this expanded surface (inline expansion, side panel, or popover) is an implementation detail.
 
 ## Colour Picker
 

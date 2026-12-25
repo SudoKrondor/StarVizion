@@ -1,5 +1,5 @@
 //! A wired input is named by what feeds it (D43): a Signal by the user's name for
-//! it, a data source's field by the field (D53), a Synapse output by its own name. When the source is renamed or replaced, the input and every
+//! it, a data source's field by the field (D53). When the source is renamed or replaced, the input and every
 //! formula of its Synapse that reads it follow. Run on the Vizlets that are loaded (a window or
 //! a tab open), so other files are never rewritten for a rename.
 
@@ -20,8 +20,7 @@ use crate::synapse_check::{formula_name, numbered_name};
 struct Wanted {
     pin: PinId,
     plain: String,
-    /// With the device in front for a Signal (`LeftStick_Trigger`), the Synapse's name for
-    /// a Synapse output (`Throttle_Out`).
+    /// With the device in front for a Signal (`LeftStick_Trigger`), the source for a field.
     prefixed: String,
 }
 
@@ -35,7 +34,7 @@ pub fn sync(vizlet: &Vizlet, library: &Library, devices: Devices) -> Vec<Synapse
         .filter_map(|node| match node.kind {
             NodeKind::Synapse(id) => {
                 let synapse = library.synapse(id)?;
-                let wanted = wanted_names(graph, node.id, synapse, library, devices);
+                let wanted = wanted_names(graph, node.id, synapse, devices);
                 renamed(synapse, &wanted)
             }
             _ => None,
@@ -44,13 +43,7 @@ pub fn sync(vizlet: &Vizlet, library: &Library, devices: Devices) -> Vec<Synapse
 }
 
 /// What each wired input of the Synapse at `node` should be called by its source.
-fn wanted_names(
-    graph: &Graph,
-    node: NodeId,
-    synapse: &Synapse,
-    library: &Library,
-    devices: Devices,
-) -> Vec<Wanted> {
+fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices) -> Vec<Wanted> {
     let mut wanted = Vec::new();
     for input in synapse.inputs() {
         let Some(wire) = graph
@@ -76,9 +69,6 @@ fn wanted_names(
                 Some(signal_names(node, (kind, number), devices))
             }
             (NodeKind::Source(signal), _) => Some(source_names(signal)),
-            (NodeKind::Synapse(id), Port::Pin(pin)) => library
-                .synapse(*id)
-                .and_then(|source| output_names(source, pin)),
             _ => None,
         };
         if let Some((plain, prefixed)) = source {
@@ -151,21 +141,6 @@ pub fn source_piece_name(signal: &SourceSignal) -> String {
     formula_name(&signal.field)
 }
 
-/// A Synapse output's name for a pin, and with its Synapse's name in front.
-fn output_names(source: &Synapse, pin: PinId) -> Option<(String, String)> {
-    let output = source.outputs().iter().find(|output| output.id() == pin)?;
-    let plain = Some(formula_name(&output.name))
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Out".to_owned());
-    let synapse = formula_name(&source.name);
-    let prefixed = if synapse.is_empty() {
-        plain.clone()
-    } else {
-        format!("{synapse}_{plain}")
-    };
-    Some((plain, prefixed))
-}
-
 /// The letters, digits and `_` of a serial, which go into a name as they are.
 fn formula_part(serial: &str) -> String {
     serial
@@ -205,7 +180,7 @@ struct NameChange {
 
 /// The wired inputs of `synapse` whose name is not yet the one `wanted` gives them.
 ///
-/// A name two wired inputs want gets its prefix on both; one still tied, or taken by a local, an
+/// A name two wired inputs want gets its prefix on both; one still tied, or taken by a Variable, an
 /// unwired input or a word StarCalc keeps, gets `_2` and on (Alan's 13b answer 4A).
 fn name_changes(synapse: &Synapse, wanted: &[Wanted]) -> Vec<NameChange> {
     let wired: HashSet<PinId> = wanted.iter().map(|wanted| wanted.pin).collect();
@@ -253,7 +228,7 @@ fn is_allowed(name: &str) -> bool {
         .is_ok()
 }
 
-/// Renames the names in every formula of `synapse`: its locals, outputs and slots. An input's
+/// Renames the names in every formula of `synapse`: its Variables and slots. An input's
 /// default is a plain value and names nothing.
 pub fn rename_in_formulas(synapse: &mut Synapse, renames: &[(&str, &str)]) {
     if renames.is_empty() {
@@ -266,12 +241,6 @@ pub fn rename_in_formulas(synapse: &mut Synapse, renames: &[(&str, &str)]) {
     };
     for local in &mut synapse.locals {
         apply(&mut local.expression);
-    }
-    let outputs: Vec<PinId> = synapse.outputs().iter().map(|output| output.id()).collect();
-    for pin in outputs {
-        if let Some(output) = synapse.output_mut(pin) {
-            apply(&mut output.expression);
-        }
     }
     slot_formulas(&mut synapse.slots, apply);
 }
@@ -569,29 +538,6 @@ mod tests {
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now), ["LeftStick_Roll", "RightStick_Roll"]);
         assert_eq!(now.slots.y.as_deref(), Some("RightStick_Roll * 2"));
-    }
-
-    #[test]
-    fn a_synapse_output_names_the_input_it_feeds() {
-        let mut bench = Bench::new();
-        let mut first = Synapse::new("Throttle");
-        let out = first.add_output("Out", ValueType::Number, "1");
-        let mut other = Synapse::new("Brake");
-        let other_out = other.add_output("Out", ValueType::Number, "0");
-        let (second, one, two) = xy();
-        let first_node = bench.synapse(&first);
-        let other_node = bench.synapse(&other);
-        let node = bench.synapse(&second);
-        bench.wire((first_node, Port::Pin(out)), (node, one));
-        bench.sync();
-        assert_eq!(input_names(&bench.current(&second)), ["Out", "In2"]);
-
-        bench.wire((other_node, Port::Pin(other_out)), (node, two));
-        bench.sync();
-
-        let now = bench.current(&second);
-        assert_eq!(input_names(&now), ["Throttle_Out", "Brake_Out"]);
-        assert_eq!(now.slots.x.as_deref(), Some("Throttle_Out"));
     }
 
     #[test]

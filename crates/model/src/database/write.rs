@@ -395,22 +395,6 @@ impl Place<'_> {
                 params![item, node, at, local.name, local.expression],
             )?;
         }
-        for (at, output) in synapse.outputs().iter().enumerate() {
-            self.execute(
-                "INSERT INTO synapse_outputs \
-                 (item_id, node, position, pin, name, value_type, formula) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    item,
-                    node,
-                    at,
-                    output.id().0,
-                    output.name,
-                    output.value_type.word(),
-                    output.expression
-                ],
-            )?;
-        }
         self.synapse_properties(synapse)
     }
 
@@ -520,6 +504,12 @@ impl Place<'_> {
                 "INSERT INTO engram_settings (item_id, node, name, number, is_on) \
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![item, node, setting.name(), number, is_on],
+            )?;
+        }
+        for property in engram.properties_in_synapse() {
+            self.execute(
+                "INSERT INTO engram_in_synapse (item_id, node, property) VALUES (?1, ?2, ?3)",
+                params![item, node, property],
             )?;
         }
         self.engram_lists(engram)

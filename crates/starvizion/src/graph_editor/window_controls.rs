@@ -187,7 +187,7 @@ pub fn show(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
 pub fn number_box(ui: &mut Ui, row: Id, number: Number, window: &mut WindowSettings) -> bool {
     ui.label(number.label()).on_hover_text(number.hint());
     let current = format!("{}", number.get(window));
-    let typed = committed_text(ui, number.id(row), &current, NUMBER_WIDTH, false, false);
+    let typed = committed_text(ui, number.id(row), &current, NUMBER_WIDTH, false);
     let Some(value) = typed.and_then(|typed| typed.trim().parse::<f32>().ok()) else {
         return false;
     };

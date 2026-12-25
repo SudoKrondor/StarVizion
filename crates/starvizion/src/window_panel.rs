@@ -66,7 +66,7 @@ fn identity(ui: &mut Ui, vizlet: &Vizlet) -> WindowEdits {
         .show(ui, |ui| {
             ui.label("Name");
             let name = field(id, "name");
-            edits.name = committed_text(ui, name, &vizlet.name, NAME_WIDTH, false, false);
+            edits.name = committed_text(ui, name, &vizlet.name, NAME_WIDTH, false);
             ui.end_row();
             ui.label("Tags");
             edits.tags = tags(ui, id, &vizlet.tags);
@@ -90,7 +90,7 @@ fn tags(ui: &mut Ui, id: VizletId, tags: &[String]) -> Option<Vec<String>> {
                 removed = Some(index);
             }
         }
-        typed = committed_text(ui, field(id, "tag"), "", TAG_WIDTH, false, false);
+        typed = committed_text(ui, field(id, "tag"), "", TAG_WIDTH, false);
     });
     let mut changed = tags.to_vec();
     if let Some(index) = removed {

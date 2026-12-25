@@ -14,9 +14,9 @@ Sources       controllers (SDL3 joystick API)        apps: Elite Intel, Frameshi
 Signals       button 1..N (on/off), axis 1..N (−1.0..1.0)  + plugin fields
                     │
                     ▼
-Synapses      StarCalc. Sensory (a Signal reaches it), Motor (an Engram, no Signal) or plain. Synapses can feed Synapses.
+Synapses      StarCalc. One kind. Synapses chain: a later one changes the drawing of an earlier one.
                     │       ◄── Engrams: stored drawings (shape + base look), plugged into a Synapse's Object pin
-                    │           (D26). The Synapse's slots change them; its Draw output is the changed Engram
+                    │           (D26). The Synapse's property rows change them; what comes out is the changed drawing
                     ▼
 NeuroNodes    a Vizlet's layers: blank panes. Live when data reaches them, otherwise Static
                     │
@@ -60,7 +60,7 @@ NeuroNode ──► Vizlet
 
 - **There is one kind of Synapse, and only its drawing comes out.** It goes to a NeuroNode or to another Synapse, which
   can change it further. The later Synapse wins, and its empty rows change nothing.
-- **Variables** (Locals in the app today) are lines that work something out once, for that Synapse only.
+- **Variables** are lines that work something out once, for that Synapse only.
 - **Position, rotation, scale and pivot are on Kinesis, effects on Glia,** one of each per Synapse. In formulas:
   `kinesis.PositionX`, `glia.Glow`, `engram.Width`.
 - **Fit and Pixels:** in Fit, 1 in a formula is the Vizlet's edge and the number box shows 100%. In Pixels, 1 is one pixel.
@@ -210,17 +210,17 @@ evaluated or redrawn.
 
 ## Synapses
 
-> **Partly replaced for 0.5** by [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), in slices 5, 6, 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Outputs go, locals are called Variables, and inputs that drive no row go with their socket. Written in StarCalc, no loops, and state only inside built-in functions stand. Which part of the script-only editor of D34 stays is asked in the brief.
+> **Partly replaced for 0.5** by [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), in slices 6, 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). Slice 5 is built (2026-12-25): a Synapse has no value outputs and its locals are called Variables. Inputs that drive no row go with their socket in slice 6. Written in StarCalc, no loops, and state only inside built-in functions stand. Which part of the script-only editor of D34 stays is asked in the brief.
 
 A **Synapse** shapes Signals: a deadband on a twitchy axis, smoothing, averaging two throttles, combining two axes
 into an XY position, turning a fuel percentage into a warning colour. It shows input; it does not toggle things
 (D33).
 
-- **Written in StarCalc.** Each output is a StarCalc expression ([StarCalc](starcalc-expression-engine.md)), with
-  locals for in-between steps. StarCalc is the only place behaviour lives.
+- **Written in StarCalc.** Each property row has a StarCalc formula ([StarCalc](starcalc-expression-engine.md)), with
+  Variables for in-between steps. StarCalc is the only place behaviour lives.
 - **Typed script** (*Alan, 2026-12-06, [D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)*). There is no visual drag-and-wire mode; the Synapse editor
   offers blocks (functions and snippets) to insert into the script instead.
-- **Inputs** are Signals or other Synapses' outputs, each given a variable name inside the Synapse. *Krondor,
+- **Inputs** are Signals and the Vizlet's size, each given a name inside the Synapse. *Krondor,
   2026-12-05 (Render 10):* an input has a **label** (any text, shown on the node) and a **variable** (a StarCalc
   name, what formulas read). *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* wiring a Signal onto a Synapse, or onto its
   "+ add input", creates the input, its label taken from the Signal ("Axis 1", or the Signal's user-given name) and
@@ -228,104 +228,87 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   formula; from then on it stays fixed, so formulas keep working. *Alan, 2026-12-12
   ([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name), built in Render slice
   13b, 2026-12-14):* label and variable become one name, the one formulas read. A wired input is named by its source
-  (a Signal by its user-given name, else `Axis1`; a Synapse output by its name) and follows it, its Synapse's
+  (a Signal by its user-given name, else `Axis1`) and follows it, its Synapse's
   formulas with it; an unwired input is named by hand, and renaming it updates the formulas. Two wired inputs that
-  want one name get the device ID (`D3344_080E2000_Axis1`) or the source Synapse's name in front; a name still taken,
-  by a local too, gets `_2`. Output names are StarCalc names as well. Inputs can come
+  want one name get the device ID (`D3344_080E2000_Axis1`) in front; a name still taken,
+  by a Variable too, gets `_2`. Inputs can come
   from different devices: a stick on one device and a twist rudder on another can feed one Synapse.
 - **Input defaults** (*Alan, 2026-12-04*). Every number or on/off input on a Synapse has a **default the user sets**
   (number: 0 unless set; on/off: off unless set). An input with nothing wired reads its default. A placeholder Signal
   feeds the input nothing, so the input reads its default until a real Signal replaces the placeholder
   ([Placeholder Signals](#placeholder-signals)). Colour inputs default to white and text inputs to empty text
   (D29).
-- **Outputs** are named and typed (number, boolean, colour or text), plus **Draw** (a visual object) on a Synapse
-  that takes Engrams ([Engrams and slots](#engrams-and-slots)).
+- **Only the drawing comes out** ([D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)), of a Synapse
+  that takes Engrams ([Engrams and property rows](#engrams-and-property-rows)). No value goes from one Synapse to another.
 - **Data flow only.** The graph carries values; it has no events or flow control. A condition is a StarCalc
   expression (`a ? b : c`) inside a Synapse.
-- **Synapses feed Synapses.** A loop is an error shown in the editor, never at run time.
+- **Synapses chain.** A drawing goes from one Synapse into another. A loop is an error shown in the editor, never at run time.
 - **Window-independent.** Window variables (`width`, `height`, `centerX`, `centerY`, `aspectRatio`) are not
   available in a Synapse; `time` and `deltaTime` are.
-- **State.** Stateful functions such as `smooth()` and `rising()` keep their state per Synapse. A local never
+- **State.** Stateful functions such as `smooth()` and `rising()` keep their state per Synapse. A Variable never
   remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
   source (a chat Signal keeps its last lines) or inside a built-in function.
 
-### Sensory and Motor
+### Live and Static
 
-> **Replaced for 0.5** by one kind of Synapse ([D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)), in slice 5 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. A NeuroNode is still Live when a Signal or a plugin reaches it.
+There is one kind of Synapse ([D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), built 2026-12-25;
+before that they were Sensory, Motor or plain). A NeuroNode is **Live** when a Signal reaches a Synapse whose drawing goes
+into it, straight or through other Synapses, and **Static** otherwise.
 
-The kind is worked out from what is plugged into the Synapse, never set by hand. *Alan, 2026-12-13
-([D43](DECISIONS.md#d43-graph-connections-are-puzzle-pieces-a-pins-name-is-its-formula-name); built 2026-12-16,
-Render and editor slice 13c):* three kinds. A new Synapse is empty, so it starts plain.
+### Engrams and property rows
 
-| Kind | What is plugged in | Makes a NeuroNode Live? |
-|---|---|---|
-| **Sensory Synapse** | at least one Signal, directly or through another Synapse, with or without Engrams | yes |
-| **Motor Synapse** | an Engram (straight from an Engram, or another Synapse's drawing), no Signal | no; usable on Static and Live layers |
-| **Plain Synapse** | neither: it may still compute outputs from `time` and constants (Pulse, Breathe) for other Synapses | no |
+> **Partly replaced for 0.5** by Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 9, 15 and 18 of the [refactor brief](build-plan/refactor.md): the Synapse's own X, Y, Rotation, Opacity and Glow go. Do not build more of those five. The rest is how the app works since slice 5 (2026-12-25).
 
-*Alan, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):* the title bar's kind tag reads SYNAPSE (no Engram), MOTOR SYNAPSE (an Engram only)
-or SENSORY SYNAPSE (an Engram and a Signal). A plain Synapse with only outputs is a **constants Synapse**
-(`AxesMultiplier = 200`); it takes no Signals. Plugged into another Synapse's "drop an Engram here" socket, its output
-names can be read in any of that Synapse's row formulas. A row takes one Signal.
-
-### Engrams and slots
-
-> **Replaced for 0.5** by the Synapse properties box ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)), Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 5, 6, 9, 15, 17 and 18 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The edge as the limit, memory for each Engram, chaining and one Engram feeding several Synapses stand.
-
-*Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)).*
+*Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) and
+2026-12-22 ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)).*
 
 An **Engram** is a stored drawing: a shape and its base look ([Engrams](vizlet-and-node-system.md#engrams)). It has
 no input pins. A Synapse is where it is moved and changed:
 
-- **Object pins.** A Synapse takes one or more Engrams on Object pins, beside its Signal inputs. With two Objects,
-  Object 1 is drawn on top.
-- **Slots** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings), replacing the seven slots of D29 and Model slice 1*). Each slot
-  holds one StarCalc formula, and a **blank slot keeps the Engram's value**. Every Synapse has **X, Y, Rotation,
-  Colour, Glow, Opacity and Text** (Text fills a Text Engram's words from a text Signal: `Text = Chat`). Beside
-  them it has the **settings of the shapes on its Object pins, by name** (a Rectangle's Width, an Arc's Radius): a
-  setting drives every Engram on the Synapse whose shape has a setting of that name, and the others ignore it. A
-  setting slot called `Fill` reaches every Engram, since every shape has Fill (*Krondor, 2026-12-11,
-  [D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)*). All Engrams on a Synapse's Object
-  pins get the same changes; different movement needs separate Synapses.
-- **Formula names.** Inside a slot, the Synapse's inputs are plain names, their variables (`Axis1`), never the
-  Signal wired to them. `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`,
-  `engram.Radius`). Examples: `X = Axis1`, `Y = Axis2`; `Width = Throttle * 200`;
-  `Colour = (Axis + 1) / 2 > 0.9 ? #FF0000 : engram.Colour`. Names are one word with capitals, like input
-  variables (`engram.OuterRadius`). Angles in slots are degrees, clockwise from right (D33). `engram` exists only
-  in slots: locals and outputs run once per Synapse, not once per Engram.
-- **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A slot runs once for every Engram on the Object pins, and its
-  `smooth()` and `rising()` calls remember separately for each. A slot that reads a setting an Engram does not
+- **Engram notches.** A Synapse takes one or more Engrams, or drawings of other Synapses. The first is drawn on top.
+- **In Synapse switches.** Each property of an Engram has a switch. On, it is a **property row** in the box Synapse
+  properties, and the Synapse may change it. Off, the Engram's own value applies. A row changes only the Engrams whose
+  switch is on. X, Y, Rotation, Glow and Opacity are the Synapse's own and always rows.
+- **A row with nothing on it** changes nothing and shows the value from the Engram's node. X, Y and Rotation have none.
+- **Signals on a row.** The first Signal gives the row its formula, by the table below. Every further Signal, of any type,
+  is listed under it and changes nothing until the formula uses it. Example: Rotation with two axes,
+  `deg(atan2(StickY, StickX))`. × takes one Signal off.
+
+| Row | An axis or a number | A button | Text | A colour |
+|---|---|---|---|---|
+| Number | the value | 0 or 1 | refused | refused |
+| On/off | on above 0 | on while pressed | refused | refused |
+| Colour | from the Engram's colour (−1) to the picked one (1) | the picked colour while pressed | refused | the colour |
+| Text | the number with two decimals | "on" or "off" | the text | refused |
+
+- **Formula names.** Inside a formula, the Synapse's inputs and Variables are plain names (`Axis1`).
+  `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`, `engram.Width`), whether its
+  switch is on or not. Examples: `X = Axis1`; `Width = Throttle * 200`;
+  `Colour = Throttle > 0.9 ? #FF0000 : engram.Colour`. Names are one word with capitals. For the look they are `Visible`,
+  `Fill`, `Colour`, `FillAlpha`, `OutlineOn`, `Outline` (its thickness), `OutlineColour` and `OutlineAlpha`. Angles are
+  degrees, clockwise from right (D33). `engram` exists only in property rows: Variables run once per Synapse, not once
+  per Engram.
+- **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A formula runs once for every Engram it changes, and its
+  `smooth()` and `rising()` calls remember separately for each. One that reads a setting an Engram does not
   have fails for that Engram only, with a warning in Problems. Reading a gradient Engram's `engram.Colour` keeps
   that Engram's own value, gradient included, without a warning.
-- **X and Y units.** *From Render 13e ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):
-  Normalised is called **Fit** in the UI, and each X and Y row on the node has its own units button.* X and Y each
-  have a **Units** dropdown, saved with the Synapse. **Normalised** (the default): 1
-  is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a non-square NeuroNode
+- **X and Y units.** Each of the two rows has a button, saved with the Synapse ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)). **Fit** (the default): 1
+  is the window's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a window that is not square
   turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`X = Axis1 * 200`).
   Filling only X, or only Y, locks movement to one direction. Positive X is right, positive Y is down. Shape settings
   are in logical pixels.
 - **The edge is the limit** (*Alan, 2026-12-12, [D42](DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)).
-  After the last Synapse, the point X and Y place stops at the NeuroNode's edge. Between chained Synapses it is not
-  limited. `engram.X` and `engram.Y` are in the Units of the slot that reads them, so `X = engram.X` never moves an
+  After the last Synapse, the point X and Y place stops at the window's edge. Between chained Synapses it is not
+  limited. `engram.X` and `engram.Y` are in the Units of the row that reads them, so `X = engram.X` never moves an
   Engram.
-- **Script.** When one formula per slot is not enough, the Synapse holds a longer StarCalc script, run before the
-  slots: its pins feed variables and its results fill the slots (script only, [D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)). *D29:* the
-  script **is the Synapse's locals** shown as text (named values in order, each able to use the ones above it).
-  Simple formulas are typed on the node or in the right panel; double-clicking a Synapse opens the **Synapse
-  editor**, a bigger code view in its own tab or window, with live values and insertable blocks (D34).
-- **Bars** (*D33*). There is no Bar type and no fill slot: a bar is a shape preset whose length a Synapse drives.
-  A colour that changes with the amount is the Colour slot's job (`lerp(#00FF00, #FF0000, Throttle)`); a gradient
-  across the shape is the Engram's alone: a Synapse never changes it, but its Colour slot can replace it with a
-  plain colour.
-- **Draw output.** The changed Engram. It goes to a NeuroNode's Draw pin, or to another Synapse's Object pin, so
-  changes chain: **XY Position** (X, Y and glow) → **Edge Warning** (colour) → the Stick Dot NeuroNode.
+- **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient across the shape is the Engram's
+  alone: a Synapse never changes it, but a colour row can replace it with a plain colour.
+- **Chains.** The drawing goes to a NeuroNode or into another Synapse: **XY Position** (X, Y and glow) →
+  **Edge Warning** (colour) → the Stick Dot NeuroNode. The later one wins, and an empty row changes nothing.
 - **Straight into a NeuroNode** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*). An Engram can also go
   straight into a NeuroNode's Draw pin, for a completely static drawing such as a background, drawn exactly as
-  stored. A Signal never can. Anything animated or scripted goes Engram → Motor Synapse → NeuroNode.
+  stored. A Signal never can.
 - **One Engram, several Synapses.** An Engram can feed any number of Synapses; each changes its own copy.
-- **Motor Synapses** feed slots the same way: Breathe's output wired to a Synapse's Glow pin, used in its glow slot.
-- **Kind.** A Synapse that takes Engrams is Motor, or Sensory once a Signal reaches it. An Engram reads nothing,
-  so it never makes a Synapse Sensory.
 
 ### Where Synapses live
 
@@ -345,8 +328,8 @@ exported, so it works on another PC.
 StarVizion does not recalculate everything every frame:
 
 1. The input layer publishes the Signals that changed.
-2. Synapses that read a changed Signal or a changed Synapse output re-evaluate, in dependency order. A Synapse whose
-   output comes out the same as before does not pass the change on.
+2. Synapses that read a changed Signal, or whose Engrams changed in an earlier Synapse, re-evaluate, in dependency order.
+   A Synapse whose drawing comes out the same as before does not pass the change on.
 3. A Vizlet is redrawn, whole, when an Engram on one of its shown NeuroNodes changed. NeuroNodes evaluate nothing
    ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)). Caching
    Static layers comes later.
@@ -361,11 +344,9 @@ chosen ([StarCalc — Helper Functions](starcalc-expression-engine.md#helper-fun
 
 ## Failures
 
-A Synapse output that fails keeps its last good value, or its type's default if it never succeeded (0, off, white or
-empty text, as for an unwired input; *Alan, 2026-12-11*), by the rules in [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)). Everything downstream
-keeps working with that value. The Synapse is listed in the Editor's Problems panel with a jump to it in the graph.
-A slot that fails keeps its last good value for that Engram, or else the Engram's own value, and is listed the same
-way ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling), D41). A Signal whose device was never
+A property row whose formula fails keeps its last good value for that Engram, or else the Engram's own value, by the rules
+in [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling) (D41). Everything downstream keeps working with
+that value. The Synapse is listed in the Editor's Problems panel with a jump to it in the graph. A Signal whose device was never
 seen since StarVizion started reads the input's default.
 
 ## Performance
@@ -382,7 +363,7 @@ the bottom bar shows Synapse evaluations and window redraws per second; both are
 
 | Library | What it holds |
 |---|---|
-| **Template Library** | Ships with StarVizion, read-only: template Synapses (Sensory and Motor), NeuroNodes and Vizlets, plus Vizlet templates shipped by plugins |
+| **Template Library** | Ships with StarVizion, read-only: template Synapses, NeuroNodes and Vizlets, plus Vizlet templates shipped by plugins |
 | **User Library** | Copies of templates the user has used, and everything they build |
 
 - **Using a template makes a copy** in the User Library. Copying a Vizlet template copies the NeuroNodes and Synapses
@@ -397,8 +378,6 @@ the bottom bar shows Synapse evaluations and window redraws per second; both are
 
 ## Open
 
-- Whether an expression may name a Synapse output directly (`StabilizedPitch.value`); that needs `.` in names, which
-  the lexer does not allow.
 - Which further stateful helpers ship (`deadband`, `hysteresis`, `falling`, `hold`, `rate`, `average`). `rising` is
   decided and `toggle` is dropped (D33).
 - Whether every typed Synapse must convert to a graph and back without loss.

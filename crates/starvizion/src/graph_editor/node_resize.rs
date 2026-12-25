@@ -3,7 +3,7 @@
 //! it. Every other node fits what it shows.
 //!
 //! egui-snarl fits each node to what it shows and has no size of its own. The Synapse's title bar
-//! and its two halves are drawn at the width asked for (`synapse_node`), and room under the last
+//! and its rows are drawn at the width asked for (`synapse_node`), and room under the last
 //! row makes it as tall. Dragged smaller than its title and row icons need, its edge stops there,
 //! as a window's does at its smallest.
 

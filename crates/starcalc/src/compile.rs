@@ -1095,7 +1095,7 @@ mod tests {
             .to_string();
         assert_eq!(
             in_sweep,
-            "`smooth()` cannot be used in a Parametric x or y; use it in a local"
+            "`smooth()` cannot be used in a Parametric x or y; use it in a Variable"
         );
     }
 }

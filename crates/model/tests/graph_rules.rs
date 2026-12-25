@@ -1,12 +1,12 @@
 //! The rules a Vizlet's graph follows: which wires it refuses, the order it evaluates in, and
-//! what it derives (Sensory or Motor, Live or Static), shown on the mockup's Stick Dot chain.
+//! what it derives (Live or Static), shown on the mockup's Stick Dot chain.
 
 use std::num::NonZeroU16;
 
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look,
     NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Section, SignalKind,
-    SourceSignal, Synapse, SynapseKind, ValueType, button_group,
+    SourceSignal, Synapse, ValueType, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -63,11 +63,6 @@ impl Bench {
         self.graph.connect(from, to, &self.library)
     }
 
-    fn synapse_kind(&self, node: NodeId) -> SynapseKind {
-        let analysis = self.graph.analyse(&self.library).unwrap();
-        analysis.synapse_kind(node).unwrap()
-    }
-
     fn neuronode_mode(&self, node: NodeId) -> NeuroNodeMode {
         let analysis = self.graph.analyse(&self.library).unwrap();
         analysis.neuronode_mode(node).unwrap()
@@ -106,7 +101,6 @@ struct XyPosition {
     node: NodeId,
     x: PinId,
     y: PinId,
-    glow: PinId,
     object: PinId,
 }
 
@@ -114,7 +108,6 @@ fn xy_position(bench: &mut Bench) -> XyPosition {
     let mut synapse = Synapse::new("XY Position");
     let x = synapse.add_input("X", ValueType::Number);
     let y = synapse.add_input("Y", ValueType::Number);
-    let glow = synapse.add_input("Glow", ValueType::Number);
     let object = synapse.add_object();
     synapse.slots.x = Some("X".to_owned());
     synapse.slots.y = Some("Y".to_owned());
@@ -122,7 +115,6 @@ fn xy_position(bench: &mut Bench) -> XyPosition {
         node: bench.synapse(synapse),
         x,
         y,
-        glow,
         object,
     }
 }
@@ -135,15 +127,8 @@ fn engram_changer(bench: &mut Bench, name: &str) -> (NodeId, PinId) {
     (bench.synapse(synapse), object)
 }
 
-/// Breathe: a Plain Synapse reading only time.
-fn breathe(bench: &mut Bench) -> (NodeId, PinId) {
-    let mut synapse = Synapse::new("Breathe");
-    let glow = synapse.add_output("Glow", ValueType::Number, "(sin(time) + 1) / 2");
-    (bench.synapse(synapse), glow)
-}
-
 #[test]
-fn a_signal_makes_its_synapse_sensory_and_the_neuronode_it_draws_on_live() {
+fn a_signal_makes_the_neuronode_its_synapse_draws_on_live() {
     let mut bench = Bench::new();
     let axis = bench.signal(SignalKind::Axis, 1);
     let xy = xy_position(&mut bench);
@@ -155,52 +140,39 @@ fn a_signal_makes_its_synapse_sensory_and_the_neuronode_it_draws_on_live() {
         .unwrap();
     bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
 
-    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Sensory);
     assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
 }
 
 #[test]
-fn a_neuronode_changed_only_by_motor_synapses_stays_static() {
+fn a_neuronode_no_signal_reaches_stays_static() {
     let mut bench = Bench::new();
-    let (breathe, glow_out) = breathe(&mut bench);
     let xy = xy_position(&mut bench);
     let halo = bench.engram("Blue Halo");
     let layer = bench.neuronode("Halo");
-    bench
-        .connect(pin(breathe, glow_out), pin(xy.node, xy.glow))
-        .unwrap();
     bench.connect(fixed(halo), pin(xy.node, xy.object)).unwrap();
     bench.connect(fixed(xy.node), fixed(layer)).unwrap();
 
-    assert_eq!(bench.synapse_kind(breathe), SynapseKind::Plain);
-    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Motor);
     assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
 }
 
 #[test]
-fn a_live_neuronode_can_also_take_a_motor_synapse() {
+fn a_synapse_without_a_signal_before_one_with_a_signal_leaves_the_neuronode_live() {
     let mut bench = Bench::new();
     let axis = bench.signal(SignalKind::Axis, 2);
-    let (breathe, glow_out) = breathe(&mut bench);
+    let (tint, object) = engram_changer(&mut bench, "Tint");
     let xy = xy_position(&mut bench);
     let circle = bench.engram("Orange Circle");
     let stick_dot = bench.neuronode("Stick Dot");
     bench.connect(axis, pin(xy.node, xy.y)).unwrap();
-    bench
-        .connect(pin(breathe, glow_out), pin(xy.node, xy.glow))
-        .unwrap();
-    bench
-        .connect(fixed(circle), pin(xy.node, xy.object))
-        .unwrap();
+    bench.connect(fixed(circle), pin(tint, object)).unwrap();
+    bench.connect(fixed(tint), pin(xy.node, xy.object)).unwrap();
     bench.connect(fixed(xy.node), fixed(stick_dot)).unwrap();
 
-    assert_eq!(bench.synapse_kind(breathe), SynapseKind::Plain);
-    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Sensory);
     assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
 }
 
 #[test]
-fn an_engram_never_makes_a_synapse_sensory_or_a_neuronode_live() {
+fn an_engram_never_makes_a_neuronode_live() {
     let mut bench = Bench::new();
     let (tint, object) = engram_changer(&mut bench, "Tint");
     let circle = bench.engram("Orange Circle");
@@ -211,43 +183,8 @@ fn an_engram_never_makes_a_synapse_sensory_or_a_neuronode_live() {
     bench.connect(fixed(tint), fixed(tinted)).unwrap();
     bench.connect(fixed(grid), fixed(grid_layer)).unwrap();
 
-    assert_eq!(bench.synapse_kind(tint), SynapseKind::Motor);
     assert_eq!(bench.neuronode_mode(tinted), NeuroNodeMode::Static);
     assert_eq!(bench.neuronode_mode(grid_layer), NeuroNodeMode::Static);
-}
-
-#[test]
-fn a_synapse_is_plain_until_an_engram_makes_it_motor_and_a_signal_sensory() {
-    let mut bench = Bench::new();
-    let xy = xy_position(&mut bench);
-    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Plain);
-
-    let circle = bench.engram("Orange Circle");
-    bench
-        .connect(fixed(circle), pin(xy.node, xy.object))
-        .unwrap();
-    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Motor);
-
-    let button = bench.signal(SignalKind::Button, 1);
-    let mut pressed = Synapse::new("Pressed");
-    let on = pressed.add_input("Button1", ValueType::Boolean);
-    let pressed = bench.synapse(pressed);
-    bench.connect(button, pin(pressed, on)).unwrap();
-    assert_eq!(bench.synapse_kind(pressed), SynapseKind::Sensory);
-}
-
-#[test]
-fn a_synapses_drawing_makes_the_next_synapse_motor() {
-    let mut bench = Bench::new();
-    let (tint, object) = engram_changer(&mut bench, "Tint");
-    let (edge_warning, next_object) = engram_changer(&mut bench, "Edge Warning");
-    let circle = bench.engram("Orange Circle");
-    bench.connect(fixed(circle), pin(tint, object)).unwrap();
-    bench
-        .connect(fixed(tint), pin(edge_warning, next_object))
-        .unwrap();
-
-    assert_eq!(bench.synapse_kind(edge_warning), SynapseKind::Motor);
 }
 
 #[test]
@@ -305,7 +242,6 @@ fn a_chain_of_synapses_carries_data_through_to_the_neuronode() {
         .connect(fixed(edge_warning), fixed(stick_dot))
         .unwrap();
 
-    assert_eq!(bench.synapse_kind(edge_warning), SynapseKind::Sensory);
     assert_eq!(bench.neuronode_mode(stick_dot), NeuroNodeMode::Live);
 }
 
@@ -338,26 +274,18 @@ fn the_evaluation_order_puts_every_node_after_what_feeds_it() {
 #[test]
 fn a_wire_that_would_close_a_loop_is_refused_naming_the_nodes() {
     let mut bench = Bench::new();
-    let mut first = Synapse::new("First");
-    let first_in = first.add_input("a", ValueType::Number);
-    let first_out = first.add_output("out", ValueType::Number, "a");
-    let mut second = Synapse::new("Second");
-    let second_in = second.add_input("b", ValueType::Number);
-    let second_out = second.add_output("out", ValueType::Number, "b");
-    let first = bench.synapse(first);
-    let second = bench.synapse(second);
-    bench
-        .connect(pin(first, first_out), pin(second, second_in))
-        .unwrap();
+    let (first, first_in) = engram_changer(&mut bench, "First");
+    let (second, second_in) = engram_changer(&mut bench, "Second");
+    bench.connect(fixed(first), pin(second, second_in)).unwrap();
 
-    let closing = bench.connect(pin(second, second_out), pin(first, first_in));
+    let closing = bench.connect(fixed(second), pin(first, first_in));
     assert_eq!(
         closing,
         Err(GraphError::Loop {
             nodes: vec!["First".to_owned(), "Second".to_owned()]
         })
     );
-    let into_itself = bench.connect(pin(first, first_out), pin(first, first_in));
+    let into_itself = bench.connect(fixed(first), pin(first, first_in));
     assert!(matches!(into_itself, Err(GraphError::Loop { .. })));
 }
 
@@ -395,7 +323,7 @@ fn an_input_takes_one_wire_only() {
 #[test]
 fn a_synapse_without_an_object_pin_has_no_draw_output() {
     let mut bench = Bench::new();
-    let (breathe, _) = breathe(&mut bench);
+    let breathe = bench.synapse(Synapse::new("Breathe"));
     let layer = bench.neuronode("Glow Layer");
 
     let draw = bench.connect(fixed(breathe), fixed(layer));
@@ -527,26 +455,22 @@ fn a_moved_node_keeps_its_new_position() {
 #[test]
 fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
     let mut bench = Bench::new();
-    let axis = bench.signal(SignalKind::Axis, 1);
-    let mut deadband = Synapse::new("Deadband");
-    let input = deadband.add_input("x", ValueType::Number);
-    let output = deadband.add_output("Out", ValueType::Number, "x");
-    let deadband_id = deadband.id();
-    let deadband = bench.synapse(deadband);
-    let xy = xy_position(&mut bench);
-    bench.connect(axis, pin(deadband, input)).unwrap();
-    bench
-        .connect(pin(deadband, output), pin(xy.node, xy.x))
-        .unwrap();
-    bench
-        .connect(pin(deadband, output), pin(xy.node, xy.y))
-        .unwrap();
+    let circle = bench.engram("Orange Circle");
+    let mut tint = Synapse::new("Tint");
+    let input = tint.add_object();
+    let tint_id = tint.id();
+    let tint = bench.synapse(tint);
+    let layers = [bench.neuronode("Left"), bench.neuronode("Right")];
+    bench.connect(fixed(circle), pin(tint, input)).unwrap();
+    for layer in layers {
+        bench.connect(fixed(tint), fixed(layer)).unwrap();
+    }
 
-    assert!(bench.graph.remove_pin_wires(deadband_id, Port::Pin(output)));
+    assert!(bench.graph.remove_pin_wires(tint_id, Port::Fixed));
 
     assert_eq!(bench.graph.wires().len(), 1);
-    assert_eq!(bench.graph.wires()[0].to, pin(deadband, input));
-    assert!(!bench.graph.remove_pin_wires(deadband_id, Port::Pin(output)));
+    assert_eq!(bench.graph.wires()[0].to, pin(tint, input));
+    assert!(!bench.graph.remove_pin_wires(tint_id, Port::Fixed));
 }
 
 /// One of the Vizlet node's outputs.
@@ -589,7 +513,7 @@ fn the_vizlet_size_wires_into_a_synapse_that_draws_on_the_same_vizlet() {
 #[test]
 fn the_vizlet_size_is_a_number_read_only() {
     let mut bench = Bench::new();
-    let (breathe, glow) = breathe(&mut bench);
+    let axis = bench.signal(SignalKind::Axis, 1);
     let library = &bench.library;
     for port in [Port::VizletWidth, Port::VizletHeight] {
         assert_eq!(
@@ -597,7 +521,7 @@ fn the_vizlet_size_is_a_number_read_only() {
             Ok(starvizion_model::PinType::Value(ValueType::Number))
         );
     }
-    for port in [Port::Fixed, Port::Pin(glow)] {
+    for port in [Port::Fixed, axis.port] {
         assert!(
             matches!(
                 bench.graph.output_type(vizlet(port), library),
@@ -607,7 +531,7 @@ fn the_vizlet_size_is_a_number_read_only() {
         );
     }
 
-    let into_vizlet = bench.connect(pin(breathe, glow), vizlet(Port::VizletWidth));
+    let into_vizlet = bench.connect(axis, vizlet(Port::VizletWidth));
 
     assert!(
         matches!(&into_vizlet, Err(GraphError::NoSuchInput { node }) if node == "the Vizlet"),
@@ -617,7 +541,7 @@ fn the_vizlet_size_is_a_number_read_only() {
 }
 
 #[test]
-fn the_vizlet_size_neither_makes_a_synapse_sensory_nor_a_neuronode_live() {
+fn the_vizlet_size_does_not_make_a_neuronode_live() {
     let mut bench = Bench::new();
     let xy = xy_position(&mut bench);
     let dot = bench.engram("Dot");
@@ -629,7 +553,6 @@ fn the_vizlet_size_neither_makes_a_synapse_sensory_nor_a_neuronode_live() {
         .connect(vizlet(Port::VizletWidth), pin(xy.node, xy.x))
         .unwrap();
 
-    assert_eq!(bench.synapse_kind(xy.node), SynapseKind::Motor);
     assert_eq!(bench.neuronode_mode(layer), NeuroNodeMode::Static);
 }
 
@@ -667,7 +590,6 @@ fn a_youtube_field_wires_into_an_input_of_its_type_only() {
         refused.to_string(),
         "YouTube superchat.author gives text, but Banner takes a number"
     );
-    assert_eq!(bench.synapse_kind(node), SynapseKind::Sensory);
 }
 
 #[test]

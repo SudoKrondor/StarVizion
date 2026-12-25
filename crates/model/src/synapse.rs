@@ -1,11 +1,11 @@
-//! A Synapse: StarCalc that shapes Signals and, through its slots, moves and changes the Engrams
-//! wired into it (`docs/signals-and-synapses.md`, Synapses and Engrams and slots; D26, D29, D33).
+//! A Synapse: StarCalc that, through its slots, moves and changes the Engrams wired into it with
+//! Signals (`docs/signals-and-synapses.md`, Engrams and property rows; D26, D29, D33, D72).
 //!
 //! Everything StarCalc is stored as source text and is compiled by the app, never here.
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Engram, SynapseId};
+use crate::SynapseId;
 
 /// One Synapse. It belongs to one Vizlet (D77).
 ///
@@ -18,9 +18,9 @@ pub struct Synapse {
     pub(crate) inputs: Vec<ValueInput>,
     /// Object pins, top first: with two Objects, the first is drawn on top.
     pub(crate) objects: Vec<PinId>,
-    /// The Script view: named values in order, each able to read the ones above it (D29).
+    /// Called Variables on screen: named values in order, each able to read the ones above it
+    /// (D29).
     pub locals: Vec<Local>,
-    pub(crate) outputs: Vec<ValueOutput>,
     pub slots: Slots,
     pub(crate) next_pin: u32,
 }
@@ -41,7 +41,7 @@ pub enum ValueType {
     Text,
 }
 
-/// A named input that reads a value: a Signal or another Synapse's output.
+/// A named input that reads a value: a Signal, a data source's field or the Vizlet's size.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueInput {
     pub(crate) id: PinId,
@@ -61,19 +61,9 @@ pub struct Local {
     pub expression: String,
 }
 
-/// A named, typed output and the StarCalc that computes it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ValueOutput {
-    pub(crate) id: PinId,
-    /// The label on the node: any text. Nothing reads an output by name; a wire carries it.
-    pub name: String,
-    pub value_type: ValueType,
-    pub expression: String,
-}
-
-/// What a Synapse changes on each Engram wired into it: one StarCalc formula per slot, `None`
-/// (blank) keeping the Engram's own value (D33). All Engrams on its Object pins get the same
-/// changes.
+/// What a Synapse changes on the Engrams wired into it: one StarCalc formula per slot, `None`
+/// (blank) keeping the Engram's own value (D33). An Engram's own property is changed only while
+/// its In Synapse switch is on ([`crate::Engram::in_synapse`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Slots {
     /// Places the Engram's size anchor across, from the centre.
@@ -89,15 +79,15 @@ pub struct Slots {
     pub opacity: Option<String>,
     /// A Text Engram's words, such as `Chat` from a text Signal.
     pub text: Option<String>,
-    /// Shape settings driven by name, such as `Width`: each reaches the Engrams whose shape has a
-    /// setting of that name ([`Engram::has_setting`]). Only filled ones are kept.
+    /// The Engram's other properties by name, such as `Width` or `FillAlpha`. Only filled ones
+    /// are kept.
     pub settings: Vec<SettingSlot>,
-    /// The Signal or value plugged onto each row of the Synapse node's Engram properties box, one
-    /// per row (D48). The slot's formula reads the input; typed by hand it stays the row's.
+    /// The Signals and values plugged onto the rows of the Synapse properties box (D48). A row
+    /// can have several, first the one that drives it while it has no formula of its own.
     pub rows: Vec<RowInput>,
 }
 
-/// A row of the Engram properties box with a Signal or another Synapse's value on it (D48).
+/// A Signal or a value on a row of the Synapse properties box (D48).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowInput {
     /// The field the row drives, as formulas name it: `X`, `Colour`, `CornerRadius`.
@@ -117,6 +107,15 @@ pub const FIELD_COLOUR: &str = "Colour";
 pub const FIELD_GLOW: &str = "Glow";
 pub const FIELD_OPACITY: &str = "Opacity";
 pub const FIELD_TEXT: &str = "Text";
+pub const FIELD_VISIBLE: &str = "Visible";
+pub const FIELD_FILL: &str = "Fill";
+pub const FIELD_FILL_ALPHA: &str = "FillAlpha";
+/// Whether there is an outline.
+pub const FIELD_OUTLINE_ON: &str = "OutlineOn";
+/// The outline's thickness, as the mockup names it.
+pub const FIELD_OUTLINE: &str = "Outline";
+pub const FIELD_OUTLINE_COLOUR: &str = "OutlineColour";
+pub const FIELD_OUTLINE_ALPHA: &str = "OutlineAlpha";
 
 /// What 1 means in an X or Y slot (D33; "Fit", D48).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,13 +137,6 @@ pub struct SettingSlot {
 }
 
 impl Slots {
-    /// The setting slots that reach `engram`: those naming a setting its shape has, and Fill.
-    pub fn settings_for<'a>(&'a self, engram: &Engram) -> impl Iterator<Item = &'a SettingSlot> {
-        self.settings
-            .iter()
-            .filter(|slot| engram.has_setting(&slot.name))
-    }
-
     /// The formula driving the setting called `name`, if one does.
     pub fn setting(&self, name: &str) -> Option<&str> {
         self.settings
@@ -184,14 +176,9 @@ impl Slots {
         *slot = formula.map(str::to_owned);
     }
 
-    /// What is plugged onto the row driving `field`, if anything.
-    pub fn row(&self, field: &str) -> Option<&RowInput> {
-        self.rows.iter().find(|row| row.field == field)
-    }
-
-    /// The row the value input `input` is plugged onto, if it is on one.
-    pub fn row_of(&self, input: PinId) -> Option<&RowInput> {
-        self.rows.iter().find(|row| row.input == input)
+    /// What is plugged onto the row driving `field`, the first dropped first.
+    pub fn row(&self, field: &str) -> impl Iterator<Item = &RowInput> {
+        self.rows.iter().filter(move |row| row.field == field)
     }
 
     /// Fills the setting slot called `name` with `formula`, or empties it when `formula` is
@@ -216,16 +203,9 @@ impl Slots {
 pub enum SynapsePin {
     Input(ValueType),
     Object,
-    Output(ValueType),
 }
 
 impl ValueInput {
-    pub fn id(&self) -> PinId {
-        self.id
-    }
-}
-
-impl ValueOutput {
     pub fn id(&self) -> PinId {
         self.id
     }
@@ -252,7 +232,6 @@ impl Synapse {
             inputs: Vec::new(),
             objects: Vec::new(),
             locals: Vec::new(),
-            outputs: Vec::new(),
             slots: Slots::default(),
             next_pin: 0,
         }
@@ -268,10 +247,6 @@ impl Synapse {
 
     pub fn objects(&self) -> &[PinId] {
         &self.objects
-    }
-
-    pub fn outputs(&self) -> &[ValueOutput] {
-        &self.outputs
     }
 
     /// Whether the Synapse has a Draw output: it does exactly when it takes an Engram.
@@ -299,38 +274,20 @@ impl Synapse {
         id
     }
 
-    /// Adds a typed output computed by `expression`.
-    pub fn add_output(&mut self, name: &str, value_type: ValueType, expression: &str) -> PinId {
-        let id = self.next_pin_id();
-        self.outputs.push(ValueOutput {
-            id,
-            name: name.to_owned(),
-            value_type,
-            expression: expression.to_owned(),
-        });
-        id
-    }
-
     /// The value input with this id, to rename, retype or give a new default. Its id stays.
     pub fn input_mut(&mut self, id: PinId) -> Option<&mut ValueInput> {
         self.inputs.iter_mut().find(|input| input.id == id)
-    }
-
-    /// The value output with this id, to rename, retype or give a new expression. Its id stays.
-    pub fn output_mut(&mut self, id: PinId) -> Option<&mut ValueOutput> {
-        self.outputs.iter_mut().find(|output| output.id == id)
     }
 
     /// Removes the pin with this id, whichever kind it is. Returns whether the Synapse had it. The
     /// wires to it are the graph's to remove ([`crate::Graph::remove_pin_wires`]); its id is never
     /// given to another pin.
     pub fn remove_pin(&mut self, id: PinId) -> bool {
-        let before = self.inputs.len() + self.objects.len() + self.outputs.len();
+        let before = self.inputs.len() + self.objects.len();
         self.inputs.retain(|input| input.id != id);
         self.objects.retain(|&object| object != id);
-        self.outputs.retain(|output| output.id != id);
         self.slots.rows.retain(|row| row.input != id);
-        before != self.inputs.len() + self.objects.len() + self.outputs.len()
+        before != self.inputs.len() + self.objects.len()
     }
 
     /// What the pin with this id is, if this Synapse has it.
@@ -338,13 +295,7 @@ impl Synapse {
         if let Some(input) = self.inputs.iter().find(|input| input.id == id) {
             return Some(SynapsePin::Input(input.value_type));
         }
-        if self.objects.contains(&id) {
-            return Some(SynapsePin::Object);
-        }
-        self.outputs
-            .iter()
-            .find(|output| output.id == id)
-            .map(|output| SynapsePin::Output(output.value_type))
+        self.objects.contains(&id).then_some(SynapsePin::Object)
     }
 
     fn next_pin_id(&mut self) -> PinId {
@@ -363,13 +314,8 @@ mod tests {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("x", ValueType::Number);
         let object = synapse.add_object();
-        let out = synapse.add_output("Distance", ValueType::Number, "sqrt(x^2)");
         assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Number)));
         assert_eq!(synapse.pin(object), Some(SynapsePin::Object));
-        assert_eq!(
-            synapse.pin(out),
-            Some(SynapsePin::Output(ValueType::Number))
-        );
         assert_eq!(synapse.pin(PinId(99)), None);
     }
 
@@ -397,15 +343,14 @@ mod tests {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("x", ValueType::Number);
         let object = synapse.add_object();
-        let out = synapse.add_output("Out", ValueType::Number, "x");
 
-        for pin in [x, object, out] {
+        for pin in [x, object] {
             assert!(synapse.remove_pin(pin));
             assert_eq!(synapse.pin(pin), None);
             assert!(!synapse.remove_pin(pin));
         }
         let new = synapse.add_input("y", ValueType::Number);
-        assert!(new.0 > out.0, "{new:?}");
+        assert!(new.0 > object.0, "{new:?}");
         assert!(!synapse.draws());
     }
 
@@ -413,41 +358,11 @@ mod tests {
     fn a_pin_edited_in_place_keeps_its_id() {
         let mut synapse = Synapse::new("Edited");
         let x = synapse.add_input("x", ValueType::Number);
-        let out = synapse.add_output("Out", ValueType::Number, "x");
         let input = synapse.input_mut(x).unwrap();
         input.name = "Stick X".to_owned();
         input.value_type = ValueType::Boolean;
-        synapse.output_mut(out).unwrap().name = "Pressed".to_owned();
         assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Boolean)));
         assert_eq!(synapse.inputs()[0].name, "Stick X");
-        assert_eq!(synapse.outputs()[0].name, "Pressed");
-    }
-
-    #[test]
-    fn a_setting_slot_reaches_only_the_engrams_whose_shape_has_that_setting() {
-        use crate::{FILL_SETTING, Look, Preset, Rgba};
-
-        let mut slots = Slots::default();
-        slots.set_setting("Width", "Throttle * 200");
-        slots.set_setting("OuterRadius", "10 + Glow");
-        slots.set_setting(FILL_SETTING, "Pressed");
-        let engram = |preset| {
-            Engram::new(
-                "E",
-                Preset::named(preset).unwrap(),
-                Look::solid(Rgba::WHITE),
-            )
-        };
-        let reaching = |engram: &Engram| -> Vec<&str> {
-            slots
-                .settings_for(engram)
-                .map(|slot| slot.name.as_str())
-                .collect()
-        };
-
-        assert_eq!(reaching(&engram("Bar")), ["Width", FILL_SETTING]);
-        assert_eq!(reaching(&engram("Star")), ["OuterRadius", FILL_SETTING]);
-        assert_eq!(reaching(&engram("Text")), [FILL_SETTING]);
     }
 
     #[test]
@@ -464,7 +379,7 @@ mod tests {
     #[test]
     fn a_synapse_draws_only_when_it_takes_an_engram() {
         let mut synapse = Synapse::new("Breathe");
-        synapse.add_output("Glow", ValueType::Number, "sin(time)");
+        synapse.add_input("Axis1", ValueType::Number);
         assert!(!synapse.draws());
         synapse.add_object();
         assert!(synapse.draws());

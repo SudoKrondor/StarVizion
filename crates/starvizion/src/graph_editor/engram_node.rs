@@ -1,6 +1,7 @@
 //! An Engram's node (Refactor 4): Visible and its piece on one line under the title, then its
-//! sections WHAT IT DRAWS and LOOK, which fold. The rows are the Selected Node panel's
-//! (`engram_rows.rs`), and a change goes into the library at once, so the panel shows it too.
+//! sections WHAT IT DRAWS and LOOK, which fold. Each property has an In Synapse switch (D66). The
+//! rows are the Selected Node panel's (`engram_rows.rs`), and a change goes into the library at
+//! once, so the panel shows it too.
 //!
 //! egui-snarl draws the node's one output; that draws all of this.
 
@@ -34,8 +35,7 @@ impl Viewer<'_> {
                 ui.set_width(WIDTH);
                 let look = ui
                     .horizontal(|ui| {
-                        ui.checkbox(&mut engram.look.shown, "Visible")
-                            .on_hover_text("Unticked, nothing of this Engram is drawn");
+                        EngramRows::new(&engram, Place::Node, self.fonts).visible(ui, &mut engram);
                         let most = ui.available_width();
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             self.output_piece(ui, snarl, pin, most)
@@ -80,7 +80,7 @@ impl Viewer<'_> {
             ui.weak(RichText::new(summary).small());
         }
         if self.section(ui, node, Section::Look, "").open {
-            rows.look(ui, &mut engram.look);
+            rows.look(ui, engram);
         }
     }
 
@@ -153,7 +153,7 @@ pub fn section_id(vizlet: starvizion_model::VizletId, node: NodeId, section: Sec
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Event, Id, Key, Pos2, Rect};
-    use starvizion_model::{PRESETS, Preset};
+    use starvizion_model::{LOOK_PROPERTIES, PRESETS, Preset};
 
     use super::super::tests::Bench;
     use super::super::{NewNode, edit_node};
@@ -333,6 +333,31 @@ mod tests {
         let up = box_rect(&bench, node, "Width").unwrap().right_top() + vec2(-3.0, 3.0);
         bench.click_screen(up);
         assert_eq!(number(&bench, node, "Width"), 78.0);
+    }
+
+    #[test]
+    fn every_property_has_an_in_synapse_switch_that_fits_on_the_node() {
+        for preset in PRESETS {
+            let (bench, node) = bench(preset.name());
+            let engram = engram(&bench, node);
+            let title = section_id(bench.document.vizlet.id(), node, Section::Look);
+            let line = rect_of(&bench, title).unwrap();
+            let look = LOOK_PROPERTIES.iter().copied();
+            let settings = engram.settings().iter().map(|setting| setting.name());
+            for property in look
+                .chain(settings)
+                .filter(|name| engram.has_property(name) && !name.starts_with("TypeWriter"))
+            {
+                let id = engram_rows::switch_id(&engram, Place::Node, property);
+                let switch = rect_of(&bench, id)
+                    .unwrap_or_else(|| panic!("{}: no switch for {property}", preset.name()));
+                assert!(
+                    switch.left() > line.left() && switch.right() <= line.right() + 1.0,
+                    "{} {property}: {switch:?} in {line:?}",
+                    preset.name()
+                );
+            }
+        }
     }
 
     #[test]

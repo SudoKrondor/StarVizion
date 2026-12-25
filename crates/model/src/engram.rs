@@ -5,15 +5,28 @@
 //! An Engram has no size and no position of its own: its shape's settings say how big it is, and
 //! a Synapse's X and Y place its size anchor.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EngramId, Preset, Rgba};
+use crate::{
+    EngramId, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Preset, Rgba,
+};
 
-/// The name of the one look value a Synapse can drive by name on every Engram, beside the shape's
-/// own settings (*D33's on/off settings; Krondor, 2026-12-11*).
-pub const FILL_SETTING: &str = "Fill";
+/// The properties of every Engram's look that have an In Synapse switch, by the name formulas
+/// read them by, in the order its node shows them.
+pub const LOOK_PROPERTIES: [&str; 8] = [
+    FIELD_VISIBLE,
+    FIELD_FILL,
+    FIELD_COLOUR,
+    FIELD_FILL_ALPHA,
+    FIELD_OUTLINE_ON,
+    FIELD_OUTLINE,
+    FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ALPHA,
+];
 
 /// One Engram. It belongs to one Vizlet (D77). Its values are plain values set in the editor, not
 /// StarCalc. Its settings always match its shape: they change only together, through a
@@ -30,6 +43,8 @@ pub struct Engram {
     settings: Vec<Setting>,
     pub look: Look,
     pub anchors: Anchors,
+    /// The properties whose In Synapse switch is on, each one the Engram has.
+    in_synapse: BTreeSet<String>,
 }
 
 /// What an Engram draws, with the values a shape has that are not settings: points and text.
@@ -274,7 +289,8 @@ pub struct AnchorError {
 }
 
 impl Engram {
-    /// A new Engram drawing `preset`'s shape with its starting settings and anchor.
+    /// A new Engram drawing `preset`'s shape with its starting settings and anchor. A Synapse can
+    /// change its Fill colour, and a Text's words; every other In Synapse switch is off.
     pub fn new(name: &str, preset: &Preset, look: Look) -> Engram {
         let mut engram = Engram {
             id: EngramId::generate(),
@@ -284,6 +300,7 @@ impl Engram {
             settings: Vec::new(),
             look,
             anchors: Anchors::centre(),
+            in_synapse: BTreeSet::from([FIELD_COLOUR.to_owned()]),
         };
         engram.apply_preset(preset);
         engram
@@ -318,15 +335,45 @@ impl Engram {
             .map(|setting| setting.value)
     }
 
-    /// Whether a Synapse's setting slot called `name` reaches this Engram: [`FILL_SETTING`]
-    /// reaches every Engram, a shape setting only the shapes that have it (D33).
-    pub fn has_setting(&self, name: &str) -> bool {
-        name == FILL_SETTING || self.setting(name).is_some()
+    /// Whether it has a property called `name` that a Synapse can change: one of its look, a
+    /// setting of its shape, or a Text's words.
+    pub fn has_property(&self, name: &str) -> bool {
+        LOOK_PROPERTIES.contains(&name)
+            || self.setting(name).is_some()
+            || (name == FIELD_TEXT && self.is_text())
+    }
+
+    /// Whether the In Synapse switch of the property called `name` is on: the Synapses this
+    /// Engram reaches have a row for it, and may change it.
+    pub fn in_synapse(&self, name: &str) -> bool {
+        self.in_synapse.contains(name)
+    }
+
+    /// The properties whose In Synapse switch is on.
+    pub fn properties_in_synapse(&self) -> impl Iterator<Item = &str> {
+        self.in_synapse.iter().map(String::as_str)
+    }
+
+    /// Turns the In Synapse switch of the property called `name` on or off. Nothing happens for
+    /// a property it does not have.
+    pub fn set_in_synapse(&mut self, name: &str, on: bool) {
+        if !on {
+            self.in_synapse.remove(name);
+        } else if self.has_property(name) {
+            self.in_synapse.insert(name.to_owned());
+        }
+    }
+
+    fn is_text(&self) -> bool {
+        matches!(self.shape, Shape::Text(_))
     }
 
     /// Switches to `preset`'s shape, settings and size anchor. The look stays (*Krondor,
-    /// 2026-12-05*); the pivot follows the new size anchor again.
+    /// 2026-12-05*); the pivot follows the new size anchor again. The In Synapse switches of the
+    /// properties the new shape has too stay as they are, and a shape turned into a Text has
+    /// Text on.
     pub fn apply_preset(&mut self, preset: &Preset) {
+        let was_text = self.is_text();
         self.shape = preset.shape();
         self.preset = preset.name().to_owned();
         self.settings = preset.settings();
@@ -334,6 +381,12 @@ impl Engram {
             size: preset.size_anchor(),
             pivot: None,
         };
+        let mut kept = std::mem::take(&mut self.in_synapse);
+        kept.retain(|name| self.has_property(name));
+        self.in_synapse = kept;
+        if !was_text {
+            self.set_in_synapse(FIELD_TEXT, true);
+        }
     }
 
     /// A Text Engram's words and formatting.
@@ -543,6 +596,8 @@ pub(crate) struct StoredEngram {
     pub settings: Vec<Setting>,
     pub look: Look,
     pub anchors: Anchors,
+    #[serde(default)]
+    pub in_synapse: BTreeSet<String>,
 }
 
 impl TryFrom<StoredEngram> for Engram {
@@ -550,7 +605,8 @@ impl TryFrom<StoredEngram> for Engram {
 
     /// Refuses settings that are not the shape's (an extra, repeated or retyped one) and numbers
     /// that are not finite. A setting the shape has gained since the file was saved is added
-    /// with its default, so a new setting never stops an old file loading (D57).
+    /// with its default, so a new setting never stops an old file loading (D57). An In Synapse
+    /// switch of a property it does not have is left out.
     fn try_from(stored: StoredEngram) -> Result<Engram, String> {
         if let Some(setting) = stored
             .settings
@@ -590,7 +646,7 @@ impl TryFrom<StoredEngram> for Engram {
                 found.cloned().unwrap_or(wanted)
             })
             .collect();
-        Ok(Engram {
+        let mut engram = Engram {
             id: stored.id,
             name: stored.name,
             shape: stored.shape,
@@ -598,7 +654,12 @@ impl TryFrom<StoredEngram> for Engram {
             settings,
             look: stored.look,
             anchors: stored.anchors,
-        })
+            in_synapse: BTreeSet::new(),
+        };
+        for name in &stored.in_synapse {
+            engram.set_in_synapse(name, true);
+        }
+        Ok(engram)
     }
 }
 
@@ -752,14 +813,39 @@ mod tests {
     }
 
     #[test]
-    fn fill_reaches_every_engram_and_a_setting_only_the_shapes_that_have_it() {
+    fn a_new_engram_has_fill_colour_in_its_synapse_and_a_text_its_words_too() {
+        let on = |preset: &str| -> Vec<String> {
+            let look = Look::solid(Rgba::WHITE);
+            let engram = Engram::new("New", Preset::named(preset).unwrap(), look);
+            engram.properties_in_synapse().map(str::to_owned).collect()
+        };
+        assert_eq!(on("Star"), ["Colour"]);
+        assert_eq!(on("Text"), ["Colour", "Text"]);
+    }
+
+    #[test]
+    fn a_switch_is_only_for_a_property_it_has_and_stays_on_a_shape_that_has_it_too() {
         let look = Look::solid(Rgba::WHITE);
-        let star = Engram::new("Star", Preset::named("Star").unwrap(), look.clone());
-        let text = Engram::new("Label", Preset::named("Text").unwrap(), look);
-        assert!(star.has_setting("OuterRadius"));
-        assert!(!text.has_setting("OuterRadius"));
-        assert!(star.has_setting(FILL_SETTING));
-        assert!(text.has_setting(FILL_SETTING));
+        let mut engram = Engram::new("Box", Preset::named("Rectangle").unwrap(), look);
+        for name in ["Width", "CornerRadius", "OuterRadius", "Text", "FillAlpha"] {
+            engram.set_in_synapse(name, true);
+        }
+        let on = |engram: &Engram| -> Vec<String> {
+            engram.properties_in_synapse().map(str::to_owned).collect()
+        };
+        assert_eq!(
+            on(&engram),
+            ["Colour", "CornerRadius", "FillAlpha", "Width"]
+        );
+
+        engram.apply_preset(Preset::named("Circle").unwrap());
+        assert_eq!(on(&engram), ["Colour", "FillAlpha", "Width"]);
+        engram.set_in_synapse("Colour", false);
+        engram.apply_preset(Preset::named("Text").unwrap());
+        assert_eq!(on(&engram), ["FillAlpha", "Text"]);
+        engram.set_in_synapse("Text", false);
+        engram.apply_preset(Preset::named("Text").unwrap());
+        assert_eq!(on(&engram), ["FillAlpha"], "it was a Text already");
     }
 
     #[test]
@@ -815,6 +901,7 @@ mod tests {
             settings: engram.settings.clone(),
             look: engram.look.clone(),
             anchors: engram.anchors,
+            in_synapse: engram.in_synapse.clone(),
         };
         stored.settings[0].value = SettingValue::Number(f64::INFINITY);
         let error = Engram::try_from(stored).unwrap_err();

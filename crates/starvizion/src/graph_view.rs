@@ -11,11 +11,11 @@
 //! slot, and a receiver ends in a drop socket. [`drop_edit`] says what dropping a piece on a slot
 //! or a socket asks the model to do.
 //!
-//! A Synapse is shown as two halves (D48, Mockup E): its Engram properties box, a row per property
-//! of the Engrams plugged in, each row a slot for one Signal, with the Engram notches under it; and
-//! its Outputs box. [`SynapseView`] holds what both show; its pins are the rows, the notches and
-//! the outputs, and two hidden pins draw the halves. A device's node (D64) is drawn by one hidden
-//! pin too, and its other pins are the Signals it shows.
+//! A Synapse is its Synapse properties box (D48, D66), a row per property it may change, each row a
+//! slot for its Signals, with the Engram notches under it. [`SynapseView`] holds what the box
+//! shows; its pins are the Signals on the rows, the empty rows and the notches, and one hidden pin
+//! draws them all. A device's node (D64) is drawn by one hidden pin too, and its other pins are the
+//! Signals it shows.
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
@@ -25,7 +25,7 @@ use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
     NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, SignalKind,
-    SourceSignal, SynapseKind, ValueType, Vizlet,
+    SourceSignal, ValueType, Vizlet,
 };
 
 use crate::devices::{self, Devices};
@@ -38,7 +38,7 @@ pub struct GraphNode {
     pub source: Source,
     pub title: String,
     pub tint: Tint,
-    /// The kind tag after the title (Mockup E): a Synapse's is derived from what is plugged in.
+    /// The kind tag after the title (Mockup E).
     pub kind: Kind,
     /// Live or Static on a NeuroNode: derived, never set.
     pub badge: Option<Badge>,
@@ -46,50 +46,42 @@ pub struct GraphNode {
     pub summary: Option<String>,
     pub inputs: Vec<GraphPin>,
     pub outputs: Vec<GraphPin>,
-    /// What a Synapse's two halves show.
+    /// What a Synapse's box shows.
     pub synapse: Option<SynapseView>,
     /// The size a Synapse was dragged to, inside its frame; `None` for its usual size, and for
     /// every other node, which fits what it shows.
     pub size: Option<GraphSize>,
 }
 
-/// A Synapse node's two halves (D48).
+/// A Synapse node's box (D48).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SynapseView {
-    /// The Engram properties box; empty without an Engram, when there is no box.
+    /// The Synapse properties box; empty without an Engram, when there is no box.
     pub rows: Vec<RowView>,
     /// An Engram or a drawing is plugged in: there is something to draw.
     pub has_engram: bool,
-    pub outputs: Vec<OutputView>,
-    /// Which rows show: the usual ones, all ("More") or those in use ("Filled only").
+    /// Which rows show: all, or those in use ("Filled only").
     pub rows_view: RowsView,
 }
 
-/// One row of the Engram properties box.
+/// One row of the Synapse properties box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowView {
     pub row: PropertyRow,
-    /// What is plugged on, if a wire comes into the row's input.
-    pub plugged: Option<Plugged>,
+    /// The row's Signals, as [`PropertyRow::signals`] lists them.
+    pub plugged: Vec<Plugged>,
 }
 
-/// A piece plugged onto a row.
+/// A Signal or a value on a row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plugged {
-    pub from: Endpoint,
+    pub input: PinId,
+    /// Where its wire comes from; `None` once its source's node has gone.
+    pub from: Option<Endpoint>,
     /// The piece's name, as formulas read it.
     pub label: String,
     pub nib: Nib,
     pub name_of: Option<NameOf>,
-}
-
-/// One row of the Outputs box.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OutputView {
-    pub pin: PinId,
-    pub name: String,
-    pub value_type: ValueType,
-    pub expression: String,
 }
 
 /// Which model node a shown node stands for.
@@ -104,9 +96,7 @@ pub enum Source {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tint {
     Signal,
-    PlainSynapse,
-    SensorySynapse,
-    MotorSynapse,
+    Synapse,
     Engram,
     NeuroNode,
     Vizlet,
@@ -119,12 +109,7 @@ pub enum Kind {
     /// A data source's field (D53).
     Signal,
     Engram,
-    /// No Engram plugged in: a plain Synapse, or one with only outputs (a constants Synapse).
     Synapse,
-    /// An Engram and no Signal.
-    MotorSynapse,
-    /// A Signal, with or without Engrams.
-    SensorySynapse,
     NeuroNode,
     Vizlet,
 }
@@ -137,8 +122,6 @@ impl Kind {
             Kind::Signal => "SIGNAL",
             Kind::Engram => "ENGRAM",
             Kind::Synapse => "SYNAPSE",
-            Kind::MotorSynapse => "MOTOR SYNAPSE",
-            Kind::SensorySynapse => "SENSORY SYNAPSE",
             Kind::NeuroNode => "NEURONODE",
             Kind::Vizlet => "VIZLET",
         }
@@ -162,8 +145,6 @@ pub enum NameOf {
     Item(NodeId),
     /// An input of the Synapse at this node with nothing wired in.
     Input(NodeId, PinId),
-    /// A value output of the Synapse at this node.
-    Output(NodeId, PinId),
     /// The Vizlet itself, from the Vizlet node's title: the same as renaming its tab.
     Vizlet,
 }
@@ -180,15 +161,15 @@ pub struct GraphPin {
     pub socket: bool,
     /// What clicking the name renames; nothing on a socket or an empty Engram slot.
     pub name_of: Option<NameOf>,
-    /// On a Synapse, the row of the Engram properties box this pin is, by its place in
-    /// [`SynapseView::rows`].
+    /// On a Synapse, the row of the Synapse properties box this pin is on, by its place in
+    /// [`SynapseView::rows`]. A row has a pin for each of its Signals.
     pub row: Option<usize>,
 }
 
 /// What a connection carries, which sets its nib and colour (D43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Nib {
-    /// A Signal's value or a Synapse's: round, or a teardrop for a colour.
+    /// A Signal's value: round, or a teardrop for a colour.
     Value(ValueType),
     /// An Engram as stored: a rounded square head.
     Engram,
@@ -228,13 +209,12 @@ pub enum PinRole {
     Layer(usize),
     /// One of a Synapse's drop sockets.
     Socket(Socket),
-    /// A row of the Engram properties box with nothing plugged on, by its place in
-    /// [`SynapseView::rows`]. A row with a piece on it is its input's [`PinRole::Port`].
+    /// A row of the Synapse properties box with nothing plugged on, by its place in
+    /// [`SynapseView::rows`]. A Signal on a row is its input's [`PinRole::Port`].
     Row(usize),
-    /// A Synapse's half, drawn by its first input (the Engram properties) or first output (the
-    /// Outputs), or a device's whole node, drawn by its first output: no place of its own and no
-    /// wire.
-    Half,
+    /// What draws a whole node: a Synapse's first input, or a device's first output. No place of
+    /// its own and no wire.
+    Body,
 }
 
 /// What a piece dropped on a slot or a socket asks the model to do.
@@ -251,7 +231,7 @@ pub enum DropEdit {
         node: NodeId,
         socket: Socket,
     },
-    /// Plug onto the row at this place of the Synapse at `node`, in place of what is there.
+    /// Plug onto the row at this place of the Synapse at `node`, beside what is there.
     Row {
         from: Endpoint,
         node: NodeId,
@@ -269,10 +249,10 @@ pub enum DropEdit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unwire {
     Input(Endpoint),
-    /// Take the piece off the row at this place of the Synapse at `node`; the row stays.
-    Row {
+    /// Take the Signal on `input` off its row of the Synapse at `node`; the row stays.
+    Signal {
         node: NodeId,
-        row: usize,
+        input: PinId,
     },
     /// Take the layer at this place off the Vizlet.
     Layer(usize),
@@ -396,7 +376,7 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
         (Piece::Output(from), Source::Node(node), PinRole::Socket(socket)) => {
             DropEdit::AddPin { from, node, socket }
         }
-        (_, Source::Node(_), PinRole::Half) => DropEdit::Refuse("drop it on a row or a notch"),
+        (_, Source::Node(_), PinRole::Body) => DropEdit::Refuse("drop it on a row or a notch"),
         _ => DropEdit::Refuse("only a NeuroNode's layer goes into the Vizlet node"),
     }
 }
@@ -407,8 +387,8 @@ pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
     let node = &snarl[to.node];
     let pin = &node.inputs[to.input];
     match (node.source, pin.role) {
-        (Source::Node(node), PinRole::Port(_)) if let Some(row) = pin.row => {
-            Some(Unwire::Row { node, row })
+        (Source::Node(node), PinRole::Port(Port::Pin(input))) if pin.row.is_some() => {
+            Some(Unwire::Signal { node, input })
         }
         (Source::Node(node), PinRole::Port(port)) => Some(Unwire::Input(Endpoint { node, port })),
         (Source::Vizlet, PinRole::Layer(at)) => Some(Unwire::Layer(at)),
@@ -650,7 +630,7 @@ fn describe(
                 return GraphNode {
                     source,
                     title,
-                    tint: Tint::PlainSynapse,
+                    tint: Tint::Synapse,
                     kind: Kind::Synapse,
                     badge: None,
                     summary: Some("not in the User Library".to_owned()),
@@ -661,23 +641,11 @@ fn describe(
                 };
             };
             let (inputs, outputs, view) = synapse_pins(synapse, node.id, graph, library);
-            // WHY: without an Engram a Synapse is plain, even with a Signal reaching it (D48,
-            // answer 6b: no Engram is SYNAPSE).
-            let kind = match analysis.and_then(|analysis| analysis.synapse_kind(node.id)) {
-                Some(SynapseKind::Sensory) if view.has_engram => Kind::SensorySynapse,
-                Some(SynapseKind::Motor) => Kind::MotorSynapse,
-                _ => Kind::Synapse,
-            };
-            let tint = match kind {
-                Kind::SensorySynapse => Tint::SensorySynapse,
-                Kind::MotorSynapse => Tint::MotorSynapse,
-                _ => Tint::PlainSynapse,
-            };
             GraphNode {
                 source,
                 title,
-                tint,
-                kind,
+                tint: Tint::Synapse,
+                kind: Kind::Synapse,
                 badge: None,
                 summary: None,
                 inputs,
@@ -752,29 +720,28 @@ fn device_pins(node: &Node, device: &DeviceNode, graph: &Graph, devices: Devices
             name_of: Some(NameOf::Signal(node.id, kind, number)),
             row: None,
         });
-    [half(Nib::Value(ValueType::Number))]
+    [body(Nib::Value(ValueType::Number))]
         .into_iter()
         .chain(pieces)
         .collect()
 }
 
-/// The hidden pin that draws a Synapse's half or a device's node.
-fn half(nib: Nib) -> GraphPin {
+/// The hidden pin that draws a Synapse's or a device's node.
+fn body(nib: Nib) -> GraphPin {
     GraphPin {
         label: String::new(),
         nib,
-        role: PinRole::Half,
+        role: PinRole::Body,
         socket: false,
         name_of: None,
         row: None,
     }
 }
 
-/// A Synapse's pins and its two halves (D48). Inputs: the hidden pin drawing the Engram
-/// properties, one per row, the Engram notches, "drop an Engram here", then any value input on no
-/// row (one added in the Selected Node panel), which formulas still read. Outputs: the hidden pin
-/// drawing the Outputs box, the value outputs, then the drawing if it takes an Engram, shown in the
-/// title bar.
+/// A Synapse's pins and its box (D48). Inputs: the hidden pin drawing it all, one per empty row
+/// and per Signal on a row, the Engram notches, "drop an Engram here", then any value input on no
+/// row, which formulas still read. Its one output is the drawing, if it takes an Engram, shown in
+/// the title bar.
 fn synapse_pins(
     synapse: &starvizion_model::Synapse,
     node: NodeId,
@@ -795,42 +762,48 @@ fn synapse_pins(
     let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams)
         .into_iter()
         .map(|row| {
-            let plugged = match &row.drive {
-                synapse_rows::Drive::Plugged { input, name } => {
-                    wire_into(*input).map(|wire| Plugged {
-                        from: wire.from,
-                        label: name.clone(),
-                        nib: nib_of(graph, wire.from, library),
-                        name_of: name_of_output(graph, wire.from),
-                    })
-                }
-                _ => None,
-            };
+            let plugged = row
+                .signals
+                .iter()
+                .map(|signal| {
+                    let from = wire_into(signal.input).map(|wire| wire.from);
+                    let value_type = synapse
+                        .inputs()
+                        .iter()
+                        .find(|input| input.id() == signal.input)
+                        .map_or(row.value_type, |input| input.value_type);
+                    Plugged {
+                        input: signal.input,
+                        from,
+                        label: signal.name.clone(),
+                        nib: Nib::Value(value_type),
+                        name_of: from.and_then(|from| name_of_output(graph, from)),
+                    }
+                })
+                .collect();
             RowView { row, plugged }
         })
         .collect();
-    let mut inputs = vec![half(Nib::Engram)];
+    let mut inputs = vec![body(Nib::Engram)];
     let mut on_rows = Vec::new();
     for (at, view) in rows.iter().enumerate() {
-        let input = match view.row.drive {
-            synapse_rows::Drive::Plugged { input, .. } => Some(input),
-            _ => None,
-        };
-        on_rows.extend(input);
-        inputs.push(GraphPin {
+        let pin = |nib, role, name_of| GraphPin {
             label: view.row.label.clone(),
-            nib: view
-                .plugged
-                .as_ref()
-                .map_or(Nib::Value(view.row.value_type), |plugged| plugged.nib),
-            role: input.map_or(PinRole::Row(at), |input| PinRole::Port(Port::Pin(input))),
+            nib,
+            role,
             socket: false,
-            name_of: view
-                .plugged
-                .as_ref()
-                .and_then(|plugged| plugged.name_of.clone()),
+            name_of,
             row: Some(at),
-        });
+        };
+        if view.plugged.is_empty() {
+            let nib = Nib::Value(view.row.value_type);
+            inputs.push(pin(nib, PinRole::Row(at), None));
+        }
+        for plugged in &view.plugged {
+            on_rows.push(plugged.input);
+            let role = PinRole::Port(Port::Pin(plugged.input));
+            inputs.push(pin(plugged.nib, role, plugged.name_of.clone()));
+        }
     }
     inputs.extend(synapse.objects().iter().map(|&id| {
         let to = Endpoint {
@@ -875,15 +848,7 @@ fn synapse_pins(
         name_of: None,
         row: None,
     });
-    let mut outputs = vec![half(Nib::Value(ValueType::Number))];
-    outputs.extend(synapse.outputs().iter().map(|output| GraphPin {
-        label: output.name.clone(),
-        nib: Nib::Value(output.value_type),
-        role: PinRole::Port(Port::Pin(output.id())),
-        socket: false,
-        name_of: Some(NameOf::Output(node, output.id())),
-        row: None,
-    }));
+    let mut outputs = Vec::new();
     if synapse.draws() {
         outputs.push(GraphPin {
             label: synapse.name.clone(),
@@ -899,17 +864,7 @@ fn synapse_pins(
         has_engram,
         rows_view: graph
             .node(node)
-            .map_or(RowsView::Usual, |shown| shown.rows_view),
-        outputs: synapse
-            .outputs()
-            .iter()
-            .map(|output| OutputView {
-                pin: output.id(),
-                name: output.name.clone(),
-                value_type: output.value_type,
-                expression: output.expression.clone(),
-            })
-            .collect(),
+            .map_or(RowsView::All, |shown| shown.rows_view),
     };
     (inputs, outputs, view)
 }
@@ -948,8 +903,7 @@ fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
         // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
         (NodeKind::Source(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
-        (_, Port::Pin(pin)) => Some(NameOf::Output(from.node, pin)),
-        (_, Port::Signal(..) | Port::VizletWidth | Port::VizletHeight) => None,
+        (_, Port::Pin(_) | Port::Signal(..) | Port::VizletWidth | Port::VizletHeight) => None,
     }
 }
 
@@ -1010,11 +964,12 @@ mod tests {
             inverted: false,
         });
         synapse.slots.set_setting("Width", "X * 20");
-        let engram = Engram::new(
+        let mut engram = Engram::new(
             "Orange Circle",
             Preset::named("Circle").unwrap(),
             Look::solid(Rgba::WHITE),
         );
+        engram.set_in_synapse("Width", true);
         let neuronode = NeuroNode::new("Stick Dot");
         let kinds = [
             NodeKind::Device(DeviceNode::new(
@@ -1127,7 +1082,7 @@ mod tests {
         assert_eq!(snarl.nodes().count(), 5);
         let xy = &snarl[snarl_id(&snarl, Source::Node(chain.xy))];
         assert_eq!(xy.title, "XY Position");
-        assert_eq!(xy.kind, Kind::SensorySynapse);
+        assert_eq!(xy.kind, Kind::Synapse);
         assert_eq!(xy.summary, None, "a Synapse shows its rows, not a summary");
         let labels =
             |pins: &[GraphPin]| pins.iter().map(|pin| pin.label.clone()).collect::<Vec<_>>();
@@ -1137,8 +1092,8 @@ mod tests {
         assert!(rows.contains(&"Width"));
         assert_eq!(
             xy.inputs[0].role,
-            PinRole::Half,
-            "the first input draws the left half"
+            PinRole::Body,
+            "the first input draws the node"
         );
         assert_eq!(xy.inputs[1].row, Some(0));
         let after_rows = &labels(&xy.inputs)[1 + rows.len()..];
@@ -1150,7 +1105,7 @@ mod tests {
                 "drop a Signal or value here"
             ]
         );
-        assert_eq!(labels(&xy.outputs), ["", "XY Position"]);
+        assert_eq!(labels(&xy.outputs), ["XY Position"]);
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
         assert_eq!(
             (axis.title.as_str(), labels(&axis.outputs)),
@@ -1185,24 +1140,16 @@ mod tests {
 
     #[test]
     fn every_node_has_its_kind_tag() {
-        let mut chain = chain();
+        let chain = chain();
         let snarl = shown(&chain);
         let kind = |snarl: &Snarl<GraphNode>, source| snarl[snarl_id(snarl, source)].kind;
 
         assert_eq!(kind(&snarl, Source::Node(chain.axis)), Kind::Device);
-        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::SensorySynapse);
+        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::Synapse);
+        assert_eq!(Kind::Synapse.tag(), "SYNAPSE");
         assert_eq!(kind(&snarl, Source::Node(chain.circle)), Kind::Engram);
         assert_eq!(kind(&snarl, Source::Node(chain.stick_dot)), Kind::NeuroNode);
         assert_eq!(kind(&snarl, Source::Vizlet), Kind::Vizlet);
-
-        chain.vizlet.graph.remove_node(chain.axis).unwrap();
-        let snarl = shown(&chain);
-        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::MotorSynapse);
-        assert_eq!(Kind::MotorSynapse.tag(), "MOTOR SYNAPSE");
-
-        chain.vizlet.graph.remove_node(chain.circle).unwrap();
-        let snarl = shown(&chain);
-        assert_eq!(kind(&snarl, Source::Node(chain.xy)), Kind::Synapse);
     }
 
     #[test]
@@ -1234,7 +1181,7 @@ mod tests {
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );
-        assert_eq!(names(&xy.outputs), vec![None, item(chain.xy)]);
+        assert_eq!(names(&xy.outputs), vec![item(chain.xy)]);
         assert_eq!(
             names(&node(Source::Node(chain.stick_dot)).inputs),
             vec![item(chain.xy)]
@@ -1246,13 +1193,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unwired_input_is_its_own_name_and_an_output_is_the_outputs() {
+    fn an_unwired_input_on_no_row_is_its_own_name() {
         let mut chain = chain();
         let NodeKind::Synapse(item) = chain.vizlet.graph.node(chain.xy).unwrap().kind else {
             panic!("the second node is the Synapse");
         };
         let mut synapse = chain.library.synapse(item).unwrap().clone();
-        let speed = synapse.add_output("Speed", ValueType::Number, "1");
         let loose = synapse.add_input("Gain", ValueType::Number);
         chain.library.insert_synapse(synapse);
         chain.vizlet.graph.remove_node(chain.axis).unwrap();
@@ -1268,7 +1214,6 @@ mod tests {
             xy.inputs[gain].name_of,
             Some(NameOf::Input(chain.xy, loose))
         );
-        assert_eq!(xy.outputs[1].name_of, Some(NameOf::Output(chain.xy, speed)));
     }
 
     #[test]
@@ -1304,9 +1249,9 @@ mod tests {
         );
         assert_eq!(
             unwire(&snarl, to),
-            Some(Unwire::Row {
+            Some(Unwire::Signal {
                 node: chain.xy,
-                row: 0
+                input: chain.x
             })
         );
     }

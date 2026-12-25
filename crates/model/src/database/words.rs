@@ -65,7 +65,6 @@ words!(Units {
 });
 
 words!(RowsView {
-    RowsView::Usual => "usual",
     RowsView::All => "all",
     RowsView::Filled => "filled",
 });

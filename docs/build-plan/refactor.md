@@ -50,6 +50,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/device_icon.rs` | The temporary icons, drawn, and the guess from the model | 3a |
 | `crates/starvizion/src/graph_editor/device_node.rs` | The device's node: axes, groups of buttons, Device Info | 3a |
 | `crates/starvizion/src/input_sources.rs` | The Input sources pane, and `DraggedInput`: what is dragged out of it. Replaces `signals_panel.rs` | 3a |
+| `crates/model/src/engram.rs` | `Engram::in_synapse`, `set_in_synapse`, `properties_in_synapse`, `has_property`; `LOOK_PROPERTIES`, the properties every shape has | 5 |
+| `crates/model/src/database/upgrades/0004__in_synapse.sql` | The switches, on for what was in use; the value outputs and what they fed removed | 5 |
+| `crates/starvizion/src/synapse_rows.rs` | `PropertyRow`, `RowSignal`: the property rows, their Signals and the formula each Signal gives; `set_picked`, `unplug_signal` | 5 |
+| `crates/starvizion/src/synapse_check.rs` | `engram_takes`: which properties of an Engram a Synapse may change; `FieldKind`, every property a formula reads | 5 |
 
 ## Open questions
 
@@ -95,6 +99,40 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 5 built. All tests pass, and the upgrade ran on a copy of Krondor's database. **To be checked by hand** on
+  Linux (Krondor, with a stick) and on Windows (Alan): the switches on an Engram's node, one and two Signals on a row, the
+  picked colour, Filled only, resizing, and how it looks. On Windows also the ways to play; none was tried yet.
+  - Decided (Krondor, approving the plan): "How it is built" in
+    [D66](../DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and
+    [D72](../DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out).
+  - **Tell Alan before he starts this build:** a Synapse's value outputs are gone, with their wires, and what only they drove
+    goes back to the Engram's own value. The database is copied first, as before each upgrade.
+  - **(ours), so Alan can change them:** red as the first picked colour; the small switch and its column heading; what is
+    switched on in a new Engram; further Signals on lines of their own; different values of several Engrams with commas;
+    the same Signal twice on a row is refused; × keeps an input wired under "Other inputs" while another formula reads it;
+    the red ƒ; the three messages for text on the socket (the third is for a Text Engram whose Text is switched off).
+  - "Must keep working", how each was checked: Variables, by the panel's test and the old formulas in the upgrade test. Invert
+    and Fit / Pixels, chains and resizing, by the tests they had. A later Synapse turning the dot red, by a test that was
+    written first and passed on the old code too. The switches of saved Vizlets, by an upgrade test from layout 3. LIVE, by
+    the graph's rules, whose code is the same.
+  - A Synapse resized before keeps its width, which had the Outputs side in it, so its rows are wider now.
+  - Bold and Italic have a switch each, on one row. The typewriter's two switches are in the panel only.
+  - The default of an unwired input can no longer be changed: the panel's list of inputs is gone. Slice 6 takes those inputs away.
+  - StarCalc can still work out an output (`SynapseBuilder::add_output`). The app uses it for the default of an input only.
+  - Changed tests: those that drove Width, Height or Fill switch it on first; those that read an output now read a drawing;
+    rows are X, Y, Glow, Opacity, Rotation and what is switched on. **Removed,** for things that are gone: Sensory, Motor and
+    plain (4 in `graph_rules.rs`); a setting reaching only the shapes that have it, and Fill reaching all (2 in the model, now
+    the switches' tests); outputs numbered, typed, switched and deleted (in `synapse_rows.rs`); the Outputs side, its column
+    and its buttons, and a value going into another Synapse (5 in `graph_editor.rs`); an output's name on the input it feeds
+    (`pin_names.rs`); "+ More" (`graph_editor.rs`); the Text field that showed only with a Text Engram (`node_panel.rs`).
+    Replaced: a Signal on a filled row took its place, and is now added.
+  - **For slice 6:** the socket is `Socket::Value` in `graph_view.rs`; `add_pin` in `graph_editor.rs` has the messages for text.
+    `property_rows` in `synapse_rows.rs` is where the two rows go first.
+  - **For slice 7:** a list setting needs its type in `engram_fields`, a switch in `engram_rows.rs`, and a formula in
+    `auto_formula`. The picked colour uses the colour button of today.
+  - **For slices 9, 15 and 18:** the Synapse's own five are named in `engram_takes`.
+  - **For slice 8:** nothing here changes what a NeuroNode takes.
 
 - 2026-12-25, slice 3a built. Started once on Linux with three real sticks on an empty data folder: icons, counts and live
   axes were right. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): dragging an icon onto the graph, bars
@@ -304,7 +342,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** every shape can be set up on its node without the panel, a change in one shows in the other, and sections fold and remember it.
 **Depends on:** 3.
 
-#### 5. In Synapse switches and Synapse properties: **next**
+#### 5. In Synapse switches and Synapse properties: **built** 2026-12-25, to be checked by hand
 
 **Today:** the "Engram properties" box has fixed property rows and "+ More".
 **Produces:** a switch per Engram property; the renamed box, whose property rows are what is switched on; an unwired property row showing the value from its node; "Filled only", a button on the box that shows only the property rows with a Signal or a formula. What each kind of Signal does on each kind of property row, and which Engrams a property row changes, is in 1.4. The Synapse's own X, Y and Rotation property rows stay until slice 9, Opacity until slice 15 and Glow until slice 18. Property rows for settings picked from a list come in slice 7. The Outputs side goes, and the title says SYNAPSE for every Synapse. The panel's lists of input pins and Object pins go. Locals are called Variables everywhere the user sees the word. A property row can take several Signals, each with its own ×.
@@ -331,7 +369,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** each alignment and style looks right on a circle, a star and a line; a button turns a solid outline dashed, with the two pickers and with a formula; a colour saved to the palette is there after a restart; and a mistyped option name gives a message that lists the real ones.
 **Depends on:** 5.
 
-#### 8. A NeuroNode's list of drawings: todo
+#### 8. A NeuroNode's list of drawings: **next**
 
 **Today:** exactly one drawing.
 **Produces:** any number of Synapses and Engrams in one NeuroNode, in one list with a socket for the next one; dragging a connection up or down to change what is in front; new ones landing as in 1.4; the same dragging for the NeuroNodes on the Vizlet node; LIVE or STATIC shown.
@@ -642,8 +680,9 @@ the first release the database may also be thrown away, and the hand-off note th
 | `cortexes` | One Cortex, which the program still calls a group |
 | `device_nodes`, `device_node_signals`, `open_button_groups` | A device's node: which device, its counts and In use only; the name of one Signal in use; one open group of eight buttons |
 | `source_fields`, `neuronodes` | What a node of that kind has |
-| `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_outputs`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists |
+| `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists. `synapse_rows` has the Signals on its property rows |
 | `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others |
+| `engram_in_synapse` | One property of an Engram whose In Synapse switch is on |
 | `devices`, `signal_names` | A device the user has had, with its model, name and icon; one Signal's name |
 
 - **Deleting an item or a node deletes everything that hangs on it,** by foreign keys.

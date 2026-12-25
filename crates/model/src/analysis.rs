@@ -1,23 +1,10 @@
-//! What a Vizlet's graph implies but never stores: the order its nodes are evaluated in, whether
-//! each Synapse is Plain, Motor or Sensory, and whether each NeuroNode is Live or Static
-//! (`docs/signals-and-synapses.md`, Sensory and Motor; `docs/vizlet-and-node-system.md`, NeuroNode
-//! Modes; D22, D26, D43).
+//! What a Vizlet's graph implies but never stores: the order its nodes are evaluated in, and
+//! whether each NeuroNode is Live or Static (`docs/vizlet-and-node-system.md`, NeuroNode Modes;
+//! D22, D26).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::{Graph, GraphError, Library, NodeId, NodeKind, Port};
-
-/// What is plugged into a Synapse decides its kind (D43); it is never set by hand. Engrams read
-/// nothing, so they never make a Synapse Sensory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SynapseKind {
-    /// Data reaches it: a Signal, directly or through other Synapses, with or without Engrams.
-    Sensory,
-    /// No data, but an Engram reaches it: from an Engram or another Synapse's drawing.
-    Motor,
-    /// Neither: it may still have locals and outputs that feed other Synapses.
-    Plain,
-}
+use crate::{Graph, GraphError, Library, NodeId, NodeKind};
 
 /// A NeuroNode is Live if what feeds its Draw pin carries data, else Static.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +17,6 @@ pub enum NeuroNodeMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Analysis {
     order: Vec<NodeId>,
-    synapse_kinds: HashMap<NodeId, SynapseKind>,
     neuronode_modes: HashMap<NodeId, NeuroNodeMode>,
 }
 
@@ -41,11 +27,6 @@ impl Analysis {
         &self.order
     }
 
-    /// The kind of a Synapse node; `None` if `node` is not one.
-    pub fn synapse_kind(&self, node: NodeId) -> Option<SynapseKind> {
-        self.synapse_kinds.get(&node).copied()
-    }
-
     /// The mode of a NeuroNode node; `None` if `node` is not one.
     pub fn neuronode_mode(&self, node: NodeId) -> Option<NeuroNodeMode> {
         self.neuronode_modes.get(&node).copied()
@@ -53,7 +34,7 @@ impl Analysis {
 }
 
 impl Graph {
-    /// Works out the evaluation order, Synapse kinds and NeuroNode modes.
+    /// Works out the evaluation order and the NeuroNode modes.
     ///
     /// # Errors
     ///
@@ -62,7 +43,6 @@ impl Graph {
     pub fn analyse(&self, library: &Library) -> Result<Analysis, GraphError> {
         let order = self.evaluation_order(library)?;
         let mut carries_data = HashSet::new();
-        let mut synapse_kinds = HashMap::new();
         let mut neuronode_modes = HashMap::new();
         for &id in &order {
             let fed = self
@@ -73,17 +53,7 @@ impl Graph {
             let data = match kind {
                 NodeKind::Device(_) | NodeKind::Source(_) => true,
                 NodeKind::Engram(_) => false,
-                NodeKind::Synapse(_) => {
-                    let synapse_kind = if fed {
-                        SynapseKind::Sensory
-                    } else if self.takes_an_engram(id) {
-                        SynapseKind::Motor
-                    } else {
-                        SynapseKind::Plain
-                    };
-                    synapse_kinds.insert(id, synapse_kind);
-                    fed
-                }
+                NodeKind::Synapse(_) => fed,
                 NodeKind::NeuroNode(_) => {
                     let mode = if fed {
                         NeuroNodeMode::Live
@@ -100,19 +70,8 @@ impl Graph {
         }
         Ok(Analysis {
             order,
-            synapse_kinds,
             neuronode_modes,
         })
-    }
-
-    /// Whether an Engram is plugged into `node`: a wire from an Engram, or from a Synapse's
-    /// drawing (its fixed pin).
-    fn takes_an_engram(&self, node: NodeId) -> bool {
-        self.wires()
-            .iter()
-            .filter(|wire| wire.to.node == node && wire.from.port == Port::Fixed)
-            .filter_map(|wire| self.node(wire.from.node))
-            .any(|from| matches!(from.kind, NodeKind::Engram(_) | NodeKind::Synapse(_)))
     }
 
     /// Kahn's algorithm, taking ready nodes in the order they were added.
@@ -188,7 +147,7 @@ mod tests {
 
     fn wire(from: u32, to: u32) -> String {
         format!(
-            r#"{{"from": {{"node": {from}, "port": {{"pin": 0}}}}, "to": {{"node": {to}, "port": {{"pin": 1}}}}}}"#
+            r#"{{"from": {{"node": {from}, "port": "fixed"}}, "to": {{"node": {to}, "port": {{"pin": 1}}}}}}"#
         )
     }
 

@@ -241,7 +241,7 @@ impl fmt::Display for CompileErrorKind {
         match self {
             Self::Parse(kind) => kind.fmt(f),
             Self::UnknownName(name) => {
-                write!(f, "`{name}` is not an input, a local or a variable")
+                write!(f, "`{name}` is not an input or a Variable")
             }
             Self::FunctionWithoutCall(name) => {
                 write!(f, "`{name}` is a function; call it like `{name}(x)`")
@@ -253,7 +253,7 @@ impl fmt::Display for CompileErrorKind {
             }
             Self::RemembersInSweep(function) => write!(
                 f,
-                "`{function}()` cannot be used in a Parametric x or y; use it in a local"
+                "`{function}()` cannot be used in a Parametric x or y; use it in a Variable"
             ),
             Self::WrongArgumentCount {
                 function,
@@ -372,7 +372,7 @@ impl fmt::Display for EvalError {
                     "`clamp` needs its minimum to be no greater than its maximum"
                 )
             }
-            Self::LocalFailed => write!(f, "a local it reads failed"),
+            Self::LocalFailed => write!(f, "a Variable it reads failed"),
             Self::MissingEngramSetting => write!(f, "this Engram has no setting it reads"),
             Self::FormatDecimals => write!(
                 f,

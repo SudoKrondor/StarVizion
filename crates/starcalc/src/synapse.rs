@@ -362,7 +362,7 @@ impl CompiledSynapse {
                 }
                 Err(error) => {
                     if kept.failure.is_none() {
-                        warn!(local = %local.name, %error, "a Synapse local failed");
+                        warn!(local = %local.name, %error, "a Synapse Variable failed");
                     }
                     kept.failure = Some(error);
                 }

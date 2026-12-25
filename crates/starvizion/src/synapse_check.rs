@@ -7,8 +7,9 @@
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y,
-    FILL_SETTING, PinId, SettingValue, Shape, Slots, Synapse, ValueType,
+    Engram, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_TEXT,
+    FIELD_VISIBLE, FIELD_X, FIELD_Y, SettingValue, Slots, Synapse, ValueType,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, LocalError, NameError,
@@ -21,7 +22,6 @@ use starvizion_starcalc::{
 pub struct SynapseCheck {
     pub inputs: Vec<InputCheck>,
     pub locals: Vec<Option<LocalError>>,
-    pub outputs: Vec<Option<CompileError>>,
     /// The filled slots, in the order of [`filled_slots`].
     pub slots: Vec<Option<SlotError>>,
 }
@@ -49,7 +49,14 @@ pub enum FieldKind {
     Opacity,
     /// A Text Engram's words; no other shape has it.
     Text,
+    Visible,
     Fill,
+    FillAlpha,
+    /// Whether there is an outline.
+    OutlineOn,
+    OutlineThickness,
+    OutlineColour,
+    OutlineAlpha,
     /// A shape's own setting, by name.
     Setting(String),
 }
@@ -79,14 +86,20 @@ impl FieldKind {
     /// The name a formula reads it by.
     pub fn name(&self) -> &str {
         match self {
-            FieldKind::X => "X",
-            FieldKind::Y => "Y",
-            FieldKind::Rotation => "Rotation",
-            FieldKind::Colour => "Colour",
-            FieldKind::Glow => "Glow",
-            FieldKind::Opacity => "Opacity",
-            FieldKind::Text => "Text",
-            FieldKind::Fill => FILL_SETTING,
+            FieldKind::X => FIELD_X,
+            FieldKind::Y => FIELD_Y,
+            FieldKind::Rotation => FIELD_ROTATION,
+            FieldKind::Colour => FIELD_COLOUR,
+            FieldKind::Glow => FIELD_GLOW,
+            FieldKind::Opacity => FIELD_OPACITY,
+            FieldKind::Text => FIELD_TEXT,
+            FieldKind::Visible => FIELD_VISIBLE,
+            FieldKind::Fill => FIELD_FILL,
+            FieldKind::FillAlpha => FIELD_FILL_ALPHA,
+            FieldKind::OutlineOn => FIELD_OUTLINE_ON,
+            FieldKind::OutlineThickness => FIELD_OUTLINE,
+            FieldKind::OutlineColour => FIELD_OUTLINE_COLOUR,
+            FieldKind::OutlineAlpha => FIELD_OUTLINE_ALPHA,
             FieldKind::Setting(name) => name,
         }
     }
@@ -104,7 +117,13 @@ pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<E
         (FieldKind::Glow, Number),
         (FieldKind::Opacity, Number),
         (FieldKind::Text, Text),
+        (FieldKind::Visible, Boolean),
         (FieldKind::Fill, Boolean),
+        (FieldKind::FillAlpha, Number),
+        (FieldKind::OutlineOn, Boolean),
+        (FieldKind::OutlineThickness, Number),
+        (FieldKind::OutlineColour, Color),
+        (FieldKind::OutlineAlpha, Number),
     ]
     .map(|(kind, value_type)| EngramField { kind, value_type })
     .into();
@@ -126,24 +145,23 @@ pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<E
     fields
 }
 
-/// Whether `engram` has the field a formula names `field`: every Engram has a place, a turn, a
-/// colour, glow, opacity and Fill; only a Text has words; a shape setting only the shapes with it.
-pub fn engram_has(field: &str, engram: &Engram) -> bool {
+/// Whether the Synapses `engram` reaches may change the field a formula names `field`: its place,
+/// turn, glow and opacity, which are the Synapse's own, and each property of the Engram whose In
+/// Synapse switch is on (D66).
+pub fn engram_takes(field: &str, engram: &Engram) -> bool {
     match field {
-        FIELD_X | FIELD_Y | FIELD_ROTATION | FIELD_COLOUR | FIELD_GLOW | FIELD_OPACITY => true,
-        FIELD_TEXT => matches!(engram.shape(), Shape::Text(_)),
-        setting => engram.has_setting(setting),
+        FIELD_X | FIELD_Y | FIELD_ROTATION | FIELD_GLOW | FIELD_OPACITY => true,
+        property => engram.in_synapse(property),
     }
 }
 
 /// The formulas of a Synapse that are wrong, shown red where they were typed (D48, answer 2): a
-/// row's that does not compile, or that reads a field one of the Engrams having the row's
-/// property lacks (`engram.Width` on a Circle), and an output's that does not compile.
+/// row's that does not compile, or that reads a field one of the Engrams the row changes lacks
+/// (`engram.Width` on a Star).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FormulaErrors {
     /// The rows, by the field they drive.
     pub fields: HashSet<String>,
-    pub outputs: HashSet<PinId>,
 }
 
 /// Checks the formulas of `synapse` against the Engrams reaching it, together and each alone.
@@ -156,15 +174,10 @@ pub fn formula_errors(synapse: &Synapse, engrams: &[&Engram]) -> FormulaErrors {
             errors.fields.insert((*field).to_owned());
         }
     }
-    for (output, error) in synapse.outputs().iter().zip(&check.outputs) {
-        if error.is_some() {
-            errors.outputs.insert(output.id());
-        }
-    }
     for engram in engrams {
         let (_, alone) = build(synapse, &engram_fields([*engram]));
         for ((field, _), error) in slots.iter().zip(&alone.slots) {
-            if error.is_some() && engram_has(field, engram) {
+            if error.is_some() && engram_takes(field, engram) {
                 errors.fields.insert((*field).to_owned());
             }
         }
@@ -250,18 +263,10 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
         .iter()
         .map(|local| builder.add_local(&local.name, &local.expression).err())
         .collect();
-    let outputs = synapse
-        .outputs()
-        .iter()
-        .map(|output| {
-            let value_type = starcalc_type(output.value_type);
-            builder.add_output(&output.expression, value_type).err()
-        })
-        .collect();
     for field in fields {
         builder
             .add_engram_field(field.kind.name(), field.value_type)
-            .expect("shape settings are valid names, each listed once");
+            .expect("properties are valid names, each listed once");
     }
     let slots = filled_slots(&synapse.slots)
         .into_iter()
@@ -270,7 +275,6 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
     let check = SynapseCheck {
         inputs,
         locals,
-        outputs,
         slots,
     };
     (builder.build(), check)
@@ -287,7 +291,7 @@ pub fn formula_name(text: &str) -> String {
     name
 }
 
-/// A name for a new input or local called `text`: [`formula_name`], `In` if that is empty, as
+/// A name for a new input or Variable called `text`: [`formula_name`], `In` if that is empty, as
 /// [`numbered_name`] makes it (`_2` and on) if the Synapse already uses the name.
 pub fn suggest_name(text: &str, synapse: &Synapse) -> String {
     let base = formula_name(text);
@@ -302,7 +306,7 @@ pub fn suggest_name(text: &str, synapse: &Synapse) -> String {
         .expect("an unbounded range always yields a free name")
 }
 
-/// `base` as the `number`th name tried for an input or local (D43): `base` itself, then
+/// `base` as the `number`th name tried for an input or Variable (D43): `base` itself, then
 /// `base_2`, `base_3`, so `Axis1` taken gives `Axis1_2`, never `Axis12`.
 pub fn numbered_name(base: &str, number: u32) -> String {
     match number {
@@ -391,13 +395,13 @@ mod tests {
             name: "outside".to_owned(),
             expression: "abs(x) > 0.05".to_owned(),
         });
-        synapse.add_output("Out", ValueType::Number, "outside ? x : 0");
+        synapse.slots.x = Some("outside ? x : 0".to_owned());
 
-        let (_, check) = build(&synapse, &[]);
+        let (_, check) = build(&synapse, &engram_fields([]));
 
         assert_eq!(check.inputs, [InputCheck::default()]);
         assert_eq!(check.locals, [None]);
-        assert_eq!(check.outputs, [None]);
+        assert_eq!(check.slots, [None]);
     }
 
     #[test]
@@ -414,10 +418,10 @@ mod tests {
             name: "half".to_owned(),
             expression: "y /".to_owned(),
         });
-        synapse.add_output("Out", ValueType::Number, "half");
-        synapse.add_output("Ok", ValueType::Number, "y");
+        synapse.slots.x = Some("half".to_owned());
+        synapse.slots.y = Some("y".to_owned());
 
-        let (_, check) = build(&synapse, &[]);
+        let (_, check) = build(&synapse, &engram_fields([]));
 
         assert!(matches!(check.inputs[0].name, Some(NameError::NotAName(_))));
         assert!(check.inputs[0].default.is_some(), "a boolean default");
@@ -427,8 +431,8 @@ mod tests {
             Some(LocalError::Name(NameError::Duplicate(_)))
         ));
         assert!(matches!(check.locals[1], Some(LocalError::Compile(_))));
-        assert!(check.outputs[0].is_some(), "`half` did not compile");
-        assert_eq!(check.outputs[1], None);
+        assert!(check.slots[0].is_some(), "`half` did not compile");
+        assert_eq!(check.slots[1], None);
     }
 
     #[test]
@@ -477,19 +481,18 @@ mod tests {
                 Look::solid(Rgba::WHITE),
             )
         };
-        let (bar, star) = (engram("Bar"), engram("Star"));
+        let (mut bar, star) = (engram("Bar"), engram("Star"));
+        bar.set_in_synapse("Width", true);
         let mut synapse = Synapse::new("Rows");
         synapse.slots.set_setting("Width", "120");
         synapse.slots.x = Some("engram.Width / 100".to_owned());
         synapse.slots.y = Some("1 +".to_owned());
-        let out = synapse.add_output("Out1", ValueType::Number, "nope");
 
         let errors = formula_errors(&synapse, &[&bar, &star]);
 
         assert!(!errors.fields.contains("Width"), "wiring a row never warns");
         assert!(errors.fields.contains("X"), "the Star has no Width to read");
         assert!(errors.fields.contains("Y"));
-        assert_eq!(errors.outputs, HashSet::from([out]));
         let only_bars = formula_errors(&synapse, &[&bar]);
         assert!(!only_bars.fields.contains("X"));
     }
@@ -497,13 +500,15 @@ mod tests {
     #[test]
     fn the_cache_checks_again_only_when_the_synapse_changed() {
         let mut synapse = Synapse::new("Cached");
-        synapse.add_output("Out", ValueType::Number, "1");
+        synapse.locals.push(Local {
+            name: "one".to_owned(),
+            expression: "1".to_owned(),
+        });
         let mut cache = CheckCache::default();
-        assert_eq!(cache.check(&synapse, Vec::new()).outputs, [None]);
+        assert_eq!(cache.check(&synapse, Vec::new()).locals, [None]);
 
-        let out = synapse.outputs()[0].id();
-        synapse.output_mut(out).unwrap().expression = "1 +".to_owned();
+        synapse.locals[0].expression = "1 +".to_owned();
 
-        assert!(cache.check(&synapse, Vec::new()).outputs[0].is_some());
+        assert!(cache.check(&synapse, Vec::new()).locals[0].is_some());
     }
 }

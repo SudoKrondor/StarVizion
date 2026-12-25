@@ -34,8 +34,8 @@ pub struct PieceLook {
     pub nib: Nib,
     /// The nib's tip on an output, the hole's middle on an input.
     pub anchor: Pos2,
-    /// A pin with nothing to show and no wire to take: the Synapse node's two halves are drawn
-    /// by its first input and first output, and a row hidden under "+ More" has no place.
+    /// A pin with nothing to show and no wire to take: a Synapse's node is drawn by its first
+    /// input, and a row "Filled only" hides has no place.
     pub hidden: bool,
 }
 
@@ -194,38 +194,6 @@ fn place(ui: &mut Ui, text: egui::Vec2, nib: Nib, state: PinState) -> (Rect, Pos
     (body, text_at, look)
 }
 
-/// An output's piece with × inside it on the left, which deletes the output (D48): the name box,
-/// the nib sticking out on the right. Returns the box's response (drag to take the piece, click to
-/// rename it), the ×'s response and the pin's [`PieceLook`].
-pub fn show_removable(
-    ui: &mut Ui,
-    id: egui::Id,
-    label: &str,
-    nib: Nib,
-    width: f32,
-) -> (Response, Response, PieceLook) {
-    let close = CLOSE_SIZE + PADDING / 2.0;
-    let galley = elided(ui, label, width - close - 2.0 * PADDING - NIB_SIZE);
-    let text = galley.size();
-    let (body, text_at, look) = place(ui, vec2(text.x + close, text.y), nib, PinState::Piece);
-    let response = ui.interact(body, id, Sense::click_and_drag());
-    ui.painter()
-        .galley(text_at + vec2(close, 0.0), galley, Color32::WHITE);
-    let close_rect = Rect::from_center_size(
-        pos2(text_at.x + CLOSE_SIZE / 2.0, body.center().y),
-        vec2(CLOSE_SIZE, CLOSE_SIZE),
-    );
-    let close = ui.interact(close_rect, id.with("remove"), Sense::click());
-    paint_close(ui.painter(), close_rect, close.hovered());
-    (response, close, look)
-}
-
-/// How wide [`show_removable`] draws a piece named `label`, nib included, at most `width`.
-pub fn removable_width(ui: &Ui, label: &str, width: f32) -> f32 {
-    let chrome = CLOSE_SIZE + PADDING / 2.0 + 2.0 * PADDING + NIB_SIZE;
-    elided(ui, label, width - chrome).size().x + chrome
-}
-
 /// How wide a piece named `label` is with all of its name, nib included.
 pub fn natural_width(ui: &Ui, label: &str) -> f32 {
     elided(ui, label, f32::INFINITY).size().x + 2.0 * PADDING + NIB_SIZE
@@ -260,7 +228,7 @@ pub fn paint_close(painter: &Painter, rect: Rect, hovered: bool) {
     }
 }
 
-/// A row of a Synapse's Engram properties box with the hole of what it takes cut into its left
+/// A row of a Synapse's Synapse properties box with the hole of what it takes cut into its left
 /// edge, as a slot's is (D43, D48): filled with `fill`, the hole filled with the colour of what is
 /// plugged on, or empty. Returns where a wire attaches: the hole's middle.
 pub fn paint_row(painter: &Painter, rect: Rect, nib: Nib, plugged: bool, fill: Color32) -> Pos2 {
