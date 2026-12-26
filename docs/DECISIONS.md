@@ -1691,7 +1691,7 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 - × takes one Signal off. A formula StarVizion wrote is written again for the next Signal on the row. A typed one stays,
   and its ƒ turns red. *Until slice 6* a Signal another formula still read stayed wired, under "Other inputs".
 - Bold and Italic have a switch each on the Style row. The typewriter's two switches were only in the Selected Node panel;
-  since 2026-12-25 they are on the node too, because Krondor could not find them. Slice 11 moves them to the Kinesis. Settings picked from a list have none until slice 7.
+  since 2026-12-25 they are on the node too, because Krondor could not find them. Slice 11 moves them to the Kinesis. Settings picked from a list have none until slice 7 (*since slice 7b they do, below*).
 
 **How Vizlet Width and Vizlet Height are built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for
 Alan to change*)
@@ -1703,6 +1703,29 @@ Alan to change*)
 - **Every Signal of a Synapse is on a row.** One taken off with ×, or whose row goes, moves to the first row whose formula reads
   it, itself or through Variables. If there is none it is unplugged. Saved Vizlets are changed the same way.
 - `VizletWidth` and `VizletHeight` are reserved names. A Signal called "Vizlet Width" is `VizletWidth_2` in formulas.
+
+**How settings picked from a list are built** (*2026-12-26, Refactor slice 7b; Krondor approved the plan of 7 and the sources of
+7b. All of it is our picks, for Alan to change*)
+
+- **Five have the switch:** Outline alignment (`OutlineAlign`) and Outline style (`OutlineStyle`) on every Engram, End caps
+  (`EndCaps`) on a Line, and Lines align (`LinesAlign`) and Lines grow (`LinesGrow`) on a Text box and a Text canvas. The shape
+  has none (above), nor the Font, whose names have spaces and depend on the computer. `LinesGrow` is our name; the mockup has none.
+- **The options, as a formula writes them:** `Inside`, `Centre`, `Outside`; `Solid`, `Dashed`, `Dotted`; `Flat`, `Round`,
+  `Square`; `Left`, `Centre`, `Right`; `Up`, `Both`, `Down`. Lines align says `Centre`, as the node and Outline alignment do.
+- **To StarCalc an option is text.** Only in the formula of its own row is a bare name that is one of its options that option:
+  `Fire ? Dashed : Solid`. A Signal or a Variable of that name comes first. A Variable does not know the options, nor does
+  another row, where `engram.OutlineStyle` reads as text, such as `"Dashed"`.
+- **A name that is none of them** is refused, with a message that lists the real ones: "`Dashd` is not an option of
+  OutlineStyle; write Solid, Dashed or Dotted". It is in Problems, and the Engram keeps its own option.
+- **A text that is none of them,** from a text Signal for example, fails when it runs. The Engram keeps the last good option,
+  or its own, and Problems lists it.
+- **A button on a list row** gets the formula `Fire ? Dashed : Solid`, and the two pickers Off = and On = on a line of their own
+  under the row, as in the mockup. Off starts on the option of the first Engram the row changes, On on the first other one.
+  The pickers are kept in the formula, as a colour row's picked colour is, so a formula typed in that form shows them too.
+  × moves them to the next button; with no button left, the formula goes. An axis, a text or a colour is refused as the first
+  Signal, and the Vizlet's width or height dropped there too. A second Signal can be of any type.
+- **Nothing in the database changes:** the switches and the formulas are names and text in the tables there are. An older
+  build opens it, without the new rows.
 
 ## D67. An Engram is only a shape and its look
 

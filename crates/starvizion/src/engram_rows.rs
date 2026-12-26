@@ -10,8 +10,9 @@ use eframe::egui::{
     pos2, vec2,
 };
 use starvizion_model::{
-    EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
+    EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
+    FIELD_FILL_ALPHA, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
     FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Rgba, Setting, SettingValue,
     Shape, ShapeKind, Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
@@ -93,7 +94,7 @@ impl EngramRows<'_> {
                 let is_canvas = matches!(engram.shape(), Shape::TextCanvas(_));
                 if let Some(text) = engram.text_mut() {
                     self.words_row(ui, text, is_canvas, switches);
-                    self.text_rows(ui, text);
+                    self.text_rows(ui, text, switches);
                 }
                 if let Some(line) = engram.line_mut() {
                     let caps = [
@@ -101,7 +102,8 @@ impl EngramRows<'_> {
                         (EndCaps::Round, "round", ""),
                         (EndCaps::Square, "square", ""),
                     ];
-                    self.choice_row(ui, "End caps", &mut line.end_caps, caps);
+                    let caps_row = ("End caps", FIELD_END_CAPS);
+                    self.choice_row(ui, caps_row, &mut line.end_caps, caps, switches);
                 }
             });
         });
@@ -190,7 +192,9 @@ impl EngramRows<'_> {
                 self.number_row(ui, "Outline thickness", value, &thickness);
                 switches.end_row(ui, FIELD_OUTLINE);
                 self.outline_align_row(ui, &mut look.outline_align);
+                switches.end_row(ui, FIELD_OUTLINE_ALIGN);
                 self.outline_style_row(ui, &mut look.outline_style);
+                switches.end_row(ui, FIELD_OUTLINE_STYLE);
                 let spacing = Numbers::within(0.0..=LONGEST);
                 self.number_row(ui, "Dash spacing", &mut look.dash_spacing, &spacing);
                 switches.end_row(ui, FIELD_DASH_SPACING);
@@ -536,13 +540,14 @@ impl EngramRows<'_> {
         switches.end_row(ui, FIELD_TEXT);
     }
 
-    fn text_rows(&self, ui: &mut Ui, text: &mut Text) {
+    fn text_rows(&self, ui: &mut Ui, text: &mut Text, switches: &mut Switches) {
         let alignments = [
             (TextAlignment::Left, "left", ALIGN_HELP),
             (TextAlignment::Center, "centre", ALIGN_HELP),
             (TextAlignment::Right, "right", ALIGN_HELP),
         ];
-        self.choice_row(ui, "Lines align", &mut text.alignment, alignments);
+        let align_row = ("Lines align", FIELD_LINES_ALIGN);
+        self.choice_row(ui, align_row, &mut text.alignment, alignments, switches);
         let ways = [
             (
                 TextGrowth::Up,
@@ -552,7 +557,8 @@ impl EngramRows<'_> {
             (TextGrowth::Both, "↕", "Both ways"),
             (TextGrowth::Down, "⬇", "Down: the first line stays put"),
         ];
-        self.choice_row(ui, "Lines grow", &mut text.grows, ways);
+        let grow_row = ("Lines grow", FIELD_LINES_GROW);
+        self.choice_row(ui, grow_row, &mut text.grows, ways, switches);
         ui.label("Font");
         let width = self.field_width(ui, TEXT_WIDTH);
         let id = self.id.with("font");
@@ -589,13 +595,15 @@ impl EngramRows<'_> {
     }
 
     /// A row of buttons, one for each choice, with what it says when hovered; the one picked is
-    /// down. Where the words do not fit, their first letters stand for them.
+    /// down. Where the words do not fit, their first letters stand for them. The In Synapse switch
+    /// of the setting called `name` ends it.
     fn choice_row<T: PartialEq + Copy, const N: usize>(
         &self,
         ui: &mut Ui,
-        label: &str,
+        (label, property): (&str, &str),
         value: &mut T,
         choices: [(T, &str, &str); N],
+        switches: &mut Switches,
     ) {
         ui.label(label);
         let room = self.field_width(ui, f32::INFINITY);
@@ -621,11 +629,11 @@ impl EngramRows<'_> {
                 }
             }
         });
-        ui.end_row();
+        switches.end_row(ui, property);
     }
 
     /// Where the outline lies: three dots over a line that stands for the edge, with the shape's
-    /// inside shaded on its left (plan 1.4, LOOK, as in the mockup).
+    /// inside shaded on its left (plan 1.4, LOOK, as in the mockup). Its switch ends the row.
     fn outline_align_row(&self, ui: &mut Ui, align: &mut OutlineAlign) {
         ui.label("Outline alignment");
         let width = self.field_width(ui, ALIGN_PICKER.x).min(ALIGN_PICKER.x);
@@ -669,10 +677,9 @@ impl EngramRows<'_> {
             let painter = ui.painter();
             painter.circle(at, ALIGN_DOT / 2.0 - 1.0, fill, Stroke::new(1.5, ring));
         }
-        ui.end_row();
     }
 
-    /// The outline's style: three buttons, each with its line drawn on it.
+    /// The outline's style: three buttons, each with its line drawn on it. Its switch ends the row.
     fn outline_style_row(&self, ui: &mut Ui, style: &mut OutlineStyle) {
         ui.label("Outline style");
         let room = self.field_width(ui, f32::INFINITY);
@@ -718,7 +725,6 @@ impl EngramRows<'_> {
                 }
             }
         });
-        ui.end_row();
     }
 
     /// The fill's colour, or a gradient's stop colours, which only the panel has.

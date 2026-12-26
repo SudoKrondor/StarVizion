@@ -539,6 +539,10 @@ fn incoming_value<'a>(
             (None, Paint::Gradient(_)) => return EngramValue::Gradient,
         },
         FieldKind::OutlineAlpha => Value::Number(look.outline_alpha),
+        FieldKind::List(name) => match engram.option(name) {
+            Some(option) => Value::Text(option),
+            None => return EngramValue::Missing,
+        },
         FieldKind::Setting(name) => match (engram.setting(name), field.value_type) {
             (Some(SettingValue::Number(number)), ValueType::Number) => Value::Number(number),
             (Some(SettingValue::OnOff(on)), ValueType::Boolean) => Value::Boolean(on),
@@ -615,6 +619,12 @@ fn write_field(
         FieldKind::Canvas => match incoming.engram.shape() {
             Shape::TextCanvas(stored) => write_words(value, stored, out),
             _ => false,
+        },
+        // WHY: StarCalc lets only one of its options through; anything else keeps the incoming one.
+        FieldKind::List(name) => match (value, incoming.engram.option(name)) {
+            (Some(Value::Text(option)), _) => out.engram.set_option(name, option),
+            (_, Some(stored)) => out.engram.set_option(name, stored),
+            (_, None) => false,
         },
         FieldKind::Setting(name) | FieldKind::Coordinate(name) => match on {
             Some(on) => write_on_off(name, on, out),

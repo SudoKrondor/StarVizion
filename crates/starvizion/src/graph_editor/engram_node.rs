@@ -167,8 +167,8 @@ pub fn section_id(vizlet: starvizion_model::VizletId, node: NodeId, section: Sec
 mod tests {
     use eframe::egui::{Event, Id, Key, Pos2, Rect};
     use starvizion_model::{
-        Endpoint, FIELD_CANVAS, FIELD_TEXT, LOOK_PROPERTIES, Look, OutlineAlign, OutlineStyle,
-        PRESETS, Port, Preset, Shape, Synapse,
+        Endpoint, FIELD_CANVAS, FIELD_TEXT, LIST_PROPERTIES, LOOK_PROPERTIES, Look, OutlineAlign,
+        OutlineStyle, PRESETS, Port, Preset, Shape, Synapse,
     };
 
     use super::super::tests::Bench;
@@ -444,6 +444,7 @@ mod tests {
             let title = section_id(bench.document.vizlet.id(), node, Section::Look);
             let line = rect_of(&bench, title).unwrap();
             let look = LOOK_PROPERTIES.iter().copied();
+            let look = look.chain(LIST_PROPERTIES);
             let settings = engram.settings().iter().map(|setting| setting.name());
             let points = 0..engram.points().len();
             let points: Vec<String> = points.map(|point| engram.point_name(point)).collect();

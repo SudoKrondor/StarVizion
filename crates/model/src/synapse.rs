@@ -110,6 +110,16 @@ pub const FIELD_OUTLINE: &str = "Outline";
 pub const FIELD_DASH_SPACING: &str = "DashSpacing";
 pub const FIELD_OUTLINE_COLOUR: &str = "OutlineColour";
 pub const FIELD_OUTLINE_ALPHA: &str = "OutlineAlpha";
+/// Where the outline lies: an option of [`crate::OutlineAlign`].
+pub const FIELD_OUTLINE_ALIGN: &str = "OutlineAlign";
+/// How the outline is drawn: an option of [`crate::OutlineStyle`].
+pub const FIELD_OUTLINE_STYLE: &str = "OutlineStyle";
+/// A Line's ends: an option of [`crate::EndCaps`].
+pub const FIELD_END_CAPS: &str = "EndCaps";
+/// Where a Text's lines sit: an option of [`crate::TextAlignment`].
+pub const FIELD_LINES_ALIGN: &str = "LinesAlign";
+/// Which way a Text's lines grow: an option of [`crate::TextGrowth`].
+pub const FIELD_LINES_GROW: &str = "LinesGrow";
 
 /// A formula driving one property by name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

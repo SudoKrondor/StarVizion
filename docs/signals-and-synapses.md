@@ -58,6 +58,10 @@ NeuroNode ──► Vizlet
 | Colour | blends: own colour at −1, picked colour at 1 | own colour off, picked colour on | refused | used as it is |
 | Picked from a list | refused | two pickers, Off = and On = | refused | refused |
 
+  *Built 2026-12-26, Refactor slice 7b ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)):* the
+  button's formula is `Fire ? Dashed : Solid`, and the two pickers are on a line under the row. The five settings picked from
+  a list and their options are listed there.
+
 - **There is one kind of Synapse, and only its drawing comes out.** It goes to a NeuroNode or to another Synapse, which
   can change it further. The later Synapse wins, and its empty rows change nothing.
 - **Variables** are lines that work something out once, for that Synapse only.

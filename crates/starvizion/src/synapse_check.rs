@@ -8,9 +8,10 @@ use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, KINESIS_PROPERTIES, Kinesis, NodeId, SettingValue,
-    Slots, Synapse, ValueType,
+    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE,
+    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, SettingValue, Slots,
+    Synapse, ValueType, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -62,6 +63,8 @@ pub enum FieldKind {
     DashSpacing,
     OutlineColour,
     OutlineAlpha,
+    /// A setting picked from a list, one of [`LIST_PROPERTIES`]: text that is one of its options.
+    List(&'static str),
     /// A shape's own setting, by name.
     Setting(String),
     /// A coordinate of a Line's or Path's point, by name: `P5X`.
@@ -93,7 +96,7 @@ impl FieldKind {
     /// The name a formula reads it by.
     pub fn name(&self) -> &str {
         match self {
-            FieldKind::Kinesis(name) => name,
+            FieldKind::Kinesis(name) | FieldKind::List(name) => name,
             FieldKind::Colour => FIELD_COLOUR,
             FieldKind::Glow => FIELD_GLOW,
             FieldKind::Opacity => FIELD_OPACITY,
@@ -140,6 +143,8 @@ pub fn engram_fields<'a>(
         (FieldKind::FillAlpha, Number),
         (FieldKind::OutlineOn, Boolean),
         (FieldKind::OutlineThickness, Number),
+        (FieldKind::List(FIELD_OUTLINE_ALIGN), Text),
+        (FieldKind::List(FIELD_OUTLINE_STYLE), Text),
         (FieldKind::DashSpacing, Number),
         (FieldKind::OutlineColour, Color),
         (FieldKind::OutlineAlpha, Number),
@@ -159,9 +164,10 @@ pub fn engram_fields<'a>(
     fields
 }
 
-/// The fields only this shape has: its settings, then the coordinates of its points.
+/// The fields only this shape has: its settings, then the coordinates of its points, then what it
+/// picks from a list (End caps, Lines align, Lines grow).
 fn own_fields(engram: &Engram) -> impl Iterator<Item = EngramField> {
-    use starcalc::ValueType::{Boolean, Number};
+    use starcalc::ValueType::{Boolean, Number, Text};
     let settings = engram.settings().iter().map(|setting| EngramField {
         kind: FieldKind::Setting(setting.name().to_owned()),
         value_type: match setting.value() {
@@ -177,7 +183,16 @@ fn own_fields(engram: &Engram) -> impl Iterator<Item = EngramField> {
             value_type: Number,
         })
     });
-    settings.chain(coordinates)
+    // WHY: the outline's two are every Engram's, and listed with the look.
+    let lists = LIST_PROPERTIES
+        .into_iter()
+        .filter(|name| !LOOK_PROPERTIES.contains(name));
+    let lists = lists.filter(|name| engram.option(name).is_some());
+    let lists = lists.map(|name| EngramField {
+        kind: FieldKind::List(name),
+        value_type: Text,
+    });
+    settings.chain(coordinates).chain(lists)
 }
 
 /// Whether a Synapse with `kinesis` plugged in may change the field a formula names `field` on
@@ -318,9 +333,15 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
         .map(|local| builder.add_local(&local.name, &local.expression).err())
         .collect();
     for field in fields {
-        builder
-            .add_field(field.kind.owner(), field.kind.name(), field.value_type)
-            .expect("properties are valid names, each listed once");
+        let (owner, name) = (field.kind.owner(), field.kind.name());
+        match &field.kind {
+            FieldKind::List(list) => {
+                let options = list_options(list).expect("each list has its options");
+                builder.add_list_field(owner, name, options)
+            }
+            _ => builder.add_field(owner, name, field.value_type),
+        }
+        .expect("properties are valid names, each listed once");
     }
     let slots = filled_slots(&synapse.slots)
         .into_iter()
@@ -560,6 +581,53 @@ mod tests {
         assert!(!only_bars.fields.contains("PositionX"));
         let without = formula_errors(&synapse, &[&bar], None);
         assert!(without.fields.contains("PositionX"), "no Kinesis to drive");
+    }
+
+    #[test]
+    fn a_list_rows_formula_names_its_options_and_a_mistyped_one_says_which_there_are() {
+        let engram = |preset| {
+            Engram::new(
+                preset,
+                Preset::named(preset).unwrap(),
+                Look::solid(Rgba::WHITE),
+            )
+        };
+        let (star, line, label) = (engram("Star"), engram("Line"), engram("Text box"));
+        let lists = |engrams: &[&Engram]| -> Vec<String> {
+            let fields = engram_fields(engrams.iter().copied(), None);
+            let lists = fields
+                .iter()
+                .filter(|field| matches!(field.kind, FieldKind::List(_)));
+            lists.map(|field| field.kind.name().to_owned()).collect()
+        };
+        assert_eq!(lists(&[&star]), ["OutlineAlign", "OutlineStyle"]);
+        assert_eq!(
+            lists(&[&line, &label]),
+            [
+                "OutlineAlign",
+                "OutlineStyle",
+                "EndCaps",
+                "LinesAlign",
+                "LinesGrow"
+            ]
+        );
+        let mut synapse = Synapse::new("Lists");
+        synapse.add_input("Fire", ValueType::Boolean);
+        synapse
+            .slots
+            .set_formula("OutlineStyle", Some("Fire ? Dashed : Solid"));
+        synapse
+            .slots
+            .set_formula("EndCaps", Some("Fire ? Rund : Flat"));
+
+        let (_, check) = build(&synapse, &engram_fields([&line], None));
+
+        assert_eq!(check.slots[0], None);
+        let error = check.slots[1].as_ref().unwrap().to_string();
+        assert!(
+            error.ends_with("`Rund` is not an option of EndCaps; write Flat, Round or Square"),
+            "{error}"
+        );
     }
 
     #[test]

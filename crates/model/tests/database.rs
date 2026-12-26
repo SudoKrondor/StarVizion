@@ -14,9 +14,10 @@ use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
     DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
-    Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign, OutlineStyle,
-    PRESETS, Paint, Part, PinId, Port, Preset, Rgba, RowInput, Saved, SavedKind, Section, Shadow,
-    SignalKind, SignalNaming, Slots, SourceSignal, Synapse, Units, ValueType, WholeVizlet,
+    Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
+    OutlineStyle, PRESETS, Paint, Part, PinId, Port, Preset, Rgba, RowInput, Saved, SavedKind,
+    Section, Shadow, SignalKind, SignalNaming, Slots, SourceSignal, Synapse, Units, ValueType,
+    WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -57,6 +58,9 @@ fn everything() -> WholeVizlet {
     });
     synapse.slots.color = Some("#FF0000FF".to_owned());
     synapse.slots.text = Some("\"it's\"".to_owned());
+    synapse
+        .slots
+        .set_formula("OutlineStyle", Some("X > 0 ? Dotted : Solid"));
     synapse.slots.rows.push(RowInput {
         field: "X".to_owned(),
         input: synapse.inputs()[0].id(),
@@ -106,7 +110,12 @@ fn everything() -> WholeVizlet {
     for preset in PRESETS {
         let mut look = Look::solid(Rgba::WHITE);
         look.shadow = Some(Shadow::DEFAULT);
-        let engram = Engram::new(preset.name(), preset, look);
+        let mut engram = Engram::new(preset.name(), preset, look);
+        // WHY: the last option of each, which no new Engram starts on.
+        for name in LIST_PROPERTIES {
+            engram.set_in_synapse(name, true);
+            engram.set_option(name, list_options(name).unwrap()[2]);
+        }
         let kind = NodeKind::Engram(engram.id());
         graph.add_node(kind, at, &library).unwrap();
         whole.engrams.push(engram);

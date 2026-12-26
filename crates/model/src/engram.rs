@@ -12,24 +12,105 @@ use serde::{Deserialize, Serialize};
 
 use crate::point::{self, Coordinate, Point};
 use crate::{
-    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, KINESIS_PROPERTIES, PRESETS, Preset, Rgba,
+    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OPACITY,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, KINESIS_PROPERTIES, PRESETS,
+    Preset, Rgba,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
 /// read them by, in the order its node shows them.
-pub const LOOK_PROPERTIES: [&str; 9] = [
+pub const LOOK_PROPERTIES: [&str; 11] = [
     FIELD_VISIBLE,
     FIELD_FILL,
     FIELD_COLOUR,
     FIELD_FILL_ALPHA,
     FIELD_OUTLINE_ON,
     FIELD_OUTLINE,
+    FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_STYLE,
     FIELD_DASH_SPACING,
     FIELD_OUTLINE_COLOUR,
     FIELD_OUTLINE_ALPHA,
 ];
+
+/// The settings picked from a list that a Synapse can change (D66), by the name formulas read them
+/// by: the outline's two, which every Engram has, a Line's ends, and how a Text's lines lie. The
+/// shape itself is not one, nor a Text's font, whose names depend on the computer (Refactor 7b).
+pub const LIST_PROPERTIES: [&str; 5] = [
+    FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_STYLE,
+    FIELD_END_CAPS,
+    FIELD_LINES_ALIGN,
+    FIELD_LINES_GROW,
+];
+
+/// The options of the setting picked from a list called `name`, as a formula names them, in the
+/// order its node shows them; `None` for any other name.
+pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        FIELD_OUTLINE_ALIGN => &OutlineAlign::OPTIONS,
+        FIELD_OUTLINE_STYLE => &OutlineStyle::OPTIONS,
+        FIELD_END_CAPS => &EndCaps::OPTIONS,
+        FIELD_LINES_ALIGN => &TextAlignment::OPTIONS,
+        FIELD_LINES_GROW => &TextGrowth::OPTIONS,
+        _ => return None,
+    })
+}
+
+/// Gives a list's enum the names a formula picks its options by (Refactor 7b): `OPTIONS`, in the
+/// order of the variants given, `option_name` and `from_option`.
+macro_rules! options {
+    ($list:ident { $($variant:ident = $name:literal),+ $(,)? }) => {
+        impl $list {
+            /// Its options, as a formula names them.
+            pub const OPTIONS: [&'static str; [$($name),+].len()] = [$($name),+];
+
+            /// What a formula calls this option.
+            pub fn option_name(self) -> &'static str {
+                match self {
+                    $($list::$variant => $name,)+
+                }
+            }
+
+            /// The option a formula calls `name`, written as it is: `Dashed`, not `dashed`.
+            pub fn from_option(name: &str) -> Option<$list> {
+                match name {
+                    $($name => Some($list::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+options!(OutlineAlign {
+    Inside = "Inside",
+    Centre = "Centre",
+    Outside = "Outside",
+});
+options!(OutlineStyle {
+    Solid = "Solid",
+    Dashed = "Dashed",
+    Dotted = "Dotted",
+});
+options!(EndCaps {
+    Flat = "Flat",
+    Round = "Round",
+    Square = "Square",
+});
+// WHY: the node says "centre", and Outline alignment's option is `Centre` too.
+options!(TextAlignment {
+    Left = "Left",
+    Center = "Centre",
+    Right = "Right",
+});
+options!(TextGrowth {
+    Up = "Up",
+    Both = "Both",
+    Down = "Down",
+});
 
 /// One Engram. It belongs to one Vizlet (D77). Its values are plain values set in the editor, not
 /// StarCalc. Its settings always match its shape: they change only together, through a
@@ -95,7 +176,7 @@ pub enum ShapeKind {
 pub struct Line {
     /// Its start and its end.
     pub points: [Point; 2],
-    /// Set on the Engram only: no Synapse drives it (D33).
+    /// A Synapse drives it once its In Synapse switch is on, by its option's name (Refactor 7b).
     pub end_caps: EndCaps,
 }
 
@@ -518,6 +599,7 @@ impl Engram {
     /// (`Text`) or a Text canvas (`Canvas`).
     pub fn has_property(&self, name: &str) -> bool {
         LOOK_PROPERTIES.contains(&name)
+            || self.option(name).is_some()
             || self.setting(name).is_some()
             || self.coordinate(name).is_some()
             || self.words_property() == Some(name)
@@ -548,6 +630,58 @@ impl Engram {
             self.in_synapse.remove(name);
         } else if self.has_switch(name) {
             self.in_synapse.insert(name.to_owned());
+        }
+    }
+
+    /// The option the setting picked from a list called `name` has now, as a formula names it
+    /// (`Dashed`); `None` for one this Engram does not have ([`LIST_PROPERTIES`]).
+    pub fn option(&self, name: &str) -> Option<&'static str> {
+        let look = &self.look;
+        Some(match (name, &self.shape) {
+            (FIELD_OUTLINE_ALIGN, _) => look.outline_align.option_name(),
+            (FIELD_OUTLINE_STYLE, _) => look.outline_style.option_name(),
+            (FIELD_END_CAPS, Shape::Line(line)) => line.end_caps.option_name(),
+            (FIELD_LINES_ALIGN, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
+                text.alignment.option_name()
+            }
+            (FIELD_LINES_GROW, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
+                text.grows.option_name()
+            }
+            _ => return None,
+        })
+    }
+
+    /// Picks the option called `option` for the setting picked from a list called `name`.
+    /// Returns whether it changed: nothing does for a setting this Engram does not have, or a
+    /// name that is not one of its options.
+    pub fn set_option(&mut self, name: &str, option: &str) -> bool {
+        fn pick<T: PartialEq>(place: &mut T, picked: Option<T>) -> bool {
+            match picked {
+                Some(picked) if *place != picked => {
+                    *place = picked;
+                    true
+                }
+                _ => false,
+            }
+        }
+        let look = &mut self.look;
+        match (name, &mut self.shape) {
+            (FIELD_OUTLINE_ALIGN, _) => {
+                pick(&mut look.outline_align, OutlineAlign::from_option(option))
+            }
+            (FIELD_OUTLINE_STYLE, _) => {
+                pick(&mut look.outline_style, OutlineStyle::from_option(option))
+            }
+            (FIELD_END_CAPS, Shape::Line(line)) => {
+                pick(&mut line.end_caps, EndCaps::from_option(option))
+            }
+            (FIELD_LINES_ALIGN, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
+                pick(&mut text.alignment, TextAlignment::from_option(option))
+            }
+            (FIELD_LINES_GROW, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
+                pick(&mut text.grows, TextGrowth::from_option(option))
+            }
+            _ => false,
         }
     }
 
@@ -688,6 +822,7 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
         own.any(|setting| setting.name == name && matches!(setting.value, SettingValue::OnOff(_)))
     });
     let taken = LOOK_PROPERTIES.contains(&name)
+        || LIST_PROPERTIES.contains(&name)
         || KINESIS_PROPERTIES.contains(&name)
         || common.contains(&name)
         || in_the_formula.contains(&name)
@@ -1200,6 +1335,68 @@ mod tests {
         engram.set_in_synapse("Text", false);
         engram.apply_preset(Preset::named("Text box").unwrap());
         assert_eq!(on(&engram), ["FillAlpha"], "it was a Text box already");
+    }
+
+    #[test]
+    fn a_setting_picked_from_a_list_is_read_and_picked_by_its_options_name() {
+        let shaped = |preset: &str| {
+            let look = Look::solid(Rgba::WHITE);
+            Engram::new("New", Preset::named(preset).unwrap(), look)
+        };
+        let (mut star, mut line, mut label) = (shaped("Star"), shaped("Line"), shaped("Text box"));
+        assert_eq!(star.option(FIELD_OUTLINE_STYLE), Some("Solid"));
+        assert!(star.set_option(FIELD_OUTLINE_STYLE, "Dashed"));
+        assert_eq!(star.look.outline_style, OutlineStyle::Dashed);
+        assert!(!star.set_option(FIELD_OUTLINE_STYLE, "Dashed"), "no change");
+        assert!(
+            !star.set_option(FIELD_OUTLINE_STYLE, "dashed"),
+            "written as it is"
+        );
+        assert!(star.set_option(FIELD_OUTLINE_ALIGN, "Inside"));
+        assert_eq!(star.look.outline_align, OutlineAlign::Inside);
+        assert_eq!(star.option(FIELD_END_CAPS), None, "a Star has no ends");
+        assert!(!star.set_option(FIELD_END_CAPS, "Flat"));
+
+        assert!(line.set_option(FIELD_END_CAPS, "Square"));
+        assert_eq!(line.line_mut().unwrap().end_caps, EndCaps::Square);
+        assert_eq!(label.option(FIELD_LINES_ALIGN), Some("Centre"));
+        assert!(label.set_option(FIELD_LINES_ALIGN, "Left"));
+        assert!(label.set_option(FIELD_LINES_GROW, "Up"));
+        let text = label.shape().text().unwrap();
+        assert_eq!(
+            (text.alignment, text.grows),
+            (TextAlignment::Left, TextGrowth::Up)
+        );
+        assert!(label.has_property(FIELD_LINES_GROW) && !star.has_property(FIELD_LINES_GROW));
+    }
+
+    #[test]
+    fn every_setting_picked_from_a_list_has_a_switch_and_its_options() {
+        let look = Look::solid(Rgba::WHITE);
+        for preset in PRESETS {
+            let mut engram = Engram::new("New", preset, look.clone());
+            for name in LIST_PROPERTIES {
+                let options = list_options(name).unwrap();
+                let Some(now) = engram.option(name) else {
+                    continue;
+                };
+                assert!(options.contains(&now), "{name}: {now}");
+                engram.set_in_synapse(name, true);
+                assert!(engram.in_synapse(name), "{}: {name}", preset.name());
+                for option in options {
+                    engram.set_option(name, option);
+                    assert_eq!(engram.option(name), Some(*option));
+                }
+            }
+        }
+        assert_eq!(list_options("Shape"), None, "the shape has no switch");
+        let mut flower = custom();
+        for name in LIST_PROPERTIES {
+            assert_eq!(
+                flower.add_value(name),
+                Err(ValueNameError::Taken(name.to_owned()))
+            );
+        }
     }
 
     #[test]

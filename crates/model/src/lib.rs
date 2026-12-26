@@ -49,9 +49,10 @@ pub use database::{Database, DatabaseError, ReadSaved, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
-    Custom, EndCaps, Engram, EngramNumber, Gradient, GradientError, GradientStop, LOOK_PROPERTIES,
-    Line, Look, OutlineAlign, OutlineStyle, Paint, Path, Setting, SettingError, SettingValue,
-    Shadow, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError,
+    Custom, EndCaps, Engram, EngramNumber, Gradient, GradientError, GradientStop, LIST_PROPERTIES,
+    LOOK_PROPERTIES, Line, Look, OutlineAlign, OutlineStyle, Paint, Path, Setting, SettingError,
+    SettingValue, Shadow, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError,
+    list_options,
 };
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
@@ -75,10 +76,11 @@ pub use source::{
     SHOWING_SECONDS, SourceField, SourceSignal, YOUTUBE, data_source,
 };
 pub use synapse::{
-    FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW,
-    FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin,
-    ValueInput, ValueType,
+    FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA,
+    FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OPACITY, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
+    FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots,
+    Synapse, SynapsePin, ValueInput, ValueType,
 };
 pub use user_library::{Part, Saved, SavedKind, SavedSummary, UserLibrary};
 pub use vizlet::{

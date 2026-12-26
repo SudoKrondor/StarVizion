@@ -247,6 +247,13 @@ pub enum CompileErrorKind {
         found: String,
         field: String,
     },
+    /// In the slot of a setting picked from a list, a name that is not one of its options, nor an
+    /// input or a Variable.
+    UnknownOption {
+        found: String,
+        field: String,
+        options: Vec<String>,
+    },
 }
 
 impl fmt::Display for CompileErrorKind {
@@ -321,6 +328,23 @@ impl fmt::Display for CompileErrorKind {
             Self::NoKinesis(name) => {
                 write!(f, "`kinesis.{name}` needs a Kinesis on this Synapse")
             }
+            Self::UnknownOption {
+                found,
+                field,
+                options,
+            } => {
+                write!(f, "`{found}` is not an option of {field}; write ")?;
+                let last = options.len().saturating_sub(1);
+                for (at, option) in options.iter().enumerate() {
+                    let before = match at {
+                        0 => "",
+                        _ if at == last => " or ",
+                        _ => ", ",
+                    };
+                    write!(f, "{before}{option}")?;
+                }
+                Ok(())
+            }
             Self::UnknownKinesisField { found, meant } => {
                 write!(f, "a Kinesis has no `{found}`")?;
                 for (at, name) in meant.iter().enumerate() {
@@ -394,6 +418,8 @@ pub enum EvalError {
     MissingEngramSetting,
     /// `format(number, decimals)` with decimals that are not a whole number from 0 to 10.
     FormatDecimals,
+    /// The slot of a setting picked from a list gave a text that is not one of its options.
+    NotAnOption,
 }
 
 impl fmt::Display for EvalError {
@@ -415,6 +441,7 @@ impl fmt::Display for EvalError {
                 f,
                 "`format()` takes a whole number of decimals from 0 to 10"
             ),
+            Self::NotAnOption => write!(f, "it gave a text that is not one of the options"),
         }
     }
 }

@@ -25,6 +25,10 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
   app calls a local today.
 - **Values from nodes:** `engram.Width`, `kinesis.PositionX`, `glia.Glow`.
 - **Options of a list** are written by name, without quotation marks: `OutlineStyle = Fire ? Dashed : Solid`.
+  *Built 2026-12-26, Refactor slice 7b ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)):*
+  to StarCalc an option is text, and only the formula of its own row knows the names bare. An input or a Variable of the
+  same name comes first. A name that is no option is refused with the options listed, and a text that is none of them fails
+  when it runs (`EvalError::NotAnOption`).
 - **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
   `OffsetY`.
 - **A Path's points** can be formulas: `P5 = (0, VizletHeight / 2)`.

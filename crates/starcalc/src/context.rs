@@ -89,6 +89,8 @@ struct Field {
     owner: FieldOwner,
     name: String,
     value_type: ValueType,
+    /// A setting picked from a list: its options, which only its own slot names bare (D66).
+    options: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +188,33 @@ impl Context {
         name: &str,
         value_type: ValueType,
     ) -> Result<(), NameError> {
+        self.push_field(owner, name, value_type, None)
+    }
+
+    /// Adds a setting picked from a list, such as `OutlineStyle`, as [`Context::add_field`] adds
+    /// one of text. Its value is one of `options`, which a slot driving it may write without
+    /// quotation marks (`Fire ? Dashed : Solid`, D66). Read anywhere else, it is text.
+    ///
+    /// # Errors
+    ///
+    /// As [`Context::add_field`].
+    pub fn add_list_field(
+        &mut self,
+        owner: FieldOwner,
+        name: &str,
+        options: &[&str],
+    ) -> Result<(), NameError> {
+        let options = options.iter().map(|&option| option.to_owned()).collect();
+        self.push_field(owner, name, ValueType::Text, Some(options))
+    }
+
+    fn push_field(
+        &mut self,
+        owner: FieldOwner,
+        name: &str,
+        value_type: ValueType,
+        options: Option<Vec<String>>,
+    ) -> Result<(), NameError> {
         if !lexer::is_name(name) {
             return Err(NameError::NotAName(name.to_owned()));
         }
@@ -197,8 +226,14 @@ impl Context {
             owner,
             name: name.to_owned(),
             value_type,
+            options,
         });
         Ok(())
+    }
+
+    /// The options of the field at `index`, if it is a setting picked from a list.
+    pub(crate) fn field_options(&self, index: usize) -> Option<&[String]> {
+        self.fields.get(index)?.options.as_deref()
     }
 
     /// Keeps the place of a field whose name was refused, so the fields after it keep their
@@ -209,6 +244,7 @@ impl Context {
             owner,
             name: String::new(),
             value_type,
+            options: None,
         });
     }
 

@@ -307,7 +307,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
   In Synapse switch. Both boxes take formulas.
 - **In Synapse** (*built 2026-12-25, Refactor slice 5,
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
-  end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have none yet.
+  end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have one since slice 7b
+  (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow. A button on such a row in a Synapse
+  gets the pickers Off = and On = on a line under it.
 
 ### A Synapse's Node
 

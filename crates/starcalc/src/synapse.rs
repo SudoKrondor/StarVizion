@@ -12,7 +12,7 @@
 
 use tracing::warn;
 
-use crate::compile::{CompiledExpr, Expect, compile};
+use crate::compile::{CompiledExpr, Expect, ListSlot, compile, compile_with_options};
 use crate::context::{Context, ValueType, VizletSize};
 use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
 use crate::evaluate::{EngramValue, Frame, Halt, Memory, Value};
@@ -58,6 +58,8 @@ struct CompiledSlot {
     /// The Engram field the slot drives: where an Engram without it is left alone (D33).
     field: usize,
     expression: CompiledExpr,
+    /// The options of a setting picked from a list, one of which it must give.
+    options: Option<Vec<String>>,
 }
 
 impl Default for SynapseBuilder {
@@ -168,6 +170,31 @@ impl SynapseBuilder {
         added
     }
 
+    /// Adds a setting picked from a list, such as `OutlineStyle`, as [`SynapseBuilder::add_field`]
+    /// adds one of text. The slot driving it may name `options` without quotation marks
+    /// (`Fire ? Dashed : Solid`, D66), and a text it gives that is none of them fails.
+    ///
+    /// # Errors
+    ///
+    /// As [`SynapseBuilder::add_field`].
+    ///
+    /// # Panics
+    ///
+    /// As [`SynapseBuilder::add_field`].
+    pub fn add_list_field(
+        &mut self,
+        owner: FieldOwner,
+        name: &str,
+        options: &[&str],
+    ) -> Result<(), NameError> {
+        assert!(self.slots.is_empty(), "every field comes before the slots");
+        let added = self.context.add_list_field(owner, name, options);
+        if added.is_err() {
+            self.context.hold_field_place(owner, ValueType::Text);
+        }
+        added
+    }
+
     /// Adds the slot driving the field `field`, computed by `source` once for each Engram.
     /// It produces the field's type and may read every input and local, `engram.<name>` for the
     /// Engram it runs for, `time` and `deltaTime`. Its `smooth()` and `rising()` calls remember
@@ -194,11 +221,15 @@ impl SynapseBuilder {
             .context
             .find_driven_field(field)
             .ok_or_else(|| SlotError::UnknownField(field.to_owned()))?;
+        let options = self.context.field_options(field_index);
+        let list = options.map(|options| ListSlot { field, options });
         let expression =
-            compile(source, &self.context, Expect::Slot(value_type)).map_err(SlotError::Compile)?;
+            compile_with_options(source, &self.context, Expect::Slot(value_type), list)
+                .map_err(SlotError::Compile)?;
         Ok(CompiledSlot {
             field: field_index,
             expression,
+            options: options.map(<[String]>::to_vec),
         })
     }
 
@@ -481,7 +512,14 @@ impl Slot {
         if frame.engram[compiled.field] == EngramValue::Missing {
             return kept.keep_engram_value();
         }
-        match compiled.expression.evaluate(frame, memory) {
+        let given = compiled.expression.evaluate(frame, memory);
+        let given = given.and_then(|value| match (&compiled.options, value) {
+            (Some(options), Value::Text(text)) if !options.iter().any(|option| option == text) => {
+                Err(Halt::Failed(EvalError::NotAnOption))
+            }
+            _ => Ok(value),
+        });
+        match given {
             Ok(value) => kept.store(value),
             // WHY: a gradient never turns flat by being read; the slot leaves the Engram its own
             // value and nothing failed (Alan, 2026-12-11, D41).
@@ -685,6 +723,124 @@ mod tests {
             assert!(synapse.evaluate(&inputs, &rotation, STILL, size, &mut state));
             assert_eq!(state.slot(0, 0), Some(Value::Number(turned)));
         }
+    }
+
+    const STYLES: [&str; 3] = ["Solid", "Dashed", "Dotted"];
+
+    /// `builder()`'s inputs, then the text input `said`, and the setting `OutlineStyle`.
+    fn styled() -> SynapseBuilder {
+        let mut synapse = builder();
+        synapse.add_input("said", Text).unwrap();
+        synapse
+            .add_list_field(FieldOwner::Engram, "OutlineStyle", &STYLES)
+            .unwrap();
+        synapse
+    }
+
+    fn styled_inputs(fire: bool, said: &str) -> [Value<'_>; 4] {
+        let [a, b, fire] = inputs(0.0, 0.0, fire);
+        [a, b, fire, Value::Text(said)]
+    }
+
+    #[test]
+    fn a_slot_of_a_setting_picked_from_a_list_names_its_options_bare() {
+        let mut synapse = styled();
+        synapse
+            .add_slot("OutlineStyle", "fire ? Dashed : Solid")
+            .unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(1);
+        let own = [EngramValue::Value(Value::Text("Dotted"))];
+
+        for (fire, style) in [(true, "Dashed"), (false, "Solid")] {
+            synapse.evaluate(&styled_inputs(fire, ""), &own, STILL, SIZE, &mut state);
+            assert_eq!(state.slot(0, 0), Some(Value::Text(style)));
+        }
+    }
+
+    #[test]
+    fn a_mistyped_option_says_which_there_are() {
+        let mut synapse = styled();
+        let error = synapse
+            .add_slot("OutlineStyle", "fire ? Dashd : Solid")
+            .unwrap_err();
+        let SlotError::Compile(error) = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(
+            error.to_string(),
+            "`Dashd` is not an option of OutlineStyle; write Solid, Dashed or Dotted"
+        );
+        assert_eq!(error.span(), crate::Span::new(7, 12));
+    }
+
+    #[test]
+    fn an_option_is_a_name_only_in_its_own_slot_and_an_input_comes_first() {
+        let mut synapse = builder();
+        synapse.add_input("Solid", Text).unwrap();
+        synapse
+            .add_list_field(FieldOwner::Engram, "OutlineStyle", &STYLES)
+            .unwrap();
+        synapse.add_field(FieldOwner::Engram, "Text", Text).unwrap();
+        let LocalError::Compile(error) = synapse.add_local("style", "Dashed").unwrap_err() else {
+            panic!("a Variable is no list's")
+        };
+        assert_eq!(
+            error.kind(),
+            &CompileErrorKind::UnknownName("Dashed".to_owned())
+        );
+        assert!(
+            synapse.add_slot("Text", "Dashed").is_err(),
+            "nor a text row's"
+        );
+        synapse.add_slot("OutlineStyle", "Solid").unwrap();
+        synapse
+            .add_slot(
+                "Text",
+                "engram.OutlineStyle == \"Dotted\" ? \"dots\" : \"\"",
+            )
+            .unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(1);
+        let own = [
+            EngramValue::Value(Value::Text("Dotted")),
+            EngramValue::Value(Value::Text("")),
+        ];
+
+        let [a, b, fire] = inputs(0.0, 0.0, false);
+        synapse.evaluate(
+            &[a, b, fire, Value::Text("Dashed")],
+            &own,
+            STILL,
+            SIZE,
+            &mut state,
+        );
+
+        // WHY: the refused slot keeps its place, first.
+        assert_eq!(state.slot(0, 1), Some(Value::Text("Dashed")), "the input");
+        assert_eq!(state.slot(0, 2), Some(Value::Text("dots")), "read as text");
+    }
+
+    #[test]
+    fn a_text_that_is_no_option_fails_and_the_last_good_one_stays() {
+        let mut synapse = styled();
+        synapse.add_slot("OutlineStyle", "said").unwrap();
+        let synapse = synapse.build();
+        let mut state = synapse.state(1);
+        let own = [EngramValue::Value(Value::Text("Solid"))];
+
+        synapse.evaluate(
+            &styled_inputs(false, "Dotted"),
+            &own,
+            STILL,
+            SIZE,
+            &mut state,
+        );
+        assert_eq!(state.slot(0, 0), Some(Value::Text("Dotted")));
+        synapse.evaluate(&styled_inputs(false, "Wavy"), &own, STILL, SIZE, &mut state);
+
+        assert_eq!(state.slot(0, 0), Some(Value::Text("Dotted")));
+        assert_eq!(state.slot_failure(0, 0), Some(EvalError::NotAnOption));
     }
 
     #[test]

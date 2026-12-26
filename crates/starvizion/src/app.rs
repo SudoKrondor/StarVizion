@@ -2011,6 +2011,57 @@ mod tests {
     }
 
     #[test]
+    fn a_list_settings_switch_and_its_two_pickers_are_undone_and_redone() {
+        let mut bench = Bench::new("undo-list");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        bench.click("+ Synapse");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let whole = |bench: &Bench| bench.app.library.whole_vizlet(id).unwrap();
+        let before = whole(&bench);
+        let mut engram = before.engrams[0].clone();
+        engram.set_in_synapse("OutlineStyle", true);
+        let mut synapse = before.synapses[0].clone();
+        synapse.add_input("Fire", starvizion_model::ValueType::Boolean);
+        synapse
+            .slots
+            .set_formula("OutlineStyle", Some("Fire ? Dashed : Solid"));
+        let mut picked = synapse.clone();
+        picked
+            .slots
+            .set_formula("OutlineStyle", Some("Fire ? Dotted : Solid"));
+        for edited in [
+            Item::Engram(engram.clone()),
+            Item::Synapse(synapse.clone()),
+            Item::Synapse(picked.clone()),
+        ] {
+            bench.app.gestures.single();
+            match &edited {
+                Item::Engram(engram) => bench.app.library.insert_engram(engram.clone()),
+                Item::Synapse(synapse) => bench.app.library.insert_synapse(synapse.clone()),
+                _ => unreachable!(),
+            }
+            bench.app.library_changed(vec![edited], By::User);
+            bench.frame(Vec::new());
+        }
+
+        bench.app.go(Way::Undo);
+        assert_eq!(whole(&bench).synapses[0], synapse, "the picker");
+        bench.app.go(Way::Undo);
+        bench.app.go(Way::Undo);
+        assert!(
+            !whole(&bench).engrams[0].in_synapse("OutlineStyle"),
+            "the switch"
+        );
+        for _ in 0..3 {
+            bench.app.go(Way::Redo);
+        }
+        assert!(whole(&bench).engrams[0].in_synapse("OutlineStyle"));
+        assert_eq!(whole(&bench).synapses[0], picked);
+    }
+
+    #[test]
     fn a_vizlet_that_was_on_is_on_again_and_a_new_one_goes_with_undo() {
         let mut bench = Bench::new("undo-new");
         let id = bench.vizlet();

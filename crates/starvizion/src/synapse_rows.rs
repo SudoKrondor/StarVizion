@@ -15,11 +15,11 @@ use std::collections::HashSet;
 
 use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA,
-    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
-    FIELD_VISIBLE, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, Paint,
-    PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units,
-    ValueInput, ValueType, point_of_coordinate,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X,
+    FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
+    NodeId, NodeKind, Paint, PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape,
+    Synapse, Units, ValueInput, ValueType, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -55,6 +55,90 @@ pub struct PropertyRow {
     pub typed: bool,
     /// A colour row whose Signal goes between the Engram's own colour and this one.
     pub picked: Option<Rgba>,
+    /// A setting picked from a list (D66): its options, and the two a button picks between.
+    pub list: Option<ListRow>,
+}
+
+/// What a row of a setting picked from a list has besides what every row has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ListRow {
+    /// Its options, as a formula names them.
+    pub options: &'static [&'static str],
+    /// The option of the first Engram it changes, where Off starts.
+    pub now: &'static str,
+    /// While its first Signal is a button with the formula StarVizion made for it: the two
+    /// options that button picks between.
+    pub picks: Option<Picks>,
+}
+
+/// The two options a button on a list row picks between: the Off = and On = pickers (D66).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Picks {
+    pub off: &'static str,
+    pub on: &'static str,
+}
+
+impl Picks {
+    /// What a button dropped on the row starts with: Off on the option the Engram has now, and On
+    /// on the first other one (plan 1.4, The In Synapse switch).
+    fn starting(options: &'static [&'static str], now: &str) -> Picks {
+        let off = options
+            .iter()
+            .copied()
+            .find(|&option| option == now)
+            .unwrap_or(options[0]);
+        let on = options.iter().copied().find(|&option| option != off);
+        Picks {
+            off,
+            on: on.unwrap_or(off),
+        }
+    }
+
+    /// The formula the button called `name` gets: `Fire ? Dashed : Solid`.
+    fn formula(self, name: &str) -> String {
+        format!("{name} ? {} : {}", self.on, self.off)
+    }
+
+    /// The two options in `formula`, if it is [`Picks::formula`] for `name`.
+    fn in_formula(name: &str, formula: &str, options: &'static [&'static str]) -> Option<Picks> {
+        let rest = formula.strip_prefix(name)?.strip_prefix(" ? ")?;
+        let (on, off) = rest.split_once(" : ")?;
+        let option = |text: &str| options.iter().copied().find(|&option| option == text);
+        Some(Picks {
+            off: option(off)?,
+            on: option(on)?,
+        })
+    }
+}
+
+/// What a formula StarVizion makes for a row goes to, besides reading its Signal.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Picked {
+    /// On a colour row: the colour its Signal goes to.
+    colour: Rgba,
+    /// On a list row: the two options a button picks between. `None` starts them on the first.
+    options: Option<Picks>,
+}
+
+impl Picked {
+    fn colour(colour: Rgba) -> Picked {
+        Picked {
+            colour,
+            options: None,
+        }
+    }
+
+    /// What `row` has picked now, or starts with.
+    fn on(row: &PropertyRow) -> Picked {
+        let options = row.list.map(|list| {
+            list.picks
+                .unwrap_or(Picks::starting(list.options, list.now))
+        });
+        Picked {
+            colour: row.picked.unwrap_or(FIRST_PICKED),
+            options,
+        }
+    }
 }
 
 /// The number a row's Kinesis has, which counts while nothing is on the row.
@@ -188,6 +272,13 @@ fn row(
         .zip(formula.as_deref())
         .and_then(|((row, input), formula)| made_from(field, input, row.inverted, formula));
     let names: Vec<&str> = taking.iter().map(|engram| engram.name.as_str()).collect();
+    let list = list_options(field).map(|options| ListRow {
+        options,
+        now: (taking.iter())
+            .find_map(|engram| engram.option(field))
+            .unwrap_or(options[0]),
+        picks: made.and_then(|made| made.picks),
+    });
     PropertyRow {
         field: field.to_owned(),
         label: label(field),
@@ -204,6 +295,7 @@ fn row(
         units: kinesis.and_then(|kinesis| kinesis.units(field)),
         typed: !signals.is_empty() && formula.is_some() && made.is_none(),
         picked: made.and_then(|made| made.picked),
+        list,
         formula,
         signals: signals
             .into_iter()
@@ -231,6 +323,9 @@ fn own_values(field: &str, engrams: &[&Engram]) -> Option<String> {
 }
 
 fn own_value(field: &str, engram: &Engram) -> Option<String> {
+    if let Some(option) = engram.option(field) {
+        return Some(option.to_owned());
+    }
     let look = &engram.look;
     let number = |value: f64| format!("{}", (value * 100.0).round() / 100.0);
     let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
@@ -286,6 +381,7 @@ fn label(field: &str) -> String {
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
         FIELD_OUTLINE => "Outline thickness".to_owned(),
+        FIELD_OUTLINE_ALIGN => "Outline alignment".to_owned(),
         _ => words(field),
     }
 }
@@ -315,14 +411,20 @@ fn words(name: &str) -> String {
 /// The formula a row gets for its first Signal, `piece` being its type and its input's name: the
 /// value itself; a button as 0 or 1 on a number row and as a word on a text row; an axis as on
 /// above 0 on an on/off row and with two decimals on a text row; and on a colour row either of
-/// them going from the Engram's own colour to `picked` (`docs/signals-and-synapses.md`,
-/// Engrams and property rows). `None` if the row cannot take it.
+/// them going from the Engram's own colour to `picked`; on a list row a button picking between
+/// two options, and nothing else (`docs/signals-and-synapses.md`, Engrams and property rows; D66).
+/// `None` if the row cannot take it.
 fn auto_formula(
     (field, row): (&str, ValueType),
     (piece, name): (ValueType, &str),
     inverted: bool,
-    picked: Rgba,
+    picked: Picked,
 ) -> Option<String> {
+    if let Some(options) = list_options(field) {
+        let picks = (picked.options).unwrap_or_else(|| Picks::starting(options, options[0]));
+        return (piece == ValueType::Boolean).then(|| picks.formula(name));
+    }
+    let picked = picked.colour;
     let value = match (row, piece) {
         (ValueType::Number, ValueType::Number) => name.to_owned(),
         (ValueType::Number, ValueType::Boolean) => format!("({name} ? 1 : 0)"),
@@ -343,17 +445,27 @@ fn auto_formula(
     Some(if inverted { format!("-{value}") } else { value })
 }
 
-/// A formula StarVizion made: the type of the row it was made for, and the colour picked in it.
+/// A formula StarVizion made: the type of the row it was made for, and the colour or the two
+/// options picked in it.
 #[derive(Debug, Clone, Copy)]
 struct Made {
     row: ValueType,
     picked: Option<Rgba>,
+    picks: Option<Picks>,
 }
 
 /// Whether `formula` is one [`auto_formula`] gives a row driving `field` for the Signal on
 /// `input`; `None` if it was typed by hand.
 fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> Option<Made> {
     let piece = (input.value_type, input.name.as_str());
+    if let Some(options) = list_options(field) {
+        let picks = Picks::in_formula(&input.name, formula, options)?;
+        return (input.value_type == ValueType::Boolean).then_some(Made {
+            row: ValueType::Text,
+            picked: None,
+            picks: Some(picks),
+        });
+    }
     let picked = colour_in(formula);
     [
         ValueType::Number,
@@ -363,12 +475,13 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
     ]
     .into_iter()
     .find_map(|row| {
-        let colour = picked.unwrap_or(FIRST_PICKED);
+        let colour = Picked::colour(picked.unwrap_or(FIRST_PICKED));
         let made = auto_formula((field, row), piece, inverted, colour)?;
         let blends = row == ValueType::Color && input.value_type != ValueType::Color;
         (made == formula).then_some(Made {
             row,
             picked: picked.filter(|_| blends),
+            picks: None,
         })
     })
 }
@@ -401,8 +514,11 @@ fn colour_in(formula: &str) -> Option<Rgba> {
     literal_colour(formula.get(from..from + LENGTH)?)
 }
 
-fn refusal(row: ValueType) -> &'static str {
-    match row {
+fn refusal(row: &PropertyRow) -> &'static str {
+    if row.list.is_some() {
+        return "this row takes a button, which picks between two of its options";
+    }
+    match row.value_type {
         ValueType::Color => "this row takes a number, on/off or a colour",
         ValueType::Text => "this row takes text, a number or on/off",
         ValueType::Number | ValueType::Boolean => "this row takes a number or on/off",
@@ -499,9 +615,9 @@ pub fn plug_row(
             let name = suggest_name(label, &synapse);
             if row.formula.is_none() {
                 let target = (field, row.value_type);
-                let Some(formula) = auto_formula(target, (piece, &name), false, FIRST_PICKED)
+                let Some(formula) = auto_formula(target, (piece, &name), false, Picked::on(&row))
                 else {
-                    return Err(refusal(row.value_type).to_owned());
+                    return Err(refusal(&row).to_owned());
                 };
                 synapse.slots.set_formula(field, Some(&formula));
             }
@@ -542,8 +658,11 @@ pub fn drop_size(synapse: &mut Synapse, row: &PropertyRow, name: &str) -> Result
         ));
     }
     let target = (row.field.as_str(), row.value_type);
-    let formula = auto_formula(target, (ValueType::Number, name), false, FIRST_PICKED);
-    synapse.slots.set_formula(&row.field, formula.as_deref());
+    let piece = (ValueType::Number, name);
+    let Some(formula) = auto_formula(target, piece, false, Picked::colour(FIRST_PICKED)) else {
+        return Err(format!("{} takes no number: {}", row.label, refusal(row)));
+    };
+    synapse.slots.set_formula(&row.field, Some(&formula));
     Ok(())
 }
 
@@ -576,7 +695,10 @@ pub fn unplug_signal(
             row.inverted = gone.inverted;
             let next = row.input;
             let next = input_of(&synapse, next)?;
-            let picked = made.picked.unwrap_or(FIRST_PICKED);
+            let picked = Picked {
+                colour: made.picked.unwrap_or(FIRST_PICKED),
+                options: made.picks,
+            };
             let piece = (next.value_type, next.name.as_str());
             auto_formula((&field, made.row), piece, gone.inverted, picked)
         });
@@ -793,7 +915,7 @@ pub fn toggle_inverted(synapse: &mut Synapse, field: &str) -> bool {
     };
     let piece = (input.value_type, input.name.as_str());
     let target = (field, ValueType::Number);
-    let formula = auto_formula(target, piece, inverted, FIRST_PICKED);
+    let formula = auto_formula(target, piece, inverted, Picked::colour(FIRST_PICKED));
     synapse.slots.set_formula(field, formula.as_deref());
     true
 }
@@ -853,7 +975,7 @@ pub fn convert_typed_positions(
 /// a Signal on it that Signal's formula back, and empties any other.
 pub fn set_row_formula(synapse: &mut Synapse, row: &PropertyRow, text: &str) {
     if text.trim().is_empty() {
-        set_picked(synapse, row, row.picked.unwrap_or(FIRST_PICKED));
+        remake(synapse, row, Picked::on(row));
     } else {
         synapse.slots.set_formula(&row.field, Some(text));
     }
@@ -862,6 +984,29 @@ pub fn set_row_formula(synapse: &mut Synapse, row: &PropertyRow, text: &str) {
 /// Gives `row` the formula made for its first Signal, going to `picked` on a colour row. Without
 /// a Signal it is emptied.
 pub fn set_picked(synapse: &mut Synapse, row: &PropertyRow, picked: Rgba) {
+    remake(
+        synapse,
+        row,
+        Picked {
+            colour: picked,
+            ..Picked::on(row)
+        },
+    );
+}
+
+/// Gives `row` the formula made for its first Signal, a button, picking between the two options
+/// of `picks` (the Off = and On = pickers, D66).
+pub fn set_picks(synapse: &mut Synapse, row: &PropertyRow, picks: Picks) {
+    let picked = Picked {
+        options: Some(picks),
+        ..Picked::on(row)
+    };
+    remake(synapse, row, picked);
+}
+
+/// Gives `row` the formula made for its first Signal, going to what `picked` holds. Without a
+/// Signal it is emptied.
+fn remake(synapse: &mut Synapse, row: &PropertyRow, picked: Picked) {
     let first = row.signals.first();
     let made = first
         .and_then(|signal| input_of(synapse, signal.input))
@@ -1247,6 +1392,127 @@ mod tests {
         bench.library.insert_synapse(synapse);
         let row = bench.row("Colour");
         assert_eq!((row.picked, row.typed), (None, true));
+    }
+
+    #[test]
+    fn a_button_on_a_list_row_picks_between_two_options_and_an_axis_or_a_text_is_refused() {
+        let mut bench = bench(&[("New Star", "Star")]);
+        bench.switch(0, "OutlineStyle", true);
+        let row = bench.row("OutlineStyle");
+        assert_eq!(row.label, "Outline style");
+        assert_eq!(row.own.as_deref(), Some("Solid"));
+        let list = row.list.unwrap();
+        assert_eq!(list.options, ["Solid", "Dashed", "Dotted"]);
+        assert_eq!((list.now, list.picks), ("Solid", None));
+        let message = bench.message();
+        let before = (bench.synapse().clone(), bench.graph.clone());
+        for (piece, label) in [(bench.axis, "Axis1"), (message, "ChatMessage")] {
+            let refused = bench.plug("OutlineStyle", piece, label).unwrap_err();
+            assert!(refused.contains("takes a button"), "{refused}");
+        }
+        let mut synapse = bench.synapse().clone();
+        assert!(drop_size(&mut synapse, &row, VIZLET_WIDTH).is_err());
+        assert_eq!((bench.synapse().clone(), bench.graph.clone()), before);
+
+        let synapse = bench.plug("OutlineStyle", bench.button, "Fire").unwrap();
+
+        let formula = synapse.slots.formula("OutlineStyle");
+        assert_eq!(
+            formula,
+            Some("Fire ? Dashed : Solid"),
+            "Off on its own, On the next"
+        );
+        let row = bench.row("OutlineStyle");
+        let picks = Picks {
+            off: "Solid",
+            on: "Dashed",
+        };
+        assert_eq!((row.list.unwrap().picks, row.typed), (Some(picks), false));
+        bench.plug("OutlineStyle", bench.axis, "Axis1").unwrap();
+        assert_eq!(
+            bench.row("OutlineStyle").signals.len(),
+            2,
+            "a second of any type"
+        );
+    }
+
+    #[test]
+    fn off_starts_on_the_engrams_option_and_the_pickers_are_kept_in_the_formula() {
+        let mut bench = bench(&[("New Star", "Star")]);
+        bench.edit(0, |engram| {
+            engram.set_in_synapse("OutlineAlign", true);
+            engram.set_option("OutlineAlign", "Outside");
+        });
+        bench.plug("OutlineAlign", bench.button, "Fire").unwrap();
+        let row = bench.row("OutlineAlign");
+        assert_eq!(
+            row.formula.as_deref(),
+            Some("Fire ? Inside : Outside"),
+            "On is the first other one"
+        );
+
+        let mut synapse = bench.synapse().clone();
+        let picks = Picks {
+            off: "Centre",
+            on: "Outside",
+        };
+        set_picks(&mut synapse, &row, picks);
+        bench.library.insert_synapse(synapse);
+        let row = bench.row("OutlineAlign");
+        assert_eq!(row.formula.as_deref(), Some("Fire ? Outside : Centre"));
+        assert_eq!(row.list.unwrap().picks, Some(picks));
+
+        let mut synapse = bench.synapse().clone();
+        set_row_formula(&mut synapse, &row, "Fire ? Inside : Wavy");
+        bench.library.insert_synapse(synapse);
+        let row = bench.row("OutlineAlign");
+        assert_eq!((row.list.unwrap().picks, row.typed), (None, true), "typed");
+        let mut synapse = bench.synapse().clone();
+        set_row_formula(&mut synapse, &row, " ");
+        bench.library.insert_synapse(synapse);
+        let row = bench.row("OutlineAlign");
+        assert_eq!(row.formula.as_deref(), Some("Fire ? Inside : Outside"));
+        assert!(
+            without_what_is_plugged_in(bench.synapse())
+                .slots
+                .settings
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn x_on_a_list_rows_button_gives_its_pickers_to_the_next_button() {
+        let mut bench = bench(&[("New Line", "Line"), ("Label", "Text box")]);
+        bench.switch(0, "EndCaps", true);
+        bench.switch(1, "LinesGrow", true);
+        assert_eq!(bench.row("EndCaps").only.as_deref(), Some("New Line only"));
+        assert_eq!(bench.row("LinesGrow").own.as_deref(), Some("Both"));
+        bench.plug("EndCaps", bench.button, "Fire").unwrap();
+        let mut synapse = bench.synapse().clone();
+        let picks = Picks {
+            off: "Square",
+            on: "Flat",
+        };
+        set_picks(&mut synapse, &bench.row("EndCaps"), picks);
+        bench.library.insert_synapse(synapse);
+        let other = Endpoint {
+            port: Port::Signal(SignalKind::Button, NonZeroU16::new(2).unwrap()),
+            ..bench.button
+        };
+        bench.plug("EndCaps", other, "Fire 2").unwrap();
+
+        let synapse = bench.unplug("EndCaps", 0);
+
+        assert_eq!(
+            synapse.slots.formula("EndCaps"),
+            Some("Fire2 ? Flat : Square")
+        );
+        let synapse = bench.unplug("EndCaps", 0);
+        assert_eq!(
+            synapse.slots.formula("EndCaps"),
+            None,
+            "it went with the last"
+        );
     }
 
     #[test]

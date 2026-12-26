@@ -116,6 +116,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/engram.rs`, `database/upgrades/0013__outline.sql` | `OutlineAlign`, `OutlineStyle` and `Look::dash_spacing`: where the outline lies, how it is drawn and the gap; `FIELD_DASH_SPACING`. The ellipses saved before become Outside | 7a |
 | `crates/render/src/layer.rs`, `figure.rs` | `Outline` with its `align`, `style` and `spacing`; `edge` draws it inside, on or outside the edge, whole, dashed or dotted (`closed_edge`, `Figure::edge_contours`) | 7a |
 | `crates/starvizion/src/engram_rows.rs` | `outline_align_row` and `outline_style_row`: the dots over the edge and the three buttons, the same on the node and in Selected Node | 7a |
+| `crates/model/src/engram.rs`, `synapse.rs` | `LIST_PROPERTIES` and `list_options`: the five settings picked from a list and their options; `Engram::option`, `set_option`; each list's `OPTIONS`, `option_name` and `from_option`; `FIELD_OUTLINE_ALIGN` and the four others | 7b |
+| `crates/starcalc/src/context.rs`, `compile.rs`, `synapse.rs`, `error.rs` | `SynapseBuilder::add_list_field`: a field of text whose row's formula names its options bare; `CompileErrorKind::UnknownOption`, which lists them; `EvalError::NotAnOption` | 7b |
+| `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `FieldKind::List`: what each Engram has, what a formula reads and what is written onto the Engram | 7b |
+| `crates/starvizion/src/synapse_rows.rs` | `ListRow`, `Picks`, `set_picks`: a list row, the formula a button gets there and the two options it picks between | 7b |
+| `crates/starvizion/src/graph_editor/synapse_node.rs` | `picks_line`: the pickers Off = and On = under a list row | 7b |
 
 ## Open questions
 
@@ -161,6 +166,38 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 7b built. Krondor approved the sources, with option names as text in StarCalc (no fifth type) and the pickers on
+  the row. All tests pass. The pickers were tried only by a test that clicks them on the node; nobody has looked at the rows on a screen.
+  - **The database is not converted.** The switches and formulas are text in the tables there are, so an older build still opens it,
+    without the new rows.
+  - Decided while building: "How settings picked from a list are built" in
+    [D66](../DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box). **All of it is (ours), so Alan can change it.**
+    Our picks beyond the plan: Lines align's option is `Centre` (the code says `Center`); the pickers are on a line under the row, as
+    in the mockup; a text that is no option fails when it runs and the Engram keeps its last good one; the Vizlet's width or height
+    dropped on a list row is refused.
+  - "Must keep working", how each was checked: thickness, and how an outline looks with nothing changed, by
+    `every_preset_is_drawn_as_before_kinesis` and the 7a tests, unchanged; a Line's and a Path's own Dashed setting, by the 7a test that
+    no outline style changes a Line; a colour row's picked colour, by its old test, now through the same `remake`.
+  - "Done when", by tests: a button turns a solid outline dashed, with the formula the pickers make and with a typed one
+    (`runtime`, `a_button_turns_a_solid_outline_dashed_and_a_mistyped_option_is_listed`); a mistyped option gives a message that lists
+    the real ones, in StarCalc, in the Synapse's check and in Problems. Also: an axis and a text are refused; Off starts on the Engram's
+    option; × moves the pickers to the next button; the pickers on the node change the formula; Undo and Redo of a switch and a picker;
+    a Line's end caps and a Text's alignment driven and let go; the switches and a list formula read back from the database.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second
+    monitor, and OBS, and Linux. The Vizlet windows were not changed, but what a Synapse draws is.
+  - **Changed tests:** `every_property_has_an_in_synapse_switch_that_fits_on_the_node` also looks for the five new switches;
+    `every_part_of_a_vizlet_reads_back_exactly_as_it_was_saved` switches them on, picks the last option of each and has a list formula.
+    No test was removed.
+  - **Found:** the comment on `Line::end_caps` said no Synapse drives it (D33); the 0.5 plan replaced that (1.9), and the comment
+    and `vizlet-and-node-system.md` now say so. A refused slot keeps its place in StarCalc, so tests that count slots count it too.
+  - **Known limits:** with several Engrams on a list row whose options differ, Off starts on the first one's. The pickers are drop-downs
+    of three; rule 1 of 1.7 asks for visible buttons, but the plan and the mockup call them pickers.
+  - **For slice 7c:** a colour row's picked colour is still `colour_button` in `synapse_node.rs` (`first_line`); it goes through
+    `synapse_rows::set_picked`.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the five switches on the node and in Selected Node, in each theme and at
+    the Engram node's smallest width; a button on Outline style, then both pickers, with the Vizlet window open; a typed
+    `Fire ? Dotted : Solid`, and a mistyped one in Problems; End caps on a Line, Lines align and Lines grow on a Text; Undo of each.
 
 - 2026-12-26, slice 7a built. Krondor split slice 7 into 7a (the outline), 7b (settings picked from a list) and 7c (the colour
   picker), above. All tests pass. The outlines were looked at as pictures drawn by a test: a circle, a star, a rounded rectangle and a
@@ -828,7 +865,7 @@ Engram's node and in Selected Node. Dash spacing has its In Synapse switch.
 **Done when:** each alignment and style looks right on a circle and a star; on a line nothing changes (D67); an outline with nothing
 changed looks as before.
 
-#### 7b. Settings picked from a list, in a Synapse: **next**
+#### 7b. Settings picked from a list, in a Synapse: **built** 2026-12-26, to be checked by hand
 
 **Produces:** an In Synapse switch on Outline alignment, Outline style, End caps, Lines align and Lines grow; option names in StarCalc,
 written without quotation marks; on a list row, a button gets the two pickers Off = and On =, and an axis is refused; what a Synapse
@@ -840,7 +877,7 @@ have spaces and depend on the computer; `LinesGrow` (Up, Both, Down) is our name
 `Solid` comes before the option of that name; an option name is known only in a list row's formula, not in a Variable; the two pickers
 are kept in the row's formula, as the picked colour is.
 
-#### 7c. The colour picker: todo
+#### 7c. The colour picker: **next**
 
 **Produces:** the dialog of D29: the saved colours first, then a wheel with a brightness bar and RGB, HSL and hex fields, Add to
 palette, OK and Cancel, in place of every colour button: fill, outline, a gradient's stops, the colour picked on a Synapse's colour

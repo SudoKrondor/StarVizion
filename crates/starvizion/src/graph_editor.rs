@@ -5745,6 +5745,70 @@ mod tests {
         (rect(id), rect(id.with("row")))
     }
 
+    /// Where `words` was last drawn on screen, on top of all else, if it was.
+    fn words_at(bench: &mut Bench, words: &str) -> Option<Pos2> {
+        let (_, output) = bench.frame_as(Vec::new(), |_| {});
+        let shapes = output.shapes.iter().rev();
+        shapes
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == words => {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .next()
+    }
+
+    #[test]
+    fn a_button_on_the_outline_style_row_gets_off_and_on_pickers_that_change_its_formula() {
+        let mut bench = Bench::new();
+        let [xy, engram, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        clear_around(&mut bench, xy);
+        let NodeKind::Engram(id) = bench.document.vizlet.graph.node(engram).unwrap().kind else {
+            panic!("not an Engram");
+        };
+        let mut switched = bench.library.engram(id).unwrap().clone();
+        switched.set_in_synapse("OutlineStyle", true);
+        bench.library.insert_engram(switched);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        assert_eq!(words_at(&mut bench, "Off ="), None, "not before a button");
+        let button = DraggedPiece {
+            piece: Piece::Output(Endpoint {
+                node: bench.stick_node(),
+                port: Port::Signal(SignalKind::Button, NonZeroU16::MIN),
+            }),
+            label: "Fire".to_owned(),
+            nib: Nib::Value(starvizion_model::ValueType::Boolean),
+        };
+        let on = row(&bench, xy, "OutlineStyle");
+        let edits = with_viewer(&mut bench, |viewer, snarl| {
+            viewer.edits = viewer.drop_piece(snarl, button.piece, &button.label, on);
+        });
+        assert!(edits.refused.is_none(), "{:?}", edits.refused);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let formula = |bench: &Bench| {
+            let synapse = synapse(bench, xy);
+            synapse.slots.formula("OutlineStyle").map(str::to_owned)
+        };
+        assert_eq!(formula(&bench).as_deref(), Some("Fire ? Dashed : Solid"));
+        assert!(words_at(&mut bench, "Off =").is_some() && words_at(&mut bench, "On =").is_some());
+
+        let picker = words_at(&mut bench, "Dashed").expect("On = shows Dashed");
+        bench.click_screen(picker);
+        let dotted = words_at(&mut bench, "Dotted").expect("the picker lists the options");
+        bench.click_screen(dotted);
+        for _ in 0..2 {
+            bench.frame(Vec::new());
+        }
+
+        assert_eq!(formula(&bench).as_deref(), Some("Fire ? Dotted : Solid"));
+    }
+
     #[test]
     fn the_vizlets_width_dragged_onto_an_empty_row_is_its_formula_without_a_wire() {
         let mut bench = Bench::new();

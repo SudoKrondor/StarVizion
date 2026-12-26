@@ -28,7 +28,7 @@ use crate::kinesis_rows;
 use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
-use crate::synapse_rows::{self, PropertyRow, SizeRow};
+use crate::synapse_rows::{self, ListRow, Picks, PropertyRow, SizeRow};
 use crate::theme;
 
 /// The narrowest the draw piece in the title bar gets, its name cut short.
@@ -38,6 +38,10 @@ const ROW_HEIGHT: f32 = 34.0;
 /// How tall the line of a second or later Signal on a row is, and how far in its chip starts.
 const SIGNAL_HEIGHT: f32 = 28.0;
 const SIGNAL_INDENT: f32 = 30.0;
+/// How tall the line of a list row's two pickers is, under its first.
+const PICKS_HEIGHT: f32 = 26.0;
+/// How wide each of the two pickers is.
+const PICK_WIDTH: f32 = 64.0;
 /// A round bevelled button's size across.
 pub const ROUND: f32 = 24.0;
 /// The Fit / Pixels button's size across.
@@ -406,10 +410,74 @@ impl Viewer<'_> {
         let plugged = view.plugged.first();
         let mut line = self.row_line(ui, snarl, first, plugged, ROW_HEIGHT);
         self.first_line(&mut line, first, model, view, wrong);
+        if let Some(list) = view.row.list
+            && let Some(picks) = list.picks
+        {
+            self.picks_line(ui, model, &view.row, (list, picks));
+        }
         for (pin, plugged) in pins.zip(view.plugged.iter().skip(1)) {
             let mut line = self.row_line(ui, snarl, pin, Some(plugged), SIGNAL_HEIGHT);
             line.add_space(SIGNAL_INDENT);
             self.signal_chip(&mut line, pin, model, plugged);
+        }
+    }
+
+    /// Under a list row whose button has the formula StarVizion made for it: the two pickers, Off =
+    /// and On =, joined to the line above as in the mockup (D66).
+    fn picks_line(
+        &mut self,
+        ui: &mut Ui,
+        model: NodeId,
+        row: &PropertyRow,
+        (list, picks): (ListRow, Picks),
+    ) {
+        // WHY: the pickers belong to the line above, so no gap parts them.
+        ui.add_space(-ui.spacing().item_spacing.y);
+        let size = vec2(self.body_width, PICKS_HEIGHT);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let joined = Rect::from_min_max(rect.min - vec2(0.0, 4.0), rect.max);
+        ui.painter()
+            .rect_filled(joined, 4.0, ui.visuals().faint_bg_color);
+        let mut line = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inside_row(rect))
+                .layout(Layout::left_to_right(Align::Center))
+                .id_salt(("picks", &row.field)),
+        );
+        line.spacing_mut().item_spacing = SPACING;
+        let mut picked = picks;
+        let pickers = [
+            (
+                "Off =",
+                "pick_off",
+                &mut picked.off,
+                "while the button is up",
+            ),
+            (
+                "On =",
+                "pick_on",
+                &mut picked.on,
+                "while the button is pressed",
+            ),
+        ];
+        for (label, what, value, when) in pickers {
+            line.label(RichText::new(label).small());
+            let id = self.row_id(what, model, &row.field);
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(*value)
+                .width(PICK_WIDTH)
+                .show_ui(&mut line, |ui| {
+                    for &option in list.options {
+                        ui.selectable_value(value, option, option);
+                    }
+                })
+                .response
+                .on_hover_text(format!("{} {when}", row.label));
+        }
+        if picked != picks {
+            self.edit_synapse(model, |synapse| {
+                synapse_rows::set_picks(synapse, row, picked);
+            });
         }
     }
 

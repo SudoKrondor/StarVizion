@@ -1600,6 +1600,148 @@ mod tests {
     }
 
     #[test]
+    fn a_button_turns_a_solid_outline_dashed_and_a_mistyped_option_is_listed() {
+        use starvizion_render::OutlineStyle as Drawn;
+        let mut synapse = changer("Fire");
+        let fire = synapse.add_input("Fire", ValueType::Boolean);
+        // WHY: what the two pickers make, Off = Solid and On = Dashed (`synapse_rows`).
+        let picked = "Fire ? Dashed : Solid";
+        synapse.slots.set_formula("OutlineStyle", Some(picked));
+        let mut bench = Bench::new();
+        let dot = bench.circle(10.0);
+        let NodeKind::Engram(id) = bench.vizlet.graph.node(dot).unwrap().kind else {
+            panic!("not an Engram");
+        };
+        let mut engram = bench.library.engram(id).unwrap().clone();
+        engram.look.outline = true;
+        bench.library.insert_engram(engram);
+        let node = bench.synapse(&synapse);
+        let stick = bench.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 1)));
+        let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
+        bench.wire((stick, button), (node, Port::Pin(fire)));
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let style = |bench: &Bench| {
+            let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
+            layer.outline.as_ref().unwrap().style
+        };
+        let press = |bench: &mut Bench, pressed: bool| {
+            bench.signals.apply(InputEvent::SignalChanged {
+                signal: SignalId {
+                    device: DeviceKey::new(1),
+                    kind: SignalKind::Button,
+                    number: NonZeroU16::MIN,
+                },
+                value: SignalValue::Button(pressed),
+            });
+            bench.frame();
+        };
+        bench.frame();
+        assert_eq!(
+            style(&bench),
+            Drawn::Solid,
+            "switched off, the Engram's own"
+        );
+
+        bench.switch_on(dot, "OutlineStyle");
+        press(&mut bench, true);
+        assert_eq!(style(&bench), Drawn::Dashed);
+        press(&mut bench, false);
+        assert_eq!(style(&bench), Drawn::Solid);
+
+        bench.edit_synapse(node, |synapse| {
+            let typed = Some("Fire ? Dotted : engram.OutlineStyle");
+            synapse.slots.set_formula("OutlineStyle", typed);
+        });
+        press(&mut bench, true);
+        assert_eq!(style(&bench), Drawn::Dotted, "with a formula");
+        assert_eq!(bench.problems(), []);
+
+        bench.edit_synapse(node, |synapse| {
+            synapse
+                .slots
+                .set_formula("OutlineStyle", Some("Fire ? Dashd : Solid"));
+        });
+        bench.frame();
+        assert_eq!(style(&bench), Drawn::Solid, "the Engram's own again");
+        let messages: Vec<String> = bench.problems().into_iter().map(|p| p.message).collect();
+        assert_eq!(
+            messages,
+            [
+                "OutlineStyle: `Dashd` is not an option of OutlineStyle; write Solid, Dashed or Dotted"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_and_a_text_have_their_lists_driven_and_keep_them_without_a_formula() {
+        let mut bench = Bench::new();
+        let mut line = Engram::new(
+            "Line",
+            Preset::named("Line").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        line.set_in_synapse("EndCaps", true);
+        line.set_option("EndCaps", "Square");
+        let mut label = Engram::new(
+            "Label",
+            Preset::named("Text box").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        label.set_in_synapse("LinesAlign", true);
+        let mut synapse = changer("Lists");
+        synapse.add_object();
+        synapse.slots.set_formula("EndCaps", Some("Flat"));
+        synapse.slots.set_formula("LinesAlign", Some("Right"));
+        let node = bench.synapse(&synapse);
+        for (engram, object) in [line, label].into_iter().zip(synapse.objects().to_vec()) {
+            let id = engram.id();
+            bench.library.insert_engram(engram);
+            let engram = bench.add(NodeKind::Engram(id));
+            bench.wire((engram, Port::Fixed), (node, Port::Pin(object)));
+        }
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let caps = picture
+            .layers
+            .iter()
+            .find_map(|layer| match &layer.primitive {
+                Primitive::Figure { figure } => Some(figure.strokes[0].caps),
+                _ => None,
+            });
+        let alignment = picture
+            .layers
+            .iter()
+            .find_map(|layer| match &layer.primitive {
+                Primitive::Text { alignment, .. } => Some(alignment.x()),
+                _ => None,
+            });
+        assert_eq!(caps, Some(starvizion_render::Caps::Flat));
+        assert_eq!(alignment, Some(eframe::egui::Align::RIGHT));
+
+        bench.edit_synapse(node, |synapse| {
+            synapse.slots.set_formula("EndCaps", None);
+            synapse.slots.set_formula("LinesAlign", None);
+        });
+        bench.frame();
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let caps = picture
+            .layers
+            .iter()
+            .find_map(|layer| match &layer.primitive {
+                Primitive::Figure { figure } => Some(figure.strokes[0].caps),
+                _ => None,
+            });
+        assert_eq!(caps, Some(starvizion_render::Caps::Square), "its own again");
+    }
+
+    #[test]
     fn an_engram_wired_straight_in_is_centred_and_layers_go_bottom_first() {
         let mut bench = Bench::new();
         let (small, large) = (bench.circle(5.0), bench.circle(50.0));

@@ -168,7 +168,7 @@ the gap between ([D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look),
 | Polygon | `Sides` 6, `Width` 40, `Height` 40, `StartAngle` 270 (a point at the top), `CornerRadius` 0 |
 | Trapezoid | `BottomWidth` 60, `TopWidth` 30, `Height` 30, `TopOffset` 0 |
 | Star | `PointCount` 5, `OuterRadius` 20, `InnerRadius` 8, `StartAngle` 270 |
-| Line | Start (−30, 0) and End (30, 0); `Thickness` 2, `BendAmount` 0, `Dashed` off, `DashLength` 6, `GapLength` 4; End caps Round (Flat, Round or Square, set on the Engram only) |
+| Line | Start (−30, 0) and End (30, 0); `Thickness` 2, `BendAmount` 0, `Dashed` off, `DashLength` 6, `GapLength` 4; End caps Round (Flat, Round or Square; since Refactor slice 7b a Synapse can drive it) |
 | Path | Points (−30, 10), (0, −10), (30, 10); `Thickness` 2, `Closed` off, `Dashed` off, `DashLength` 6, `GapLength` 4 |
 | Arc | `Radius` 20, `StartAngle` 0, `Sweep` 270, `Thickness` 4 |
 | Cross | `ArmLength` 20, `ArmThickness` 4, `Angle` 0 |
@@ -202,7 +202,9 @@ A Path's points are placed in a small drawing area in the Engram editor. Text (f
 **Settled with Alan, 2026-12-06** ([Shape-Answers-2026-12-06.md](decisions/Shape-Answers-2026-12-06.md)):
 - **Names in formulas** are the setting's label in one word with capitals, the same rule as input variables: "Outer radius" is `OuterRadius`, read as `engram.OuterRadius`.
 - **Angles are degrees** wherever a user types one, in Engram settings and in slots: 0 points right, 90 down, 180 left, 270 up (clockwise). StarCalc's `sin()` and the rest stay in radians; `deg()` and `rad()` convert.
-- **On/off settings can be driven** by a Synapse (Fill, Rounded corners, Dashed, Closed, Shaft, Centre dot), so shapes can animate. End caps is a choice set on the Engram only.
+- **On/off settings can be driven** by a Synapse (Fill, Rounded corners, Dashed, Closed, Shaft, Centre dot), so shapes can animate. End caps is a choice set on the Engram only. *Since Refactor slice 7b (2026-12-26) End caps, Lines
+  align, Lines grow and the outline's alignment and style can be driven too, by their options' names
+  ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)).*
 
 ### Parametric Primitive
 

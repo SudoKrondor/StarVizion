@@ -108,6 +108,25 @@ pub fn compile(
     context: &Context,
     expect: Expect,
 ) -> Result<CompiledExpr, CompileError> {
+    compile_with_options(source, context, expect, None)
+}
+
+/// A setting picked from a list, as the slot driving it sees it: its name, and the options it
+/// may name bare.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ListSlot<'a> {
+    pub field: &'a str,
+    pub options: &'a [String],
+}
+
+/// [`compile`], for the slot of a setting picked from a list when `list` is given: a name that is
+/// no input or Variable may be one of its options, and is then that option's text (D66).
+pub(crate) fn compile_with_options(
+    source: &str,
+    context: &Context,
+    expect: Expect,
+    list: Option<ListSlot<'_>>,
+) -> Result<CompiledExpr, CompileError> {
     let in_slot = matches!(expect, Expect::Slot(_));
     assert!(!in_slot || context.is_synapse(), "only a Synapse has slots");
     let expr = parser::parse(source)?;
@@ -115,6 +134,7 @@ pub fn compile(
     let mut checker = Checker {
         context,
         in_slot,
+        list,
         smooth_calls: 0,
         rising_calls: 0,
     };
@@ -225,6 +245,8 @@ struct Checker<'a> {
     context: &'a Context,
     /// Compiling a Synapse slot, which may read `engram.<name>` and `kinesis.<name>`.
     in_slot: bool,
+    /// Compiling the slot of a setting picked from a list, whose options are names here.
+    list: Option<ListSlot<'a>>,
     /// The `smooth()` calls checked so far, which number their memory slots.
     smooth_calls: usize,
     /// The `rising()` calls checked so far, which number their memory slots.
@@ -299,10 +321,20 @@ impl Checker<'_> {
         if let Some((variable, value_type)) = self.context.find(&name) {
             return Ok((Node::Variable(variable), value_type));
         }
-        let kind = if functions::is_function_name(&name) {
-            CompileErrorKind::FunctionWithoutCall(name)
-        } else {
-            CompileErrorKind::UnknownName(name)
+        // WHY: an input or a Variable called `Solid` comes first (Refactor 7b).
+        if let Some(list) = self.list
+            && list.options.contains(&name)
+        {
+            return Ok((Node::Text(name), ValueType::Text));
+        }
+        let kind = match self.list {
+            _ if functions::is_function_name(&name) => CompileErrorKind::FunctionWithoutCall(name),
+            Some(list) => CompileErrorKind::UnknownOption {
+                found: name,
+                field: list.field.to_owned(),
+                options: list.options.to_vec(),
+            },
+            None => CompileErrorKind::UnknownName(name),
         };
         Err(CompileError::new(kind, span))
     }
