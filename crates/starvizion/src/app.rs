@@ -42,7 +42,7 @@ use crate::library_view::{LibraryAction, LibraryView};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
-use crate::plugins::{Plugin, Plugins};
+use crate::plugins::{Control, Plugin, Plugins};
 use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
 use crate::settings_dialog::SettingsDialog;
@@ -193,13 +193,15 @@ impl StarVizionApp {
             .flat_map(|tabs| tabs.iter_all_tabs().map(|(_, tab)| tab.vizlet()))
             .collect();
         let fonts = SystemFonts::search();
+        let youtube = YouTubeChat::load(&folders);
+        let library_panel = LibraryPanel::new(&[Control::description(&youtube)]);
         let mut app = StarVizionApp {
             shell: layout.placement.shell.clone(),
             input,
             signals: SignalTable::default(),
             names: DeviceNames::default(),
             input_sources: InputSourcesState::default(),
-            youtube: YouTubeChat::load(&folders),
+            youtube,
             output_log,
             library: Library::default(),
             user_library: UserLibrary::default(),
@@ -221,7 +223,7 @@ impl StarVizionApp {
             name_problems: Vec::new(),
             graph_editor: GraphEditor::default(),
             library_view: LibraryView::default(),
-            library_panel: LibraryPanel::default(),
+            library_panel,
             card_pictures: CardPictures::start(context, Arc::clone(&fonts)),
             library_showed: false,
             windows: VizletWindows::new(own_windows, Arc::clone(&fonts)),
@@ -899,8 +901,9 @@ impl StarVizionApp {
                     table: &self.signals,
                     on_graph: &[],
                 };
-                let (state, youtube) = (&mut self.input_sources, &mut self.youtube);
-                let clicked = input_sources::show(ui, state, devices, input_error, youtube);
+                let state = &mut self.input_sources;
+                let mut plugins: [&mut dyn Control; 1] = [&mut self.youtube];
+                let clicked = input_sources::show(ui, state, devices, input_error, &mut plugins);
                 if let Some(device) = clicked {
                     self.graph_editor.select_device(&device, &self.signals);
                 }
@@ -1451,11 +1454,15 @@ mod tests {
             self.texts = texts.collect();
         }
 
-        /// Frames until `done`, for 10 seconds at most.
+        /// Frames until `done`, for 10 seconds at most, then one more, so what is on screen shows
+        /// it.
         fn until(&mut self, done: impl Fn(&StarVizionApp) -> bool) {
             for _ in 0..1000 {
                 self.frame(Vec::new());
                 if done(&self.app) {
+                    // WHY: what the autosave thread read may have been taken at the end of the
+                    // frame, after it was drawn (keep_loaded runs after the UI too).
+                    self.frame(Vec::new());
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -1898,6 +1905,61 @@ mod tests {
             bench.press(Modifiers::COMMAND, Key::Y);
         }
         assert_eq!(graph(&bench), opened);
+    }
+
+    #[test]
+    fn youtube_from_its_library_card_is_switched_in_selected_node_and_saved_with_its_switches() {
+        let mut bench = Bench::new("library-plugin");
+        let id = bench.vizlet();
+        bench.click("Library · Selected Node · Vizlet Window");
+        bench.click("Library");
+        bench.click("Nodes");
+        bench.double_click("Data from a program, read by name in formulas");
+        let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
+        let plugin_node = |bench: &Bench, at: usize| match &graph(bench).nodes()[at].kind {
+            NodeKind::Plugin(node) => node.clone(),
+            other => panic!("not a Plugin node: {other:?}"),
+        };
+        let first = plugin_node(&bench, 0);
+        assert_eq!(
+            (first.plugin.as_str(), first.name.as_str()),
+            ("youtube", "YouTube")
+        );
+        assert!(first.is_on("chat.author") && first.is_folded("membership"));
+
+        let node = graph(&bench).nodes()[0].id;
+        bench.app.graph_editor.show_node(id, node);
+        bench.click("Selected Node");
+        let place = crate::graph_editor::plugin_node::rows_place(id, node).with("panel");
+        let switch = place.with("chat").with("in_synapse").with("chat.count");
+        let switch = bench
+            .context
+            .read_response(switch)
+            .expect("Selected Node has the switch");
+        let at = switch.rect.center();
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.button(at, true);
+        bench.button(at, false);
+        bench.frame(Vec::new());
+        assert!(plugin_node(&bench, 0).is_on("chat.count"), "switched there");
+        bench.undo();
+        assert!(!plugin_node(&bench, 0).is_on("chat.count"), "undone");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert!(plugin_node(&bench, 0).is_on("chat.count"), "redone");
+
+        bench.click("Save to Library");
+        bench.restart();
+        let saved = bench.app.user_library.saved();
+        assert_eq!(
+            (saved[0].kind, saved[0].name.as_str()),
+            (SavedKind::Plugin, "YouTube")
+        );
+        let card = saved[0].clone();
+        bench.app.panel_action(PanelAction::Use(card));
+        bench.until(Bench::is_idle);
+        let copy = plugin_node(&bench, 1);
+        assert!(copy.is_on("chat.count"), "the copy keeps its switches");
+        assert_eq!(copy.name, "YouTube", "and its plugin's name");
     }
 
     #[test]

@@ -42,6 +42,7 @@ words!(SavedKind {
     SavedKind::Engram => "engram",
     SavedKind::Kinesis => "kinesis",
     SavedKind::NeuroNode => "neuronode",
+    SavedKind::Plugin => "plugin",
 });
 
 words!(SignalKind {

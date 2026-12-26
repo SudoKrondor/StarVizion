@@ -1471,13 +1471,14 @@ written. They are not Alan's own decisions, and Alan can change any of them.*
 - **It is one panel in two places:** the start screen's Library column, and the first tab of the EDITOR's right pane. The
   filters and the search stay as they were left. With no Vizlet open, the right pane is the Library, open; after that it is as the
   user left it.
-- **Save to Library** is in a Vizlet card's "···" menu, and a button in Selected Node for a Synapse, an Engram, a Kinesis and
-  a NeuroNode. The copy is separate. If its name is taken by the same kind of thing in the Library, it gets a number. The Library then shows it.
+- **Save to Library** is in a Vizlet card's "···" menu, and a button in Selected Node for a Synapse, an Engram, a Kinesis,
+  a NeuroNode and, since Refactor slice 13b (2026-12-26), a Plugin node, which keeps its switches, numbers and folds. The copy is separate. If its name is taken by the same kind of thing in the Library, it gets a number. The Library then shows it.
 - **A saved Synapse is the node alone.** Its typed formulas and its Variables stay. Its Signals, and the formulas
   StarVizion wrote for them, do not, as the Signals belong to a device. A typed formula shows an error until a Signal
   of that name is plugged in. A Synapse together with its Engram and Signals is a Cortex (slice 35).
 - **User** shows what was saved, not the user's own Vizlets, which are in the column beside it.
-- **Template** has a Synapse, a Kinesis, a NeuroNode and an Engram of each shape in the shape picker. They are made in code, so they
+- **Template** has a Synapse, a Kinesis, a NeuroNode, a node of each plugin StarVizion has (since Refactor slice 13b, 2026-12-26;
+  its card says "Data from a program, read by name in formulas") and an Engram of each shape in the shape picker. They are made in code, so they
   cannot be changed or deleted, and have no menu. Template Vizlets come with slice 29.
 - **Using a card:** its +, a double-click, or dragging it. In LIBRARY a Vizlet comes among the Vizlets, switched off and
   selected. In the EDITOR it opens in a tab, switched on. A node goes where it is dropped, or in the middle of the open graph.
@@ -2226,6 +2227,19 @@ are in [Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md).*
 available" for the field nodes, whose items are now on the Plugin node.
 
 Built in slice 13a of the [refactor brief](build-plan/refactor.md).
+
+**How the connection is built** (*2026-12-26, Refactor slice 13b, Krondor approving the plan; our picks, for Alan to change*)
+
+- The description says what a streaming plugin's connection needs: a hint, its boxes (one line, several lines or a secret), its
+  Try buttons and its forms (whose boxes can also take a whole number or one of a few choices), each with an id that never
+  changes. StarVizion builds the panel under the icon from that alone; how it asks the plugin to connect, try or send stays
+  inside StarVizion until D8.
+- The plugin keeps what is typed in its connection's boxes, and says whether Connect can be clicked and what is wrong with a
+  box. What is typed in a form is StarVizion's, and lost at a restart.
+- The line at the top of YouTube's panel became the connection's hint, shown over the icon (rule 2 of D80); a membership's
+  kind is three buttons, not a drop-down (rule 1).
+- A plugin's node can be saved to the Library, and each plugin has a template card ([D60](#d60-the-start-screen)). The
+  database needs no upgrade for it: a saved plugin is a Library item with one plugin node.
 
 ## D84. Everything is in 0.5, and 0.5 becomes 1.0
 

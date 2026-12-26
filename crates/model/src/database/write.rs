@@ -332,12 +332,13 @@ struct InGraph {
     cortex: Option<usize>,
 }
 
-/// A [`Part`] that is only looked at.
+/// A [`Part`] that is only looked at. A plugin's is only its node, which is all in the graph.
 enum PartRef<'a> {
     Synapse(&'a Synapse),
     Engram(&'a Engram),
     Kinesis(&'a Kinesis),
     NeuroNode(&'a NeuroNode),
+    Plugin(&'a PluginNode),
 }
 
 impl PartRef<'_> {
@@ -347,6 +348,7 @@ impl PartRef<'_> {
             Part::Engram(engram) => PartRef::Engram(engram),
             Part::Kinesis(kinesis) => PartRef::Kinesis(kinesis),
             Part::NeuroNode(neuronode) => PartRef::NeuroNode(neuronode),
+            Part::Plugin(plugin) => PartRef::Plugin(&plugin.node),
         }
     }
 }
@@ -373,10 +375,7 @@ fn node_rows(
             place.node(node, at, "device", None, &device.name)?;
             return place.device(device);
         }
-        NodeKind::Plugin(plugin) => {
-            place.node(node, at, "plugin", None, &plugin.name)?;
-            return place.plugin(plugin);
-        }
+        NodeKind::Plugin(plugin) => Some(PartRef::Plugin(plugin)),
         NodeKind::Synapse(id) => {
             let mut all = whole.synapses.iter();
             all.find(|part| part.id() == *id).map(PartRef::Synapse)
@@ -406,9 +405,13 @@ impl Place<'_> {
         Ok(())
     }
 
-    /// A Synapse, Engram, Kinesis or NeuroNode, with everything in it.
+    /// A Synapse, Engram, Kinesis, NeuroNode or plugin's node, with everything in it.
     fn part(&self, node: &Node, at: InGraph, part: PartRef<'_>) -> Written {
         match part {
+            PartRef::Plugin(plugin) => {
+                self.node(node, at, "plugin", None, &plugin.name)?;
+                self.plugin(plugin)
+            }
             PartRef::Synapse(synapse) => {
                 let id = Some(synapse.id().to_string());
                 self.node(node, at, "synapse", id, &synapse.name)?;

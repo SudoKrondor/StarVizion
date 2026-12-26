@@ -1,17 +1,18 @@
 //! The YouTube chat plugin (D31, D83): its settings, its connection while one is open, and the
-//! items it feeds. The YouTube plugin in Input sources shows and edits it.
+//! items it feeds. Input sources shows and drives it as a [`Control`], from its description.
 
 use std::time::Instant;
 
 use crate::folders::Folders;
-use crate::plugins;
+use crate::plugins::{self, Answers, Control, State, Status};
 use crate::settings_file::LatestSave;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use starvizion_provider_api::Description;
 use starvizion_youtube::{
-    ChatConnection, ChatEvent, ChatFeed, ChatMessage, ChatStatus, EndReason, Membership,
-    MembershipKind, Settings, SuperChat,
+    ChatConnection, ChatEvent, ChatFeed, ChatMessage, ChatStatus, EndReason, EventKind, Membership,
+    MembershipKind, Settings, SuperChat, video_id,
 };
 
 use crate::settings_file;
@@ -28,10 +29,8 @@ struct StoredSettings {
 }
 
 pub struct YouTubeChat {
-    /// What the tab's fields edit. Saved when the pilot connects.
-    pub settings: Settings,
-    /// Whether the tab shows the key instead of dots.
-    pub show_key: bool,
+    /// What the connection's boxes edit. Saved when the pilot connects.
+    settings: Settings,
     /// Saves the settings, or says why there is nowhere to save them.
     settings_save: LatestSave<StoredSettings>,
     connection: Option<ChatConnection>,
@@ -40,8 +39,6 @@ pub struct YouTubeChat {
     started: Instant,
     /// How many of each made-up event were tried, to cycle through the examples.
     tried: Tried,
-    /// The tab's form for typing a made-up event.
-    pub test: TestEvent,
 }
 
 #[derive(Debug, Default)]
@@ -49,61 +46,6 @@ struct Tried {
     chat: usize,
     super_chat: usize,
     membership: usize,
-}
-
-/// A made-up event typed in the YouTube tab, to try a Vizlet with exactly this text.
-#[derive(Debug)]
-pub struct TestEvent {
-    pub kind: TestKind,
-    pub author: String,
-    pub message: String,
-    /// A Super Chat's amount, as a viewer would see it.
-    pub amount: String,
-    /// A Super Chat's colour tier, 1 to 7.
-    pub tier: u32,
-    pub membership: MembershipKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TestKind {
-    Chat,
-    SuperChat,
-    Membership,
-}
-
-impl Default for TestEvent {
-    fn default() -> TestEvent {
-        TestEvent {
-            kind: TestKind::Chat,
-            author: "StarVizion test".to_owned(),
-            message: String::new(),
-            amount: "$5.00".to_owned(),
-            tier: 2,
-            membership: MembershipKind::NewMember,
-        }
-    }
-}
-
-impl TestEvent {
-    /// The chat message it makes.
-    pub fn message(&self) -> ChatMessage {
-        let author = self.author.trim().to_owned();
-        let text = self.message.clone();
-        match self.kind {
-            TestKind::Chat => ChatMessage::Chat { author, text },
-            TestKind::SuperChat => ChatMessage::SuperChat(SuperChat {
-                author,
-                comment: text,
-                amount: self.amount.trim().to_owned(),
-                tier: self.tier,
-            }),
-            TestKind::Membership => ChatMessage::Membership(Membership {
-                author,
-                kind: self.membership,
-                message: text,
-            }),
-        }
-    }
 }
 
 /// Made-up chat lines "Try chat line" goes through in turn: short and long, plain and not.
@@ -183,13 +125,11 @@ impl YouTubeChat {
         };
         YouTubeChat {
             settings,
-            show_key: false,
             settings_save: LatestSave::new(Ok(settings_path), "YouTube chat settings"),
             connection: None,
             feed: ChatFeed::default(),
             started: Instant::now(),
             tried: Tried::default(),
-            test: TestEvent::default(),
         }
     }
 
@@ -198,16 +138,15 @@ impl YouTubeChat {
     pub fn for_tests() -> YouTubeChat {
         YouTubeChat {
             settings: Settings::default(),
-            show_key: false,
             settings_save: LatestSave::new(Err("no settings in a test".to_owned()), "test"),
             connection: None,
             feed: ChatFeed::default(),
             started: Instant::now(),
             tried: Tried::default(),
-            test: TestEvent::default(),
         }
     }
 
+    #[cfg(test)]
     pub fn feed(&self) -> &ChatFeed {
         &self.feed
     }
@@ -223,32 +162,6 @@ impl YouTubeChat {
             feed: &self.feed,
             now: self.now(),
         }
-    }
-
-    /// True from Connect until Disconnect, or until the connection ends by itself.
-    pub fn is_running(&self) -> bool {
-        self.connection.is_some()
-    }
-
-    /// Saves the settings and starts reading the chat. Every event repaints `context`.
-    pub fn connect(&mut self, context: &egui::Context) {
-        self.save_settings();
-        let repaint = context.clone();
-        match ChatConnection::start(self.settings.clone(), move || repaint.request_repaint()) {
-            Ok(connection) => {
-                tracing::info!(stream = %self.settings.stream, "YouTube chat: connecting");
-                self.connection = Some(connection);
-            }
-            Err(error) => {
-                tracing::error!("the YouTube chat thread could not start: {error}");
-            }
-        }
-    }
-
-    pub fn disconnect(&mut self) {
-        self.connection = None;
-        self.feed.disconnected();
-        tracing::info!("YouTube chat: disconnected");
     }
 
     /// Takes what the connection reported since the last frame. Never blocks.
@@ -304,9 +217,28 @@ impl YouTubeChat {
         }));
     }
 
-    /// The event typed in the tab's test form.
-    pub fn send_test(&mut self) {
-        let message = self.test.message();
+    /// The made-up event of the form `form`, as typed. Never sent to YouTube.
+    fn send_typed(&mut self, form: &str, answers: &Answers) {
+        let author = answers.text("author").trim().to_owned();
+        let text = answers.text("message").to_owned();
+        let message = match form {
+            "chat" => ChatMessage::Chat { author, text },
+            "superchat" => ChatMessage::SuperChat(SuperChat {
+                author,
+                comment: text,
+                amount: answers.text("amount").trim().to_owned(),
+                tier: u32::from(answers.number("tier").unwrap_or(1)),
+            }),
+            "membership" => ChatMessage::Membership(Membership {
+                author,
+                kind: membership_kind(answers.choice("kind")),
+                message: text,
+            }),
+            _ => {
+                tracing::error!("YouTube has no form \"{form}\"");
+                return;
+            }
+        };
         self.receive(message);
     }
 
@@ -325,6 +257,100 @@ impl YouTubeChat {
     }
 }
 
+/// The kind of membership a form's choice names; a new member for none.
+fn membership_kind(choice: Option<&str>) -> MembershipKind {
+    match choice {
+        Some("milestone") => MembershipKind::Milestone,
+        Some("gifting") => MembershipKind::Gifting,
+        _ => MembershipKind::NewMember,
+    }
+}
+
+impl Control for YouTubeChat {
+    fn description(&self) -> &Description {
+        starvizion_youtube::description()
+    }
+
+    fn status(&self) -> Status {
+        let status = self.feed.status();
+        let state = match status {
+            ChatStatus::Off
+            | ChatStatus::Ended(EndReason::StreamOffline | EndReason::ChatEnded) => State::Off,
+            ChatStatus::LookingUp | ChatStatus::Reconnecting { .. } => State::Busy,
+            ChatStatus::Connected => State::Connected,
+            ChatStatus::Ended(EndReason::Failed(_)) => State::Failed,
+        };
+        Status {
+            words: status.to_string(),
+            state,
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.connection.is_some()
+    }
+
+    fn input(&mut self, id: &str) -> Option<&mut String> {
+        match id {
+            "api_key" => Some(&mut self.settings.api_key),
+            "stream" => Some(&mut self.settings.stream),
+            _ => None,
+        }
+    }
+
+    fn input_problem(&self, id: &str) -> Option<String> {
+        let stream = self.settings.stream.trim();
+        let wrong = id == "stream" && !stream.is_empty() && video_id(stream).is_none();
+        wrong.then(|| "Not a YouTube video address or id.".to_owned())
+    }
+
+    fn not_ready(&self) -> Option<String> {
+        let ready =
+            !self.settings.api_key.trim().is_empty() && video_id(&self.settings.stream).is_some();
+        (!ready).then(|| "Enter an API key and your stream's address first".to_owned())
+    }
+
+    /// Saves the settings first.
+    fn connect(&mut self, context: &egui::Context) {
+        self.save_settings();
+        let repaint = context.clone();
+        match ChatConnection::start(self.settings.clone(), move || repaint.request_repaint()) {
+            Ok(connection) => {
+                tracing::info!(stream = %self.settings.stream, "YouTube chat: connecting");
+                self.connection = Some(connection);
+            }
+            Err(error) => {
+                tracing::error!("the YouTube chat thread could not start: {error}");
+            }
+        }
+    }
+
+    fn disconnect(&mut self) {
+        self.connection = None;
+        self.feed.disconnected();
+        tracing::info!("YouTube chat: disconnected");
+    }
+
+    fn try_event(&mut self, id: &str) {
+        match id {
+            "chat" => self.try_chat_line(),
+            "superchat" => self.try_super_chat(),
+            "membership" => self.try_membership(),
+            _ => tracing::error!("YouTube has no Try button \"{id}\""),
+        }
+    }
+
+    fn send(&mut self, form: &str, answers: &Answers) {
+        self.send_typed(form, answers);
+    }
+
+    fn is_counting(&self) -> bool {
+        let now = self.now();
+        let kinds = [EventKind::Chat, EventKind::SuperChat, EventKind::Membership];
+        kinds.iter().any(|&kind| self.feed.is_counting(kind, now))
+    }
+}
+
 /// Status changes go to the Output Log. The key never does: no status carries it.
 fn log_status(status: &ChatStatus) {
     match status {
@@ -339,6 +365,7 @@ mod tests {
     use starvizion_youtube::FieldValue;
 
     use super::*;
+    use crate::plugins::Answer;
 
     fn chat() -> YouTubeChat {
         YouTubeChat::for_tests()
@@ -382,15 +409,87 @@ mod tests {
         );
     }
 
+    /// The answers of YouTube's form `form`, as it starts.
+    fn form(form: &str) -> Answers {
+        let connection = starvizion_youtube::description().connection.as_ref();
+        let forms = &connection.expect("YouTube has a connection").forms;
+        Answers::first(forms.iter().find(|each| each.id == form).unwrap())
+    }
+
+    fn typed(answers: &mut Answers, id: &str, answer: Answer) {
+        *answers.get_mut(id).unwrap() = answer;
+    }
+
+    #[test]
+    fn every_try_button_and_form_of_its_description_does_something() {
+        let mut chat = chat();
+        let connection = starvizion_youtube::description()
+            .connection
+            .as_ref()
+            .unwrap();
+        for (count, button) in connection.tries.iter().enumerate() {
+            chat.try_event(&button.id);
+            let counts = ["chat.count", "superchat.count", "membership.count"];
+            let now = chat.now();
+            let total: f64 = counts
+                .iter()
+                .map(|count| match chat.feed.field(count, now) {
+                    Some(FieldValue::Number(number)) => number,
+                    other => panic!("{count} is {other:?}"),
+                })
+                .sum();
+            assert_eq!(total, (count + 1) as f64, "{}", button.id);
+        }
+        for each in &connection.forms {
+            chat.send(&each.id, &form(&each.id));
+        }
+        let now = chat.now();
+        assert_eq!(
+            chat.feed.field("membership.count", now),
+            Some(FieldValue::Number(2.0))
+        );
+    }
+
+    #[test]
+    fn a_membership_form_sends_the_kind_picked() {
+        let mut chat = chat();
+        let mut answers = form("membership");
+        typed(&mut answers, "kind", Answer::Choice("gifting".to_owned()));
+        chat.send("membership", &answers);
+        assert_eq!(text(&chat, "membership.kind"), "gifting");
+    }
+
+    #[test]
+    fn connect_waits_for_a_key_and_a_video_address() {
+        let mut chat = chat();
+        assert!(chat.not_ready().is_some());
+        *chat.input("api_key").unwrap() = "key".to_owned();
+        *chat.input("stream").unwrap() = "not an address".to_owned();
+        assert!(chat.input_problem("stream").is_some());
+        assert!(chat.not_ready().is_some());
+        *chat.input("stream").unwrap() = "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_owned();
+        assert_eq!(chat.input_problem("stream"), None);
+        assert_eq!(chat.not_ready(), None);
+        assert_eq!(chat.status().state, State::Off);
+    }
+
     #[test]
     fn the_test_form_sends_what_was_typed() {
         let mut chat = chat();
-        chat.test.kind = TestKind::SuperChat;
-        chat.test.author = "  Krondor  ".to_owned();
-        chat.test.message = "Typed by hand".to_owned();
-        chat.test.amount = "¥1,000".to_owned();
-        chat.test.tier = 4;
-        chat.send_test();
+        let mut answers = form("superchat");
+        typed(
+            &mut answers,
+            "author",
+            Answer::Text("  Krondor  ".to_owned()),
+        );
+        typed(
+            &mut answers,
+            "message",
+            Answer::Text("Typed by hand".to_owned()),
+        );
+        typed(&mut answers, "amount", Answer::Text("¥1,000".to_owned()));
+        typed(&mut answers, "tier", Answer::Number(4));
+        chat.send("superchat", &answers);
         assert_eq!(text(&chat, "superchat.author"), "Krondor");
         assert_eq!(text(&chat, "superchat.message"), "Typed by hand");
         assert_eq!(text(&chat, "superchat.amount"), "¥1,000");

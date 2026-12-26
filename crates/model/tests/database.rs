@@ -16,8 +16,8 @@ use starvizion_model::{
     DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
     Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
     OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved,
-    SavedKind, Section, Shadow, SignalKind, SignalNaming, Slots, Synapse, Units, ValueType,
-    WholeVizlet, list_options,
+    SavedKind, SavedPlugin, Section, Shadow, SignalKind, SignalNaming, Slots, Synapse, Units,
+    ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -90,13 +90,7 @@ fn everything() -> WholeVizlet {
     let at = GraphPosition { x: -5.5, y: 3.25 };
     graph.vizlet_node_position = at;
     // A plugin with a switch on, a number set and a group folded, and one with nothing set.
-    let mut youtube = PluginNode::new("youtube", "YouTube");
-    youtube.switch("chat.author", true);
-    youtube.switch("superchat.showing", true);
-    youtube.set_number("superchat.showing", NonZeroU16::new(8).unwrap());
-    youtube.set_number("chat.history", NonZeroU16::new(12).unwrap());
-    youtube.toggle_group("membership");
-    for plugin in [youtube, PluginNode::new("twitch", "Twitch")] {
+    for plugin in [youtube_node(), PluginNode::new("twitch", "Twitch")] {
         graph
             .add_node(NodeKind::Plugin(plugin), at, &library)
             .unwrap();
@@ -1339,6 +1333,17 @@ fn a_picture_stays_when_its_vizlet_is_saved_again_and_goes_with_it() {
     assert_eq!(picture(), None);
 }
 
+/// A YouTube node with a switch on, a number set and a group folded.
+fn youtube_node() -> PluginNode {
+    let mut youtube = PluginNode::new("youtube", "YouTube");
+    youtube.switch("chat.author", true);
+    youtube.switch("superchat.showing", true);
+    youtube.set_number("superchat.showing", NonZeroU16::new(8).unwrap());
+    youtube.set_number("chat.history", NonZeroU16::new(12).unwrap());
+    youtube.toggle_group("membership");
+    youtube
+}
+
 /// One of each kind of thing that can be saved to the User Library, as `whole` has them.
 fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
     let copy = whole.copy(&whole.vizlet.name);
@@ -1347,6 +1352,7 @@ fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
         Part::Engram(whole.engrams[0].clone()),
         Part::Kinesis(whole.kineses[0].clone()),
         Part::NeuroNode(whole.neuronodes[0].clone()),
+        Part::Plugin(SavedPlugin::new("Stream chat", youtube_node())),
     ];
     let parts = parts.map(|part| Saved::Part(Box::new(part.copy(part.name()))));
     let mut each = vec![Saved::Vizlet(Box::new(copy))];
@@ -1382,7 +1388,7 @@ fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].id, vizlet.vizlet.id());
     let kinds: HashSet<SavedKind> = database.saved().unwrap().iter().map(|s| s.kind).collect();
-    assert_eq!(kinds.len(), 5);
+    assert_eq!(kinds.len(), 6);
     drop(database);
     for saved in &library {
         assert_eq!(saved_as(path, saved), *saved);
@@ -1410,7 +1416,7 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
 
     change(path, |autosave| autosave.delete(library[0].id()));
     assert_eq!(read(path, &vizlet), vizlet);
-    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 4);
+    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 5);
 
     change(path, |autosave| autosave.delete(vizlet.vizlet.id()));
     for saved in &library[1..] {
@@ -1423,7 +1429,9 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
         }
     });
     let connection = Connection::open(path).unwrap();
-    for table in ["items", "nodes", "wires", "engrams", "synapses", "kineses"] {
+    let tables = ["items", "nodes", "wires", "engrams", "synapses", "kineses"];
+    let plugin_tables = ["plugin_nodes", "plugin_node_items", "folded_plugin_groups"];
+    for table in tables.into_iter().chain(plugin_tables) {
         let count = format!("SELECT COUNT(*) FROM {table}");
         let left: u32 = connection.query_row(&count, [], |row| row.get(0)).unwrap();
         assert_eq!(left, 0, "{table}");

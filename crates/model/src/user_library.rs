@@ -4,8 +4,8 @@
 //! Only its names are in memory. What a thing holds is read when it is used.
 
 use crate::{
-    Engram, Item, ItemId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse,
-    SynapseId, WholeVizlet, checked_name, free_name,
+    Engram, Item, ItemId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind,
+    PluginNode, Synapse, SynapseId, WholeVizlet, checked_name, free_name,
 };
 
 /// What kind of thing is saved. Names are unique within one.
@@ -16,6 +16,7 @@ pub enum SavedKind {
     Engram,
     Kinesis,
     NeuroNode,
+    Plugin,
 }
 
 /// One thing in the User Library, in full.
@@ -32,6 +33,29 @@ pub enum Part {
     Engram(Engram),
     Kinesis(Kinesis),
     NeuroNode(NeuroNode),
+    Plugin(SavedPlugin),
+}
+
+/// A plugin's node by itself, as a card has it. Unlike the other parts, a plugin's node is not an
+/// item of its own on a graph, so the card's id and name are kept beside it: the node's own name
+/// stays the plugin's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedPlugin {
+    pub id: ItemId,
+    /// The card's name: `YouTube`, or `Chat for the stream`.
+    pub name: String,
+    pub node: PluginNode,
+}
+
+impl SavedPlugin {
+    /// A card called `name` for `node`, with an id of its own.
+    pub fn new(name: &str, node: PluginNode) -> SavedPlugin {
+        SavedPlugin {
+            id: ItemId::generate(),
+            name: name.to_owned(),
+            node,
+        }
+    }
 }
 
 /// What is known of a saved thing without reading it.
@@ -97,6 +121,7 @@ impl Part {
             Part::Engram(engram) => engram.renew_id(),
             Part::Kinesis(kinesis) => kinesis.id = KinesisId::generate(),
             Part::NeuroNode(neuronode) => neuronode.id = NeuroNodeId::generate(),
+            Part::Plugin(plugin) => plugin.id = ItemId::generate(),
         }
         copy
     }
@@ -107,6 +132,7 @@ impl Part {
             Part::Engram(engram) => engram.id().0,
             Part::Kinesis(kinesis) => kinesis.id().0,
             Part::NeuroNode(neuronode) => neuronode.id().0,
+            Part::Plugin(plugin) => plugin.id.0,
         })
     }
 
@@ -116,6 +142,7 @@ impl Part {
             Part::Engram(_) => SavedKind::Engram,
             Part::Kinesis(_) => SavedKind::Kinesis,
             Part::NeuroNode(_) => SavedKind::NeuroNode,
+            Part::Plugin(_) => SavedKind::Plugin,
         }
     }
 
@@ -125,6 +152,7 @@ impl Part {
             Part::Engram(engram) => &engram.name,
             Part::Kinesis(kinesis) => &kinesis.name,
             Part::NeuroNode(neuronode) => &neuronode.name,
+            Part::Plugin(plugin) => &plugin.name,
         }
     }
 
@@ -134,6 +162,7 @@ impl Part {
             Part::Engram(engram) => &mut engram.name,
             Part::Kinesis(kinesis) => &mut kinesis.name,
             Part::NeuroNode(neuronode) => &mut neuronode.name,
+            Part::Plugin(plugin) => &mut plugin.name,
         }
     }
 
@@ -144,18 +173,20 @@ impl Part {
             Part::Engram(engram) => NodeKind::Engram(engram.id()),
             Part::Kinesis(kinesis) => NodeKind::Kinesis(kinesis.id()),
             Part::NeuroNode(neuronode) => NodeKind::NeuroNode(neuronode.id()),
+            Part::Plugin(plugin) => NodeKind::Plugin(plugin.node.clone()),
         }
     }
-}
 
-impl From<Part> for Item {
-    fn from(part: Part) -> Item {
-        match part {
+    /// What it puts in the library besides its node: nothing for a plugin, whose node holds all
+    /// of it.
+    pub fn into_item(self) -> Option<Item> {
+        Some(match self {
             Part::Synapse(synapse) => Item::Synapse(synapse),
             Part::Engram(engram) => Item::Engram(engram),
             Part::Kinesis(kinesis) => Item::Kinesis(kinesis),
             Part::NeuroNode(neuronode) => Item::NeuroNode(neuronode),
-        }
+            Part::Plugin(_) => return None,
+        })
     }
 }
 
@@ -247,5 +278,22 @@ mod tests {
             unreachable!("a copy is of the same kind");
         };
         assert_eq!(copy.value("Rotation"), Some(30.0));
+    }
+
+    #[test]
+    fn a_plugins_copy_keeps_the_plugins_name_on_its_node() {
+        let mut node = PluginNode::new("youtube", "YouTube");
+        node.switch("chat.count", true);
+        let part = Part::Plugin(SavedPlugin::new("YouTube", node.clone()));
+
+        let copy = part.copy("Stream chat");
+
+        assert_ne!(copy.id(), part.id());
+        assert_eq!(
+            (copy.name(), copy.kind()),
+            ("Stream chat", SavedKind::Plugin)
+        );
+        assert_eq!(copy.node_kind(), NodeKind::Plugin(node));
+        assert!(copy.into_item().is_none(), "its node holds all of it");
     }
 }

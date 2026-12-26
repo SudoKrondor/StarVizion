@@ -132,6 +132,14 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/plugins.rs` | `Plugin` and `Plugins`: the plugins StarVizion has this frame; `YouTube`, the feed as one; `new_node`, `formula_name`, `read_by`, `inputs_of`, `ReadItem`. A made-up `Weather` plugin in its tests. Replaces `sources.rs` | 13a |
 | `crates/starvizion/src/graph_editor/plugin_node.rs` | The Plugin node: its groups, which fold, and each item's row with its value live, its number and its switch | 13a |
 | `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `PluginInput`: an item a Synapse's formulas read, after its own inputs; `InputSource::Plugin` | 13a |
+| `crates/provider-api/src/lib.rs` | `Connection`, `InputBox`, `BoxKind`, `Choice`, `TryButton`, `Form`; `Description::connection`: what a streaming plugin's connection needs, a draft (D83) | 13b |
+| `crates/youtube/src/description.rs` | `connection_needs`: YouTube's key and stream, its three Try buttons and its three forms | 13b |
+| `crates/starvizion/src/plugins.rs` | `Control`, `Status`, `State`: a plugin as Input sources drives it; `Answers`, `Answer`: what was typed in a form. The test plugin `Weather` has a connection too | 13b |
+| `crates/starvizion/src/plugin_connection.rs` | `show`, `ConnectionState`, `shown_connected`: the panel under a plugin's icon, built from its description. Replaces `youtube_tab.rs` | 13b |
+| `crates/starvizion/src/youtube_chat.rs` | `YouTubeChat` as a `Control`; `TestEvent` and `show_key` went | 13b |
+| `crates/model/src/user_library.rs`, `database/words.rs` | `Part::Plugin`, `SavedPlugin`, `SavedKind::Plugin` (the word `plugin`), `Part::into_item`: a plugin's node saved by itself | 13b |
+| `crates/starvizion/src/graph_editor/plugin_node.rs`, `node_panel.rs` | `groups`, `rows_place`, `not_installed`: a Plugin node's groups and rows, the same on the node and in Selected Node | 13b |
+| `crates/starvizion/src/library_panel.rs` | `LibraryPanel::new`: a template card for each plugin | 13b |
 
 ## Open questions
 
@@ -178,6 +186,51 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 13b built. Krondor approved the sources and four choices: Save to Library for a Plugin node, no upgrade
+  script, the top line of YouTube's panel as the icon's hint, and what is typed in a form lost at a restart. All tests pass.
+  Nobody has looked at the panel, the Library card or Selected Node on a screen: they were only tried by tests that click them.
+  - **The database is not converted.** A saved Plugin node is a Library item with one plugin node, in the tables of 0014. Krondor,
+    2026-12-26: Vizlets and databases so far are test data, which he and Alan wipe, so an older build is not looked after. (An
+    older build cannot read the Library's list once a Plugin node is saved there.)
+  - Decided while building: "How the connection is built" under [D83](../DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas),
+    and the Library's lines in [D60](../DECISIONS.md#d60-the-start-screen); `ui-layout.md` (The YouTube Plugin in Input Sources,
+    Library, Selected Node) and `plugin-development.md` (Connection) say the same. **All of it is (ours), so Alan can change it:**
+    the panel's heading is the plugin's name ("YouTube", was "YouTube live chat"); a membership's kind is three buttons, not a
+    drop-down; the Plugin card says "Data from a program, read by name in formulas", the same for every plugin, as a user's card
+    does not know its plugin's groups without reading it (the plan said a line from the description); a template plugin node is
+    not numbered when a second one goes on the graph, as its name is its plugin's; Selected Node no longer has the line "n items
+    in Synapse" nor the note under it, as its rows show the switches.
+  - "Must keep working", how each was checked: the connection, its messages and reconnecting, by `YouTubeChat`'s code, moved and
+    not changed (Connect, Disconnect, `drain`); the Try buttons and typing your own, by
+    `youtube_is_tried_from_its_icon_and_its_key_is_never_shown`, written on the code as it was and passing on both, and by
+    `every_try_button_and_form_of_its_description_does_something`; the key, by the same first test (dots, never its text) and
+    because nothing new logs (Connect logs the stream only); Connect only with a key and a video address, by
+    `connect_waits_for_a_key_and_a_video_address`; the seconds of a Showing and the lines of a history on the node, by the
+    13a tests, unchanged. The public plugin interface is only added to: `Description` gains `connection`, and each new type is
+    `#[non_exhaustive]`.
+  - "Done when", by tests: YouTube is tried from its icon with no graph at all (the first test above); the test plugin's
+    station box, its Try a gust, its Wind form with a number and a choice, its Connect, which waits for a good station code,
+    and Disconnect all come from its description (`a_made_up_plugins_connection_is_built_from_its_description`). Also: YouTube
+    from its Library card, switched in Selected Node, undone and redone, saved to the Library and used again after a restart
+    with its switches (`youtube_from_its_library_card_is_switched_in_selected_node_and_saved_with_its_switches`); a saved Plugin
+    node reads back from the database.
+  - The ways to play: the Vizlet windows and what a Synapse reads were not changed. Nothing to check there beyond what is drawn.
+  - **Changed tests:** the two database tests that count the Library's kinds count six, not five, and the one that deletes
+    everything also looks in the plugin tables. No test was removed; the tests of the old `TestEvent` now send a form's answers.
+  - **Found:** with a form or a connection box of a kind this StarVizion does not know, the panel leaves it out. The description
+    refuses a connection box that is a number or a choice, as the plugin keeps those boxes as text.
+  - **Known limits:** a form's Tier is egui's drag box, not `number_box`, as on the node. The panel clones the plugin's
+    connection description each frame it is open.
+  - **For slice 14:** a Synapse's plugin items are still `plugins::inputs_of`; the switches it reads are on the node and in
+    Selected Node, through `plugin_node::groups`.
+  - **For slice 32 (Twitch):** a second streaming plugin needs a `Control` for it, its description with a connection, and its place
+    in the lists in `app.rs` (Input sources, the Library panel, the graph editor and the runtime).
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): click the YouTube icon and see the panel as before, with the
+    hint over the icon; each Try button; Type your own with each form, a membership's three buttons, and Send; Go live, the key as
+    dots and the eye, a wrong address in red, Connect greyed until both are in, then a real stream connecting, reconnecting and
+    Disconnect; the Library's YouTube card under Nodes, Template, used by +, a double-click and a drag; a Plugin node in Selected
+    Node, a switch, a number and a fold there, Undo of each, and Save to Library; each in every theme.
 
 - 2026-12-26, slice 13a built. Krondor approved the sources, with what the description says about a connection moved to 13b. All
   tests pass. Nobody has looked at the Plugin node on a screen: what it shows was only tried by tests that click it.
@@ -1065,7 +1118,7 @@ description says about a connection to 13b.*
 **Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, and two YouTube nodes work in one graph.
 **Depends on:** 3a, 5, and Alan's answers.
 
-#### 13b. Plugin node: the connection, the Library and Selected Node: **next**
+#### 13b. Plugin node: the connection, the Library and Selected Node: **built** 2026-12-26, to be checked by hand
 
 **Produces:** what the description says about a streaming plugin's connection (moved here from 13a by Krondor, 2026-12-26), and the connection under its icon built from it (its boxes, Connect, the status, the Try buttons and Type your own) in place of the YouTube code of today; a Library card for each plugin, whose use adds its node (a `Part` of its own, and its word in `database/words.rs`); the Plugin node's rows in Selected Node.
 **Done when:** YouTube can be connected and tried from its icon with no node on the graph, and the test plugin's connection is built from its description.

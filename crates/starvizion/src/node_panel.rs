@@ -15,7 +15,6 @@ use starvizion_model::{
     KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint,
     PluginNode, Port, Rgba, Shadow, SignalKind, Slots, Synapse, Vizlet,
 };
-use starvizion_provider_api::Description;
 use starvizion_starcalc::VizletSize;
 
 use crate::colour_picker;
@@ -23,8 +22,9 @@ use crate::device_names::DeviceNames;
 use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place};
 use crate::fonts::SystemFonts;
-use crate::graph_editor::units_button;
+use crate::graph_editor::{plugin_node, units_button};
 use crate::kinesis_rows::KinesisRows;
+use crate::plugins::Plugin;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{EngramField, SynapseCheck, engram_fields, filled_slots, suggest_name};
 use crate::synapse_rows;
@@ -114,34 +114,24 @@ pub fn row_fed(graph: &Graph, library: &Library, to: Endpoint) -> String {
     }
 }
 
-/// A Plugin node (D83): which plugin and version, and how many of its items its Synapses read.
-/// Its items are switched and numbered on the node itself. `description` is `None` while
-/// StarVizion does not have the plugin.
-pub fn plugin(ui: &mut Ui, node: &PluginNode, description: Option<&Description>) {
+/// A Plugin node (D83): which plugin and version, then the same groups and rows as on the node,
+/// where `node`'s switches, numbers and folds are changed. `plugin` is `None` while StarVizion
+/// does not have the plugin; `place` is what the ids of the rows are under.
+pub fn plugin(ui: &mut Ui, node: &mut PluginNode, plugin: Option<&dyn Plugin>, place: Id) {
     kind_card(ui, "PLUGIN", |ui| {
         ui.label(RichText::new(&node.name).strong());
     });
-    let Some(description) = description else {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            format!(
-                "The {} plugin is not installed. Its node keeps its switches until it is.",
-                node.name
-            ),
-        );
+    let Some(plugin) = plugin else {
+        plugin_node::not_installed(ui, node);
         return;
     };
-    let on = description.items().filter(|item| node.is_on(&item.id));
+    let description = plugin.description();
     let rows = [
         ("Plugin", description.name.clone()),
         ("Version", description.version.clone()),
-        ("In Synapse", format!("{} items", on.count())),
     ];
     section(ui, "PLUGIN", |ui| read_only_rows(ui, "plugin_node", &rows));
-    ui.weak(
-        "Switch an item on with its In Synapse switch on the node, then plug the node into a \
-         Synapse: its formulas read the item by the name shown when hovered.",
-    );
+    plugin_node::groups(ui, place, plugin, node);
 }
 
 /// A Synapse: its name, its Variables and, when it takes an Engram, what it changes.

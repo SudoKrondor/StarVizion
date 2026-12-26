@@ -2,6 +2,7 @@
 //! the devices as icons to drag onto the graph, and the plugins. What a device's Signals do now is
 //! on its node.
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use eframe::egui::{
@@ -14,8 +15,9 @@ use starvizion_provider_api::Description;
 
 use crate::device_names::numbered;
 use crate::devices::{self, Devices};
-use crate::youtube_chat::YouTubeChat;
-use crate::{device_icon, plugins, theme, youtube_tab};
+use crate::plugin_connection::{self, ConnectionState};
+use crate::plugins::{self, Control};
+use crate::{device_icon, theme};
 
 /// What is dragged out of the pane.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,8 +43,10 @@ impl DraggedInput {
 #[derive(Debug, Default)]
 pub struct InputSourcesState {
     search: String,
-    /// The YouTube plugin's connection is shown.
-    youtube_open: bool,
+    /// The id of the plugin whose connection is shown.
+    open: Option<String>,
+    /// What each plugin's connection remembers, by the plugin's id.
+    connections: BTreeMap<String, ConnectionState>,
 }
 
 const TILE: Vec2 = vec2(80.0, 78.0);
@@ -50,13 +54,14 @@ const ICON: f32 = 40.0;
 /// How many of the Signals found are listed.
 const MOST_FOUND: usize = 8;
 
-/// `input_error` is why input did not start, if it did not. Returns the device clicked.
+/// `input_error` is why input did not start, if it did not. `plugins` are the plugins StarVizion
+/// has, in the order they show. Returns the device clicked.
 pub fn show(
     ui: &mut Ui,
     state: &mut InputSourcesState,
     devices: Devices,
     input_error: Option<&str>,
-    youtube: &mut YouTubeChat,
+    plugins: &mut [&mut dyn Control],
 ) -> Option<DeviceIdentity> {
     ui.add(
         egui::TextEdit::singleline(&mut state.search)
@@ -69,27 +74,60 @@ pub fn show(
     let search = state.search.trim().to_lowercase();
     heading(ui, "DEVICES");
     let clicked = device_tiles(ui, devices, &search);
-    let description = starvizion_youtube::description();
-    let items = items_found(description, &search);
+    let usable = plugins
+        .iter_mut()
+        .filter(|plugin| plugin.description().problems().is_empty());
+    let plugins: Vec<&mut &mut dyn Control> = usable.collect();
     if !search.is_empty() {
         let mut found = signals_found(devices, &search);
-        found.extend(items.iter().cloned());
+        for plugin in &plugins {
+            found.extend(items_found(plugin.description(), &search));
+        }
         found_list(ui, &found);
     }
     heading(ui, "PLUGINS");
-    let by_name = description.name.to_lowercase().contains(&search);
-    if !by_name && items.is_empty() {
-        ui.weak("None found.");
-        return clicked;
-    }
-    if plugin_tile(ui, description, youtube, state.youtube_open).clicked() {
-        state.youtube_open = !state.youtube_open;
-    }
-    if state.youtube_open {
-        ui.separator();
-        youtube_tab::show(ui, youtube);
-    }
+    plugin_tiles(ui, state, plugins, &search);
     clicked
+}
+
+/// An icon for each plugin that `search` finds by its name or one of its items, and under them the
+/// connection of the one clicked.
+fn plugin_tiles(
+    ui: &mut Ui,
+    state: &mut InputSourcesState,
+    plugins: Vec<&mut &mut dyn Control>,
+    search: &str,
+) {
+    let found = plugins.into_iter().filter(|plugin| {
+        let description = plugin.description();
+        description.name.to_lowercase().contains(search)
+            || !items_found(description, search).is_empty()
+    });
+    let found: Vec<&mut &mut dyn Control> = found.collect();
+    if found.is_empty() {
+        ui.weak("None found.");
+        return;
+    }
+    let mut open = None;
+    ui.horizontal_wrapped(|ui| {
+        for plugin in found {
+            let id = plugin.description().id.clone();
+            let is_open = state.open.as_ref() == Some(&id);
+            if plugin_tile(ui, &**plugin, is_open).clicked() {
+                state.open = (!is_open).then(|| id.clone());
+            }
+            if state.open.as_ref() == Some(&id) {
+                open = Some(plugin);
+            }
+        }
+    });
+    let Some(plugin) = open else {
+        return;
+    };
+    ui.separator();
+    let id = plugin.description().id.clone();
+    let connection = state.connections.entry(id).or_default();
+    plugin_connection::show(ui, &mut **plugin, connection);
 }
 
 fn heading(ui: &mut Ui, text: &str) {
@@ -138,14 +176,10 @@ fn device_tile(ui: &mut Ui, node: &DeviceNode, devices: Devices) -> Response {
 }
 
 /// A plugin's icon, from its description. Dragged onto the graph, it makes the plugin's node;
-/// clicked, its connection shows under it.
-fn plugin_tile(
-    ui: &mut Ui,
-    description: &Description,
-    youtube: &YouTubeChat,
-    is_open: bool,
-) -> Response {
-    let connected = youtube_tab::shown_connected(youtube);
+/// clicked, its connection, if it has one, shows under it.
+fn plugin_tile(ui: &mut Ui, plugin: &dyn Control, is_open: bool) -> Response {
+    let description = plugin.description();
+    let connected = plugin_connection::shown_connected(plugin);
     let id = ui.make_persistent_id(("plugin", &description.id));
     let payload = DraggedInput::Plugin(plugins::new_node(description));
     let [red, green, blue] = description.icon.colour;
@@ -160,10 +194,13 @@ fn plugin_tile(
         let inside = egui::StrokeKind::Inside;
         ui.painter().rect_stroke(response.rect, 4.0, stroke, inside);
     }
-    let hint = format!(
-        "{}. Drag it onto the graph for its node; click it for its connection.",
-        description.name
-    );
+    let hint = match &description.connection {
+        Some(connection) => format!(
+            "{}\n\nDrag it onto the graph for its node; click it for its connection.",
+            connection.hint
+        ),
+        None => format!("{}. Drag it onto the graph for its node.", description.name),
+    };
     response.on_hover_text(hint)
 }
 
@@ -318,7 +355,9 @@ mod tests {
 
     use super::*;
     use crate::device_names::DeviceNames;
+    use crate::plugins::tests::Weather;
     use crate::signal_table::SignalTable;
+    use crate::youtube_chat::YouTubeChat;
 
     /// One stick with an axis and twelve buttons, and the whole pane in a window.
     struct Bench {
@@ -327,7 +366,10 @@ mod tests {
         names: DeviceNames,
         state: InputSourcesState,
         youtube: YouTubeChat,
+        weather: Weather,
         time: f64,
+        /// Every text drawn in the last frame, with where.
+        texts: Vec<(String, Rect)>,
     }
 
     impl Bench {
@@ -346,7 +388,9 @@ mod tests {
                 names: DeviceNames::default(),
                 state: InputSourcesState::default(),
                 youtube: YouTubeChat::for_tests(),
+                weather: Weather::new(),
                 time: 0.0,
+                texts: Vec::new(),
             };
             bench.names.devices_seen(&bench.table);
             bench.frame(Vec::new());
@@ -374,13 +418,43 @@ mod tests {
                 table: &self.table,
                 on_graph: &[],
             };
-            let (state, youtube) = (&mut self.state, &mut self.youtube);
+            let state = &mut self.state;
+            let mut plugins: [&mut dyn Control; 2] = [&mut self.youtube, &mut self.weather];
             let mut clicked = None;
             let mut output = self.context.run_ui(input, |ui| {
-                clicked = show(ui, state, devices, None, youtube).or(clicked.take());
+                clicked = show(ui, state, devices, None, &mut plugins).or(clicked.take());
             });
             output.textures_delta.clear();
+            self.texts.clear();
+            for clipped in &output.shapes {
+                texts_in(&clipped.shape, &mut self.texts);
+            }
             clicked
+        }
+
+        /// What YouTube's text item `item` is now.
+        fn text_of(&self, item: &str) -> String {
+            let now = self.youtube.now();
+            match self.youtube.feed().field(item, now) {
+                Some(starvizion_youtube::FieldValue::Text(text)) => text.to_owned(),
+                other => panic!("{item} is {other:?}"),
+            }
+        }
+
+        fn has_text(&self, text: &str) -> bool {
+            self.texts.iter().any(|(drawn, _)| drawn.contains(text))
+        }
+
+        fn click(&mut self, text: &str) {
+            let found = self.texts.iter().find(|(drawn, _)| drawn == text);
+            let pos = found
+                .unwrap_or_else(|| panic!("{text} is not on screen: {:?}", self.texts))
+                .1
+                .center();
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.button(pos, true);
+            self.button(pos, false);
+            self.frame(Vec::new());
         }
 
         fn button(&mut self, pos: Pos2, pressed: bool) -> Option<DeviceIdentity> {
@@ -394,6 +468,16 @@ mod tests {
 
         fn stick(&self) -> DeviceIdentity {
             self.table.devices()[0].identity.clone()
+        }
+    }
+
+    fn texts_in(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                texts.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts_in(shape, texts)),
+            _ => {}
         }
     }
 
@@ -454,5 +538,61 @@ mod tests {
         );
         assert_eq!(items_found(youtube, "showing").len(), 3);
         assert!(items_found(youtube, "").is_empty());
+    }
+
+    #[test]
+    fn youtube_is_tried_from_its_icon_and_its_key_is_never_shown() {
+        let mut bench = Bench::new();
+        *bench.youtube.input("api_key").unwrap() = "KEY-NOT-TO-SHOW".to_owned();
+        bench.click("YouTube");
+        bench.click("Try chat line");
+        assert_eq!(bench.text_of("chat.author"), "StarVizion test");
+        bench.click("Try chat line");
+        assert_eq!(bench.text_of("chat.author"), "NightOwl");
+
+        bench.click("Type your own");
+        bench.click("Super Chat");
+        assert!(bench.has_text("$5.00"), "the amount starts as an example");
+        bench.click("Send");
+        assert_eq!(bench.text_of("superchat.amount"), "$5.00");
+
+        bench.click("Go live");
+        assert!(bench.has_text("API key"));
+        assert!(!bench.has_text("KEY-NOT-TO-SHOW"), "the key shows as dots");
+        bench.click("Connect");
+        assert!(!bench.youtube.is_running(), "no stream, so no Connect");
+    }
+
+    #[test]
+    fn a_made_up_plugins_connection_is_built_from_its_description() {
+        let mut bench = Bench::new();
+        bench.click("Weather Station");
+        assert!(
+            !bench.has_text("Try chat line"),
+            "only the one clicked is open"
+        );
+        bench.click("Try a gust");
+        assert_eq!(bench.weather.tried, ["gust"]);
+
+        bench.click("Type your own");
+        assert!(bench.has_text("Speed") && bench.has_text("North"));
+        bench.click("South");
+        bench.click("Send");
+        assert_eq!(bench.weather.tried, ["gust", "wind 10 south"]);
+        assert_eq!(bench.weather.wind, 10.0);
+
+        bench.click("Go live");
+        bench.click("Connect");
+        assert!(!bench.weather.running, "not until a station is entered");
+        bench.weather.station = "EG LL".to_owned();
+        bench.frame(Vec::new());
+        assert!(bench.has_text("No spaces in a station code."));
+        bench.weather.station = "EGLL".to_owned();
+        bench.frame(Vec::new());
+        bench.click("Connect");
+        assert!(bench.weather.running);
+        assert!(bench.has_text("Reading the station."));
+        bench.click("Disconnect");
+        assert!(!bench.weather.running);
     }
 }

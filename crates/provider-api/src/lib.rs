@@ -1,7 +1,7 @@
 //! The contract between StarVizion and anything that feeds it. So far it holds one thing: the
-//! [`Description`] a plugin gives of itself, from which StarVizion builds the plugin's node (D71,
-//! D83). This is the API third-party developers will write against, so it is versioned and changes
-//! only compatibly.
+//! [`Description`] a plugin gives of itself, from which StarVizion builds the plugin's node and, for
+//! a streaming plugin, its [`Connection`] under its icon (D71, D83). This is the API third-party
+//! developers will write against, so it is versioned and changes only compatibly.
 //!
 //! **A draft, not public yet** (Alan, 2026-12-26). What a plugin makes available to StarVizion is
 //! settled once Alan and Krondor have talked through how Elite Intel sends its data
@@ -33,6 +33,9 @@ pub struct Description {
     pub uses: Uses,
     /// Its groups, in the order its node shows them.
     pub groups: Vec<Group>,
+    /// What its connection needs and how it is tried, for a streaming plugin; `None` for one
+    /// that connects by itself.
+    pub connection: Option<Connection>,
 }
 
 /// The plugin's icon. In 0.5 a coloured button with a few letters on it.
@@ -134,6 +137,87 @@ pub enum Unit {
     Lines,
 }
 
+/// What a streaming plugin's connection needs, and how a Vizlet is tried without one: shown under
+/// its icon in Input sources when the icon is clicked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Connection {
+    /// One line on what the connection is for and what it costs, shown when the mouse is over the
+    /// plugin's icon.
+    pub hint: String,
+    /// What the user fills in before connecting, such as a key and the stream's address. They are
+    /// locked while it is connected. Each takes text: [`BoxKind::Line`], [`BoxKind::Lines`] or
+    /// [`BoxKind::Secret`].
+    pub boxes: Vec<InputBox>,
+    /// Buttons that each feed a made-up event, such as a chat line, so a Vizlet can be tried
+    /// without a stream.
+    pub tries: Vec<TryButton>,
+    /// Made-up events the user types themselves, such as a chat line with exactly this text.
+    pub forms: Vec<Form>,
+}
+
+/// A box the user fills in: one for the connection, or one of a [`Form`]'s.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InputBox {
+    /// Never changes, because what the user typed is handed back by it: `api_key`.
+    pub id: String,
+    /// The word beside it: `API key`.
+    pub label: String,
+    /// One line on what goes in it, shown when the mouse is over its word.
+    pub hint: String,
+    pub kind: BoxKind,
+}
+
+/// What a box takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BoxKind {
+    /// One line of text. `example` shows, greyed, while it is empty.
+    Line { first: String, example: String },
+    /// One line that is shown as dots, such as a key. StarVizion never logs it.
+    Secret,
+    /// A few lines of text.
+    Lines { first: String },
+    /// A whole number in a range.
+    WholeNumber { least: u16, most: u16, first: u16 },
+    /// One of a few choices, each a button. The first is picked at first.
+    Choice(Vec<Choice>),
+}
+
+/// One choice of a [`BoxKind::Choice`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Choice {
+    /// Never changes, because the choice is handed back by it: `new_member`.
+    pub id: String,
+    /// What its button says: `New member`.
+    pub label: String,
+}
+
+/// A button that feeds the next made-up event of one kind: `Try chat line`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TryButton {
+    /// Never changes, because the click is handed back by it: `chat`.
+    pub id: String,
+    /// What the button says.
+    pub label: String,
+    /// One line on what it does, shown when the mouse is over it.
+    pub hint: String,
+}
+
+/// A made-up event of one kind that the user types: a chat line, a Super Chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Form {
+    /// Never changes, because what was typed is handed back by it: `superchat`.
+    pub id: String,
+    /// What its button says, among the forms: `Super Chat`.
+    pub label: String,
+    pub boxes: Vec<InputBox>,
+}
+
 impl Description {
     /// A plugin used once, with no groups yet. `icon` is its letters and colour.
     pub fn new(id: &str, name: &str, version: &str, icon: Icon) -> Description {
@@ -144,7 +228,15 @@ impl Description {
             icon,
             uses: Uses::Once,
             groups: Vec::new(),
+            connection: None,
         }
+    }
+
+    /// With `connection` as what its connection needs.
+    #[must_use]
+    pub fn connection(mut self, connection: Connection) -> Description {
+        self.connection = Some(connection);
+        self
     }
 
     /// With `group` after the ones it has.
@@ -195,6 +287,9 @@ impl Description {
                     ));
                 }
             }
+        }
+        if let Some(connection) = &self.connection {
+            problems.extend(connection.problems());
         }
         problems
     }
@@ -281,6 +376,167 @@ impl NodeNumber {
     }
 }
 
+impl Connection {
+    /// A connection that needs nothing and has no Try buttons yet. `hint` is the line shown when
+    /// the mouse is over the plugin's icon.
+    pub fn new(hint: &str) -> Connection {
+        Connection {
+            hint: hint.to_owned(),
+            boxes: Vec::new(),
+            tries: Vec::new(),
+            forms: Vec::new(),
+        }
+    }
+
+    /// With `input` after the boxes it has.
+    #[must_use]
+    pub fn input(mut self, input: InputBox) -> Connection {
+        self.boxes.push(input);
+        self
+    }
+
+    /// With `button` after the Try buttons it has.
+    #[must_use]
+    pub fn try_button(mut self, button: TryButton) -> Connection {
+        self.tries.push(button);
+        self
+    }
+
+    /// With `form` after the forms it has.
+    #[must_use]
+    pub fn form(mut self, form: Form) -> Connection {
+        self.forms.push(form);
+        self
+    }
+
+    /// An id that is empty or used twice among its boxes, its buttons, its forms or one form's
+    /// boxes; a connection box that does not take text; a number whose range does not hold its
+    /// first value; a choice of nothing.
+    fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        for input in &self.boxes {
+            if !matches!(
+                input.kind,
+                BoxKind::Line { .. } | BoxKind::Lines { .. } | BoxKind::Secret
+            ) {
+                problems.push(format!(
+                    "connection box \"{}\" does not take text",
+                    input.id
+                ));
+            }
+        }
+        let boxes = self.boxes.iter().map(|input| input.id.as_str());
+        problems.extend(unused_ids("connection box", boxes));
+        let tries = self.tries.iter().map(|button| button.id.as_str());
+        problems.extend(unused_ids("Try button", tries));
+        let forms = self.forms.iter().map(|form| form.id.as_str());
+        problems.extend(unused_ids("form", forms));
+        for form in &self.forms {
+            let boxes = form.boxes.iter().map(|input| input.id.as_str());
+            problems.extend(unused_ids(&format!("box of form \"{}\"", form.id), boxes));
+        }
+        let all = self.forms.iter().flat_map(|form| &form.boxes);
+        for input in self.boxes.iter().chain(all) {
+            match &input.kind {
+                BoxKind::WholeNumber { least, most, first }
+                    if !(least <= first && first <= most) =>
+                {
+                    problems.push(format!(
+                        "the number of box \"{}\" is not in order",
+                        input.id
+                    ));
+                }
+                BoxKind::Choice(choices) if choices.is_empty() => {
+                    problems.push(format!("box \"{}\" has nothing to choose", input.id));
+                }
+                _ => {}
+            }
+        }
+        problems
+    }
+}
+
+/// A problem for each id among `ids` that is empty or was used before.
+fn unused_ids<'a>(what: &str, ids: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    ids.filter(|id| id.trim().is_empty() || !seen.insert(*id))
+        .map(|id| format!("{what} \"{id}\" has no id or one used before"))
+        .collect()
+}
+
+impl InputBox {
+    /// A box called `label`, which takes `kind`. `hint` is the line shown when the mouse is over
+    /// its word.
+    pub fn new(id: &str, label: &str, kind: BoxKind, hint: &str) -> InputBox {
+        InputBox {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            hint: hint.to_owned(),
+            kind,
+        }
+    }
+}
+
+impl BoxKind {
+    /// One line of text, starting as `first`, with `example` greyed while it is empty.
+    pub fn line(first: &str, example: &str) -> BoxKind {
+        BoxKind::Line {
+            first: first.to_owned(),
+            example: example.to_owned(),
+        }
+    }
+
+    /// A few lines of text, starting as `first`.
+    pub fn lines(first: &str) -> BoxKind {
+        BoxKind::Lines {
+            first: first.to_owned(),
+        }
+    }
+
+    /// A whole number from `least` to `most`, starting at `first`.
+    pub fn whole_number(least: u16, most: u16, first: u16) -> BoxKind {
+        BoxKind::WholeNumber { least, most, first }
+    }
+
+    /// One of `choices`, each an id and the label of its button.
+    pub fn choice(choices: &[(&str, &str)]) -> BoxKind {
+        let choices = choices.iter().map(|&(id, label)| Choice {
+            id: id.to_owned(),
+            label: label.to_owned(),
+        });
+        BoxKind::Choice(choices.collect())
+    }
+}
+
+impl TryButton {
+    /// A button that says `label`. `hint` is the line shown when the mouse is over it.
+    pub fn new(id: &str, label: &str, hint: &str) -> TryButton {
+        TryButton {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            hint: hint.to_owned(),
+        }
+    }
+}
+
+impl Form {
+    /// A form with no boxes yet, whose button says `label`.
+    pub fn new(id: &str, label: &str) -> Form {
+        Form {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            boxes: Vec::new(),
+        }
+    }
+
+    /// With `input` after the boxes it has.
+    #[must_use]
+    pub fn input(mut self, input: InputBox) -> Form {
+        self.boxes.push(input);
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,5 +607,39 @@ mod tests {
         assert_eq!(seconds().clamp(0), 1);
         assert_eq!(seconds().clamp(5000), 600);
         assert_eq!(seconds().clamp(30), 30);
+    }
+
+    #[test]
+    fn a_connection_with_an_id_twice_a_number_out_of_order_or_no_choice_is_a_problem() {
+        let key = || InputBox::new("key", "Key", BoxKind::Secret, "");
+        let good = Connection::new("")
+            .input(key())
+            .try_button(TryButton::new("chat", "Try chat line", ""))
+            .form(Form::new("chat", "Chat line").input(InputBox::new(
+                "key",
+                "Key",
+                BoxKind::line("", ""),
+                "",
+            )));
+        assert!(plugin().connection(good.clone()).problems().is_empty());
+        assert_eq!(
+            plugin()
+                .connection(good.clone().input(key()))
+                .problems()
+                .len(),
+            1
+        );
+        let backwards = InputBox::new("tier", "Tier", BoxKind::whole_number(5, 1, 3), "");
+        let nothing = InputBox::new("kind", "Kind", BoxKind::choice(&[]), "");
+        let form = Form::new("odd", "Odd").input(backwards).input(nothing);
+        assert_eq!(
+            plugin()
+                .connection(good.clone().form(form))
+                .problems()
+                .len(),
+            2
+        );
+        let number = InputBox::new("port", "Port", BoxKind::whole_number(1, 9, 1), "");
+        assert_eq!(plugin().connection(good.input(number)).problems().len(), 1);
     }
 }

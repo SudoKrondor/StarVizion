@@ -8,7 +8,7 @@ use jiff::Timestamp;
 
 use crate::{
     Engram, EngramId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind, Part,
-    Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
+    SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
 };
 
 /// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
@@ -262,10 +262,14 @@ impl Library {
         vizlet
     }
 
-    /// The Synapse, Engram, Kinesis or NeuroNode a node is; `None` for any other node.
+    /// The Synapse, Engram, Kinesis, NeuroNode or plugin's node a node is, as it would be saved by
+    /// itself; `None` for a device's.
     pub fn part(&self, node: &NodeKind) -> Option<Part> {
         match node {
-            NodeKind::Device(_) | NodeKind::Plugin(_) => None,
+            NodeKind::Device(_) => None,
+            NodeKind::Plugin(plugin) => {
+                Some(Part::Plugin(SavedPlugin::new(&plugin.name, plugin.clone())))
+            }
             NodeKind::Synapse(id) => self.synapse(*id).cloned().map(Part::Synapse),
             NodeKind::Engram(id) => self.engram(*id).cloned().map(Part::Engram),
             NodeKind::Kinesis(id) => self.kinesis(*id).cloned().map(Part::Kinesis),

@@ -37,6 +37,7 @@ mod per_second;
 mod pieces;
 mod pin_names;
 mod placement;
+mod plugin_connection;
 mod plugins;
 mod problems;
 mod runtime;
@@ -58,7 +59,6 @@ mod vizlet_picture;
 mod vizlet_windows;
 mod window_panel;
 mod youtube_chat;
-mod youtube_tab;
 
 use std::io::IsTerminal;
 

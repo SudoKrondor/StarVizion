@@ -2,7 +2,8 @@
 //! the start screen's Library column and the Editor's Library tab, with its filters and its search
 //! as they were left.
 //!
-//! Templates come with StarVizion and cannot be changed or deleted. The user's own are separate
+//! Templates come with StarVizion and cannot be changed or deleted: an empty node of each kind, a
+//! node of each plugin, and an Engram of each shape. The user's own are separate
 //! copies in the database ([`UserLibrary`]). Using a card makes a copy: with its + or a
 //! double-click, or by dragging the card, a [`SavedSummary`], to where it is to go. What a card
 //! can be used for depends on where the panel is, so the app decides that.
@@ -11,11 +12,13 @@ use eframe::egui::{
     self, Align2, CursorIcon, FontId, Id, Pos2, Rect, Role, Sense, Stroke, TextureHandle, Ui, Vec2,
     WidgetInfo, vec2,
 };
-use starvizion_model::{ItemId, PRESETS, Part, SavedKind, SavedSummary, UserLibrary};
+use starvizion_model::{ItemId, PRESETS, Part, SavedKind, SavedPlugin, SavedSummary, UserLibrary};
+use starvizion_provider_api::Description;
 
 use crate::card::{self, CARD, GAP, NAME, Renaming};
 use crate::card_pictures::{PictureOf, Shown};
 use crate::graph_editor::{NewNode, new_engram, new_part};
+use crate::plugins;
 use crate::theme::{self, POSTER};
 
 /// What the user asked for in the Library.
@@ -41,9 +44,11 @@ impl Shelf {
     fn of(kind: SavedKind) -> Shelf {
         match kind {
             SavedKind::Vizlet => Shelf::Vizlets,
-            SavedKind::Synapse | SavedKind::Engram | SavedKind::Kinesis | SavedKind::NeuroNode => {
-                Shelf::Nodes
-            }
+            SavedKind::Synapse
+            | SavedKind::Engram
+            | SavedKind::Kinesis
+            | SavedKind::NeuroNode
+            | SavedKind::Plugin => Shelf::Nodes,
         }
     }
 }
@@ -77,35 +82,39 @@ struct Card<'a> {
     picture: Option<TextureHandle>,
 }
 
-impl Default for LibraryPanel {
-    fn default() -> LibraryPanel {
-        LibraryPanel {
-            shelf: Shelf::default(),
-            whose: Whose::default(),
-            search: String::new(),
-            templates: templates(),
-            renaming: None,
-            deleting: None,
-            refused: None,
-        }
-    }
-}
-
-/// An empty node of each kind, and an Engram of each shape in the shape picker.
-fn templates() -> Vec<Part> {
+/// An empty node of each kind, a node of each plugin in `plugins`, and an Engram of each shape in
+/// the shape picker.
+fn templates(plugins: &[&Description]) -> Vec<Part> {
     let nodes = [
         (NewNode::Synapse, "Synapse"),
         (NewNode::Kinesis, "Kinesis"),
         (NewNode::NeuroNode, "NeuroNode"),
     ];
     let nodes = nodes.map(|(new, name)| new_part(new).copy(name));
+    let plugins = plugins.iter().map(|description| {
+        let node = plugins::new_node(description);
+        Part::Plugin(SavedPlugin::new(&description.name, node))
+    });
     let engrams = PRESETS
         .iter()
         .map(|preset| Part::Engram(new_engram(preset.name(), preset)));
-    nodes.into_iter().chain(engrams).collect()
+    nodes.into_iter().chain(plugins).chain(engrams).collect()
 }
 
 impl LibraryPanel {
+    /// The panel as it starts, with a template card for each of `plugins`.
+    pub fn new(plugins: &[&Description]) -> LibraryPanel {
+        LibraryPanel {
+            shelf: Shelf::default(),
+            whose: Whose::default(),
+            search: String::new(),
+            templates: templates(plugins),
+            renaming: None,
+            deleting: None,
+            refused: None,
+        }
+    }
+
     /// The template with this id.
     pub fn template(&self, id: ItemId) -> Option<&Part> {
         self.templates.iter().find(|part| part.id() == id)
@@ -347,6 +356,7 @@ fn word_of(kind: SavedKind) -> &'static str {
         SavedKind::Engram => "Engram",
         SavedKind::Kinesis => "Kinesis",
         SavedKind::NeuroNode => "NeuroNode",
+        SavedKind::Plugin => "Plugin",
     }
 }
 
@@ -371,6 +381,7 @@ fn what_it_does(kind: SavedKind) -> Option<&'static str> {
         SavedKind::Synapse => Some("Signals change a drawing"),
         SavedKind::Kinesis => Some("Places, turns and scales a drawing"),
         SavedKind::NeuroNode => Some("Puts drawings into the Vizlet"),
+        SavedKind::Plugin => Some("Data from a program, read by name in formulas"),
     }
 }
 

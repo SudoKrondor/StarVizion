@@ -239,6 +239,16 @@ also says whether it can be used more than once; YouTube cannot, in 0.5.
   ([StarCalc — Error Handling](starcalc-expression-engine.md#error-handling)).
 - The plugin sends only what changed. StarVizion keeps the latest value of each field.
 
+### Connection
+
+*Slice 13b (2026-12-26):* a streaming plugin's description also says what its **connection** needs, and StarVizion builds
+the panel under the plugin's icon from it (D83): a hint shown over the icon; the **boxes** the user fills in before
+connecting (one line, several lines, or a secret shown as dots, such as a key, which StarVizion never logs); its **Try
+buttons**, each feeding the next made-up event; and its **forms** for typing one ("Type your own"), whose boxes may also
+take a whole number in a range or one of a few choices. Every box, button and form has an id that never changes, by which
+what was typed or clicked is handed back. A plugin with no connection has none of it. How StarVizion asks a plugin to
+connect, to try an event or to send a form stays inside StarVizion until the D8 trial settles how a plugin is called.
+
 ### Modes
 
 A plugin announces the modes it can detect and reports the current one, or none when it cannot tell. Mode detection
@@ -536,3 +546,4 @@ will carry the real slices.
 | 2026-11-26 | Bundled plugins are `.svplugin` files in the same sandbox; hardware visualization is not a plugin (D12). |
 | 2026-11-26 | Rust is the supported plugin language; Python is not supported, and the spike is Rust only (D15). |
 | 2026-12-25 | A plugin's colours no longer come from the theme (D81, replaces D11). |
+| 2026-12-26 | The description: items in groups (Refactor 13a, D83), and a streaming plugin's connection (Refactor 13b). |

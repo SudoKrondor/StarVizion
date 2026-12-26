@@ -3,8 +3,11 @@
 //!
 //! Nothing here names a plugin's items: they all come from its description, so a plugin with
 //! other items gets its node with no change here. How StarVizion runs a plugin stays inside
-//! StarVizion, behind [`Plugin`], until the plugin trial in D8 settles it.
+//! StarVizion, behind [`Plugin`] and [`Control`], until the plugin trial in D8 settles it.
 
+use std::collections::BTreeMap;
+
+use eframe::egui;
 use starvizion_model::{Graph, NodeId, NodeKind, PluginNode, ValueType};
 use starvizion_provider_api::{self as api, Behaviour, Description, Item};
 use starvizion_starcalc::Value;
@@ -23,6 +26,128 @@ pub trait Plugin {
     /// Whether `item` is changing with time alone, such as an age still counting or a Showing
     /// still on: what reads it is evaluated every frame until then.
     fn is_changing(&self, item: &Item, number: u16) -> bool;
+}
+
+/// A plugin as Input sources shows and drives it: its icon, and for a streaming plugin its
+/// connection, built from what its description says it needs (`Description::connection`). The
+/// ids handed in are those of that description.
+pub trait Control {
+    fn description(&self) -> &Description;
+
+    /// Where its connection is now.
+    fn status(&self) -> Status;
+
+    /// True from Connect until Disconnect, or until the connection ends by itself. The boxes are
+    /// locked meanwhile, as they are what it connected with.
+    fn is_running(&self) -> bool;
+
+    /// The text of the connection's box `id`, which the plugin keeps; `None` for a box it does
+    /// not have.
+    fn input(&mut self, id: &str) -> Option<&mut String>;
+
+    /// What is wrong with what is in the box `id` now, to show under it.
+    fn input_problem(&self, id: &str) -> Option<String>;
+
+    /// Why Connect cannot be clicked now; `None` once it can.
+    fn not_ready(&self) -> Option<String>;
+
+    /// Starts connecting. Every event repaints `context`.
+    fn connect(&mut self, context: &egui::Context);
+
+    fn disconnect(&mut self);
+
+    /// Feeds the next made-up event of the Try button `id`. Nothing leaves StarVizion.
+    fn try_event(&mut self, id: &str);
+
+    /// Feeds the made-up event of the form `form`, with what was typed in its boxes.
+    fn send(&mut self, form: &str, answers: &Answers);
+
+    /// Whether what it shows is changing with time alone, such as an age still counting: the
+    /// panel is drawn again soon until then.
+    fn is_counting(&self) -> bool;
+}
+
+/// Where a plugin's connection is, in words, and how that is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    pub words: String,
+    pub state: State,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Off,
+    /// Connecting, or connecting again after a drop.
+    Busy,
+    Connected,
+    /// It stopped, and why is in the words.
+    Failed,
+}
+
+/// What was typed in a form's boxes, by each box's id.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answers(BTreeMap<String, Answer>);
+
+/// What was typed in one box, of the kind the box takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Text(String),
+    Number(u16),
+    /// The id of the choice picked.
+    Choice(String),
+}
+
+impl Answers {
+    /// What a form's boxes start with, as its description says.
+    pub fn first(form: &api::Form) -> Answers {
+        let first = form.boxes.iter().filter_map(|input| {
+            let answer = match &input.kind {
+                api::BoxKind::Line { first, .. } | api::BoxKind::Lines { first } => {
+                    Answer::Text(first.clone())
+                }
+                api::BoxKind::Secret => Answer::Text(String::new()),
+                api::BoxKind::WholeNumber { first, .. } => Answer::Number(*first),
+                api::BoxKind::Choice(choices) => Answer::Choice(choices.first()?.id.clone()),
+                // WHY: a kind this StarVizion does not know, which a newer plugin may have, is
+                // not shown, so it has nothing to send.
+                _ => return None,
+            };
+            Some((input.id.clone(), answer))
+        });
+        Answers(first.collect())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Answer> {
+        self.0.get(id)
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Answer> {
+        self.0.get_mut(id)
+    }
+
+    /// The text typed in the box `id`; empty if it is not a text box.
+    pub fn text(&self, id: &str) -> &str {
+        match self.get(id) {
+            Some(Answer::Text(text)) => text,
+            _ => "",
+        }
+    }
+
+    /// The number in the box `id`, if it is a number box.
+    pub fn number(&self, id: &str) -> Option<u16> {
+        match self.get(id) {
+            Some(Answer::Number(number)) => Some(*number),
+            _ => None,
+        }
+    }
+
+    /// The id of the choice picked in the box `id`, if it is a choice.
+    pub fn choice(&self, id: &str) -> Option<&str> {
+        match self.get(id) {
+            Some(Answer::Choice(choice)) => Some(choice),
+            _ => None,
+        }
+    }
 }
 
 /// Every plugin StarVizion has, as it is this frame.
@@ -222,7 +347,9 @@ impl Plugin for YouTube<'_> {
 pub mod tests {
     use std::num::NonZeroU16;
 
-    use starvizion_provider_api::{Group, Icon, NodeNumber, Unit};
+    use starvizion_provider_api::{
+        BoxKind, Connection, Group, Icon, InputBox, NodeNumber, TryButton, Unit,
+    };
     use starvizion_youtube::{ChatMessage, SuperChat};
 
     use super::*;
@@ -232,6 +359,11 @@ pub mod tests {
     pub struct Weather {
         pub description: Description,
         pub wind: f64,
+        /// What its one connection box holds.
+        pub station: String,
+        pub running: bool,
+        /// The Try buttons clicked and the forms sent, in order.
+        pub tried: Vec<String>,
     }
 
     impl Weather {
@@ -275,11 +407,102 @@ pub mod tests {
             let icon = Icon::letters("WX", [0, 120, 200]);
             let description = Description::new("weather", "Weather Station", "0.1.0", icon)
                 .group(air)
-                .group(rain);
+                .group(rain)
+                .connection(Self::connection());
             Weather {
                 description,
                 wind: 12.5,
+                station: String::new(),
+                running: false,
+                tried: Vec::new(),
             }
+        }
+
+        /// A station to connect to, a gust to try and a wind to type, unlike YouTube's.
+        fn connection() -> Connection {
+            Connection::new("A made-up weather station.")
+                .input(InputBox::new(
+                    "station",
+                    "Station",
+                    BoxKind::line("", "Station code"),
+                    "",
+                ))
+                .try_button(TryButton::new("gust", "Try a gust", ""))
+                .form(
+                    api::Form::new("wind", "Wind")
+                        .input(InputBox::new(
+                            "speed",
+                            "Speed",
+                            BoxKind::whole_number(0, 200, 10),
+                            "",
+                        ))
+                        .input(InputBox::new(
+                            "from",
+                            "From",
+                            BoxKind::choice(&[("north", "North"), ("south", "South")]),
+                            "",
+                        )),
+                )
+        }
+    }
+
+    impl Control for Weather {
+        fn description(&self) -> &Description {
+            &self.description
+        }
+
+        fn status(&self) -> Status {
+            let (words, state) = if self.running {
+                ("Reading the station.", State::Connected)
+            } else {
+                ("Not connected.", State::Off)
+            };
+            Status {
+                words: words.to_owned(),
+                state,
+            }
+        }
+
+        fn is_running(&self) -> bool {
+            self.running
+        }
+
+        fn input(&mut self, id: &str) -> Option<&mut String> {
+            (id == "station").then_some(&mut self.station)
+        }
+
+        fn input_problem(&self, id: &str) -> Option<String> {
+            let bad = id == "station" && self.station.contains(' ');
+            bad.then(|| "No spaces in a station code.".to_owned())
+        }
+
+        fn not_ready(&self) -> Option<String> {
+            let empty = self.station.trim().is_empty();
+            (empty || self.input_problem("station").is_some())
+                .then(|| "Enter a station code first".to_owned())
+        }
+
+        fn connect(&mut self, _: &egui::Context) {
+            self.running = true;
+        }
+
+        fn disconnect(&mut self) {
+            self.running = false;
+        }
+
+        fn try_event(&mut self, id: &str) {
+            self.tried.push(id.to_owned());
+        }
+
+        fn send(&mut self, form: &str, answers: &Answers) {
+            let speed = answers.number("speed").unwrap_or_default();
+            let from = answers.choice("from").unwrap_or_default();
+            self.tried.push(format!("{form} {speed} {from}"));
+            self.wind = f64::from(speed);
+        }
+
+        fn is_counting(&self) -> bool {
+            false
         }
     }
 
@@ -302,6 +525,24 @@ pub mod tests {
         fn is_changing(&self, _: &Item, _: u16) -> bool {
             false
         }
+    }
+
+    #[test]
+    fn a_forms_answers_start_as_its_description_says() {
+        let weather = Weather::new();
+        let connection = weather.description.connection.as_ref().unwrap();
+        let answers = Answers::first(&connection.forms[0]);
+        assert_eq!(answers.number("speed"), Some(10));
+        assert_eq!(answers.choice("from"), Some("north"));
+        assert_eq!(answers.text("speed"), "");
+        let youtube = starvizion_youtube::description()
+            .connection
+            .as_ref()
+            .unwrap();
+        let super_chat = Answers::first(&youtube.forms[1]);
+        assert_eq!(super_chat.text("author"), "StarVizion test");
+        assert_eq!(super_chat.text("amount"), "$5.00");
+        assert_eq!(super_chat.number("tier"), Some(2));
     }
 
     fn youtube_at(feed: &ChatFeed, now: f64) -> YouTube<'_> {

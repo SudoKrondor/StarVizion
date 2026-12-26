@@ -354,7 +354,7 @@ mod tests {
                 context: egui::Context::default(),
                 library: Library::of(vizlets),
                 view: LibraryView::default(),
-                panel: LibraryPanel::default(),
+                panel: LibraryPanel::new(&[]),
                 saved: UserLibrary::default(),
                 pictures: Vec::new(),
                 windows: VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none()),

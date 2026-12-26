@@ -1,10 +1,12 @@
 //! YouTube describing itself as a plugin (D71, D83): its groups and items, from which StarVizion
-//! builds its node. Every field [`ChatFeed`](crate::ChatFeed) has is an item, under its own id.
+//! builds its node, and its connection, which StarVizion shows under its icon. Every field
+//! [`ChatFeed`](crate::ChatFeed) has is an item, under its own id.
 
 use std::sync::LazyLock;
 
 use starvizion_provider_api::{
-    Behaviour, Description, Group, Icon, Item, NodeNumber, Unit, ValueType,
+    Behaviour, BoxKind, Connection, Description, Form, Group, Icon, InputBox, Item, NodeNumber,
+    TryButton, Unit, ValueType,
 };
 
 use crate::feed::{AGE_LIMIT, HISTORY_LINES, MOST_HISTORY_LINES, SHOWING_SECONDS};
@@ -149,6 +151,74 @@ fn describe() -> Description {
         .group(super_chat)
         .group(membership)
         .group(connection)
+        .connection(connection_needs())
+}
+
+/// The key and the stream for going live; the Try buttons and the forms for trying a Vizlet
+/// offline, with nothing sent to YouTube (Krondor, 2026-12-21: offline first).
+fn connection_needs() -> Connection {
+    let hint = "YouTube live chat. Build a Vizlet offline: drag the icon onto the graph, then try \
+                it with the buttons. Nothing reaches YouTube or uses your API quota until you \
+                Connect.";
+    let key = InputBox::new(
+        "api_key",
+        "API key",
+        BoxKind::Secret,
+        "A YouTube Data API v3 key from the Google Cloud console. It is saved on this computer \
+         only, in a file only you can read, and never shown in the log.",
+    );
+    let stream = InputBox::new(
+        "stream",
+        "Stream",
+        BoxKind::line("", "Stream address or video id"),
+        "Your live stream's address, from YouTube or YouTube Studio",
+    );
+    let tried = "Feeds the next made-up example into the items, to try a Vizlet with. Nothing is \
+                 sent to YouTube.";
+    Connection::new(hint)
+        .input(key)
+        .input(stream)
+        .try_button(TryButton::new("chat", "Try chat line", tried))
+        .try_button(TryButton::new("superchat", "Try Super Chat", tried))
+        .try_button(TryButton::new("membership", "Try membership", tried))
+        .form(typed("chat", "Chat line"))
+        .form(
+            typed("superchat", "Super Chat")
+                .input(InputBox::new(
+                    "amount",
+                    "Amount",
+                    BoxKind::line("$5.00", "$5.00"),
+                    "",
+                ))
+                .input(InputBox::new(
+                    "tier",
+                    "Tier",
+                    BoxKind::whole_number(1, 7, 2),
+                    "YouTube's colour tier: 1 is the cheapest, rising with the amount",
+                )),
+        )
+        .form(typed("membership", "Membership").input(InputBox::new(
+            "kind",
+            "Kind",
+            BoxKind::choice(&[
+                ("new_member", "New member"),
+                ("milestone", "Milestone"),
+                ("gifting", "Gifting"),
+            ]),
+            "",
+        )))
+}
+
+/// A made-up event of the kind `id` with an author and a message, as typed.
+fn typed(id: &str, label: &str) -> Form {
+    Form::new(id, label)
+        .input(InputBox::new(
+            "author",
+            "Author",
+            BoxKind::line("StarVizion test", ""),
+            "",
+        ))
+        .input(InputBox::new("message", "Message", BoxKind::lines(""), ""))
 }
 
 #[cfg(test)]

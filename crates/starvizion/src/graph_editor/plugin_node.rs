@@ -45,7 +45,7 @@ impl Viewer<'_> {
                     })
                     .inner;
                 match self.plugins.get(&before.plugin) {
-                    Some(plugin) => self.plugin_groups(ui, node, plugin, &mut after),
+                    Some(plugin) => groups(ui, rows_place(self.vizlet, node), plugin, &mut after),
                     None => not_installed(ui, &before),
                 }
                 look
@@ -71,82 +71,89 @@ impl Viewer<'_> {
             _ => None,
         }
     }
+}
 
-    fn plugin_groups(&self, ui: &mut Ui, node: NodeId, plugin: &dyn Plugin, at: &mut PluginNode) {
-        let description = plugin.description();
-        for group in &description.groups {
-            ui.separator();
-            let open = !at.is_folded(&group.id);
-            let on = group.items.iter().filter(|item| at.is_on(&item.id)).count();
-            let note = if !open && on > 0 {
-                format!(" ({on} in Synapse)")
+/// Where the rows of a Plugin node are drawn, for the ids of what is on them: the node at `node`
+/// of the Vizlet `vizlet`, on the graph or in Selected Node.
+pub fn rows_place(vizlet: VizletId, node: NodeId) -> egui::Id {
+    egui::Id::unique(("plugin_rows", vizlet, node))
+}
+
+/// The plugin's groups, which fold, each with its items' rows: what `at` has switched on, its
+/// numbers and its folds are changed there. The same on the node and in Selected Node, where
+/// `place` differs.
+pub fn groups(ui: &mut Ui, place: egui::Id, plugin: &dyn Plugin, at: &mut PluginNode) {
+    let description = plugin.description();
+    for group in &description.groups {
+        ui.separator();
+        let open = !at.is_folded(&group.id);
+        let on = group.items.iter().filter(|item| at.is_on(&item.id)).count();
+        let note = if !open && on > 0 {
+            format!(" ({on} in Synapse)")
+        } else {
+            String::new()
+        };
+        let title = RichText::new(format!("{}{note}", group.title))
+            .small()
+            .strong();
+        if fold_line(ui, place.with(("group", &group.id)), open, title).clicked() {
+            at.toggle_group(&group.id);
+        }
+        if open {
+            group_rows(ui, place.with(&group.id), description, group, (plugin, at));
+        }
+    }
+}
+
+fn group_rows(
+    ui: &mut Ui,
+    id: egui::Id,
+    description: &Description,
+    group: &Group,
+    (plugin, at): (&dyn Plugin, &mut PluginNode),
+) {
+    let on = group.items.iter().filter(|item| at.is_on(&item.id));
+    let mut switches = Switches::new(id.with("in_synapse"), on.map(|item| item.id.clone()));
+    egui::Grid::new(id).num_columns(4).show(ui, |ui| {
+        for item in &group.items {
+            let name = plugins::formula_name(description, item);
+            let label = ui.label(&item.label);
+            let hint = if item.hint.is_empty() {
+                format!("In formulas: {name}")
             } else {
-                String::new()
+                format!("{}\n\nIn formulas: {name}", item.hint)
             };
-            let title = RichText::new(format!("{}{note}", group.title))
-                .small()
-                .strong();
-            let id = egui::Id::unique(("plugin_group", self.vizlet, node, &group.id));
-            if fold_line(ui, id, open, title).clicked() {
-                at.toggle_group(&group.id);
-            }
-            if open {
-                self.group_rows(ui, (node, description), group, (plugin, at));
-            }
+            label.on_hover_text(hint);
+            let number = plugins::number_of(at, item);
+            value_cell(ui, item, plugin.value(item, number));
+            number_cell(ui, id.with(&item.id), item, number, at);
+            let state = if at.is_on(&item.id) {
+                "read by the Synapse"
+            } else {
+                "not read"
+            };
+            let tip = format!("{name}: {state} (click to switch)");
+            switches.end_row_saying(ui, &item.id, &tip);
         }
-    }
-
-    fn group_rows(
-        &self,
-        ui: &mut Ui,
-        (node, description): (NodeId, &Description),
-        group: &Group,
-        (plugin, at): (&dyn Plugin, &mut PluginNode),
-    ) {
-        let id = rows_id(self.vizlet, node, &group.id);
-        let on = group.items.iter().filter(|item| at.is_on(&item.id));
-        let mut switches = Switches::new(id.with("in_synapse"), on.map(|item| item.id.clone()));
-        egui::Grid::new(id).num_columns(4).show(ui, |ui| {
-            for item in &group.items {
-                let name = plugins::formula_name(description, item);
-                let label = ui.label(&item.label);
-                let hint = if item.hint.is_empty() {
-                    format!("In formulas: {name}")
-                } else {
-                    format!("{}\n\nIn formulas: {name}", item.hint)
-                };
-                label.on_hover_text(hint);
-                let number = plugins::number_of(at, item);
-                value_cell(ui, item, plugin.value(item, number));
-                number_cell(ui, id.with(&item.id), item, number, at);
-                let state = if at.is_on(&item.id) {
-                    "read by the Synapse"
-                } else {
-                    "not read"
-                };
-                let tip = format!("{name}: {state} (click to switch)");
-                switches.end_row_saying(ui, &item.id, &tip);
-            }
-        });
-        if let Some(item) = switches.flipped() {
-            let on = at.is_on(item);
-            at.switch(item, !on);
-        }
+    });
+    if let Some(item) = switches.flipped() {
+        let on = at.is_on(item);
+        at.switch(item, !on);
     }
 }
 
-fn rows_id(vizlet: VizletId, node: NodeId, group: &str) -> egui::Id {
-    egui::Id::unique(("plugin_rows", vizlet, node, group))
-}
-
-/// The In Synapse switch of `item`, in the group `group` of the Plugin node at `node`.
+/// The In Synapse switch of `item`, in the group `group` of the Plugin node at `node`, on the
+/// graph.
 #[cfg(test)]
 pub fn switch_id(vizlet: VizletId, node: NodeId, group: &str, item: &str) -> egui::Id {
-    rows_id(vizlet, node, group).with("in_synapse").with(item)
+    rows_place(vizlet, node)
+        .with(group)
+        .with("in_synapse")
+        .with(item)
 }
 
 /// A node of a plugin StarVizion does not have: it keeps what was set on it, for when it has.
-fn not_installed(ui: &mut Ui, node: &PluginNode) {
+pub fn not_installed(ui: &mut Ui, node: &PluginNode) {
     let words = format!(
         "The {} plugin is not installed. This node keeps its switches until it is.",
         node.name

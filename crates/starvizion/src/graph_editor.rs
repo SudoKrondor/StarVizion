@@ -588,6 +588,12 @@ impl GraphEditor {
         let Some(item) = changed else {
             return edits;
         };
+        if let Item::Vizlet(after) = &item {
+            document.vizlet = after.clone();
+            library.insert_vizlet(after.clone());
+            edits.items.push(item);
+            return edits;
+        }
         if let Item::Synapse(after) = &item {
             let before = library
                 .synapse(after.id())
@@ -1233,7 +1239,8 @@ impl Document {
 }
 
 /// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram,
-/// Kinesis or NeuroNode if it was edited, not yet in the library.
+/// Kinesis or NeuroNode if it was edited, not yet in the library; for a plugin's node, the Vizlet
+/// with its graph changed.
 fn edit_node(
     ui: &mut Ui,
     (vizlet, node): (&Vizlet, NodeId),
@@ -1254,9 +1261,17 @@ fn edit_node(
             node_panel::device(ui, device, &feeds, waiting.count(), known);
             None
         }
-        NodeKind::Plugin(plugin) => {
-            node_panel::plugin(ui, plugin, plugins.description(plugin));
-            None
+        NodeKind::Plugin(before) => {
+            let mut after = before.clone();
+            let place = plugin_node::rows_place(vizlet.id(), node).with("panel");
+            node_panel::plugin(ui, &mut after, plugins.get(&before.plugin), place);
+            if after == *before {
+                return None;
+            }
+            // WHY: a plugin's node is all in the graph, so the Vizlet is what changed.
+            let mut changed = vizlet.clone();
+            *changed.graph.plugin_mut(node)? = after;
+            Some(Item::Vizlet(changed))
         }
         NodeKind::Synapse(item) => {
             let Some(before) = library.synapse(*item) else {
@@ -1478,7 +1493,8 @@ pub fn new_part(new: NewNode) -> Part {
 }
 
 /// Puts a copy of `part` in the library and on the graph at `at`, numbered if a node of its kind
-/// in this graph has its name. Returns the edits and the node, if it was added.
+/// in this graph has its name; a plugin's node goes on the graph only. Returns the edits and the
+/// node, if it was added.
 fn add_part(
     graph: &mut Graph,
     part: &Part,
@@ -1489,12 +1505,16 @@ fn add_part(
     let same_kind = |other: &NodeKind| std::mem::discriminant(other) == kind;
     let part = part.copy(&free_node_name(part.name(), graph, library, same_kind));
     let kind = part.node_kind();
-    let item = Item::from(part);
-    insert_item(library, item.clone());
+    // WHY: a plugin's node holds all of it, and keeps its plugin's name, so it has no item and
+    // is not numbered.
+    let item = part.into_item();
+    if let Some(item) = &item {
+        insert_item(library, item.clone());
+    }
     let added = graph.add_node(kind, at, library);
     let node = added.as_ref().ok().copied();
     let mut edits = Edits::from_result(added.map(|_| ()));
-    edits.items.push(item);
+    edits.items.extend(item);
     (edits, node)
 }
 

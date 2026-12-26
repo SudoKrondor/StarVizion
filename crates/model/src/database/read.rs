@@ -19,10 +19,10 @@ use crate::{
     CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
     GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, ItemId, Kinesis,
     KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint,
-    Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind, SavedSummary, Setting,
-    SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, Synapse, SynapseId, Text,
-    ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings,
-    WindowSize, Wire,
+    Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind, SavedPlugin,
+    SavedSummary, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, Synapse,
+    SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition,
+    WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -60,8 +60,10 @@ pub(super) fn saved(
     id: ItemId,
 ) -> Result<(ReadSaved, HashSet<u32>), DatabaseError> {
     let item = &id.to_string();
-    let query = "SELECT kind FROM items WHERE id = ?1";
-    let kind: SavedKind = one(connection, query, [item], |row| word(row, 0))?;
+    let query = "SELECT kind, name FROM items WHERE id = ?1";
+    let (kind, name): (SavedKind, String) = one(connection, query, [item], |row| {
+        Ok((word(row, 0)?, row.get(1)?))
+    })?;
     if kind == SavedKind::Vizlet {
         let (read, unread) = vizlet(connection, VizletId(id.0))?;
         let read = ReadSaved {
@@ -77,8 +79,12 @@ pub(super) fn saved(
         item,
         node: row.number,
     };
-    let (_, part) = place.node(&row)?;
-    let part = part.ok_or_else(|| unknown_word(&row.kind))?;
+    let (node, part) = place.node(&row)?;
+    let part = match (part, node.kind) {
+        (Some(part), _) => part,
+        (None, NodeKind::Plugin(node)) => Part::Plugin(SavedPlugin { id, name, node }),
+        (None, _) => return Err(unknown_word(&row.kind).into()),
+    };
     let read = ReadSaved {
         saved: Saved::Part(Box::new(part)),
         problems: Vec::new(),
@@ -133,7 +139,9 @@ pub(super) fn vizlet(
                     Some(Part::Engram(engram)) => whole.engrams.push(engram),
                     Some(Part::Kinesis(kinesis)) => whole.kineses.push(kinesis),
                     Some(Part::NeuroNode(neuronode)) => whole.neuronodes.push(neuronode),
-                    None => {}
+                    // WHY: a plugin's node, like a device's, is all in the graph; `node` gives
+                    // no part for it.
+                    Some(Part::Plugin(_)) | None => {}
                 }
                 node
             }
