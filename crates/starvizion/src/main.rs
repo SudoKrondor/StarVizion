@@ -9,6 +9,7 @@
 
 mod app;
 mod card_pictures;
+mod custom_shape;
 mod device_icon;
 mod device_names;
 mod devices;

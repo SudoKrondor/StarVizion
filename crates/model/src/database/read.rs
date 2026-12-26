@@ -15,7 +15,7 @@ use crate::graph::NodeId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::PinId;
 use crate::{
-    CaptureBackground, Coordinate, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
+    CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
     GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Kinesis, KinesisId,
     Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point,
     Port, Rgba, RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots,
@@ -155,7 +155,8 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
     let window = window(connection, item)?;
     one(
         connection,
-        "SELECT name, created_at, author, visibility, node_x, node_y, next_node \
+        "SELECT name, created_at, author, visibility, node_x, node_y, next_node, \
+         node_width, node_height \
          FROM items JOIN vizlets ON item_id = id WHERE id = ?1",
         [item],
         |row| {
@@ -178,6 +179,10 @@ fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizle
                 },
                 graph: Graph {
                     vizlet_node_position: position(row, 4)?,
+                    vizlet_node_size: GraphSize {
+                        width: row.get(7)?,
+                        height: row.get(8)?,
+                    },
                     next_node: row.get(6)?,
                     ..Graph::default()
                 },
@@ -361,14 +366,13 @@ impl Place<'_> {
         )?;
         let columns = "SELECT x, y, width, height, rows_view FROM nodes";
         self.one(columns, "number", |row| {
-            let size: (Option<f32>, Option<f32>) = (row.get(2)?, row.get(3)?);
             Ok(Node {
                 id: NodeId(self.node),
                 kind,
                 position: position(row, 0)?,
-                size: match size {
-                    (Some(width), Some(height)) => Some(GraphSize { width, height }),
-                    _ => None,
+                size: GraphSize {
+                    width: row.get(2)?,
+                    height: row.get(3)?,
                 },
                 rows_view: word(row, 4)?,
                 folded: folded.into_iter().collect(),
@@ -507,7 +511,7 @@ impl Place<'_> {
         let settings = list(
             self.connection,
             "SELECT name, number, is_on, formula FROM engram_settings \
-             WHERE item_id = ?1 AND node = ?2",
+             WHERE item_id = ?1 AND node = ?2 ORDER BY position",
             params![self.item, self.node],
             |row| {
                 let name: String = row.get(0)?;
@@ -582,7 +586,7 @@ impl Place<'_> {
                 y: coordinate(2)?,
             })
         })?;
-        let columns = "SELECT shape, end_caps, text, font, alignment, grows FROM engrams";
+        let columns = "SELECT shape, end_caps, text, font, alignment, grows, formula FROM engrams";
         self.one(columns, "node", |row| {
             let shape: String = row.get(0)?;
             Ok(match shape.as_str() {
@@ -599,6 +603,9 @@ impl Place<'_> {
                 words::PATH => Shape::Path(Path { points }),
                 words::TEXT_BOX => Shape::TextBox(text(row, row.get(2)?)?),
                 words::TEXT_CANVAS => Shape::TextCanvas(text(row, String::new())?),
+                words::CUSTOM => Shape::Custom(Custom {
+                    formula: row.get(6)?,
+                }),
                 plain => words::plain_shape(plain).ok_or_else(|| unknown_word(plain))?,
             })
         })

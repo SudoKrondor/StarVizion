@@ -111,6 +111,8 @@ pub enum Form {
     },
     /// `size` high and `size × width_to_height` wide.
     Heart { size: f32, width_to_height: f32 },
+    /// The inside of an outline through `points`, which may cross itself.
+    Outline { points: Vec<Pos2> },
 }
 
 impl Form {
@@ -120,7 +122,7 @@ impl Form {
     }
 
     /// The box its anchors sit on, around its own origin: its Width × Height, the full circle
-    /// of a round shape, or the bounds of what a Trapezoid, Arrow, Line or Path draws.
+    /// of a round shape, or the bounds of what a Trapezoid, Arrow, Line, Path or Outline draws.
     pub fn bounds(&self) -> Rect {
         let centred = |width: f32, height: f32| {
             Rect::from_center_size(Pos2::ZERO, vec2(width.max(0.0), height.max(0.0)))
@@ -142,7 +144,11 @@ impl Form {
                 centre_gap,
                 ..
             } => round(centre_gap.max(0.0) + arm_length.max(0.0)),
-            Form::Trapezoid { .. } | Form::Arrow { .. } | Form::Line { .. } | Form::Path { .. } => {
+            Form::Trapezoid { .. }
+            | Form::Arrow { .. }
+            | Form::Line { .. }
+            | Form::Path { .. }
+            | Form::Outline { .. } => {
                 let points: Vec<Pos2> = self.local().points().collect();
                 if points.is_empty() {
                     centred(0.0, 0.0)
@@ -268,6 +274,8 @@ impl Form {
                 size,
                 width_to_height,
             } => heart(*size, *width_to_height),
+            Form::Outline { points } if points.len() < 3 => Figure::default(),
+            Form::Outline { points } => area(points.clone()),
         }
     }
 }
@@ -962,5 +970,19 @@ mod tests {
 
     fn outline_at(form: &Form, origin: Pos2) -> Vec<Pos2> {
         form.figure(origin).areas[0].contours()[0].clone()
+    }
+
+    #[test]
+    fn an_outline_is_filled_inside_and_its_box_is_what_it_draws() {
+        let points = vec![pos2(10.0, 10.0), pos2(30.0, 10.0), pos2(30.0, 50.0)];
+        let outline = Form::Outline { points };
+        let expected = Rect::from_min_max(pos2(10.0, 10.0), pos2(30.0, 50.0));
+        assert_eq!(outline.bounds(), expected);
+        let figure = outline.figure(Pos2::ZERO);
+        assert_eq!(figure.areas[0].triangles().len(), 1);
+        for points in [Vec::new(), vec![Pos2::ZERO, pos2(1.0, 0.0)]] {
+            let nothing = Form::Outline { points }.figure(Pos2::ZERO);
+            assert_eq!(nothing, Figure::default());
+        }
     }
 }

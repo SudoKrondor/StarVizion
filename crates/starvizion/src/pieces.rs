@@ -213,6 +213,15 @@ pub fn elided(ui: &Ui, label: &str, width: f32) -> Arc<Galley> {
     ui.painter().layout_job(job)
 }
 
+/// `text` cut to what a list `width` wide has room for beside its arrow.
+///
+/// WHY: egui's list grows with its text, also when told to cut it, and widened the whole node.
+pub fn fitting(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let spacing = ui.spacing();
+    let arrow = spacing.icon_width + spacing.icon_spacing + 2.0 * spacing.button_padding.x;
+    elided(ui, text, width - arrow)
+}
+
 /// The size of the round × inside a piece or a chip.
 pub const CLOSE_SIZE: f32 = 14.0;
 

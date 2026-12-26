@@ -71,6 +71,8 @@ use graph_place::{GraphView, Place};
 use kinesis_node::SecondKinesis;
 use list_drag::ListDrag;
 use node_resize::Resizing;
+#[cfg(test)]
+pub use node_resize::grip_id;
 use synapse_node::{Side, SynapseUi};
 pub use synapse_node::{committed_text, units_button};
 use wires::{Flow, Signal, WireStart};
@@ -134,6 +136,9 @@ struct Document {
     synapse_ui: SynapseUi,
     /// A node being resized by an edge or a corner.
     resizing: Option<Resizing>,
+    /// How wide each node's title bar needs to be, as last drawn. The rows are drawn before the
+    /// title, so they go by the frame before.
+    titles: HashMap<Source, f32>,
     /// A line of a list being dragged into its place.
     list_drag: Option<ListDrag>,
     /// What its devices' nodes keep between frames.
@@ -902,6 +907,7 @@ impl Document {
             naming: None,
             synapse_ui: SynapseUi::default(),
             resizing: None,
+            titles: HashMap::new(),
             list_drag: None,
             device_ui: DeviceUi::default(),
             second_kinesis: None,
@@ -1009,10 +1015,12 @@ impl Document {
             anchors: HashMap::new(),
             synapse_ui: &mut self.synapse_ui,
             resizing: &mut self.resizing,
+            titles: &mut self.titles,
             list_drag: &mut self.list_drag,
             device_ui: &mut self.device_ui,
             lines: Vec::new(),
-            body_width: synapse_node::WIDTH,
+            body_width: 0.0,
+            rows_height: None,
             window: &mut self.vizlet.window,
             wires: None,
             wire_starts: Vec::new(),
@@ -1635,6 +1643,8 @@ struct Viewer<'a> {
     synapse_ui: &'a mut SynapseUi,
     /// A node being resized by an edge or a corner.
     resizing: &'a mut Option<Resizing>,
+    /// How wide each node's title bar needs to be, as last drawn.
+    titles: &'a mut HashMap<Source, f32>,
     /// A line of a list being dragged into its place.
     list_drag: &'a mut Option<ListDrag>,
     /// What the devices' nodes keep between frames.
@@ -1643,6 +1653,8 @@ struct Viewer<'a> {
     lines: Vec<(Piece, Rect)>,
     /// How wide what the Synapse node being drawn holds is.
     body_width: f32,
+    /// How tall the resized node being drawn has to be for its title and rows.
+    rows_height: Option<f32>,
     /// The Vizlet's window settings, which the controls on its node change.
     window: &'a mut WindowSettings,
     /// What the graph is painted with, and the shape its wires are in.
@@ -2169,7 +2181,8 @@ impl Viewer<'_> {
         if node.kind == Kind::Kinesis {
             return self.kinesis_body(ui, snarl, pin.id);
         }
-        self.output_piece(ui, snarl, pin.id, f32::INFINITY)
+        let most = self.piece_width(ui, node, &node.outputs[pin.id.output].label);
+        self.output_piece(ui, snarl, pin.id, most)
     }
 
     /// Whether what comes out of `node` is a Signal, and one that is there now.
@@ -2214,9 +2227,8 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         let (source, kind, badge) = (shown.source, shown.kind, shown.badge);
         // WHY: the title bar's left, before egui-snarl's space at its start.
         let left = ui.min_rect().left();
-        if shown.synapse.is_some() {
-            self.widen_synapse(ui, shown, left);
-        }
+        self.widen_title(ui, shown, left);
+        let width = self.node_width(shown).unwrap_or(0.0);
         let field = NameField::Title(source);
         if self.naming_at(field) {
             let id = self.id("name_field", field);
@@ -2237,7 +2249,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             let title = if kind == Kind::Device {
                 // WHY: what a device calls itself can be long, and must not widen its node.
                 ui.scope(|ui| {
-                    ui.set_max_width(device_node::TITLE_WIDTH - mark_width.unwrap_or(0.0));
+                    ui.set_max_width(width - device_node::BESIDE_TITLE - mark_width.unwrap_or(0.0));
                     ui.add(label.truncate())
                 })
                 .inner
@@ -2263,6 +2275,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
         if snarl[node].synapse.is_some() {
             self.draw_piece(ui, snarl, node, left);
+        } else if kind != Kind::Device {
+            // WHY: a device's name is cut to fit its node, so it never holds the node wide.
+            let needed = ui.min_rect().right().min(ui.cursor().min.x) - left;
+            self.title_needs(ui, source, needed);
         }
     }
 
@@ -2309,6 +2325,14 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             }
             return self.placed_pin(snarl, pin.id.node, Side::In, pin.id.input);
         }
+        let is_line = matches!(
+            node.inputs[pin.id.input].role,
+            PinRole::Drawing(_) | PinRole::Layer(_)
+        );
+        let mut width = self.list_width(ui, node);
+        if is_line && !pin.remotes.is_empty() {
+            width -= synapse_node::remove_width(ui);
+        }
         if node.source == Source::Vizlet && pin.id.input == 0 {
             // WHY: the first slot is always there (the socket, when there are no layers), so the
             // controls drawn with it stay just under the title however many layers there are.
@@ -2316,7 +2340,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
                 .vertical(|ui| {
                     self.window_controls(ui);
                     let look = ui
-                        .horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
+                        .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
                         .inner;
                     if pin.id.input + 1 == snarl[pin.id.node].inputs.len() {
                         self.size_boxes(ui);
@@ -2331,14 +2355,14 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             return ui
                 .vertical(|ui| {
                     let look = ui
-                        .horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
+                        .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
                         .inner;
                     self.size_boxes(ui);
                     look
                 })
                 .inner;
         }
-        ui.horizontal(|ui| self.slot(ui, snarl, pin.id, f32::INFINITY))
+        ui.horizontal(|ui| self.slot(ui, snarl, pin.id, width))
             .inner
     }
 
@@ -2367,8 +2391,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
 
     /// The summary line, and the room that makes a resized node as tall as it was made.
     fn has_footer(&mut self, node: &GraphNode) -> bool {
-        // WHY: an Engram's own body says it, where the section it sums up is folded.
-        (node.summary.is_some() && node.kind != Kind::Engram) || node.size.is_some()
+        has_summary(node) || node.size.height.is_some()
     }
 
     fn show_footer(
@@ -2379,11 +2402,15 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         ui: &mut Ui,
         snarl: &mut Snarl<GraphNode>,
     ) {
-        if let Some(summary) = &snarl[node].summary {
+        if let Some(summary) = &snarl[node].summary
+            && has_summary(&snarl[node])
+        {
             ui.weak(RichText::new(summary).small());
         }
         if let Some(info) = snarl.get_node_info(node) {
-            node_resize::heighten(ui, info.pos, info.value.size);
+            let rows = ui.max_rect().top() + ui.min_rect().height() - info.pos.y;
+            self.rows_height = Some(rows);
+            node_resize::heighten(ui, info.pos, info.value.size.height);
         }
     }
 
@@ -2474,6 +2501,12 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     }
 }
 
+/// Whether the summary of `node` is a line under it.
+fn has_summary(node: &GraphNode) -> bool {
+    // WHY: an Engram's own body says it, where the section it sums up is folded.
+    node.summary.is_some() && node.kind != Kind::Engram
+}
+
 /// Where the primary button was clicked this frame without Shift or Ctrl, which egui-snarl keeps
 /// for its own selection gestures.
 fn plain_click(ui: &Ui) -> Option<Pos2> {
@@ -2558,7 +2591,7 @@ mod tests {
 
     use eframe::egui::{Event, Modifiers, PointerButton, RawInput, pos2, vec2};
 
-    use starvizion_model::{DeviceNode, Section, SignalKind};
+    use starvizion_model::{DeviceNode, GraphSize, Section, SignalKind};
 
     use super::*;
     use crate::engram_rows::{self, switch_id};
@@ -2729,6 +2762,28 @@ mod tests {
                 self.frame(Vec::new());
             }
             node
+        }
+    }
+
+    impl Bench {
+        /// Gives `node` the width `width` and draws it.
+        pub(super) fn set_width(&mut self, node: NodeId, width: Option<f32>) {
+            let size = GraphSize {
+                width,
+                height: None,
+            };
+            self.document.vizlet.graph.resize_node(node, size).unwrap();
+            for _ in 0..6 {
+                self.frame(Vec::new());
+            }
+        }
+
+        /// How wide `node` is inside its frame.
+        pub(super) fn inside(&self, node: NodeId) -> f32 {
+            let id = Id::unique(("node_frame", self.document.vizlet.id(), Source::Node(node)));
+            let frame: Rect = self.context.data(|data| data.get_temp(id)).unwrap();
+            let at = self.document.vizlet.graph.node(node).unwrap().position;
+            frame.width() - 2.0 * (at.x - frame.left())
         }
     }
 
@@ -3756,10 +3811,12 @@ mod tests {
             anchors: HashMap::new(),
             synapse_ui: &mut bench.document.synapse_ui,
             resizing: &mut bench.document.resizing,
+            titles: &mut bench.document.titles,
             list_drag: &mut bench.document.list_drag,
             device_ui: &mut bench.document.device_ui,
             lines: Vec::new(),
-            body_width: synapse_node::WIDTH,
+            body_width: 0.0,
+            rows_height: None,
             window: &mut bench.document.vizlet.window,
             wires: None,
             wire_starts: Vec::new(),
@@ -4733,6 +4790,7 @@ mod tests {
                 .node(synapse)
                 .unwrap()
                 .size
+                .width
                 .is_some()
         );
         // WHY: drawn again from the graph alone, as when the Vizlet is opened again.
@@ -4873,28 +4931,192 @@ mod tests {
         );
     }
 
-    #[test]
-    fn only_synapses_have_resize_grips() {
-        let bench = Bench::new();
+    /// The bench with one node of each kind, far apart, a Synapse on the NeuroNode's list and the
+    /// NeuroNode on the Vizlet's, and those nodes.
+    fn one_of_each_kind() -> (Bench, Vec<Source>) {
+        let mut bench = Bench::new();
         let [synapse, engram, neuronode, _] = bench_nodes(&bench);
-        let vizlet = bench.document.vizlet.id();
-        let grip = |source| node_resize::grip_id(vizlet, source, [false, true, false, false]);
-
-        assert!(
-            bench
-                .context
-                .read_response(grip(Source::Node(synapse)))
-                .is_some()
+        plug_engram(&mut bench, synapse);
+        let graph = &mut bench.document.vizlet.graph;
+        let device = graph
+            .add_node(
+                NodeKind::Device(stick()),
+                GraphPosition::default(),
+                &bench.library,
+            )
+            .unwrap();
+        let (_, kinesis) = add_node(
+            graph,
+            NewNode::Kinesis,
+            GraphPosition::default(),
+            &mut bench.library,
         );
-        for source in [
-            Source::Node(engram),
-            Source::Node(neuronode),
-            Source::Vizlet,
-        ] {
+        // WHY: with every row it is taller than the screen, and its bottom edge out of reach.
+        graph.set_rows_view(synapse, RowsView::Filled).unwrap();
+        let fixed = |node| Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        graph
+            .plug(fixed(synapse), fixed(neuronode), &bench.library)
+            .unwrap();
+        graph_view::place_layer(graph, neuronode, 0, &bench.library).unwrap();
+        let nodes = [synapse, engram, neuronode, device, kinesis.unwrap()];
+        for (index, node) in nodes.into_iter().enumerate() {
+            let x = 2000.0 * index as f32;
+            graph.move_node(node, GraphPosition { x, y: 0.0 }).unwrap();
+        }
+        graph.vizlet_node_position = GraphPosition { x: -2000.0, y: 0.0 };
+        let mut sources: Vec<Source> = nodes.into_iter().map(Source::Node).collect();
+        sources.push(Source::Vizlet);
+        (bench, sources)
+    }
+
+    /// Moves the graph so that `source`'s node is at the top left of the screen, and draws it.
+    fn look_at(bench: &mut Bench, source: Source) {
+        let graph = &bench.document.vizlet.graph;
+        let at = match source {
+            Source::Node(node) => graph.node(node).unwrap().position,
+            Source::Vizlet => graph.vizlet_node_position,
+        };
+        bench.document.view =
+            GraphView::new(Some(Place::full_size(vec2(60.0 - at.x, 60.0 - at.y))));
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+    }
+
+    fn node_size(bench: &Bench, source: Source) -> GraphSize {
+        let graph = &bench.document.vizlet.graph;
+        match source {
+            Source::Node(node) => graph.node(node).unwrap().size,
+            Source::Vizlet => graph.vizlet_node_size,
+        }
+    }
+
+    #[test]
+    fn every_kind_of_node_is_resized_by_its_edges_and_is_the_same_when_opened_again() {
+        let (mut bench, sources) = one_of_each_kind();
+        let window = bench.document.vizlet.window.clone();
+        let vizlet = bench.document.vizlet.id();
+        let drawn = bench.library.whole_vizlet(vizlet).unwrap();
+        for source in sources {
+            look_at(&mut bench, source);
+            let usual = bench.frame_rect(source);
+            assert_eq!(node_size(&bench, source), GraphSize::default());
+
+            bench.drag(right_edge(usual), right_edge(usual) + vec2(90.0, 0.0));
+            let wider = bench.frame_rect(source);
+            // WHY: only across: a note that wraps takes fewer lines on a wider node.
+            let by = wider.width() - usual.width();
+            assert!((by - 90.0).abs() < 2.0, "{source:?} {by}");
+            assert_eq!(node_size(&bench, source).height, None, "{source:?}");
+
+            bench.drag(right_edge(wider), right_edge(wider) - vec2(70.0, 0.0));
+            let narrower = bench.frame_rect(source);
+            let by = narrower.width() - wider.width();
+            assert!((by + 70.0).abs() < 2.0, "{source:?} {by}");
+
+            let corner = narrower.max - vec2(2.0, 2.0);
+            bench.drag(corner, corner + vec2(30.0, 40.0));
+            let taller = bench.frame_rect(source);
+            let by = taller.size() - narrower.size();
+            assert!((by - vec2(30.0, 40.0)).length() < 2.0, "{source:?} {by:?}");
+            assert!((taller.min - usual.min).length() < 1.0, "{source:?}");
+
+            // WHY: drawn again from the graph alone, as when the Vizlet is opened again.
+            bench.document.snarl = Snarl::new();
+            for _ in 0..4 {
+                bench.frame(Vec::new());
+            }
+            let reopened = bench.frame_rect(source);
             assert!(
-                bench.context.read_response(grip(source)).is_none(),
+                (reopened.size() - taller.size()).length() < 1.0,
+                "{source:?}: {taller:?} to {reopened:?}"
+            );
+        }
+        assert_eq!(bench.document.vizlet.window, window);
+        let after = bench.library.whole_vizlet(vizlet).unwrap();
+        assert_eq!(after.engrams, drawn.engrams, "no drawing changed");
+        assert_eq!(after.synapses, drawn.synapses);
+    }
+
+    #[test]
+    fn every_kind_of_node_stops_at_its_smallest_and_shows_the_resize_cursor() {
+        let (mut bench, sources) = one_of_each_kind();
+        for source in sources {
+            look_at(&mut bench, source);
+            let usual = bench.frame_rect(source);
+            let at = right_edge(usual);
+            bench.frame(vec![Event::PointerMoved(at)]);
+            let (_, output) = bench.frame_as(Vec::new(), |_| {});
+            let cursor = output.platform_output.cursor_icon;
+            assert_eq!(cursor, egui::CursorIcon::ResizeHorizontal, "{source:?}");
+
+            bench.drag(at, at - vec2(700.0, 0.0));
+            let smallest = bench.frame_rect(source);
+            let (_, shown) = (bench.document.snarl.node_ids())
+                .find(|(_, node)| node.source == source)
+                .unwrap();
+            let title = bench.document.titles.get(&source).copied().unwrap_or(0.0);
+            // WHY: a new Engram's sections are folded.
+            let folded = shown.kind == Kind::Engram;
+            let least = node_resize::smallest_width(shown.kind, folded).max(title);
+            let kept = node_size(&bench, source).width.unwrap();
+            assert!(
+                (kept - least).abs() < 0.6,
+                "{source:?}: {kept}, not {least}"
+            );
+            assert!(smallest.width() <= usual.width() + 1.0, "{source:?}");
+            assert!((smallest.min - usual.min).length() < 1.0, "{source:?}");
+
+            let edge = right_edge(smallest);
+            bench.drag(edge, edge + vec2(30.0, 0.0));
+            let grown = bench.frame_rect(source).width() - smallest.width();
+            assert!((grown - 30.0).abs() < 2.0, "{source:?}: {grown}");
+        }
+    }
+
+    #[test]
+    fn a_node_pushed_up_against_its_rows_goes_on_fitting_them() {
+        let (mut bench, sources) = one_of_each_kind();
+        for source in sources {
+            look_at(&mut bench, source);
+            let usual = bench.frame_rect(source);
+            let bottom = |frame: Rect| pos2(frame.center().x, frame.bottom() - 2.0);
+            bench.drag(bottom(usual), bottom(usual) + vec2(0.0, 50.0));
+            let taller = bench.frame_rect(source);
+            assert!(taller.height() > usual.height() + 40.0, "{source:?}");
+            bench.drag(bottom(taller), bottom(taller) - vec2(0.0, 200.0));
+            assert_eq!(node_size(&bench, source).height, None, "{source:?}");
+            let fitting = bench.frame_rect(source);
+            assert!(
+                (fitting.height() - usual.height()).abs() < 2.0,
                 "{source:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_resized_list_fills_the_node_and_keeps_its_cross_inside() {
+        let (mut bench, sources) = one_of_each_kind();
+        for source in [sources[2], Source::Vizlet] {
+            look_at(&mut bench, source);
+            let (shown, _) = (bench.document.snarl.node_ids())
+                .find(|(_, node)| node.source == source)
+                .unwrap();
+            let field = NameField::Slot(InPinId {
+                node: shown,
+                input: 0,
+            });
+            let line = bench.piece_rect(field).width();
+            for by in [150.0, -100.0] {
+                let edge = right_edge(bench.frame_rect(source));
+                bench.drag(edge, edge + vec2(by, 0.0));
+                let (frame, now) = (bench.frame_rect(source), bench.piece_rect(field));
+                assert!(now.right() < frame.right() - 20.0, "{now:?} in {frame:?}");
+            }
+            assert!(bench.piece_rect(field).width() > line, "{source:?}");
         }
     }
 

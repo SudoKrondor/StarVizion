@@ -3,8 +3,8 @@
 ## Goal
 
 `crates/starcalc` parses a Synapse's expressions once and evaluates them when what they read changes (every frame
-while they tick; D22) against its inputs, time variables and locals; a Parametric primitive's `x` and `y` also read
-window variables and the sweep parameter `t`. NeuroNodes run no StarCalc since D26 (D40). It reports invalid
+while they tick; D22) against its inputs, time variables and locals; the formula of a Custom formula shape reads only the
+shape's settings, the Vizlet's size and `t` (Refactor 22b). NeuroNodes run no StarCalc since D26 (D40). It reports invalid
 expressions precisely enough for the editor to flag them inline. A failure in one expression never affects another.
 StarCalc knows nothing about windows, devices, files or any game.
 
@@ -32,10 +32,11 @@ StarCalc knows nothing about windows, devices, files or any game.
 | `crates/starcalc/src/rename.rs` | `rename_names`: whole names renamed in source text, read loosely so a formula with an error is renamed too (Render 13b) | Render 13b |
 | `crates/starcalc/src/lexer.rs` | Tokens (`engram.<name>` one token), `tokenize`, `is_name` and `ENGRAM` (crate-private) | 1, 2, 5b |
 | `crates/starcalc/src/parser.rs` | `parse`, the `Expr` tree (`ExprKind`, `UnaryOp`, `BinaryOp`), the nesting limit; crate-private since slice 2 | 1, 5b |
-| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (NeuroNode or Synapse; inputs, locals and Engram fields with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a, 5b |
+| `crates/starcalc/src/context.rs` | `ValueType`, `Context` (Synapse, Engram or shape; inputs, locals and Engram fields with the name rules, a refused one holding its place), the reserved names, resolved `Variable` slots | 2, 5a, 5b |
 | `crates/starcalc/src/functions.rs` | The built-in function table: names, `Arity`, argument and result types, `Function`; `smooth`, `rising` and `dark` have signatures of their own | 2, 4, 5a |
 | `crates/starcalc/src/compile.rs` | `compile`, `Expect` (`Slot` reads `engram.<name>`), `CompiledExpr` (public `result_type` and `ticks`; crate-private `memory` and `evaluate`, whose text value may borrow from the memory) and its typed, name-resolved `Node` tree; numbers each `smooth()` and `rising()` call's memory slot | 2, 3, 4, 5a, 5b, 7, Render 9 |
 | `crates/starcalc/src/evaluate.rs` | `Value`, `EngramValue`, crate-private `Frame`, `Memory` (with the buffers text is built in) and `Halt`, and the evaluator: every operator and function, text joined and `format()`ted by writing into a buffer, runtime failures, a failed local failing what reads it, a missing Engram setting failing and a gradient keeping the Engram's value | 3, 4, 5a, 5b, 7 |
+| `crates/starcalc/src/shape_formula.rs` | `ShapeFormula`: the lines of a Custom formula shape, compiled once and traced into a caller's `Outline`; `shape_lines`; `ShapeError` and `ShapeFailure` name the line | Refactor 22b |
 | `crates/starcalc/src/kept.rs` | Crate-private `OwnedValue` (a value owning its text, the type defaults), `Kept` (a local's or output's kept value and failure) and `KeptSlot` (a slot's result for one Engram, or the Engram's own) | 5a, 5b |
 | `crates/starcalc/src/synapse.rs` | `SynapseBuilder` (inputs, locals, outputs, Engram fields, slots), `CompiledSynapse` (`state`, `ticks`, `evaluate`), `Clock`, `SynapseState` (outputs, slots per Engram, failures); fallback and logging | 5a, 5b |
 | `crates/starcalc/tests/evaluation_does_not_allocate.rs` | Shows repeated evaluation of a Synapse, succeeding or failing, with `smooth()`, `rising()`, text kept, joined, `format()`ted and compared, and slots for two Engrams, allocates nothing | 3, 4, 5a, 5b, 7 |
@@ -356,9 +357,9 @@ Done when: tests cover `engram.<name>` parsing and its errors (`engram` alone, `
 an input, a local and `engram.<name>`, two Engrams getting their own results, slot fallback, and D41's three answers; and no allocation on
 repeated evaluation.
 
-### 6. Parametric sweep: **moved** to [Refactor 22b](refactor.md)
+### 6. Parametric sweep: **built** 2026-12-26 as [Refactor 22b](refactor.md)
 
-*Refactor 22b builds this and more. A shape reads no inputs or time, only its own settings and the Vizlet's size ([D76](../DECISIONS.md#d76-starcalc-in-both-editors)).*
+*Refactor 22b built this and more. A shape reads no inputs or time, only its own settings and the Vizlet's size ([D76](../DECISIONS.md#d76-starcalc-in-both-editors)).*
 
 Produces: evaluating a Parametric primitive's `x(t)` and `y(t)` across a start value, an end value and a number
 of evenly spaced steps, with all other variables held constant within the frame. Output goes into a caller-owned

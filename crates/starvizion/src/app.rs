@@ -1309,10 +1309,13 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 #[cfg(test)]
 mod tests {
     use eframe::App as _;
-    use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
-    use starvizion_model::GraphPosition;
+    use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
+    use starvizion_model::{Engram, GraphPosition, NodeKind, Preset};
 
     use super::*;
+    use crate::engram_rows::{self, Place};
+    use crate::graph_editor::grip_id;
+    use crate::graph_view::Source;
     use crate::settings_file::tests::Folder;
 
     /// The whole app without controllers, its database in a folder of its own.
@@ -1361,7 +1364,7 @@ mod tests {
         fn frame(&mut self, events: Vec<Event>) {
             self.time += 0.05;
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1100.0))),
                 time: Some(self.time),
                 events,
                 ..RawInput::default()
@@ -1497,6 +1500,121 @@ mod tests {
         assert_eq!(bench.nodes(id), placed);
         let whole = bench.app.library.whole_vizlet(id).unwrap();
         assert_eq!(whole.engrams.len(), 1, "with what it draws");
+    }
+
+    #[test]
+    fn a_node_resized_goes_back_in_one_step_also_when_pushed_past_its_smallest() {
+        let mut bench = Bench::new("undo-resize");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
+        let engram = Source::Node(graph(&bench).nodes()[0].id);
+        for source in [engram, Source::Vizlet] {
+            for by in [vec2(40.0, 15.0), vec2(-600.0, -600.0)] {
+                let before = graph(&bench);
+                let grip = grip_id(id, source, [false, true, false, true]);
+                let grip = bench.context.read_response(grip).unwrap();
+                let to_screen = bench.context.layer_transform_to_global(grip.layer_id);
+                let at = to_screen.unwrap_or_default() * grip.rect.center();
+                bench.frame(vec![Event::PointerMoved(at)]);
+                bench.button(at, true);
+                for step in 1..=5 {
+                    let to = at + by * step as f32 / 5.0;
+                    bench.frame(vec![Event::PointerMoved(to)]);
+                }
+                bench.button(at + by, false);
+                for _ in 0..4 {
+                    bench.frame(Vec::new());
+                }
+                let after = graph(&bench);
+                assert_ne!(after, before, "{source:?} {by:?}");
+                bench.undo();
+                assert_eq!(graph(&bench), before, "{source:?} {by:?}");
+                bench.press(Modifiers::COMMAND, Key::Y);
+                assert_eq!(graph(&bench), after, "{source:?} {by:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_formula_typed_and_a_value_added_or_taken_away_go_back_in_one_step_each() {
+        let mut bench = Bench::new("undo-custom-shape");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let NodeKind::Engram(item) = graph.nodes()[0].kind else {
+            panic!("not an Engram");
+        };
+        let engram = |bench: &Bench| bench.app.library.engram(item).unwrap().clone();
+        let mut flower = engram(&bench);
+        flower.apply_preset(Preset::named("Custom formula").unwrap());
+        bench.app.gestures.single();
+        bench.app.library.insert_engram(flower.clone());
+        let changed = vec![Item::Engram(flower)];
+        bench.app.library_changed(changed, By::User);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+
+        let field = |bench: &Bench, id: Id| {
+            let field = bench.context.read_response(id).unwrap();
+            let to_screen = bench.context.layer_transform_to_global(field.layer_id);
+            to_screen.unwrap_or_default() * field.rect.center()
+        };
+        let click = |bench: &mut Bench, at: Pos2| {
+            bench.frame(vec![Event::PointerMoved(at)]);
+            bench.button(at, true);
+            bench.button(at, false);
+            bench.frame(Vec::new());
+        };
+        let goes_back = |bench: &mut Bench, before: &Engram| {
+            let after = engram(bench);
+            assert_ne!(after, *before);
+            bench.undo();
+            assert_eq!(engram(bench), *before);
+            bench.press(Modifiers::COMMAND, Key::Y);
+            assert_eq!(engram(bench), after);
+        };
+
+        let before = engram(&bench);
+        let name = field(&bench, engram_rows::your_value_id(&before, Place::Node));
+        click(&mut bench, name);
+        for letter in ["S", "p", "i", "k", "e"] {
+            bench.frame(vec![Event::Text(letter.to_owned())]);
+        }
+        bench.press(Modifiers::NONE, Key::Enter);
+        assert!(engram(&bench).is_added_value("Spike"));
+        goes_back(&mut bench, &before);
+
+        let before = engram(&bench);
+        let remove = field(
+            &bench,
+            engram_rows::remove_id(&before, Place::Node, "Spike"),
+        );
+        click(&mut bench, remove);
+        assert!(!engram(&bench).is_added_value("Spike"));
+        goes_back(&mut bench, &before);
+
+        let before = engram(&bench);
+        let formula = engram_rows::starcalc_id(&before);
+        if bench.context.read_response(formula).is_none() {
+            // The right column starts folded.
+            bench.click("Selected Node · Vizlet Window");
+            for _ in 0..4 {
+                bench.frame(Vec::new());
+            }
+        }
+        let formula = field(&bench, formula);
+        click(&mut bench, formula);
+        for letter in ["\n", "S", "i", "z", "e", "=", "7"] {
+            bench.frame(vec![Event::Text(letter.to_owned())]);
+        }
+        let empty = pos2(20.0, 1090.0);
+        click(&mut bench, empty);
+        assert_ne!(engram(&bench).custom_formula(), before.custom_formula());
+        goes_back(&mut bench, &before);
     }
 
     #[test]

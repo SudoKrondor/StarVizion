@@ -14,8 +14,8 @@ use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
     DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
     Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, PinId, Port,
-    Preset, Rgba, RowInput, Shadow, SignalKind, SignalNaming, Slots, SourceSignal, Synapse, Units,
-    ValueType, WholeVizlet,
+    Preset, Rgba, RowInput, Section, Shadow, SignalKind, SignalNaming, Slots, SourceSignal,
+    Synapse, Units, ValueType, WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -68,10 +68,20 @@ fn everything() -> WholeVizlet {
     let graph = &mut whole.vizlet.graph;
     let resized = graph.nodes()[1].id;
     let size = GraphSize {
-        width: 240.5,
-        height: 90.0,
+        width: Some(240.5),
+        height: Some(90.0),
     };
-    graph.resize_node(resized, Some(size)).unwrap();
+    graph.resize_node(resized, size).unwrap();
+    let wider = GraphSize {
+        width: Some(410.0),
+        height: None,
+    };
+    let engram = graph.nodes()[0].id;
+    graph.resize_node(engram, wider).unwrap();
+    graph.vizlet_node_size = GraphSize {
+        width: None,
+        height: Some(333.25),
+    };
     let at = GraphPosition { x: -5.5, y: 3.25 };
     graph.vizlet_node_position = at;
     let field = |name: &str| SourceSignal {
@@ -371,6 +381,10 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for Kinesis did to the tables; the Vizlets saved have none.
 const BEFORE_KINESIS: &str = "
+    ALTER TABLE engrams DROP COLUMN formula;
+    ALTER TABLE engram_settings DROP COLUMN position;
+    ALTER TABLE vizlets DROP COLUMN node_width;
+    ALTER TABLE vizlets DROP COLUMN node_height;
     ALTER TABLE engram_points DROP COLUMN x_formula;
     ALTER TABLE engram_points DROP COLUMN y_formula;
     DROP TABLE kinesis_in_synapse;
@@ -616,6 +630,74 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     assert_eq!(upgraded.synapses[1], shape);
 }
 
+/// Layout 11: there was no custom shape, and an Engram's node had no STARCALC section.
+#[test]
+fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_order() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE engrams DROP COLUMN formula;
+             ALTER TABLE engram_settings DROP COLUMN position;
+             DELETE FROM folded_sections WHERE section = 'starcalc';
+             DELETE FROM upgrades WHERE name > '0012';",
+        )
+        .unwrap();
+    drop(connection);
+    let folded = |whole: &WholeVizlet| {
+        let mut nodes = whole.vizlet.graph.nodes().iter();
+        let engram = nodes.find(|node| matches!(node.kind, NodeKind::Engram(_)));
+        engram.unwrap().folded.contains(&Section::StarCalc)
+    };
+    assert!(folded(&whole), "a new one starts folded");
+    assert!(folded(&read(&path, &whole)));
+
+    let engram = &mut whole.engrams[0];
+    engram.apply_preset(Preset::named("Custom formula").unwrap());
+    engram.remove_value("Wobble");
+    for name in ["Zebra", "Apple", "Wobble"] {
+        engram.add_value(name).unwrap();
+        engram.set_in_synapse(name, true);
+    }
+    engram.set_formula("Zebra", "VizletWidth / 4");
+    engram.set_custom_formula("Zebra = VizletWidth / 4\nx = t * Zebra\n\ny = Apple");
+    save(&path, &[&whole]);
+    assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 10: the Vizlet node had no size of its own.
+#[test]
+fn the_nodes_of_layout_10_keep_their_sizes_and_the_vizlet_node_fits_what_it_shows() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    let graph = &mut whole.vizlet.graph;
+    let size = GraphSize {
+        width: Some(420.0),
+        height: Some(250.0),
+    };
+    let node = graph.nodes()[1].id;
+    graph.resize_node(node, size).unwrap();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE engrams DROP COLUMN formula;
+             ALTER TABLE engram_settings DROP COLUMN position;
+             ALTER TABLE vizlets DROP COLUMN node_width;
+             ALTER TABLE vizlets DROP COLUMN node_height;
+             DELETE FROM upgrades WHERE name > '0011';",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
+    assert_eq!(copies(&path).len(), 1);
+}
+
 /// Layout 9: a point was two plain numbers.
 #[test]
 fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back() {
@@ -628,8 +710,12 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     let connection = Connection::open(&path).unwrap();
     connection
         .execute_batch(
-            "ALTER TABLE engram_points DROP COLUMN x_formula;
+            "ALTER TABLE engrams DROP COLUMN formula;
+             ALTER TABLE engram_settings DROP COLUMN position;
+             ALTER TABLE engram_points DROP COLUMN x_formula;
              ALTER TABLE engram_points DROP COLUMN y_formula;
+             ALTER TABLE vizlets DROP COLUMN node_width;
+             ALTER TABLE vizlets DROP COLUMN node_height;
              DELETE FROM upgrades WHERE name > '0010';",
         )
         .unwrap();

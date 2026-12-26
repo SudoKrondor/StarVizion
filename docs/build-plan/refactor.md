@@ -12,7 +12,7 @@ Dangerous with, in VR**, without breaking any other way to play. The app works a
 - [The refactor plan](../StarVizion-Refactor-Plan.md): Part 1 is the design, Part 2 the build. **Section numbers in this
   brief, such as 1.4 or "section 2.2", are the plan's.** Before each slice, read 2.2 to 2.3a, the slice, and the parts of
   Part 1 it touches. Slice status is kept here, not in the plan.
-- `docs/DECISIONS.md`: D58 to D80, and every older decision not marked as replaced.
+- `docs/DECISIONS.md`: D58 to D82, and every older decision not marked as replaced.
 - The mockups in `docs/mockups/device-nodes`. Where they and the plan differ, the plan wins.
 - `docs/ui-layout.md`, `docs/signals-and-synapses.md`, `docs/vizlet-and-node-system.md`, `docs/holoframes-and-persistence.md`,
   `docs/starcalc-expression-engine.md`, `docs/vr-overlay.md`: each opens with the 0.5 design and marks what is older.
@@ -97,6 +97,14 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/point.rs`, `database/upgrades/0010__point_formulas.sql` | `Point` and `Coordinate`: a number or a formula; `point_of_coordinate`: `P5` for `P5X` | 22a |
 | `crates/model/src/engram.rs` | `Engram::number`, `set_number`, `set_formula`, `set_result`: a setting or a coordinate by name; `points`, `point_name` | 22a |
 | `crates/starvizion/src/engram_formulas.rs` | `EngramFormulas`: an Engram's formulas compiled once, in the order they need each other, and the circles; `worked_out` | 22a |
+| `crates/starvizion/src/graph_editor/node_resize.rs` | Every node resized by its edges: `usual_width`, `smallest_width`, `Viewer::node_width`, `inner_width` | 9a |
+| `crates/model/src/graph.rs`, `database/upgrades/0011__vizlet_node_size.sql` | `GraphSize`: a width and a height, each only once dragged; `Graph::vizlet_node_size` | 9a |
+| `crates/starcalc/src/shape_formula.rs` | `ShapeFormula`: a custom shape's lines, compiled once and traced into an `Outline`; `shape_lines` | 22b |
+| `crates/starcalc/src/functions.rs`, `evaluate.rs` | `walkx()` and `walky()` | 22b |
+| `crates/model/src/engram.rs`, `preset.rs`, `database/upgrades/0012__custom_shape.sql` | `Shape::Custom`: the text, and the values the user adds, in their order; `Section::StarCalc` | 22b |
+| `crates/render/src/form.rs` | `Form::Outline`: a filled area through many points | 22b |
+| `crates/starvizion/src/custom_shape.rs` | `CustomShape`: the outline for a window; `type_formula` and `follow_boxes`: the text and the boxes stay the same value; `formula` and `note`: what STARCALC shows for each shape | 22b |
+| `crates/starvizion/src/engram_rows.rs` | `EngramRows::starcalc`, and the row "Your value" | 22b |
 
 ## Open questions
 
@@ -117,7 +125,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes, then 26b Problems and Ctrl+F | |
 | 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
 | 7 | 33 Undo and Redo, **alone** | | |
-| 8 | 9 Kinesis | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
+| 8 | 9 Kinesis, then 9a Resizing every node | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
 | 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 24 Grids | 17 Gradient |
@@ -142,6 +150,58 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 22b built, right after 9a. All tests pass. Nobody has used it in the running app yet; the node and Selected Node were only
+  looked at as pictures drawn by a test.
+  - **Tell Alan before he starts this build:** the database is converted (`0012__custom_shape.sql`), after a copy of it is made, and an older
+    build does not open it any more. The upgrade was tested on databases made by tests, not on a copy of a real one.
+  - Decided while building: "How the Custom formula shape is built" in [D76](../DECISIONS.md#d76-starcalc-in-both-editors). **All of it is
+    (ours), so Alan can change it.**
+  - "Must keep working", how each was checked: every preset, by the test from slice 9 that compares what is painted with recorded numbers;
+    formulas on Synapses and on an Engram's own numbers, by their old tests; that nothing runs while a stick is still, by a test.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second monitor,
+    and OBS, and Linux. The Vizlet windows were not changed.
+  - **Changed tests:** `every_preset_is_drawn_as_before_kinesis` skips the Custom formula, which did not exist then; the tests that rebuild an
+    older database also take out the new columns; the app's test window is 100 points higher, as the Engram's node has one more row; the
+    test that counts the picker's presets has one more. In StarCalc, the tests of the NeuroNode context, which nothing used any more,
+    are now about a Synapse, an Engram or a shape: `t_smooth_and_rising_follow_the_parametric_rules` became
+    `t_is_only_for_the_lines_of_a_shape_and_nothing_there_remembers`, and `t_comes_from_the_frame_in_a_sweep` became
+    `walking_goes_round_the_points_and_starts_again`.
+  - **Known limits:** an outline that crosses itself is filled only in part, as a closed Path is. A corner is sharp only when a step falls on
+    it, so with `walkx()` around 7 points, `Steps` should be a multiple of 7. There are no `//` comments and no `asin`, `acos` or `atan`.
+  - **For slice 23:** `custom_shape::formula` has the text of each preset; editing one has to make a custom shape with the preset's settings as
+    values, the on/off ones too, which a user's value cannot be yet. The mockup's formulas for the Heart and the Arrow did not match the
+    built-in drawings and were corrected. Slice 23 still waits for 7.
+  - **For slice 28:** nothing. A custom shape is saved and copied with its Engram.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): pick Custom formula, type in Selected Node, add `Spike`, put a stick on it,
+    switch Closed off, set `Steps` to 1000 with a stick on a value, and Undo each. Open STARCALC on a few presets, in each theme.
+
+- 2026-12-26, slice 9a built. All tests pass. Nobody has used it in the running app yet; the six kinds of node were only looked at as
+  pictures drawn by a test, at their usual, their smallest and a wider size.
+  - **Tell Alan before he starts this build:** the database is converted (`0011__vizlet_node_size.sql`), after a copy of it is made, and
+    an older build does not open it any more.
+  - **Chosen while building, all (ours):** an Engram's node starts at 288, exactly as wide as the Kinesis's. The smallest widths are
+    180 Synapse, 278 Engram and 250 Kinesis (both 180 with every section folded), 240 Device, 160 NeuroNode and 170 Vizlet, and never
+    less than the title needs. The Engram's is close to its usual width because of the longest setting names, such as `TypeWriterSpeed`.
+  - **Width and height are kept apart** (`GraphSize`). A node only made wider still grows and shrinks with its rows, so folding a
+    section leaves no hole. Pushed up against its last row, it goes on fitting its rows.
+  - **Found and mended:** a node pushed past its smallest size took two steps of Undo, on the Synapse since slice 33.
+  - **To fit the narrower Engram node:** "same as fill" is "as fill" there; the two boxes of a point get narrower; "left centre right"
+    becomes L C R, with the word on hover, where the words do not fit. A box being typed a formula in takes the room its row has
+    left, and more on a wide node. The Selected Node panel is as it was.
+  - **For a new kind of node (13, 15, 34):** say its widths in `usual_width` and `smallest_width` (`node_resize.rs`; the compiler asks for
+    them) and draw its rows `inner_width` wide. The edges, the cursor, saving and Undo then work.
+  - **Must keep working:** resizing a Synapse, moving by the title, dragging lines, folding, the number boxes and W and H are each
+    covered by tests, which pass; a Synapse's saved size by `the_nodes_of_layout_10_keep_their_sizes...`. Wires and pieces at the edge were
+    looked at in the pictures. Grabbing a nib on a resized node is not checked by hand yet.
+  - **Tests:** `only_synapses_have_resize_grips` went, replaced by
+    `every_kind_of_node_is_resized_by_its_edges_and_is_the_same_when_opened_again`.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): drag the edges and corners of each kind of node, fold a section on a
+    widened Engram, restart, and Undo a resize.
+
+- 2026-12-25, slice 9a added and marked next, before 22b (no code yet). Alan asked for every node to be resizable, after trying the
+  latest build: [D82](../DECISIONS.md#d82-every-node-on-the-graph-can-be-resized). It has its own slice because the nodes it changes are
+  built already. It comes first **(ours)** because 22b adds a section to the Engram's node, and 13 and 15 add new nodes.
 
 - 2026-12-25, slice 22a built. Slice 22 was too big for one session, so Krondor approved splitting it. All tests pass. Not started on a
   screen yet. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): the X and Y boxes of a Path and a Line, on the node and in
@@ -688,6 +748,17 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** dropping a second Kinesis asks whether to reset the first, and No changes nothing, and the second one is gone from the graph; pressing Fit / Pixels on the Kinesis changes it on the Synapse, and the other way round, and the drawing does not move; 100% in Fit is the edge in a window of any size; a stick alone on Position X goes edge to edge in Fit, half as far with `/ 2`, and 1 pixel each way in Pixels; a dot follows a stick, and is half visible when the stick pushes it to the edge; an Engram sits off-centre through a Synapse with a Kinesis and no Signal; two Engrams on one Synapse each turn around their own pivot; the same two turn as one picture through a second Synapse, and **Alan has tried that and said whether it is too clumsy**; a bar fills from its left end; a needle turns around a point outside itself; Scale grows a drawing around its pivot; and dropping an Engram on a Kinesis, or a Kinesis on a NeuroNode, is refused with a message.
 **Depends on:** 5.
 
+#### 9a. Resizing every node: **built** 2026-12-26, to be checked by hand
+
+*Alan, 2026-12-25 ([D82](../DECISIONS.md#d82-every-node-on-the-graph-can-be-resized)).*
+
+**Today:** only a Synapse can be resized (`graph_editor/node_resize.rs`). The Engram, Device and Kinesis nodes have a fixed width of 360, 290 and 280 points. The `nodes` table has a width and height for every node in it, but the Vizlet node is not in that table: its place is `node_x` and `node_y` in `vizlets`, and it has no size.
+**Produces:** edges and corners that drag, with the resize cursor, on the Engram, NeuroNode, Vizlet, Device and Kinesis nodes, and on the plugin field nodes until slice 13 removes them; rows that follow the node's width; a narrower Engram node to start with, about 280 points **(ours)**; each size saved with the Vizlet, for which the Vizlet node needs two new columns and so an upgrade script. Built so that a new kind of node gets it without code of its own, as far as that goes.
+**Removes or replaces:** The fixed widths, and the test `only_synapses_have_resize_grips`.
+**Must keep working:** Resizing a Synapse, and the sizes already saved. Moving a node by its title. Wires, pieces and sockets stay at the node's edge and can still be grabbed. Dragging the lines of a NeuroNode and of the Vizlet node. Folding a section. The number boxes on every node. The W and H boxes on the Vizlet node still set the window's size.
+**Done when:** each kind of node is made wider, narrower and taller by its edges and has the same size after a restart; one drag is one step of Undo; no node gets so small that something on it is cut off or out of reach; a new Engram's node is narrower than before with every shape's rows readable, a formula in a number box included; and resizing a node, the Vizlet node included, changes neither the drawing nor the Vizlet's window.
+**Depends on:** 9, 33.
+
 #### 10. Text box and Text canvas: **built** 2026-12-25, to be checked by hand
 
 **Today:** one Text shape.
@@ -717,7 +788,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 #### 13. Plugin node, with YouTube describing itself: todo
 
 **Today:** each YouTube field is its own node, from a list inside StarVizion.
-**Produces:** one description a plugin fills in (items, groups, types, how to use them, kind of effect, and what its connection needs); YouTube filling it in; the Plugin node built from it; the plugins as icons under Plugins in Input sources, and the node made by dragging one onto the graph; the connection opening under a streaming plugin's icon when it is clicked, in place of today's YouTube tab; the one-node-per-field nodes removed.
+**Produces:** one description a plugin fills in (items, groups, types, how to use them, kind of effect, and what its connection needs); YouTube filling it in; the Plugin node built from it; the plugins as icons under Plugins in Input sources, and the node made by dragging one onto the graph, which can be resized like every node (D82); the connection opening under a streaming plugin's icon when it is clicked, in place of today's YouTube tab; the one-node-per-field nodes removed.
 **Removes or replaces:** The nodes for single YouTube fields, the YouTube tab in the left pane, and the list of fields inside StarVizion.
 **Must keep working:** The connection, its messages and reconnecting; all of today's fields under the same names in formulas; the seconds of a Showing and the lines of a history, set on the node; the Try buttons and typing your own; the key, which is never logged. The public plugin interface is only added to, never changed in a way that breaks a plugin (`CLAUDE.md`).
 **Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, two YouTube nodes work in one graph, and YouTube can be connected and tried from its icon with no node on the graph.
@@ -734,7 +805,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 #### 15. Glia with opacity and drop shadow: todo
 
 **Today:** opacity and shadow are on the Engram, and the Synapse has its own Opacity property row.
-**Produces:** the Glia node with its piece, plugging into a Synapse only, and folding groups; overall opacity; drop shadow. Both leave the Engram and the Synapse.
+**Produces:** the Glia node with its piece, plugging into a Synapse only, and folding groups; resizing it like every node (D82); overall opacity; drop shadow. Both leave the Engram and the Synapse.
 **Removes or replaces:** Opacity and drop shadow on the Engram, and the Synapse's own Opacity property row with the name `engram.Opacity`. Glow, edge fade and gradient on the Engram stay until slices 17 and 18.
 **Must keep working:** How a shadow and opacity look now. Fill alpha and Outline alpha stay on the Engram. A Vizlet with a see-through background stays see-through. The ways to play (2.1).
 **Done when:** turning on the shadow's main switch shows it with no Signal on the property row; its other values come from the Glia; a number typed on the property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from the graph; one Glia gives two Engrams on a Synapse the same shadow, and a Signal can drive the opacity. **To check on screen, in all the ways to play:** a drop shadow and a half see-through drawing look right, without a box or an edge around them.
@@ -805,7 +876,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a setting follows another one, also while a Signal drives that one; settings that use each other in a circle are an error; a stick moves one point of a Path and leaves the others; a Path's points can switch from an upright to a lying layout.
 **Depends on:** 5, 6.
 
-#### 22b. Custom formula shape: **next**
+#### 22b. Custom formula shape: **built** 2026-12-26, to be checked by hand
 
 **Today:** planned as StarCalc 6.
 **Produces:** the read-only STARCALC section on the Engram's node (1.4). What StarCalc 6 describes: the **Custom formula** shape, its `x` and `y` over `t`, with `VizletWidth` and `VizletHeight` readable. Lines such as `BendAmount = 20` that set an Engram's own properties. Names the user adds to a custom shape's formula, each with a box and an In Synapse switch. `walkx()` and `walky()`. Untouched presets keep their built-in drawing.
@@ -879,7 +950,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a Vizlet can be made, turned on, renamed, duplicated, deleted and opened from its card, and LIBRARY and EDITOR swap in place and keep their state.
 **Depends on:** 3, 26a.
 
-#### 28. The Library: todo
+#### 28. The Library: **next**
 
 **Today:** not built.
 **Produces:** saving Vizlets and nodes to the User Library, read-only templates, previews as in 1.4, filters and search, in both the start screen's column and the editor's tab. Using an item makes a copy, with the + or by dragging the card. The Cortexes filter waits for slice 35.
@@ -954,7 +1025,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 #### 34. Cortexes in the graph: todo
 
 **Today:** a graph can store groups, but the editor cannot make them.
-**Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; opening and closing it; the closed box with its name, preview and sign of its parts; a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4; the wires inside it shown while it is open; copying it within a Vizlet and to another. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.
+**Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; opening and closing it; the closed box with its name, preview and sign of its parts; resizing the closed box like every node (D82); a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4; the wires inside it shown while it is open; copying it within a Vizlet and to another. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.
 **Removes or replaces:** The word group, in the program and in what is saved.
 **Must keep working:** The drawing does not change when a Cortex is made, opened, closed or ungrouped, and neither does the order in a NeuroNode. Nodes keep their names, settings and wires.
 **Done when:** a Device, a Synapse and an Engram fold into one box and still draw through a NeuroNode; two Signals from a Device left outside get a named piece each, and two drawings going out get one each; opening it gives back the same layout; the Synapse inside the closed Cortex plugs into another Synapse from its piece on the box, and a Kinesis there turns its drawing; and editing a copy in another Vizlet leaves the first unchanged; and that copy does not bring the two outside Signals along, but keeps an empty place for each that takes a new one.

@@ -34,6 +34,8 @@ pub(crate) enum Function {
     Format,
     Rgba,
     Dark,
+    WalkX,
+    WalkY,
 }
 
 /// How many arguments a function takes.
@@ -41,6 +43,8 @@ pub(crate) enum Function {
 pub enum Arity {
     Exactly(usize),
     AtLeast(usize),
+    /// How far along, then an X and a Y for each of two or more points.
+    AlongPoints,
 }
 
 impl Arity {
@@ -48,6 +52,7 @@ impl Arity {
         match self {
             Self::Exactly(n) => count == n,
             Self::AtLeast(n) => count >= n,
+            Self::AlongPoints => count >= 5 && !count.is_multiple_of(2),
         }
     }
 }
@@ -58,6 +63,7 @@ impl fmt::Display for Arity {
             Self::Exactly(1) => write!(f, "1 argument"),
             Self::Exactly(n) => write!(f, "{n} arguments"),
             Self::AtLeast(n) => write!(f, "{n} or more arguments"),
+            Self::AlongPoints => write!(f, "`t`, then an X and a Y for each of 2 or more points"),
         }
     }
 }
@@ -144,6 +150,8 @@ const BUILTINS: &[Builtin] = &[
     numbers("max", Arity::AtLeast(2), Function::Max),
     numbers("clamp", Arity::Exactly(3), Function::Clamp),
     numbers("map", Arity::Exactly(5), Function::Map),
+    numbers("walkx", Arity::AlongPoints, Function::WalkX),
+    numbers("walky", Arity::AlongPoints, Function::WalkY),
     Builtin {
         name: "smooth",
         arity: Arity::Exactly(2),

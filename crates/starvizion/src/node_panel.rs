@@ -251,6 +251,7 @@ pub fn engram(
     });
     let rows = EngramRows::new(engram, Place::Panel, fonts, size);
     section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
+    section(ui, "STARCALC", |ui| rows.starcalc(ui, engram));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()

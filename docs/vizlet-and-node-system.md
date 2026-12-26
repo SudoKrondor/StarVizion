@@ -174,6 +174,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 | Tick marks | `Count` 9, `Radius` 40, `TickLength` 6, `Thickness` 2, `StartAngle` 135, `Sweep` 270 (a gauge) |
 | Bracket corners | `Width` 60, `Height` 40, `CornerArmLength` 10, `Thickness` 2 |
 | Heart | `Size` 30, `WidthToHeightRatio` 1 |
+| Custom formula | `Steps` 240 (3 to 1000), `Closed` on, `Thickness` 2 (used when it is open), and values that can be taken off: `Size` 40, `Wobble` 0.25, `Petals` 6 |
 | Text box, Text canvas | `FontSize` 16, `Bold` off, `Italic` off, `TypeWriter` off, `TypeWriterSpeed` 20 (characters a second); the font family and alignment, and a Text box's words, are set on the Engram |
 
 The familiar names change only what differs: **Circle** (an Ellipse), **Square** (a Rectangle), **Rounded rectangle** (60 × 30, corner radius 8), **Capsule** (60 × 20, corner radius 10), **Bar** (a Rectangle 100 × 10; it grows from its centre, or from the pivot of its Kinesis), **Equal-sided triangle** (height 35), **Right triangle** (top point position −1), **Diamond** (4 sides, 30 wide), **Hexagon** (a Polygon), **Parallelogram** (both widths 50, top offset 15), **Curve** (bend 20), **Dashed line**, **Polyline** (a Path), **Closed outline**, **Half circle** (start 180, sweep 180), **Ring** (sweep 360), **Pie wedge** (start 270, sweep 90, thickness 20), **Arc band** (sweep 120, thickness 10), **X** (a Cross at 45) and **Chevron** (an Arrow with no shaft). Counts (`Sides`, `PointCount`, `Count`) are stored as numbers and rounded when drawn, at least 3 sides or points. A new Engram's look is filled, fully opaque, shown, with an outline thickness of 2 and no effects.
@@ -191,7 +192,7 @@ The familiar names change only what differs: **Circle** (an Ellipse), **Square**
 - Glow, edge fade and edge line are still not drawn (a later Render slice).
 - *Krondor, 2026-12-12, guards added while building; the count limit set to 100 by Alan the same day:* a count above 100 is drawn as 100; dashes whose dash and gap together are under 1 pixel, or that would cut a line into more than 10,000 dashes, or on a line that is not finite, are drawn as a solid line; so a setting a Synapse drives out of range cannot stall a window's drawing. The Selected Node panel keeps each setting in a range (`ui-layout.md`, Right Panel), and a setting never holds infinity or not-a-number. A closed Path whose edges cross itself fills only the part that can be cut into triangles; its edges are still drawn.
 
-**Formulas come with StarCalc slice 6** ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)): the formula an advanced user edits is added to Engrams once the sweep can evaluate and test it.
+**Every area has a formula to look at** (*built 2026-12-26, Refactor slice 22b, [D76](DECISIONS.md#d76-starcalc-in-both-editors)*): Ellipse, Rectangle, Triangle, Polygon, Trapezoid, Star, Arc, Cross, Arrow and Heart show the formula that gives the same outline, under STARCALC. It is only shown: the shape keeps its built-in drawing. Rounded corners are not in it. The shapes of points, of separate lines and of text have none, and say so.
 
 A Path's points are placed in a small drawing area in the Engram editor. Text (font and its attributes, a type-writer effect with its speed; see [Text Properties](#text-properties)) and, later, Bitmap are shape kinds of their own, not formula shapes. **Grid** comes later, not in the first set; Paths placed by a Motor Synapse stand in until then.
 
@@ -202,15 +203,16 @@ A Path's points are placed in a small drawing area in the Engram editor. Text (f
 
 ### Parametric Primitive
 
-> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22b of the [refactor brief](build-plan/refactor.md): this is the **Custom formula** shape. It reads only its own settings and names, the Vizlet's width and height, functions and signs. It reads no inputs, Variables or time: anything that moves goes through a Synapse.
+*Built 2026-12-26 as the **Custom formula** shape (Refactor slice 22b, [D76](DECISIONS.md#d76-starcalc-in-both-editors)). It starts as a flower.*
 
-*The Parametric Engram is an open capability (D26): Alan expects it to draw a great deal more than the fixed shapes, and how far it goes is worked out as StarCalc grows.*
+The user writes where the outline is, `x` and `y`, as `t` goes from 0 to 1, and StarVizion joins the points. What a formula can say is in [Parametric Evaluation](starcalc-expression-engine.md#parametric-evaluation).
 
-The general-purpose, expression-defined drawing tool. Rather than selecting a pre-defined shape, the user writes two StarCalc expressions — one for x, one for y — and the system evaluates them repeatedly across a parameter range, connecting the resulting points into a path.
+- **`Closed`** on: the outline goes back to its start and is filled and outlined as the other shapes are. Off: it is a line, `Thickness` wide.
+- **Values of the user's own,** such as `Spike`, are added by name. Each has a box and an In Synapse switch, so a Signal can drive it.
+- **Where it sits:** its box is what it draws, so without a Kinesis its middle is in the window's centre, wherever the formula puts it.
+- **An outline that crosses itself** is filled only in part, as a closed Path is.
 
-A parameter sweeps from a start value to an end value in a set number of evenly-spaced steps. At each step, the x and y expressions are evaluated with the parameter injected as a variable alongside all standard StarCalc variables (input bindings, window variables, time). The resulting points are connected as a continuous path. If the "closed" property is set, the last point connects back to the first, allowing a fill color.
-
-This primitive is the creative escape hatch for geometry — anything expressible as a mathematical path can be drawn with it. For raster art and images that cannot be described mathematically, the Bitmap primitive fills the same role.
+*Alan expects this shape to draw a great deal more than the fixed shapes (D26). How far it goes is worked out as StarCalc grows.* For pictures that no formula describes there is Bitmap.
 
 ### Bar Fill Options
 

@@ -46,6 +46,10 @@ switch for the moving dashes.
 the window except Settings, the colour picker, the second Kinesis or Glia question and the delete question, and every
 number box can be typed in, dragged and stepped.
 
+**Every node can be resized** by dragging its edges, with the resize cursor over them. The size is saved with the Vizlet and
+changes only the node, never the drawing or the Vizlet's window (Alan, 2026-12-25,
+[D82](DECISIONS.md#d82-every-node-on-the-graph-can-be-resized)).
+
 ## Two Views: Library and Editor
 
 > **Replaced for 0.5** by [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs) to [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane), in slices 26 to 28 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. The v2 mockup linked here is no longer the reference.
@@ -265,8 +269,13 @@ The text below describes what slice 3 built; where it differs, the list above ho
   font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps.
 - **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline colour (with "same as fill" once it has its own),
   Outline alpha.
-- **A click on a section's title folds it.** That is saved with the Vizlet. Both start open. With WHAT IT DRAWS folded, the
+- **A click on a section's title folds it.** That is saved with the Vizlet. These two start open. With WHAT IT DRAWS folded, the
   shape's name and size are left.
+- **STARCALC** (*built 2026-12-26, Refactor slice 22b, [D76](DECISIONS.md#d76-starcalc-in-both-editors)*)**:** the formula of the shape,
+  read only, or a line that says why it has none. It starts folded. For a **Custom formula** the text is typed in Selected Node, and what
+  is wrong stands under it in red, on the node too.
+- **Your value** (*slice 22b*)**,** the last row of a Custom formula's settings: type a name and press Add or Enter. The value gets a row
+  with a box, a × that takes it away, and an In Synapse switch. A name that is taken or means something else is refused, with the reason.
 - **Number boxes** are dragged left or right (2 points a step), stepped with the arrows at their end (held, they repeat) or the
   up and down keys, or clicked and typed in: Enter or a click elsewhere keeps the number, Escape the old one. A step is 1,
   or 0.05 for fractions; Shift makes it 10 times bigger, Alt 10 times finer.

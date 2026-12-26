@@ -34,6 +34,8 @@ pub struct Graph {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) replacements: Vec<Replacement>,
     pub vizlet_node_position: GraphPosition,
+    #[serde(default, skip_serializing_if = "GraphSize::is_usual")]
+    pub vizlet_node_size: GraphSize,
     pub(crate) next_node: u32,
 }
 
@@ -49,12 +51,22 @@ pub struct GraphPosition {
     pub y: f32,
 }
 
-/// The size a Synapse node was dragged to by its edges, inside its frame. It is never shown
-/// smaller than its title and row icons need.
+/// The size a node was dragged to by its edges, inside its frame (D82). It is never shown smaller
+/// than what it holds needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct GraphSize {
-    pub width: f32,
-    pub height: f32,
+    /// `None` until it is dragged wider or narrower: the usual width of its kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    /// `None` while the node is as tall as what it shows, so it shrinks when a section folds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+}
+
+impl GraphSize {
+    fn is_usual(&self) -> bool {
+        *self == GraphSize::default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,10 +74,8 @@ pub struct Node {
     pub id: NodeId,
     pub kind: NodeKind,
     pub position: GraphPosition,
-    /// `None` until the node is resized, and always for a node other than a Synapse: it fits what
-    /// it shows.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<GraphSize>,
+    #[serde(default, skip_serializing_if = "GraphSize::is_usual")]
+    pub size: GraphSize,
     /// Which of the rows in a Synapse's Synapse properties box show; all, and left out of the
     /// file, for every other node.
     #[serde(default, skip_serializing_if = "RowsView::is_all")]
@@ -83,6 +93,8 @@ pub enum Section {
     Draws,
     /// An Engram's LOOK.
     Look,
+    /// An Engram's STARCALC, folded at the start.
+    StarCalc,
     /// A Kinesis's TRANSFORM.
     Transform,
     /// A Kinesis's PIVOT.
@@ -221,13 +233,14 @@ impl Graph {
         self.next_node += 1;
         let folded = match kind {
             NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
+            NodeKind::Engram(_) => BTreeSet::from([Section::StarCalc]),
             _ => BTreeSet::new(),
         };
         self.nodes.push(Node {
             id,
             kind,
             position,
-            size: None,
+            size: GraphSize::default(),
             rows_view: RowsView::All,
             folded,
         });
@@ -454,12 +467,12 @@ impl Graph {
         Ok(())
     }
 
-    /// Sets the size a Synapse node was dragged to, or `None` for its usual size.
+    /// Sets the size a node was dragged to.
     ///
     /// # Errors
     ///
     /// [`GraphError::UnknownNode`] if the graph has no such node.
-    pub fn resize_node(&mut self, id: NodeId, size: Option<GraphSize>) -> Result<(), GraphError> {
+    pub fn resize_node(&mut self, id: NodeId, size: GraphSize) -> Result<(), GraphError> {
         let node = self
             .nodes
             .iter_mut()

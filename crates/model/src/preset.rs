@@ -1,4 +1,4 @@
-//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, and the familiar names that set a
+//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, the custom formula, and the familiar names that set a
 //! shape's values, such as Circle (an Ellipse with equal sides) and Hexagon (a Polygon with 6
 //! sides) (`docs/vizlet-and-node-system.md`, Shape Presets; D33).
 //!
@@ -6,7 +6,7 @@
 //! adjusts it. Lengths are logical pixels, angles degrees (0 right, 90 down).
 
 use crate::engram::{
-    EndCaps, Line, Path, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
+    Custom, EndCaps, Line, Path, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
 };
 use crate::point::Point;
 
@@ -40,6 +40,7 @@ pub const PRESETS: &[Preset] = &[
     shape("Heart", || Shape::Heart),
     shape("Text box", || Shape::TextBox(text("Text"))),
     shape("Text canvas", || Shape::TextCanvas(text(""))),
+    shape("Custom formula", custom),
     familiar("Circle", || Shape::Ellipse, &[]),
     familiar("Square", || Shape::Rectangle, &[]),
     familiar(
@@ -220,6 +221,12 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
             ("TypeWriterSpeed", Number(20.0)),
             ("WrapWidth", Number(0.0)),
         ],
+        // WHY: `Thickness` is only drawn while it is not closed.
+        Shape::Custom(_) => &[
+            ("Steps", Number(240.0)),
+            ("Closed", OnOff(true)),
+            ("Thickness", Number(2.0)),
+        ],
     }
 }
 
@@ -256,6 +263,21 @@ fn path() -> Shape {
     })
 }
 
+/// The formula a custom shape starts with: a flower, which reads [`CUSTOM_VALUES`].
+const CUSTOM_FORMULA: &str = "\
+r = Size * (1 + Wobble * sin(t * Petals * 2 * pi))
+x = cos(t * 2 * pi) * r
+y = sin(t * 2 * pi) * r";
+
+/// The values a custom shape starts with. They can be taken away, like any the user adds.
+const CUSTOM_VALUES: [(&str, f64); 3] = [("Size", 40.0), ("Wobble", 0.25), ("Petals", 6.0)];
+
+fn custom() -> Shape {
+    Shape::Custom(Custom {
+        formula: CUSTOM_FORMULA.to_owned(),
+    })
+}
+
 fn text(words: &str) -> Text {
     Text {
         content: words.to_owned(),
@@ -288,6 +310,10 @@ impl Preset {
                 .find(|setting| setting.name() == name)
                 .expect("every preset changes only settings its shape has (tested)");
             *setting = Setting::new(name, value);
+        }
+        if matches!(self.shape(), Shape::Custom(_)) {
+            let values = CUSTOM_VALUES.map(|(name, value)| Setting::new(name, Number(value)));
+            settings.extend(values);
         }
         settings
     }
@@ -324,12 +350,12 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_has_the_15_shapes_and_the_two_for_text() {
+    fn the_picker_has_the_15_shapes_the_two_for_text_and_the_custom_one() {
         let shapes: HashSet<_> = PRESETS
             .iter()
             .map(|preset| std::mem::discriminant(&preset.shape()))
             .collect();
-        assert_eq!(shapes.len(), 17);
+        assert_eq!(shapes.len(), 18);
     }
 
     #[test]

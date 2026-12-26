@@ -47,9 +47,9 @@ pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
-    EndCaps, Engram, EngramNumber, Gradient, GradientError, GradientStop, LOOK_PROPERTIES, Line,
-    Look, Paint, Path, Setting, SettingError, SettingValue, Shadow, Shape, ShapeKind, Text,
-    TextAlignment, TextGrowth,
+    Custom, EndCaps, Engram, EngramNumber, Gradient, GradientError, GradientStop, LOOK_PROPERTIES,
+    Line, Look, Paint, Path, Setting, SettingError, SettingValue, Shadow, Shape, ShapeKind, Text,
+    TextAlignment, TextGrowth, ValueNameError,
 };
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,

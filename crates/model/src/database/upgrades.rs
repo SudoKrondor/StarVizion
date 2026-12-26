@@ -56,6 +56,14 @@ const UPGRADES: &[Upgrade] = &[
         name: "0010__point_formulas",
         sql: include_str!("upgrades/0010__point_formulas.sql"),
     },
+    Upgrade {
+        name: "0011__vizlet_node_size",
+        sql: include_str!("upgrades/0011__vizlet_node_size.sql"),
+    },
+    Upgrade {
+        name: "0012__custom_shape",
+        sql: include_str!("upgrades/0012__custom_shape.sql"),
+    },
 ];
 
 /// What the name of every copy starts with.

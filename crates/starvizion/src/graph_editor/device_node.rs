@@ -25,10 +25,8 @@ use crate::graph_view::{GraphNode, Kind, PinRole, Source};
 use crate::input_sources::paint_status;
 use crate::theme;
 
-/// How wide what the node holds is (the mockup's).
-const WIDTH: f32 = 290.0;
-/// How wide its name can be in the title bar, beside the tag and the ×.
-pub(super) const TITLE_WIDTH: f32 = 190.0;
+/// The room the tag and the × take in the title bar beside the device's name.
+pub(super) const BESIDE_TITLE: f32 = 108.0;
 const SPACING: Vec2 = vec2(6.0, 4.0);
 const BAR: Vec2 = vec2(80.0, 8.0);
 const LAMP: f32 = 5.0;
@@ -68,8 +66,9 @@ impl Viewer<'_> {
             device: &device,
         };
         let rows = rows(snarl, node);
-        ui.allocate_ui_with_layout(vec2(WIDTH, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(WIDTH);
+        let width = self.inner_width(ui, &snarl[node]);
+        ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
             ui.spacing_mut().item_spacing = SPACING;
             self.device_line(ui, &shown);
             self.maybe_the_same(ui, &shown);
@@ -253,7 +252,7 @@ impl Viewer<'_> {
         }
         ui.label(RichText::new("Icon").weak());
         let picked = self.devices.icon(shown.device);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (icon, name) in ICONS {
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                 let mut colour = ui.visuals().text_color();

@@ -1,4 +1,4 @@
-//! What an expression may refer to: the inputs and locals of the NeuroNode or Synapse it belongs to,
+//! What an expression may refer to: the inputs and locals of the Synapse or Engram it belongs to,
 //! and the variables and constants StarCalc provides (the design doc's Variable Contract).
 
 use std::fmt;
@@ -65,7 +65,11 @@ const RESERVED_NAMES: [&str; 16] = [
     FieldOwner::Kinesis.name(),
 ];
 
-/// The inputs and locals one NeuroNode or Synapse defines, in order, which its expressions are
+/// The names of the window that only a Vizlet's formulas before Synapses could read. No formula reads
+/// them now, but they stay reserved, so a Synapse that uses one is told so.
+const WINDOW_NAMES: [&str; 5] = ["width", "height", "centerX", "centerY", "aspectRatio"];
+
+/// The inputs and locals one Synapse or Engram defines, in order, which its expressions are
 /// compiled against, and for a Synapse the fields its slots read as `engram.<name>` and
 /// `kinesis.<name>`.
 ///
@@ -89,11 +93,13 @@ struct Field {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
-    NeuroNode,
     /// Of the window only `VizletWidth` and `VizletHeight`, and no `t`.
     Synapse,
     /// `VizletWidth`, `VizletHeight` and the Engram's own settings, which are its inputs (D67).
     Engram,
+    /// The lines of an Engram's custom shape: what an Engram reads, `t`, and the lines above, which
+    /// are its locals (D76).
+    Shape,
 }
 
 /// A variable an expression reads, resolved to where its value will come from.
@@ -107,21 +113,13 @@ pub(crate) enum Variable {
     Field(usize),
     Width,
     Height,
-    CenterX,
-    CenterY,
-    AspectRatio,
     Time,
     DeltaTime,
-    /// `t`, the Parametric sweep parameter.
+    /// `t`, how far along a custom shape's outline a point is.
     SweepParameter,
 }
 
 impl Context {
-    /// A context for a NeuroNode's locals and properties, with window variables.
-    pub fn neuronode() -> Context {
-        Context::new(Owner::NeuroNode)
-    }
-
     /// A context for a Synapse's locals and outputs. Of the window it has only the Vizlet's size.
     pub fn synapse() -> Context {
         Context::new(Owner::Synapse)
@@ -133,6 +131,14 @@ impl Context {
         Context::new(Owner::Engram)
     }
 
+    /// The same context for the lines of the Engram's custom shape, which read `t` too.
+    pub(crate) fn of_shape(&self) -> Context {
+        Context {
+            owner: Owner::Shape,
+            ..self.clone()
+        }
+    }
+
     fn new(owner: Owner) -> Context {
         Context {
             owner,
@@ -142,7 +148,7 @@ impl Context {
         }
     }
 
-    /// Adds a named input: a NeuroNode's input pin or a Synapse's input.
+    /// Adds a named input: a Synapse's input or an Engram's setting.
     ///
     /// # Errors
     ///
@@ -256,8 +262,14 @@ impl Context {
         self.owner == Owner::Synapse
     }
 
+    /// Whether it is an Engram's, its custom shape's included.
     pub(crate) fn is_engram(&self) -> bool {
-        self.owner == Owner::Engram
+        matches!(self.owner, Owner::Engram | Owner::Shape)
+    }
+
+    /// Whether `t` can be read.
+    pub(crate) fn is_shape(&self) -> bool {
+        self.owner == Owner::Shape
     }
 
     /// The input or local with this name, and its type.
@@ -277,7 +289,7 @@ impl Context {
         if !lexer::is_name(name) {
             return Err(NameError::NotAName(name.to_owned()));
         }
-        if RESERVED_NAMES.contains(&name) {
+        if is_reserved(name) {
             return Err(NameError::Reserved(name.to_owned()));
         }
         if functions::is_function_name(name) {
@@ -299,16 +311,14 @@ pub(crate) fn vizlet_variable(name: &str) -> Option<Variable> {
     }
 }
 
-/// The window variable with this name, if it is one.
-pub(crate) fn window_variable(name: &str) -> Option<Variable> {
-    match name {
-        "width" => Some(Variable::Width),
-        "height" => Some(Variable::Height),
-        "centerX" => Some(Variable::CenterX),
-        "centerY" => Some(Variable::CenterY),
-        "aspectRatio" => Some(Variable::AspectRatio),
-        _ => None,
-    }
+/// Whether `name` is one of StarCalc's own words, so no input or local has it.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    RESERVED_NAMES.contains(&name)
+}
+
+/// Whether a Synapse is told that `name` is not for it: the window's old names, and `t`.
+pub(crate) fn is_never_in_synapse(name: &str) -> bool {
+    WINDOW_NAMES.contains(&name) || name == "t"
 }
 
 #[cfg(test)]
@@ -317,7 +327,7 @@ mod tests {
 
     #[test]
     fn every_reserved_name_is_refused_for_inputs_and_locals() {
-        let mut context = Context::neuronode();
+        let mut context = Context::synapse();
         for name in RESERVED_NAMES {
             let expected = Err(NameError::Reserved(name.to_owned()));
             assert_eq!(context.add_input(name, ValueType::Number), expected);
@@ -336,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_name_is_used_once_across_inputs_and_locals() {
-        let mut context = Context::neuronode();
+        let mut context = Context::synapse();
         context.add_input("wheel", ValueType::Number).unwrap();
         context.add_local("angle", ValueType::Number).unwrap();
         for name in ["wheel", "angle"] {
@@ -372,7 +382,7 @@ mod tests {
 
     #[test]
     fn names_follow_the_lexical_rules_and_are_case_sensitive() {
-        let mut context = Context::neuronode();
+        let mut context = Context::synapse();
         for name in ["", "my axis", "2x", "a.b", "é"] {
             let expected = Err(NameError::NotAName(name.to_owned()));
             assert_eq!(context.add_input(name, ValueType::Number), expected);

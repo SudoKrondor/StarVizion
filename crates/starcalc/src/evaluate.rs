@@ -67,17 +67,15 @@ pub(crate) struct Frame<'a> {
     pub(crate) locals: &'a [Kept],
     /// The fields of the Engram a slot runs for, in the context's order; empty outside a slot.
     pub(crate) engram: &'a [EngramValue<'a>],
-    /// The Vizlet window's width, which `VizletWidth` also reads, and from which `centerX` and
-    /// `aspectRatio` follow.
+    /// The Vizlet window's width: `VizletWidth`.
     pub(crate) width: f64,
-    /// The Vizlet window's height, which `VizletHeight` also reads, and from which `centerY` and
-    /// `aspectRatio` follow.
+    /// The Vizlet window's height: `VizletHeight`.
     pub(crate) height: f64,
     /// Seconds since the Vizlet started: `time`.
     pub(crate) time: f64,
     /// Seconds since the previous frame: `deltaTime`.
     pub(crate) delta_time: f64,
-    /// `t`, set while a Parametric primitive's `x` or `y` is swept and `None` otherwise.
+    /// `t`, set while a custom shape's outline is followed and `None` otherwise.
     pub(crate) sweep_parameter: Option<f64>,
 }
 
@@ -260,18 +258,15 @@ impl<'a> Evaluation<'_, 'a> {
             },
             Variable::Width => Value::Number(frame.width),
             Variable::Height => Value::Number(frame.height),
-            Variable::CenterX => Value::Number(frame.width / 2.0),
-            Variable::CenterY => Value::Number(frame.height / 2.0),
-            Variable::AspectRatio => Value::Number(frame.width / frame.height),
             Variable::Time => Value::Number(frame.time),
             Variable::DeltaTime => Value::Number(frame.delta_time),
             Variable::SweepParameter => Value::Number(
                 frame
                     .sweep_parameter
-                    .expect("a Parametric x or y is evaluated with t set"),
+                    .expect("a custom shape's lines are evaluated with t set"),
             ),
         };
-        // WHY: an input or a zero-height window can carry an infinite or NaN number, which must not
+        // WHY: an input or a window's size can carry an infinite or NaN number, which must not
         // pass through an expression that only reads it.
         if let Value::Number(number) = value {
             finite(number)?;
@@ -380,11 +375,33 @@ impl<'a> Evaluation<'_, 'a> {
                 let [from, to, factor] = self.numbers(args)?;
                 from + (to - from) * factor
             }
+            Function::WalkX => self.walk(args, 0)?,
+            Function::WalkY => self.walk(args, 1)?,
             Function::Rgba | Function::LerpColor | Function::Dark | Function::Format => {
                 unreachable!("`call` handles {function:?} itself")
             }
         };
         Ok(result)
+    }
+
+    /// `walkx` (`axis` 0) or `walky` (1) of `(t, x1, y1, x2, y2, ...)`: where one is after `t` of the
+    /// way round the closed outline through the points, each side taking as long as another. `t`
+    /// past 1 goes round again.
+    fn walk(&mut self, args: &'a [Node], axis: usize) -> Result<f64, Halt> {
+        let (along, points) = args.split_first().expect("compiled with its points");
+        let sides = points.len() / 2;
+        // WHY: a list of points is far shorter than where f64 loses whole numbers.
+        #[expect(clippy::cast_precision_loss, reason = "a formula has few points")]
+        let along = self.number(along)?.rem_euclid(1.0) * sides as f64;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "from 0 to the number of sides"
+        )]
+        let side = along.floor() as usize;
+        let from = self.number(&points[side % sides * 2 + axis])?;
+        let to = self.number(&points[(side + 1) % sides * 2 + axis])?;
+        Ok(from + (to - from) * along.fract())
     }
 
     /// `smooth(value, speed)`: moves its last output toward `value` by `1 - e^(-deltaTime / τ)` of
@@ -585,7 +602,7 @@ mod tests {
     static LOCALS: [Kept; 1] = [Kept::new(OwnedValue::Number(4.0))];
 
     fn context() -> Context {
-        let mut context = Context::neuronode();
+        let mut context = Context::synapse();
         context.add_input("a", ValueType::Number).unwrap();
         context.add_input("b", ValueType::Number).unwrap();
         context.add_input("fire", ValueType::Boolean).unwrap();
@@ -896,11 +913,8 @@ mod tests {
     #[test]
     fn window_and_time_variables_come_from_the_frame() {
         for (source, expected) in [
-            ("width", 800.0),
-            ("height", 600.0),
-            ("centerX", 400.0),
-            ("centerY", 300.0),
-            ("aspectRatio", 800.0 / 600.0),
+            ("VizletWidth", 800.0),
+            ("VizletHeight", 600.0),
             ("time", 2.0),
             ("deltaTime", 0.25),
         ] {
@@ -909,14 +923,23 @@ mod tests {
     }
 
     #[test]
-    fn t_comes_from_the_frame_in_a_sweep() {
-        let frame = Frame {
-            sweep_parameter: Some(0.75),
-            ..frame()
-        };
-        outcome("t * 2 + a", Expect::SweepPoint, &frame, |result| {
-            assert_eq!(result, Ok(Value::Number(2.0)));
-        });
+    fn walking_goes_round_the_points_and_starts_again() {
+        let square = "0, 0, 10, 0, 10, 20, 0, 20";
+        for (along, x, y) in [
+            ("0", 0.0, 0.0),
+            ("0.125", 5.0, 0.0),
+            ("0.25", 10.0, 0.0),
+            ("0.375", 10.0, 10.0),
+            ("0.875", 0.0, 10.0),
+            ("1", 0.0, 0.0),
+            ("1.125", 5.0, 0.0),
+            ("-0.125", 0.0, 10.0),
+            ("-1e-300", 0.0, 0.0),
+        ] {
+            assert_number(&format!("walkx({along}, {square})"), x);
+            assert_number(&format!("walky({along}, {square})"), y);
+        }
+        assert_number("walkx(0.5, 0, 0, a, 0)", 0.5);
     }
 
     #[test]
@@ -941,13 +964,11 @@ mod tests {
 
     #[test]
     fn a_non_finite_variable_fails_whatever_reads_it() {
-        let flat = Frame {
-            height: 0.0,
+        let endless = Frame {
+            height: f64::INFINITY,
             ..frame()
         };
-        assert_eq!(failure_in("aspectRatio", &flat), E::Infinite);
-        let empty = Frame { width: 0.0, ..flat };
-        assert_eq!(failure_in("aspectRatio", &empty), E::NotANumber);
+        assert_eq!(failure_in("VizletHeight", &endless), E::Infinite);
         let mut inputs = INPUTS;
         inputs[0] = Value::Number(f64::NAN);
         let broken = Frame {

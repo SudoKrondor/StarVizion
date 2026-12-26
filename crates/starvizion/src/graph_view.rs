@@ -52,9 +52,8 @@ pub struct GraphNode {
     pub mark: Option<String>,
     /// What a Synapse's box shows.
     pub synapse: Option<SynapseView>,
-    /// The size a Synapse was dragged to, inside its frame; `None` for its usual size, and for
-    /// every other node, which fits what it shows.
-    pub size: Option<GraphSize>,
+    /// The size the node was dragged to, inside its frame (D82).
+    pub size: GraphSize,
 }
 
 /// A Synapse node's box (D48).
@@ -317,11 +316,7 @@ pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, de
     let vizlet_node = describe_vizlet(vizlet, library);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
     for node in graph.nodes() {
-        let mut described = describe(node, graph, library, analysis.as_ref(), devices, size);
-        // WHY: only a Synapse is resized (Alan, 2026-12-18); the rest fit what they show.
-        if described.synapse.is_some() {
-            described.size = node.size;
-        }
+        let described = describe(node, graph, library, analysis.as_ref(), devices, size);
         put(snarl, &mut shown, node.position, described);
     }
     lay_wires(snarl, graph, &shown);
@@ -594,7 +589,7 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
         outputs: Vec::new(),
         mark: None,
         synapse: None,
-        size: None,
+        size: vizlet.graph.vizlet_node_size,
     }
 }
 
@@ -628,7 +623,7 @@ fn describe(
             outputs: device_pins(node, device, graph, devices),
             mark: device_mark(node.id, device, graph, devices),
             synapse: None,
-            size: None,
+            size: node.size,
         },
         NodeKind::Source(signal) => {
             let outputs = signal.value_type().map(|value_type| GraphPin {
@@ -650,7 +645,7 @@ fn describe(
                 outputs: outputs.into_iter().collect(),
                 mark: None,
                 synapse: None,
-                size: None,
+                size: node.size,
             }
         }
         NodeKind::Synapse(item) => {
@@ -666,7 +661,7 @@ fn describe(
                     outputs: Vec::new(),
                     mark: None,
                     synapse: None,
-                    size: None,
+                    size: node.size,
                 };
             };
             let (inputs, outputs, view) = synapse_pins(synapse, node.id, graph, library, size);
@@ -681,7 +676,7 @@ fn describe(
                 outputs,
                 mark: None,
                 synapse: Some(view),
-                size: None,
+                size: node.size,
             }
         }
         NodeKind::Engram(item) => GraphNode {
@@ -695,7 +690,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
-            size: None,
+            size: node.size,
         },
         NodeKind::Kinesis(item) => GraphNode {
             source,
@@ -711,7 +706,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
-            size: None,
+            size: node.size,
         },
         NodeKind::NeuroNode(item) => GraphNode {
             source,
@@ -739,7 +734,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
-            size: None,
+            size: node.size,
         },
     }
 }

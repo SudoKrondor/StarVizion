@@ -9,7 +9,7 @@ use crate::evaluate::{Frame, Halt, Value};
 
 /// The settings an Engram's formulas may read, in the order their values are given in.
 #[derive(Debug, Clone)]
-pub struct EngramSettings(Context);
+pub struct EngramSettings(pub(crate) Context);
 
 #[derive(Debug, Clone)]
 pub struct EngramFormula(CompiledExpr);

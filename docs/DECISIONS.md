@@ -1958,6 +1958,22 @@ ending `.svcortex` for export.
 - `smooth()` and `rising()` are not available in an Engram. Cells of a Grid are set by count or by size.
 - Try it has sliders and test events, and never changes the real Signals.
 
+**How the Custom formula shape is built** (*2026-12-26, Refactor slice 22b; our picks, for Alan to change*)
+
+- **The text is typed in a plain field in Selected Node.** On the node, and for every preset, a formula is read only until slice 23.
+- **`t` always goes from 0 to 1,** in `Steps` steps: 3 to 1000, 240 to start with. Filling 1000 points takes 1 to 2 ms and 2000 over 4 ms,
+  so more would slow a window down.
+- **A line that names a setting sets it,** and is the same value as in its box. Other lines are values for the lines below. A name is
+  used once.
+- **Values the user adds are numbers only,** start at 0 and take any number from -10000 to 10000. Their names may not be a word of StarCalc, a
+  setting or property of an Engram or a Kinesis, `x`, `y` or `t`. `Size`, `Wobble` and `Petals` of the flower it starts as are such values.
+- **Open** it is a line with a `Thickness`; closed it is an area.
+- **`walkx()` and `walky()`** go around two or more points and back to the first, with an equal part of `t` for each side.
+- **A wrong formula draws nothing** and is in Problems. One that fails only for what a Signal gives is drawn as without the Signal, and is
+  in Problems too.
+- **A preset's formula gives the same outline as its built-in drawing,** checked by a test. The Rectangle's and the Polygon's leave rounded
+  corners out, and say so.
+
 **Replaces:** `engram.X` and `engram.Glow` (D33, D48), shape formulas that read inputs and time
 (`starcalc-expression-engine.md`), and "editable shape formulas are not needed yet" (D36).
 
@@ -2077,3 +2093,24 @@ steps, Alt finer ones.
 **Replaces:** D11; D34's tear-off, until after 0.5; the Overlay switch (D18, D32).
 
 **Ideas for after 0.5** are in the plan, [section 2.8](StarVizion-Refactor-Plan.md#28-after-version-05).
+
+## D82. Every node on the graph can be resized
+
+*Alan, 2026-12-25.*
+
+**Decided**
+
+- **Every kind of node is resized by dragging its edges,** as the Synapse is: Engram, NeuroNode, Vizlet, Device and Kinesis,
+  and every new kind from the slice that builds it, such as Plugin, Glia and a closed Cortex. The pointer over an edge
+  shows the resize cursor.
+- **The size is saved with the Vizlet,** and is the same after a restart.
+- **It is only the size of the node on the graph.** It never changes the size of a drawing or of the Vizlet's window.
+- **An Engram's node starts narrower** than the 360 points it has had since slice 4, which came from the mockup.
+
+**Chosen for the plan:** corners can be dragged too, and a node stops at the smallest size its contents need, both as on the
+Synapse. The Engram's node starts at 288 points, the width of the Kinesis's. A node nobody has resized keeps its
+usual size.
+
+**Replaces:** that only a Synapse can be resized and every other node fits what it shows (Alan, 2026-12-18).
+
+Built in slice 9a of the [refactor brief](build-plan/refactor.md).

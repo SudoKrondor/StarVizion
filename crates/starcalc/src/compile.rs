@@ -9,20 +9,17 @@ use crate::functions::{self, Function, Signature};
 use crate::lexer::FieldOwner;
 use crate::parser::{self, BinaryOp, Expr, ExprKind, UnaryOp};
 
-/// What an expression is written for, which decides the type it must produce and whether `t`,
-/// `engram.<name>`, `smooth()` and `rising()` are available.
+/// What an expression is written for, which decides the type it must produce and whether
+/// `engram.<name>` is available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expect {
     /// A local: any type, which [`CompiledExpr::result_type`] reports.
     Any,
-    /// A NeuroNode property or a Synapse output of this type.
+    /// A Synapse output or a number of an Engram, of this type.
     Type(ValueType),
     /// A Synapse slot of this type, run once for each Engram on the Object pins, which may read
     /// that Engram's fields as `engram.<name>` (D33). Only with a Synapse's [`Context`].
     Slot(ValueType),
-    /// A Parametric primitive's `x` or `y`: a number, with `t` available and `smooth()` and
-    /// `rising()` not.
-    SweepPoint,
 }
 
 /// An expression that has been checked and is ready to evaluate. Its names are resolved to the
@@ -72,7 +69,7 @@ impl CompiledExpr {
     /// # Panics
     ///
     /// If `frame` does not match the context the expression was compiled against (a missing or
-    /// wrongly typed input or local, or no `t` for a Parametric `x` or `y`), or if `memory` was not
+    /// wrongly typed input or local, or no `t` for a line of a custom shape), or if `memory` was not
     /// made by this expression's [`CompiledExpr::memory`].
     pub(crate) fn evaluate<'a>(
         &'a self,
@@ -117,7 +114,6 @@ pub fn compile(
     let span = expr.span;
     let mut checker = Checker {
         context,
-        in_sweep: expect == Expect::SweepPoint,
         in_slot,
         smooth_calls: 0,
         rising_calls: 0,
@@ -126,7 +122,6 @@ pub fn compile(
     let expected = match expect {
         Expect::Any => result_type,
         Expect::Type(expected) | Expect::Slot(expected) => expected,
-        Expect::SweepPoint => ValueType::Number,
     };
     if result_type != expected {
         let kind = CompileErrorKind::ResultType {
@@ -228,8 +223,6 @@ type Checked = Result<(Node, ValueType), CompileError>;
 
 struct Checker<'a> {
     context: &'a Context,
-    /// Compiling a Parametric `x` or `y`.
-    in_sweep: bool,
     /// Compiling a Synapse slot, which may read `engram.<name>` and `kinesis.<name>`.
     in_slot: bool,
     /// The `smooth()` calls checked so far, which number their memory slots.
@@ -268,12 +261,17 @@ impl Checker<'_> {
         if let Some(variable) = context::vizlet_variable(&name) {
             return number(variable);
         }
+        if self.context.is_shape() && name == "t" {
+            return number(Variable::SweepParameter);
+        }
         if self.context.is_engram() && !matches!(name.as_str(), "pi" | "e") {
             if let Some((variable, value_type)) = self.context.find(&name) {
                 return Ok((Node::Variable(variable), value_type));
             }
             let kind = if functions::is_function_name(&name) {
                 CompileErrorKind::FunctionWithoutCall(name)
+            } else if self.context.is_shape() && !context::is_reserved(&name) {
+                CompileErrorKind::UnknownInShape(name)
             } else {
                 CompileErrorKind::NotInEngram(name)
             };
@@ -290,17 +288,13 @@ impl Checker<'_> {
             "e" => return Ok((Node::Number(std::f64::consts::E), ValueType::Number)),
             "time" => return number(Variable::Time),
             "deltaTime" => return number(Variable::DeltaTime),
-            "t" => return self.sweep_parameter(span),
             _ => {}
         }
-        if let Some(variable) = context::window_variable(&name) {
-            if self.context.is_synapse() {
-                return Err(CompileError::new(
-                    CompileErrorKind::NotInSynapse(name),
-                    span,
-                ));
-            }
-            return number(variable);
+        if context::is_never_in_synapse(&name) {
+            return Err(CompileError::new(
+                CompileErrorKind::NotInSynapse(name),
+                span,
+            ));
         }
         if let Some((variable, value_type)) = self.context.find(&name) {
             return Ok((Node::Variable(variable), value_type));
@@ -349,18 +343,6 @@ impl Checker<'_> {
                 CompileErrorKind::UnknownKinesisField { found, meant }
             }
         }
-    }
-
-    fn sweep_parameter(&self, span: Span) -> Checked {
-        if self.context.is_synapse() {
-            let kind = CompileErrorKind::NotInSynapse("t".to_owned());
-            return Err(CompileError::new(kind, span));
-        }
-        if !self.in_sweep {
-            let kind = CompileErrorKind::SweepParameterOutsideSweep;
-            return Err(CompileError::new(kind, span));
-        }
-        Ok((Node::Variable(Variable::SweepParameter), ValueType::Number))
     }
 
     fn unary(&mut self, op: UnaryOp, operand: Expr, span: Span) -> Checked {
@@ -451,10 +433,6 @@ impl Checker<'_> {
         let (function, result_type) = match builtin.signature {
             Signature::Lerp => return self.lerp(args),
             Signature::Dark => return self.dark(args),
-            Signature::Smooth | Signature::Rising if self.in_sweep => {
-                let kind = CompileErrorKind::RemembersInSweep(builtin.name);
-                return Err(CompileError::new(kind, name_span));
-            }
             Signature::Smooth | Signature::Rising if self.context.is_engram() => {
                 let kind = CompileErrorKind::NotInEngram(format!("{}()", builtin.name));
                 return Err(CompileError::new(kind, name_span));
@@ -609,9 +587,9 @@ mod tests {
     use CompileErrorKind as K;
     use ValueType::{Boolean, Color, Number, Text};
 
-    /// A NeuroNode with one input of each type.
-    fn neuronode() -> Context {
-        let mut context = Context::neuronode();
+    /// A Synapse with one input of each type.
+    fn synapse() -> Context {
+        let mut context = Context::synapse();
         context.add_input("wheel", Number).unwrap();
         context.add_input("fire", Boolean).unwrap();
         context.add_input("tint", Color).unwrap();
@@ -620,7 +598,7 @@ mod tests {
     }
 
     fn type_of(source: &str) -> ValueType {
-        compile(source, &neuronode(), Expect::Any)
+        compile(source, &synapse(), Expect::Any)
             .unwrap_or_else(|error| panic!("{source:?}: {error}"))
             .result_type()
     }
@@ -631,7 +609,7 @@ mod tests {
     }
 
     fn error(source: &str) -> (CompileErrorKind, Span) {
-        error_in(source, &neuronode(), Expect::Any)
+        error_in(source, &synapse(), Expect::Any)
     }
 
     fn span(start: usize, end: usize) -> Span {
@@ -649,11 +627,8 @@ mod tests {
             ("e", Number),
             ("time", Number),
             ("deltaTime", Number),
-            ("width", Number),
-            ("height", Number),
-            ("centerX", Number),
-            ("centerY", Number),
-            ("aspectRatio", Number),
+            ("VizletWidth", Number),
+            ("VizletHeight", Number),
             ("wheel", Number),
             ("fire", Boolean),
             ("tint", Color),
@@ -665,13 +640,13 @@ mod tests {
 
     #[test]
     fn constants_fold_to_their_values() {
-        let compiled = compile("pi", &neuronode(), Expect::Any).unwrap();
+        let compiled = compile("pi", &synapse(), Expect::Any).unwrap();
         assert_eq!(compiled.root, Node::Number(std::f64::consts::PI));
     }
 
     #[test]
     fn a_local_sees_only_the_locals_above_it() {
-        let mut context = neuronode();
+        let mut context = synapse();
         let first = compile("wheel * 450", &context, Expect::Any).unwrap();
         context.add_local("angle", first.result_type()).unwrap();
         assert_eq!(
@@ -812,6 +787,8 @@ mod tests {
             ("length", Arity::Exactly(2)),
             ("min", Arity::AtLeast(2)),
             ("max", Arity::AtLeast(2)),
+            ("walkx", Arity::AlongPoints),
+            ("walky", Arity::AlongPoints),
             ("clamp", Arity::Exactly(3)),
             ("map", Arity::Exactly(5)),
             ("lerp", Arity::Exactly(3)),
@@ -834,6 +811,7 @@ mod tests {
             let (fewest, too_many) = match arity {
                 Arity::Exactly(n) => (n, Some(n + 1)),
                 Arity::AtLeast(n) => (n, None),
+                Arity::AlongPoints => (5, Some(6)),
             };
             type_of(&call(name, fewest));
             let mut wrong = vec![fewest - 1];
@@ -930,34 +908,20 @@ mod tests {
     }
 
     #[test]
-    fn t_smooth_and_rising_follow_the_parametric_rules() {
-        let context = neuronode();
-        let sweep = compile(
-            "cos(t) * centerX + smooth(wheel, 2) * 0",
-            &context,
-            Expect::Any,
-        );
-        assert_eq!(sweep.unwrap_err().kind(), &K::SweepParameterOutsideSweep);
-        assert!(compile("cos(t) * centerX", &context, Expect::SweepPoint).is_ok());
-        assert!(compile("smooth(wheel, 2)", &context, Expect::Any).is_ok());
-        assert_eq!(
-            error_in("1 + smooth(wheel, 2)", &context, Expect::SweepPoint),
-            (K::RemembersInSweep("smooth"), span(4, 10))
-        );
-        assert_eq!(
-            error_in("rising(fire) ? t : 0", &context, Expect::SweepPoint),
-            (K::RemembersInSweep("rising"), span(0, 6))
-        );
-        assert_eq!(
-            error_in("t > 1", &context, Expect::SweepPoint),
-            (
-                K::ResultType {
-                    expected: Number,
-                    found: Boolean
-                },
-                span(0, 5)
-            )
-        );
+    fn t_is_only_for_the_lines_of_a_shape_and_nothing_there_remembers() {
+        let mut engram = Context::engram();
+        engram.add_input("Radius", Number).unwrap();
+        let refused = |name: &str| K::NotInEngram(name.to_owned());
+        assert_eq!(error_in("t", &engram, Expect::Any).0, refused("t"));
+        let shape = engram.of_shape();
+        assert!(compile("cos(t * 2 * pi) * Radius", &shape, Expect::Type(Number)).is_ok());
+        for (source, name) in [
+            ("smooth(t, 1)", "smooth()"),
+            ("rising(t > 0)", "rising()"),
+            ("time", "time"),
+        ] {
+            assert_eq!(error_in(source, &shape, Expect::Any).0, refused(name));
+        }
     }
 
     #[test]
@@ -971,12 +935,10 @@ mod tests {
         );
         assert!(output.is_ok());
         for name in ["width", "height", "centerX", "centerY", "aspectRatio", "t"] {
-            for expect in [Expect::Any, Expect::SweepPoint] {
-                assert_eq!(
-                    error_in(name, &context, expect),
-                    (K::NotInSynapse(name.to_owned()), span(0, name.len()))
-                );
-            }
+            assert_eq!(
+                error_in(name, &context, Expect::Any),
+                (K::NotInSynapse(name.to_owned()), span(0, name.len()))
+            );
         }
     }
 
@@ -1095,9 +1057,9 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "only a Synapse has slots")]
-    fn a_neuronode_has_no_slots() {
+    fn an_engram_has_no_slots() {
         // WHY: `compile` panics before it returns anything to look at.
-        let _ = compile("1", &neuronode(), Expect::Slot(Number));
+        let _ = compile("1", &Context::engram(), Expect::Slot(Number));
     }
 
     #[test]
@@ -1120,7 +1082,7 @@ mod tests {
     #[test]
     fn reports_whether_it_ticks() {
         for (source, expected) in [
-            ("wheel * width", false),
+            ("wheel * VizletWidth", false),
             ("sin(time)", true),
             ("wheel + deltaTime", true),
             ("fire ? 1 : -time", true),
@@ -1129,7 +1091,7 @@ mod tests {
             ("fire ? 0 : smooth(wheel, 2)", true),
             ("rising(fire)", true),
         ] {
-            let compiled = compile(source, &neuronode(), Expect::Any).unwrap();
+            let compiled = compile(source, &synapse(), Expect::Any).unwrap();
             assert_eq!(compiled.ticks(), expected, "{source}");
         }
     }
@@ -1138,7 +1100,7 @@ mod tests {
     fn each_smooth_and_rising_call_has_its_own_slot() {
         let compiled = compile(
             "smooth(wheel, 1) + (rising(fire) ? smooth(smooth(wheel, 2), 3) : 0)",
-            &neuronode(),
+            &synapse(),
             Expect::Any,
         )
         .unwrap();
@@ -1176,7 +1138,7 @@ mod tests {
     #[test]
     fn errors_display_as_editor_messages() {
         let message = |source| {
-            compile(source, &neuronode(), Expect::Any)
+            compile(source, &synapse(), Expect::Any)
                 .unwrap_err()
                 .to_string()
         };
@@ -1191,15 +1153,8 @@ mod tests {
             "`min` takes 2 or more arguments, found 1"
         );
         assert_eq!(
-            message("t"),
-            "`t` is only available in a Parametric x and y"
-        );
-        let in_sweep = compile("smooth(t, 1)", &neuronode(), Expect::SweepPoint)
-            .unwrap_err()
-            .to_string();
-        assert_eq!(
-            in_sweep,
-            "`smooth()` cannot be used in a Parametric x or y; use it in a Variable"
+            message("walkx(0, 1, 2, 3)"),
+            "`walkx` takes `t`, then an X and a Y for each of 2 or more points, found 4"
         );
     }
 }

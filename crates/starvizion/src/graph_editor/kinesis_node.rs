@@ -18,9 +18,6 @@ use crate::kinesis_rows::{self, KinesisRows};
 use crate::pieces::PieceLook;
 use crate::synapse_rows;
 
-/// How wide what the node holds is.
-const WIDTH: f32 = 280.0;
-
 const SYNAPSES_ONLY: &str =
     "A Kinesis plugs into a Synapse only. The Synapse goes into the NeuroNode.";
 const NOT_AN_ENGRAM: &str = "An Engram does not plug into a Kinesis. Plug both into a Synapse.";
@@ -40,19 +37,20 @@ impl Viewer<'_> {
         snarl: &Snarl<GraphNode>,
         pin: OutPinId,
     ) -> PieceLook {
+        let width = self.inner_width(ui, &snarl[pin.node]);
         let Some((node, before)) = self.kinesis_at(snarl[pin.node].source) else {
-            return self.output_piece(ui, snarl, pin, WIDTH);
+            return self.output_piece(ui, snarl, pin, width);
         };
         let mut kinesis = before.clone();
         let layout = Layout::top_down(Align::Min);
         let look = ui
-            .allocate_ui_with_layout(vec2(WIDTH, 0.0), layout, |ui| {
-                ui.set_width(WIDTH);
+            .allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+                ui.set_width(width);
                 let piece = Layout::right_to_left(Align::Center);
-                let size = vec2(WIDTH, ui.spacing().interact_size.y);
+                let size = vec2(width, ui.spacing().interact_size.y);
                 let look = ui
                     .allocate_ui_with_layout(size, piece, |ui| {
-                        self.output_piece(ui, snarl, pin, WIDTH)
+                        self.output_piece(ui, snarl, pin, width)
                     })
                     .inner;
                 self.kinesis_sections(ui, node, &mut kinesis);

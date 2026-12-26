@@ -1,5 +1,5 @@
 //! An Engram's node (Refactor 4): Visible and its piece on one line under the title, then its
-//! sections WHAT IT DRAWS and LOOK, which fold. Each property has an In Synapse switch (D66). The
+//! sections WHAT IT DRAWS, LOOK and STARCALC, which fold. Each property has an In Synapse switch (D66). The
 //! rows are the Selected Node panel's (`engram_rows.rs`), and a change goes into the library at
 //! once, so the panel shows it too.
 //!
@@ -15,9 +15,6 @@ use crate::graph_view::{GraphNode, Source};
 use crate::pieces::PieceLook;
 use crate::synapse_rows;
 
-/// How wide what the node holds is (the mockup's).
-const WIDTH: f32 = 360.0;
-
 impl Viewer<'_> {
     /// All of an Engram's node under its title. Returns its piece.
     pub(super) fn engram_body(
@@ -26,14 +23,15 @@ impl Viewer<'_> {
         snarl: &Snarl<GraphNode>,
         pin: OutPinId,
     ) -> PieceLook {
+        let width = self.inner_width(ui, &snarl[pin.node]);
         let Some((node, before)) = self.engram_at(snarl[pin.node].source) else {
-            return self.output_piece(ui, snarl, pin, WIDTH);
+            return self.output_piece(ui, snarl, pin, width);
         };
         let mut engram = before.clone();
         let layout = Layout::top_down(Align::Min);
         let look = ui
-            .allocate_ui_with_layout(vec2(WIDTH, 0.0), layout, |ui| {
-                ui.set_width(WIDTH);
+            .allocate_ui_with_layout(vec2(width, 0.0), layout, |ui| {
+                ui.set_width(width);
                 let look = ui
                     .horizontal(|ui| {
                         EngramRows::new(&engram, Place::Node, self.fonts, self.size())
@@ -46,7 +44,8 @@ impl Viewer<'_> {
                     })
                     .inner;
                 let summary = snarl[pin.node].summary.as_deref();
-                self.engram_sections(ui, node, &mut engram, summary);
+                let right = ui.max_rect().left() + width;
+                self.engram_sections(ui, (node, right), &mut engram, summary);
                 look
             })
             .inner;
@@ -72,15 +71,15 @@ impl Viewer<'_> {
         Some((node, self.library.engram(engram)?.clone()))
     }
 
-    /// WHAT IT DRAWS and LOOK. Folded, the first leaves `summary`, the shape's name and size.
+    /// WHAT IT DRAWS, LOOK and STARCALC, left of `right`. Folded, the first leaves `summary`, the shape's name and size.
     fn engram_sections(
         &mut self,
         ui: &mut Ui,
-        node: NodeId,
+        (node, right): (NodeId, f32),
         engram: &mut Engram,
         summary: Option<&str>,
     ) {
-        let rows = EngramRows::new(engram, Place::Node, self.fonts, self.size());
+        let rows = EngramRows::new(engram, Place::Node, self.fonts, self.size()).up_to(right);
         if self.section(ui, node, Section::Draws, "").open {
             rows.what_it_draws(ui, engram);
         } else if let Some(summary) = summary {
@@ -88,6 +87,9 @@ impl Viewer<'_> {
         }
         if self.section(ui, node, Section::Look, "").open {
             rows.look(ui, engram);
+        }
+        if self.section(ui, node, Section::StarCalc, "").open {
+            rows.starcalc(ui, engram);
         }
     }
 
@@ -146,6 +148,7 @@ fn title(section: Section) -> &'static str {
     match section {
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",
+        Section::StarCalc => "STARCALC",
         Section::Transform => "TRANSFORM",
         Section::Pivot => "PIVOT",
         Section::Axes => "AXES",
@@ -531,5 +534,195 @@ mod tests {
         assert!(matches!(engram(&bench, node).shape(), Shape::TextBox(_)));
         let synapse = bench.library.synapse(id).unwrap();
         assert_eq!(synapse.slots.formula(FIELD_CANVAS), None);
+    }
+
+    #[test]
+    fn every_shape_fits_a_node_at_its_usual_and_its_smallest_width() {
+        for preset in PRESETS {
+            let (mut bench, node) = bench(preset.name());
+            let mut engram = engram(&bench, node);
+            engram.look.outline_color = Some(starvizion_model::Rgba::WHITE);
+            bench.library.insert_engram(engram);
+            for (asked, width) in [(None, 288.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
+                bench.set_width(node, asked);
+                let inside = bench.inside(node);
+                let name = preset.name();
+                assert!(
+                    (inside - width).abs() < 0.6,
+                    "{name}: {inside}, not {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_formula_typed_on_a_node_at_its_smallest_does_not_widen_it_and_has_more_room_on_a_wide_one()
+    {
+        for (preset, name) in [("Rectangle", "Width"), ("Path", "P2X"), ("Line", "StartX")] {
+            let (mut bench, node) = bench(preset);
+            let mut typed = Vec::new();
+            for width in [278.0, 520.0] {
+                bench.set_width(node, Some(width));
+                let middle = box_rect(&bench, node, name).unwrap().center();
+                bench.click_screen(middle);
+                bench.frame(Vec::new());
+                bench.type_text("VizletWidth / 2 + VizletHeight / 2");
+                for _ in 0..4 {
+                    bench.frame(Vec::new());
+                }
+                assert!((bench.inside(node) - width).abs() < 1.5, "{preset}");
+                let id = engram_rows::number_id(&engram(&bench, node), Place::Node, name);
+                typed.push(rect_of(&bench, id.with("typed")).unwrap().width());
+                bench.press(Key::Escape);
+            }
+            assert!(typed[1] > typed[0] + 100.0, "{preset}: {typed:?}");
+        }
+    }
+
+    #[test]
+    fn a_widened_node_still_shrinks_when_a_section_folds() {
+        let (mut bench, node) = bench("Rectangle");
+        bench.set_width(node, Some(400.0));
+        let id = Id::unique(("node_frame", bench.document.vizlet.id(), Source::Node(node)));
+        let height = |bench: &Bench| -> f32 {
+            let frame: Rect = bench.context.data(|data| data.get_temp(id)).unwrap();
+            frame.height()
+        };
+        let open = height(&bench);
+        let graph = &mut bench.document.vizlet.graph;
+        graph.toggle_section(node, Section::Look).unwrap();
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        assert!(height(&bench) < open - 80.0);
+
+        let graph = &mut bench.document.vizlet.graph;
+        graph.toggle_section(node, Section::Draws).unwrap();
+        bench.set_width(node, Some(1.0));
+        let folded = bench.inside(node);
+        assert!((folded - 180.0).abs() < 0.6, "{folded}");
+    }
+
+    /// Opens or folds a section of `node`, and waits until it is drawn so.
+    fn toggle(bench: &mut Bench, node: NodeId, section: Section) {
+        let graph = &mut bench.document.vizlet.graph;
+        graph.toggle_section(node, section).unwrap();
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+    }
+
+    #[test]
+    fn starcalc_starts_folded_and_opened_keeps_the_nodes_width_for_every_shape() {
+        for preset in PRESETS {
+            let (mut bench, node) = bench(preset.name());
+            let folded = &bench.document.vizlet.graph.node(node).unwrap().folded;
+            assert!(folded.contains(&Section::StarCalc));
+            toggle(&mut bench, node, Section::StarCalc);
+            for (asked, width) in [(None, 288.0), (Some(1.0), 278.0), (Some(500.0), 500.0)] {
+                bench.set_width(node, asked);
+                let inside = bench.inside(node);
+                let name = preset.name();
+                assert!((inside - width).abs() < 0.6, "{name}: {inside}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_name_and_a_wrong_one_keep_the_nodes_width() {
+        let (mut bench, node) = bench("Custom formula");
+        let mut flower = engram(&bench, node);
+        flower
+            .add_value("AVeryLongNameForAValueOfMyOwnXYZ")
+            .unwrap();
+        bench.library.insert_engram(flower);
+        type_name(&mut bench, node, "Colour");
+        for (asked, width) in [(None, 288.0), (Some(1.0), 278.0)] {
+            bench.set_width(node, asked);
+            assert!((bench.inside(node) - width).abs() < 0.6);
+        }
+    }
+
+    /// Types `name` in the field for a value of the user's own, without entering it.
+    fn type_name(bench: &mut Bench, node: NodeId, name: &str) {
+        let id = engram_rows::your_value_id(&engram(bench, node), Place::Node);
+        let at = rect_of(bench, id).unwrap().center();
+        bench.click_screen(at);
+        bench.frame(Vec::new());
+        bench.type_text(name);
+        bench.frame(Vec::new());
+    }
+
+    #[test]
+    fn a_value_is_added_on_the_node_set_in_its_box_switched_on_and_taken_away() {
+        let (mut bench, node) = bench("Custom formula");
+        type_name(&mut bench, node, "sin");
+        bench.press(Key::Enter);
+        assert_eq!(
+            engram(&bench, node).settings().len(),
+            6,
+            "a function's name"
+        );
+
+        let (mut bench, node) = self::bench("Custom formula");
+        type_name(&mut bench, node, "Spike");
+        assert!(
+            !engram(&bench, node).is_added_value("Spike"),
+            "not until Enter"
+        );
+        bench.press(Key::Enter);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        enter(&mut bench, node, "Spike", "-7.5");
+        assert_eq!(number(&bench, node, "Spike"), -7.5);
+
+        let id = engram_rows::switch_id(&engram(&bench, node), Place::Node, "Spike");
+        let at = rect_of(&bench, id).unwrap().center();
+        bench.click_screen(at);
+        assert!(engram(&bench, node).in_synapse("Spike"));
+
+        let id = engram_rows::remove_id(&engram(&bench, node), Place::Node, "Spike");
+        let at = rect_of(&bench, id).unwrap().center();
+        bench.click_screen(at);
+        let flower = engram(&bench, node);
+        assert!(!flower.is_added_value("Spike") && !flower.in_synapse("Spike"));
+    }
+
+    #[test]
+    fn a_box_on_the_node_changes_the_line_typed_in_the_panel() {
+        let (mut bench, node) = bench("Custom formula");
+        let context = egui::Context::default();
+        for _ in 0..3 {
+            panel(&mut bench, &context, node, Vec::new());
+        }
+        let id = engram_rows::starcalc_id(&engram(&bench, node));
+        context.memory_mut(|memory| memory.request_focus(id));
+        panel(&mut bench, &context, node, Vec::new());
+        let home = Event::Key {
+            key: Key::Home,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        let typed = Event::Text("Size = 25\n".to_owned());
+        panel(&mut bench, &context, node, vec![home, typed]);
+        let formula = |bench: &Bench| engram(bench, node).custom_formula().unwrap().to_owned();
+        assert!(
+            formula(&bench).contains("Size = 25\n"),
+            "{}",
+            formula(&bench)
+        );
+        assert_eq!(number(&bench, node, "Size"), 25.0);
+
+        bench.frame(Vec::new());
+        enter(&mut bench, node, "Size", "60");
+        assert!(
+            formula(&bench).contains("Size = 60\n"),
+            "{}",
+            formula(&bench)
+        );
+        assert!(!formula(&bench).contains("Size = 25"));
     }
 }

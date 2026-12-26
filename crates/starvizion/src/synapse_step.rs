@@ -13,6 +13,7 @@ use starvizion_starcalc::{
     ValueType, VizletSize,
 };
 
+use crate::custom_shape::CustomShape;
 use crate::engram_formulas::EngramFormulas;
 use crate::placement::Placement;
 use crate::signal_table::{OnPort, SignalTable};
@@ -267,10 +268,15 @@ impl Step {
                     slot.and_then(|slot| self.state.slot(index, slot)),
                 )
             });
+            let mut rewritten = false;
             for (field, value) in values.clone() {
-                changed |= write_field(field, value, incoming, out);
+                rewritten |= write_field(field, value, incoming, out);
             }
-            changed |= formulas.work_out(&mut out.engram, &incoming.engram, size);
+            rewritten |= formulas.work_out(&mut out.engram, &incoming.engram, size);
+            if let Some(custom) = out.custom.as_mut().filter(|_| rewritten) {
+                custom.trace(&out.engram, size);
+            }
+            changed |= rewritten;
             let Some(kinesis) = kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
                 changed |= assign(&mut out.moved, incoming.moved);
@@ -319,14 +325,17 @@ impl Step {
         problems
     }
 
-    /// The formulas on the Engrams' own numbers that had none when this last ran, each with its
-    /// Engram's name.
+    /// The formulas of the Engrams, on their own numbers and of a custom shape, that gave nothing when
+    /// this last ran, each with its Engram's name.
     pub fn engram_failures(&self) -> impl Iterator<Item = (&str, String)> {
         let engrams = self.outgoing.iter().zip(&self.formulas);
         engrams.flat_map(|(drawn, formulas)| {
             let failures = formulas.failures();
+            let of_shape = drawn.custom.as_ref().and_then(CustomShape::failure);
             failures
-                .map(|(number, error)| (drawn.engram.name.as_str(), format!("{number}: {error}")))
+                .map(|(number, error)| format!("{number}: {error}"))
+                .chain(of_shape)
+                .map(|failure| (drawn.engram.name.as_str(), failure))
         })
     }
 

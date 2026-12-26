@@ -16,9 +16,9 @@ use eframe::egui::{
 use crate::theme;
 
 /// How wide a number box is.
-const WIDTH: f32 = 72.0;
-/// How wide it is while a formula is typed in it.
-const FORMULA_WIDTH: f32 = 160.0;
+pub const WIDTH: f32 = 72.0;
+/// How wide it is while a formula is typed in it, where it has all the room it wants.
+pub const FORMULA_WIDTH: f32 = 160.0;
 /// How wide its arrows are, at its right end.
 const ARROWS: f32 = 14.0;
 /// How far the pointer moves, in points on screen, before a press is a drag and not a click.
@@ -149,6 +149,9 @@ struct Holds<'a> {
     words: Option<&'a str>,
     formula: Option<Formula<'a>>,
     takes_formulas: bool,
+    width: f32,
+    /// How wide it is while a formula is typed in it.
+    typed_width: f32,
 }
 
 /// A number box holding `value`, its state kept under `id`. Shows `words` instead of the number,
@@ -166,6 +169,8 @@ pub fn show(
         words,
         formula: None,
         takes_formulas: false,
+        width: WIDTH,
+        typed_width: WIDTH,
     };
     let (response, entered) = run(ui, id, &holds);
     let new = match entered {
@@ -179,14 +184,15 @@ pub fn show(
 }
 
 /// A box like [`show`] that also takes a formula. With one it shows ƒ and `value`, the number it
-/// gives; a click edits the formula, and it does not drag or step. Returns what was entered.
+/// gives; a click edits the formula, and it does not drag or step. It is `width` wide, and
+/// `typed_width` while a formula is typed in it. Returns what was entered.
 pub fn show_with_formula(
     ui: &mut Ui,
     id: Id,
     value: f64,
     numbers: &Numbers,
     words: Option<&str>,
-    formula: Option<Formula>,
+    (formula, (width, typed_width)): (Option<Formula>, (f32, f32)),
 ) -> (Response, Option<Entered>) {
     let holds = Holds {
         value,
@@ -194,6 +200,8 @@ pub fn show_with_formula(
         words,
         formula,
         takes_formulas: true,
+        width,
+        typed_width: typed_width.max(width),
     };
     let (response, entered) = run(ui, id, &holds);
     let changed = |entered: &Entered| match entered {
@@ -251,7 +259,7 @@ fn with_formula(
     holds: &Holds,
     formula: Formula,
 ) -> (Response, Option<Doing>, Option<Entered>) {
-    let size = vec2(WIDTH, ui.spacing().interact_size.y);
+    let size = vec2(holds.width, ui.spacing().interact_size.y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
     paint_formula(ui, rect, &response, holds.value, formula.error.is_some());
@@ -288,7 +296,7 @@ fn handled(
         words,
         ..
     } = holds;
-    let size = vec2(WIDTH, ui.spacing().interact_size.y);
+    let size = vec2(holds.width, ui.spacing().interact_size.y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let on_arrow = |at: egui::Pos2| (at.x > rect.right() - ARROWS).then(|| at.y < rect.center().y);
@@ -425,7 +433,11 @@ fn typing(
         new = Some(Entered::Number(stepped));
     }
     let is_formula = holds.takes_formulas && !text.is_empty() && number_in(&text).is_none();
-    let width = if is_formula { FORMULA_WIDTH } else { WIDTH };
+    let width = if is_formula {
+        holds.typed_width
+    } else {
+        holds.width
+    };
     let field = egui::TextEdit::singleline(&mut text)
         .id(field_id)
         .desired_width(width)
@@ -638,7 +650,15 @@ mod tests {
                 }
                 let formula = self.formula.as_deref();
                 let formula = formula.map(|text| Formula { text, error: None });
-                entered = show_with_formula(ui, box_id(), *value, numbers, None, formula).1;
+                entered = show_with_formula(
+                    ui,
+                    box_id(),
+                    *value,
+                    numbers,
+                    None,
+                    (formula, (WIDTH, FORMULA_WIDTH)),
+                )
+                .1;
             });
             output.textures_delta.clear();
             match entered {

@@ -72,6 +72,7 @@ words!(RowsView {
 words!(Section {
     Section::Draws => "draws",
     Section::Look => "look",
+    Section::StarCalc => "starcalc",
     Section::Transform => "transform",
     Section::Pivot => "pivot",
     Section::Axes => "axes",
@@ -102,6 +103,7 @@ pub(super) const LINE: &str = "line";
 pub(super) const PATH: &str = "path";
 pub(super) const TEXT_BOX: &str = "text_box";
 pub(super) const TEXT_CANVAS: &str = "text_canvas";
+pub(super) const CUSTOM: &str = "custom";
 
 /// The shape's word. A Line, a Path and the two for text have more to them, in columns and tables of their
 /// own.
@@ -124,6 +126,7 @@ pub(super) fn of_shape(shape: &Shape) -> &'static str {
         Shape::Heart => "heart",
         Shape::TextBox(_) => TEXT_BOX,
         Shape::TextCanvas(_) => TEXT_CANVAS,
+        Shape::Custom(_) => CUSTOM,
     }
 }
 

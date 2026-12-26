@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Color32, Id, RichText, Sense, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
+    self, Color32, Id, Key, Label, RichText, Sense, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
 use starvizion_model::{
     EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
@@ -16,9 +16,11 @@ use starvizion_model::{
 };
 use starvizion_starcalc::VizletSize;
 
+use crate::custom_shape;
 use crate::engram_formulas::{self, WorkedOut};
 use crate::fonts::SystemFonts;
-use crate::number_box::{self, Entered, Formula, Numbers};
+use crate::number_box::{self, Entered, FORMULA_WIDTH, Formula, Numbers};
+use crate::pieces;
 use crate::theme;
 
 /// Where the rows are drawn.
@@ -39,6 +41,8 @@ pub struct EngramRows<'a> {
     fonts: &'a SystemFonts,
     /// The Vizlet's size, which the formulas on its numbers read.
     size: VizletSize,
+    /// The right edge the rows stay inside; infinite in the panel, which is not that narrow.
+    right: f32,
 }
 
 /// The settings that are buttons on the Style row, with what each button says.
@@ -56,25 +60,38 @@ impl EngramRows<'_> {
             id: rows_id(engram, place),
             fonts,
             size,
+            right: f32::INFINITY,
         }
+    }
+
+    /// The same rows, which stay left of `right`.
+    pub fn up_to(self, right: f32) -> Self {
+        EngramRows { right, ..self }
     }
 
     /// The shape picked, its settings and the values only that shape has.
     pub fn what_it_draws(&self, ui: &mut Ui, engram: &mut Engram) {
+        let before = engram.settings().to_vec();
+        let mut removed = None;
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
-                shape_choice(ui, engram);
+                self.shape_choice(ui, engram);
                 let now = engram_formulas::worked_out(engram, self.size);
                 for index in 0..engram.settings().len() {
-                    self.setting_row(ui, engram, index, &now, switches);
+                    if self.setting_row(ui, engram, index, &now, switches) {
+                        removed = Some(engram.settings()[index].name().to_owned());
+                    }
+                }
+                if engram.custom_formula().is_some() {
+                    self.your_value_row(ui, engram);
                 }
                 self.point_rows(ui, engram, &now, switches);
                 if engram.shape().text().is_some() {
-                    style_row(ui, engram, switches);
+                    self.style_row(ui, engram, switches);
                 }
                 let is_canvas = matches!(engram.shape(), Shape::TextCanvas(_));
                 if let Some(text) = engram.text_mut() {
-                    words_row(ui, text, is_canvas, switches);
+                    self.words_row(ui, text, is_canvas, switches);
                     self.text_rows(ui, text);
                 }
                 if let Some(line) = engram.line_mut() {
@@ -83,10 +100,14 @@ impl EngramRows<'_> {
                         (EndCaps::Round, "round", ""),
                         (EndCaps::Square, "square", ""),
                     ];
-                    choice_row(ui, "End caps", &mut line.end_caps, caps);
+                    self.choice_row(ui, "End caps", &mut line.end_caps, caps);
                 }
             });
         });
+        if let Some(name) = removed {
+            engram.remove_value(&name);
+        }
+        custom_shape::follow_boxes(engram, &before);
         if self.place == Place::Node {
             return;
         }
@@ -103,6 +124,49 @@ impl EngramRows<'_> {
             ui.weak("Its words come only from the Canvas formula in a Synapse.");
         }
         ui.weak("Settings are in logical pixels and degrees (0 right, 90 down).");
+    }
+
+    /// The formula the shape is drawn by. A custom shape's is typed in the panel; on a node, and for
+    /// a preset, it is only shown.
+    pub fn starcalc(&self, ui: &mut Ui, engram: &mut Engram) {
+        let is_custom = engram.custom_formula().is_some();
+        if is_custom && self.place == Place::Panel {
+            let mut typed = engram.custom_formula().unwrap_or_default().to_owned();
+            let field = TextEdit::multiline(&mut typed)
+                .id(self.id.with("starcalc"))
+                .code_editor()
+                .desired_rows(6)
+                .desired_width(f32::INFINITY);
+            if ui.add(field).changed() {
+                custom_shape::type_formula(engram, &typed, self.size);
+            }
+        } else if let Some(formula) = custom_shape::formula(engram.shape()) {
+            // WHY: a node is dragged by its empty space, and text that can be selected takes the drag.
+            let selectable = self.place == Place::Panel;
+            let text = RichText::new(formula).monospace().size(FORMULA_SIZE);
+            ui.add(Label::new(text).wrap().selectable(selectable));
+        }
+        if let Some(note) = custom_shape::note(engram.shape()) {
+            ui.add(Label::new(RichText::new(note).weak().small()).wrap());
+        }
+        if !is_custom {
+            return;
+        }
+        let now = engram_formulas::at_size(engram, self.size);
+        if let Some(error) = custom_shape::error(&now, self.size) {
+            let text = RichText::new(format!("⚠ {error}")).small();
+            let text = text.color(ui.visuals().error_fg_color);
+            ui.add(Label::new(text).wrap());
+        }
+        if self.place == Place::Node {
+            ui.add(Label::new(RichText::new("Typed in Selected Node.").weak().small()).wrap());
+            return;
+        }
+        ui.weak(
+            "x and y say where the outline is as t goes from 0 to 1, in Steps steps. A line can use \
+             the ones above it, the settings and VizletWidth and VizletHeight. A line such as \
+             Size = 40 sets that setting.",
+        );
     }
 
     /// The fill and the outline, each with its switch, colour and alpha.
@@ -124,7 +188,7 @@ impl EngramRows<'_> {
                 let value = &mut look.outline_thickness;
                 self.number_row(ui, "Outline thickness", value, &thickness);
                 switches.end_row(ui, FIELD_OUTLINE);
-                outline_colour(ui, look);
+                self.outline_colour(ui, look);
                 switches.end_row(ui, FIELD_OUTLINE_COLOUR);
                 self.number_row(ui, "Outline alpha", &mut look.outline_alpha, &whole);
                 switches.end_row(ui, FIELD_OUTLINE_ALPHA);
@@ -155,16 +219,50 @@ impl EngramRows<'_> {
         }
     }
 
+    /// How wide a field at the cursor is: on a node, which is resized, all the room its row has
+    /// left beside the switch. In the panel it is `in_panel`.
+    fn field_width(&self, ui: &Ui, in_panel: f32) -> f32 {
+        if !self.right.is_finite() {
+            return in_panel;
+        }
+        let right = self.right - SWITCH.x - ui.spacing().item_spacing.x;
+        // WHY: widgets are laid out on whole points, rounded up.
+        (right - ui.cursor().min.x - 1.0).max(SMALLEST_TEXT)
+    }
+
     fn grid(&self, ui: &mut Ui, name: &str, rows: impl FnOnce(&mut Ui)) {
+        let narrowest = match self.place {
+            // WHY: egui makes a column at least as wide as a button, and a switch is narrower.
+            Place::Node => 0.0,
+            Place::Panel => ui.spacing().interact_size.x,
+        };
         egui::Grid::new(self.id.with(name))
             .num_columns(3)
+            .min_col_width(narrowest)
             .show(ui, |ui| {
                 ui.label("");
                 ui.label("");
-                ui.weak(RichText::new("In Synapse").small());
+                self.over_switches(ui);
                 ui.end_row();
                 rows(ui);
             });
+    }
+
+    /// The words over the switches. On a node they reach over the empty cell beside them, so the
+    /// column is no wider than a switch.
+    fn over_switches(&self, ui: &mut Ui) {
+        let words = RichText::new("In Synapse").small();
+        if self.place == Place::Panel {
+            ui.weak(words);
+            return;
+        }
+        let height = ui.text_style_height(&egui::TextStyle::Small);
+        let (cell, _) = ui.allocate_exact_size(vec2(SWITCH.x, height), Sense::hover());
+        let font = egui::TextStyle::Small.resolve(ui.style());
+        let colour = ui.visuals().weak_text_color();
+        let at = cell.right_center();
+        ui.painter()
+            .text(at, egui::Align2::RIGHT_CENTER, words.text(), font, colour);
     }
 
     fn number_row(&self, ui: &mut Ui, label: &str, value: &mut f64, numbers: &Numbers) {
@@ -173,7 +271,8 @@ impl EngramRows<'_> {
     }
 
     /// The row of the setting at `index`, by the name formulas read it by. The Style row has Bold
-    /// and Italic. `now` is the Engram with its formulas worked out.
+    /// and Italic. `now` is the Engram with its formulas worked out. Returns whether the × of a value the
+    /// user added was clicked.
     fn setting_row(
         &self,
         ui: &mut Ui,
@@ -181,21 +280,107 @@ impl EngramRows<'_> {
         index: usize,
         now: &WorkedOut,
         switches: &mut Switches,
-    ) {
-        let setting = &mut engram.settings_mut()[index];
-        let name = setting.name().to_owned();
+    ) -> bool {
+        let name = engram.settings()[index].name().to_owned();
         if STYLES.iter().any(|(style, _)| *style == name) {
-            return;
+            return false;
         }
-        ui.monospace(&name);
+        let is_added = engram.is_added_value(&name);
+        if is_added && self.place == Place::Node {
+            // WHY: the user picks this name, and a long one must not push the box off the node.
+            ui.scope(|ui| {
+                ui.set_max_width(LONGEST_NAME);
+                ui.add(Label::new(RichText::new(&name).monospace()).truncate());
+            });
+        } else {
+            ui.monospace(&name);
+        }
+        let mut removed = false;
+        let setting = &mut engram.settings_mut()[index];
         match setting.value() {
-            SettingValue::Number(_) => self.number_or_formula(ui, engram, &name, now),
+            SettingValue::Number(_) if is_added => {
+                let room = self.field_width(ui, FORMULA_WIDTH + REMOVE);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let widths = (number_box::WIDTH, room - REMOVE);
+                    self.number_or_formula(ui, engram, &name, now, widths);
+                    removed = self.remove_button(ui, &name);
+                });
+            }
+            SettingValue::Number(_) => {
+                let width = self.field_width(ui, FORMULA_WIDTH);
+                let widths = (number_box::WIDTH, width);
+                self.number_or_formula(ui, engram, &name, now, widths);
+            }
             SettingValue::OnOff(mut on) => {
                 ui.checkbox(&mut on, "");
                 set(setting, SettingValue::OnOff(on));
             }
         }
         switches.end_row(ui, &name);
+        removed
+    }
+
+    /// The × that takes the value called `name` off the shape. Returns whether it was clicked.
+    fn remove_button(&self, ui: &mut Ui, name: &str) -> bool {
+        let side = REMOVE - 2.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+        let response = ui.interact(rect, self.id.with(("remove", name)), Sense::click());
+        let colour = ui.style().interact(&response).text_color();
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let middle = egui::Align2::CENTER_CENTER;
+        ui.painter().text(rect.center(), middle, "×", font, colour);
+        let help = format!("Take {name} off this shape");
+        response.on_hover_text(help).clicked()
+    }
+
+    /// Where a value of the user's own is added to a custom shape, by name.
+    fn your_value_row(&self, ui: &mut Ui, engram: &mut Engram) {
+        let id = self.id.with("your_value");
+        let mut typed: String = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        ui.label("Your value");
+        let room = self.field_width(ui, FORMULA_WIDTH);
+        let mut wrong = None;
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let around = 2.0 * ui.spacing().button_padding.x + 4.0;
+                let add = pieces::elided(ui, "Add", f32::INFINITY).size().x + around;
+                let margin = ui.spacing().button_padding.x * 2.0;
+                let field = TextEdit::singleline(&mut typed)
+                    .id(id.with("name"))
+                    .hint_text("name")
+                    .char_limit(LONGEST_VALUE_NAME)
+                    .desired_width(room - add - margin);
+                let field = ui.add(field);
+                let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                let name = typed.trim().to_owned();
+                let clicked = ui
+                    .add_enabled(!name.is_empty(), egui::Button::new("Add"))
+                    .on_hover_text("Add a number of your own, which the formula reads by this name")
+                    .clicked();
+                if name.is_empty() {
+                    return;
+                }
+                let mut with = engram.clone();
+                match custom_shape::add_value(&mut with, &name) {
+                    Ok(()) if entered || clicked => {
+                        *engram = with;
+                        typed.clear();
+                    }
+                    Ok(()) => {}
+                    Err(error) => wrong = Some(error),
+                }
+            });
+            if let Some(error) = wrong {
+                let text = RichText::new(error).small();
+                let text = text.color(ui.visuals().error_fg_color);
+                ui.set_max_width(room);
+                ui.add(Label::new(text).wrap());
+            }
+        });
+        ui.end_row();
+        ui.data_mut(|data| data.insert_temp(id, typed));
     }
 
     /// A row for each point of a Line or a Path: a box for its X and one for its Y, and one switch
@@ -210,18 +395,40 @@ impl EngramRows<'_> {
         for index in 0..engram.points().len() {
             let point = engram.point_name(index);
             ui.monospace(&point);
+            let room = self.field_width(ui, f32::INFINITY);
             ui.horizontal(|ui| {
+                if self.place == Place::Node {
+                    ui.spacing_mut().item_spacing.x = BESIDE_AXIS;
+                }
+                let gap = ui.spacing().item_spacing.x;
+                let letter = pieces::elided(ui, "Y", f32::INFINITY).size().x;
+                // WHY: both boxes stay on the node, also while a formula is typed in one of them.
+                let boxes = room - 2.0 * letter - 3.0 * gap;
+                let each = (boxes / 2.0).clamp(SMALLEST_BOX, number_box::WIDTH);
+                let typed = match self.place {
+                    Place::Node => boxes - each,
+                    Place::Panel => FORMULA_WIDTH,
+                };
                 for axis in ["X", "Y"] {
                     ui.weak(axis);
-                    self.number_or_formula(ui, engram, &format!("{point}{axis}"), now);
+                    let name = format!("{point}{axis}");
+                    self.number_or_formula(ui, engram, &name, now, (each, typed));
                 }
             });
             switches.end_row(ui, &point);
         }
     }
 
-    /// The box of the number called `name`, which shows what its formula gives if it has one.
-    fn number_or_formula(&self, ui: &mut Ui, engram: &mut Engram, name: &str, now: &WorkedOut) {
+    /// The box of the number called `name`, which shows what its formula gives if it has one. Its
+    /// `widths` are as it is, and while a formula is typed in it.
+    fn number_or_formula(
+        &self,
+        ui: &mut Ui,
+        engram: &mut Engram,
+        name: &str,
+        now: &WorkedOut,
+        widths: (f32, f32),
+    ) {
         let (Some(stored), Some(shown)) = (engram.number(name), now.engram.number(name)) else {
             return;
         };
@@ -232,10 +439,15 @@ impl EngramRows<'_> {
             error: error.as_deref(),
         });
         let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
-        let (numbers, help) = (setting_numbers(name), setting_help(name));
+        let numbers = if engram.is_added_value(name) {
+            added_numbers(value)
+        } else {
+            setting_numbers(name)
+        };
+        let help = setting_help(name);
         let id = self.id.with(name);
         let (response, entered) =
-            number_box::show_with_formula(ui, id, value, &numbers, words, formula);
+            number_box::show_with_formula(ui, id, value, &numbers, words, (formula, widths));
         if let Some(help) = help {
             response.on_hover_text(help);
         }
@@ -243,20 +455,79 @@ impl EngramRows<'_> {
             Some(Entered::Number(number)) => {
                 engram.set_number(name, number);
             }
-            Some(Entered::Formula(text)) => self.set_formula(engram, name, &text, value),
+            Some(Entered::Formula(text)) => {
+                engram_formulas::set_formula(engram, (name, &text), value, self.size);
+            }
             None => {}
         }
     }
 
-    /// Gives the number called `name` the formula `text`, and what it gives now to fall back on; a
-    /// wrong one leaves `shown`, the number the box had.
-    fn set_formula(&self, engram: &mut Engram, name: &str, text: &str, shown: f64) {
-        engram.set_number(name, shown);
-        engram.set_formula(name, text);
-        let now = engram_formulas::at_size(engram, self.size);
-        if let Some(number) = now.number(name) {
-            engram.set_result(name, number.value);
+    /// The shape's name in a list of every shape.
+    fn shape_choice(&self, ui: &mut Ui, engram: &mut Engram) {
+        let mut picked = None;
+        ui.label("Shape");
+        let usual = ui.spacing().combo_width;
+        let room = self.field_width(ui, f32::INFINITY);
+        egui::ComboBox::from_id_salt("shape")
+            .width(usual.min(room))
+            .selected_text(pieces::fitting(ui, engram.preset(), room))
+            .height(400.0)
+            .show_ui(ui, |ui| {
+                for preset in PRESETS {
+                    let selected = preset.name() == engram.preset();
+                    if ui.selectable_label(selected, preset.name()).clicked() {
+                        picked = Some(preset);
+                    }
+                }
+            });
+        ui.end_row();
+        if let Some(preset) = picked {
+            engram.apply_preset(preset);
         }
+    }
+
+    /// Bold and italic, as buttons that stay down, each with its In Synapse switch after it.
+    fn style_row(&self, ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
+        ui.label("Style");
+        ui.horizontal(|ui| {
+            if self.place == Place::Node {
+                ui.spacing_mut().item_spacing.x = 3.0;
+            }
+            for (name, letter) in STYLES {
+                let mut settings = engram.settings_mut().iter_mut();
+                let Some(setting) = settings.find(|setting| setting.name() == name) else {
+                    continue;
+                };
+                let on = setting.value() == SettingValue::OnOff(true);
+                let letter = if name == "Bold" {
+                    RichText::new(letter).strong()
+                } else {
+                    RichText::new(letter).italics()
+                };
+                let button = egui::Button::selectable(on, letter);
+                if ui.add(button).on_hover_text(name).clicked() {
+                    set(setting, SettingValue::OnOff(!on));
+                }
+                switches.show(ui, name);
+            }
+        });
+        ui.end_row();
+    }
+
+    /// The words: typed here on a Text box, and only a switch on a Text canvas (D68).
+    fn words_row(&self, ui: &mut Ui, text: &mut Text, is_canvas: bool, switches: &mut Switches) {
+        if is_canvas {
+            ui.label("Canvas");
+            ui.label("");
+            switches.end_row(ui, FIELD_CANVAS);
+            return;
+        }
+        ui.label("Text");
+        let width = self.field_width(ui, TEXT_WIDTH);
+        let field = TextEdit::singleline(&mut text.content);
+        let margin = ui.spacing().button_padding.x * 2.0;
+        ui.add(field.desired_width(width - margin));
+        switches.end_row(ui, FIELD_TEXT);
     }
 
     fn text_rows(&self, ui: &mut Ui, text: &mut Text) {
@@ -265,7 +536,7 @@ impl EngramRows<'_> {
             (TextAlignment::Center, "centre", ALIGN_HELP),
             (TextAlignment::Right, "right", ALIGN_HELP),
         ];
-        choice_row(ui, "Lines align", &mut text.alignment, alignments);
+        self.choice_row(ui, "Lines align", &mut text.alignment, alignments);
         let ways = [
             (
                 TextGrowth::Up,
@@ -275,9 +546,75 @@ impl EngramRows<'_> {
             (TextGrowth::Both, "↕", "Both ways"),
             (TextGrowth::Down, "⬇", "Down: the first line stays put"),
         ];
-        choice_row(ui, "Lines grow", &mut text.grows, ways);
+        self.choice_row(ui, "Lines grow", &mut text.grows, ways);
         ui.label("Font");
-        font_choice(ui, self.id.with("font"), &mut text.font_family, self.fonts);
+        let width = self.field_width(ui, TEXT_WIDTH);
+        let id = self.id.with("font");
+        font_choice(ui, id, &mut text.font_family, (self.fonts, width));
+        ui.end_row();
+    }
+
+    /// The outline's colour: the fill's until another is picked, and again with "same as fill".
+    fn outline_colour(&self, ui: &mut Ui, look: &mut Look) {
+        ui.label("Outline colour");
+        let fill = match &look.color {
+            Paint::Solid(color) => *color,
+            Paint::Gradient(gradient) => gradient.stops()[0].color,
+        };
+        // WHY: a node is narrower than the panel.
+        let same = match self.place {
+            Place::Node => "as fill",
+            Place::Panel => "same as fill",
+        };
+        ui.horizontal(|ui| {
+            let mut color = look.outline_color.unwrap_or(fill);
+            if colour_button(ui, &mut color) {
+                look.outline_color = Some(color);
+            }
+            if look.outline_color.is_some()
+                && ui
+                    .small_button(same)
+                    .on_hover_text("Give the outline the fill's colour")
+                    .clicked()
+            {
+                look.outline_color = None;
+            }
+        });
+    }
+
+    /// A row of buttons, one for each choice, with what it says when hovered; the one picked is
+    /// down. Where the words do not fit, their first letters stand for them.
+    fn choice_row<T: PartialEq + Copy, const N: usize>(
+        &self,
+        ui: &mut Ui,
+        label: &str,
+        value: &mut T,
+        choices: [(T, &str, &str); N],
+    ) {
+        ui.label(label);
+        let room = self.field_width(ui, f32::INFINITY);
+        ui.horizontal(|ui| {
+            if self.place == Place::Node {
+                // WHY: three words beside each other, on a node that starts narrow.
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().button_padding.x = 3.0;
+            }
+            let around = 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+            let width = |name| pieces::elided(ui, name, f32::INFINITY).size().x + around;
+            let fits = choices.iter().map(|(_, name, _)| width(name)).sum::<f32>() <= room;
+            for (choice, name, help) in choices {
+                let first = name.chars().next().unwrap_or_default();
+                let initial = first.to_uppercase().to_string();
+                let words = if fits { name } else { initial.as_str() };
+                let mut response = ui.selectable_value(value, choice, words);
+                if !fits {
+                    response = response.on_hover_text(name);
+                }
+                if !help.is_empty() {
+                    response.on_hover_text(help);
+                }
+            }
+        });
         ui.end_row();
     }
 
@@ -362,13 +699,27 @@ impl Switches {
     }
 }
 
+/// How wide the two boxes of a point get on a narrow node.
+const SMALLEST_BOX: f32 = 56.0;
+/// How big the formula of a shape is where it is only shown.
+const FORMULA_SIZE: f32 = 11.0;
+/// How wide the × beside a value the user added is, with the space before it.
+const REMOVE: f32 = 18.0;
+/// The widest the name of such a value gets on a node.
+const LONGEST_NAME: f32 = 90.0;
+/// The most letters such a name has.
+const LONGEST_VALUE_NAME: usize = 32;
+/// Between a point's X or Y and its box on a node.
+const BESIDE_AXIS: f32 = 4.0;
 /// The size of an In Synapse switch.
 const SWITCH: Vec2 = vec2(28.0, 15.0);
 
 /// The longest a setting or an outline can be set to.
 const LONGEST: f64 = 10_000.0;
-/// How wide the field for a Text box's words and its font list are.
+/// How wide the field for a Text box's words and its font list are in the panel.
 const TEXT_WIDTH: f32 = 200.0;
+/// The narrowest they get on a node.
+const SMALLEST_TEXT: f32 = 60.0;
 
 const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or the \
                           window when that is 0, placed by its Kinesis.";
@@ -383,68 +734,28 @@ pub fn number_id(engram: &Engram, place: Place, label: &str) -> Id {
     rows_id(engram, place).with(label)
 }
 
+/// The id of the field for the name of a value of the user's own.
+#[cfg(test)]
+pub fn your_value_id(engram: &Engram, place: Place) -> Id {
+    rows_id(engram, place).with("your_value").with("name")
+}
+
+/// The id of the × of the value called `name`.
+#[cfg(test)]
+pub fn remove_id(engram: &Engram, place: Place, name: &str) -> Id {
+    rows_id(engram, place).with(("remove", name))
+}
+
+/// The id of the field the formula of a custom shape is typed in.
+#[cfg(test)]
+pub fn starcalc_id(engram: &Engram) -> Id {
+    rows_id(engram, Place::Panel).with("starcalc")
+}
+
 /// The id of the In Synapse switch of the property `name` of `engram` in `place`.
 #[cfg(test)]
 pub fn switch_id(engram: &Engram, place: Place, name: &str) -> Id {
     rows_id(engram, place).with("in_synapse").with(name)
-}
-
-fn shape_choice(ui: &mut Ui, engram: &mut Engram) {
-    let mut picked = None;
-    ui.label("Shape");
-    egui::ComboBox::from_id_salt("shape")
-        .selected_text(engram.preset())
-        .height(400.0)
-        .show_ui(ui, |ui| {
-            for preset in PRESETS {
-                let selected = preset.name() == engram.preset();
-                if ui.selectable_label(selected, preset.name()).clicked() {
-                    picked = Some(preset);
-                }
-            }
-        });
-    ui.end_row();
-    if let Some(preset) = picked {
-        engram.apply_preset(preset);
-    }
-}
-
-/// The words: typed here on a Text box, and only a switch on a Text canvas (D68).
-fn words_row(ui: &mut Ui, text: &mut Text, is_canvas: bool, switches: &mut Switches) {
-    if is_canvas {
-        ui.label("Canvas");
-        ui.label("");
-        switches.end_row(ui, FIELD_CANVAS);
-        return;
-    }
-    ui.label("Text");
-    ui.add(TextEdit::singleline(&mut text.content).desired_width(TEXT_WIDTH));
-    switches.end_row(ui, FIELD_TEXT);
-}
-
-/// Bold and italic, as buttons that stay down, each with its In Synapse switch after it.
-fn style_row(ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
-    ui.label("Style");
-    ui.horizontal(|ui| {
-        for (name, letter) in STYLES {
-            let mut settings = engram.settings_mut().iter_mut();
-            let Some(setting) = settings.find(|setting| setting.name() == name) else {
-                continue;
-            };
-            let on = setting.value() == SettingValue::OnOff(true);
-            let letter = if name == "Bold" {
-                RichText::new(letter).strong()
-            } else {
-                RichText::new(letter).italics()
-            };
-            let button = egui::Button::selectable(on, letter);
-            if ui.add(button).on_hover_text(name).clicked() {
-                set(setting, SettingValue::OnOff(!on));
-            }
-            switches.show(ui, name);
-        }
-    });
-    ui.end_row();
 }
 
 fn set(setting: &mut Setting, value: SettingValue) {
@@ -453,43 +764,6 @@ fn set(setting: &mut Setting, value: SettingValue) {
     {
         tracing::warn!("{error}; the setting keeps its value");
     }
-}
-
-/// A row of buttons, one for each choice, with what it says when hovered; the one picked is down.
-fn choice_row<T: PartialEq + Copy, const N: usize>(
-    ui: &mut Ui,
-    label: &str,
-    value: &mut T,
-    choices: [(T, &str, &str); N],
-) {
-    ui.label(label);
-    ui.horizontal(|ui| {
-        for (choice, name, help) in choices {
-            let response = ui.selectable_value(value, choice, name);
-            if !help.is_empty() {
-                response.on_hover_text(help);
-            }
-        }
-    });
-    ui.end_row();
-}
-
-/// The outline's colour: the fill's until another is picked, and again with "same as fill".
-fn outline_colour(ui: &mut Ui, look: &mut Look) {
-    ui.label("Outline colour");
-    let fill = match &look.color {
-        Paint::Solid(color) => *color,
-        Paint::Gradient(gradient) => gradient.stops()[0].color,
-    };
-    ui.horizontal(|ui| {
-        let mut color = look.outline_color.unwrap_or(fill);
-        if colour_button(ui, &mut color) {
-            look.outline_color = Some(color);
-        }
-        if look.outline_color.is_some() && ui.small_button("same as fill").clicked() {
-            look.outline_color = None;
-        }
-    });
 }
 
 /// A button that picks a colour. Its alpha is left alone: it has a number box of its own.
@@ -524,15 +798,30 @@ fn setting_help(name: &str) -> Option<&'static str> {
             "How wide a line gets before its words go on to the next, in logical pixels. 0 wraps at \
              the window's edge, so words never run off it."
         }
+        "Steps" => "How many points the outline has. More are smoother and take longer to draw.",
         "TypeWriterSpeed" => "Characters a second. 0 shows the whole text at once.",
         _ => return None,
     })
 }
 
+/// The numbers a value the user added takes: any, in steps that fit how big it is now, as only the
+/// user knows what it is for.
+fn added_numbers(value: f64) -> Numbers {
+    let step = match value.abs() {
+        small if small < 2.0 => 0.05,
+        small if small < 10.0 => 0.25,
+        _ => 1.0,
+    };
+    Numbers {
+        step,
+        ..Numbers::within(-LONGEST..=LONGEST)
+    }
+}
+
 fn setting_numbers(name: &str) -> Numbers {
     let range = setting_range(name);
     match name {
-        "Sides" | "PointCount" | "Count" => Numbers {
+        "Sides" | "PointCount" | "Count" | "Steps" => Numbers {
             whole: true,
             ..Numbers::within(range)
         },
@@ -545,13 +834,14 @@ fn setting_numbers(name: &str) -> Numbers {
 }
 
 /// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
-/// to 100, angles up to a turn either way, a Triangle's top point and the Heart's ratio in their
+/// to 100, a custom shape's steps to 1000, angles up to a turn either way, a Triangle's top point and the Heart's ratio in their
 /// own ranges, lengths that may run either way (an offset, a bend, a point's X or Y) signed, every
 /// other length from 0. Each ends well inside what a window can draw.
 fn setting_range(name: &str) -> RangeInclusive<f64> {
     match name {
         "Sides" | "PointCount" => 3.0..=100.0,
         "Count" => 0.0..=100.0,
+        "Steps" => f64::from(custom_shape::FEWEST_STEPS)..=f64::from(custom_shape::MOST_STEPS),
         "StartAngle" | "Angle" | "Sweep" => -360.0..=360.0,
         "TopPointPosition" => -1.0..=1.0,
         "WidthToHeightRatio" => 0.05..=20.0,
@@ -567,12 +857,23 @@ const BUNDLED_FONT: &str = "Bundled font";
 /// The font picker: the bundled font, then every installed family, narrowed by what is typed in
 /// its search field. A family not installed on this computer says it is drawn in the bundled
 /// font (`docs/vizlet-and-node-system.md`, Text Properties).
-fn font_choice(ui: &mut Ui, id: Id, family: &mut Option<String>, fonts: &SystemFonts) {
+///
+/// The list is `width` wide.
+fn font_choice(
+    ui: &mut Ui,
+    id: Id,
+    family: &mut Option<String>,
+    (fonts, width): (&SystemFonts, f32),
+) {
     ui.vertical(|ui| {
         let search_id = id.with("search");
         egui::ComboBox::from_id_salt("font_family")
-            .selected_text(family.as_deref().unwrap_or(BUNDLED_FONT))
-            .width(TEXT_WIDTH)
+            .selected_text(pieces::fitting(
+                ui,
+                family.as_deref().unwrap_or(BUNDLED_FONT),
+                width,
+            ))
+            .width(width)
             .height(400.0)
             // WHY: a click in the search field must not close the list.
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

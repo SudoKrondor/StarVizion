@@ -703,6 +703,7 @@ Krondor's Claude Code asks these one at a time, each with what it recommends and
 7. Everything on an Engram can also be set in StarCalc.
 8. Every number box can be changed three ways: typing, dragging left or right, and small up and down buttons. This holds on the nodes and in both editors (Alan, 2026-12-22). A box that holds a formula does not drag; typing a number replaces the formula **(ours)**. Shift makes bigger steps and Alt finer ones, as in the mockup **(ours)**.
 9. Nothing needs to be built to bring over what was made before the database (slice 3). Only Alan and Krondor use StarVizion.
+10. Every node on the graph, of every kind, can be resized by dragging its edges, and its size is saved with the Vizlet. This changes only the node, never the drawing or the Vizlet's window (Alan, 2026-12-25, [D82](DECISIONS.md#d82-every-node-on-the-graph-can-be-resized)).
 
 ## 1.7a Windows and Linux: who decides
 

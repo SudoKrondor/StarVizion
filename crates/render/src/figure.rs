@@ -113,7 +113,7 @@ impl Figure {
     }
 
     /// Every point the figure's edges and lines pass through.
-    pub(crate) fn points(&self) -> impl Iterator<Item = Pos2> + '_ {
+    pub fn points(&self) -> impl Iterator<Item = Pos2> + '_ {
         let areas = self.areas.iter().chain(&self.inside);
         areas
             .flat_map(|area| area.contours.iter().flatten())

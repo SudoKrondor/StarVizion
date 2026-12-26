@@ -15,7 +15,9 @@ use starvizion_model::{
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Layer, Outline, Primitive, Shadow, TextFont, Transform,
 };
+use starvizion_starcalc::VizletSize;
 
+use crate::custom_shape::{self, CustomShape};
 use crate::placement::{Moved, Placement};
 
 /// The most sides, points or ticks a shape is drawn with.
@@ -58,12 +60,16 @@ pub struct DrawnEngram {
     pub place: Placement,
     /// What the Kineses of later Synapses did to the picture it is in.
     pub moved: Moved,
+    /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
+    pub custom: Option<CustomShape>,
 }
 
 impl DrawnEngram {
-    /// As stored: centred, not turned, at its own size.
-    pub fn stored(engram: Engram) -> DrawnEngram {
+    /// As stored: centred, not turned, at its own size. Its numbers are worked out for a Vizlet of
+    /// this `size`.
+    pub fn stored(engram: Engram, size: VizletSize) -> DrawnEngram {
         DrawnEngram {
+            custom: CustomShape::of(&engram, size),
             engram,
             place: Placement::CENTRED,
             moved: Moved::NOT,
@@ -109,7 +115,7 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let [x, y] = drawn.moved.point([place.x, place.y]);
     let from_centre = Vec2::new(to_f32(x), to_f32(y)).clamp(-half, half);
     let pivot_at = half.to_pos2() + from_centre;
-    let mut layer = layer(&drawn.engram, place, pivot_at)?;
+    let mut layer = layer(drawn, pivot_at)?;
     place_text(&mut layer.primitive, drawn, pivot_at, half.x * 2.0);
     let turned = drawn.moved.after(&place.turn_and_scale());
     if !turned.keeps_shapes() {
@@ -171,9 +177,10 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
     (left, right.max(left + size))
 }
 
-/// How `engram` is drawn with the pivot of `place` at `pivot_at`, not turned or resized yet; `None`
-/// if it is not shown.
-fn layer(engram: &Engram, place: &Placement, pivot_at: Pos2) -> Option<Layer> {
+/// How `drawn` is drawn with its pivot at `pivot_at`, not turned or resized yet; `None` if it is not
+/// shown.
+fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
+    let (engram, place) = (&drawn.engram, &drawn.place);
     let look = &engram.look;
     if !look.shown {
         return None;
@@ -214,7 +221,7 @@ fn layer(engram: &Engram, place: &Placement, pivot_at: Pos2) -> Option<Layer> {
             wrap: f32::INFINITY,
         },
         shape => {
-            let form = form(engram, shape);
+            let form = form(drawn, shape);
             Primitive::Figure {
                 figure: form.figure(origin_for(place, pivot_at, form.bounds())),
             }
@@ -237,7 +244,8 @@ fn layer(engram: &Engram, place: &Placement, pivot_at: Pos2) -> Option<Layer> {
 /// A native shape other than Ellipse, Rectangle and Text, from its settings.
 // WHY: one arm per shape, each reading that shape's settings by name; split up it would only
 // scatter the list of shapes.
-fn form(engram: &Engram, shape: &Shape) -> Form {
+fn form(drawn: &DrawnEngram, shape: &Shape) -> Form {
+    let engram = &drawn.engram;
     let n = |name| number(engram, name);
     match shape {
         Shape::Triangle => Form::Triangle {
@@ -319,6 +327,20 @@ fn form(engram: &Engram, shape: &Shape) -> Form {
             size: n("Size"),
             width_to_height: n("WidthToHeightRatio"),
         },
+        Shape::Custom(_) => {
+            let points = drawn.custom.as_ref().map_or(&[][..], CustomShape::points);
+            let points = points.iter().map(|&[x, y]| within_reach(x, y)).collect();
+            if custom_shape::is_closed(engram) {
+                Form::Outline { points }
+            } else {
+                Form::Path {
+                    points,
+                    thickness: n("Thickness"),
+                    closed: false,
+                    dashes: None,
+                }
+            }
+        }
         Shape::Ellipse | Shape::Rectangle | Shape::TextBox(_) | Shape::TextCanvas(_) => {
             unreachable!("Ellipse, Rectangle and Text are drawn as egui's own shapes")
         }
@@ -341,9 +363,13 @@ fn caps(caps: EndCaps) -> Caps {
 }
 
 fn pos(point: &Point) -> Pos2 {
+    within_reach(point.x.value(), point.y.value())
+}
+
+fn within_reach(x: f64, y: f64) -> Pos2 {
     // WHY: a Signal or a formula can send a point any distance, as it can a setting.
     let within = |value: f64| to_f32(value.clamp(-LONGEST, LONGEST));
-    pos2(within(point.x.value()), within(point.y.value()))
+    pos2(within(x), within(y))
 }
 
 /// The shape's box, from its Width and Height.
@@ -490,6 +516,21 @@ mod tests {
         setting.set(SettingValue::Number(value)).unwrap();
     }
 
+    fn stored(engram: Engram) -> DrawnEngram {
+        let size = VizletSize {
+            width: 300.0,
+            height: 200.0,
+        };
+        DrawnEngram::stored(engram, size)
+    }
+
+    fn placed(engram: Engram, place: Placement) -> DrawnEngram {
+        DrawnEngram {
+            place,
+            ..stored(engram)
+        }
+    }
+
     fn circle(radius: f64) -> Engram {
         let mut circle = engram("Circle", Rgba::WHITE);
         set(&mut circle, "Width", radius * 2.0);
@@ -515,7 +556,7 @@ mod tests {
     fn drawn(x: f64, y: f64) -> Layer {
         let drawn = DrawnEngram {
             place: at(x, y),
-            ..DrawnEngram::stored(circle(10.0))
+            ..stored(circle(10.0))
         };
         let vizlet = Vizlet::new("Test", "", window());
         picture(&vizlet, std::iter::once(&drawn)).layers.remove(0)
@@ -548,7 +589,7 @@ mod tests {
     fn an_engram_switched_off_is_not_drawn() {
         let mut hidden = circle(10.0);
         hidden.look.shown = false;
-        let drawn = DrawnEngram::stored(hidden);
+        let drawn = stored(hidden);
         let vizlet = Vizlet::new("Test", "", window());
         assert!(picture(&vizlet, std::iter::once(&drawn)).layers.is_empty());
     }
@@ -568,7 +609,7 @@ mod tests {
 
     #[test]
     fn an_engram_turns_around_its_pivot() {
-        let mut bar = DrawnEngram::stored(engram("Bar", Rgba::WHITE));
+        let mut bar = stored(engram("Bar", Rgba::WHITE));
         let half = CENTER.to_vec2();
         assert_eq!(drawn_layer(&bar, half).unwrap().transform, None);
 
@@ -592,7 +633,7 @@ mod tests {
 
     #[test]
     fn scale_grows_a_drawing_away_from_its_pivot() {
-        let mut bar = DrawnEngram::stored(engram("Bar", Rgba::WHITE));
+        let mut bar = stored(engram("Bar", Rgba::WHITE));
         bar.place = Placement {
             scale_x: 1.5,
             ..pivoted(-1.0, 0.0)
@@ -609,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_picture_moved_by_a_later_synapse_takes_its_pivot_along_as_far_as_the_edge() {
-        let mut dot = DrawnEngram::stored(circle(10.0));
+        let mut dot = stored(circle(10.0));
         dot.place = at(50.0, 0.0);
         dot.moved = Placement {
             rotation: 90.0,
@@ -639,7 +680,7 @@ mod tests {
                         scale_x,
                         ..at(x, 0.0)
                     },
-                    ..DrawnEngram::stored(label)
+                    ..stored(label)
                 };
                 let layer = drawn_layer(&label, CENTER.to_vec2()).unwrap();
                 let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
@@ -674,7 +715,7 @@ mod tests {
     #[test]
     fn a_bar_with_its_pivot_at_the_left_end_grows_to_the_right() {
         let bar = engram("Bar", Rgba::opaque(0, 255, 0));
-        let layer = layer(&bar, &pivoted(-1.0, 0.0), CENTER).unwrap();
+        let layer = layer(&placed(bar.clone(), pivoted(-1.0, 0.0)), CENTER).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -694,7 +735,7 @@ mod tests {
         capsule.look.fill = false;
         capsule.look.outline = true;
         capsule.look.outline_thickness = 3.0;
-        let layer = layer(&capsule, &pivoted(1.0, 1.0), CENTER).unwrap();
+        let layer = layer(&placed(capsule.clone(), pivoted(1.0, 1.0)), CENTER).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -709,7 +750,7 @@ mod tests {
     #[test]
     fn a_text_is_placed_at_the_centre_at_its_font_size() {
         let label = engram("Text box", Rgba::WHITE);
-        let layer = layer(&label, &Placement::CENTRED, CENTER).unwrap();
+        let layer = layer(&stored(label.clone()), CENTER).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Text {
@@ -727,7 +768,7 @@ mod tests {
     #[test]
     fn a_texts_box_is_the_window_or_its_wrap_width_placed_by_its_pivot() {
         for preset in ["Text box", "Text canvas"] {
-            let mut label = DrawnEngram::stored(engram(preset, Rgba::WHITE));
+            let mut label = stored(engram(preset, Rgba::WHITE));
             assert_eq!(
                 text_box(&label, 150.0, 16.0, 300.0),
                 (0.0, 300.0),
@@ -768,11 +809,7 @@ mod tests {
                 }
             }
             let placed = |label: &Engram| {
-                let drawn = DrawnEngram {
-                    engram: label.clone(),
-                    place: Placement::CENTRED,
-                    moved: Moved::NOT,
-                };
+                let drawn = stored(label.clone());
                 let layer = drawn_layer(&drawn, Vec2::new(150.0, 100.0)).unwrap();
                 let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
                     panic!("{:?}", layer.primitive);
@@ -804,7 +841,7 @@ mod tests {
                 setting.set(value).unwrap();
             }
             label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
-            let layer = layer(&label, &Placement::CENTRED, CENTER).unwrap();
+            let layer = layer(&stored(label.clone()), CENTER).unwrap();
             let Primitive::Text { font, .. } = &layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -852,17 +889,17 @@ mod tests {
         disc.look.fill_alpha = 0.2;
         disc.look.outline_alpha = 0.4;
 
-        let drawn = layer(&disc, &Placement::CENTRED, CENTER).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
         assert!(drawn.filled);
         assert_eq!(drawn.paint, solid(0xFF, 0, 0, 51));
         assert_eq!(drawn.outline.unwrap().paint, solid(0xFF, 0, 0, 102));
 
         disc.look.color = Paint::Solid(Rgba::opaque(0, 0xFF, 0));
-        let drawn = layer(&disc, &Placement::CENTRED, CENTER).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0xFF, 0, 102));
 
         disc.look.outline_color = Some(Rgba::opaque(0, 0, 0xFF));
-        let drawn = layer(&disc, &Placement::CENTRED, CENTER).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0, 0xFF, 102));
     }
 
@@ -870,7 +907,7 @@ mod tests {
     fn every_preset_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
-            let layer = layer(&engram, &Placement::CENTRED, CENTER)
+            let layer = layer(&stored(engram.clone()), CENTER)
                 .unwrap_or_else(|| panic!("{} is not drawn", preset.name()));
             if let Primitive::Figure { figure, .. } = &layer.primitive {
                 let drawn = figure.areas.len() + figure.strokes.len();
@@ -913,7 +950,7 @@ mod tests {
                 rotation: degrees,
                 ..Placement::CENTRED
             },
-            ..DrawnEngram::stored(engram)
+            ..stored(engram)
         }
     }
 
@@ -922,7 +959,11 @@ mod tests {
     #[test]
     fn every_preset_is_drawn_as_before_kinesis() {
         let mut lines = include_str!("drawn_presets.txt").lines();
-        for preset in PRESETS {
+        // WHY: there was no custom shape then.
+        let before = PRESETS
+            .iter()
+            .filter(|preset| preset.name() != "Custom formula");
+        for preset in before {
             for degrees in [0.0, 30.0] {
                 let mut engram = engram(preset.name(), Rgba::WHITE);
                 engram.look.outline = true;
@@ -948,10 +989,124 @@ mod tests {
         }
     }
 
+    /// How far `point` is from the line through `line`, which goes back to its start.
+    fn distance(point: Pos2, line: &[Pos2]) -> f32 {
+        let ends = line.iter().zip(line.iter().cycle().skip(1));
+        let distances = ends.map(|(&from, &to)| {
+            let along = to - from;
+            let part = (point - from).dot(along) / along.length_sq().max(f32::EPSILON);
+            point.distance(from + along * part.clamp(0.0, 1.0))
+        });
+        distances.fold(f32::INFINITY, f32::min)
+    }
+
+    /// The outline a preset is drawn with, in order; its shape's origin is at (0, 0).
+    fn built_in(engram: &Engram) -> Vec<Pos2> {
+        match engram.shape() {
+            Shape::Rectangle => {
+                let half = box_size(engram) / 2.0;
+                [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .map(|(x, y)| pos2(x * half.x, y * half.y))
+                    .to_vec()
+            }
+            Shape::Ellipse => {
+                let half = box_size(engram) / 2.0;
+                let angles = (0..360_u16).map(|degrees| f32::from(degrees).to_radians());
+                angles
+                    .map(|angle| pos2(angle.cos() * half.x, angle.sin() * half.y))
+                    .collect()
+            }
+            shape => {
+                let form = form(&stored(engram.clone()), shape);
+                form.figure(Pos2::ZERO).points().collect()
+            }
+        }
+    }
+
+    #[test]
+    fn the_formula_shown_for_a_preset_draws_the_same_outline() {
+        let mut shown = 0;
+        for preset in PRESETS {
+            let mut plain = engram(preset.name(), Rgba::WHITE);
+            for setting in plain.settings_mut() {
+                match setting.name() {
+                    "RoundedCorners" => setting.set(SettingValue::OnOff(false)).unwrap(),
+                    "CornerRadius" => setting.set(SettingValue::Number(0.0)).unwrap(),
+                    _ => {}
+                }
+            }
+            let is_custom = plain.custom_formula().is_some();
+            let Some(formula) = custom_shape::formula(plain.shape()).filter(|_| !is_custom) else {
+                continue;
+            };
+            shown += 1;
+            let settings = crate::engram_formulas::readable(&plain).unwrap();
+            let compiled = starvizion_starcalc::ShapeFormula::new(formula, &settings)
+                .unwrap_or_else(|error| panic!("{}: {error}", preset.name()));
+            let values: Vec<_> = crate::engram_formulas::setting_values(&plain).collect();
+            let size = VizletSize {
+                width: 300.0,
+                height: 200.0,
+            };
+            let mut outline = starvizion_starcalc::Outline::default();
+            let traced = compiled.trace(&values, size, (5040, true), &mut outline);
+            traced.unwrap_or_else(|error| panic!("{}: {error}", preset.name()));
+            let traced: Vec<Pos2> = outline
+                .points
+                .iter()
+                .map(|&[x, y]| within_reach(x, y))
+                .collect();
+            let built_in = built_in(&plain);
+            for &point in &built_in {
+                let off = distance(point, &traced);
+                assert!(off < 0.1, "{}: {point:?} is {off} off", preset.name());
+            }
+            // WHY: a Ring's edge is two circles, so its points are not one line.
+            if preset.name() == "Ring" {
+                continue;
+            }
+            for &point in &traced {
+                let off = distance(point, &built_in);
+                assert!(off < 0.1, "{}: {point:?} is {off} off", preset.name());
+            }
+        }
+        assert_eq!(shown, 26);
+    }
+
+    #[test]
+    fn a_custom_shape_is_filled_when_closed_and_a_line_when_open() {
+        let mut flower = engram("Custom formula", Rgba::WHITE);
+        flower.set_custom_formula("x = t < 0.5 ? 0 : 60\ny = t * 20");
+        let figure = |flower: &Engram| {
+            let layer = layer(&stored(flower.clone()), CENTER).unwrap();
+            let Primitive::Figure { figure } = layer.primitive else {
+                panic!("{:?}", layer.primitive);
+            };
+            figure
+        };
+        let closed = figure(&flower);
+        assert_eq!((closed.areas.len(), closed.strokes.len()), (1, 0));
+        let mut settings = flower.settings_mut().iter_mut();
+        let closed = settings.find(|setting| setting.name() == "Closed").unwrap();
+        closed.set(SettingValue::OnOff(false)).unwrap();
+        set(&mut flower, "Thickness", 3.0);
+        let open = figure(&flower);
+        assert_eq!((open.areas.len(), open.strokes.len()), (0, 1));
+        assert_eq!(open.strokes[0].thickness, 3.0);
+        assert_eq!(
+            open.strokes[0].points[0].x,
+            CENTER.x - 30.0,
+            "centred on what it draws"
+        );
+
+        flower.set_custom_formula("x = t");
+        assert_eq!(figure(&flower), starvizion_render::Figure::default());
+    }
+
     #[test]
     fn a_shape_is_placed_by_its_pivot_on_its_box() {
         let triangle = engram("Triangle", Rgba::WHITE);
-        let layer = layer(&triangle, &pivoted(-1.0, -1.0), CENTER).unwrap();
+        let layer = layer(&placed(triangle.clone(), pivoted(-1.0, -1.0)), CENTER).unwrap();
         let expected = Form::Triangle {
             width: 40.0,
             height: 40.0,
@@ -964,7 +1119,7 @@ mod tests {
     #[test]
     fn a_star_is_centred_on_its_full_circle() {
         let star = engram("Star", Rgba::WHITE);
-        let layer = layer(&star, &Placement::CENTRED, CENTER).unwrap();
+        let layer = layer(&stored(star.clone()), CENTER).unwrap();
         let expected = Form::Star {
             points: 5,
             outer_radius: 20.0,

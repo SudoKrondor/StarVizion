@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::point::{self, Coordinate, Point};
 use crate::{
-    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Preset,
-    Rgba,
+    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
+    FIELD_VISIBLE, KINESIS_PROPERTIES, PRESETS, Preset, Rgba,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -50,7 +50,8 @@ pub struct Engram {
 }
 
 /// What an Engram draws, with the values a shape has that are not settings: points and text.
-/// The 15 shapes of D33 and the two of the Text kind (D68); Bitmap comes later.
+/// The 15 shapes of D33, the two of the Text kind (D68) and the one typed as a formula (D76); Bitmap
+/// comes later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
@@ -74,6 +75,8 @@ pub enum Shape {
     /// Text from a plugin: its words come only from a Synapse's Canvas formula, so its own are
     /// always empty.
     TextCanvas(Text),
+    /// Drawn by the formula typed on it.
+    Custom(Custom),
 }
 
 /// The three kinds of shape (D33). Bitmap comes later.
@@ -81,7 +84,7 @@ pub enum Shape {
 pub enum ShapeKind {
     /// Line and Path: drawn through their points.
     Points,
-    /// Drawn by a formula with settings; natively in Rust first (D36).
+    /// Drawn by a formula with settings; natively in Rust while the formula is a preset's (D36).
     Formula,
     Text,
 }
@@ -107,6 +110,14 @@ pub enum EndCaps {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Path {
     pub points: Vec<Point>,
+}
+
+/// What a custom shape has besides its settings: three every one has, then the values the user
+/// added, in the order added ([`Engram::add_value`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Custom {
+    /// Lines of StarCalc as typed, `x = ...` and `y = ...` among them: compiled by the app, never here.
+    pub formula: String,
 }
 
 /// What a Text box and a Text canvas have besides their settings, which are the same: the font size,
@@ -185,6 +196,15 @@ pub enum SettingError {
     WrongType { name: String },
     /// Infinity or not a number, which no shape can draw and a file cannot hold.
     NotFinite { name: String },
+}
+
+/// Why a name cannot be given to a value of a custom shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValueNameError {
+    /// Not a letter or `_`, then letters, digits or `_`.
+    NotAName(String),
+    /// A property, a point or a setting has it, or the shape's formula means something else by it.
+    Taken(String),
 }
 
 /// The base look every shape has.
@@ -509,8 +529,15 @@ impl Engram {
     /// Switches to `preset`'s shape and settings. The look stays (*Krondor,
     /// 2026-12-05*). The In Synapse switches of the
     /// properties the new shape has too stay as they are, and a shape turned into a Text box or a
-    /// Text canvas has its words on. Between those two everything stays but the words (D68).
+    /// Text canvas has its words on. Between those two everything stays but the words (D68). A custom shape
+    /// stays as it is when it is picked again, so its formula is not lost.
     pub fn apply_preset(&mut self, preset: &Preset) {
+        if matches!(
+            (&self.shape, preset.shape()),
+            (Shape::Custom(_), Shape::Custom(_))
+        ) {
+            return;
+        }
         let words_before = self.words_property();
         let text_before = self.shape.text().cloned();
         self.shape = preset.shape();
@@ -540,6 +567,59 @@ impl Engram {
         }
     }
 
+    /// The formula of a custom shape, as typed.
+    pub fn custom_formula(&self) -> Option<&str> {
+        match &self.shape {
+            Shape::Custom(custom) => Some(&custom.formula),
+            _ => None,
+        }
+    }
+
+    /// Changes the formula of a custom shape; nothing happens on another one.
+    pub fn set_custom_formula(&mut self, formula: &str) {
+        if let Shape::Custom(custom) = &mut self.shape {
+            formula.clone_into(&mut custom.formula);
+        }
+    }
+
+    /// Whether the setting called `name` is a value the user added to a custom shape.
+    pub fn is_added_value(&self, name: &str) -> bool {
+        matches!(self.shape, Shape::Custom(_))
+            && self.setting(name).is_some()
+            && !is_own_setting(&self.shape, name)
+    }
+
+    /// Adds a value to a custom shape for its formula to read: a number, 0 to start with, after the
+    /// ones there are. Nothing happens on another shape.
+    ///
+    /// # Errors
+    ///
+    /// If `name` is not a name or is taken. Names only StarCalc knows, such as its functions, are not
+    /// looked at.
+    pub fn add_value(&mut self, name: &str) -> Result<(), ValueNameError> {
+        if !matches!(self.shape, Shape::Custom(_)) {
+            return Ok(());
+        }
+        check_value_name(name)?;
+        if self.setting(name).is_some() {
+            return Err(ValueNameError::Taken(name.to_owned()));
+        }
+        self.settings
+            .push(Setting::new(name, SettingValue::Number(0.0)));
+        Ok(())
+    }
+
+    /// Takes away the value called `name` that was added to a custom shape, with its In Synapse switch.
+    /// Returns whether there was one.
+    pub fn remove_value(&mut self, name: &str) -> bool {
+        if !self.is_added_value(name) {
+            return false;
+        }
+        self.settings.retain(|setting| setting.name != name);
+        self.in_synapse.remove(name);
+        true
+    }
+
     /// What a Line Engram has besides its settings.
     pub fn line_mut(&mut self) -> Option<&mut Line> {
         match &mut self.shape {
@@ -547,6 +627,43 @@ impl Engram {
             _ => None,
         }
     }
+}
+
+/// Whether every shape like `shape` has a setting called `name`.
+fn is_own_setting(shape: &Shape, name: &str) -> bool {
+    let own = Preset::shape_settings(shape);
+    own.iter().any(|setting| setting.name == name)
+}
+
+/// Whether a custom shape's value may be called `name`, whatever other values it has.
+fn check_value_name(name: &str) -> Result<(), ValueNameError> {
+    let mut letters = name.chars();
+    let starts = letters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+    if !starts || !letters.all(|letter| letter.is_ascii_alphanumeric() || letter == '_') {
+        return Err(ValueNameError::NotAName(name.to_owned()));
+    }
+    let common = [FIELD_GLOW, FIELD_OPACITY, FIELD_TEXT, FIELD_CANVAS];
+    let in_the_formula = ["x", "y", "t"];
+    let is_point = point::line_point(name).is_some() || point::path_point(name).is_some();
+    // WHY: a Synapse has one row for all its Engrams' properties of a name, and a number cannot share
+    // it with an on/off setting such as `Dashed`.
+    let is_switch = PRESETS.iter().any(|preset| {
+        let mut own = Preset::shape_settings(&preset.shape()).into_iter();
+        own.any(|setting| setting.name == name && matches!(setting.value, SettingValue::OnOff(_)))
+    });
+    let taken = LOOK_PROPERTIES.contains(&name)
+        || KINESIS_PROPERTIES.contains(&name)
+        || common.contains(&name)
+        || in_the_formula.contains(&name)
+        || is_point
+        || switch_of(name) != name
+        || is_switch;
+    if taken {
+        return Err(ValueNameError::Taken(name.to_owned()));
+    }
+    Ok(())
 }
 
 /// The In Synapse switch of the property called `name`: its point's for a coordinate.
@@ -571,7 +688,8 @@ impl Shape {
             | Shape::Crosshair
             | Shape::TickMarks
             | Shape::BracketCorners
-            | Shape::Heart => ShapeKind::Formula,
+            | Shape::Heart
+            | Shape::Custom(_) => ShapeKind::Formula,
         }
     }
 
@@ -749,7 +867,8 @@ impl TryFrom<StoredEngram> for Engram {
 
     /// Refuses settings that are not the shape's (an extra, repeated or retyped one) and numbers
     /// that are not finite. A setting the shape has gained since the file was saved is added
-    /// with its default, so a new setting never stops an old file loading (D57). An In Synapse
+    /// with its default, so a new setting never stops an old file loading (D57). A custom shape has
+    /// the values the user added too. An In Synapse
     /// switch of a property it does not have is left out.
     fn try_from(stored: StoredEngram) -> Result<Engram, String> {
         if let Some(setting) = stored
@@ -779,7 +898,10 @@ impl TryFrom<StoredEngram> for Engram {
             let wanted = expected
                 .iter()
                 .any(|wanted| wanted.name == setting.name && wanted.value.same_type(setting.value));
-            once && wanted
+            let added = matches!(stored.shape, Shape::Custom(_))
+                && matches!(setting.value, SettingValue::Number(_))
+                && check_value_name(&setting.name).is_ok();
+            once && (wanted || added)
         });
         if !its_own {
             let names: Vec<&str> = expected.iter().map(Setting::name).collect();
@@ -789,6 +911,9 @@ impl TryFrom<StoredEngram> for Engram {
                 names.join(", ")
             ));
         }
+        let added = (stored.settings.iter())
+            .filter(|setting| !is_own_setting(&stored.shape, &setting.name))
+            .cloned();
         let settings = expected
             .into_iter()
             .map(|wanted| {
@@ -798,6 +923,7 @@ impl TryFrom<StoredEngram> for Engram {
                     .find(|setting| setting.name == wanted.name);
                 found.cloned().unwrap_or(wanted)
             })
+            .chain(added)
             .collect();
         let mut engram = Engram {
             id: stored.id,
@@ -865,9 +991,87 @@ impl fmt::Display for SettingError {
 
 impl std::error::Error for SettingError {}
 
+impl fmt::Display for ValueNameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ValueNameError::NotAName(name) => write!(
+                f,
+                "`{name}` is not a name: start with a letter or `_`, then letters, digits or `_`"
+            ),
+            ValueNameError::Taken(name) => write!(f, "`{name}` is already used for something else"),
+        }
+    }
+}
+
+impl std::error::Error for ValueNameError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn custom() -> Engram {
+        let preset = Preset::named("Custom formula").unwrap();
+        Engram::new("Flower", preset, Look::solid(Rgba::WHITE))
+    }
+
+    fn names(engram: &Engram) -> Vec<&str> {
+        engram.settings().iter().map(Setting::name).collect()
+    }
+
+    #[test]
+    fn a_custom_shape_takes_values_of_its_own_after_its_settings() {
+        let mut engram = custom();
+        engram.add_value("Spike").unwrap();
+        engram.set_in_synapse("Spike", true);
+        let own = ["Steps", "Closed", "Thickness"];
+        assert_eq!(names(&engram)[..3], own);
+        assert_eq!(names(&engram)[3..], ["Size", "Wobble", "Petals", "Spike"]);
+        assert!(engram.is_added_value("Spike") && !engram.is_added_value("Steps"));
+
+        assert!(engram.remove_value("Spike") && engram.remove_value("Size"));
+        assert!(!engram.remove_value("Steps") && !engram.remove_value("Spike"));
+        assert_eq!(names(&engram)[3..], ["Wobble", "Petals"]);
+        engram.add_value("Spike").unwrap();
+        assert!(!engram.in_synapse("Spike"), "a new one starts off");
+    }
+
+    #[test]
+    fn a_value_cannot_have_a_name_that_means_something_else() {
+        let mut engram = custom();
+        for name in ["", "my spike", "2x", "é"] {
+            let expected = Err(ValueNameError::NotAName(name.to_owned()));
+            assert_eq!(engram.add_value(name), expected);
+        }
+        for name in [
+            "Size",
+            "Steps",
+            "Colour",
+            "Glow",
+            "Canvas",
+            "PositionX",
+            "P5",
+            "P5X",
+            "Start",
+            "EndY",
+            "Dashed",
+            "x",
+            "t",
+        ] {
+            let expected = Err(ValueNameError::Taken(name.to_owned()));
+            assert_eq!(engram.add_value(name), expected);
+        }
+        assert_eq!(engram.add_value("Width"), Ok(()), "another shape's number");
+    }
+
+    #[test]
+    fn picking_a_custom_shape_again_keeps_its_formula() {
+        let mut engram = custom();
+        engram.set_custom_formula("x = t\ny = t");
+        engram.apply_preset(Preset::named("Custom formula").unwrap());
+        assert_eq!(engram.custom_formula(), Some("x = t\ny = t"));
+        engram.apply_preset(Preset::named("Star").unwrap());
+        assert_eq!(engram.custom_formula(), None);
+    }
 
     fn stop(position: f64) -> GradientStop {
         GradientStop {

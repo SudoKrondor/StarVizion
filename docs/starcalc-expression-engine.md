@@ -99,15 +99,15 @@ Type errors are found as the expression is typed, not while it runs.
 **Names are strict.**
 - A binding or local cannot reuse a reserved name, a function name, or the name of another binding or local in
   the same NeuroNode.
-- `t` exists only inside a Parametric primitive's `x` and `y` expressions.
+- `t` exists only in the formula of a Custom formula shape.
 - A binding or local name must itself be a StarCalc name (see Lexical rules), so `my axis` is refused: no
   expression could refer to it (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - A function's name used without a call (`sin + 1`) is an error that says to call it, not "unknown name"
   (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - In a Synapse, a window variable other than `VizletWidth` and `VizletHeight`, or `t`, is a "not available in a Synapse"
   error. An Engram's box reads those two and the Engram's own settings, and
-  the error says so and names a Synapse for the rest (*Refactor slice 22a, 2026-12-25*). In a NeuroNode, `t` outside a
-  Parametric `x` or `y` is its own error (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
+  the error says so and names a Synapse for the rest (*Refactor slice 22a, 2026-12-25*). The formula of a Custom formula shape reads the
+  same and `t` (*Refactor slice 22b, 2026-12-26*).
 - A NeuroNode property or Synapse output has a type, and its expression must produce that type. A local takes
   whatever type its expression produces.
 - **In a Synapse slot** (*Alan, 2026-12-06,
@@ -180,7 +180,7 @@ A Synapse can define **local expressions** — named computed values evaluated b
 3. Locals are evaluated top to bottom — each local can reference locals defined above it
 4. Outputs are evaluated, then each slot once per Engram, using all inputs and locals
 
-*Alan, 2026-12-11 ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)):* since D26 a NeuroNode is a blank pane with no property expressions and no locals, so StarCalc runs only in Synapses. Its NeuroNode context remains only for a Parametric primitive's `x` and `y` (window variables and `t`).
+*Alan, 2026-12-11 ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)):* since D26 a NeuroNode is a blank pane with no property expressions and no locals, so StarCalc runs only in Synapses. *Since Refactor slice 22b (2026-12-26)* it also runs for the formula of a Custom formula shape, and the NeuroNode context is gone.
 
 **Scope:** locals are per [Synapse](signals-and-synapses.md#synapses). A local defined in one Synapse is not visible to others. A calculation that more than one needs belongs in a Synapse of its own, as an output wired to the others (this replaces the roadmap's Vizlet-wide shared locals). Of the window, a Synapse has only `VizletWidth` and `VizletHeight`.
 
@@ -190,11 +190,22 @@ A Synapse can define **local expressions** — named computed values evaluated b
 
 ## Parametric Evaluation
 
-> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22b of the [refactor brief](build-plan/refactor.md): a shape's own formula reads only its own settings and names, `VizletWidth`, `VizletHeight`, functions and signs. It reads no inputs, Variables or time, so do not build what follows about them. Anything that moves goes through a Synapse.
+*Built 2026-12-26 as the **Custom formula** shape (Refactor slice 22b, [D76](DECISIONS.md#d76-starcalc-in-both-editors)). It replaces what stood here: a shape's formula reads no inputs, no Variables and no time. Anything that moves goes through a Synapse.*
 
-For Parametric primitives, StarCalc is evaluated in a loop — the sweep parameter is injected at each step alongside all standard variables, while all input, window, and time variables remain constant across the steps within a single frame. This means a Parametric node's shape can be both mathematically defined and reactive to input simultaneously.
+The formula is a text of lines, each `name = something`:
 
-`smooth()` cannot be used in a Parametric primitive's `x` and `y` expressions (*settled by Krondor, 2026-11-27*). They run once per step, so its state would advance many times a frame. That is an error found as the expression is typed. To smooth an input a Parametric shape uses, smooth it in a local: locals are evaluated once per frame, before the sweep. `rising()` follows the same rule for the same reason (*settled by Krondor, 2026-12-11, StarCalc slice 4*): in `x` or `y` it would compare one step with the step before, so it is an error there too, and belongs in a local.
+```
+r = Size * (1 + Wobble * sin(t * Petals * 2 * pi))
+x = cos(t * 2 * pi) * r
+y = sin(t * 2 * pi) * r
+```
+
+- **`x` and `y`** are where the outline is, in logical pixels, for a `t` from 0 to 1. Both are needed. All lines run once for each of the `Steps`. A closed outline has `Steps` points and goes back to the first; an open one has `Steps` points with both ends included.
+- **A line that names a setting sets it:** `Size = 40`, `Closed = false`, `Petals = Size / 5`. It is the same value as in the setting's box: changing one changes the other.
+- **Any other line** is a value for the lines below it, a number or on/off. A name is used once.
+- **It reads** the lines above, the shape's settings, the values the user added, `VizletWidth`, `VizletHeight`, `t`, `pi`, `e` and functions. `time`, `deltaTime`, `smooth()` and `rising()` are refused with a message that says to use a Synapse. *Krondor had settled this for `smooth()` (2026-11-27) and `rising()` (2026-12-11): each step would count as a frame.*
+- **An error says which line it is on.** An empty line is skipped. There are no comments.
+- **When it is wrong** nothing is drawn, and Problems lists it. When it fails only for what a Signal gives, the shape is drawn as it is without the Signal, and Problems lists it.
 
 ## Error Handling
 
@@ -261,9 +272,9 @@ If an expression references a variable that has not been bound, it fails validat
 
 ### Window Variables
 
-*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse and in the boxes of an Engram's own numbers. A shape's own formula follows in slice 22b ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
+*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse and in the boxes of an Engram's own numbers, and since slice 22b (2026-12-26) in a Custom formula shape ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
 
-The rest are available only in a Parametric primitive's `x` and `y` (D40), never in a Synapse. With no setup required, they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
+They are the only two. `width`, `height`, `centerX`, `centerY` and `aspectRatio` went with slice 22b; the names stay reserved.
 
 ### Time Variables
 
@@ -284,6 +295,8 @@ In addition to the standard math functions above, StarCalc provides:
 | `length(x, y)` | Distance from the centre, `sqrt(x^2 + y^2)`: how far a stick is pushed in any direction |
 | `rising(onoff)` | True only on the moment an on/off value goes from off to on (see below) |
 | `dark(colour, amount)` | A darker shade of a color: `amount` 0 leaves it unchanged, 1 is black |
+| `walkx(t, x1, y1, x2, y2, ...)` | The X of the place `t` of the way around these points, in straight lines and back to the first. Two or more points (*Refactor slice 22b, 2026-12-26*) |
+| `walky(t, x1, y1, x2, y2, ...)` | The Y of the same place |
 
 *`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
 `rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula
@@ -319,7 +332,7 @@ that changed is redrawn (D21).
 
 ### Reserved Names
 
-`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots.
+`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is how far along the outline of a Custom formula shape a step is. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots.
 
 ### Built-in Constants
 

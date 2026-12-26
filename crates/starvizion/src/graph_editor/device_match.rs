@@ -36,7 +36,10 @@ pub(super) const NOT_YOURS_TO_NAME: &str =
 /// How far an axis moves before it counts, from -1 to 1: half its way from the middle, so a stick
 /// that trembles is not picked (Alan, 2026-12-25).
 const MOVED: f64 = 0.5;
-const PICKER_WIDTH: f32 = 160.0;
+/// The room a line leaves beside its list, for "In use only" or the button to move a Signal.
+const BESIDE_PICKER: f32 = 130.0;
+/// The narrowest a list on the node gets.
+const SMALLEST_PICKER: f32 = 80.0;
 
 /// What the devices' nodes of one graph keep between frames.
 #[derive(Default)]
@@ -120,9 +123,10 @@ impl Viewer<'_> {
             _ => self.devices.title(shown.device),
         };
         let mut picked = None;
+        let width = picker_width(ui);
         let list = egui::ComboBox::from_id_salt(("device", self.vizlet, shown.id))
-            .width(PICKER_WIDTH)
-            .selected_text(fitting(ui, &now))
+            .width(width)
+            .selected_text(pieces::fitting(ui, &now, width))
             .show_ui(ui, |ui| {
                 for choice in self.choices(shown) {
                     if self.choice(ui, &choice) && !choice.is_now {
@@ -385,9 +389,10 @@ impl Viewer<'_> {
             None => "choose one…".to_owned(),
         };
         let mut now = line.now;
+        let width = picker_width(ui);
         egui::ComboBox::from_id_salt(("match", self.vizlet, shown.id, line.id))
-            .width(PICKER_WIDTH)
-            .selected_text(fitting(ui, &text))
+            .width(width)
+            .selected_text(pieces::fitting(ui, &text, width))
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut now, None, "not matched");
                 for number in numbers {
@@ -559,13 +564,9 @@ impl Viewer<'_> {
 
 const ONLY_A_SIGNAL: &str = "only a device's Signal goes here";
 
-/// `text` cut to what a list [`PICKER_WIDTH`] wide has room for beside its arrow.
-///
-/// WHY: egui's list grows with its text, also when told to cut it, and widened the whole node.
-fn fitting(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
-    let spacing = ui.spacing();
-    let arrow = spacing.icon_width + spacing.icon_spacing + 2.0 * spacing.button_padding.x;
-    pieces::elided(ui, text, PICKER_WIDTH - arrow)
+/// How wide a list on a line of the node is, which goes on after it.
+fn picker_width(ui: &Ui) -> f32 {
+    (ui.max_rect().width() - BESIDE_PICKER).max(SMALLEST_PICKER)
 }
 
 /// Around what takes the thing being dragged.
@@ -974,5 +975,37 @@ pub(super) mod tests {
         frames(&mut bench);
         assert_eq!(mark_of(&bench, left), None);
         assert_eq!(shown(&bench, left).title, "left");
+    }
+
+    /// Every row of a device's node, missing, to match and connected, at its usual width, its
+    /// smallest and a wide one, with nothing reaching past its edge.
+    #[test]
+    fn a_devices_rows_fit_its_node_at_every_width() {
+        let mut mine = stick();
+        mine.model = "A stick whose name is much too long for a list".to_owned();
+        mine.buttons = 1;
+        let (missing, on_missing) = bench_with(&theirs());
+        let (mut to_match, on_to_match) = bench_with(&theirs());
+        plug_in(&mut to_match, 1, &mine);
+        let graph = &mut to_match.document.vizlet.graph;
+        graph.change_device(on_to_match, &mine);
+        let (mut connected, on_connected) = bench_with(&stick());
+        plug_in(&mut connected, 1, &stick());
+        for (mut bench, node, mark) in [
+            (missing, on_missing, Some("missing")),
+            (to_match, on_to_match, Some("1 to match")),
+            (connected, on_connected, None),
+        ] {
+            let graph = &mut bench.document.vizlet.graph;
+            for section in graph.node(node).unwrap().folded.clone() {
+                graph.toggle_section(node, section).unwrap();
+            }
+            for (width, inside) in [(None, 298.0), (Some(1.0), 240.0), (Some(420.0), 420.0)] {
+                bench.set_width(node, width);
+                assert_eq!(mark_of(&bench, node), mark);
+                let now = bench.inside(node);
+                assert!((now - inside).abs() < 0.6, "{mark:?}: {now}, not {inside}");
+            }
+        }
     }
 }

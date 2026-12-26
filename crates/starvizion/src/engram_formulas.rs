@@ -2,13 +2,58 @@
 //! out for one window. What is drawn and what the nodes show both come from here, so they agree.
 
 use starvizion_model::{Engram, SettingValue, WindowSize};
-use starvizion_starcalc::{EngramFormula, EngramSettings, EvalError, Value, ValueType, VizletSize};
+use starvizion_starcalc::{
+    EngramFormula, EngramSettings, EvalError, NameError, Value, ValueType, VizletSize,
+};
+
+use crate::custom_shape;
 
 /// The Vizlet's size as formulas read it.
 pub fn vizlet_size(size: WindowSize) -> VizletSize {
     VizletSize {
         width: f64::from(size.width()),
         height: f64::from(size.height()),
+    }
+}
+
+/// The settings of `engram` as its formulas read them.
+///
+/// # Errors
+///
+/// If one has a name that means something else in StarCalc: a value added to a custom shape before
+/// StarCalc had a function of that name.
+pub fn readable(engram: &Engram) -> Result<EngramSettings, NameError> {
+    let types = engram.settings().iter().map(|setting| {
+        let value_type = match setting.value() {
+            SettingValue::Number(_) => ValueType::Number,
+            SettingValue::OnOff(_) => ValueType::Boolean,
+        };
+        (setting.name(), value_type)
+    });
+    EngramSettings::new(types)
+}
+
+/// The values of the settings of `engram` now, in the order of [`readable`].
+pub fn setting_values(engram: &Engram) -> impl Iterator<Item = Value<'static>> {
+    let settings = engram.settings().iter();
+    settings.map(|setting| match setting.value() {
+        SettingValue::Number(number) => Value::Number(number),
+        SettingValue::OnOff(on) => Value::Boolean(on),
+    })
+}
+
+/// Gives the number called `name` a formula, and what it gives in a Vizlet of this size to fall
+/// back on; a wrong one leaves `shown`, the number there was.
+pub fn set_formula(
+    engram: &mut Engram,
+    (name, formula): (&str, &str),
+    shown: f64,
+    size: VizletSize,
+) {
+    engram.set_number(name, shown);
+    engram.set_formula(name, formula);
+    if let Some(number) = at_size(engram, size).number(name) {
+        engram.set_result(name, number.value);
     }
 }
 
@@ -41,15 +86,16 @@ impl EngramFormulas {
             return EngramFormulas::default();
         }
         let settings = engram.settings();
-        let types = settings.iter().map(|setting| {
-            let value_type = match setting.value() {
-                SettingValue::Number(_) => ValueType::Number,
-                SettingValue::OnOff(_) => ValueType::Boolean,
-            };
-            (setting.name(), value_type)
-        });
-        let readable =
-            EngramSettings::new(types).expect("a shape's settings have names formulas can read");
+        let readable = match readable(engram) {
+            Ok(readable) => readable,
+            Err(error) => {
+                let sources = sources.into_iter();
+                return EngramFormulas {
+                    wrong: sources.map(|(name, _)| (name, error.to_string())).collect(),
+                    ..EngramFormulas::default()
+                };
+            }
+        };
         let (mut compiled, mut wrong) = (Vec::new(), Vec::new());
         for (name, source) in sources {
             match EngramFormula::new(source, &readable) {
@@ -79,12 +125,7 @@ impl EngramFormulas {
             return false;
         }
         self.values.clear();
-        let settings = engram.settings().iter();
-        self.values
-            .extend(settings.map(|setting| match setting.value() {
-                SettingValue::Number(number) => Value::Number(number),
-                SettingValue::OnOff(on) => Value::Boolean(on),
-            }));
+        self.values.extend(setting_values(engram));
         let mut changed = false;
         for compiled in &mut self.formulas {
             compiled.failure = None;
@@ -214,11 +255,15 @@ pub fn at_size(engram: &Engram, size: VizletSize) -> Engram {
     worked_out(engram, size).engram
 }
 
-/// What is wrong with the formulas of `engram` in a Vizlet of this size, each with its number.
+/// What is wrong with the formulas of `engram` in a Vizlet of this size, each with its number, and
+/// with that of a custom shape.
 pub fn problems(engram: &Engram, size: VizletSize) -> Vec<String> {
-    let formulas = worked_out(engram, size).formulas;
+    let now = worked_out(engram, size);
     let problem = |(name, error): (&str, String)| format!("{name}: {error}");
-    formulas.errors().map(problem).collect()
+    let on_numbers = now.formulas.errors().map(problem);
+    on_numbers
+        .chain(custom_shape::problem(&now.engram, size))
+        .collect()
 }
 
 #[cfg(test)]

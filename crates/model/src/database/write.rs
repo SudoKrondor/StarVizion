@@ -161,16 +161,20 @@ fn vizlet_rows(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Wr
         ModeVisibility::HiddenIn(modes) => ("hidden_in", &modes[..]),
     };
     let at = vizlet.graph.vizlet_node_position;
+    let size = vizlet.graph.vizlet_node_size;
     transaction.execute(
         "INSERT OR REPLACE INTO vizlets \
-         (item_id, author, visibility, node_x, node_y, next_node) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+         (item_id, author, visibility, node_x, node_y, next_node, node_width, node_height) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             item,
             vizlet.author,
             visibility,
             at.x,
             at.y,
-            vizlet.graph.next_node
+            vizlet.graph.next_node,
+            size.width,
+            size.height
         ],
     )?;
     transaction.execute("DELETE FROM vizlet_tags WHERE item_id = ?1", [item])?;
@@ -341,8 +345,8 @@ impl Place<'_> {
                 name,
                 node.position.x,
                 node.position.y,
-                node.size.map(|size| size.width),
-                node.size.map(|size| size.height),
+                node.size.width,
+                node.size.height,
                 node.rows_view.word(),
                 layer,
                 cortex,
@@ -517,9 +521,9 @@ impl Place<'_> {
              (item_id, node, shape, preset, fill, \
               outline_thickness, colour, opacity, shown, glow, glow_colour, edge_fade, edge_line, \
               edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
-              grows, fill_alpha, outline, outline_colour, outline_alpha) \
+              grows, fill_alpha, outline, outline_colour, outline_alpha, formula) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
             params![
                 item,
                 node,
@@ -547,17 +551,27 @@ impl Place<'_> {
                 look.outline,
                 look.outline_color.map(|colour| colour.to_string()),
                 look.outline_alpha,
+                engram.custom_formula(),
             ],
         )?;
-        for setting in engram.settings() {
+        for (position, setting) in engram.settings().iter().enumerate() {
             let (number, is_on) = match setting.value() {
                 SettingValue::Number(number) => (Some(number), None),
                 SettingValue::OnOff(is_on) => (None, Some(is_on)),
             };
             self.execute(
-                "INSERT INTO engram_settings (item_id, node, name, number, is_on, formula) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![item, node, setting.name(), number, is_on, setting.formula()],
+                "INSERT INTO engram_settings \
+                 (item_id, node, name, number, is_on, formula, position) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    item,
+                    node,
+                    setting.name(),
+                    number,
+                    is_on,
+                    setting.formula(),
+                    position
+                ],
             )?;
         }
         for property in engram.properties_in_synapse() {

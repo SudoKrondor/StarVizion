@@ -1,26 +1,59 @@
-//! A Synapse node resized by dragging its edges and corners, as a window is (Alan, 2026-12-18).
-//! The size is the node's, inside its frame, kept in the graph (`Node::size`) and so saved with
-//! it. Every other node fits what it shows.
+//! Every node resized by dragging its edges and corners, as a window is (D82). The size is the
+//! node's, inside its frame, kept in the graph (`Node::size`, `Graph::vizlet_node_size`) and so
+//! saved with it. It is only the node's: never the drawing's or the Vizlet's window's.
 //!
-//! egui-snarl fits each node to what it shows and has no size of its own. The Synapse's title bar
-//! and its rows are drawn at the width asked for (`synapse_node`), and room under the last
-//! row makes it as tall. Dragged smaller than its title and row icons need, its edge stops there,
-//! as a window's does at its smallest.
+//! egui-snarl fits each node to what it shows and has no size of its own. The title bar and the
+//! rows are drawn at [`Viewer::node_width`], and room under the last row makes the node as tall.
+//! Dragged smaller than its title and rows need, its edge stops there, as a window's does at its
+//! smallest. A new kind of node says how wide it is in [`usual_width`] and [`smallest_width`], and
+//! draws its rows [`Viewer::inner_width`] wide.
 
 use eframe::egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use egui_snarl::{NodeId as SnarlId, Snarl};
-use starvizion_model::GraphSize;
+use starvizion_model::{GraphSize, Section};
 
 use super::Viewer;
-use crate::graph_view::{GraphNode, Source};
+use crate::graph_view::{GraphNode, Kind, Source};
+use crate::pieces;
 
 /// How far into a node's frame its edges can be grabbed. The frame's margin is wider, so no
 /// piece, slot or nib is under a grip.
 const GRIP: f32 = 5.0;
 /// How far along each edge from a corner its corner grip reaches.
 const CORNER: f32 = 12.0;
-/// The smallest size a drag asks for. What a Synapse shows keeps it larger.
+/// The smallest size a drag asks for. What a node shows keeps it larger.
 const SMALLEST: Vec2 = vec2(60.0, 30.0);
+
+/// The narrowest a piece on a resized node gets, its name cut short.
+const SMALLEST_PIECE: f32 = 56.0;
+/// The most of a resized NeuroNode's width its layer piece takes from the list beside it.
+const PIECE_SHARE: f32 = 0.45;
+
+/// How wide a node is inside its frame until it is resized; `None` for one that fits its names.
+fn usual_width(kind: Kind) -> Option<f32> {
+    match kind {
+        Kind::Synapse => Some(330.0),
+        Kind::Engram => Some(288.0),
+        Kind::Kinesis => Some(288.0),
+        Kind::Device => Some(298.0),
+        Kind::Signal | Kind::NeuroNode | Kind::Vizlet => None,
+    }
+}
+
+/// The narrowest a node is dragged, `folded` with all its sections folded: every row on it still
+/// fits.
+pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
+    match kind {
+        Kind::Synapse => 180.0,
+        Kind::Engram | Kind::Kinesis if folded => 180.0,
+        Kind::Engram => 278.0,
+        Kind::Kinesis => 250.0,
+        Kind::Device => 240.0,
+        Kind::Signal => 100.0,
+        Kind::NeuroNode => 160.0,
+        Kind::Vizlet => 170.0,
+    }
+}
 
 /// Which edges of a node a grip moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,8 +74,16 @@ impl Edges {
         }
     }
 
+    fn sideways(self) -> bool {
+        self.left || self.right
+    }
+
+    fn up_or_down(self) -> bool {
+        self.top || self.bottom
+    }
+
     fn cursor(self) -> CursorIcon {
-        match (self.left || self.right, self.top || self.bottom) {
+        match (self.sideways(), self.up_or_down()) {
             (true, false) => CursorIcon::ResizeHorizontal,
             (false, true) => CursorIcon::ResizeVertical,
             _ if self.left == self.top => CursorIcon::ResizeNwSe,
@@ -64,8 +105,6 @@ pub(super) struct Resizing {
     floor: Vec2,
     /// The size drawn the frame before, which the node's frame shows this frame.
     before: Vec2,
-    /// Let go: the size is checked against what the node shows next frame, then the drag ends.
-    settling: bool,
 }
 
 /// The grips of a node whose frame is `frame`, corners last so they are on top of the edges.
@@ -146,8 +185,80 @@ fn dragged(
 }
 
 impl Viewer<'_> {
-    /// The grips on the edges and corners of `node`, if it is a Synapse, whose frame is `frame`;
-    /// dragging one resizes the node and keeps its size in the graph.
+    /// How wide `shown` is inside its frame: the width it was dragged to, or its kind's usual one,
+    /// and never narrower than its title or its rows need. `None` for one that fits its names.
+    pub(super) fn node_width(&self, shown: &GraphNode) -> Option<f32> {
+        let asked = shown.size.width.or(usual_width(shown.kind))?;
+        Some(asked.max(self.least_width(shown)))
+    }
+
+    /// The narrowest `shown` can be: what its title and its rows need.
+    fn least_width(&self, shown: &GraphNode) -> f32 {
+        let sections = match shown.kind {
+            Kind::Engram => &[Section::Draws, Section::Look, Section::StarCalc][..],
+            Kind::Kinesis => &[Section::Transform, Section::Pivot][..],
+            _ => &[],
+        };
+        let folded = match shown.source {
+            Source::Node(id) => self.graph.node(id).map(|node| &node.folded),
+            Source::Vizlet => None,
+        };
+        let folded =
+            folded.is_some_and(|folded| sections.iter().all(|section| folded.contains(section)));
+        let title = self.titles.get(&shown.source).copied().unwrap_or(0.0);
+        smallest_width(shown.kind, folded).max(title)
+    }
+
+    /// How wide the rows of `shown` are; infinite for a node that fits its names.
+    pub(super) fn inner_width(&self, ui: &Ui, shown: &GraphNode) -> f32 {
+        // WHY: egui-snarl puts this space between a node's inputs and its outputs, also when it
+        // has only one of them.
+        self.node_width(shown)
+            .map_or(f32::INFINITY, |width| width - ui.spacing().item_spacing.x)
+    }
+
+    /// How wide the piece coming out of `shown`, called `label`, can be beside the node's list.
+    pub(super) fn piece_width(&self, ui: &Ui, shown: &GraphNode, label: &str) -> f32 {
+        let inner = self.inner_width(ui, shown);
+        if shown.inputs.is_empty() || !inner.is_finite() {
+            return inner;
+        }
+        let most = (inner * PIECE_SHARE).max(SMALLEST_PIECE);
+        pieces::natural_width(ui, label).min(most)
+    }
+
+    /// How wide the list on the left of `shown` is.
+    pub(super) fn list_width(&self, ui: &Ui, shown: &GraphNode) -> f32 {
+        let piece = shown.outputs.first();
+        let piece = piece.map_or(0.0, |pin| self.piece_width(ui, shown, &pin.label));
+        let inner = self.inner_width(ui, shown);
+        if inner.is_finite() {
+            inner - piece
+        } else {
+            inner
+        }
+    }
+
+    /// Makes the title bar of `shown`, its left at `left`, as wide as the node.
+    pub(super) fn widen_title(&self, ui: &mut Ui, shown: &GraphNode, left: f32) {
+        if let Some(width) = self.node_width(shown) {
+            // WHY: `set_min_width` counts from where the next widget goes, after the space
+            // egui-snarl keeps at the start of the title bar; the width is from its left.
+            let top = pos2(left, ui.min_rect().top());
+            ui.expand_to_include_rect(Rect::from_min_size(top, vec2(width, 0.0)));
+        }
+    }
+
+    /// Notes that the title bar of `source`'s node needs `width`, for the rows of the next frame.
+    pub(super) fn title_needs(&mut self, ui: &Ui, source: Source, width: f32) {
+        if self.titles.insert(source, width) != Some(width) {
+            // WHY: the rows were drawn before the title, at the width from the frame before.
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The grips on the edges and corners of `node`, whose frame is `frame`; dragging one resizes
+    /// the node and keeps its size in the graph.
     pub(super) fn resize_grips(
         &mut self,
         ui: &mut Ui,
@@ -156,9 +267,6 @@ impl Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) {
         let source = snarl[node].source;
-        if snarl[node].synapse.is_none() {
-            return;
-        }
         let Some(info) = snarl.get_node_info(node) else {
             return;
         };
@@ -167,21 +275,16 @@ impl Viewer<'_> {
         let margin = position - frame.min;
         let inner = frame.size() - margin * 2.0;
         // WHY: the size drawn this frame, which the frame shows only next frame.
-        let drawn = snarl[node]
-            .size
-            .map_or(inner, |size| vec2(size.width, size.height));
-        if let Some(resizing) = self.resizing.as_ref()
-            && resizing.source == source
-            && resizing.settling
-        {
-            // WHY: a size kept below what the node shows would have to be dragged back across
-            // before the node grew again. Within a point it is what was asked: taking the drawn
-            // size then would add a rounding to every drag.
-            let kept = |asked: f32, shown: f32| if shown > asked + 1.0 { shown } else { asked };
-            let size = vec2(kept(drawn.x, inner.x), kept(drawn.y, inner.y));
-            self.set_size(snarl, node, to_size(size));
-            *self.resizing = None;
-        }
+        let size = snarl[node].size;
+        let drawn = vec2(
+            size.width.unwrap_or(inner.x),
+            size.height.unwrap_or(inner.y),
+        );
+        // The smallest this node can be, as far as this frame can tell.
+        let least = vec2(
+            self.least_width(&snarl[node]),
+            self.rows_height.take().unwrap_or(0.0),
+        );
         // WHY: the grips are in graph space, the pointer in screen space.
         let pointer = ui
             .input(|input| input.pointer.interact_pos())
@@ -207,7 +310,6 @@ impl Viewer<'_> {
                     size: inner,
                     floor: Vec2::ZERO,
                     before: inner,
-                    settling: false,
                 });
             }
             let Some(resizing) = self.resizing.as_mut() else {
@@ -231,22 +333,39 @@ impl Viewer<'_> {
                     edges,
                     resizing.position,
                     resizing.size,
-                    resizing.floor,
+                    resizing.floor.max(least),
                     resizing.from,
                     pointer,
                 );
                 if let Some(info) = snarl.get_node_info_mut(node) {
                     info.pos = corner;
                 }
-                self.set_size(snarl, node, to_size(asked));
+                // WHY: a node made wider still grows and shrinks with its rows.
+                let size = GraphSize {
+                    width: if edges.sideways() {
+                        Some(asked.x)
+                    } else {
+                        size.width
+                    },
+                    height: if edges.up_or_down() {
+                        Some(asked.y)
+                    } else {
+                        size.height
+                    },
+                };
+                self.set_size(snarl, node, size);
                 ui.ctx().request_repaint();
             }
             if response.drag_stopped() {
-                // WHY: whether the node stopped at what it shows can be told only once its frame
-                // has caught up, next frame.
-                if let Some(resizing) = self.resizing.as_mut() {
-                    resizing.settling = true;
-                }
+                let resized = self.resizing.take();
+                let floor = resized.map_or(least, |resized| resized.floor.max(least));
+                // WHY: a size kept below what the node shows would have to be dragged back across
+                // before the node grew again. Pushed up against its last row, a node goes on
+                // fitting its rows, also when a section folds. Both are settled on the release
+                // itself: a frame later would be a second step for Undo.
+                let width = size.width.map(|asked| asked.max(floor.x));
+                let height = size.height.filter(|&asked| asked > floor.y + 1.0);
+                self.set_size(snarl, node, GraphSize { width, height });
                 ui.ctx().request_repaint();
             }
         }
@@ -254,32 +373,35 @@ impl Viewer<'_> {
 
     /// Gives `node` the size `size`, shown and in the graph.
     fn set_size(&mut self, snarl: &mut Snarl<GraphNode>, node: SnarlId, size: GraphSize) {
-        if snarl[node].size == Some(size) {
+        if snarl[node].size == size {
             return;
         }
-        let Source::Node(id) = snarl[node].source else {
-            return;
-        };
-        if self.graph.resize_node(id, Some(size)).is_err() {
-            return;
+        match snarl[node].source {
+            Source::Vizlet => self.graph.vizlet_node_size = size,
+            Source::Node(id) => {
+                if self.graph.resize_node(id, size).is_err() {
+                    return;
+                }
+            }
         }
-        snarl[node].size = Some(size);
+        snarl[node].size = size;
         self.edits.graph_changed = true;
     }
 }
 
-/// Fills the room under the last row of a Synapse at `position` sized `size`, down to its bottom.
-pub(super) fn heighten(ui: &mut Ui, position: Pos2, size: Option<GraphSize>) {
-    if let Some(size) = size {
+/// Fills the room under the last row of a node at `position` made `height` tall, down to its
+/// bottom.
+pub(super) fn heighten(ui: &mut Ui, position: Pos2, height: Option<f32>) {
+    if let Some(height) = height {
         // WHY: egui-snarl makes the node as tall as this room reaches below its corner.
-        let room = position.y + size.height - ui.max_rect().top();
+        let room = position.y + height - ui.max_rect().top();
         ui.set_min_height(room.max(0.0));
     }
 }
 
 /// The id of the grip that moves the given edges of `source`'s node in `vizlet`'s graph.
 #[cfg(test)]
-pub(super) fn grip_id(
+pub fn grip_id(
     vizlet: starvizion_model::VizletId,
     source: Source,
     [left, right, top, bottom]: [bool; 4],
@@ -290,13 +412,6 @@ pub(super) fn grip_id(
         source,
         Edges::new(left, right, top, bottom),
     ))
-}
-
-fn to_size(size: Vec2) -> GraphSize {
-    GraphSize {
-        width: size.x,
-        height: size.y,
-    }
 }
 
 #[cfg(test)]

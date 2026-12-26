@@ -9,6 +9,9 @@
 //! value, so the caller always reads a plain [`Value`], and a slot gives one for each Engram or
 //! leaves it its own. [`compile`] checks one expression against a [`Context`] on its own, for
 //! an editor that shows errors as the user types.
+//!
+//! An Engram's own formulas read no Signals and no time: [`EngramFormula`] gives one of its numbers,
+//! and [`ShapeFormula`] the outline of its custom shape.
 
 #![forbid(unsafe_code)]
 
@@ -23,6 +26,7 @@ mod kept;
 mod lexer;
 mod parser;
 mod rename;
+mod shape_formula;
 mod synapse;
 
 pub use color::Color;
@@ -37,4 +41,7 @@ pub use evaluate::{EngramValue, Value};
 pub use functions::Arity;
 pub use lexer::FieldOwner;
 pub use rename::rename_names;
+pub use shape_formula::{
+    Outline, ShapeError, ShapeErrorKind, ShapeFailure, ShapeFormula, ShapeLine, shape_lines,
+};
 pub use synapse::{Clock, CompiledSynapse, SynapseBuilder, SynapseState};

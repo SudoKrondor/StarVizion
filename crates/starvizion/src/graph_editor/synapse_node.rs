@@ -31,11 +31,6 @@ use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
 use crate::theme;
 
-/// How wide a Synapse node is inside its frame until it is resized.
-pub const WIDTH: f32 = 330.0;
-/// The narrowest a Synapse is dragged: a row's hole, its round button, a short chip, the Fit /
-/// Pixels button and ƒ still fit.
-const SMALLEST_WIDTH: f32 = 180.0;
 /// The narrowest the draw piece in the title bar gets, its name cut short.
 const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row is (D48).
@@ -62,9 +57,6 @@ pub struct SynapseUi {
     formulas: HashSet<(NodeId, String)>,
     /// Where each draw piece's nib tip was, from the node's corner.
     draw_pieces: HashMap<NodeId, Vec2>,
-    /// How wide each title bar needs to be, as last drawn: title, kind tag and the smallest draw
-    /// piece. The rest is drawn before the title, so they go by the frame before.
-    titles: HashMap<NodeId, f32>,
     errors: ErrorCache,
 }
 
@@ -130,10 +122,7 @@ impl Viewer<'_> {
             .iter()
             .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed));
         let needed = used + index.map_or(0.0, |_| SMALLEST_PIECE);
-        if self.synapse_ui.titles.insert(model, needed) != Some(needed) {
-            // WHY: the rows were drawn before the title, at the width from the frame before.
-            ui.ctx().request_repaint();
-        }
+        self.title_needs(ui, shown.source, needed);
         let Some(index) = index else {
             return;
         };
@@ -148,7 +137,7 @@ impl Viewer<'_> {
             + NIB_SIZE;
         // WHY: at the right end of the node's width, not of the space left in the title bar,
         // which is as wide as the node was last frame: filling that kept a node from narrowing.
-        let room = self.synapse_width(shown) - used;
+        let room = self.node_width(shown).unwrap_or(needed) - used;
         let width = natural.min(room).max(SMALLEST_PIECE);
         ui.add_space((room - width).max(0.0));
         let out_pin = OutPinId {
@@ -195,29 +184,6 @@ impl Viewer<'_> {
         }
     }
 
-    /// How wide the Synapse `shown` is inside its frame: the width it was dragged to, or
-    /// [`WIDTH`]; never narrower than its title bar needs or [`SMALLEST_WIDTH`].
-    pub(super) fn synapse_width(&self, shown: &GraphNode) -> f32 {
-        let title = match shown.source {
-            Source::Node(model) => self.synapse_ui.titles.get(&model).copied(),
-            Source::Vizlet => None,
-        };
-        shown
-            .size
-            .map_or(WIDTH, |size| size.width)
-            .max(SMALLEST_WIDTH)
-            .max(title.unwrap_or(0.0))
-    }
-
-    /// Makes the title bar of the Synapse `shown`, its left at `left`, as wide as the Synapse.
-    pub(super) fn widen_synapse(&self, ui: &mut Ui, shown: &GraphNode, left: f32) {
-        let width = self.synapse_width(shown);
-        // WHY: `set_min_width` counts from where the next widget goes, after the space egui-snarl
-        // keeps at the start of the title bar; the width is from its left.
-        let top = pos2(left, ui.min_rect().top());
-        ui.expand_to_include_rect(Rect::from_min_size(top, vec2(width, 0.0)));
-    }
-
     /// The formula errors of the Synapse at `model`, checked again only when it or its Engrams
     /// changed.
     fn errors(&mut self, model: NodeId) -> FormulaErrors {
@@ -236,7 +202,7 @@ impl Viewer<'_> {
     /// and "drop an Engram here".
     pub(super) fn synapse_body(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
-        self.body_width = self.synapse_width(&shown) - ui.spacing().item_spacing.x;
+        self.body_width = self.inner_width(ui, &shown);
         let (Source::Node(model), Some(view)) = (shown.source, shown.synapse.as_ref()) else {
             return;
         };
@@ -874,7 +840,7 @@ fn chip(ui: &mut Ui, id: Id, plugged: &Plugged) -> (Response, Response) {
 
 /// How much of a row the × after a removable input takes: the small button, and the space
 /// before it.
-fn remove_width(ui: &Ui) -> f32 {
+pub(super) fn remove_width(ui: &Ui) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let cross = ui
         .painter()

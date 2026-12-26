@@ -250,8 +250,7 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   expression (`a ? b : c`) inside a Synapse.
 - **Synapses chain.** A drawing goes from one Synapse into another. A loop is an error shown in the editor, never at run time.
 - **The window.** A Synapse reads `VizletWidth` and `VizletHeight`, in logical pixels
-  ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The other window variables (`width`, `height`,
-  `centerX`, `centerY`, `aspectRatio`) are not available in a Synapse; `time` and `deltaTime` are.
+  ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)). It also reads `time` and `deltaTime`.
 - **State.** Stateful functions such as `smooth()` and `rising()` keep their state per Synapse. A Variable never
   remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
   source (a chat Signal keeps its last lines) or inside a built-in function.

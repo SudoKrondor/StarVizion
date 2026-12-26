@@ -181,21 +181,18 @@ impl std::error::Error for CompileError {}
 pub enum CompileErrorKind {
     /// The text is not a well-formed expression.
     Parse(ParseErrorKind),
-    /// A name that is not an input, a local, a constant or a window or time variable.
+    /// A name that is not an input, a local, a constant or a time variable.
     UnknownName(String),
     /// A function's name used as a value, such as `sin` without `(x)`.
     FunctionWithoutCall(String),
     /// A call to a function StarCalc does not have.
     UnknownFunction(String),
-    /// A window variable or `t` used in a Synapse, which has neither.
+    /// `t` or an old name of the window (`width`) used in a Synapse, which has neither.
     NotInSynapse(String),
     /// Something an Engram cannot read: a Signal, `time`, or a function that remembers.
     NotInEngram(String),
-    /// `t` used outside a Parametric primitive's `x` and `y`.
-    SweepParameterOutsideSweep,
-    /// `smooth()` or `rising()`, named here, in a Parametric primitive's `x` or `y`. Those run once
-    /// per step, so the call's memory would move many times a frame.
-    RemembersInSweep(&'static str),
+    /// A name in a custom shape's formula that is no setting, value or line above.
+    UnknownInShape(String),
     /// A call with the wrong number of arguments.
     WrongArgumentCount {
         function: &'static str,
@@ -269,12 +266,9 @@ impl fmt::Display for CompileErrorKind {
                 "an Engram cannot read `{name}`, only its own settings, VizletWidth and \
                  VizletHeight; for a Signal, time, smooth() or rising(), use a Synapse"
             ),
-            Self::SweepParameterOutsideSweep => {
-                write!(f, "`t` is only available in a Parametric x and y")
-            }
-            Self::RemembersInSweep(function) => write!(
+            Self::UnknownInShape(name) => write!(
                 f,
-                "`{function}()` cannot be used in a Parametric x or y; use it in a Variable"
+                "`{name}` is not a setting, a value you added or a line above this one"
             ),
             Self::WrongArgumentCount {
                 function,

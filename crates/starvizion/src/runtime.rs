@@ -284,7 +284,9 @@ impl Program {
             Some(NodeKind::Engram(id)) => library
                 .engram(*id)
                 .map(|engram| engram_formulas::at_size(engram, self.size))
-                .map(|engram| EngramSource::Stored(Box::new(DrawnEngram::stored(engram))))
+                .map(|engram| {
+                    EngramSource::Stored(Box::new(DrawnEngram::stored(engram, self.size)))
+                })
                 .into_iter()
                 .collect(),
             Some(NodeKind::Synapse(_)) if from.port == Port::Fixed => {
@@ -1906,6 +1908,104 @@ mod tests {
             .map(|point| (point.x.value(), point.y.value()))
             .collect();
         assert_eq!(points, [(-30.0, 10.0), (25.0, -10.0), (30.0, 20.0)]);
+    }
+
+    /// A custom shape with the value `Spike`, drawn by `formula`, on a layer through a Synapse that drives
+    /// Spike by the first axis.
+    fn spike(bench: &mut Bench, formula: &str) -> NodeId {
+        let preset = Preset::named("Custom formula").unwrap();
+        let mut engram = Engram::new("Burst", preset, Look::solid(Rgba::WHITE));
+        engram.add_value("Spike").unwrap();
+        engram.set_number("Spike", 10.0);
+        engram.set_in_synapse("Spike", true);
+        engram.set_custom_formula(formula);
+        let id = engram.id();
+        bench.library.insert_engram(engram);
+        let burst = bench.add(NodeKind::Engram(id));
+        let axis = bench.axis(1);
+        let mut synapse = changer("Push");
+        synapse.add_input("Axis1", ValueType::Number);
+        synapse.slots.set_setting("Spike", "Axis1 * 100");
+        let node = bench.synapse(&synapse);
+        bench.wire(axis, (node, Port::Pin(synapse.inputs()[0].id())));
+        bench.wire(
+            (burst, Port::Fixed),
+            (node, Port::Pin(synapse.objects()[0])),
+        );
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        node
+    }
+
+    /// The width and height of the custom shape on the only layer.
+    fn drawn_size(bench: &Bench) -> (f32, f32) {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let Primitive::Figure { figure } = &picture.layers[0].primitive else {
+            panic!("{:?}", picture.layers[0].primitive);
+        };
+        let points: Vec<Pos2> = figure.points().collect();
+        let drawn = eframe::egui::Rect::from_points(&points);
+        (drawn.width().round(), drawn.height().round())
+    }
+
+    #[test]
+    fn a_stick_drives_a_value_the_user_added_and_the_shape_follows_the_window() {
+        let mut bench = Bench::new();
+        let formula = "w = VizletWidth / 4\n\
+                       x = walkx(t, -w, 0, w, 0, w, Spike, -w, Spike)\n\
+                       y = walky(t, -w, 0, w, 0, w, Spike, -w, Spike)";
+        let node = spike(&mut bench, formula);
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_eq!(drawn_size(&bench), (150.0, 50.0));
+        assert_eq!(bench.frame(), 0, "nothing runs while the stick is still");
+        bench.resize(200.0, 200.0);
+        assert_eq!(drawn_size(&bench), (100.0, 50.0));
+        bench.edit_synapse(node, |push| push.slots.set_formula("Spike", None));
+        bench.frame();
+        assert_eq!(drawn_size(&bench), (100.0, 10.0), "its own number again");
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_custom_shape_that_fails_for_a_sticks_value_is_drawn_as_without_the_stick_and_listed() {
+        let mut bench = Bench::new();
+        spike(
+            &mut bench,
+            "x = walkx(t, 0, 0, 200 / Spike, 0, 0, 9)\ny = walky(t, 0, 0, 9, 0, 0, 9)",
+        );
+        bench.move_axis(1, 0.0);
+        bench.frame();
+        assert_eq!(drawn_size(&bench).0, 20.0);
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(
+            problems[0].message,
+            "Burst, STARCALC: line 1: division by zero"
+        );
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_eq!(drawn_size(&bench).0, 4.0);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_custom_shape_with_a_wrong_formula_draws_nothing_and_is_listed_once() {
+        let mut bench = Bench::new();
+        spike(&mut bench, "x = t\ny = Spikes");
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let expected = Primitive::Figure {
+            figure: starvizion_render::Figure::default(),
+        };
+        assert_eq!(picture.layers[0].primitive, expected);
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let message = &problems[0].message;
+        assert!(message.starts_with("STARCALC: line 2: "), "{message}");
+        assert!(message.contains("Spikes"), "{message}");
     }
 
     #[test]
