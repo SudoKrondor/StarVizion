@@ -13,11 +13,12 @@ use starvizion_model::{
     EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
-    FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Rgba, Setting, SettingValue,
-    Shape, ShapeKind, Text, TextAlignment, TextGrowth, point_of_coordinate,
+    FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Setting, SettingValue, Shape,
+    ShapeKind, Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
 use starvizion_starcalc::VizletSize;
 
+use crate::colour_picker::{self, Alpha};
 use crate::custom_shape;
 use crate::engram_formulas::{self, WorkedOut};
 use crate::fonts::SystemFonts;
@@ -580,7 +581,7 @@ impl EngramRows<'_> {
         };
         ui.horizontal(|ui| {
             let mut color = look.outline_color.unwrap_or(fill);
-            if colour_button(ui, &mut color) {
+            if colour_picker::button(ui, &mut color, Alpha::OwnBox) {
                 look.outline_color = Some(color);
             }
             if look.outline_color.is_some()
@@ -732,7 +733,7 @@ impl EngramRows<'_> {
         match paint {
             Paint::Solid(color) => {
                 ui.label("Fill colour");
-                colour_button(ui, color);
+                colour_picker::button(ui, color, Alpha::OwnBox);
                 switches.end_row(ui, FIELD_COLOUR);
             }
             Paint::Gradient(_) if self.place == Place::Node => {
@@ -743,7 +744,9 @@ impl EngramRows<'_> {
             Paint::Gradient(gradient) => {
                 for (index, color) in gradient.colors_mut().enumerate() {
                     ui.label(format!("Stop {}", index + 1));
-                    ui.push_id(("stop", index), |ui| see_through_colour_button(ui, color));
+                    ui.push_id(("stop", index), |ui| {
+                        colour_picker::see_through_button(ui, color)
+                    });
                     if index == 0 {
                         switches.show(ui, FIELD_COLOUR);
                     }
@@ -901,31 +904,6 @@ fn set(setting: &mut Setting, value: SettingValue) {
     }
 }
 
-/// A button that picks a colour. Its alpha is left alone: it has a number box of its own.
-/// Returns whether it changed.
-pub fn colour_button(ui: &mut Ui, color: &mut Rgba) -> bool {
-    let mut channels = [color.r, color.g, color.b];
-    let changed = ui.color_edit_button_srgb(&mut channels).changed();
-    if changed {
-        let [r, g, b] = channels;
-        *color = Rgba { r, g, b, ..*color };
-    }
-    changed
-}
-
-/// A button that picks a colour and its alpha, for the colours without an alpha of their own.
-pub fn see_through_colour_button(ui: &mut Ui, color: &mut Rgba) {
-    ui.horizontal(|ui| {
-        let mut channels = [color.r, color.g, color.b, color.a];
-        let button = ui.color_edit_button_srgba_unmultiplied(&mut channels);
-        if button.changed() {
-            let [r, g, b, a] = channels;
-            *color = Rgba { r, g, b, a };
-        }
-        ui.monospace(color.to_string());
-    });
-}
-
 /// What a setting's field says when hovered; most say nothing more than their name.
 fn setting_help(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -1055,6 +1033,8 @@ fn font_choice(
 
 #[cfg(test)]
 mod tests {
+    use starvizion_model::Rgba;
+
     use super::*;
 
     #[test]

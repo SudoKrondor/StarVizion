@@ -376,8 +376,8 @@ panel went with Refactor slice 5; an input is renamed or removed on the node:*
   an input's default to that type's unset default.
 - *Replaced by [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings) (no Bar type, no fill slot): shape settings show for the shapes that reach the Synapse.* **The fill slot** shows while a Bar Engram reaches one of the Synapse's Object pins (straight, or through other
   Synapses' Draw outputs), and also while it holds a formula, so a stored formula never disappears.
-- **Colours** use egui's own colour button (wheel, RGB, HSV and hex) until the [Colour Picker](#colour-picker) is
-  built.
+- **Colours** open the [Colour Picker](#colour-picker) (since Refactor 7c, 2026-12-26; before, egui's own colour
+  button).
 
 *Built 2026-12-11 (Model slice 5, Krondor), until the Engram editor (a Render slice). Since Refactor slice 5 the slots listed
 are the Synapse's own five and the properties switched on:*
@@ -438,7 +438,7 @@ Each expression field has a control that expands the field into a larger editing
 
 ## Colour Picker
 
-*Built in Refactor slice 7, with the saved swatches first.*
+*Built 2026-12-26 (Refactor 7c), with the saved swatches first.*
 
 *Alan, 2026-12-05 (D29).* Clicking any colour box opens one dialog:
 
@@ -449,9 +449,27 @@ Each expression field has a control that expands the field into a larger editing
 
 Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
+**How it is built** (Refactor 7c, plan approved by Krondor, 2026-12-26; all **(ours)**, so Alan can change it):
+
+- **Every colour box opens it:** fill, outline, a gradient's stops, the colour picked on a Synapse's colour row, a capture
+  window's background, and in Selected Node the glow, edge and shadow colours, until Glia takes those over.
+- **Nothing changes until OK.** The Vizlet is not changed while a colour is dialled; the dialog shows the new colour over
+  the one it had. Escape and a click beside the dialog are Cancel. OK is one step of Undo.
+- **The palette** is a line of saved colours at the top, there even while empty so the dialog does not move when the first
+  is added. A click dials a saved colour; a double-click picks it and closes the dialog. **Add to palette** becomes
+  **Remove from palette** while the colour dialled is saved, which is how a colour is taken out. The palette is the user's
+  own, the same in every Vizlet, and kept in `settings.json` beside the theme, not in the database (D77).
+- **The wheel** has the hue around it, red to the right, and saturation from its middle out; the bar beside it is the
+  brightness. RGB are 0 to 255, H is 0 to 360 and S and L 0 to 100, each in the number box the nodes have ([D80](DECISIONS.md#d80-rules-for-the-whole-interface)). The
+  hex field takes `#RRGGBB`, with or without `#`.
+- **Alpha:** where a colour has its own alpha box (fill and outline, slice 4, and the capture background, which is opaque),
+  the picker leaves the alpha alone and saves colours to the palette without one. A colour with no alpha box (a gradient's
+  stops until slice 17, glow, edge and shadow) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`.
+- A grey or black keeps the hue that was dialled, so the wheel's marker does not jump.
+
 ## Global Settings
 
-*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)), which also keeps the colour picker's palette (slice 7c). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
 

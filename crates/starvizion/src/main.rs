@@ -10,6 +10,7 @@
 mod app;
 mod card;
 mod card_pictures;
+mod colour_picker;
 mod custom_shape;
 mod device_icon;
 mod device_names;

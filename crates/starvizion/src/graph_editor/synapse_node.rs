@@ -20,7 +20,7 @@ use starvizion_model::{
 };
 
 use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
-use crate::engram_rows::colour_button;
+use crate::colour_picker::{self, Alpha};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
 };
@@ -562,7 +562,7 @@ impl Viewer<'_> {
                 }
             }
             if let Some(mut picked) = row.picked
-                && colour_button(ui, &mut picked)
+                && colour_picker::button(ui, &mut picked, Alpha::OwnBox)
             {
                 self.edit_synapse(model, |synapse| {
                     synapse_rows::set_picked(synapse, row, picked);

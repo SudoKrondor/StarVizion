@@ -9,7 +9,7 @@ use starvizion_model::{
     CaptureBackground, Rgba, Vizlet, VizletId, WindowPosition, WindowSettings, WindowSize,
 };
 
-use crate::engram_rows::colour_button;
+use crate::colour_picker::{self, Alpha};
 use crate::graph_editor::committed_text;
 use crate::number_box::{self, Numbers};
 use crate::vizlet_windows::Readout;
@@ -170,7 +170,7 @@ fn capture(ui: &mut Ui, window: &mut WindowSettings) {
                 *background = CaptureBackground::Solid(Rgba::opaque(0, 0, 0));
             }
             if let CaptureBackground::Solid(color) = background {
-                colour_button(ui, color);
+                colour_picker::button(ui, color, Alpha::OwnBox);
             }
         });
     });

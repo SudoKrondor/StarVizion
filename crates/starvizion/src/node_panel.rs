@@ -18,9 +18,10 @@ use starvizion_model::{
 };
 use starvizion_starcalc::VizletSize;
 
+use crate::colour_picker;
 use crate::device_names::DeviceNames;
 use crate::devices::{self, Devices};
-use crate::engram_rows::{EngramRows, Place, see_through_colour_button};
+use crate::engram_rows::{EngramRows, Place};
 use crate::fonts::SystemFonts;
 use crate::graph_editor::units_button;
 use crate::kinesis_rows::KinesisRows;
@@ -736,7 +737,7 @@ fn fraction_row(ui: &mut Ui, label: &str, value: &mut f64) {
 fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
     ui.horizontal(|ui| {
         ui.label(label);
-        see_through_colour_button(ui, color);
+        colour_picker::see_through_button(ui, color);
     });
 }
 

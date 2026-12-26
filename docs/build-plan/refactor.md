@@ -121,6 +121,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `FieldKind::List`: what each Engram has, what a formula reads and what is written onto the Engram | 7b |
 | `crates/starvizion/src/synapse_rows.rs` | `ListRow`, `Picks`, `set_picks`: a list row, the formula a button gets there and the two options it picks between | 7b |
 | `crates/starvizion/src/graph_editor/synapse_node.rs` | `picks_line`: the pickers Off = and On = under a list row | 7b |
+| `crates/starvizion/src/colour_picker.rs` | The colour picker: `button` and `see_through_button` (`Alpha`: whether the colour has an alpha box of its own), the dialog, the wheel and the bar, and the palette, handed between the app and every colour box by `set_palette` and `changed_palette`. Replaces `engram_rows::colour_button` and `see_through_colour_button` | 7c |
+| `crates/starvizion/src/settings_dialog.rs` | `AppSettings::palette` and `SettingsDialog::set_palette`: the palette in `settings.json` | 7c |
 
 ## Open questions
 
@@ -167,6 +169,40 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-26, slice 7c built. Krondor approved the sources and the five choices below. All tests pass. The dialog was used only by
+  tests that click it; nobody has looked at it on a screen.
+  - **Nothing is converted.** The palette is a new field in `settings.json`, read as empty from an older file; an older build reads
+    the file and ignores it.
+  - Decided while building: "How it is built" under [UI Layout — Colour Picker](../ui-layout.md#colour-picker), and a line in
+    [D29](../DECISIONS.md#d29-model-slice-1-plan-wires-in-the-vizlet-engram-size-script--locals-and-four-ui-asks). **All of it is
+    (ours), so Alan can change it:** nothing changes until OK; a click on a saved colour dials it and a double-click picks it;
+    Add to palette becomes Remove from palette for a saved colour; where a colour has its own alpha box the picker leaves the
+    alpha alone, and a saved colour picked there keeps the target's; the glow, edge and shadow colours in Selected Node get the
+    picker too. Found while building: the line of saved colours is there while empty too, or the dialog jumps when the first is
+    added.
+  - "Must keep working", how each was checked: a colour row's picked colour, by `a_signal_on_a_colour_row_goes_to_a_colour_picked_beside_it`
+    and the runtime tests, unchanged, through the same `set_picked`; fill and outline alpha, by a test that the picker leaves an
+    alpha with its own box alone; the capture background, only by the database round trip, as no test clicks its button (to check by hand); Undo, because the model changes only in the frame OK is
+    clicked. Thickness and the outline's look are not touched.
+  - "Done when", by tests: `a_colour_saved_to_the_palette_is_there_after_a_restart` (the whole app, restarted) and
+    `a_theme_the_switch_and_the_palette_are_there_after_a_restart` (the file). Also: OK applies and Cancel does not; Add to palette
+    and a double-click on the saved colour; RGB through HSV and HSL and back; the hex with and without alpha; a picker whose button
+    stopped being drawn (its row went with an Undo while it was open) does not open again by itself.
+  - The ways to play: the Vizlet windows were not changed, and the picker only changes a colour as the button did. Nothing to check
+    there beyond what is drawn.
+  - **Changed tests:** `a_theme_and_the_switch_are_there_after_a_restart` is now `a_theme_the_switch_and_the_palette_are_there_after_a_restart`,
+    with a colour in the palette. No test was removed.
+  - **Known limits:** the dialog is 380 points wide, set by its number boxes. It finds its size in its first frame, so it may move
+    once as it opens. The palette has no limit and wraps onto more lines.
+  - **For slice 17:** a gradient's stops use `colour_picker::see_through_button`, with alpha in the picker; when the stops get
+    their own alpha it becomes `button` with `Alpha::OwnBox`.
+  - **Slice 13a is still blocked** on [Questions-for-Alan-13.md](../decisions/Questions-for-Alan-13.md), so slice 11, the next in
+    the round, is marked next.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the picker from each colour box (fill and outline on the node and
+    in Selected Node, a gradient's stop, a Synapse's colour row, the capture background, glow, edge and shadow), in each theme;
+    dragging on the wheel and the bar; typing in each field; Add and Remove from palette, and the palette after a restart; OK,
+    Cancel, Escape and a click beside the dialog; Undo after OK.
+
 - 2026-12-26, slice 7b built. Krondor approved the sources, with option names as text in StarCalc (no fifth type) and the pickers on
   the row. All tests pass. The pickers were tried only by a test that clicks them on the node; nobody has looked at the rows on a screen.
   - **The database is not converted.** The switches and formulas are text in the tables there are, so an older build still opens it,
@@ -193,7 +229,7 @@ Hand-off notes, newest first:
     and `vizlet-and-node-system.md` now say so. A refused slot keeps its place in StarCalc, so tests that count slots count it too.
   - **Known limits:** with several Engrams on a list row whose options differ, Off starts on the first one's. The pickers are drop-downs
     of three; rule 1 of 1.7 asks for visible buttons, but the plan and the mockup call them pickers.
-  - **For slice 7c:** a colour row's picked colour is still `colour_button` in `synapse_node.rs` (`first_line`); it goes through
+  - **For slice 7c:** a colour row's picked colour is still `colour_button` (now `colour_picker::button`) in `synapse_node.rs` (`first_line`); it goes through
     `synapse_rows::set_picked`.
   - **To check by hand,** on Linux (Krondor) and Windows (Alan): the five switches on the node and in Selected Node, in each theme and at
     the Engram node's smallest width; a button on Outline style, then both pickers, with the Vizlet window open; a typed
@@ -877,7 +913,7 @@ have spaces and depend on the computer; `LinesGrow` (Up, Both, Down) is our name
 `Solid` comes before the option of that name; an option name is known only in a list row's formula, not in a Variable; the two pickers
 are kept in the row's formula, as the picked colour is.
 
-#### 7c. The colour picker: **next**
+#### 7c. The colour picker: **built** 2026-12-26, to be checked by hand
 
 **Produces:** the dialog of D29: the saved colours first, then a wheel with a brightness bar and RGB, HSL and hex fields, Add to
 palette, OK and Cancel, in place of every colour button: fill, outline, a gradient's stops, the colour picked on a Synapse's colour
@@ -927,7 +963,7 @@ code.
 **Done when:** a Text box shows its words straight into a NeuroNode, a new canvas is blank with an empty formula, and typed words never reach a canvas.
 **Depends on:** 5.
 
-#### 11. Kinesis effects, first set: todo
+#### 11. Kinesis effects, first set: **next**
 
 **Today:** Typewriter is a setting on the Text Engram.
 **Produces:** the way effects run and combine; the effects' lines on the node as in 1.4, with the value always showing and the In Synapse switch turning the effect on; Typewriter moved to Kinesis; Fade in; Wave.

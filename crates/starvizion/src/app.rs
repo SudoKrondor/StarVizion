@@ -27,6 +27,7 @@ use starvizion_model::{
 use tracing::Level;
 
 use crate::card_pictures::{CardPictures, Shown};
+use crate::colour_picker;
 use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::LeftPane;
@@ -184,6 +185,7 @@ impl StarVizionApp {
         theme::shared_look(context);
         let settings = SettingsDialog::load(&folders);
         settings.settings().theme.apply(context);
+        colour_picker::set_palette(context, settings.settings().palette.clone());
         let tabs: Vec<VizletId> = layout
             .tabs
             .iter()
@@ -1148,6 +1150,9 @@ impl eframe::App for StarVizionApp {
             self.ask_about_database(ui.ctx());
         } else {
             self.settings.show(ui.ctx());
+            if let Some(palette) = colour_picker::changed_palette(ui.ctx()) {
+                self.settings.set_palette(palette);
+            }
             self.save_layout(ui.ctx());
         }
         self.keep_loaded();
@@ -1580,6 +1585,18 @@ mod tests {
             bench.frame(Vec::new());
             (bench, id)
         }
+    }
+
+    #[test]
+    fn a_colour_saved_to_the_palette_is_there_after_a_restart() {
+        let mut bench = Bench::new("palette-restart");
+        let saved = starvizion_model::Rgba::opaque(0x33, 0x66, 0x99);
+        colour_picker::add_to_palette(&bench.context, saved);
+        bench.frame(Vec::new());
+        colour_picker::set_palette(&bench.context, Vec::new());
+
+        bench.restart();
+        assert_eq!(colour_picker::palette(&bench.context), [saved]);
     }
 
     #[test]

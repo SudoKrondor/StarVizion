@@ -520,7 +520,10 @@ after 0.01. D9 (formats change freely before 1.0) still holds; the version numbe
 - **A Synapse's script is its locals,** shown as text. Simple formulas are typed on the node; **double-clicking a
   Synapse opens a Synapse editor** (tab or window) for longer scripts. Simple, but powerful for those who want it.
 - **Colours** are stored as `"#RRGGBBAA"`. The editor gets a **colour picker**: palette, one way to dial a colour
-  (wheel and brightness bar with RGB, HSL and hex fields), "Add to palette", OK.
+  (wheel and brightness bar with RGB, HSL and hex fields), "Add to palette", OK. *Built in Refactor 7c (2026-12-26):
+  the palette is kept in `settings.json`, outside the database ([D77](#d77-everything-the-user-makes-is-in-one-database)),
+  and the wheel is our own drawing, as egui has none (Krondor, 2026-12-26). The rest is in
+  [UI Layout — Colour Picker](ui-layout.md#colour-picker).*
 - **Game modes** are stored as opaque ids from the provider. The per-Vizlet mode list Alan wants is in
   [UI Layout — Elite Dangerous Modes](ui-layout.md#elite-dangerous-modes-v1-via-the-elite-intel-plugin).
 - **Colour and text Synapse inputs** default to white and empty text.

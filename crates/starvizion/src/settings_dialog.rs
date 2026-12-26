@@ -1,8 +1,10 @@
 //! The Settings dialog, opened with the gear (D62), and what it sets: the theme and the moving
-//! dashes. Kept in `settings.json`, outside the database (D77).
+//! dashes. Kept in `settings.json`, outside the database (D77), with the colour picker's palette
+//! (Refactor 7c).
 
 use eframe::egui::{self, Color32, Id, Ui, vec2};
 use serde::{Deserialize, Serialize};
+use starvizion_model::Rgba;
 
 use crate::folders::Folders;
 use crate::settings_file::{self, LatestSave};
@@ -17,6 +19,8 @@ pub struct AppSettings {
     pub theme: Theme,
     /// The dashes on Signal wires run.
     pub moving_dashes: bool,
+    /// The colours saved in the colour picker, in the order they were added.
+    pub palette: Vec<Rgba>,
 }
 
 impl Default for AppSettings {
@@ -24,6 +28,7 @@ impl Default for AppSettings {
         AppSettings {
             theme: Theme::default(),
             moving_dashes: true,
+            palette: Vec::new(),
         }
     }
 }
@@ -55,6 +60,12 @@ impl SettingsDialog {
 
     pub fn settings(&self) -> &AppSettings {
         &self.settings
+    }
+
+    /// Saves the colour picker's palette.
+    pub fn set_palette(&mut self, palette: Vec<Rgba>) {
+        self.settings.palette = palette;
+        self.save.save(self.settings.clone());
     }
 
     pub fn open(&mut self) {
@@ -110,7 +121,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_theme_and_the_switch_are_there_after_a_restart() {
+    fn a_theme_the_switch_and_the_palette_are_there_after_a_restart() {
         let folder = settings_file::tests::Folder::new("settings-dialog");
         let argument = folder.file().with_file_name("data");
         let arguments = ["--data-folder".into(), argument.into_os_string()];
@@ -121,6 +132,7 @@ mod tests {
         let chosen = AppSettings {
             theme: Theme::HighContrast,
             moving_dashes: false,
+            palette: vec![Rgba::opaque(0x33, 0x66, 0x99)],
         };
         dialog.save.save(chosen.clone());
         drop(dialog);
