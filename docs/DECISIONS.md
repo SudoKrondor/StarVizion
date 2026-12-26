@@ -1465,6 +1465,13 @@ written. They are not Alan's own decisions, and Alan can change any of them.*
 - The panel's lists of input pins and Object pins go. The dashes can be switched off and stop while the main window is
   hidden.
 
+**Going to a node** (*Krondor, 2026-12-25, approving slice 26b; Alan can change it*)
+
+- "Show in graph" and Ctrl+F are the one time the graph moves without the user moving it. The zoom stays, and it moves only if
+  the node is not wholly in view.
+- The field of Ctrl+F is in the toolbar's row, since nothing new opens over the window (D80). It searches the names of the nodes
+  in the graph in focus.
+
 **Replaces:** the Signals panel (D24), editing only in the Selected Node panel (D24, D26), fitting on a double-click
 and at every opening (`ui-layout.md`).
 

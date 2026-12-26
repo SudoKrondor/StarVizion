@@ -352,7 +352,7 @@ chosen ([StarCalc — Helper Functions](starcalc-expression-engine.md#helper-fun
 A property row whose formula fails keeps its last good value for that Engram, or else the Engram's own value, by the rules
 in [StarCalc — Error Handling](starcalc-expression-engine.md#error-handling) (D41). Everything downstream keeps working with
 that value. The Synapse is listed in the Editor's Problems panel with a jump to it in the graph. A Signal whose device was never
-seen since StarVizion started reads the input's default.
+seen since StarVizion started reads 0 or off ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).
 
 ## Performance
 

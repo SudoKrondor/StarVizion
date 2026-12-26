@@ -59,7 +59,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 - **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, NeuroNodes, Synapses, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
 - **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session.
 - **Settings gear:** the [global settings](#global-settings) below.
-- **Find** is Ctrl+F inside the graph (jump to a node by name), not a button.
+- **Find** is Ctrl+F inside the graph, not a button: see [Finding a node](#document-tabs-and-the-graph-centre).
 
 ## Library View
 
@@ -225,9 +225,14 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Template Library can never be deleted or changed.
 - **Zoom and place** (*built 2026-12-25, Refactor 26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)*)**.** The zoom goes from 20% to 150%. Under the graph
   at the right are −, a picker that shows the zoom and sets it, + and **Fit all**. The mouse wheel moves the graph and Ctrl+wheel
-  zooms ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)); a tooltip on the zoom says so. A scroll bar shows while a node is out of view. Nothing
-  else moves the graph. It is fitted into view, at 100% at most, the first time it is opened, and again when the window
+  zooms ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)); a tooltip on the zoom says so. A scroll bar shows while a node is out of view. Besides
+  the user, only going to a node moves the graph (next point). It is fitted into view, at 100% at most, the first time it is opened, and again when the window
   changes size until the user moves it. Each Vizlet's zoom and place are kept in `ui-layout.json`.
+- **Finding a node** (*built 2026-12-25, Refactor 26b, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)*)**.** Ctrl+F opens a field in the toolbar's row,
+  for the graph in focus. It goes to the first node with the typed text in its name as the graph shows it, whatever the capitals, and
+  says "2 of 5". Enter goes to the next one, Shift+Enter to the one before, round the end; Escape or × closes the field.
+  Going to a node, from here or with "Show in graph" in Problems, selects it. The zoom stays. The graph moves only if a part of
+  the node is out of view: the node then comes to the middle, or, if it is larger than the view, its top left corner shows.
 - Each Synapse shows its filled slots underneath (`colour = …`, then its setting slots, `Width = …`), an Engram the
   preset its shape was picked as (a Text its words), a hidden NeuroNode "hidden".
 
@@ -343,7 +348,7 @@ The window itself (the same panel as in the Library):
 
 - **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, Engrams, Groups, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
 - **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19). *Built 2026-12-04:* every `tracing` event at INFO or above, the same lines the console shows, with the time of day in UTC; the last 1000 lines are kept, errors and warnings coloured.
-- **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged *(built 2026-12-25, Refactor slice 3b: one quiet line for each device, naming the Vizlets that are on and use it)*, a plugin failed to load, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count. *Built 2026-12-12 (Render and editor slice 5a, Alan):* a plain list of the StarCalc errors in the Vizlets that are on, each with its Vizlet, Synapse and field, and the count; "Show in graph" and the other kinds come with slice 11.
+- **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged *(built 2026-12-25, Refactor slice 3b: one quiet line for each device, naming the Vizlets that are on and use it)*, a plugin failed to load, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count. *Built 2026-12-12 (Render and editor slice 5a, Alan):* a plain list of the StarCalc errors in the Vizlets that are on, each with its Vizlet, Synapse and field, and the count; *"Show in graph" built 2026-12-25 (Refactor slice 26b):* it opens the Vizlet's tab, selects the node and brings it into view. An unplugged device has one button for each Vizlet that uses it. A node that could not be read is not on the graph, so its button only opens the tab. A line with nothing to open, such as a device's name that could not be read, has no button. Plugins come with the Plugin node.
 - **Readout.** On the right: Synapse evaluations and window redraws in the last second.
 
 ### Live Vizlet Context Menu

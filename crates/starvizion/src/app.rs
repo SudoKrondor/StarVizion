@@ -33,6 +33,7 @@ use crate::library_view::LibraryAction;
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
+use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
 use crate::settings_dialog::SettingsDialog;
 use crate::shell::{Drawer, RightTab, Shell, View};
@@ -294,7 +295,7 @@ impl StarVizionApp {
             }
             Err(error) => vec![storage::not_read(&error)],
         };
-        let problems = storage::problems_of(&name, messages);
+        let problems = storage::problems_of(&name, storage::graph_of(&self.library, id), messages);
         if !problems.is_empty() {
             self.load_problems.insert(id, problems);
         }
@@ -316,6 +317,15 @@ impl StarVizionApp {
             self.graph_editor.open(id, &self.library);
         } else {
             self.to_open = Some(id);
+        }
+    }
+
+    /// Goes to what a line in Problems is about: its Vizlet's tab, with the node selected and in
+    /// view.
+    fn show_in_graph(&mut self, place: InGraph) {
+        self.open_in_editor(place.vizlet);
+        if let Some(node) = place.node {
+            self.graph_editor.show_node(place.vizlet, node);
         }
     }
 
@@ -769,8 +779,12 @@ impl eframe::App for StarVizionApp {
         });
         if let Some(drawer) = self.shell.drawer() {
             let problems = (problems.as_slice(), unplugged.as_slice());
-            let rect = drawer_panel(ui, drawer, self.drawer_height, &self.output_log, problems);
+            let (rect, go_to) =
+                drawer_panel(ui, drawer, self.drawer_height, &self.output_log, problems);
             self.drawer_height = Some(rect.height());
+            if let Some(place) = go_to {
+                self.show_in_graph(place);
+            }
         }
         match self.shell.view {
             View::Library => match library_view::show(ui, &self.library, &self.windows) {
@@ -876,15 +890,16 @@ fn bottom_bar(ui: &mut Ui, shell: &mut Shell, problems: usize, (evaluated, redra
     });
 }
 
-/// The drawer above the bottom bar; returns where it was drawn.
+/// The drawer above the bottom bar. Returns where it was drawn, and where to go if "Show in
+/// graph" was clicked.
 fn drawer_panel(
     ui: &mut Ui,
     drawer: Drawer,
     height: Option<f32>,
     output_log: &OutputLog,
     problems: (&[Problem], &[UnpluggedDevice]),
-) -> egui::Rect {
-    egui::Panel::bottom("drawer")
+) -> (egui::Rect, Option<InGraph>) {
+    let panel = egui::Panel::bottom("drawer")
         .resizable(true)
         .default_size(height.unwrap_or(180.0))
         .show(ui, |ui| {
@@ -892,60 +907,33 @@ fn drawer_panel(
             // transparent (for Vizlet windows), so a short drawer showed the desktop through
             // the rest and then shrank.
             ui.take_available_height();
-            drawer_contents(ui, drawer, output_log, problems);
-        })
-        .response
-        .rect
+            drawer_contents(ui, drawer, output_log, problems)
+        });
+    (panel.response.rect, panel.inner)
 }
 
 fn drawer_contents(
     ui: &mut Ui,
     drawer: Drawer,
     output_log: &OutputLog,
-    problems: (&[Problem], &[UnpluggedDevice]),
-) {
+    (problems, unplugged): (&[Problem], &[UnpluggedDevice]),
+) -> Option<InGraph> {
     match drawer {
         Drawer::Library => {
             ui.heading("Library");
             ui.weak("Template Library and User Library: Synapses, NeuroNodes and Vizlets.");
+            None
         }
         Drawer::OutputLog => {
             ui.heading("Output Log");
             output_log_lines(ui, output_log);
+            None
         }
         Drawer::Problems => {
             ui.heading("Problems");
-            problem_lines(ui, problems);
+            problems::show(ui, problems, unplugged)
         }
     }
-}
-
-/// What needs fixing in the Vizlets switched on, and quietly which of their devices are unplugged.
-fn problem_lines(ui: &mut Ui, (problems, unplugged): (&[Problem], &[UnpluggedDevice])) {
-    if problems.is_empty() && unplugged.is_empty() {
-        ui.weak("Nothing needs fixing in the Vizlets that are on.");
-        return;
-    }
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            for problem in problems {
-                let place = match &problem.synapse {
-                    Some(synapse) => format!("{} ▶ {synapse}", problem.vizlet),
-                    None => problem.vizlet.clone(),
-                };
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(place);
-                    ui.colored_label(ui.visuals().error_fg_color, &problem.message);
-                });
-            }
-            for UnpluggedDevice { device, vizlets } in unplugged {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(device);
-                    ui.weak(format!("unplugged, used by {}", vizlets.join(", ")));
-                });
-            }
-        });
 }
 
 fn output_log_lines(ui: &mut Ui, output_log: &OutputLog) {
@@ -1008,10 +996,8 @@ mod tests {
             Drawer::OutputLog,
         ] {
             let mut output = context.run_ui(RawInput::default(), |ui| {
-                heights.push((
-                    drawer,
-                    drawer_panel(ui, drawer, None, &output_log, (&[], &[])).height(),
-                ));
+                let (rect, _) = drawer_panel(ui, drawer, None, &output_log, (&[], &[]));
+                heights.push((drawer, rect.height()));
             });
             output.textures_delta.clear();
         }

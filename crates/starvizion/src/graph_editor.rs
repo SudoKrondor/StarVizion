@@ -17,6 +17,7 @@
 mod device_match;
 mod device_node;
 mod engram_node;
+mod find;
 pub mod graph_place;
 mod list_drag;
 mod node_resize;
@@ -64,6 +65,7 @@ use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
 use crate::{devices, node_panel, theme, window_panel};
 use device_match::DeviceUi;
+use find::Finding;
 use graph_place::{GraphView, Place};
 use list_drag::ListDrag;
 use node_resize::Resizing;
@@ -89,6 +91,8 @@ pub struct GraphEditor {
     synapse_check: CheckCache,
     /// The tab whose name is being typed, after a double-click on it.
     renaming: Option<Renaming>,
+    /// The node looked for with Ctrl+F.
+    finding: Option<Finding>,
     /// The Vizlet whose name is being typed in the Selected Node tab, and the text so far.
     panel_name: Option<(VizletId, String)>,
     /// The dashes on Signal wires run, as set in Settings.
@@ -120,6 +124,8 @@ struct Document {
     selected: Option<Source>,
     /// The part of the graph in view.
     view: GraphView,
+    /// A node to be brought into view once its size is known.
+    going_to: Option<GoingTo>,
     /// A name being typed in place on this graph.
     naming: Option<Naming>,
     /// What its Synapse nodes keep between frames.
@@ -132,6 +138,12 @@ struct Document {
     device_ui: DeviceUi,
     /// The dashes on the wires.
     flow: Flow,
+}
+
+/// The node "Show in graph" or Ctrl+F went to, and where it was last drawn, in graph space.
+struct GoingTo {
+    source: Source,
+    drawn: Option<Rect>,
 }
 
 /// A name being typed in place: a new node's title, or a piece's name after a click on it (D43).
@@ -168,6 +180,7 @@ impl Default for GraphEditor {
             refused: None,
             synapse_check: CheckCache::default(),
             renaming: None,
+            finding: None,
             panel_name: None,
             moving_dashes: true,
         }
@@ -249,6 +262,9 @@ impl GraphEditor {
         }
         if self.add_document(id, library) {
             self.dock.push_to_focused_leaf(tab);
+            // WHY: with no pane in focus, as after the last tab was closed, egui_dock adds the tab
+            // without focusing it, and another graph would take the toolbar and Ctrl+F.
+            self.focus(tab);
         }
     }
 
@@ -288,6 +304,7 @@ impl GraphEditor {
         names: &mut DeviceNames,
         fonts: &SystemFonts,
     ) -> Vec<Item> {
+        self.find_key(ui);
         let (mut changed, add) = self.toolbar(ui, library);
         ui.separator();
         if self.dock.iter_all_tabs().next().is_none() {
@@ -645,6 +662,13 @@ impl GraphEditor {
         }
     }
 
+    /// Selects a node of an open Vizlet and brings it into view.
+    pub fn show_node(&mut self, id: VizletId, node: NodeId) {
+        if let Some(index) = self.document_index(id) {
+            self.documents[index].go_to(Source::Node(node));
+        }
+    }
+
     /// The Vizlets open as tabs.
     pub fn open_vizlets(&self) -> impl Iterator<Item = VizletId> {
         self.documents.iter().map(|document| document.vizlet.id())
@@ -657,7 +681,8 @@ impl GraphEditor {
     }
 
     /// The one row above the tabs: "+ New Vizlet", what can be added to the graph in focus, the
-    /// name field while a tab is renamed (after a double-click on it), and the last refusal.
+    /// name field while a tab is renamed (after a double-click on it), the field of Ctrl+F, and the
+    /// last refusal.
     /// Returns the Vizlet it made or renamed, and what to add.
     fn toolbar(&mut self, ui: &mut Ui, library: &mut Library) -> (Vec<Item>, Option<NewNode>) {
         let on_graph = self.focused().is_some();
@@ -677,6 +702,7 @@ impl GraphEditor {
                 ui.label("Rename:");
                 renamed = rename_field(ui, renaming);
             }
+            self.find_field(ui);
             show_refusal(ui, &mut self.refused);
         });
         let mut changed = Vec::new();
@@ -838,6 +864,7 @@ impl Document {
             snarl: Snarl::new(),
             selected: None,
             view: GraphView::new(left_at),
+            going_to: None,
             naming: None,
             synapse_ui: SynapseUi::default(),
             resizing: None,
@@ -845,6 +872,37 @@ impl Document {
             device_ui: DeviceUi::default(),
             flow: Flow::default(),
         }
+    }
+
+    /// Selects a node and brings it into view, at once or when its size is known.
+    fn go_to(&mut self, source: Source) {
+        self.selected = Some(source);
+        self.going_to = Some(GoingTo {
+            source,
+            drawn: None,
+        });
+    }
+
+    /// Brings the node being gone to into view. `drawn` is where it was drawn just now, and
+    /// `fitting` says that the graph is still being fitted. Returns whether the graph must be
+    /// drawn again.
+    fn bring_into_view(&mut self, drawn: Option<Rect>, fitting: bool) -> bool {
+        let Some(going_to) = &mut self.going_to else {
+            return false;
+        };
+        let Some(rect) = drawn else {
+            // WHY: every node is drawn on every pass, so this one is no longer on the graph.
+            self.going_to = None;
+            return false;
+        };
+        // WHY: egui-snarl learns how big a node is by drawing it, so the first size is wrong.
+        let settled = going_to.drawn == Some(rect);
+        going_to.drawn = Some(rect);
+        if settled && !fitting {
+            self.going_to = None;
+            self.view.bring_into_view(rect);
+        }
+        true
     }
 
     /// Opens a node just added for its name to be typed, its default name selected (Escape keeps
@@ -905,6 +963,8 @@ impl Document {
             view: &mut self.view,
             area: graph_area,
             nodes: Rect::NOTHING,
+            going_to: self.going_to.as_ref().map(|going_to| going_to.source),
+            gone_to: None,
             edits: Edits::default(),
             click: plain_click(ui),
             clicked: None,
@@ -937,8 +997,10 @@ impl Document {
             ui.ctx().request_repaint();
         }
         let nodes = viewer.nodes;
+        let gone_to = viewer.gone_to;
         let mut edits = viewer.edits;
-        if self.view.nodes_drawn(nodes) {
+        let fitting = self.view.nodes_drawn(nodes);
+        if self.bring_into_view(gone_to, fitting) || fitting {
             ui.ctx().request_repaint();
         }
         self.view.controls(ui, id, &frame);
@@ -1497,6 +1559,9 @@ struct Viewer<'a> {
     area: Rect,
     /// Around every node drawn so far this frame, in graph space.
     nodes: Rect,
+    /// The node to bring into view, and where it was drawn this frame, in graph space.
+    going_to: Option<Source>,
+    gone_to: Option<Rect>,
     edits: Edits,
     /// Where a plain click landed this frame, if there was one.
     click: Option<Pos2>,
@@ -2279,6 +2344,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) {
         self.nodes = self.nodes.union(rect);
+        if self.going_to == Some(snarl[node].source) {
+            self.gone_to = Some(rect);
+        }
         #[cfg(test)]
         ui.data_mut(|data| {
             let id = Id::unique(("node_frame", self.vizlet, snarl[node].source));
@@ -2636,9 +2704,13 @@ mod tests {
 
     /// Where a node's frame was last drawn, on screen.
     fn node_frame(bench: &Bench, source: Source) -> Rect {
-        let id = Id::unique(("node_frame", bench.document.vizlet.id(), source));
-        let rect = bench.context.data(|data| data.get_temp::<Rect>(id));
-        bench.document.view.to_screen() * rect.expect("the node was drawn")
+        node_rect(&bench.context, &bench.document, source)
+    }
+
+    pub(super) fn node_rect(context: &egui::Context, document: &Document, source: Source) -> Rect {
+        let id = Id::unique(("node_frame", document.vizlet.id(), source));
+        let rect = context.data(|data| data.get_temp::<Rect>(id));
+        document.view.to_screen() * rect.expect("the node was drawn")
     }
 
     #[test]
@@ -2989,7 +3061,7 @@ mod tests {
     }
 
     /// Draws the editor on a 1200 × 800 screen with `events`.
-    fn draw(
+    pub(super) fn draw(
         editor: &mut GraphEditor,
         library: &mut Library,
         context: &egui::Context,
@@ -3569,6 +3641,8 @@ mod tests {
             view: &mut bench.document.view,
             area: Rect::NOTHING,
             nodes: Rect::NOTHING,
+            going_to: None,
+            gone_to: None,
             edits: Edits::default(),
             click: None,
             clicked: None,

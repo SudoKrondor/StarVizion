@@ -1,6 +1,7 @@
 //! Where a graph's view is, and how it is moved: the zoom, Fit all, the scroll bars, and the
 //! first fit (D61; `docs/ui-layout.md`, The 0.5 Layout). egui-snarl moves the view with the
-//! mouse; everything else is here, and nothing moves it but the user and a fit.
+//! mouse; everything else is here. Nothing moves it but the user, a fit, and going to a node with "Show in
+//! graph" or Ctrl+F.
 
 use eframe::egui::{self, Id, Rect, Response, Sense, Ui, Vec2, emath::TSTransform, pos2, vec2};
 use serde::{Deserialize, Serialize};
@@ -86,6 +87,24 @@ impl Place {
             x: at.x,
             y: at.y,
             fitted_in: Some((size.x, size.y)),
+        }
+    }
+
+    /// At the same zoom, with `node`, a rectangle in graph space, in the middle of a graph area of
+    /// `size`. Along a side where it does not fit, its top or left end is in view.
+    fn around(self, node: Rect, size: Vec2) -> Place {
+        let at = |axis: usize| {
+            if node.size()[axis] * self.zoom + 2.0 * MARGIN > size[axis] {
+                MARGIN - node.min[axis] * self.zoom
+            } else {
+                size[axis] / 2.0 - node.center()[axis] * self.zoom
+            }
+        };
+        Place {
+            x: at(0),
+            y: at(1),
+            fitted_in: None,
+            ..self
         }
     }
 
@@ -204,6 +223,14 @@ impl GraphView {
     pub fn fit_all(&mut self) {
         if self.nodes.is_finite() {
             self.go_to(Place::fitted(self.nodes, self.area.size()));
+        }
+    }
+
+    /// Moves `node`, a rectangle in graph space, into view if a part of it is not. The zoom stays.
+    pub fn bring_into_view(&mut self, node: Rect) {
+        let on_screen = self.place.to_screen(self.area) * node;
+        if !self.area.contains_rect(on_screen) {
+            self.go_to(self.place.around(node, self.area.size()));
         }
     }
 
@@ -412,6 +439,28 @@ mod tests {
                 assert_eq!(place.zoom, zoom);
             }
         }
+    }
+
+    #[test]
+    fn a_node_out_of_view_goes_to_the_middle_and_one_too_large_shows_its_top_left() {
+        let mut view = GraphView::new(Some(Place::default().zoomed(0.5, AREA.size())));
+        view.draw_at(TSTransform::IDENTITY, AREA);
+        let on_screen = |view: &GraphView, node| view.place.to_screen(AREA) * node;
+        let far = Rect::from_min_size(pos2(5000.0, -3000.0), vec2(200.0, 100.0));
+
+        view.bring_into_view(far);
+        assert!((on_screen(&view, far).center() - AREA.center()).length() < 0.1);
+        assert_eq!(view.place.zoom, 0.5);
+
+        let before = view.place;
+        view.bring_into_view(far.translate(vec2(50.0, 50.0)));
+        assert_eq!(view.place, before, "it was in view");
+
+        let tall = Rect::from_min_size(pos2(0.0, 900.0), vec2(200.0, 4000.0));
+        view.bring_into_view(tall);
+        let shown = on_screen(&view, tall);
+        assert!((shown.top() - AREA.top() - MARGIN).abs() < 0.1);
+        assert!((shown.center().x - AREA.center().x).abs() < 0.1);
     }
 
     #[test]

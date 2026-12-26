@@ -15,6 +15,7 @@ use starvizion_model::{
 use starvizion_starcalc::Clock;
 
 use crate::devices;
+use crate::problems::InGraph;
 use crate::sources::SourceFeeds;
 use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Readings, Step};
 use crate::typewriter::TypeWriters;
@@ -34,6 +35,8 @@ pub struct Problem {
     /// The Synapse it is in; `None` if it is the whole graph.
     pub synapse: Option<String>,
     pub message: String,
+    /// Where "Show in graph" goes; `None` if there is nothing to open.
+    pub place: Option<InGraph>,
 }
 
 /// One shown Vizlet, ready to run.
@@ -142,18 +145,23 @@ impl Runtime {
         // the id keeps two Vizlets of one name apart.
         programs.sort_by_cached_key(|(name, id, _)| ((*name).to_owned(), id.to_string()));
         let mut problems = Vec::new();
-        for (vizlet, _, program) in programs {
-            let problem = |synapse: Option<&Synapse>, message: String| Problem {
+        for (vizlet, id, program) in programs {
+            let problem = |step: Option<(&Synapse, NodeId)>, message: String| Problem {
                 vizlet: vizlet.to_owned(),
-                synapse: synapse.map(|synapse| synapse.name.clone()),
+                synapse: step.map(|(synapse, _)| synapse.name.clone()),
                 message,
+                place: Some(InGraph {
+                    vizlet: id,
+                    node: step.map(|(_, node)| node),
+                }),
             };
             if let Some(message) = &program.broken {
                 problems.push(problem(None, message.clone()));
             }
-            for step in &program.steps {
+            for (step, &node) in program.steps.iter().zip(&program.nodes) {
                 let messages = step.problems().into_iter();
-                problems.extend(messages.map(|message| problem(Some(step.synapse()), message)));
+                let place = Some((step.synapse(), node));
+                problems.extend(messages.map(|message| problem(place, message)));
             }
         }
         problems
@@ -1077,7 +1085,7 @@ mod tests {
         let mut divide = xy_position();
         divide.slots.x = Some("0.1 / Axis1".to_owned());
         let mut bench = Bench::new();
-        chain(&mut bench, &divide, &[]);
+        let nodes = chain(&mut bench, &divide, &[]);
         bench.move_axis(1, 0.2);
         bench.frame();
         let good = bench.dot();
@@ -1092,6 +1100,10 @@ mod tests {
                 vizlet: "Test".to_owned(),
                 synapse: Some("XY Position".to_owned()),
                 message: "X of Dot: division by zero".to_owned(),
+                place: Some(InGraph {
+                    vizlet: bench.vizlet.id(),
+                    node: Some(nodes[0]),
+                }),
             }]
         );
 

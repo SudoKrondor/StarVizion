@@ -649,8 +649,8 @@ removed pin goes too).
 
 ### 11. Vizlet Window tab, Problems and Ctrl+F: **split**
 
-*The Vizlet Window tab goes to [Refactor 26](refactor.md). Problems with "Show in graph" and Ctrl+F stay a slice of their own, after
-26; whether that is part of 0.5 is asked in the refactor brief.*
+*The Vizlet Window tab goes to [Refactor 26](refactor.md). Problems with "Show in graph" and Ctrl+F are Refactor 26b,
+built 2026-12-25.*
 
 *Split from slice 3, 2026-12-05.* Produces: the Vizlet Window tab for the open Vizlet (`docs/ui-layout.md`, Vizlet
 Window Panel): name, tags, ID and file name; size and position; Overlay and Capture window with its background

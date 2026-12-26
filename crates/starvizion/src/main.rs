@@ -28,6 +28,7 @@ mod own_window;
 mod per_second;
 mod pieces;
 mod pin_names;
+mod problems;
 mod runtime;
 mod screen_pointer;
 mod settings_dialog;

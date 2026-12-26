@@ -5,13 +5,14 @@ use starvizion_model::{DeviceIdentity, NodeKind, Vizlet};
 
 use crate::device_names::DeviceNames;
 use crate::devices::{Devices, Presence};
+use crate::problems::InGraph;
 use crate::signal_table::SignalTable;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct UnpluggedDevice {
     pub device: String,
-    /// The names of the Vizlets that use it.
-    pub vizlets: Vec<String>,
+    /// The names of the Vizlets that use it, each with the device's node there.
+    pub vizlets: Vec<(String, InGraph)>,
 }
 
 /// One for each device, however many of the Vizlets `on` use it.
@@ -29,6 +30,10 @@ pub fn devices_of<'a>(
             on_graph: &on_graph,
         };
         for node in vizlet.graph.nodes() {
+            let place = InGraph {
+                vizlet: vizlet.id(),
+                node: Some(node.id),
+            };
             let NodeKind::Device(node) = &node.kind else {
                 continue;
             };
@@ -44,8 +49,8 @@ pub fn devices_of<'a>(
                 found.len() - 1
             });
             let vizlets = &mut found[index].1.vizlets;
-            if !vizlets.contains(&vizlet.name) {
-                vizlets.push(vizlet.name.clone());
+            if vizlets.iter().all(|(_, used)| used.vizlet != place.vizlet) {
+                vizlets.push((vizlet.name.clone(), place));
             }
         }
     }
@@ -113,9 +118,16 @@ mod tests {
         assert_eq!(devices_of(on.iter(), &names, &table), []);
 
         table.apply(InputEvent::DeviceRemoved(key));
+        let first_node = |vizlet: &Vizlet| {
+            let place = InGraph {
+                vizlet: vizlet.id(),
+                node: Some(vizlet.graph.nodes()[0].id),
+            };
+            (vizlet.name.clone(), place)
+        };
         let expected = UnpluggedDevice {
             device: "Left".to_owned(),
-            vizlets: vec!["Panel".to_owned(), "Speed".to_owned()],
+            vizlets: on.iter().map(first_node).collect(),
         };
         assert_eq!(devices_of(on.iter(), &names, &table), [expected]);
     }

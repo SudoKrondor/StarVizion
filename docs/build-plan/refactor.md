@@ -64,6 +64,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/theme.rs` | `Theme`: the four themes. `Palette` and `palette(context)`: the colours StarVizion paints with itself; `shared_look`: what the Vizlet windows get too | 26a |
 | `crates/starvizion/src/settings_dialog.rs` | `SettingsDialog` and `AppSettings`: the dialog, and `settings.json` | 26a |
 | `crates/starvizion/src/graph_editor/wires.rs` | `Flow`: the moving dashes, and each kind of wire's line pattern | 26a |
+| `crates/starvizion/src/problems.rs` | The lines of the Problems drawer, "Show in graph", and `InGraph`: where it goes | 26b |
+| `crates/starvizion/src/graph_editor/find.rs` | Ctrl+F: the field, and the nodes with a text in their name | 26b |
+| `crates/starvizion/src/graph_editor.rs`, `graph_editor/graph_place.rs` | `GraphEditor::show_node` and `GraphView::bring_into_view`: selecting a node and moving the view to it | 26b |
 
 ## Open questions
 
@@ -109,6 +112,27 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 26b built. All tests pass. Not started on a screen yet. **To be checked by hand** on Linux (Krondor) and on Windows
+  (Alan): "Show in graph" on a formula error with the Vizlet's tab closed, open and behind another, from the LIBRARY too; on an unplugged
+  stick that two Vizlets use; Ctrl+F with Enter, Shift+Enter and Escape; and how the field and the buttons look.
+  - Decided (Krondor, approving the plan): "Going to a node" in
+    [D61](../DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane); the details are in `ui-layout.md`, "Finding a node" and Problems.
+  - **(ours), so Alan can change them:** the zoom stays and the graph moves only if the node is not wholly in view; the field in the
+    toolbar's row, "2 of 5", and its keys; one button for each Vizlet that uses an unplugged device; no button where there is
+    nothing to open.
+  - As before, Problems lists the formula errors of the Vizlets that are **on**. One that is off has none there, also while its tab is open.
+  - **Found and mended:** a Vizlet opened while no pane had the focus, as after the last tab was closed, did not get it. With two
+    tabs, the toolbar and Selected Node could then work on the other graph.
+  - "Must keep working", how each was checked: what is listed and the count are the same code, and the tests of both lists pass; another
+    graph's zoom and place, by a new test; nothing else moving the graph, by the test that was there.
+  - Vizlet windows and how they are drawn are not touched, so the ways to play were not looked at again.
+  - Changed tests: the expected lines in `runtime.rs` and `unplugged.rs` have the place to go to, and the one on the drawers' height in
+    `app.rs` takes the height from a pair. No test was removed.
+  - **Left out** (Krondor): a device's icon in Selected Node, for the small slice on what that pane still lacks; and tags to search
+    by, until Alan says what is searched.
+  - **For slices 23 and 25:** Ctrl+F does nothing on a tab that is no graph. A problem in a Synapse goes to its node, not to its editor.
+  - **For slice 34:** a node inside a closed Cortex has to be shown when "Show in graph" or Ctrl+F goes to it.
 
 - 2026-12-25, slice 26a built. All tests pass. The Editor was seen on a screen on Linux in all four themes, and the dialog in light and
   high contrast, without using the mouse. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): the gear, each theme and the
@@ -438,7 +462,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** switching a property on adds its property row at once, switching it off removes the property row and the Engram's own value applies, a Signal on a number property row drives the drawing, a needle follows a stick from two Signals on its Rotation property row, a property row with one Signal looks as it does today, a dot moved by one Synapse is turned red by a button on the Fill colour property row of a second one, and with that property row empty it keeps the colour it came with; and a Signal on a colour property row goes between the Engram's colour and one picked beside it (the mockup refuses this, and the plan wins); a Synapse has one pull-off piece, its drawing, and no way to send a value to another Synapse; the word Locals is nowhere on screen, and Variables made before the change still work; with two Engrams and a property switched on in one of them, the other does not change.
 **Depends on:** 4.
 
-#### 6. Vizlet Width and Height in every Synapse: todo
+#### 6. Vizlet Width and Height in every Synapse: **next**
 
 **Today:** the Vizlet node has two pull-off pieces for them, and Synapses have a socket for loose Signals and values.
 **Produces:** the two property rows first in every Synapse; the names `VizletWidth` and `VizletHeight` readable in an Engram's number boxes and in a Synapse's formulas (a shape's own formula follows in slice 22); the Vizlet node's two pieces and the D54 socket removed.
@@ -633,7 +657,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a theme applies at once and is remembered; every screen, node and puzzle piece is readable in all four; in the colour-blind friendly one, nothing depends on telling two colours apart; Vizlets look the same in each; and the dashes run from the Signal to the property row, can be switched off, and stop while the main window is hidden. *Krondor, 2026-12-25: they stop whenever the main window does not have the focus.*
 **Depends on:** 26. It comes before the start screen, so the new screens are built with themes in mind.
 
-#### 26b. Problems with "Show in graph", and Ctrl+F: **next**
+#### 26b. Problems with "Show in graph", and Ctrl+F: **built** 2026-12-25, to be checked by hand
 
 *Alan, 2026-12-24: in 0.5, as its own small slice ([D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan)).*
 

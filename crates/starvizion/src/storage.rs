@@ -11,6 +11,7 @@ use starvizion_model::{
     VizletSummary,
 };
 
+use crate::problems::InGraph;
 use crate::runtime::Problem;
 
 const DELAYS: Delays = Delays {
@@ -63,7 +64,7 @@ pub fn open(
         if let Some(vizlet) = read {
             library.load(vizlet);
         }
-        let found = problems_of(&name, found);
+        let found = problems_of(&name, graph_of(&library, id), found);
         if !found.is_empty() {
             problems.insert(id, found);
         }
@@ -91,7 +92,7 @@ pub fn open(
         shown,
         names,
         problems,
-        name_problems: problems_of("Device names", name_problems),
+        name_problems: problems_of("Device names", None, name_problems),
     })
 }
 
@@ -119,14 +120,24 @@ pub fn not_read(error: &DatabaseError) -> String {
     format!("could not be read: {error}")
 }
 
+/// Where "Show in graph" goes for what could not be read of a Vizlet: its graph, or nowhere if
+/// none of it was read. A node that was left out is not on the graph to go to.
+pub fn graph_of(library: &Library, id: VizletId) -> Option<InGraph> {
+    library.vizlet(id).map(|_| InGraph {
+        vizlet: id,
+        node: None,
+    })
+}
+
 /// `messages` about the Vizlet `name`, logged, for the Problems drawer.
-pub fn problems_of(name: &str, messages: Vec<String>) -> Vec<Problem> {
+pub fn problems_of(name: &str, place: Option<InGraph>, messages: Vec<String>) -> Vec<Problem> {
     let problem = |message: String| {
         tracing::error!("{name}: {message}");
         Problem {
             vizlet: name.to_owned(),
             synapse: None,
             message,
+            place,
         }
     };
     messages.into_iter().map(problem).collect()
