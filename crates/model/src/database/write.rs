@@ -1,15 +1,20 @@
 //! Writing a Vizlet, with every part of it, in one transaction.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::{Transaction, params};
 
 use super::words::{self, Word};
+use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_TEXT, Kinesis, ModeVisibility, Node, NodeKind, Paint, Port, SettingValue, Shape,
-    SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
+    FIELD_TEXT, GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node,
+    NodeKind, Paint, Part, Port, RowsView, Saved, SavedKind, SettingValue, Shape, SourceSignal,
+    Synapse, Vizlet, VizletId, WholeVizlet,
 };
+
+/// The number of the one node of a saved part.
+const SAVED_NODE: u32 = 0;
 
 type Written = Result<(), rusqlite::Error>;
 
@@ -21,14 +26,14 @@ struct Place<'a> {
     node: u32,
 }
 
-pub(super) fn delete(transaction: &Transaction<'_>, id: VizletId) -> Written {
+pub(super) fn delete(transaction: &Transaction<'_>, id: ItemId) -> Written {
     transaction.execute("DELETE FROM items WHERE id = ?1", [id.to_string()])?;
     Ok(())
 }
 
-/// Takes the Vizlet's name away until [`vizlet`] gives it its new one. An id is no other
-/// Vizlet's name.
-pub(super) fn park_name(transaction: &Transaction<'_>, id: VizletId) -> Written {
+/// Takes an item's name away until [`vizlet`] or [`saved`] gives it its new one. An id is no other
+/// item's name.
+pub(super) fn park_name(transaction: &Transaction<'_>, id: ItemId) -> Written {
     transaction.execute("UPDATE items SET name = id WHERE id = ?1", [id.to_string()])?;
     Ok(())
 }
@@ -45,8 +50,8 @@ pub(super) fn shown(transaction: &Transaction<'_>, shown: &[VizletId]) -> Writte
     Ok(())
 }
 
-/// Puts `png` in place of the picture on the Vizlet's card. One that is not saved gets none.
-pub(super) fn picture(transaction: &Transaction<'_>, id: VizletId, png: &[u8]) -> Written {
+/// Puts `png` in place of the picture on an item's card. One that is not saved gets none.
+pub(super) fn picture(transaction: &Transaction<'_>, id: ItemId, png: &[u8]) -> Written {
     transaction.execute(
         "INSERT OR REPLACE INTO pictures (item_id, png) SELECT id, ?2 FROM items WHERE id = ?1",
         (id.to_string(), png),
@@ -54,16 +59,68 @@ pub(super) fn picture(transaction: &Transaction<'_>, id: VizletId, png: &[u8]) -
     Ok(())
 }
 
+/// Which section of the database an item is in.
+#[derive(Clone, Copy)]
+pub(super) enum InSection {
+    /// The user's Vizlets.
+    Mine,
+    /// The User Library.
+    Library,
+}
+
+/// Puts `saved` in place of the thing in the User Library as it was.
+pub(super) fn saved(
+    transaction: &Transaction<'_>,
+    saved: &Saved,
+    unread: Option<&HashSet<u32>>,
+) -> Written {
+    match saved {
+        Saved::Vizlet(whole) => vizlet(transaction, InSection::Library, whole, unread),
+        Saved::Part(part) => saved_part(transaction, part),
+    }
+}
+
+/// A saved part is an item with one node.
+fn saved_part(transaction: &Transaction<'_>, part: &Part) -> Written {
+    let item = &part.id().to_string();
+    let section = InSection::Library;
+    item_row(
+        transaction,
+        item,
+        (section, part.kind()),
+        part.name(),
+        &super::now(),
+    )?;
+    remove_nodes(transaction, item, &[])?;
+    let place = Place {
+        transaction,
+        item,
+        node: SAVED_NODE,
+    };
+    let node = Node {
+        id: NodeId(SAVED_NODE),
+        kind: part.node_kind(),
+        position: GraphPosition::default(),
+        size: GraphSize::default(),
+        rows_view: RowsView::All,
+        folded: BTreeSet::new(),
+    };
+    place.part(&node, InGraph::default(), PartRef::of(part))
+}
+
 /// Puts `whole` in place of the Vizlet as it was. The nodes in `unread` are not in `whole`,
 /// because they could not be read: they keep their rows and their wires.
 pub(super) fn vizlet(
     transaction: &Transaction<'_>,
+    section: InSection,
     whole: &WholeVizlet,
     unread: Option<&HashSet<u32>>,
 ) -> Written {
     let vizlet = &whole.vizlet;
     let item = &vizlet.id().to_string();
-    item_row(transaction, item, vizlet)?;
+    let created = vizlet.created().to_string();
+    let kind = (section, SavedKind::Vizlet);
+    item_row(transaction, item, kind, &vizlet.name, &created)?;
     vizlet_rows(transaction, item, vizlet)?;
     window_row(transaction, item, vizlet)?;
     let kept = unread.map_or_else(Vec::new, |unread| unread.iter().copied().collect());
@@ -139,17 +196,22 @@ fn replacements(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> W
     Ok(())
 }
 
-fn item_row(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
+fn item_row(
+    transaction: &Transaction<'_>,
+    item: &str,
+    (section, kind): (InSection, SavedKind),
+    name: &str,
+    created: &str,
+) -> Written {
+    let section = match section {
+        InSection::Mine => "mine",
+        InSection::Library => "library",
+    };
     transaction.execute(
         "INSERT INTO items (id, section, kind, name, created_at, changed_at) \
-         VALUES (?1, 'mine', 'vizlet', ?2, ?3, ?4) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, changed_at = excluded.changed_at",
-        params![
-            item,
-            vizlet.name,
-            vizlet.created().to_string(),
-            super::now()
-        ],
+        params![item, section, kind.word(), name, created, super::now()],
     )?;
     Ok(())
 }
@@ -262,6 +324,33 @@ fn remove_nodes(
     Ok(wires)
 }
 
+/// Where a node stands besides its place on the graph.
+#[derive(Clone, Copy, Default)]
+struct InGraph {
+    /// Its place in the Vizlet's list of layers.
+    layer: Option<usize>,
+    cortex: Option<usize>,
+}
+
+/// A [`Part`] that is only looked at.
+enum PartRef<'a> {
+    Synapse(&'a Synapse),
+    Engram(&'a Engram),
+    Kinesis(&'a Kinesis),
+    NeuroNode(&'a NeuroNode),
+}
+
+impl PartRef<'_> {
+    fn of(part: &Part) -> PartRef<'_> {
+        match part {
+            Part::Synapse(synapse) => PartRef::Synapse(synapse),
+            Part::Engram(engram) => PartRef::Engram(engram),
+            Part::Kinesis(kinesis) => PartRef::Kinesis(kinesis),
+            Part::NeuroNode(neuronode) => PartRef::NeuroNode(neuronode),
+        }
+    }
+}
+
 fn node_rows(
     transaction: &Transaction<'_>,
     item: &str,
@@ -273,46 +362,42 @@ fn node_rows(
         item,
         node: node.id.0,
     };
-    let missing =
-        || rusqlite::Error::ToSqlConversionFailure("one of its nodes is not in the library".into());
-    match &node.kind {
+    let graph = &whole.vizlet.graph;
+    let mut groups = graph.groups().iter();
+    let at = InGraph {
+        layer: graph.layers().iter().position(|&layer| layer == node.id),
+        cortex: groups.position(|group| group.members.contains(&node.id)),
+    };
+    let part = match &node.kind {
         NodeKind::Device(device) => {
-            place.node(whole, node, "device", None, &device.name)?;
-            place.device(device)
+            place.node(node, at, "device", None, &device.name)?;
+            return place.device(device);
         }
         NodeKind::Source(field) => {
-            place.node(whole, node, "source_field", None, "")?;
-            place.source_field(field)
+            place.node(node, at, "source_field", None, "")?;
+            return place.source_field(field);
         }
         NodeKind::Synapse(id) => {
-            let synapse = whole.synapses.iter().find(|synapse| synapse.id() == *id);
-            let synapse = synapse.ok_or_else(missing)?;
-            place.node(whole, node, "synapse", Some(id.to_string()), &synapse.name)?;
-            place.synapse(synapse)
+            let mut all = whole.synapses.iter();
+            all.find(|part| part.id() == *id).map(PartRef::Synapse)
         }
         NodeKind::Engram(id) => {
-            let engram = whole.engrams.iter().find(|engram| engram.id() == *id);
-            let engram = engram.ok_or_else(missing)?;
-            place.node(whole, node, "engram", Some(id.to_string()), &engram.name)?;
-            place.engram(engram)
+            let mut all = whole.engrams.iter();
+            all.find(|part| part.id() == *id).map(PartRef::Engram)
         }
         NodeKind::Kinesis(id) => {
-            let kinesis = whole.kineses.iter().find(|kinesis| kinesis.id() == *id);
-            let kinesis = kinesis.ok_or_else(missing)?;
-            place.node(whole, node, "kinesis", Some(id.to_string()), &kinesis.name)?;
-            place.kinesis(kinesis)
+            let mut all = whole.kineses.iter();
+            all.find(|part| part.id() == *id).map(PartRef::Kinesis)
         }
         NodeKind::NeuroNode(id) => {
-            let found = whole.neuronodes.iter().find(|found| found.id() == *id);
-            let neuronode = found.ok_or_else(missing)?;
-            let part = Some(id.to_string());
-            place.node(whole, node, "neuronode", part, &neuronode.name)?;
-            place.execute(
-                "INSERT INTO neuronodes (item_id, node, shown) VALUES (?1, ?2, ?3)",
-                params![item, place.node, neuronode.shown],
-            )
+            let mut all = whole.neuronodes.iter();
+            all.find(|part| part.id() == *id).map(PartRef::NeuroNode)
         }
-    }
+    };
+    let part = part.ok_or_else(|| {
+        rusqlite::Error::ToSqlConversionFailure("one of its nodes is not in the library".into())
+    })?;
+    place.part(node, at, part)
 }
 
 impl Place<'_> {
@@ -321,18 +406,43 @@ impl Place<'_> {
         Ok(())
     }
 
+    /// A Synapse, Engram, Kinesis or NeuroNode, with everything in it.
+    fn part(&self, node: &Node, at: InGraph, part: PartRef<'_>) -> Written {
+        match part {
+            PartRef::Synapse(synapse) => {
+                let id = Some(synapse.id().to_string());
+                self.node(node, at, "synapse", id, &synapse.name)?;
+                self.synapse(synapse)
+            }
+            PartRef::Engram(engram) => {
+                let id = Some(engram.id().to_string());
+                self.node(node, at, "engram", id, &engram.name)?;
+                self.engram(engram)
+            }
+            PartRef::Kinesis(kinesis) => {
+                let id = Some(kinesis.id().to_string());
+                self.node(node, at, "kinesis", id, &kinesis.name)?;
+                self.kinesis(kinesis)
+            }
+            PartRef::NeuroNode(neuronode) => {
+                let id = Some(neuronode.id().to_string());
+                self.node(node, at, "neuronode", id, &neuronode.name)?;
+                self.execute(
+                    "INSERT INTO neuronodes (item_id, node, shown) VALUES (?1, ?2, ?3)",
+                    params![self.item, self.node, neuronode.shown],
+                )
+            }
+        }
+    }
+
     fn node(
         &self,
-        whole: &WholeVizlet,
         node: &Node,
+        at: InGraph,
         kind: &str,
         part: Option<String>,
         name: &str,
     ) -> Written {
-        let graph = &whole.vizlet.graph;
-        let layer = graph.layers().iter().position(|&layer| layer == node.id);
-        let mut groups = graph.groups().iter();
-        let cortex = groups.position(|group| group.members.contains(&node.id));
         self.execute(
             "INSERT INTO nodes \
              (item_id, number, kind, part_id, name, x, y, width, height, rows_view, layer, cortex) \
@@ -348,8 +458,8 @@ impl Place<'_> {
                 node.size.width,
                 node.size.height,
                 node.rows_view.word(),
-                layer,
-                cortex,
+                at.layer,
+                at.cortex,
             ],
         )?;
         for section in &node.folded {

@@ -19,8 +19,9 @@ use std::time::Duration;
 use jiff::Timestamp;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Row, TransactionBehavior};
 
-use crate::{DeviceNaming, VizletId, VizletSummary, WholeVizlet};
+use crate::{DeviceNaming, ItemId, Saved, SavedSummary, VizletId, VizletSummary, WholeVizlet};
 use words::Word;
+use write::InSection;
 
 /// How long a write waits for another program that has the database locked, such as a backup.
 const BUSY: Duration = Duration::from_secs(5);
@@ -29,9 +30,9 @@ const BUSY: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct Database {
     connection: Connection,
-    /// The nodes of each Vizlet read so far that could not be read. Saving the Vizlet leaves
-    /// their rows alone.
-    unread: HashMap<VizletId, HashSet<u32>>,
+    /// The nodes of each Vizlet read so far, in the User Library or not, that could not be read.
+    /// Saving the Vizlet leaves their rows alone.
+    unread: HashMap<ItemId, HashSet<u32>>,
 }
 
 /// Why the database cannot be used, or something in it not read or written.
@@ -52,15 +53,24 @@ pub struct ReadVizlet {
     pub problems: Vec<String>,
 }
 
+/// A thing in the User Library as read, and a line for each node of it that could not be.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadSaved {
+    pub saved: Saved,
+    pub problems: Vec<String>,
+}
+
 /// What is still to be saved. [`Database::save`] takes out what it saved.
 #[derive(Debug, Default)]
 pub(crate) struct Changes {
     pub vizlets: HashMap<VizletId, WholeVizlet>,
-    pub deleted: HashSet<VizletId>,
+    /// Things in the User Library.
+    pub saved: HashMap<ItemId, Saved>,
+    pub deleted: HashSet<ItemId>,
     pub shown: Option<Vec<VizletId>>,
     pub names: Option<Vec<DeviceNaming>>,
-    /// The pictures on the Vizlets' cards, as PNGs.
-    pub pictures: HashMap<VizletId, Vec<u8>>,
+    /// The pictures on cards, as PNGs.
+    pub pictures: HashMap<ItemId, Vec<u8>>,
 }
 
 impl Database {
@@ -172,17 +182,43 @@ impl Database {
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
         let (read, unread) = read::vizlet(&transaction, id)?;
         drop(transaction);
-        self.unread.insert(id, unread);
+        self.unread.insert(id.into(), unread);
         Ok(read)
     }
 
-    /// The picture on a Vizlet's card, a PNG; `None` if it has none.
+    /// The names of everything in the User Library.
     ///
     /// # Errors
     ///
     /// If the database cannot be read.
-    pub fn picture(&self, id: VizletId) -> Result<Option<Vec<u8>>, DatabaseError> {
-        Ok(read::picture(&self.connection, id)?)
+    pub fn saved(&self) -> Result<Vec<SavedSummary>, DatabaseError> {
+        Ok(read::saved_summaries(&self.connection)?)
+    }
+
+    /// Reads one thing in the User Library.
+    ///
+    /// # Errors
+    ///
+    /// If it is not there or cannot be read. A node of a Vizlet that cannot be read is a line in
+    /// [`ReadSaved::problems`].
+    pub fn read_saved(&mut self, id: ItemId) -> Result<ReadSaved, DatabaseError> {
+        // WHY: one transaction, so what is read belongs together.
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let (read, unread) = read::saved(&transaction, id)?;
+        drop(transaction);
+        self.unread.insert(id, unread);
+        Ok(read)
+    }
+
+    /// The picture on an item's card, a PNG; `None` if it has none.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn picture(&self, id: impl Into<ItemId>) -> Result<Option<Vec<u8>>, DatabaseError> {
+        Ok(read::picture(&self.connection, id.into())?)
     }
 
     /// Saves `changes`, all together. Returns why for each thing that could not be saved; those
@@ -204,15 +240,22 @@ impl Database {
         for id in &changes.deleted {
             write::delete(&transaction, *id)?;
         }
-        // WHY: two Vizlets can have taken each other's old names since the last save. No Vizlet's
+        // WHY: two items can have taken each other's old names since the last save. No item's
         // new name may meet another's old one halfway.
         for id in changes.vizlets.keys() {
+            write::park_name(&transaction, (*id).into())?;
+        }
+        for id in changes.saved.keys() {
             write::park_name(&transaction, *id)?;
         }
         for (id, vizlet) in &changes.vizlets {
-            write::vizlet(&transaction, vizlet, self.unread.get(id))?;
+            let unread = self.unread.get(&(*id).into());
+            write::vizlet(&transaction, InSection::Mine, vizlet, unread)?;
         }
-        // WHY: after the Vizlets, so a new one is there to have a picture.
+        for (id, saved) in &changes.saved {
+            write::saved(&transaction, saved, self.unread.get(id))?;
+        }
+        // WHY: after the items, so a new one is there to have a picture.
         for (id, png) in &changes.pictures {
             write::picture(&transaction, *id, png)?;
         }
@@ -236,7 +279,7 @@ impl Database {
                 Ok(()) => {
                     changes.deleted.remove(&id);
                 }
-                Err(error) => failures.push(format!("could not delete a Vizlet: {error}")),
+                Err(error) => failures.push(format!("could not delete an item: {error}")),
             }
         }
         for (id, vizlet) in std::mem::take(&mut changes.vizlets) {
@@ -248,6 +291,17 @@ impl Database {
             if let Err(error) = self.save_together(&one) {
                 failures.push(format!("could not save the Vizlet \"{name}\": {error}"));
                 changes.vizlets.extend(one.vizlets.drain());
+            }
+        }
+        for (id, saved) in std::mem::take(&mut changes.saved) {
+            let name = saved.name().to_owned();
+            let one = Changes {
+                saved: HashMap::from([(id, saved)]),
+                ..Changes::default()
+            };
+            if let Err(error) = self.save_together(&one) {
+                failures.push(format!("could not save \"{name}\" in the Library: {error}"));
+                changes.saved.extend(one.saved);
             }
         }
         let one = Changes {
@@ -271,7 +325,7 @@ impl Database {
             ..Changes::default()
         };
         if let Err(error) = self.save_together(&one) {
-            failures.push(format!("could not save the pictures of Vizlets: {error}"));
+            failures.push(format!("could not save the pictures on cards: {error}"));
             changes.pictures = one.pictures;
         }
         failures
@@ -286,6 +340,7 @@ impl Changes {
     /// How many things there are to save.
     fn parts(&self) -> usize {
         self.vizlets.len()
+            + self.saved.len()
             + self.deleted.len()
             + usize::from(self.shown.is_some())
             + usize::from(self.names.is_some())

@@ -105,6 +105,14 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/render/src/form.rs` | `Form::Outline`: a filled area through many points | 22b |
 | `crates/starvizion/src/custom_shape.rs` | `CustomShape`: the outline for a window; `type_formula` and `follow_boxes`: the text and the boxes stay the same value; `formula` and `note`: what STARCALC shows for each shape | 22b |
 | `crates/starvizion/src/engram_rows.rs` | `EngramRows::starcalc`, and the row "Your value" | 22b |
+| `crates/model/src/user_library.rs` | `UserLibrary`: everything the user saved, by name (`SavedSummary`); `Saved`, one of them in full: a `WholeVizlet`, or a `Part`, which is one node; `Part::copy` | 28 |
+| `crates/model/src/database.rs`, `autosave.rs` | `saved`, `read_saved`; `saved_changed`, `load_saved`, `loaded_saved`: the `library` section, and one thing in it read when it is used. `ItemId`: the id of a Vizlet or of a saved thing | 28 |
+| `crates/starvizion/src/library_panel.rs` | `LibraryPanel`: the Library's filters, search and cards, and the templates made in code; `PanelAction` | 28 |
+| `crates/starvizion/src/card.rs` | What every card has, on both sides of the start screen: the picture, the badge, the "···", the round button, renaming, the delete question | 28 |
+| `crates/starvizion/src/app/user_library.rs` | Saving to the Library, using a card, renaming and deleting there, and Undo of each | 28 |
+| `crates/starvizion/src/vizlet_picture.rs`, `card_pictures.rs` | `of_engram`: an Engram alone, as large as its card; `Shown`: a picture from the database, or a template's | 28 |
+| `crates/starvizion/src/synapse_rows.rs` | `without_what_is_plugged_in`: a Synapse as it is saved to the Library | 28 |
+| `crates/starvizion/src/history.rs` | `History::saved_changed`: a step can also change the Library | 28 |
 
 ## Open questions
 
@@ -150,6 +158,35 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 28 built. All tests pass. Nobody has used it in the running app yet; both places of the Library were only looked at as
+  pictures drawn by a test, which leaves out the pictures on the cards.
+  - **The database is not converted:** the tables of slice 3 already had the Library's section, so an older build still opens it. An older
+    build does not show what is in the Library, and forgets the window layout if the Library tab was the one left open.
+  - Decided while building: "How the Library is built" in [D60](../DECISIONS.md#d60-the-start-screen). **All of it is (ours), so Alan can
+    change it.**
+  - "Must keep working", how each was checked: that + Engram, + Synapse and the others add an empty new node, by their old tests (they and
+    a template now go through the same `add_part`, with a new part each time); that deleting in the Library never touches a Vizlet, and the
+    other way round, by new tests on the database and in the app.
+  - "Done when", by tests of the whole app: a Vizlet card dropped on Vizlets makes one that a double-click opens; an Engram card there is
+    refused with a message; a changed copy leaves the Library's as it was; a template has no menu, and there is no code that changes one.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second monitor,
+    and OBS, and Linux. The Vizlet windows were not changed.
+  - **Changed tests:** the app's test that opens the right pane finds its strip by the new title; the Variables' width test draws the pane
+    with a Vizlet open, as with none it is the Library; the test that only cards in view are read skips the empty search field, and the
+    Library view's tests give it a Library to show.
+  - **Found:** egui's `take_payload` clears what is dragged also when it is of another type. The graph asked for a device first and threw a
+    dragged card away; it now looks at the type first. A new thing that can be dropped on the graph has to do the same.
+  - **Known limits:** plugging an Engram whose In Synapse switch for a property is off into a saved Synapse clears the formula typed on
+    that property, as it does for any Synapse. A saved Vizlet keeps the picture it had when it was saved.
+  - **For slice 13:** a Plugin card is a template in `library_panel::templates`; a `Part` is only a Synapse, Engram, Kinesis or NeuroNode, so a
+    Plugin node needs its own kind there, and a word in `database/words.rs`.
+  - **For slice 29:** the Template filter has no Vizlets yet and says "No templates yet." They go in the `template` section of `items`, which
+    nothing reads; `LibraryPanel::template` is where a card is looked up. The panel opens on Vizlets and Template, as in the mockup.
+  - **For slice 35:** the filter Cortexes, and a Synapse saved with its Engram.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): save a Vizlet from its "···" and an Engram and a Synapse from Selected Node; see
+    their pictures; use each with +, with a double-click and by dragging, in LIBRARY and in the EDITOR, also with two graphs side by
+    side; search; rename and delete, then Undo; close StarVizion and start it again; each theme.
 
 - 2026-12-26, slice 22b built, right after 9a. All tests pass. Nobody has used it in the running app yet; the node and Selected Node were only
   looked at as pictures drawn by a test.
@@ -785,7 +822,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** each works alone and with the others, on a shape and on text; a drawing leaves when Visible goes off or its plugin item ends, and stays up until it has finished leaving; and Slide in starts outside the window.
 **Depends on:** 11, 13. The list of effects is as in 1.4.
 
-#### 13. Plugin node, with YouTube describing itself: todo
+#### 13. Plugin node, with YouTube describing itself: **next**
 
 **Today:** each YouTube field is its own node, from a list inside StarVizion.
 **Produces:** one description a plugin fills in (items, groups, types, how to use them, kind of effect, and what its connection needs); YouTube filling it in; the Plugin node built from it; the plugins as icons under Plugins in Input sources, and the node made by dragging one onto the graph, which can be resized like every node (D82); the connection opening under a streaming plugin's icon when it is clicked, in place of today's YouTube tab; the one-node-per-field nodes removed.
@@ -950,9 +987,9 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a Vizlet can be made, turned on, renamed, duplicated, deleted and opened from its card, and LIBRARY and EDITOR swap in place and keep their state.
 **Depends on:** 3, 26a.
 
-#### 28. The Library: **next**
+#### 28. The Library: **built** 2026-12-26, to be checked by hand
 
-**Today:** not built.
+**Today:** built, see "How the Library is built" in [D60](../DECISIONS.md#d60-the-start-screen).
 **Produces:** saving Vizlets and nodes to the User Library, read-only templates, previews as in 1.4, filters and search, in both the start screen's column and the editor's tab. Using an item makes a copy, with the + or by dragging the card. The Cortexes filter waits for slice 35.
 **Removes or replaces:** Nothing.
 **Must keep working:** + Engram, + Synapse and the other buttons still make an empty new node, not a copy from the Library. Deleting something in the Library never touches a Vizlet, and the other way round.
@@ -1053,10 +1090,10 @@ the first release the database may also be thrown away, and the hand-off note th
 | Table | One row is |
 |---|---|
 | `about`, `upgrades` | The StarVizion that wrote it and its layout number; one script that has run |
-| `items` | One Vizlet; later one thing in the Library, or one template |
+| `items` | One Vizlet, or one thing in the Library: a Vizlet, or a node by itself, which is an item with one node; later one template |
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
 | `shown_vizlets` | One Vizlet that is on |
-| `pictures` | The still picture on one Vizlet's card, a PNG |
+| `pictures` | The still picture on the card of one Vizlet, or of one thing in the Library, a PNG |
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |
 | `wires` | One wire, with its place in the list |
@@ -1075,8 +1112,8 @@ the first release the database may also be thrown away, and the hand-off note th
 - **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
   `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
-- **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins;
-  descriptions and the Library's and templates' items (28 to 30); HoloFrames (31).
+- **Not there yet,** each added by the slice that needs it: Glia and plugins;
+  descriptions and the templates' items (29 and 30); HoloFrames (31).
 
 #### How export uses this later (slice 36)
 

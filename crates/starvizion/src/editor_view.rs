@@ -1,5 +1,5 @@
 //! The Editor view: the left pane, which changes with the tab, the tabs in the centre, and the
-//! right pane with Selected Node and Vizlet Window (D61; `docs/ui-layout.md`, The 0.5 Layout).
+//! right pane with Library, Selected Node and Vizlet Window (D61; `docs/ui-layout.md`, The 0.5 Layout).
 //! Both side panes fold away to a strip on their edge, and a click on the strip brings one back.
 
 use eframe::egui::{self, Align2, Id, Sense, TextStyle, Ui, epaint::TextShape, vec2};
@@ -16,6 +16,7 @@ pub enum EditorPart {
     Left(LeftPane),
     /// The toolbar, the tabs and what the tab holds.
     Centre,
+    Library,
     SelectedNode,
     VizletWindow,
 }
@@ -80,9 +81,10 @@ pub fn show(
 ) {
     let left = tab.map_or(LeftPane::InputSources, EditorTab::left_pane);
     left_pane(ui, left, shell, widths, &mut part);
-    // WHY: with no tab open the pane is there, for the Library tab it gets (Refactor 28).
-    if tab.is_none_or(|tab| tab.graph().is_some()) {
-        right_pane(ui, shell, widths, &mut part);
+    match tab {
+        None => library_alone(ui, widths, &mut part),
+        Some(tab) if tab.graph().is_some() => right_pane(ui, shell, widths, &mut part),
+        Some(_) => {}
     }
     egui::CentralPanel::default().show(ui, |ui| part(ui, EditorPart::Centre));
 }
@@ -117,6 +119,27 @@ fn left_pane(
     widths.left = Some(panel.response.rect.width());
 }
 
+/// The right pane with no tab open: the Library, from which a Vizlet can be opened. There is no
+/// node and no window to show, and the pane is back as the user left it once there is.
+fn library_alone(
+    ui: &mut Ui,
+    widths: &mut PanelWidths,
+    part: &mut impl FnMut(&mut Ui, EditorPart),
+) {
+    let panel = right_panel(widths).show(ui, |ui| {
+        ui.strong("Library");
+        ui.separator();
+        part(ui, EditorPart::Library);
+    });
+    widths.right = Some(panel.response.rect.width());
+}
+
+fn right_panel(widths: &PanelWidths) -> egui::Panel {
+    egui::Panel::right("right_panel")
+        .resizable(true)
+        .default_size(widths.right.unwrap_or(320.0))
+}
+
 fn right_pane(
     ui: &mut Ui,
     shell: &mut Shell,
@@ -124,25 +147,24 @@ fn right_pane(
     part: &mut impl FnMut(&mut Ui, EditorPart),
 ) {
     if shell.right_folded {
-        shell.right_folded = !strip(ui, Side::Right, "Selected Node · Vizlet Window");
+        shell.right_folded = !strip(ui, Side::Right, "Library · Selected Node · Vizlet Window");
         return;
     }
-    let panel = egui::Panel::right("right_panel")
-        .resizable(true)
-        .default_size(widths.right.unwrap_or(320.0))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let tab = &mut shell.right_tab;
-                ui.selectable_value(tab, RightTab::SelectedNode, "Selected Node");
-                ui.selectable_value(tab, RightTab::VizletWindow, "Vizlet Window");
-                shell.right_folded = fold_button(ui, Side::Right);
-            });
-            ui.separator();
-            match shell.right_tab {
-                RightTab::SelectedNode => part(ui, EditorPart::SelectedNode),
-                RightTab::VizletWindow => part(ui, EditorPart::VizletWindow),
-            }
+    let panel = right_panel(widths).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let tab = &mut shell.right_tab;
+            ui.selectable_value(tab, RightTab::Library, "Library");
+            ui.selectable_value(tab, RightTab::SelectedNode, "Selected Node");
+            ui.selectable_value(tab, RightTab::VizletWindow, "Vizlet Window");
+            shell.right_folded = fold_button(ui, Side::Right);
         });
+        ui.separator();
+        match shell.right_tab {
+            RightTab::Library => part(ui, EditorPart::Library),
+            RightTab::SelectedNode => part(ui, EditorPart::SelectedNode),
+            RightTab::VizletWindow => part(ui, EditorPart::VizletWindow),
+        }
+    });
     widths.right = Some(panel.response.rect.width());
 }
 
@@ -264,6 +286,25 @@ mod tests {
         assert_eq!(
             bench.frame(tab, Vec::new()),
             [INPUT_SOURCES, EditorPart::SelectedNode, EditorPart::Centre]
+        );
+    }
+
+    #[test]
+    fn with_no_tab_open_the_right_pane_is_the_library_and_then_as_it_was_left() {
+        let mut bench = Bench::default();
+        assert_eq!(
+            bench.frame(None, Vec::new()),
+            [INPUT_SOURCES, EditorPart::Library, EditorPart::Centre]
+        );
+        assert!(bench.shell.right_folded);
+
+        bench.shell.right_folded = false;
+        bench.shell.right_tab = RightTab::VizletWindow;
+        bench.frame(None, Vec::new());
+        let tab = Some(EditorTab::Vizlet(VizletId::generate()));
+        assert_eq!(
+            bench.frame(tab, Vec::new()),
+            [INPUT_SOURCES, EditorPart::VizletWindow, EditorPart::Centre]
         );
     }
 

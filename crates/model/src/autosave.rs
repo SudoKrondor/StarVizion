@@ -12,13 +12,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::database::Changes;
-use crate::{Database, DatabaseError, DeviceNaming, ReadVizlet, VizletId, WholeVizlet};
+use crate::{
+    Database, DatabaseError, DeviceNaming, ItemId, ReadSaved, ReadVizlet, Saved, VizletId,
+    WholeVizlet,
+};
 
 /// The thread that owns the database. Dropping it writes whatever is still unsaved, then stops
 /// the thread.
 pub struct Autosave {
     messages: Sender<Message>,
     loaded: Receiver<Loaded>,
+    loaded_saved: Receiver<LoadedSaved>,
     pictures: Receiver<LoadedPicture>,
     /// Written by the thread, read by whoever shows it.
     status: Arc<Mutex<SaveStatus>>,
@@ -43,11 +47,18 @@ pub struct Loaded {
     pub vizlet: Result<ReadVizlet, DatabaseError>,
 }
 
+/// The answer to [`Autosave::load_saved`].
+#[derive(Debug)]
+pub struct LoadedSaved {
+    pub id: ItemId,
+    pub saved: Result<ReadSaved, DatabaseError>,
+}
+
 /// The answer to [`Autosave::load_picture`].
 #[derive(Debug)]
 pub struct LoadedPicture {
-    pub id: VizletId,
-    /// A PNG; `None` if the Vizlet has no picture.
+    pub id: ItemId,
+    /// A PNG; `None` if the item has no picture.
     pub png: Result<Option<Vec<u8>>, DatabaseError>,
 }
 
@@ -62,12 +73,14 @@ pub struct Delays {
 
 enum Message {
     Changed(Box<WholeVizlet>),
-    Deleted(VizletId),
+    Saved(Box<Saved>),
+    Deleted(ItemId),
     Shown(Vec<VizletId>),
     Names(Vec<DeviceNaming>),
-    Picture(VizletId, Vec<u8>),
+    Picture(ItemId, Vec<u8>),
     Load(VizletId),
-    LoadPicture(VizletId),
+    LoadSaved(ItemId),
+    LoadPicture(ItemId),
     Stop,
 }
 
@@ -80,6 +93,7 @@ struct Saver<R> {
     /// When `pending` is to be written.
     due: Option<Instant>,
     loaded: Sender<Loaded>,
+    loaded_saved: Sender<LoadedSaved>,
     pictures: Sender<LoadedPicture>,
     status: Arc<Mutex<SaveStatus>>,
     report: R,
@@ -87,7 +101,7 @@ struct Saver<R> {
 
 impl Autosave {
     /// Starts the thread. `report` is called on it whenever the status changes and whenever a
-    /// Vizlet or a picture was loaded, for example to log a failure and ask for a repaint.
+    /// Vizlet, a saved thing or a picture was loaded, for example to log a failure and ask for a repaint.
     ///
     /// # Errors
     ///
@@ -99,6 +113,7 @@ impl Autosave {
     ) -> io::Result<Autosave> {
         let (messages, received) = mpsc::channel();
         let (loaded, answers) = mpsc::channel();
+        let (loaded_saved, saved_answers) = mpsc::channel();
         let (pictures, loaded_pictures) = mpsc::channel();
         let status = Arc::new(Mutex::new(SaveStatus::Saved));
         let saver = Saver {
@@ -107,6 +122,7 @@ impl Autosave {
             pending: Changes::default(),
             due: None,
             loaded,
+            loaded_saved,
             pictures,
             status: Arc::clone(&status),
             report,
@@ -117,6 +133,7 @@ impl Autosave {
         Ok(Autosave {
             messages,
             loaded: answers,
+            loaded_saved: saved_answers,
             pictures: loaded_pictures,
             status,
             saver: Some(handle),
@@ -129,10 +146,16 @@ impl Autosave {
         self.send(Message::Changed(Box::new(vizlet)));
     }
 
-    /// Deletes a Vizlet for good, with everything in it, and drops any change to it still
-    /// waiting. Never blocks.
-    pub fn delete(&self, id: VizletId) {
-        self.send(Message::Deleted(id));
+    /// Hands over something in the User Library as it is now, like
+    /// [`Autosave::vizlet_changed`]. Never blocks.
+    pub fn saved_changed(&self, saved: Saved) {
+        self.send(Message::Saved(Box::new(saved)));
+    }
+
+    /// Deletes a Vizlet or something in the User Library for good, with everything in it, and
+    /// drops any change to it still waiting. Never blocks.
+    pub fn delete(&self, id: impl Into<ItemId>) {
+        self.send(Message::Deleted(id.into()));
     }
 
     /// Hands over which Vizlets are on now. Never blocks.
@@ -156,15 +179,26 @@ impl Autosave {
         self.loaded.try_iter()
     }
 
-    /// Hands over the picture on a Vizlet's card, a PNG. Never blocks.
-    pub fn picture_changed(&self, id: VizletId, png: Vec<u8>) {
-        self.send(Message::Picture(id, png));
+    /// Asks for something in the User Library to be read, like [`Autosave::load`]. Never blocks;
+    /// the answers come in [`Autosave::loaded_saved`], in the order asked for.
+    pub fn load_saved(&self, id: ItemId) {
+        self.send(Message::LoadSaved(id));
     }
 
-    /// Asks for the picture on a Vizlet's card. Never blocks; the answer comes in
+    /// The saved things read since the last call.
+    pub fn loaded_saved(&self) -> impl Iterator<Item = LoadedSaved> + '_ {
+        self.loaded_saved.try_iter()
+    }
+
+    /// Hands over the picture on an item's card, a PNG. Never blocks.
+    pub fn picture_changed(&self, id: impl Into<ItemId>, png: Vec<u8>) {
+        self.send(Message::Picture(id.into(), png));
+    }
+
+    /// Asks for the picture on an item's card. Never blocks; the answer comes in
     /// [`Autosave::pictures`], the latest one handed over before this, saved or not.
-    pub fn load_picture(&self, id: VizletId) {
-        self.send(Message::LoadPicture(id));
+    pub fn load_picture(&self, id: impl Into<ItemId>) {
+        self.send(Message::LoadPicture(id.into()));
     }
 
     /// The pictures read since the last call.
@@ -212,6 +246,7 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
             };
             match message {
                 Ok(Message::Load(id)) => self.load(id),
+                Ok(Message::LoadSaved(id)) => self.load_saved(id),
                 Ok(Message::LoadPicture(id)) => self.load_picture(id),
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     if !self.pending.is_empty() {
@@ -232,11 +267,16 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
             Message::Changed(vizlet) => {
                 // WHY: a deleted Vizlet that comes back (Undo) must not go with a delete still
                 // waiting, or tried again after it failed.
-                self.pending.deleted.remove(&vizlet.vizlet.id());
+                self.pending.deleted.remove(&vizlet.vizlet.id().into());
                 self.pending.vizlets.insert(vizlet.vizlet.id(), *vizlet);
             }
+            Message::Saved(saved) => {
+                self.pending.deleted.remove(&saved.id());
+                self.pending.saved.insert(saved.id(), *saved);
+            }
             Message::Deleted(id) => {
-                self.pending.vizlets.remove(&id);
+                self.pending.vizlets.remove(&VizletId(id.0));
+                self.pending.saved.remove(&id);
                 self.pending.pictures.remove(&id);
                 self.pending.deleted.insert(id);
             }
@@ -245,7 +285,9 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
             Message::Picture(id, png) => {
                 self.pending.pictures.insert(id, png);
             }
-            Message::Load(_) | Message::LoadPicture(_) | Message::Stop => return,
+            Message::Load(_) | Message::LoadSaved(_) | Message::LoadPicture(_) | Message::Stop => {
+                return;
+            }
         }
         let soon = Instant::now() + self.delays.save;
         self.due = Some(self.due.map_or(soon, |due| due.min(soon)));
@@ -280,7 +322,21 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
         (self.report)(&self.status());
     }
 
-    fn load_picture(&mut self, id: VizletId) {
+    fn load_saved(&mut self, id: ItemId) {
+        let saved = match self.pending.saved.get(&id) {
+            // WHY: newer than what the database has, as in `load`.
+            Some(unsaved) => Ok(ReadSaved {
+                saved: unsaved.clone(),
+                problems: Vec::new(),
+            }),
+            None => self.database.read_saved(id),
+        };
+        // WHY: sending fails only when the Autosave is being dropped, and then no one asks.
+        let _ = self.loaded_saved.send(LoadedSaved { id, saved });
+        (self.report)(&self.status());
+    }
+
+    fn load_picture(&mut self, id: ItemId) {
         let png = match self.pending.pictures.get(&id) {
             Some(unsaved) => Ok(Some(unsaved.clone())),
             None => self.database.picture(id),

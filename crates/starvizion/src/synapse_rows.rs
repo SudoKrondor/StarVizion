@@ -372,6 +372,27 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
     })
 }
 
+/// `synapse` as it is saved to the Library, by itself: with no Signals, no Engram and no Kinesis
+/// plugged in, and without the formulas StarVizion wrote for its Signals. Typed formulas and the
+/// Variables stay.
+pub fn without_what_is_plugged_in(synapse: &Synapse) -> Synapse {
+    let mut alone = synapse.clone();
+    for row in &synapse.slots.rows {
+        let formula = synapse.slots.formula(&row.field);
+        let made = formula
+            .zip(input_of(synapse, row.input))
+            .and_then(|(formula, input)| made_from(&row.field, input, row.inverted, formula));
+        if made.is_some() {
+            alone.slots.set_formula(&row.field, None);
+        }
+    }
+    let inputs = synapse.inputs().iter().map(ValueInput::id);
+    for pin in inputs.chain(synapse.objects().iter().copied()) {
+        alone.remove_pin(pin);
+    }
+    alone
+}
+
 /// The first colour written in `formula` with its alpha, as [`auto_formula`] writes one.
 fn colour_in(formula: &str) -> Option<Rgba> {
     const LENGTH: usize = "#RRGGBBAA".len();
@@ -1605,5 +1626,26 @@ mod tests {
             assert_eq!(cleared.len(), usize::from(kept.is_none()), "{other}");
             assert_eq!(bench.synapse().slots.formula("Canvas"), kept, "{other}");
         }
+    }
+
+    #[test]
+    fn a_synapse_saved_by_itself_keeps_what_was_typed_and_nothing_plugged_in() {
+        let mut bench = bench(&[("Ring", "Ring")]);
+        let (node, axis) = (bench.synapse, bench.axis);
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        for field in ["Rotation", FIELD_COLOUR] {
+            plug_row(graph, library, (node, field), axis, "Axis1").unwrap();
+        }
+        let mut synapse = synapse_at(graph, library, node).unwrap();
+        assert!(synapse.slots.formula(FIELD_COLOUR).is_some());
+        synapse.slots.set_formula("Rotation", Some("Axis1 * 45"));
+
+        let alone = without_what_is_plugged_in(&synapse);
+
+        assert!(alone.inputs().is_empty() && alone.objects().is_empty());
+        assert!(alone.slots.rows.is_empty());
+        assert_eq!(alone.slots.formula(FIELD_COLOUR), None);
+        assert_eq!(alone.slots.formula("Rotation"), Some("Axis1 * 45"));
+        assert_eq!(alone.name, synapse.name);
     }
 }

@@ -84,7 +84,7 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Library View
 
-> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)); HoloFrames and Library are empty until slices 31 and 28. What is below about HoloFrames, and about import and export, is older: import and export come after 0.5 ([D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and the settings of a HoloFrame need a new place (slice 31).
+> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)), and so is the Library (slice 28); HoloFrames is empty until slice 31. What is below about HoloFrames, and about import and export, is older: import and export come after 0.5 ([D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and the settings of a HoloFrame need a new place (slice 31).
 
 The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
@@ -96,7 +96,7 @@ The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 - **Picture:** what the Vizlet last drew. It is a still, taken when the Vizlet is switched off, when LIBRARY is opened and when StarVizion closes.
 - **Badge** (top left): **ON** or **OFF**.
-- **"···"** (top right): **Rename…**, **Duplicate** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
+- **"···"** (top right): **Rename…**, **Duplicate**, **Save to Library** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
 - **Play** (bottom right): switches the Vizlet's window on, or off when it is on.
 - **Name** along the bottom, cut short when it does not fit.
 
@@ -110,7 +110,19 @@ One card per [HoloFrame](holoframes-and-persistence.md#holoframes): on/off for t
 
 ### Library (right)
 
-Empty until slice 28. A Vizlet's own settings are on the Vizlet node and in the [Vizlet Window panel](#vizlet-window-panel).
+*Built 2026-12-26 (Refactor slice 28, [D60](DECISIONS.md#d60-the-start-screen)); all of "How the Library is built" there is ours, so Alan can change it.*
+
+What can be used again, as cards. The same panel is the first tab of the Editor's right pane, and all of that pane while no Vizlet is open.
+
+- **Filters:** **Vizlets** or **Nodes**, and **Template** or **User**. **Search library…** finds a part of a name. Cortexes come with slice 35.
+- **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or NeuroNode does; its kind at the top left; and its name.
+- **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
+- **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
+- **To save one,** use **Save to Library** in a Vizlet card's "···" menu, or in Selected Node. A Synapse is saved without its Signals.
+
+Nothing done in the Library changes a Vizlet, and the other way round. Undo and Redo work here too.
+
+A Vizlet's own settings are on the Vizlet node and in the [Vizlet Window panel](#vizlet-window-panel).
 
 ### Import and export
 

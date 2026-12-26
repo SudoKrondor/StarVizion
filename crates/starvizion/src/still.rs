@@ -1,4 +1,4 @@
-//! A small still of what a Vizlet's window draws, for its card (D60).
+//! A small still of what a Vizlet's window or an Engram draws, for its card (D60).
 //!
 //! It is drawn here on the processor, from the same [`Picture`] with the same
 //! `starvizion_render::paint` as the window, and not read back from the window: a Vizlet's window
@@ -22,7 +22,7 @@ use crate::vizlet_picture::Picture;
 pub const LONGEST_SIDE: usize = 264;
 
 /// The most a small window is enlarged; the card shows it with space around it.
-const MOST_ENLARGED: f32 = 2.0;
+pub const MOST_ENLARGED: f32 = 2.0;
 
 /// The widest a font atlas may get, as on the graphics cards the windows are drawn with.
 const FONT_ATLAS_WIDTH: usize = 16 * 1024;
@@ -38,15 +38,16 @@ pub enum StillError {
     NotAStill,
 }
 
-/// Draws `picture`, of a window of `window` points, see-through where the window is.
+/// Draws `picture`, of a window of `window` points enlarged at most so much, see-through where the
+/// window is.
 pub fn draw(
     context: &egui::Context,
     fonts: &SystemFonts,
     picture: &Picture,
-    window: WindowSize,
+    (window, most_enlarged): (WindowSize, f32),
 ) -> ColorImage {
     let size = Vec2::new(window.width(), window.height());
-    let scale = (LONGEST_SIDE as f32 / size.max_elem()).min(MOST_ENLARGED);
+    let scale = (LONGEST_SIDE as f32 / size.max_elem()).min(most_enlarged);
     let mut drawn = Vec::new();
     for _ in 0..PASSES {
         let mut input = RawInput {
@@ -297,7 +298,7 @@ mod tests {
             &egui::Context::default(),
             &SystemFonts::none(),
             &picture,
-            window,
+            (window, MOST_ENLARGED),
         )
     }
 
@@ -367,7 +368,12 @@ mod tests {
         ] {
             let window = WindowSize::new(width, height).unwrap();
             let context = egui::Context::default();
-            let image = draw(&context, &SystemFonts::none(), &picture, window);
+            let image = draw(
+                &context,
+                &SystemFonts::none(),
+                &picture,
+                (window, MOST_ENLARGED),
+            );
             assert_eq!(image.size, expected);
         }
     }

@@ -44,9 +44,9 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, Graph, GraphError,
-    GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, PinId, PinType, Port,
-    Preset, Rgba, RowsView, Synapse, SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings,
-    WindowSize, free_name,
+    GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, Part, PinId, PinType,
+    Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet, VizletId,
+    WindowPosition, WindowSettings, WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -89,6 +89,8 @@ pub struct GraphEditor {
     dock_touched: bool,
     /// A Vizlet "+ New Vizlet" made, until the app takes it to show its window.
     created: Option<VizletId>,
+    /// A card from the Library dropped on a graph, or where one would be, until the app takes it.
+    dropped_card: Option<DroppedCard>,
     /// Why the last edit was refused, or what to do after it, until the next edit or until dismissed.
     refused: Option<String>,
     /// The StarCalc errors of the Synapse the right panel shows.
@@ -101,6 +103,14 @@ pub struct GraphEditor {
     panel_name: Option<(VizletId, String)>,
     /// The dashes on Signal wires run, as set in Settings.
     pub moving_dashes: bool,
+}
+
+/// A card from the Library, dropped in the middle of the Editor.
+#[derive(Debug, Clone)]
+pub struct DroppedCard {
+    pub card: SavedSummary,
+    /// The Vizlet whose graph it was dropped on, and where; `None` with no Vizlet open.
+    pub at: Option<(VizletId, GraphPosition)>,
 }
 
 /// A tab being renamed: the Vizlet and the name typed so far.
@@ -118,6 +128,8 @@ pub struct PanelEdits {
     pub items: Vec<Item>,
     /// The user asked for the Vizlet Window tab.
     pub open_window_tab: bool,
+    /// The node to save to the Library, in a Vizlet of this size.
+    pub save: Option<(Part, VizletSize)>,
 }
 
 /// One open Vizlet. Its graph is edited here and copied into the library whenever it changes.
@@ -186,6 +198,7 @@ impl Default for GraphEditor {
             places: HashMap::new(),
             dock_touched: false,
             created: None,
+            dropped_card: None,
             refused: None,
             synapse_check: CheckCache::default(),
             renaming: None,
@@ -198,7 +211,7 @@ impl Default for GraphEditor {
 
 /// What the toolbar adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NewNode {
+pub enum NewNode {
     Synapse,
     Engram,
     Kinesis,
@@ -318,7 +331,10 @@ impl GraphEditor {
         let (mut changed, add) = self.toolbar(ui, library);
         ui.separator();
         if self.dock.iter_all_tabs().next().is_none() {
+            let area = ui.available_rect_before_wrap();
             graph_place::blank(ui);
+            let card = card_dropped(ui, area);
+            self.dropped_card = card.map(|(card, _)| DroppedCard { card, at: None });
             return changed;
         }
         let focused = self.focused();
@@ -354,6 +370,10 @@ impl GraphEditor {
         for (id, mut edits) in edits {
             let renamed = std::mem::take(&mut edits.renamed);
             let icons = std::mem::take(&mut edits.icons);
+            if let Some((card, at)) = edits.card.take() {
+                let at = Some((id, at));
+                self.dropped_card = Some(DroppedCard { card, at });
+            }
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
             }
@@ -526,6 +546,17 @@ impl GraphEditor {
             return edits;
         };
         let vizlet = &document.vizlet;
+        let part = match source {
+            Source::Node(node) => vizlet.graph.node(node),
+            Source::Vizlet => None,
+        };
+        let part = part.and_then(|node| library.part(&node.kind));
+        if let Some(part) = part
+            && ui.button("Save to Library").clicked()
+        {
+            let size = engram_formulas::vizlet_size(vizlet.window.size);
+            edits.save = Some((part, size));
+        }
         let mut typing = self.panel_name.take().map(|(_, text)| text);
         let mut typed_name = None;
         let changed = ui
@@ -647,6 +678,37 @@ impl GraphEditor {
     pub fn keep_typed_name(&mut self, library: &mut Library) -> Option<Item> {
         let (id, typed) = self.panel_name.take()?;
         self.rename(id, &typed, library)
+    }
+
+    /// The card from the Library dropped here since the last call.
+    pub fn take_dropped_card(&mut self) -> Option<DroppedCard> {
+        self.dropped_card.take()
+    }
+
+    /// Where a node added without saying where goes: the middle of the graph in focus.
+    pub fn place_for_new(&mut self) -> Option<(VizletId, GraphPosition)> {
+        let id = self.focused()?;
+        let index = self.document_index(id)?;
+        Some((id, self.documents[index].middle()))
+    }
+
+    /// Puts a copy of `part` on the graph of an open Vizlet and selects it, its name numbered if a
+    /// node of its kind there has it. Returns what changed, already in the library, to be saved.
+    pub fn add_part(
+        &mut self,
+        (id, at): (VizletId, GraphPosition),
+        part: &Part,
+        library: &mut Library,
+    ) -> Vec<Item> {
+        let Some(index) = self.document_index(id) else {
+            return Vec::new();
+        };
+        let document = &mut self.documents[index];
+        let (edits, node) = add_part(&mut document.vizlet.graph, part, at, library);
+        if let Some(node) = node {
+            document.selected = Some(Source::Node(node));
+        }
+        self.take_edits(id, edits, library)
     }
 
     /// The Vizlet "+ New Vizlet" made since the last call, whose window should appear at once.
@@ -1055,13 +1117,18 @@ impl Document {
             pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
         }
         let released = ui.input(|input| input.pointer.any_released());
-        let dropped = (on_graph && released)
+        // WHY: asked first, as `take_payload` clears what is dragged also when it is a card.
+        let is_input = egui::DragAndDrop::has_payload_of_type::<DraggedInput>(ui.ctx());
+        let dropped = (on_graph && released && is_input)
             .then(|| egui::DragAndDrop::take_payload::<DraggedInput>(ui.ctx()))
             .flatten();
         if let (Some(input), Some(pos)) = (dropped, pointer) {
             let at = self.to_graph(pos);
             let added = self.vizlet.graph.add_node(input.node_kind(), at, library);
             edits.merge(Edits::from_result(added.map(|_| ())));
+        }
+        if let Some((card, pos)) = card_dropped(ui, graph_area) {
+            edits.card = Some((card, self.to_graph(pos)));
         }
         let delete = focused
             && self.second_kinesis.is_none()
@@ -1278,6 +1345,8 @@ struct Edits {
     refused: Option<String>,
     /// A Kinesis was dropped on a Synapse that has one.
     second_kinesis: Option<SecondKinesis>,
+    /// A card from the Library was dropped here.
+    card: Option<(SavedSummary, GraphPosition)>,
     /// What to do next, about an edit that was not refused.
     hint: Option<String>,
     /// Names typed in place, to be given to what they name.
@@ -1298,6 +1367,9 @@ impl Edits {
         self.moved.extend(other.moved);
         if other.second_kinesis.is_some() {
             self.second_kinesis = other.second_kinesis;
+        }
+        if other.card.is_some() {
+            self.card = other.card;
         }
         if other.refused.is_some() {
             self.refused = other.refused;
@@ -1381,49 +1453,59 @@ fn new_vizlet_name(library: &Library) -> String {
         .expect("an unbounded range always yields an unused name")
 }
 
-/// Makes a new Synapse, Engram, Kinesis or NeuroNode as the mockup's toolbar does, puts it in the library
-/// and adds it to the graph at `at`, numbered if a node of its kind in this graph has its name. Returns the edits and the node, if it was added.
+/// Adds a new, empty node as the mockup's toolbar does.
 fn add_node(
     graph: &mut Graph,
     new: NewNode,
     at: GraphPosition,
     library: &mut Library,
 ) -> (Edits, Option<NodeId>) {
-    let (kind, item) = match new {
-        NewNode::Synapse => {
-            let is_synapse = |kind: &NodeKind| matches!(kind, NodeKind::Synapse(_));
-            let synapse = Synapse::new(&free_node_name("New Synapse", graph, library, is_synapse));
-            library.insert_synapse(synapse.clone());
-            (NodeKind::Synapse(synapse.id()), Item::Synapse(synapse))
-        }
+    add_part(graph, &new_part(new), at, library)
+}
+
+/// An empty Synapse, Kinesis or NeuroNode, or an orange circle.
+pub fn new_part(new: NewNode) -> Part {
+    match new {
+        NewNode::Synapse => Part::Synapse(Synapse::new("New Synapse")),
         NewNode::Engram => {
-            let is_engram = |kind: &NodeKind| matches!(kind, NodeKind::Engram(_));
-            let engram = new_engram(&free_node_name("New Circle", graph, library, is_engram));
-            library.insert_engram(engram.clone());
-            (NodeKind::Engram(engram.id()), Item::Engram(engram))
+            let circle = Preset::named("Circle").expect("the shape picker has a Circle");
+            Part::Engram(new_engram("New Circle", circle))
         }
-        NewNode::Kinesis => {
-            let is_kinesis = |kind: &NodeKind| matches!(kind, NodeKind::Kinesis(_));
-            let kinesis = Kinesis::new(&free_node_name("New Kinesis", graph, library, is_kinesis));
-            library.insert_kinesis(kinesis.clone());
-            (NodeKind::Kinesis(kinesis.id()), Item::Kinesis(kinesis))
-        }
-        NewNode::NeuroNode => {
-            let is_neuronode = |kind: &NodeKind| matches!(kind, NodeKind::NeuroNode(_));
-            let name = free_node_name("New NeuroNode", graph, library, is_neuronode);
-            let neuronode = NeuroNode::new(&name);
-            library.insert_neuronode(neuronode.clone());
-            (
-                NodeKind::NeuroNode(neuronode.id()),
-                Item::NeuroNode(neuronode),
-            )
-        }
-    };
+        NewNode::Kinesis => Part::Kinesis(Kinesis::new("New Kinesis")),
+        NewNode::NeuroNode => Part::NeuroNode(NeuroNode::new("New NeuroNode")),
+    }
+}
+
+/// Puts a copy of `part` in the library and on the graph at `at`, numbered if a node of its kind
+/// in this graph has its name. Returns the edits and the node, if it was added.
+fn add_part(
+    graph: &mut Graph,
+    part: &Part,
+    at: GraphPosition,
+    library: &mut Library,
+) -> (Edits, Option<NodeId>) {
+    let kind = std::mem::discriminant(&part.node_kind());
+    let same_kind = |other: &NodeKind| std::mem::discriminant(other) == kind;
+    let part = part.copy(&free_node_name(part.name(), graph, library, same_kind));
+    let kind = part.node_kind();
+    let item = Item::from(part);
+    insert_item(library, item.clone());
     let added = graph.add_node(kind, at, library);
     let node = added.as_ref().ok().copied();
     let mut edits = Edits::from_result(added.map(|_| ()));
     edits.items.push(item);
     (edits, node)
+}
+
+/// The card from the Library let go over `area`, and where on the screen.
+fn card_dropped(ui: &Ui, area: Rect) -> Option<(SavedSummary, Pos2)> {
+    let (pointer, released) =
+        ui.input(|input| (input.pointer.interact_pos(), input.pointer.any_released()));
+    let pos = pointer.filter(|&pos| released && area.contains(pos))?;
+    // WHY: looked at first, as `take_payload` clears what is dragged also when it is no card.
+    let card = egui::DragAndDrop::payload::<SavedSummary>(ui.ctx())?;
+    egui::DragAndDrop::clear_payload(ui.ctx());
+    Some(((*card).clone(), pos))
 }
 
 /// `base`, numbered if a node of the same kind in `graph` has that name.
@@ -1528,12 +1610,12 @@ fn synapse_at<'a>(graph: &Graph, library: &'a Library, node: NodeId) -> Option<&
     }
 }
 
-fn new_engram(name: &str) -> Engram {
+/// An orange Engram of a shape in the shape picker.
+pub fn new_engram(name: &str, preset: &Preset) -> Engram {
     let orange = Rgba::opaque(0xFF, 0x71, 0x00);
     let mut look = Look::solid(orange);
     look.glow = 0.5;
-    let circle = Preset::named("Circle").expect("the shape picker has a Circle");
-    Engram::new(name, circle, look)
+    Engram::new(name, preset, look)
 }
 
 /// What can be dropped on a slot, a socket or a row.

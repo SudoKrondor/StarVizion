@@ -10,7 +10,7 @@
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     CaptureBackground, EndCaps, Engram, Look, Paint, Point, Rgba, SettingValue, Shape,
-    TextAlignment, TextGrowth, Vizlet,
+    TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Layer, Outline, Primitive, Shadow, TextFont, Transform,
@@ -29,6 +29,9 @@ const MAX_COUNT: f32 = 100.0;
 // WHY: a Synapse can drive a length to any number, and one too large for f32 becomes infinite,
 // which egui cannot tessellate.
 const LONGEST: f64 = 10_000.0;
+
+/// The room around an Engram alone on its card, for its line and its shadow too.
+const MARGIN: f32 = 1.25;
 
 /// One Vizlet window's contents.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +103,49 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
         background: background(vizlet),
         typewriters,
     }
+}
+
+/// The Vizlet a template's numbers are worked out for: as large as a new one.
+pub const TEMPLATE_VIZLET: VizletSize = VizletSize {
+    width: 300.0,
+    height: 300.0,
+};
+
+/// `engram` alone, its numbers worked out for a Vizlet of this `size`, in a square window that it
+/// fills.
+pub fn of_engram(engram: &Engram, size: VizletSize) -> (Picture, WindowSize) {
+    let drawn = DrawnEngram::stored(engram.clone(), size);
+    let around_nothing = drawn_layer(&drawn, Vec2::ZERO);
+    let reach = around_nothing.as_ref().map_or(0.0, reach);
+    let side = (2.0 * MARGIN * reach).clamp(1.0, to_f32(LONGEST));
+    let picture = Picture {
+        layers: drawn_layer(&drawn, Vec2::splat(side / 2.0))
+            .into_iter()
+            .collect(),
+        background: Color32::TRANSPARENT,
+        typewriters: Vec::new(),
+    };
+    let window = WindowSize::new(side, side).expect("a side from 1 to LONGEST is a window's");
+    (picture, window)
+}
+
+/// How far a layer drawn around 0, 0 gets from there, across or down.
+fn reach(layer: &Layer) -> f32 {
+    let of_rect = |rect: Rect| rect.min.to_vec2().abs().max(rect.max.to_vec2().abs());
+    let furthest = match &layer.primitive {
+        Primitive::Ellipse { center, radius } => center.to_vec2().abs() + *radius,
+        Primitive::Rectangle { rect, .. } => of_rect(*rect),
+        // WHY: how wide words are is known only once they are laid out; this is on the wide side.
+        Primitive::Text { content, size, .. } => {
+            let longest = content.lines().map(|line| line.chars().count()).max();
+            let across = longest.unwrap_or(0) as f32 * 0.6;
+            Vec2::new(across, content.lines().count() as f32 * 1.3) * *size / 2.0
+        }
+        Primitive::Figure { figure } => figure.points().fold(Vec2::ZERO, |furthest, point| {
+            furthest.max(point.to_vec2().abs())
+        }),
+    };
+    furthest.max_elem()
 }
 
 /// The type-writer speed of a Text whose type-writer is on.
@@ -1184,5 +1230,29 @@ mod tests {
         assert_eq!(background(&vizlet), Color32::TRANSPARENT);
         vizlet.window.capture_window = true;
         assert_eq!(background(&vizlet), Color32::BLACK);
+    }
+
+    #[test]
+    fn every_shape_alone_fits_its_card() {
+        let context = eframe::egui::Context::default();
+        let fonts = crate::fonts::SystemFonts::none();
+        for preset in PRESETS {
+            let name = preset.name();
+            let engram = Engram::new(name, preset, Look::solid(Rgba::WHITE));
+            let (picture, window) = of_engram(&engram, TEMPLATE_VIZLET);
+            let image = crate::still::draw(&context, &fonts, &picture, (window, f32::INFINITY));
+
+            let [width, height] = image.size;
+            let drawn: Vec<usize> = (0..image.pixels.len())
+                .filter(|&at| image.pixels[at] != Color32::TRANSPARENT)
+                .collect();
+            // WHY: a Text canvas has no words of its own.
+            assert_eq!(drawn.is_empty(), name == "Text canvas", "{name}");
+            let on_edge = |at: usize| {
+                let (x, y) = (at % width, at / width);
+                x == 0 || y == 0 || x == width - 1 || y == height - 1
+            };
+            assert!(!drawn.into_iter().any(on_edge), "{name} is cut off");
+        }
     }
 }

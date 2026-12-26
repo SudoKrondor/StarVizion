@@ -1,28 +1,21 @@
 //! The LIBRARY, the landing page (`docs/ui-layout.md`, Library View): Vizlets, HoloFrames and
 //! Library, in thirds. The Vizlets are cards with a still picture of what each last drew
 //! (`card_pictures.rs`): its play button switches its window on or off, a click selects it, a
-//! double-click opens it in the Editor, and its "···" menu renames, duplicates or deletes it.
-//! HoloFrames and Library are empty until they are built (Refactor slices 28 and 31).
+//! double-click opens it in the Editor, and its "···" menu renames, duplicates, saves or deletes
+//! it. A Vizlet card dragged from the Library (`library_panel.rs`) onto the Vizlets makes one
+//! there. HoloFrames is empty until it is built (Refactor slice 31).
 
 use eframe::egui::{
-    self, Align2, CornerRadius, FontId, Id, Key, Pos2, Rect, Response, Role, Sense, Shape,
-    StrokeKind, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo, epaint::RectShape, pos2,
+    self, Id, Rect, Response, Role, Sense, Shape, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo,
     vec2,
 };
-use starvizion_model::{Library, VizletId};
+use starvizion_model::{Library, SavedKind, SavedSummary, UserLibrary, VizletId};
 
-use crate::still::LONGEST_SIDE;
+use crate::card::{self, CARD, GAP, NAME, Renaming};
+use crate::card_pictures::{PictureOf, Shown};
+use crate::library_panel::{LibraryPanel, PanelAction};
 use crate::theme::{self, POSTER};
 use crate::vizlet_windows::VizletWindows;
-
-/// A card's width, and its picture's height.
-const CARD: f32 = 132.0;
-/// The strip with the name, under the picture.
-const NAME: f32 = 26.0;
-const GAP: f32 = 14.0;
-const ROUNDING: u8 = 6;
-/// From the edge of the picture to what lies over it.
-const INSET: f32 = 6.0;
 
 /// What the user asked for in the LIBRARY.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,14 +32,25 @@ pub enum LibraryAction {
     Delete(VizletId),
     /// Give it this name, already checked and not its name now.
     Rename(VizletId, String),
+    /// Save a copy of it to the Library.
+    Save(VizletId),
+    /// Something in the Library column.
+    Panel(PanelAction),
+    /// A card from the Library was dropped on this column.
+    Dropped(SavedSummary, Column),
 }
 
-/// A Vizlet whose name is being typed on its card, after "Rename…" in its menu.
-struct Renaming {
-    id: VizletId,
-    name: String,
-    /// The text field has been given the keyboard focus, with its text selected.
-    focused: bool,
+/// A column that a card from the Library can be dropped on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Column {
+    Vizlets,
+    HoloFrames,
+}
+
+impl Column {
+    pub fn takes(self, kind: SavedKind) -> bool {
+        self == Column::Vizlets && kind == SavedKind::Vizlet
+    }
 }
 
 /// One card's Vizlet, as it is now.
@@ -62,7 +66,7 @@ struct Card<'a> {
 #[derive(Default)]
 pub struct LibraryView {
     selected: Option<VizletId>,
-    renaming: Option<Renaming>,
+    renaming: Option<Renaming<VizletId>>,
     /// Why a name was refused, until dismissed or the next "Rename…".
     refused: Option<String>,
     /// The Vizlet the user is asked about deleting.
@@ -79,34 +83,43 @@ impl LibraryView {
         self.selected = Some(id);
     }
 
-    /// `picture_of` gives the picture on a card, and is asked only for the cards in view.
+    /// `panel` is the Library column, which shows `saved`. `picture_of` gives the picture on a
+    /// card, and is asked only for the cards in view.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         library: &Library,
         windows: &VizletWindows,
-        picture_of: &mut dyn FnMut(VizletId) -> Option<TextureHandle>,
+        (panel, saved): (&mut LibraryPanel, &UserLibrary),
+        picture_of: &mut PictureOf<'_>,
     ) -> Option<LibraryAction> {
         let third = ui.available_width() / 3.0;
-        let action = egui::Panel::left("start_vizlets")
+        let vizlets = egui::Panel::left("start_vizlets")
             .resizable(false)
             .exact_size(third)
-            .show(ui, |ui| self.vizlets(ui, library, windows, picture_of))
-            .inner;
-        egui::Panel::right("start_library")
+            .show(ui, |ui| self.vizlets(ui, library, windows, picture_of));
+        let in_panel = egui::Panel::right("start_library")
             .resizable(false)
             .exact_size(third)
             .show(ui, |ui| {
                 heading(ui, "Library");
-                ui.weak("Nothing of yours here yet.");
-            });
+                panel.show(ui, saved, picture_of)
+            })
+            .inner;
         // WHY: the frame of the panels beside it, or its heading would sit lower than theirs.
         let frame = egui::Frame::side_top_panel(ui.style());
-        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+        let holoframes = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             heading(ui, "HoloFrames");
             ui.weak("No HoloFrames yet.");
         });
-        self.ask_about_deleting(ui, library).or(action)
+        let columns = [
+            (Column::Vizlets, vizlets.response.rect),
+            (Column::HoloFrames, holoframes.response.rect),
+        ];
+        self.ask_about_deleting(ui, library)
+            .or(vizlets.inner)
+            .or(in_panel.map(LibraryAction::Panel))
+            .or_else(|| dropped(ui, columns))
     }
 
     fn vizlets(
@@ -114,14 +127,14 @@ impl LibraryView {
         ui: &mut Ui,
         library: &Library,
         windows: &VizletWindows,
-        picture_of: &mut dyn FnMut(VizletId) -> Option<TextureHandle>,
+        picture_of: &mut PictureOf<'_>,
     ) -> Option<LibraryAction> {
         heading(ui, "Vizlets");
         let mut action = None;
         if ui.button("+ New Vizlet").clicked() {
             action = Some(LibraryAction::New);
         }
-        self.show_refusal(ui);
+        card::refusal(ui, &mut self.refused);
         ui.add_space(4.0);
         let mut vizlets: Vec<(&str, VizletId)> = library
             .vizlet_names()
@@ -133,7 +146,7 @@ impl LibraryView {
         }
         vizlets.sort_unstable_by_key(|&(name, _)| name);
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
-        let in_a_row = cards_in_a_row(ui.available_width());
+        let in_a_row = card::in_a_row(ui.available_width());
         let rows = vizlets.len().div_ceil(in_a_row);
         egui::ScrollArea::vertical()
             .id_salt("vizlet_cards")
@@ -147,7 +160,7 @@ impl LibraryView {
                                 name,
                                 on: windows.is_shown(id),
                                 selected: self.selected == Some(id),
-                                picture: picture_of(id),
+                                picture: picture_of(Shown::Item(id.into())),
                             };
                             let done = self.card(ui, library, &card);
                             action = done.or(action.take());
@@ -158,24 +171,17 @@ impl LibraryView {
         action
     }
 
-    fn show_refusal(&mut self, ui: &mut Ui) {
-        let Some(message) = &self.refused else {
-            return;
-        };
-        let dismissed = ui.horizontal_wrapped(|ui| {
-            ui.colored_label(ui.visuals().warn_fg_color, format!("⚠ {message}"));
-            ui.small_button("×").on_hover_text("Dismiss").clicked()
-        });
-        if dismissed.inner {
-            self.refused = None;
-        }
-    }
-
     fn card(&mut self, ui: &mut Ui, library: &Library, card: &Card<'_>) -> Option<LibraryAction> {
         let (rect, response) = ui.allocate_exact_size(vec2(CARD, CARD + NAME), Sense::click());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, card.selected, card.name));
         let poster = Rect::from_min_size(rect.min, Vec2::splat(CARD));
-        paint_card(ui, rect, poster, card);
+        card::paint(ui, rect, poster, card.picture.as_ref(), card.selected);
+        let (word, colour) = if card.on {
+            ("ON", POSTER.on)
+        } else {
+            ("OFF", POSTER.off)
+        };
+        card::paint_badge(ui, poster, word, colour, POSTER.badge);
         let mut action = self.name(ui, library, card, rect.with_min_y(poster.bottom()));
         let clicked = response.clicked();
         let opened = response.double_clicked();
@@ -201,23 +207,8 @@ impl LibraryView {
         card: &Card<'_>,
         strip: Rect,
     ) -> Option<LibraryAction> {
-        let inner = strip.shrink2(vec2(INSET, 3.0));
-        let layout = egui::Layout::left_to_right(egui::Align::Center);
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(inner).layout(layout));
-        let typing = self.renaming.as_mut().filter(|typing| typing.id == card.id);
-        let Some(typing) = typing else {
-            let name = egui::RichText::new(card.name).strong();
-            let name = egui::Label::new(name).selectable(false).truncate();
-            ui.add(name);
-            return None;
-        };
-        let typed = match rename_field(&mut ui, typing) {
-            Renamed::Typing => return None,
-            Renamed::Dropped => None,
-            Renamed::Kept(typed) => Some(typed),
-        };
-        self.renaming = None;
-        match library.new_name_of_vizlet(card.id, &typed?) {
+        let typed = card::name(ui, strip, (card.id, card.name), &mut self.renaming)?;
+        match library.new_name_of_vizlet(card.id, &typed) {
             Ok(new) => new.map(|new| LibraryAction::Rename(card.id, new)),
             Err(error) => {
                 tracing::warn!("{error}");
@@ -228,28 +219,18 @@ impl LibraryView {
     }
 
     fn menu(&mut self, ui: &mut Ui, poster: Rect, card: &Card<'_>) -> Option<LibraryAction> {
-        let size = vec2(24.0, 18.0);
-        let corner = poster.right_top() + vec2(-INSET - size.x, INSET);
-        let rect = Rect::from_min_size(corner, size);
-        let button = button_over(ui, rect, ("vizlet_menu", card.id), "More");
-        if button.hovered() || button.has_focus() {
-            ui.painter().rect_filled(rect, 3.0, POSTER.hovered);
-        }
-        let (at, font) = (rect.center(), FontId::proportional(14.0));
-        ui.painter()
-            .text(at, Align2::CENTER_CENTER, "···", font, POSTER.sign);
+        let button = card::more_button(ui, poster, Id::unique(("vizlet_menu", card.id)));
         let mut action = None;
         egui::Popup::menu(&button).show(|ui| {
             if ui.button("Rename…").clicked() {
                 self.refused = None;
-                self.renaming = Some(Renaming {
-                    id: card.id,
-                    name: card.name.to_owned(),
-                    focused: false,
-                });
+                self.renaming = Some(Renaming::new(card.id, card.name));
             }
             if ui.button("Duplicate").clicked() {
                 action = Some(LibraryAction::Duplicate(card.id));
+            }
+            if ui.button("Save to Library").clicked() {
+                action = Some(LibraryAction::Save(card.id));
             }
             if ui.button("Delete…").clicked() {
                 self.deleting = Some(card.id);
@@ -266,7 +247,12 @@ impl LibraryView {
             self.deleting = None;
             return None;
         };
-        let confirmed = confirm_delete(ui, name)?;
+        let text = format!(
+            "Are you sure? \"{name}\" is deleted, with everything in it, and its window closes. \
+             Undo brings it back until StarVizion closes."
+        );
+        let title = "Delete this Vizlet?";
+        let confirmed = card::confirm_delete(ui, "library_delete_vizlet_modal", title, &text)?;
         self.deleting = None;
         confirmed.then_some(LibraryAction::Delete(id))
     }
@@ -277,81 +263,42 @@ fn heading(ui: &mut Ui, title: &str) {
     ui.separator();
 }
 
-fn cards_in_a_row(width: f32) -> usize {
-    // WHY: casting a float to usize cuts it to a whole number, 0 when it is negative.
-    (((width + GAP) / (CARD + GAP)) as usize).max(1)
-}
-
-fn paint_card(ui: &Ui, rect: Rect, poster: Rect, card: &Card<'_>) {
-    let painter = ui.painter();
-    let visuals = ui.visuals();
-    painter.rect_filled(rect, ROUNDING, visuals.widgets.inactive.weak_bg_fill);
-    let top = CornerRadius {
-        sw: 0,
-        se: 0,
-        ..CornerRadius::same(ROUNDING)
-    };
-    painter.rect_filled(poster, top, POSTER.back);
-    if let Some(picture) = &card.picture {
-        paint_picture(ui, poster, picture, top);
+/// The columns while a card from the Library is dragged: the one that takes it is outlined, and
+/// one under the pointer that does not is red. Returns the card once it is dropped on one.
+fn dropped(ui: &Ui, columns: [(Column, Rect); 2]) -> Option<LibraryAction> {
+    let card = egui::DragAndDrop::payload::<SavedSummary>(ui.ctx())?;
+    let (pointer, released) =
+        ui.input(|input| (input.pointer.interact_pos(), input.pointer.any_released()));
+    let mut on = None;
+    for (column, rect) in columns {
+        let over = pointer.is_some_and(|pos| rect.contains(pos));
+        let colour = match (column.takes(card.kind), over) {
+            (true, _) => theme::palette(ui.ctx()).hot,
+            (false, true) => ui.visuals().error_fg_color,
+            (false, false) => continue,
+        };
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            Id::unique("library_drop"),
+        ));
+        painter.rect_stroke(rect, 0.0, (2.0, colour), StrokeKind::Inside);
+        on = over.then_some(column).or(on);
     }
-    let edge = visuals.widgets.noninteractive.bg_stroke;
-    painter.hline(poster.x_range(), poster.bottom(), edge);
-    paint_badge(ui, poster, card.on);
-    if card.selected {
-        let line = (2.0, theme::palette(ui.ctx()).selected);
-        painter.rect_stroke(rect, ROUNDING, line, StrokeKind::Outside);
-    }
-}
-
-/// The whole window, in the middle of the poster.
-fn paint_picture(ui: &Ui, poster: Rect, picture: &TextureHandle, corners: CornerRadius) {
-    let size = picture.size_vec2() * (CARD / LONGEST_SIDE as f32);
-    let rect = Rect::from_center_size(poster.center(), size);
-    let corners = if size.min_elem() < CARD {
-        CornerRadius::ZERO
-    } else {
-        corners
-    };
-    let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-    let image = RectShape::filled(rect, corners, egui::Color32::WHITE);
-    ui.painter()
-        .add(image.with_texture(TextureId::from(picture), whole));
-}
-
-fn paint_badge(ui: &Ui, poster: Rect, on: bool) {
-    let (text, colour) = if on {
-        ("ON", POSTER.on)
-    } else {
-        ("OFF", POSTER.off)
-    };
-    let font = FontId::proportional(10.0);
-    let painter = ui.painter();
-    let text = painter.layout_no_wrap(text.to_owned(), font, colour);
-    let padding = vec2(5.0, 1.0);
-    let at = poster.min + Vec2::splat(INSET);
-    let back = Rect::from_min_size(at, text.size() + 2.0 * padding);
-    painter.rect_filled(back, 3.0, POSTER.badge);
-    painter.galley(at + padding, text, colour);
+    let column = on.filter(|_| released)?;
+    Some(LibraryAction::Dropped((*card).clone(), column))
 }
 
 /// The round button that switches the Vizlet's window on or off.
 fn play_button(ui: &Ui, poster: Rect, card: &Card<'_>) -> Response {
-    const RADIUS: f32 = 14.0;
-    let centre = poster.max - Vec2::splat(INSET + RADIUS);
-    let rect = Rect::from_center_size(centre, Vec2::splat(2.0 * RADIUS));
     let hint = if card.on {
         "Switch its window off"
     } else {
         "Switch its window on"
     };
-    let button = button_over(ui, rect, ("vizlet_play", card.id), hint);
-    let painter = ui.painter();
-    painter.circle_filled(centre, RADIUS, POSTER.play);
-    if button.hovered() || button.has_focus() {
-        let ring = (2.0, theme::palette(ui.ctx()).hot);
-        painter.circle_stroke(centre, RADIUS, ring);
-    }
+    let id = Id::unique(("vizlet_play", card.id));
+    let button = card::button_over(ui, card::round_button_rect(poster), id, hint);
+    card::paint_round_button(ui, &button);
+    let (centre, painter) = (button.rect.center(), ui.painter());
     if card.on {
         let stop = Rect::from_center_size(centre, Vec2::splat(9.0));
         painter.rect_filled(stop, 0.0, POSTER.play_sign);
@@ -365,81 +312,13 @@ fn play_button(ui: &Ui, poster: Rect, card: &Card<'_>) -> Response {
     button
 }
 
-/// A button on a card's picture, which its caller paints.
-fn button_over(ui: &Ui, rect: Rect, id: (&'static str, VizletId), hint: &str) -> Response {
-    let button = ui.interact(rect, Id::unique(id), Sense::click());
-    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, hint));
-    button.on_hover_text(hint)
-}
-
-/// Where typing a new name has got to.
-enum Renamed {
-    /// The user is still typing.
-    Typing,
-    /// Enter or a click elsewhere kept this text.
-    Kept(String),
-    /// Escape dropped it.
-    Dropped,
-}
-
-/// The text field in place of the name on a card. It takes the focus with its
-/// text selected, so typing replaces the name.
-fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Renamed {
-    let mut output = egui::TextEdit::singleline(&mut renaming.name)
-        .desired_width(f32::INFINITY)
-        .hint_text("Vizlet name")
-        .show(ui);
-    if !renaming.focused {
-        output.response.request_focus();
-        let all = egui::text::CCursorRange::select_all(&output.galley);
-        output.state.cursor.set_char_range(Some(all));
-        output.state.store(ui.ctx(), output.response.id);
-        renaming.focused = true;
-        return Renamed::Typing;
-    }
-    // WHY: not `lost_focus`, which a field out of view or behind the Editor never reports.
-    if ui.memory(|memory| memory.has_focus(output.response.id)) {
-        return Renamed::Typing;
-    }
-    if ui.input(|input| input.key_pressed(Key::Escape)) {
-        return Renamed::Dropped;
-    }
-    Renamed::Kept(renaming.name.clone())
-}
-
-/// "Are you sure?" for deleting the Vizlet `name`: `Some(true)` when confirmed, `Some(false)`
-/// when cancelled (Cancel, Escape or a click outside), `None` while it is still open.
-fn confirm_delete(ui: &mut Ui, name: &str) -> Option<bool> {
-    let mut answer = None;
-    let modal = egui::Modal::new(Id::unique("library_delete_vizlet_modal")).show(ui.ctx(), |ui| {
-        ui.set_max_width(360.0);
-        ui.heading("Delete this Vizlet?");
-        ui.label(format!(
-            "Are you sure? \"{name}\" is deleted, with everything in it, and its window closes. \
-             Undo brings it back until StarVizion closes."
-        ));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.button("Delete").clicked() {
-                answer = Some(true);
-            }
-            if ui.button("Cancel").clicked() {
-                answer = Some(false);
-            }
-        });
-    });
-    if answer.is_none() && modal.should_close() {
-        answer = Some(false);
-    }
-    answer
-}
-
 #[cfg(test)]
 mod tests {
     use eframe::egui::{
-        Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, epaint::ClippedShape, vec2,
+        Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, epaint::ClippedShape,
+        vec2,
     };
-    use starvizion_model::VizletSummary;
+    use starvizion_model::{ItemId, VizletSummary};
 
     use super::*;
     use crate::fonts::SystemFonts;
@@ -450,8 +329,10 @@ mod tests {
         context: egui::Context,
         library: Library,
         view: LibraryView,
-        /// The Vizlets whose pictures the last frame asked for.
-        pictures: Vec<VizletId>,
+        panel: LibraryPanel,
+        saved: UserLibrary,
+        /// The cards whose pictures the last frame asked for.
+        pictures: Vec<ItemId>,
         windows: VizletWindows,
         time: f64,
         /// Every text drawn in the last frame, and where.
@@ -473,6 +354,8 @@ mod tests {
                 context: egui::Context::default(),
                 library: Library::of(vizlets),
                 view: LibraryView::default(),
+                panel: LibraryPanel::default(),
+                saved: UserLibrary::default(),
                 pictures: Vec::new(),
                 windows: VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none()),
                 time: 0.0,
@@ -493,12 +376,13 @@ mod tests {
             let mut action = None;
             let mut output = self.context.run_ui(input, |ui| {
                 self.pictures.clear();
-                let picture_of = &mut |id| {
+                let picture_of = &mut |shown: Shown<'_>| {
+                    let (Shown::Item(id) | Shown::Template(id, _)) = shown;
                     self.pictures.push(id);
                     None
                 };
-                let view = &mut self.view;
-                let asked = view.show(ui, &self.library, &self.windows, picture_of);
+                let (view, panel) = (&mut self.view, (&mut self.panel, &self.saved));
+                let asked = view.show(ui, &self.library, &self.windows, panel, picture_of);
                 action = asked.or(action.take());
             });
             output.textures_delta.clear();
@@ -640,9 +524,10 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (bench, ids) = Bench::new(&names);
 
-        assert!(bench.pictures.contains(&ids[0]));
+        assert!(bench.pictures.contains(&ids[0].into()));
         assert!(bench.pictures.len() < 30, "{}", bench.pictures.len());
-        for (_, rect) in &bench.texts {
+        // WHY: the search field is empty, and an empty text is nowhere.
+        for (_, rect) in bench.texts.iter().filter(|(text, _)| !text.is_empty()) {
             assert!(rect.left() >= 0.0 && rect.right() <= 1200.0);
         }
     }

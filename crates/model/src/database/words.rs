@@ -3,8 +3,8 @@
 //! existing database means.
 
 use crate::{
-    DeviceIcon, EndCaps, RowsView, Section, Shape, SignalKind, TextAlignment, TextGrowth, Units,
-    ValueType,
+    DeviceIcon, EndCaps, RowsView, SavedKind, Section, Shape, SignalKind, TextAlignment,
+    TextGrowth, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -35,6 +35,14 @@ macro_rules! words {
         }
     };
 }
+
+words!(SavedKind {
+    SavedKind::Vizlet => "vizlet",
+    SavedKind::Synapse => "synapse",
+    SavedKind::Engram => "engram",
+    SavedKind::Kinesis => "kinesis",
+    SavedKind::NeuroNode => "neuronode",
+});
 
 words!(SignalKind {
     SignalKind::Axis => "axis",

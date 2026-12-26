@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use eframe::egui;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, VizletId,
-    VizletSummary,
+    Autosave, Database, DatabaseError, Delays, DeviceNaming, Library, SaveStatus, UserLibrary,
+    VizletId, VizletSummary,
 };
 
 use crate::problems::InGraph;
@@ -24,6 +24,8 @@ const DELAYS: Delays = Delays {
 pub struct Opened {
     /// The Vizlets that are on or open in the Editor, in full; the others by name.
     pub library: Library,
+    /// The User Library, by name.
+    pub saved: UserLibrary,
     pub autosave: Autosave,
     /// The Vizlets to switch on.
     pub shown: Vec<VizletId>,
@@ -69,6 +71,7 @@ pub fn open(
             problems.insert(id, found);
         }
     }
+    let saved = UserLibrary::of(database.saved()?);
     let (names, name_problems) = database.device_names()?;
     tracing::info!(
         path = %path.display(),
@@ -88,6 +91,7 @@ pub fn open(
     .map_err(|error| DatabaseError::Failed(format!("saving could not start: {error}")))?;
     Ok(Opened {
         library,
+        saved,
         autosave,
         shown,
         names,

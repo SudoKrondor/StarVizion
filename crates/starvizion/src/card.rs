@@ -1,0 +1,233 @@
+//! How a card looks and what is on every one: the LIBRARY's Vizlets (`library_view.rs`) and what
+//! is in the Library (`library_panel.rs`). A picture with things laid over it, and a name under it
+//! that can be typed anew.
+
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Id, Key, Pos2, Rect, Response, Role, Sense,
+    StrokeKind, TextureHandle, TextureId, Ui, UiBuilder, Vec2, WidgetInfo, epaint::RectShape, pos2,
+    vec2,
+};
+
+use crate::still::LONGEST_SIDE;
+use crate::theme::{self, POSTER};
+
+/// A card's width, and its picture's height.
+pub const CARD: f32 = 132.0;
+/// The strip with the name, under the picture.
+pub const NAME: f32 = 26.0;
+pub const GAP: f32 = 14.0;
+const ROUNDING: u8 = 6;
+/// From the edge of the picture to what lies over it.
+pub const INSET: f32 = 6.0;
+/// The round button's.
+pub const RADIUS: f32 = 14.0;
+
+/// How many cards fit beside each other.
+pub fn in_a_row(width: f32) -> usize {
+    // WHY: casting a float to usize cuts it to a whole number, 0 when it is negative.
+    (((width + GAP) / (CARD + GAP)) as usize).max(1)
+}
+
+/// The card, its picture and the line under that.
+pub fn paint(ui: &Ui, rect: Rect, poster: Rect, picture: Option<&TextureHandle>, selected: bool) {
+    let painter = ui.painter();
+    let visuals = ui.visuals();
+    painter.rect_filled(rect, ROUNDING, visuals.widgets.inactive.weak_bg_fill);
+    let top = CornerRadius {
+        sw: 0,
+        se: 0,
+        ..CornerRadius::same(ROUNDING)
+    };
+    painter.rect_filled(poster, top, POSTER.back);
+    if let Some(picture) = picture {
+        paint_picture(ui, poster, picture, top);
+    }
+    let edge = visuals.widgets.noninteractive.bg_stroke;
+    painter.hline(poster.x_range(), poster.bottom(), edge);
+    if selected {
+        let line = (2.0, theme::palette(ui.ctx()).selected);
+        painter.rect_stroke(rect, ROUNDING, line, StrokeKind::Outside);
+    }
+}
+
+/// The whole window, in the middle of the poster.
+fn paint_picture(ui: &Ui, poster: Rect, picture: &TextureHandle, corners: CornerRadius) {
+    let size = picture.size_vec2() * (CARD / LONGEST_SIDE as f32);
+    let rect = Rect::from_center_size(poster.center(), size);
+    let corners = if size.min_elem() < CARD {
+        CornerRadius::ZERO
+    } else {
+        corners
+    };
+    let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    let image = RectShape::filled(rect, corners, Color32::WHITE);
+    ui.painter()
+        .add(image.with_texture(TextureId::from(picture), whole));
+}
+
+/// A word in the top left corner of the picture.
+pub fn paint_badge(ui: &Ui, poster: Rect, text: &str, colour: Color32, back: Color32) {
+    let font = FontId::proportional(10.0);
+    let painter = ui.painter();
+    let text = painter.layout_no_wrap(text.to_owned(), font, colour);
+    let padding = vec2(5.0, 1.0);
+    let at = poster.min + Vec2::splat(INSET);
+    let behind = Rect::from_min_size(at, text.size() + 2.0 * padding);
+    painter.rect_filled(behind, 3.0, back);
+    painter.galley(at + padding, text, colour);
+}
+
+/// Where the round button in the bottom right corner of the picture is.
+pub fn round_button_rect(poster: Rect) -> Rect {
+    let centre = poster.max - Vec2::splat(INSET + RADIUS);
+    Rect::from_center_size(centre, Vec2::splat(2.0 * RADIUS))
+}
+
+/// The round button itself; its caller paints the sign on it.
+pub fn paint_round_button(ui: &Ui, button: &Response) {
+    let centre = button.rect.center();
+    let painter = ui.painter();
+    painter.circle_filled(centre, RADIUS, POSTER.play);
+    if button.hovered() || button.has_focus() {
+        let ring = (2.0, theme::palette(ui.ctx()).hot);
+        painter.circle_stroke(centre, RADIUS, ring);
+    }
+}
+
+/// A button on a card's picture, which its caller paints.
+pub fn button_over(ui: &Ui, rect: Rect, id: Id, hint: &str) -> Response {
+    let button = ui.interact(rect, id, Sense::click());
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, hint));
+    button.on_hover_text(hint)
+}
+
+/// The "···" in the top right corner of the picture.
+pub fn more_button(ui: &Ui, poster: Rect, id: Id) -> Response {
+    let size = vec2(24.0, 18.0);
+    let corner = poster.right_top() + vec2(-INSET - size.x, INSET);
+    let rect = Rect::from_min_size(corner, size);
+    let button = button_over(ui, rect, id, "More");
+    if button.hovered() || button.has_focus() {
+        ui.painter().rect_filled(rect, 3.0, POSTER.hovered);
+    }
+    let (at, font) = (rect.center(), FontId::proportional(14.0));
+    ui.painter()
+        .text(at, Align2::CENTER_CENTER, "···", font, POSTER.sign);
+    button
+}
+
+/// The card `I` whose name is being typed, after "Rename…" in its menu.
+pub struct Renaming<I> {
+    id: I,
+    name: String,
+    /// The text field has been given the keyboard focus, with its text selected.
+    focused: bool,
+}
+
+impl<I> Renaming<I> {
+    pub fn new(id: I, name: &str) -> Renaming<I> {
+        Renaming {
+            id,
+            name: name.to_owned(),
+            focused: false,
+        }
+    }
+}
+
+/// Where typing a new name has got to.
+enum Renamed {
+    /// The user is still typing.
+    Typing,
+    /// Enter or a click elsewhere kept this text.
+    Kept(String),
+    /// Escape dropped it.
+    Dropped,
+}
+
+/// The name in `strip`, under the picture, or the field to type a new one in. Returns what was
+/// typed, once it is to be kept.
+pub fn name<I: Copy + PartialEq>(
+    ui: &mut Ui,
+    strip: Rect,
+    (id, name): (I, &str),
+    renaming: &mut Option<Renaming<I>>,
+) -> Option<String> {
+    let inner = strip.shrink2(vec2(INSET, 3.0));
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(inner).layout(layout));
+    let Some(typing) = renaming.as_mut().filter(|typing| typing.id == id) else {
+        let name = egui::RichText::new(name).strong();
+        ui.add(egui::Label::new(name).selectable(false).truncate());
+        return None;
+    };
+    let typed = match rename_field(&mut ui, typing) {
+        Renamed::Typing => return None,
+        Renamed::Dropped => None,
+        Renamed::Kept(typed) => Some(typed),
+    };
+    *renaming = None;
+    typed
+}
+
+/// The text field in place of the name on a card. It takes the focus with its
+/// text selected, so typing replaces the name.
+fn rename_field<I>(ui: &mut Ui, renaming: &mut Renaming<I>) -> Renamed {
+    let mut output = egui::TextEdit::singleline(&mut renaming.name)
+        .desired_width(f32::INFINITY)
+        .hint_text("Name")
+        .show(ui);
+    if !renaming.focused {
+        output.response.request_focus();
+        let all = egui::text::CCursorRange::select_all(&output.galley);
+        output.state.cursor.set_char_range(Some(all));
+        output.state.store(ui.ctx(), output.response.id);
+        renaming.focused = true;
+        return Renamed::Typing;
+    }
+    // WHY: not `lost_focus`, which a field out of view or behind the Editor never reports.
+    if ui.memory(|memory| memory.has_focus(output.response.id)) {
+        return Renamed::Typing;
+    }
+    if ui.input(|input| input.key_pressed(Key::Escape)) {
+        return Renamed::Dropped;
+    }
+    Renamed::Kept(renaming.name.clone())
+}
+
+/// "Are you sure?" before something is deleted: `Some(true)` when confirmed, `Some(false)`
+/// when cancelled (Cancel, Escape or a click outside), `None` while it is still open.
+pub fn confirm_delete(ui: &mut Ui, id: &'static str, title: &str, text: &str) -> Option<bool> {
+    let mut answer = None;
+    let modal = egui::Modal::new(Id::unique(id)).show(ui.ctx(), |ui| {
+        ui.set_max_width(360.0);
+        ui.heading(title);
+        ui.label(text);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Delete").clicked() {
+                answer = Some(true);
+            }
+            if ui.button("Cancel").clicked() {
+                answer = Some(false);
+            }
+        });
+    });
+    if answer.is_none() && modal.should_close() {
+        answer = Some(false);
+    }
+    answer
+}
+
+/// Why something was refused, until it is dismissed.
+pub fn refusal(ui: &mut Ui, refused: &mut Option<String>) {
+    let Some(message) = refused.as_ref() else {
+        return;
+    };
+    let dismissed = ui.horizontal_wrapped(|ui| {
+        ui.colored_label(ui.visuals().warn_fg_color, format!("⚠ {message}"));
+        ui.small_button("×").on_hover_text("Dismiss").clicked()
+    });
+    if dismissed.inner {
+        *refused = None;
+    }
+}

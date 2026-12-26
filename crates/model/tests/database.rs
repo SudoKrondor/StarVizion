@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::num::{NonZeroU8, NonZeroU16};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -13,9 +14,9 @@ use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
     DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
-    Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, PinId, Port,
-    Preset, Rgba, RowInput, Section, Shadow, SignalKind, SignalNaming, Slots, SourceSignal,
-    Synapse, Units, ValueType, WholeVizlet,
+    Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, Part, PinId,
+    Port, Preset, Rgba, RowInput, Saved, SavedKind, Section, Shadow, SignalKind, SignalNaming,
+    Slots, SourceSignal, Synapse, Units, ValueType, WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -1218,4 +1219,116 @@ fn a_picture_stays_when_its_vizlet_is_saved_again_and_goes_with_it() {
         autosave.picture_changed(id, vec![4]);
     });
     assert_eq!(picture(), None);
+}
+
+/// One of each kind of thing that can be saved to the User Library, as `whole` has them.
+fn one_of_each(whole: &WholeVizlet) -> Vec<Saved> {
+    let copy = whole.copy(&whole.vizlet.name);
+    let parts = [
+        Part::Synapse(whole.synapses[0].clone()),
+        Part::Engram(whole.engrams[0].clone()),
+        Part::Kinesis(whole.kineses[0].clone()),
+        Part::NeuroNode(whole.neuronodes[0].clone()),
+    ];
+    let parts = parts.map(|part| Saved::Part(Box::new(part.copy(part.name()))));
+    let mut each = vec![Saved::Vizlet(Box::new(copy))];
+    each.extend(parts);
+    each
+}
+
+fn saved_as(path: &Path, saved: &Saved) -> Saved {
+    let read = Database::open(path)
+        .unwrap()
+        .read_saved(saved.id())
+        .unwrap();
+    assert!(read.problems.is_empty(), "{:?}", read.problems);
+    read.saved
+}
+
+#[test]
+fn what_is_in_the_user_library_reads_back_and_is_none_of_the_users_vizlets() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let vizlet = everything();
+    let mut library = one_of_each(&vizlet);
+    // WHY: with the names they have in the Vizlet, which a Library item may also have.
+    change(path, |autosave| {
+        autosave.vizlet_changed(vizlet.clone());
+        for saved in &library {
+            autosave.saved_changed(saved.clone());
+        }
+    });
+
+    let database = Database::open(path).unwrap();
+    let mine: Vec<_> = database.summaries().unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].id, vizlet.vizlet.id());
+    let kinds: HashSet<SavedKind> = database.saved().unwrap().iter().map(|s| s.kind).collect();
+    assert_eq!(kinds.len(), 5);
+    drop(database);
+    for saved in &library {
+        assert_eq!(saved_as(path, saved), *saved);
+    }
+
+    let engram = &mut library[2];
+    engram.set_name("Another name");
+    change(path, |autosave| autosave.saved_changed(engram.clone()));
+    assert_eq!(saved_as(path, engram), *engram);
+    assert_eq!(read(path, &vizlet), vizlet);
+}
+
+#[test]
+fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let vizlet = everything();
+    let library = one_of_each(&vizlet);
+    change(path, |autosave| {
+        autosave.vizlet_changed(vizlet.clone());
+        for saved in &library {
+            autosave.saved_changed(saved.clone());
+        }
+    });
+
+    change(path, |autosave| autosave.delete(library[0].id()));
+    assert_eq!(read(path, &vizlet), vizlet);
+    assert_eq!(Database::open(path).unwrap().saved().unwrap().len(), 4);
+
+    change(path, |autosave| autosave.delete(vizlet.vizlet.id()));
+    for saved in &library[1..] {
+        assert_eq!(saved_as(path, saved), *saved);
+    }
+
+    change(path, |autosave| {
+        for saved in &library {
+            autosave.delete(saved.id());
+        }
+    });
+    let connection = Connection::open(path).unwrap();
+    for table in ["items", "nodes", "wires", "engrams", "synapses", "kineses"] {
+        let count = format!("SELECT COUNT(*) FROM {table}");
+        let left: u32 = connection.query_row(&count, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+}
+
+#[test]
+fn two_saved_things_can_take_each_others_names() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let saved = |name| Saved::Part(Box::new(Part::Kinesis(Kinesis::new(name))));
+    let (mut one, mut other) = (saved("One"), saved("Other"));
+    let save_both = |one: &Saved, other: &Saved| {
+        change(path, |autosave| {
+            autosave.saved_changed(one.clone());
+            autosave.saved_changed(other.clone());
+        });
+    };
+    save_both(&one, &other);
+    one.set_name("Other");
+    other.set_name("One");
+    save_both(&one, &other);
+
+    assert_eq!(saved_as(path, &one).name(), "Other");
+    assert_eq!(saved_as(path, &other).name(), "One");
 }

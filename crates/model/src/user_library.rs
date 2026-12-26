@@ -1,0 +1,251 @@
+//! The User Library: what the user saved to use again (D60, D77). Each thing in it is a separate
+//! copy, so changing or deleting it never touches a Vizlet, and the other way round.
+//!
+//! Only its names are in memory. What a thing holds is read when it is used.
+
+use crate::{
+    Engram, Item, ItemId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse,
+    SynapseId, WholeVizlet, checked_name, free_name,
+};
+
+/// What kind of thing is saved. Names are unique within one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SavedKind {
+    Vizlet,
+    Synapse,
+    Engram,
+    Kinesis,
+    NeuroNode,
+}
+
+/// One thing in the User Library, in full.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Saved {
+    Vizlet(Box<WholeVizlet>),
+    Part(Box<Part>),
+}
+
+/// A node that can be saved by itself. Its wires and its place on a graph are not part of it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    Synapse(Synapse),
+    Engram(Engram),
+    Kinesis(Kinesis),
+    NeuroNode(NeuroNode),
+}
+
+/// What is known of a saved thing without reading it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedSummary {
+    pub id: ItemId,
+    pub kind: SavedKind,
+    pub name: String,
+}
+
+/// Everything in the User Library, by name.
+#[derive(Debug, Clone, Default)]
+pub struct UserLibrary {
+    saved: Vec<SavedSummary>,
+}
+
+impl Saved {
+    pub fn id(&self) -> ItemId {
+        match self {
+            Saved::Vizlet(whole) => whole.vizlet.id().into(),
+            Saved::Part(part) => part.id(),
+        }
+    }
+
+    pub fn kind(&self) -> SavedKind {
+        match self {
+            Saved::Vizlet(_) => SavedKind::Vizlet,
+            Saved::Part(part) => part.kind(),
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Saved::Vizlet(whole) => &whole.vizlet.name,
+            Saved::Part(part) => part.name(),
+        }
+    }
+
+    pub fn set_name(&mut self, name: &str) {
+        let of = match self {
+            Saved::Vizlet(whole) => &mut whole.vizlet.name,
+            Saved::Part(part) => part.name_mut(),
+        };
+        name.clone_into(of);
+    }
+
+    pub fn summary(&self) -> SavedSummary {
+        SavedSummary {
+            id: self.id(),
+            kind: self.kind(),
+            name: self.name().to_owned(),
+        }
+    }
+}
+
+impl Part {
+    /// A separate one called `name` that is otherwise the same: it has an id of its own.
+    pub fn copy(&self, name: &str) -> Part {
+        let mut copy = self.clone();
+        name.clone_into(copy.name_mut());
+        match &mut copy {
+            Part::Synapse(synapse) => synapse.id = SynapseId::generate(),
+            Part::Engram(engram) => engram.renew_id(),
+            Part::Kinesis(kinesis) => kinesis.id = KinesisId::generate(),
+            Part::NeuroNode(neuronode) => neuronode.id = NeuroNodeId::generate(),
+        }
+        copy
+    }
+
+    pub fn id(&self) -> ItemId {
+        ItemId(match self {
+            Part::Synapse(synapse) => synapse.id().0,
+            Part::Engram(engram) => engram.id().0,
+            Part::Kinesis(kinesis) => kinesis.id().0,
+            Part::NeuroNode(neuronode) => neuronode.id().0,
+        })
+    }
+
+    pub fn kind(&self) -> SavedKind {
+        match self {
+            Part::Synapse(_) => SavedKind::Synapse,
+            Part::Engram(_) => SavedKind::Engram,
+            Part::Kinesis(_) => SavedKind::Kinesis,
+            Part::NeuroNode(_) => SavedKind::NeuroNode,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Part::Synapse(synapse) => &synapse.name,
+            Part::Engram(engram) => &engram.name,
+            Part::Kinesis(kinesis) => &kinesis.name,
+            Part::NeuroNode(neuronode) => &neuronode.name,
+        }
+    }
+
+    fn name_mut(&mut self) -> &mut String {
+        match self {
+            Part::Synapse(synapse) => &mut synapse.name,
+            Part::Engram(engram) => &mut engram.name,
+            Part::Kinesis(kinesis) => &mut kinesis.name,
+            Part::NeuroNode(neuronode) => &mut neuronode.name,
+        }
+    }
+
+    /// The node it is on a graph.
+    pub fn node_kind(&self) -> NodeKind {
+        match self {
+            Part::Synapse(synapse) => NodeKind::Synapse(synapse.id()),
+            Part::Engram(engram) => NodeKind::Engram(engram.id()),
+            Part::Kinesis(kinesis) => NodeKind::Kinesis(kinesis.id()),
+            Part::NeuroNode(neuronode) => NodeKind::NeuroNode(neuronode.id()),
+        }
+    }
+}
+
+impl From<Part> for Item {
+    fn from(part: Part) -> Item {
+        match part {
+            Part::Synapse(synapse) => Item::Synapse(synapse),
+            Part::Engram(engram) => Item::Engram(engram),
+            Part::Kinesis(kinesis) => Item::Kinesis(kinesis),
+            Part::NeuroNode(neuronode) => Item::NeuroNode(neuronode),
+        }
+    }
+}
+
+impl UserLibrary {
+    pub fn of(mut saved: Vec<SavedSummary>) -> UserLibrary {
+        saved.sort_by(|one, other| one.name.cmp(&other.name));
+        UserLibrary { saved }
+    }
+
+    /// Everything in it, by name.
+    pub fn saved(&self) -> &[SavedSummary] {
+        &self.saved
+    }
+
+    pub fn get(&self, id: ItemId) -> Option<&SavedSummary> {
+        self.saved.iter().find(|saved| saved.id == id)
+    }
+
+    /// Adds a thing, replacing the one with its id.
+    pub fn insert(&mut self, new: SavedSummary) {
+        self.remove(new.id);
+        let at = self.saved.partition_point(|saved| saved.name <= new.name);
+        self.saved.insert(at, new);
+    }
+
+    pub fn remove(&mut self, id: ItemId) {
+        self.saved.retain(|saved| saved.id != id);
+    }
+
+    /// `base`, numbered if something of this kind has that name.
+    pub fn free_name(&self, kind: SavedKind, base: &str) -> String {
+        let of_kind = self.saved.iter().filter(|saved| saved.kind == kind);
+        let taken: Vec<String> = of_kind.map(|saved| saved.name.clone()).collect();
+        free_name(base, &taken)
+    }
+
+    /// The name `typed` gives the thing `id`, or `None` if that is its name already.
+    ///
+    /// # Errors
+    ///
+    /// A name that is blank, or that another thing of its kind has.
+    pub fn new_name(&self, id: ItemId, typed: &str) -> Result<Option<String>, NameError> {
+        let Some(now) = self.get(id).filter(|saved| saved.name != typed.trim()) else {
+            return Ok(None);
+        };
+        let of_kind = self.saved.iter().filter(|saved| saved.kind == now.kind);
+        let others = of_kind.filter(|saved| saved.id != id);
+        checked_name(typed, others.map(|saved| saved.name.as_str())).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved(part: &Part) -> SavedSummary {
+        Saved::Part(Box::new(part.clone())).summary()
+    }
+
+    #[test]
+    fn a_name_is_taken_only_within_its_kind() {
+        let gear = Part::Synapse(Synapse::new("Gear"));
+        let swing = Part::Kinesis(Kinesis::new("Swing"));
+        let turn = Part::Kinesis(Kinesis::new("Turn"));
+        let library = UserLibrary::of(vec![saved(&swing), saved(&gear), saved(&turn)]);
+        let names: Vec<&str> = library.saved().iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Gear", "Swing", "Turn"]);
+
+        assert_eq!(library.free_name(SavedKind::Kinesis, "Gear"), "Gear");
+        assert_eq!(library.free_name(SavedKind::Synapse, "Gear"), "Gear 2");
+        let named = |typed| library.new_name(swing.id(), typed);
+        assert_eq!(named(" Gear "), Ok(Some("Gear".to_owned())));
+        assert_eq!(named("Swing"), Ok(None));
+        assert_eq!(named("Turn"), Err(NameError::Taken("Turn".to_owned())));
+        assert_eq!(named(" "), Err(NameError::Blank));
+    }
+
+    #[test]
+    fn a_copy_differs_in_its_id_and_name_only() {
+        let mut kinesis = Kinesis::new("Swing");
+        *kinesis.value_mut("Rotation").unwrap() = 30.0;
+        let part = Part::Kinesis(kinesis);
+
+        let copy = part.copy("Swing 2");
+
+        assert_ne!(copy.id(), part.id());
+        assert_eq!(copy.name(), "Swing 2");
+        let Part::Kinesis(copy) = copy else {
+            unreachable!("a copy is of the same kind");
+        };
+        assert_eq!(copy.value("Rotation"), Some(30.0));
+    }
+}

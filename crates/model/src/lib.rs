@@ -10,7 +10,8 @@
 //!
 //! - The [`Database`] holds all of it, and the user's names for devices and Signals; after the
 //!   start [`Autosave`] owns it and reads and writes on its own thread. The [`Library`] is what is
-//!   in memory: only the Vizlets in use are there in full.
+//!   in memory: only the Vizlets in use are there in full. The [`UserLibrary`] is what the user
+//!   saved to use again, by name.
 //!
 //! StarCalc is stored as text and compiled by the app. This crate knows nothing about rendering
 //! or windows, and reads no device: it only stores which device a Signal came from
@@ -38,12 +39,13 @@ mod replacement;
 mod signal;
 mod source;
 mod synapse;
+mod user_library;
 mod vizlet;
 
 pub use analysis::{Analysis, NeuroNodeMode};
-pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, SaveStatus};
+pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, LoadedSaved, SaveStatus};
 pub use color::{ColorParseError, Rgba};
-pub use database::{Database, DatabaseError, ReadVizlet};
+pub use database::{Database, DatabaseError, ReadSaved, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
@@ -55,7 +57,7 @@ pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
     Port, RowsView, Section, Wire,
 };
-pub use id::{EngramId, KinesisId, NeuroNodeId, SynapseId, VizletId};
+pub use id::{EngramId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
 pub use kinesis::{
     FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION,
     FIELD_SCALE_X, FIELD_SCALE_Y, KINESIS_PROPERTIES, Kinesis, Units,
@@ -78,6 +80,7 @@ pub use synapse::{
     FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, ValueInput,
     ValueType,
 };
+pub use user_library::{Part, Saved, SavedKind, SavedSummary, UserLibrary};
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,
     WindowSize, WindowSizeError,

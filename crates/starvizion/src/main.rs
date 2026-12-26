@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod card;
 mod card_pictures;
 mod custom_shape;
 mod device_icon;
@@ -24,6 +25,7 @@ mod graph_view;
 mod history;
 mod input_sources;
 mod kinesis_rows;
+mod library_panel;
 mod library_view;
 mod node_panel;
 mod notice;

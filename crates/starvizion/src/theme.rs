@@ -70,6 +70,9 @@ pub struct Poster {
     pub back: Color32,
     /// Behind ON and OFF.
     pub badge: Color32,
+    /// Behind the kind of a card in the Library, and its words.
+    pub kind: Color32,
+    pub kind_words: Color32,
     pub on: Color32,
     pub off: Color32,
     /// The round play button, and the triangle or square on it.
@@ -83,6 +86,8 @@ pub struct Poster {
 pub const POSTER: Poster = Poster {
     back: rgb(0x10161F),
     badge: Color32::from_black_alpha(140),
+    kind: rgb(0xC98A00),
+    kind_words: rgb(0xFFFFFF),
     on: rgb(0x5FE05F),
     off: rgb(0xAAAAAA),
     play: Color32::from_rgba_premultiplied(235, 235, 235, 235),

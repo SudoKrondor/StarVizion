@@ -9,18 +9,19 @@ use uuid::Uuid;
 
 use super::words::{self, Word};
 use super::write::{FIXED, KINESIS, OLD_SIGNAL, PIN};
-use super::{DatabaseError, ReadVizlet, RowError, unknown_word, word};
+use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::PinId;
 use crate::{
     CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
-    GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Kinesis, KinesisId,
-    Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point,
-    Port, Rgba, RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots,
-    SourceSignal, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary,
-    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, ItemId, Kinesis,
+    KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint,
+    Part, Path, Point, Port, Rgba, RowInput, Saved, SavedKind, SavedSummary, Setting, SettingValue,
+    Shadow, Shape, SignalKind, SignalNaming, Slots, SourceSignal, Synapse, SynapseId, Text,
+    ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings,
+    WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -40,10 +41,54 @@ pub(super) fn shown(connection: &Connection) -> Result<Vec<VizletId>, RowError> 
     list(connection, query, [], |row| Ok(VizletId(uuid(row, 0)?)))
 }
 
-/// The picture on the Vizlet's card, a PNG; `None` if it has none.
+/// Everything in the User Library, by name.
+pub(super) fn saved_summaries(connection: &Connection) -> Result<Vec<SavedSummary>, RowError> {
+    let query = "SELECT id, name, kind FROM items WHERE section = 'library' ORDER BY name";
+    list(connection, query, [], |row| {
+        Ok(SavedSummary {
+            id: ItemId(uuid(row, 0)?),
+            name: row.get(1)?,
+            kind: word(row, 2)?,
+        })
+    })
+}
+
+/// One thing in the User Library, and the numbers of its nodes that could not be read.
+pub(super) fn saved(
+    connection: &Connection,
+    id: ItemId,
+) -> Result<(ReadSaved, HashSet<u32>), DatabaseError> {
+    let item = &id.to_string();
+    let query = "SELECT kind FROM items WHERE id = ?1";
+    let kind: SavedKind = one(connection, query, [item], |row| word(row, 0))?;
+    if kind == SavedKind::Vizlet {
+        let (read, unread) = vizlet(connection, VizletId(id.0))?;
+        let read = ReadSaved {
+            saved: Saved::Vizlet(Box::new(read.vizlet)),
+            problems: read.problems,
+        };
+        return Ok((read, unread));
+    }
+    let query = "SELECT number, name, kind, layer, cortex FROM nodes WHERE item_id = ?1";
+    let row = one(connection, query, [item], node_row)?;
+    let place = Place {
+        connection,
+        item,
+        node: row.number,
+    };
+    let (_, part) = place.node(&row)?;
+    let part = part.ok_or_else(|| unknown_word(&row.kind))?;
+    let read = ReadSaved {
+        saved: Saved::Part(Box::new(part)),
+        problems: Vec::new(),
+    };
+    Ok((read, HashSet::new()))
+}
+
+/// The picture on an item's card, a PNG; `None` if it has none.
 pub(super) fn picture(
     connection: &Connection,
-    id: VizletId,
+    id: ItemId,
 ) -> Result<Option<Vec<u8>>, rusqlite::Error> {
     connection
         .prepare_cached("SELECT png FROM pictures WHERE item_id = ?1")?
@@ -70,15 +115,7 @@ pub(super) fn vizlet(
         connection,
         "SELECT number, name, kind, layer, cortex FROM nodes WHERE item_id = ?1 ORDER BY number",
         [item],
-        |row| {
-            Ok(NodeRow {
-                number: row.get(0)?,
-                name: row.get(1)?,
-                kind: row.get(2)?,
-                layer: row.get(3)?,
-                cortex: row.get(4)?,
-            })
-        },
+        node_row,
     )?;
     let mut groups = groups(connection, item)?;
     let mut layers = Vec::new();
@@ -88,8 +125,17 @@ pub(super) fn vizlet(
             item,
             node: row.number,
         };
-        let node = match place.node(&row, &mut whole) {
-            Ok(node) => node,
+        let node = match place.node(&row) {
+            Ok((node, part)) => {
+                match part {
+                    Some(Part::Synapse(synapse)) => whole.synapses.push(synapse),
+                    Some(Part::Engram(engram)) => whole.engrams.push(engram),
+                    Some(Part::Kinesis(kinesis)) => whole.kineses.push(kinesis),
+                    Some(Part::NeuroNode(neuronode)) => whole.neuronodes.push(neuronode),
+                    None => {}
+                }
+                node
+            }
             Err(RowError::Sql(error)) => return Err(error.into()),
             Err(RowError::Invalid(why)) => {
                 let name = match row.name.as_str() {
@@ -137,6 +183,16 @@ struct NodeRow {
     kind: String,
     layer: Option<u32>,
     cortex: Option<u32>,
+}
+
+fn node_row(row: &Row<'_>) -> Result<NodeRow, RowError> {
+    Ok(NodeRow {
+        number: row.get(0)?,
+        name: row.get(1)?,
+        kind: row.get(2)?,
+        layer: row.get(3)?,
+        cortex: row.get(4)?,
+    })
 }
 
 fn vizlet_row(connection: &Connection, id: VizletId, item: &str) -> Result<Vizlet, RowError> {
@@ -319,42 +375,42 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Reads the node, and puts the Synapse, Engram, Kinesis or NeuroNode it is into `whole`.
-    fn node(&self, row: &NodeRow, whole: &mut WholeVizlet) -> Result<Node, RowError> {
-        let part = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
+    /// Reads the node, and the Synapse, Engram, Kinesis or NeuroNode it is.
+    fn node(&self, row: &NodeRow) -> Result<(Node, Option<Part>), RowError> {
+        let part_id = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
         let name = &row.name;
-        let kind = match row.kind.as_str() {
-            "device" => NodeKind::Device(self.device(name)?),
-            "source_field" => NodeKind::Source(self.source_field()?),
+        let (kind, part) = match row.kind.as_str() {
+            "device" => (NodeKind::Device(self.device(name)?), None),
+            "source_field" => (NodeKind::Source(self.source_field()?), None),
             "synapse" => {
-                let id = SynapseId(part()?);
-                whole.synapses.push(self.synapse(id, name)?);
-                NodeKind::Synapse(id)
+                let id = SynapseId(part_id()?);
+                let synapse = self.synapse(id, name)?;
+                (NodeKind::Synapse(id), Some(Part::Synapse(synapse)))
             }
             "engram" => {
-                let id = EngramId(part()?);
-                whole.engrams.push(self.engram(id, name)?);
-                NodeKind::Engram(id)
+                let id = EngramId(part_id()?);
+                let engram = self.engram(id, name)?;
+                (NodeKind::Engram(id), Some(Part::Engram(engram)))
             }
             "kinesis" => {
-                let id = KinesisId(part()?);
-                whole.kineses.push(self.kinesis(id, name)?);
-                NodeKind::Kinesis(id)
+                let id = KinesisId(part_id()?);
+                let kinesis = self.kinesis(id, name)?;
+                (NodeKind::Kinesis(id), Some(Part::Kinesis(kinesis)))
             }
             "neuronode" => {
-                let id = NeuroNodeId(part()?);
+                let id = NeuroNodeId(part_id()?);
                 let shown =
                     self.one(
                         "SELECT shown FROM neuronodes",
                         "node",
                         |row| Ok(row.get(0)?),
                     )?;
-                whole.neuronodes.push(NeuroNode {
+                let neuronode = NeuroNode {
                     id,
                     name: name.clone(),
                     shown,
-                });
-                NodeKind::NeuroNode(id)
+                };
+                (NodeKind::NeuroNode(id), Some(Part::NeuroNode(neuronode)))
             }
             other => return Err(unknown_word(other)),
         };
@@ -365,7 +421,7 @@ impl Place<'_> {
             |row| word(row, 0),
         )?;
         let columns = "SELECT x, y, width, height, rows_view FROM nodes";
-        self.one(columns, "number", |row| {
+        let node = self.one(columns, "number", |row| {
             Ok(Node {
                 id: NodeId(self.node),
                 kind,
@@ -377,7 +433,8 @@ impl Place<'_> {
                 rows_view: word(row, 4)?,
                 folded: folded.into_iter().collect(),
             })
-        })
+        })?;
+        Ok((node, part))
     }
 
     /// The node's one row of a table; `number` is the column that says which node.

@@ -1,4 +1,5 @@
-//! The still pictures on the Vizlets' cards (D60): what each Vizlet last drew.
+//! The still pictures on cards (D60): what each Vizlet last drew, the same of a Vizlet in the
+//! Library, and the shape an Engram there draws.
 //!
 //! One is taken when a Vizlet is switched off, when the LIBRARY is opened, when StarVizion closes,
 //! and once for a Vizlet that is on and has none. Never while Vizlets are only being shown (D77).
@@ -11,52 +12,76 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
-use starvizion_model::{Autosave, VizletId, WindowSize};
+use starvizion_model::{Autosave, Engram, ItemId, WindowSize};
+use starvizion_starcalc::VizletSize;
 
 use crate::fonts::SystemFonts;
 use crate::still;
-use crate::vizlet_picture::Picture;
+use crate::vizlet_picture::{self, Picture};
 
 /// How many pictures stay in memory before those out of view are dropped.
 const KEPT: usize = 100;
 
+/// What a card shows.
+#[derive(Debug, Clone, Copy)]
+pub enum Shown<'a> {
+    /// The picture the database has.
+    Item(ItemId),
+    /// The shape of an Engram that is a template, which is in no database.
+    Template(ItemId, &'a Engram),
+}
+
+/// Gives the picture on a card in view.
+pub type PictureOf<'a> = dyn FnMut(Shown<'_>) -> Option<TextureHandle> + 'a;
+
+/// What a picture is drawn from.
+#[derive(Debug, Clone, PartialEq)]
+struct Drawing {
+    picture: Picture,
+    window: WindowSize,
+    /// The most it is enlarged to fill the card.
+    most_enlarged: f32,
+}
+
 pub struct CardPictures {
     context: egui::Context,
-    cards: HashMap<VizletId, Card>,
+    cards: HashMap<ItemId, Card>,
     /// Asked for since the last [`CardPictures::update`]: the cards in view.
-    in_view: HashSet<VizletId>,
-    /// What the picture last taken of each Vizlet was of, so the same is not drawn again.
-    taken: HashMap<VizletId, (Picture, WindowSize)>,
-    /// Duplicates that wait for the picture of what they are a copy of: from, to.
-    copies: Vec<(VizletId, VizletId)>,
-    /// The pictures of deleted Vizlets, as PNGs, for when Undo brings one back; `None` for one
+    in_view: HashSet<ItemId>,
+    /// What the picture last taken of each was of, so the same is not drawn again.
+    taken: HashMap<ItemId, Drawing>,
+    /// The templates', which are drawn anew at each start and never saved.
+    templates: HashSet<ItemId>,
+    /// Copies that wait for the picture of what they are a copy of: from, to.
+    copies: Vec<(ItemId, ItemId)>,
+    /// The pictures of what was deleted, as PNGs, for when Undo brings it back; `None` for one
     /// without, or whose picture is not read yet.
-    deleted: HashMap<VizletId, Option<Vec<u8>>>,
+    deleted: HashMap<ItemId, Option<Vec<u8>>>,
     artist: Option<Artist>,
 }
 
 enum Card {
     /// Asked for, and not there yet.
     Asked,
-    /// The Vizlet has no picture.
+    /// It has no picture.
     Blank,
     Drawn(TextureHandle),
 }
 
 /// The thread that draws and reads pictures.
 struct Artist {
-    jobs: Sender<(VizletId, Job)>,
+    jobs: Sender<(ItemId, Job)>,
     done: Receiver<Done>,
     thread: JoinHandle<()>,
 }
 
 enum Job {
-    Draw(Box<(Picture, WindowSize)>),
+    Draw(Box<Drawing>),
     Read(Vec<u8>),
 }
 
 struct Done {
-    id: VizletId,
+    id: ItemId,
     /// `None` if it could not be read; the log says why.
     image: Option<ColorImage>,
     /// The picture to save, if it was drawn and not read.
@@ -75,6 +100,7 @@ impl CardPictures {
             cards: HashMap::new(),
             in_view: HashSet::new(),
             taken: HashMap::new(),
+            templates: HashSet::new(),
             copies: Vec::new(),
             deleted: HashMap::new(),
             artist,
@@ -82,7 +108,33 @@ impl CardPictures {
     }
 
     /// The picture on a card in view; `None` if it has none, or none yet.
-    pub fn of(&mut self, id: VizletId, autosave: Option<&Autosave>) -> Option<TextureHandle> {
+    pub fn shown(
+        &mut self,
+        shown: Shown<'_>,
+        autosave: Option<&Autosave>,
+    ) -> Option<TextureHandle> {
+        match shown {
+            Shown::Item(id) => self.of(id, autosave),
+            Shown::Template(id, engram) => self.template(id, engram),
+        }
+    }
+
+    fn template(&mut self, id: ItemId, engram: &Engram) -> Option<TextureHandle> {
+        self.in_view.insert(id);
+        match self.cards.get(&id) {
+            Some(Card::Drawn(texture)) => Some(texture.clone()),
+            Some(Card::Asked | Card::Blank) => None,
+            None => {
+                let window = vizlet_picture::TEMPLATE_VIZLET;
+                self.templates.insert(id);
+                self.cards.insert(id, Card::Asked);
+                self.draw(id, drawing_of(engram, window));
+                None
+            }
+        }
+    }
+
+    fn of(&mut self, id: ItemId, autosave: Option<&Autosave>) -> Option<TextureHandle> {
         self.in_view.insert(id);
         match self.cards.get(&id) {
             Some(Card::Drawn(texture)) => return Some(texture.clone()),
@@ -97,36 +149,53 @@ impl CardPictures {
         None
     }
 
-    /// Whether the Vizlet is known to have no picture.
-    pub fn is_blank(&self, id: VizletId) -> bool {
-        matches!(self.cards.get(&id), Some(Card::Blank))
+    /// Whether it is known to have no picture.
+    pub fn is_blank(&self, id: impl Into<ItemId>) -> bool {
+        matches!(self.cards.get(&id.into()), Some(Card::Blank))
     }
 
     /// Takes a picture of what a Vizlet's window draws now, unless the last one was of the same.
-    pub fn take(&mut self, id: VizletId, picture: &Picture, window: WindowSize) {
-        let same = |(taken, size): &(Picture, WindowSize)| taken == picture && *size == window;
+    pub fn take(&mut self, id: impl Into<ItemId>, picture: &Picture, window: WindowSize) {
+        let same = |taken: &Drawing| taken.picture == *picture && taken.window == window;
+        let id = id.into();
         if self.taken.get(&id).is_some_and(same) {
             return;
         }
-        let now = (picture.clone(), window);
-        self.taken.insert(id, now.clone());
-        self.send(id, Job::Draw(Box::new(now)));
+        let drawing = Drawing {
+            picture: picture.clone(),
+            window,
+            most_enlarged: still::MOST_ENLARGED,
+        };
+        self.draw(id, drawing);
+    }
+
+    /// Draws the shape of an Engram just saved to the Library, its numbers worked out for a Vizlet
+    /// of this `size`.
+    pub fn take_engram(&mut self, id: ItemId, engram: &Engram, size: VizletSize) {
+        self.draw(id, drawing_of(engram, size));
+    }
+
+    fn draw(&mut self, id: ItemId, drawing: Drawing) {
+        self.taken.insert(id, drawing.clone());
+        self.send(id, Job::Draw(Box::new(drawing)));
         // WHY: one that had none is not to be taken again while this one is drawn.
         if self.is_blank(id) {
             self.cards.insert(id, Card::Asked);
         }
     }
 
-    /// Gives the duplicate `to` the picture `from` has.
-    pub fn copy(&mut self, from: VizletId, to: VizletId, autosave: &Autosave) {
+    /// Gives the copy `to` the picture `from` has.
+    pub fn copy(&mut self, from: impl Into<ItemId>, to: impl Into<ItemId>, autosave: &Autosave) {
+        let (from, to) = (from.into(), to.into());
         self.cards.insert(to, Card::Asked);
         self.copies.push((from, to));
         autosave.load_picture(from);
     }
 
-    /// A Vizlet is about to be deleted from the database: its picture is kept apart, in case it
+    /// A Vizlet, or something in the Library, is about to be deleted from the database: its picture is kept apart, in case it
     /// comes back.
-    pub fn deleted(&mut self, id: VizletId, autosave: Option<&Autosave>) {
+    pub fn deleted(&mut self, id: impl Into<ItemId>, autosave: Option<&Autosave>) {
+        let id = id.into();
         self.cards.remove(&id);
         self.taken.remove(&id);
         self.deleted.insert(id, None);
@@ -135,10 +204,11 @@ impl CardPictures {
         }
     }
 
-    /// A deleted Vizlet is there again, already handed over to be saved: so is its picture.
-    pub fn restored(&mut self, id: VizletId, autosave: Option<&Autosave>) {
+    /// What was deleted is there again, already handed over to be saved: so is its picture.
+    pub fn restored(&mut self, id: impl Into<ItemId>, autosave: Option<&Autosave>) {
+        let id = id.into();
         // WHY: with none here, the database is asked once the card is in view. It still has the
-        // picture if the Vizlet came back before the delete was saved.
+        // picture if the item came back before the delete was saved.
         let Some(Some(png)) = self.deleted.remove(&id) else {
             return;
         };
@@ -155,7 +225,7 @@ impl CardPictures {
         if let Some(autosave) = autosave {
             for loaded in autosave.pictures() {
                 let png = loaded.png.unwrap_or_else(|error| {
-                    tracing::error!("the picture of a Vizlet was not read: {error}");
+                    tracing::error!("the picture on a card was not read: {error}");
                     None
                 });
                 self.loaded(loaded.id, png, autosave);
@@ -177,15 +247,15 @@ impl CardPictures {
         self.in_view.clear();
     }
 
-    /// The database answered: `png` is the picture of the Vizlet `id`.
-    fn loaded(&mut self, id: VizletId, png: Option<Vec<u8>>, autosave: &Autosave) {
+    /// The database answered: `png` is the picture of `id`.
+    fn loaded(&mut self, id: ItemId, png: Option<Vec<u8>>, autosave: &Autosave) {
         let (copies, others) = std::mem::take(&mut self.copies)
             .into_iter()
             .partition(|&(from, _)| from == id);
         self.copies = others;
-        let copies: Vec<(VizletId, VizletId)> = copies;
+        let copies: Vec<(ItemId, ItemId)> = copies;
         for to in copies.into_iter().map(|(_, to)| to) {
-            // WHY: the duplicate may have been deleted meanwhile.
+            // WHY: the copy may have been deleted meanwhile.
             if !self.cards.contains_key(&to) {
                 continue;
             }
@@ -203,7 +273,7 @@ impl CardPictures {
     }
 
     /// Has the picture a card waits for read. One drawn since it was asked for is newer.
-    fn read(&mut self, id: VizletId, png: Option<Vec<u8>>) {
+    fn read(&mut self, id: ItemId, png: Option<Vec<u8>>) {
         if !matches!(self.cards.get(&id), Some(Card::Asked)) {
             return;
         }
@@ -230,6 +300,7 @@ impl CardPictures {
             // WHY: deleted while it was drawn, and back since.
             return;
         }
+        let png = png.filter(|_| self.is_to_save(id));
         if let (Some(png), Some(autosave)) = (png, autosave) {
             autosave.picture_changed(id, png);
         }
@@ -263,13 +334,19 @@ impl CardPictures {
             return;
         };
         for Done { id, png, .. } in done.try_iter() {
-            if let Some(png) = png.filter(|_| self.taken.contains_key(&id)) {
+            if let Some(png) = png.filter(|_| self.is_to_save(id)) {
                 autosave.picture_changed(id, png);
             }
         }
     }
 
-    fn send(&mut self, id: VizletId, job: Job) {
+    /// Whether the picture drawn of `id` is to be saved: not one of a template, or of what was
+    /// deleted while it was drawn.
+    fn is_to_save(&self, id: ItemId) -> bool {
+        self.taken.contains_key(&id) && !self.templates.contains(&id)
+    }
+
+    fn send(&mut self, id: ItemId, job: Job) {
         let Some(artist) = &self.artist else {
             return;
         };
@@ -279,6 +356,16 @@ impl CardPictures {
             tracing::error!("the pictures of cards are no longer drawn");
             self.artist = None;
         }
+    }
+}
+
+/// An Engram's shape, as large as the card has room for.
+fn drawing_of(engram: &Engram, size: VizletSize) -> Drawing {
+    let (picture, window) = vizlet_picture::of_engram(engram, size);
+    Drawing {
+        picture,
+        window,
+        most_enlarged: f32::INFINITY,
     }
 }
 
@@ -302,11 +389,11 @@ impl Artist {
     }
 }
 
-fn work(canvas: &egui::Context, fonts: &SystemFonts, id: VizletId, job: Job) -> Done {
+fn work(canvas: &egui::Context, fonts: &SystemFonts, id: ItemId, job: Job) -> Done {
     match job {
         Job::Draw(drawn) => {
-            let (picture, window) = *drawn;
-            let image = still::draw(canvas, fonts, &picture, window);
+            let size = (drawn.window, drawn.most_enlarged);
+            let image = still::draw(canvas, fonts, &drawn.picture, size);
             let png = still::to_png(&image)
                 .inspect_err(|error| tracing::error!(%error, "a card's picture was not saved"))
                 .ok();
@@ -335,7 +422,7 @@ mod tests {
     use std::time::Duration;
 
     use eframe::egui::Color32;
-    use starvizion_model::{Database, Delays, Item, Library};
+    use starvizion_model::{Database, Delays, Item, Library, VizletId};
 
     use super::*;
     use crate::graph_editor::GraphEditor;
@@ -410,7 +497,7 @@ mod tests {
         fn until(&mut self, done: impl Fn(&CardPictures) -> bool, looked_at: &[VizletId]) -> bool {
             for _ in 0..1000 {
                 for &id in looked_at {
-                    self.pictures.of(id, self.autosave.as_ref());
+                    self.pictures.of(id.into(), self.autosave.as_ref());
                 }
                 self.pictures.update(self.autosave.as_ref());
                 if done(&self.pictures) {
@@ -440,7 +527,7 @@ mod tests {
     }
 
     fn is_drawn(pictures: &CardPictures, id: VizletId) -> bool {
-        matches!(pictures.cards.get(&id), Some(Card::Drawn(_)))
+        matches!(pictures.cards.get(&id.into()), Some(Card::Drawn(_)))
     }
 
     #[test]
@@ -455,6 +542,41 @@ mod tests {
         bench.open();
 
         assert!(bench.drawn(id));
+    }
+
+    #[test]
+    fn a_template_is_drawn_and_a_saved_engram_keeps_its_picture() {
+        use starvizion_model::{Look, PRESETS, Part, Rgba, Saved};
+        let mut bench = Bench::new();
+        let engram = Engram::new("Ring", &PRESETS[0], Look::solid(Rgba::WHITE));
+        let part = Part::Engram(engram.clone());
+        let id = part.id();
+        for _ in 0..1000 {
+            let shown = Shown::Template(id, &engram);
+            if bench
+                .pictures
+                .shown(shown, bench.autosave.as_ref())
+                .is_some()
+            {
+                break;
+            }
+            bench.pictures.update(bench.autosave.as_ref());
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(matches!(
+            bench.pictures.cards.get(&id),
+            Some(Card::Drawn(_))
+        ));
+        assert!(!bench.pictures.is_to_save(id));
+
+        let part = part.copy("Saved");
+        let id = part.id();
+        bench.autosave().saved_changed(Saved::Part(Box::new(part)));
+        let size = vizlet_picture::TEMPLATE_VIZLET;
+        bench.pictures.take_engram(id, &engram, size);
+        bench.close();
+        let database = Database::open(&bench.folder.join("starvizion.db")).unwrap();
+        assert!(database.picture(id).unwrap().is_some());
     }
 
     #[test]
@@ -487,7 +609,7 @@ mod tests {
         bench.pictures.deleted(id, bench.autosave.as_ref());
         bench.autosave().delete(id);
         assert!(!is_drawn(&bench.pictures, id));
-        let kept = |pictures: &CardPictures| pictures.deleted[&id].is_some();
+        let kept = |pictures: &CardPictures| pictures.deleted[&id.into()].is_some();
         assert!(bench.until(kept, &[]));
         bench.autosave().vizlet_changed(whole);
         bench.pictures.restored(id, bench.autosave.as_ref());
@@ -504,14 +626,14 @@ mod tests {
         let id = bench.vizlet;
         bench.take(id, Color32::RED);
         assert!(bench.drawn(id));
-        let Some(Card::Drawn(first)) = bench.pictures.cards.get(&id) else {
+        let Some(Card::Drawn(first)) = bench.pictures.cards.get(&id.into()) else {
             unreachable!("it is drawn");
         };
         let first = first.id();
         bench.take(id, Color32::RED);
         bench.take(id, Color32::GREEN);
         let another = |pictures: &CardPictures| {
-            let card = pictures.cards.get(&id);
+            let card = pictures.cards.get(&id.into());
             matches!(card, Some(Card::Drawn(texture)) if texture.id() != first)
         };
         assert!(bench.until(another, &[id]));

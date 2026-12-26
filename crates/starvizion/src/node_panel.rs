@@ -743,9 +743,10 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Pos2, RawInput, Rect, Vec2};
-    use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset};
+    use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset, VizletId};
 
     use super::*;
+    use crate::editor_tab::EditorTab;
     use crate::editor_view::{self, EditorPart, PanelWidths};
     use crate::shell::Shell;
 
@@ -795,6 +796,7 @@ mod tests {
         let (_, check) = crate::synapse_check::build(&synapse, &[]);
         let context = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let tab = Some(EditorTab::Vizlet(VizletId::generate()));
         let mut widths = Vec::new();
         for _ in 0..20 {
             let input = RawInput {
@@ -805,7 +807,7 @@ mod tests {
                 let mut shell = Shell::default();
                 shell.right_folded = false;
                 let mut panes = PanelWidths::default();
-                editor_view::show(ui, None, &mut shell, &mut panes, |ui, part| {
+                editor_view::show(ui, tab, &mut shell, &mut panes, |ui, part| {
                     if part == EditorPart::SelectedNode {
                         widths.push(ui.max_rect().width());
                         variables(ui, &mut synapse, &check);

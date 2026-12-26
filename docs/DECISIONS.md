@@ -1462,6 +1462,27 @@ written. They are not Alan's own decisions, and Alan can change any of them.*
 - **Duplicate** makes a separate Vizlet with parts of its own ([D44](#d44-nothing-is-shared-live-between-vizlets)), called "Throttle 2". It is switched off and
   selected, and has everything else of the original: its picture, and "Open when StarVizion starts".
 
+**How the Library is built** (*2026-12-26, Refactor slice 28, Krondor approving the plan; our picks, for Alan to change*)
+
+- **It is one panel in two places:** the start screen's Library column, and the first tab of the EDITOR's right pane. The
+  filters and the search stay as they were left. With no Vizlet open, the right pane is the Library, open; after that it is as the
+  user left it.
+- **Save to Library** is in a Vizlet card's "···" menu, and a button in Selected Node for a Synapse, an Engram, a Kinesis and
+  a NeuroNode. The copy is separate. If its name is taken by the same kind of thing in the Library, it gets a number. The Library then shows it.
+- **A saved Synapse is the node alone.** Its typed formulas and its Variables stay. Its Signals, and the formulas
+  StarVizion wrote for them, do not, as the Signals belong to a device. A typed formula shows an error until a Signal
+  of that name is plugged in. A Synapse together with its Engram and Signals is a Cortex (slice 35).
+- **User** shows what was saved, not the user's own Vizlets, which are in the column beside it.
+- **Template** has a Synapse, a Kinesis, a NeuroNode and an Engram of each shape in the shape picker. They are made in code, so they
+  cannot be changed or deleted, and have no menu. Template Vizlets come with slice 29.
+- **Using a card:** its +, a double-click, or dragging it. In LIBRARY a Vizlet comes among the Vizlets, switched off and
+  selected. In the EDITOR it opens in a tab, switched on. A node goes where it is dropped, or in the middle of the open graph.
+- **A card in the wrong place** says where it goes: "Ring is an Engram. It goes inside a Vizlet, in the EDITOR." The column that takes a
+  dragged card is outlined, and one that does not turns red.
+- **Renaming and deleting** are in the "···" menu of the user's own cards. Deleting a Vizlet asks first; deleting a node does not.
+  Undo takes back each of them, and saving.
+- **The cards:** a Vizlet has its picture, an Engram the shape it draws, and the others a line on what they do.
+
 **Replaces:** the Library view of D24 and `ui-layout.md`; copying a template into the User Library before it is used
 (D23, `ui-layout.md`).
 

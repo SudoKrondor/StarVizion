@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 
 use crate::{
-    Engram, EngramId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse,
-    SynapseId, Vizlet, VizletId, checked_name, free_name,
+    Engram, EngramId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind, Part,
+    Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
 };
 
 /// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
@@ -246,6 +246,12 @@ impl Library {
     /// it, to be saved; `None` if the Vizlet is not loaded.
     pub fn duplicate_vizlet(&mut self, id: VizletId) -> Option<Vizlet> {
         let whole = self.whole_vizlet(id)?;
+        Some(self.add_copy(&whole))
+    }
+
+    /// Adds a copy of `whole`, called as it is or with the next number that is free. Returns it,
+    /// to be saved.
+    pub fn add_copy(&mut self, whole: &WholeVizlet) -> Vizlet {
         let taken: Vec<String> = self
             .vizlet_names()
             .map(|(_, name)| name.to_owned())
@@ -253,7 +259,18 @@ impl Library {
         let copy = whole.copy(&free_name(&whole.vizlet.name, &taken));
         let vizlet = copy.vizlet.clone();
         self.load(copy);
-        Some(vizlet)
+        vizlet
+    }
+
+    /// The Synapse, Engram, Kinesis or NeuroNode a node is; `None` for any other node.
+    pub fn part(&self, node: &NodeKind) -> Option<Part> {
+        match node {
+            NodeKind::Device(_) | NodeKind::Source(_) => None,
+            NodeKind::Synapse(id) => self.synapse(*id).cloned().map(Part::Synapse),
+            NodeKind::Engram(id) => self.engram(*id).cloned().map(Part::Engram),
+            NodeKind::Kinesis(id) => self.kinesis(*id).cloned().map(Part::Kinesis),
+            NodeKind::NeuroNode(id) => self.neuronode(*id).cloned().map(Part::NeuroNode),
+        }
     }
 
     /// The loaded Vizlet `item` belongs to; `None` for a part no graph uses, such as one whose

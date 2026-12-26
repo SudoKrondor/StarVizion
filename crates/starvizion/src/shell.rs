@@ -15,6 +15,7 @@ pub enum View {
 /// The Editor's right panel tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RightTab {
+    Library,
     #[default]
     SelectedNode,
     VizletWindow,

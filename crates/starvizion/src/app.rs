@@ -9,6 +9,8 @@
 //! [`eframe::App::logic`], which runs even while the main window is minimised; a window is
 //! redrawn only when what it shows changed.
 
+mod user_library;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,12 +21,12 @@ use eframe::egui::{
 };
 use starvizion_input::InputThread;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Item, Library, Loaded, SaveStatus, Vizlet, VizletId,
-    WholeVizlet,
+    Autosave, Database, DatabaseError, Item, ItemId, Library, Loaded, SaveStatus, UserLibrary,
+    Vizlet, VizletId, WholeVizlet,
 };
 use tracing::Level;
 
-use crate::card_pictures::CardPictures;
+use crate::card_pictures::{CardPictures, Shown};
 use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::LeftPane;
@@ -34,6 +36,7 @@ use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
 use crate::history::{Doing, Gestures, History, Way};
 use crate::input_sources::{self, InputSourcesState};
+use crate::library_panel::LibraryPanel;
 use crate::library_view::{LibraryAction, LibraryView};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
@@ -49,6 +52,8 @@ use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::unplugged::{self, UnpluggedDevice};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
+use user_library::ForSaved;
+
 use crate::{editor_view, pin_names, theme, ui_layout};
 
 pub struct StarVizionApp {
@@ -63,6 +68,10 @@ pub struct StarVizionApp {
     youtube: YouTubeChat,
     output_log: OutputLog,
     library: Library,
+    /// What the user saved to use again.
+    user_library: UserLibrary,
+    /// What waits for something in the User Library to be read, in the order asked for.
+    saved_waiting: Vec<(ItemId, ForSaved)>,
     /// What reads and saves, or why the database could not be opened. The editor works without.
     autosave: Result<Autosave, DatabaseError>,
     database_path: PathBuf,
@@ -76,6 +85,8 @@ pub struct StarVizionApp {
     to_rename: HashMap<VizletId, String>,
     /// To be duplicated once they are loaded.
     to_duplicate: HashSet<VizletId>,
+    /// To be saved to the User Library once they are loaded.
+    to_save: HashSet<VizletId>,
     /// To be deleted once they are loaded, so that Undo has all of them.
     to_delete: HashSet<VizletId>,
     history: History,
@@ -89,6 +100,7 @@ pub struct StarVizionApp {
     name_problems: Vec<Problem>,
     graph_editor: GraphEditor,
     library_view: LibraryView,
+    library_panel: LibraryPanel,
     /// The still pictures on the Vizlets' cards.
     card_pictures: CardPictures,
     /// The last frame showed the LIBRARY: the pictures are taken as it opens.
@@ -187,6 +199,8 @@ impl StarVizionApp {
             youtube: YouTubeChat::load(&folders),
             output_log,
             library: Library::default(),
+            user_library: UserLibrary::default(),
+            saved_waiting: Vec::new(),
             autosave: Err(DatabaseError::Failed("it is not open yet".to_owned())),
             database_path: folders.database(),
             new_database_failed: None,
@@ -194,6 +208,7 @@ impl StarVizionApp {
             to_open: None,
             to_rename: HashMap::new(),
             to_duplicate: HashSet::new(),
+            to_save: HashSet::new(),
             to_delete: HashSet::new(),
             history: History::default(),
             gestures: Gestures::default(),
@@ -203,6 +218,7 @@ impl StarVizionApp {
             name_problems: Vec::new(),
             graph_editor: GraphEditor::default(),
             library_view: LibraryView::default(),
+            library_panel: LibraryPanel::default(),
             card_pictures: CardPictures::start(context, Arc::clone(&fonts)),
             library_showed: false,
             windows: VizletWindows::new(own_windows, Arc::clone(&fonts)),
@@ -241,6 +257,7 @@ impl StarVizionApp {
             Ok(opened) => {
                 let Opened {
                     library,
+                    saved,
                     autosave,
                     shown,
                     names,
@@ -248,6 +265,7 @@ impl StarVizionApp {
                     name_problems,
                 } = opened;
                 self.library = library;
+                self.user_library = saved;
                 self.autosave = Ok(autosave);
                 self.windows.start_with(shown);
                 self.names = DeviceNames::new(names);
@@ -312,11 +330,13 @@ impl StarVizionApp {
         for loaded in arrived {
             self.vizlet_loaded(loaded);
         }
+        self.take_saved();
         let in_use: HashSet<VizletId> = self
             .loaded_vizlets()
             .chain(self.to_open)
             .chain(self.to_rename.keys().copied())
             .chain(self.to_duplicate.iter().copied())
+            .chain(self.to_save.iter().copied())
             .chain(self.to_delete.iter().copied())
             .collect();
         self.asked.retain(|id| in_use.contains(id));
@@ -377,6 +397,10 @@ impl StarVizionApp {
         if self.to_duplicate.remove(&id) {
             self.gestures.single();
             self.duplicate_vizlet(id);
+        }
+        if self.to_save.remove(&id) {
+            self.gestures.single();
+            self.save_vizlet(id);
         }
         if self.to_delete.remove(&id) {
             self.gestures.single();
@@ -522,6 +546,9 @@ impl StarVizionApp {
             self.names.put_back(names);
             self.names_changed(By::Itself);
         }
+        for (id, saved) in restored.saved {
+            self.put_back_saved(id, saved);
+        }
         for (id, vizlet) in restored.vizlets {
             match vizlet {
                 Some(vizlet) => self.put_back(vizlet),
@@ -657,15 +684,20 @@ impl StarVizionApp {
     fn library(&mut self, ui: &mut Ui) {
         let autosave = self.autosave.as_ref().ok();
         let pictures = &mut self.card_pictures;
-        let picture_of = &mut |id| pictures.of(id, autosave);
+        let picture_of = &mut |shown: Shown<'_>| pictures.shown(shown, autosave);
         let (library, windows) = (&self.library, &self.windows);
-        match self.library_view.show(ui, library, windows, picture_of) {
+        let panel = (&mut self.library_panel, &self.user_library);
+        let view = &mut self.library_view;
+        match view.show(ui, library, windows, panel, picture_of) {
             Some(LibraryAction::New) => self.create_vizlet(),
             Some(LibraryAction::Open(id)) => self.open_in_editor(id),
             Some(LibraryAction::Show(id, on)) => self.switch(id, on),
             Some(LibraryAction::Duplicate(id)) => self.duplicate_vizlet(id),
             Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
             Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
+            Some(LibraryAction::Save(id)) => self.save_vizlet(id),
+            Some(LibraryAction::Panel(action)) => self.panel_action(action),
+            Some(LibraryAction::Dropped(card, column)) => self.dropped_on(&card, column),
             None => {}
         }
     }
@@ -849,6 +881,7 @@ impl StarVizionApp {
         let mut open_window_tab = false;
         let mut changed = Vec::new();
         let mut selected_node_shown = false;
+        let (mut save, mut in_panel) = (None, None);
         let tab = self.graph_editor.focused_tab();
         let (shell, widths) = (&mut self.shell, &mut self.panel_widths);
         editor_view::show(ui, tab, shell, widths, |ui, part| match part {
@@ -871,6 +904,12 @@ impl StarVizionApp {
                 let (library, fonts) = (&mut self.library, &self.fonts);
                 changed.extend(self.graph_editor.show(ui, library, signals, names, fonts));
             }
+            EditorPart::Library => {
+                let autosave = self.autosave.as_ref().ok();
+                let pictures = &mut self.card_pictures;
+                let picture_of = &mut |shown: Shown<'_>| pictures.shown(shown, autosave);
+                in_panel = self.library_panel.show(ui, &self.user_library, picture_of);
+            }
             EditorPart::SelectedNode => {
                 selected_node_shown = true;
                 let edits = self.graph_editor.selected_node(
@@ -882,6 +921,7 @@ impl StarVizionApp {
                 );
                 changed.extend(edits.items);
                 open_window_tab |= edits.open_window_tab;
+                save = edits.save;
             }
             EditorPart::VizletWindow => {
                 let windows = &self.windows;
@@ -899,6 +939,15 @@ impl StarVizionApp {
             self.shell.right_tab = RightTab::VizletWindow;
         }
         self.show_created();
+        if let Some((part, size)) = save {
+            self.save_part(&part, size);
+        }
+        if let Some(action) = in_panel {
+            self.panel_action(action);
+        }
+        if let Some(dropped) = self.graph_editor.take_dropped_card() {
+            self.use_in_editor(&dropped.card, dropped.at);
+        }
     }
 }
 
@@ -1310,12 +1359,13 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 mod tests {
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
-    use starvizion_model::{Engram, GraphPosition, NodeKind, Preset};
+    use starvizion_model::{Engram, GraphPosition, NodeKind, Preset, Saved, SavedKind};
 
     use super::*;
     use crate::engram_rows::{self, Place};
     use crate::graph_editor::grip_id;
     use crate::graph_view::Source;
+    use crate::library_panel::PanelAction;
     use crate::settings_file::tests::Folder;
 
     /// The whole app without controllers, its database in a folder of its own.
@@ -1466,6 +1516,238 @@ mod tests {
         }
     }
 
+    /// Everything around the Library: saving, using, renaming, deleting.
+    impl Bench {
+        /// Drags what is called `text` to `to`.
+        fn drag(&mut self, text: &str, to: Pos2) {
+            let from = self.place_of(text);
+            self.frame(vec![Event::PointerMoved(from)]);
+            self.button(from, true);
+            for step in [0.3, 0.7, 1.0] {
+                self.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+            }
+            self.button(to, false);
+            self.frame(Vec::new());
+        }
+
+        fn double_click(&mut self, text: &str) {
+            // WHY: a click just before would make this the second and third.
+            self.time += 1.0;
+            let pos = self.place_of(text);
+            self.frame(vec![Event::PointerMoved(pos)]);
+            for pressed in [true, false, true, false] {
+                self.button(pos, pressed);
+            }
+            self.frame(Vec::new());
+        }
+
+        fn has_text(&self, text: &str) -> bool {
+            self.texts.iter().any(|(shown, _)| shown.contains(text))
+        }
+
+        /// What is in the Library now, read from the database.
+        fn saved(&mut self) -> Vec<Saved> {
+            let ids: Vec<ItemId> = self.app.user_library.saved().iter().map(|s| s.id).collect();
+            self.app.autosave = Err(DatabaseError::Failed("closed".to_owned()));
+            let mut database = Database::open(&self.app.database_path).unwrap();
+            let read = ids.iter().map(|&id| database.read_saved(id).unwrap().saved);
+            let read = read.collect();
+            drop(database);
+            self.app = started(&self.context, &self.folder);
+            self.frame(Vec::new());
+            read
+        }
+
+        fn is_idle(app: &StarVizionApp) -> bool {
+            app.saved_waiting.is_empty()
+        }
+
+        fn vizlets(&self) -> usize {
+            self.app.library.vizlet_names().count()
+        }
+
+        /// A Vizlet with an Engram, off and saved to the Library, seen in the LIBRARY.
+        fn with_a_saved_vizlet(name: &str) -> (Bench, VizletId) {
+            let mut bench = Bench::new(name);
+            let id = bench.vizlet();
+            bench.click("+ Engram");
+            bench.press(Modifiers::NONE, Key::Enter);
+            bench.rename(id, "Gauge");
+            bench.click("LIBRARY");
+            bench.app.gestures.single();
+            bench.app.save_vizlet(id);
+            bench.frame(Vec::new());
+            (bench, id)
+        }
+    }
+
+    #[test]
+    fn a_vizlet_card_dropped_on_vizlets_makes_one_that_a_double_click_opens() {
+        let (mut bench, id) = Bench::with_a_saved_vizlet("library-drop");
+        assert_eq!(bench.app.user_library.saved().len(), 1);
+        bench.app.delete_vizlet(id);
+        bench.frame(Vec::new());
+        assert_eq!(bench.vizlets(), 0, "and the Library's is still there");
+
+        bench.drag("Gauge", pos2(200.0, 600.0));
+        bench.until(|app| app.library.vizlet_names().count() == 1);
+
+        let (new, _) = bench.app.library.vizlet_names().next().unwrap();
+        assert_ne!(new, id);
+        assert!(!bench.app.windows.is_shown(new), "off until switched on");
+        bench.double_click("Gauge");
+        bench.until(|app| app.library.vizlet(new).is_some());
+        assert_eq!(bench.app.shell.view, View::Editor);
+        assert_eq!(bench.nodes(new).len(), 1);
+
+        bench.undo();
+        assert_eq!(bench.vizlets(), 0);
+        assert_eq!(bench.app.user_library.saved().len(), 1);
+    }
+
+    #[test]
+    fn an_engram_card_dropped_on_vizlets_and_a_vizlet_on_holoframes_are_refused() {
+        let (mut bench, _) = Bench::with_a_saved_vizlet("library-refused");
+        bench.app.library_panel.accepted();
+        let last = |bench: &Bench| {
+            let mut texts = bench.texts.iter().rev();
+            texts.find(|(text, _)| text == "Gauge").unwrap().1
+        };
+        let from = last(&bench);
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.button(from, true);
+        bench.frame(vec![Event::PointerMoved(pos2(900.0, 600.0))]);
+        bench.frame(vec![Event::PointerMoved(pos2(800.0, 600.0))]);
+        bench.button(pos2(800.0, 600.0), false);
+        bench.frame(Vec::new());
+        assert!(bench.has_text("Gauge is a Vizlet. Drop it on Vizlets."));
+
+        bench.click("Template");
+        bench.click("Nodes");
+        bench.drag("Ellipse", pos2(200.0, 600.0));
+        let refused = "Ellipse is an Engram. It goes inside a Vizlet, in the EDITOR.";
+        assert!(bench.has_text(refused));
+        assert_eq!(bench.vizlets(), 1);
+    }
+
+    #[test]
+    fn a_copy_and_what_is_in_the_library_never_change_each_other() {
+        let (mut bench, id) = Bench::with_a_saved_vizlet("library-apart");
+        bench.app.open_in_editor(id);
+        bench.frame(Vec::new());
+        bench.click("+ Synapse");
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.rename(id, "Changed");
+
+        let saved = bench.saved();
+        let [Saved::Vizlet(whole)] = saved.as_slice() else {
+            panic!("one Vizlet was saved: {saved:?}");
+        };
+        assert_eq!(whole.vizlet.name, "Gauge");
+        assert_eq!(whole.vizlet.graph.nodes().len(), 1);
+
+        let item = whole.vizlet.id().into();
+        bench
+            .app
+            .panel_action(PanelAction::Rename(item, "Dial".to_owned()));
+        bench.until(Bench::is_idle);
+        bench.app.panel_action(PanelAction::Delete(item));
+        bench.until(Bench::is_idle);
+        assert!(bench.app.user_library.saved().is_empty());
+        assert_eq!(bench.name(id).as_deref(), Some("Changed"));
+        assert_eq!(bench.nodes(id).len(), 2);
+    }
+
+    #[test]
+    fn saving_renaming_and_deleting_in_the_library_are_undone_and_redone() {
+        let (mut bench, _) = Bench::with_a_saved_vizlet("library-undo");
+        let names = |bench: &Bench| -> Vec<String> {
+            let saved = bench.app.user_library.saved().iter();
+            saved.map(|saved| saved.name.clone()).collect()
+        };
+        let item = bench.app.user_library.saved()[0].id;
+        bench
+            .app
+            .panel_action(PanelAction::Rename(item, "Dial".to_owned()));
+        bench.until(Bench::is_idle);
+        bench.app.panel_action(PanelAction::Delete(item));
+        bench.until(Bench::is_idle);
+        assert!(names(&bench).is_empty());
+
+        bench.undo();
+        assert_eq!(names(&bench), ["Dial"]);
+        bench.undo();
+        assert_eq!(names(&bench), ["Gauge"]);
+        bench.undo();
+        assert!(names(&bench).is_empty());
+        assert_eq!(bench.vizlets(), 1);
+        for expected in [&["Gauge"][..], &["Dial"], &[]] {
+            bench.press(Modifiers::COMMAND, Key::Y);
+            assert_eq!(names(&bench), expected);
+        }
+
+        bench.undo();
+        let saved = bench.saved();
+        assert_eq!(saved.len(), 1, "and it is in the database again");
+        assert_eq!(saved[0].name(), "Dial");
+    }
+
+    #[test]
+    fn a_template_goes_on_the_graph_where_it_is_dropped_and_has_no_menu() {
+        let mut bench = Bench::new("library-template");
+        bench.click("EDITOR");
+        assert!(bench.has_text("Search library…"), "with no Vizlet open");
+        bench.click("Nodes");
+        assert!(!bench.has_text("···"), "a template has no menu");
+        bench.double_click("Ellipse");
+        assert!(bench.has_text("Ellipse is an Engram. Open a Vizlet first."));
+
+        let id = bench.vizlet();
+        bench.click("Library · Selected Node · Vizlet Window");
+        bench.click("Library");
+        bench.drag("Ellipse", pos2(600.0, 400.0));
+        bench.double_click("Ellipse");
+        let labels = |bench: &Bench| -> Vec<String> {
+            let library = &bench.app.library;
+            let graph = &library.vizlet(id).unwrap().graph;
+            let nodes = graph.nodes().iter();
+            nodes.map(|node| graph.label(node.id, library)).collect()
+        };
+        assert_eq!(labels(&bench).len(), 2);
+        assert_ne!(labels(&bench)[0], labels(&bench)[1]);
+        let nodes = bench.nodes(id);
+        assert_ne!(nodes[0], nodes[1], "one where dropped, one in the middle");
+        bench.undo();
+        assert_eq!(labels(&bench), ["Ellipse"]);
+    }
+
+    #[test]
+    fn a_node_saved_from_selected_node_is_there_after_a_restart() {
+        let mut bench = Bench::new("library-node");
+        let id = bench.vizlet();
+        bench.click("+ Kinesis");
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.click("Library · Selected Node · Vizlet Window");
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let node = graph.nodes()[0].id;
+        bench.app.graph_editor.show_node(id, node);
+        bench.frame(Vec::new());
+        bench.click("Save to Library");
+        assert!(bench.has_text("···"), "its card shows at once");
+
+        bench.restart();
+        let saved = bench.app.user_library.saved();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(
+            (saved[0].kind, saved[0].name.as_str()),
+            (SavedKind::Kinesis, "New Kinesis")
+        );
+        let card = saved[0].clone();
+        bench.app.panel_action(PanelAction::Use(card));
+        bench.until(Bench::is_idle);
+        assert_eq!(bench.nodes(id).len(), 2);
+    }
+
     #[test]
     fn a_node_added_and_dragged_goes_back_in_two_steps() {
         let mut bench = Bench::new("undo-drag");
@@ -1601,7 +1883,7 @@ mod tests {
         let formula = engram_rows::starcalc_id(&before);
         if bench.context.read_response(formula).is_none() {
             // The right column starts folded.
-            bench.click("Selected Node · Vizlet Window");
+            bench.click("Library · Selected Node · Vizlet Window");
             for _ in 0..4 {
                 bench.frame(Vec::new());
             }

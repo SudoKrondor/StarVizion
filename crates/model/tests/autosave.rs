@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
-use starvizion_model::{Autosave, Database, Delays, SaveStatus};
+use starvizion_model::{Autosave, Database, Delays, Kinesis, Part, SaveStatus, Saved};
 
 /// Long enough that nothing is written before the test drops the Autosave.
 const NEVER: Delays = Delays {
@@ -189,4 +189,34 @@ fn a_picture_read_back_is_the_latest_one_saved_or_not() {
     autosave.vizlet_changed(stick.whole());
     autosave.picture_changed(id, vec![7]);
     assert_eq!(load(), Some(vec![7]));
+}
+
+#[test]
+fn a_saved_thing_is_read_as_it_was_handed_over_saved_or_not_and_can_come_back() {
+    let folder = TempFolder::new();
+    let database = Database::open(&folder.database()).unwrap();
+    let (asked, answered) = mpsc::channel();
+    let report = move |_: &SaveStatus| asked.send(()).unwrap_or_default();
+    let autosave = Autosave::start(database, NEVER, report).unwrap();
+    let load = |id| {
+        autosave.load_saved(id);
+        loop {
+            answered.recv_timeout(PATIENCE).unwrap();
+            if let Some(loaded) = autosave.loaded_saved().next() {
+                break loaded.saved.map(|read| read.saved);
+            }
+        }
+    };
+    let swing = Saved::Part(Box::new(Part::Kinesis(Kinesis::new("Swing"))));
+
+    assert!(load(swing.id()).is_err());
+    autosave.saved_changed(swing.clone());
+    assert_eq!(load(swing.id()).unwrap(), swing);
+    autosave.delete(swing.id());
+    assert!(load(swing.id()).is_err());
+    autosave.saved_changed(swing.clone());
+    drop(autosave);
+
+    let mut reopened = Database::open(&folder.database()).unwrap();
+    assert_eq!(reopened.read_saved(swing.id()).unwrap().saved, swing);
 }

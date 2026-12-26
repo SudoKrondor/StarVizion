@@ -13,7 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use eframe::egui::Id;
-use starvizion_model::{DeviceNaming, VizletId, WholeVizlet};
+use starvizion_model::{DeviceNaming, ItemId, Saved, VizletId, WholeVizlet};
 
 /// How many steps are kept. The oldest go first.
 const KEPT: usize = 500;
@@ -36,6 +36,7 @@ pub struct History {
 #[derive(Default)]
 struct Step {
     vizlets: Vec<VizletChange>,
+    saved: Vec<SavedChange>,
     names: Option<NamesChange>,
 }
 
@@ -44,6 +45,13 @@ struct VizletChange {
     id: VizletId,
     before: Option<Arc<WholeVizlet>>,
     after: Option<Arc<WholeVizlet>>,
+}
+
+/// Something in the User Library before and after a step; `None` where there was none.
+struct SavedChange {
+    id: ItemId,
+    before: Option<Arc<Saved>>,
+    after: Option<Arc<Saved>>,
 }
 
 struct NamesChange {
@@ -56,6 +64,8 @@ struct NamesChange {
 pub struct Restored {
     /// Each Vizlet as it is to be; `None` for one that is to go.
     pub vizlets: Vec<(VizletId, Option<WholeVizlet>)>,
+    /// The same of each thing in the User Library.
+    pub saved: Vec<(ItemId, Option<Saved>)>,
     pub names: Option<Vec<DeviceNaming>>,
 }
 
@@ -90,6 +100,21 @@ impl History {
                 before,
                 after: now,
             }),
+        }
+        self.drop_empty_step();
+    }
+
+    /// The user saved something to the User Library, renamed it there, or deleted it: `before` and
+    /// `after` are the same thing, one of them `None` if it was not there.
+    pub fn saved_changed(&mut self, before: Option<Saved>, after: Option<Saved>, gesture: Gesture) {
+        let Some(id) = before.as_ref().or(after.as_ref()).map(Saved::id) else {
+            return;
+        };
+        let (before, after) = (before.map(Arc::new), after.map(Arc::new));
+        let step = self.step(gesture);
+        match step.saved.iter_mut().find(|change| change.id == id) {
+            Some(change) => change.after = after,
+            None => step.saved.push(SavedChange { id, before, after }),
         }
         self.drop_empty_step();
     }
@@ -136,8 +161,9 @@ impl History {
         };
         step.vizlets
             .retain(|change| !same(change.before.as_deref(), change.after.as_deref()));
+        step.saved.retain(|change| change.before != change.after);
         step.names.take_if(|change| change.before == change.after);
-        if step.vizlets.is_empty() && step.names.is_none() {
+        if step.vizlets.is_empty() && step.saved.is_empty() && step.names.is_none() {
             self.undo.pop_back();
             self.growing = None;
         }
@@ -153,9 +179,14 @@ impl History {
             .vizlets
             .first()
             .and_then(|change| change.after.as_ref().or(change.before.as_ref()));
-        Some(match whole {
-            Some(whole) => format!("\"{}\"", whole.vizlet.name),
-            None => "the names of devices".to_owned(),
+        let saved = step
+            .saved
+            .first()
+            .and_then(|change| change.after.as_ref().or(change.before.as_ref()));
+        Some(match (whole, saved) {
+            (Some(whole), _) => format!("\"{}\"", whole.vizlet.name),
+            (None, Some(saved)) => format!("\"{}\" in the Library", saved.name()),
+            (None, None) => "the names of devices".to_owned(),
         })
     }
 
@@ -176,6 +207,14 @@ impl History {
                 }
             }
             restored.vizlets.push((change.id, vizlet));
+        }
+        for change in &step.saved {
+            let saved = match way {
+                Way::Undo => &change.before,
+                Way::Redo => &change.after,
+            };
+            let saved = saved.as_deref().cloned();
+            restored.saved.push((change.id, saved));
         }
         if let Some(change) = &step.names {
             let names = match way {
