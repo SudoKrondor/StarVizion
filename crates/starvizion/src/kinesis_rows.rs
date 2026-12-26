@@ -13,7 +13,7 @@ use starvizion_starcalc::VizletSize;
 use crate::engram_rows::{Place, Switches};
 use crate::graph_editor::units_button;
 use crate::number_box::{self, Numbers};
-use crate::synapse_rows::{half_window, kinesis_label};
+use crate::synapse_rows::{axis_label, half_window};
 use crate::theme;
 
 const TRANSFORM: [&str; 5] = [
@@ -86,7 +86,7 @@ impl KinesisRows {
                     ui.label(if section == Section::Pivot {
                         field.trim_start_matches("Pivot").to_owned()
                     } else {
-                        kinesis_label(field)
+                        axis_label(field)
                     });
                     ui.horizontal(|ui| self.number(ui, kinesis, field));
                     switches.end_row(ui, field);

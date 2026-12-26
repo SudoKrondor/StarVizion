@@ -93,6 +93,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows`: the rows of TRANSFORM and PIVOT, the same on the node and in Selected Node | 9 |
 | `crates/starvizion/src/graph_editor/kinesis_node.rs` | The Kinesis's node, where it may be plugged in, and `SecondKinesis`: the question | 9 |
 | `crates/starvizion/src/synapse_rows.rs` | `convert_typed_positions`: a number typed on a row, in its new units | 9 |
+| `crates/starcalc/src/engram_formula.rs` | `EngramSettings`: the settings an Engram's formulas may read; `EngramFormula::reads` | 22a |
+| `crates/model/src/point.rs`, `database/upgrades/0010__point_formulas.sql` | `Point` and `Coordinate`: a number or a formula; `point_of_coordinate`: `P5` for `P5X` | 22a |
+| `crates/model/src/engram.rs` | `Engram::number`, `set_number`, `set_formula`, `set_result`: a setting or a coordinate by name; `points`, `point_name` | 22a |
+| `crates/starvizion/src/engram_formulas.rs` | `EngramFormulas`: an Engram's formulas compiled once, in the order they need each other, and the circles; `worked_out` | 22a |
 
 ## Open questions
 
@@ -113,7 +117,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 5 | 3b Choosing another, missing and unplugged devices | 26a Settings and themes, then 26b Problems and Ctrl+F | |
 | 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
 | 7 | 33 Undo and Redo, **alone** | | |
-| 8 | 9 Kinesis | 22 Shape formulas | 28 Library |
+| 8 | 9 Kinesis | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
 | 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 24 Grids | 17 Gradient |
@@ -138,6 +142,28 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 22a built. Slice 22 was too big for one session, so Krondor approved splitting it. All tests pass. Not started on a
+  screen yet. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): the X and Y boxes of a Path and a Line, on the node and in
+  Selected Node, in each theme; typing `Height * 2` on a Rectangle's Width and then dragging Height; a stick on one point; a wrong formula,
+  red and in Problems.
+  - Decided (Krondor, approving the plan): "How maths on an Engram's own settings is built" in
+    [D67](../DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look). **All of it is (ours), so Alan can change it.**
+  - **Tell Alan before he starts this build:** the database is converted, and copied first; an older build does not open it. The upgrade was
+    tested on a database made by a test, not on a copy of a real one.
+  - "Must keep working", how each was checked: every preset, by the test from slice 9 that compares what is painted with recorded numbers;
+    formulas on Synapses, by their old tests; that nothing runs while a stick is still, by a test.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second
+    monitor, and OBS, and Linux. The Vizlet windows and how they are drawn were not changed.
+  - Changed tests: those that rebuild an older database also take out the two new columns; the Engram node's tests place the node higher, so
+    its lower rows are on the screen. No test was removed.
+  - Known limit: while a formula is typed in X, that box is wider, so Y moves to the right until Enter.
+  - **For slice 22b:** `EngramSettings` is where the names a user adds are read from. They must not be the same as a property's name, or
+    `engram_fields` in `synapse_check.rs` lists only one. They need a stored order. The sweep has `Expect::SweepPoint` and `t` in StarCalc
+    already, but no loop. Check the formulas shown for presets against `crates/render/src/form.rs`. Measure filling a shape of many points
+    before choosing the most `Steps`. `Section` needs a new entry for STARCALC. `Context::neuronode()` is only used by tests now.
+  - **For slice 23:** a point added or removed in the middle renumbers those after it, so their switches, Synapse rows and formulas
+    (`P5X`) have to move along. `Engram` has no way to add or remove a point yet.
 
 - 2026-12-25, slice 9 built. All tests pass. Not started on a screen yet: Claude had no way to look at it. **To be checked by hand** on
   Linux (Krondor) and on Windows (Alan): the Kinesis node and its cross in each theme; the nine dots; Fit / Pixels on the node and on the
@@ -768,14 +794,26 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ### Stage C. Editors
 
-#### 22. Editable shape formulas: **next**
+#### 22a. Formulas on an Engram's own values: **done** 2026-12-25, to be checked by hand
+
+*Slice 22 was split in two (Krondor, 2026-12-25).*
+
+**Today:** an Engram's number takes a formula on the Vizlet's size only, and a point cannot be seen or changed.
+**Produces:** maths on the Engram's other settings such as `Width = Radius * 2`, with the choice sign `? :`; the points of a Line and a Path on the node and in Selected Node, each X and Y a number or a formula; an In Synapse switch for each point. Time, Signals, `smooth()` and `rising()` are refused in an Engram, with a message that says to use a Synapse.
+**Removes or replaces:** Nothing.
+**Must keep working:** All presets look the same before and after. Formulas on Synapses, with time, `smooth()` and `rising()`, work as before.
+**Done when:** a setting follows another one, also while a Signal drives that one; settings that use each other in a circle are an error; a stick moves one point of a Path and leaves the others; a Path's points can switch from an upright to a lying layout.
+**Depends on:** 5, 6.
+
+#### 22b. Custom formula shape: **next**
 
 **Today:** planned as StarCalc 6.
-**Produces:** the read-only STARCALC section on the Engram's node (1.4). What StarCalc 6 describes, with `VizletWidth` and `VizletHeight` readable in a shape's formula, and lines such as `BendAmount = 20` that set an Engram's own properties, with maths on its other settings such as `Width = Radius * 2`, the choice sign `? :`, and formulas in a Path's points. An In Synapse switch for each Path point. Names the user adds to a custom shape's formula, each with a box and an In Synapse switch. Untouched presets keep their built-in drawing. Time, Signals, `smooth()` and `rising()` are refused in an Engram, with a message that says to use a Synapse.
+**Produces:** the read-only STARCALC section on the Engram's node (1.4). What StarCalc 6 describes: the **Custom formula** shape, its `x` and `y` over `t`, with `VizletWidth` and `VizletHeight` readable. Lines such as `BendAmount = 20` that set an Engram's own properties. Names the user adds to a custom shape's formula, each with a box and an In Synapse switch. `walkx()` and `walky()`. Untouched presets keep their built-in drawing.
+**Approved with the plan of 22** (Krondor, 2026-12-25; all **(ours)**, Alan can change them): the text is typed in a plain field in Selected Node, and a preset's formula is read only until slice 23; `t` always goes from 0 to 1, with a `Steps` setting; the section says that rounded corners are not in the formula of a Rectangle or Polygon; an open custom shape has a `Thickness`; a wrong custom formula draws nothing and is listed in Problems.
 **Removes or replaces:** Nothing. An untouched preset keeps its built-in drawing.
-**Must keep working:** All presets look the same before and after. Formulas on Synapses, with time, `smooth()` and `rising()`, work as before.
-**Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a stick moves one point of a Path and leaves the others, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, a Path's points can switch from an upright to a lying layout, and a property set in the text is the same value as on the node.
-**Depends on:** 5, 6.
+**Must keep working:** All presets look the same before and after. Formulas on Synapses and on an Engram's own numbers work as before.
+**Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, and a property set in the text is the same value as on the node.
+**Depends on:** 22a.
 
 #### 23. Engram editor: todo
 
@@ -783,7 +821,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Removes or replaces:** Nothing. The Engram can still be changed on its node and in the panel.
 **Must keep working:** The Vizlet's tab, its graph and its zoom. The Vizlet's window shows every change at once. An Engram that feeds two Synapses changes in both.
 **Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; the preview's window can be made tall or wide to test formulas; every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
-**Depends on:** 4, 7, 10, 22, 26.
+**Depends on:** 4, 7, 10, 22b, 26.
 
 #### 24. Grids: todo
 
@@ -856,7 +894,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Removes or replaces:** Nothing.
 **Must keep working:** Vizlets of the user are never changed when the templates are added or replaced.
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
-**Depends on:** 3b, 14, 20, 22, 23, 24, 28.
+**Depends on:** 3b, 14, 20, 22b, 23, 24, 28.
 
 #### 30. New Vizlet from template: todo
 
@@ -956,7 +994,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
 | `source_fields`, `neuronodes` | What a node of that kind has |
 | `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists. `synapse_rows` has the Signals on its property rows |
-| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others. It has its formula, if it has one |
+| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others. It has its formula, if it has one, and so has each point's X and Y |
 | `engram_in_synapse` | One property of an Engram whose In Synapse switch is on |
 | `devices`, `signal_names` | A device the user has had, with its model, name and icon; one Signal's name |
 
@@ -1012,7 +1050,7 @@ The settings are in columns now (D77), so the JSON is made from the rows. An exp
 | Model 4, export and import | Slice 36, on top of the database. A device stays as a marked node with its information, not as an empty placeholder (slice 3b) |
 | Model 6 | Names go to slice 2, version stamps to slice 3, fresh ids for a clash to slice 36 |
 | Model 7 | Replaced by slice 3, the database |
-| StarCalc 6 | Slice 22 |
+| StarCalc 6 | Slice 22b |
 | Synapse Copies plan | Dropped. Slice 20 has the new design |
 
 ## Out of scope

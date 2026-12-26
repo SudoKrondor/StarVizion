@@ -15,10 +15,10 @@ use crate::graph::NodeId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::PinId;
 use crate::{
-    CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId, GameModeId,
-    Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Kinesis, KinesisId, Line,
-    Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point, Port,
-    Rgba, RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots,
+    CaptureBackground, Coordinate, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
+    GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Kinesis, KinesisId,
+    Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point,
+    Port, Rgba, RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots,
     SourceSignal, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary,
     WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
@@ -569,10 +569,17 @@ impl Place<'_> {
     }
 
     fn shape(&self) -> Result<Shape, RowError> {
-        let points = self.list("SELECT x, y FROM engram_points", |row| {
+        let columns = "SELECT x, x_formula, y, y_formula FROM engram_points";
+        let points = self.list(columns, |row| {
+            let coordinate = |column| -> Result<Coordinate, RowError> {
+                Ok(Coordinate {
+                    value: row.get(column)?,
+                    formula: row.get(column + 1)?,
+                })
+            };
             Ok(Point {
-                x: row.get(0)?,
-                y: row.get(1)?,
+                x: coordinate(0)?,
+                y: coordinate(2)?,
             })
         })?;
         let columns = "SELECT shape, end_caps, text, font, alignment, grows FROM engrams";
@@ -580,15 +587,12 @@ impl Place<'_> {
             let shape: String = row.get(0)?;
             Ok(match shape.as_str() {
                 words::LINE => {
-                    let &[start, end] = points.as_slice() else {
-                        return Err(RowError::Invalid(format!(
-                            "a Line has 2 points, not {}",
-                            points.len()
-                        )));
-                    };
+                    let points = points.try_into().map_err(|points: Vec<Point>| {
+                        let found = points.len();
+                        RowError::Invalid(format!("a Line has 2 points, not {found}"))
+                    })?;
                     Shape::Line(Line {
-                        start,
-                        end,
+                        points,
                         end_caps: word(row, 1)?,
                     })
                 }

@@ -1554,6 +1554,35 @@ mod tests {
     }
 
     #[test]
+    fn a_formula_on_a_point_is_undone_and_redone() {
+        let mut bench = Bench::new("undo-point");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let engram = |bench: &Bench| {
+            let whole = bench.app.library.whole_vizlet(id).unwrap();
+            whole.engrams[0].clone()
+        };
+        let mut path = engram(&bench);
+        path.apply_preset(starvizion_model::Preset::named("Path").unwrap());
+        let before = path.clone();
+        let mut after = path.clone();
+        after.set_formula("P2X", "Thickness * 3");
+        for edited in [path, after.clone()] {
+            bench.app.gestures.single();
+            bench.app.library.insert_engram(edited.clone());
+            bench
+                .app
+                .library_changed(vec![Item::Engram(edited)], By::User);
+            bench.frame(Vec::new());
+        }
+        bench.app.go(Way::Undo);
+        assert_eq!(engram(&bench), before);
+        bench.app.go(Way::Redo);
+        assert_eq!(engram(&bench), after);
+    }
+
+    #[test]
     fn a_vizlet_that_was_on_is_on_again_and_a_new_one_goes_with_undo() {
         let mut bench = Bench::new("undo-new");
         let id = bench.vizlet();

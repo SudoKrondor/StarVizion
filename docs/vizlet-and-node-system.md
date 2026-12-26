@@ -131,7 +131,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 ### Shape Presets
 
-*For 0.5 the shapes, their settings, starting values and native drawing stand. What changes: the anchors went to Kinesis, so the Bar grows from its centre (slice 9, built 2026-12-25); gradients go to Glia (slice 17); settings picked from a list, such as End caps, can be driven (slice 7); single points can be driven (slice 22); Grid is built (slice 24).*
+*For 0.5 the shapes, their settings, starting values and native drawing stand. What changes: the anchors went to Kinesis, so the Bar grows from its centre (slice 9, built 2026-12-25); gradients go to Glia (slice 17); settings picked from a list, such as End caps, can be driven (slice 7); single points can be driven (slice 22a, built 2026-12-25); Grid is built (slice 24).*
 
 *Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).* **Every shape** has Fill (on/off), Outline thickness, Colour, Glow and Anchor X/Y. Fifteen shapes cover the familiar ones through their settings (Alan folded his first list of 31 into 14 the same evening, then split Path from Line):
 
@@ -202,7 +202,7 @@ A Path's points are placed in a small drawing area in the Engram editor. Text (f
 
 ### Parametric Primitive
 
-> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22 of the [refactor brief](build-plan/refactor.md): this is the **Custom formula** shape. It reads only its own settings and names, the Vizlet's width and height, functions and signs. It reads no inputs, Variables or time: anything that moves goes through a Synapse.
+> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22b of the [refactor brief](build-plan/refactor.md): this is the **Custom formula** shape. It reads only its own settings and names, the Vizlet's width and height, functions and signs. It reads no inputs, Variables or time: anything that moves goes through a Synapse.
 
 *The Parametric Engram is an open capability (D26): Alan expects it to draw a great deal more than the fixed shapes, and how far it goes is worked out as StarCalc grows.*
 

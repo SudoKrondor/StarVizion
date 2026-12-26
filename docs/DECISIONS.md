@@ -1715,11 +1715,25 @@ formulas, as in the mockup.
 **How reading the size is built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for Alan to change*)
 
 - The boxes of the shape's own numbers (Width, Radius) take a formula. Fill alpha and the outline's numbers stay plain.
-- A formula reads `VizletWidth`, `VizletHeight`, functions and signs. The Engram's own settings (`Radius * 2`) come with the
-  later Engram slices. Signals, `time`, `smooth()` and `rising()` are refused with a message.
+- A formula reads `VizletWidth`, `VizletHeight`, functions and signs. The Engram's own settings (`Radius * 2`) came with
+  slice 22a, below. Signals, `time`, `smooth()` and `rising()` are refused with a message.
 - The box shows ƒ and the number. It is not dragged or stepped; a click edits the formula, and a plain number replaces it.
 - A wrong formula stays, red, and is listed in Problems. What is drawn is the number the box had when it was typed.
 - It is worked out when the window's size or the Engram changes, never every frame, and makes nothing Live.
+
+**How maths on an Engram's own settings is built** (*2026-12-25, Refactor slice 22a, Krondor approving the plan; our picks, for Alan
+to change*)
+
+- A formula also reads the Engram's own settings by name, the on/off ones too: `Radius * 2`, `RoundedCorners ? 9 : 4`. It does not
+  read the look or a point.
+- **Settings that use each other in a circle** are an error on each of them, which names the circle. Each keeps the number it had.
+- **While a Signal drives a setting, the formulas that read it follow,** in that Synapse and in those after it. A number that is
+  driven itself does not follow. If a formula has no number then, what is drawn is the number it has without the Signal, and
+  Problems lists it.
+- **Points are on the node and in Selected Node,** a row each with a box for X and one for Y. Each takes a number or a formula.
+- **Names:** `P1X`, `P1Y`, `P2X` on a Path, counted from 1; `StartX`, `StartY`, `EndX`, `EndY` on a Line.
+- **One In Synapse switch for each point,** a Line's two included. It gives the rows "P5 X" and "P5 Y".
+- What is refused in an Engram says to use a Synapse.
 
 **Replaces:** glow, edge fade, edge line and overall opacity on the Engram (D26, D33, D37; edge line and its colour do not
 come back), the gradient there (D33, D41), the drop shadow there (D55), the two anchors (D33), the Bar growing from its

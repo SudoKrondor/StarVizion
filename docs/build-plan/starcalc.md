@@ -65,7 +65,7 @@ Settled 2026-11-27 and recorded in the design doc: function arity (`min`/`max` t
 Hand-off notes, newest first:
 
 - 2026-12-24 (Refactor slice 1, docs only). The [refactor brief](refactor.md) takes over from this one until 0.5. Slice 6 is
-  slice 22 there. Editable shape formulas, which D36 did not need yet, are needed now ([D76](../DECISIONS.md#d76-starcalc-in-both-editors)). No slice here is next.
+  slice 22b there. Editable shape formulas, which D36 did not need yet, are needed now ([D76](../DECISIONS.md#d76-starcalc-in-both-editors)). No slice here is next.
 
 - 2026-12-21, slice 7 done (taken before slice 6 at Krondor's request: YouTube chat Vizlets need text built).
   - Decided (Krondor, recorded in `docs/starcalc-expression-engine.md`, Text Values): `format()` sends halves away
@@ -356,9 +356,9 @@ Done when: tests cover `engram.<name>` parsing and its errors (`engram` alone, `
 an input, a local and `engram.<name>`, two Engrams getting their own results, slot fallback, and D41's three answers; and no allocation on
 repeated evaluation.
 
-### 6. Parametric sweep: **moved** to [Refactor 22](refactor.md)
+### 6. Parametric sweep: **moved** to [Refactor 22b](refactor.md)
 
-*Refactor 22 builds this and more. A shape reads no inputs or time, only its own settings and the Vizlet's size ([D76](../DECISIONS.md#d76-starcalc-in-both-editors)).*
+*Refactor 22b builds this and more. A shape reads no inputs or time, only its own settings and the Vizlet's size ([D76](../DECISIONS.md#d76-starcalc-in-both-editors)).*
 
 Produces: evaluating a Parametric primitive's `x(t)` and `y(t)` across a start value, an end value and a number
 of evenly spaced steps, with all other variables held constant within the frame. Output goes into a caller-owned

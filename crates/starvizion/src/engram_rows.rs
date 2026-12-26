@@ -12,10 +12,11 @@ use starvizion_model::{
     EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Look,
     PRESETS, Paint, Rgba, Setting, SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth,
+    point_of_coordinate,
 };
 use starvizion_starcalc::VizletSize;
 
-use crate::engram_formulas;
+use crate::engram_formulas::{self, WorkedOut};
 use crate::fonts::SystemFonts;
 use crate::number_box::{self, Entered, Formula, Numbers};
 use crate::theme;
@@ -63,9 +64,11 @@ impl EngramRows<'_> {
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
                 shape_choice(ui, engram);
-                for setting in engram.settings_mut() {
-                    self.setting_row(ui, setting, switches);
+                let now = engram_formulas::worked_out(engram, self.size);
+                for index in 0..engram.settings().len() {
+                    self.setting_row(ui, engram, index, &now, switches);
                 }
+                self.point_rows(ui, engram, &now, switches);
                 if engram.shape().text().is_some() {
                     style_row(ui, engram, switches);
                 }
@@ -88,8 +91,14 @@ impl EngramRows<'_> {
             return;
         }
         if engram.shape().kind() == ShapeKind::Points {
-            ui.weak("Its points are placed in the Engram editor, which comes later.");
+            ui.weak(
+                "Its points are in logical pixels from its own origin, X to the right and Y down.",
+            );
         }
+        ui.weak(
+            "A number can be a formula on its other settings and the Vizlet's size, such as \
+             VizletWidth / 2.",
+        );
         if matches!(engram.shape(), Shape::TextCanvas(_)) {
             ui.weak("Its words come only from the Canvas formula in a Synapse.");
         }
@@ -163,15 +172,24 @@ impl EngramRows<'_> {
         number_box::show(ui, self.id.with(label), value, numbers, None);
     }
 
-    /// A setting's row, by the name formulas read it by. The Style row has Bold and Italic.
-    fn setting_row(&self, ui: &mut Ui, setting: &mut Setting, switches: &mut Switches) {
+    /// The row of the setting at `index`, by the name formulas read it by. The Style row has Bold
+    /// and Italic. `now` is the Engram with its formulas worked out.
+    fn setting_row(
+        &self,
+        ui: &mut Ui,
+        engram: &mut Engram,
+        index: usize,
+        now: &WorkedOut,
+        switches: &mut Switches,
+    ) {
+        let setting = &mut engram.settings_mut()[index];
         let name = setting.name().to_owned();
         if STYLES.iter().any(|(style, _)| *style == name) {
             return;
         }
         ui.monospace(&name);
         match setting.value() {
-            SettingValue::Number(value) => self.setting_number(ui, setting, value),
+            SettingValue::Number(_) => self.number_or_formula(ui, engram, &name, now),
             SettingValue::OnOff(mut on) => {
                 ui.checkbox(&mut on, "");
                 set(setting, SettingValue::OnOff(on));
@@ -180,43 +198,64 @@ impl EngramRows<'_> {
         switches.end_row(ui, &name);
     }
 
-    /// The box of a setting that is a number, `stored` or what its formula gives.
-    fn setting_number(&self, ui: &mut Ui, setting: &mut Setting, stored: f64) {
-        let result = setting
-            .formula()
-            .map(|formula| engram_formulas::number(formula, self.size));
-        let (value, error) = match result {
-            Some(Ok(value)) => (value, None),
-            Some(Err(error)) => (stored, Some(error)),
-            None => (stored, None),
+    /// A row for each point of a Line or a Path: a box for its X and one for its Y, and one switch
+    /// for both.
+    fn point_rows(
+        &self,
+        ui: &mut Ui,
+        engram: &mut Engram,
+        now: &WorkedOut,
+        switches: &mut Switches,
+    ) {
+        for index in 0..engram.points().len() {
+            let point = engram.point_name(index);
+            ui.monospace(&point);
+            ui.horizontal(|ui| {
+                for axis in ["X", "Y"] {
+                    ui.weak(axis);
+                    self.number_or_formula(ui, engram, &format!("{point}{axis}"), now);
+                }
+            });
+            switches.end_row(ui, &point);
+        }
+    }
+
+    /// The box of the number called `name`, which shows what its formula gives if it has one.
+    fn number_or_formula(&self, ui: &mut Ui, engram: &mut Engram, name: &str, now: &WorkedOut) {
+        let (Some(stored), Some(shown)) = (engram.number(name), now.engram.number(name)) else {
+            return;
         };
-        let name = setting.name();
-        let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
-        let (numbers, help) = (setting_numbers(name), setting_help(name));
-        let id = self.id.with(name);
-        let formula = setting.formula().map(|text| Formula {
+        let value = shown.value;
+        let error = stored.formula.and_then(|_| now.error(name));
+        let formula = stored.formula.map(|text| Formula {
             text,
             error: error.as_deref(),
         });
+        let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
+        let (numbers, help) = (setting_numbers(name), setting_help(name));
+        let id = self.id.with(name);
         let (response, entered) =
             number_box::show_with_formula(ui, id, value, &numbers, words, formula);
         if let Some(help) = help {
             response.on_hover_text(help);
         }
         match entered {
-            Some(Entered::Number(number)) => set(setting, SettingValue::Number(number)),
-            Some(Entered::Formula(text)) => self.set_formula(setting, &text, value),
+            Some(Entered::Number(number)) => {
+                engram.set_number(name, number);
+            }
+            Some(Entered::Formula(text)) => self.set_formula(engram, name, &text, value),
             None => {}
         }
     }
 
-    /// Gives `setting` the formula `text`, and the number it gives now to fall back on; a wrong one
-    /// leaves `shown`, the number the box had.
-    fn set_formula(&self, setting: &mut Setting, text: &str, shown: f64) {
-        let number = engram_formulas::number(text, self.size).unwrap_or(shown);
-        set(setting, SettingValue::Number(number));
-        if let Err(error) = setting.set_formula(text) {
-            tracing::warn!("{error}; the setting keeps its value");
+    /// Gives the number called `name` the formula `text`, and what it gives now to fall back on; a
+    /// wrong one leaves `shown`, the number the box had.
+    fn set_formula(&self, engram: &mut Engram, name: &str, text: &str, shown: f64) {
+        engram.set_number(name, shown);
+        engram.set_formula(name, text);
+        let now = engram_formulas::at_size(engram, self.size);
+        if let Some(number) = now.number(name) {
+            engram.set_result(name, number.value);
         }
     }
 
@@ -507,8 +546,8 @@ fn setting_numbers(name: &str) -> Numbers {
 
 /// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
 /// to 100, angles up to a turn either way, a Triangle's top point and the Heart's ratio in their
-/// own ranges, lengths that may run either way (an offset, a bend) signed, every other length
-/// from 0. Each ends well inside what a window can draw.
+/// own ranges, lengths that may run either way (an offset, a bend, a point's X or Y) signed, every
+/// other length from 0. Each ends well inside what a window can draw.
 fn setting_range(name: &str) -> RangeInclusive<f64> {
     match name {
         "Sides" | "PointCount" => 3.0..=100.0,
@@ -517,6 +556,7 @@ fn setting_range(name: &str) -> RangeInclusive<f64> {
         "TopPointPosition" => -1.0..=1.0,
         "WidthToHeightRatio" => 0.05..=20.0,
         "TopOffset" | "BendAmount" => -LONGEST..=LONGEST,
+        name if point_of_coordinate(name).is_some() => -LONGEST..=LONGEST,
         _ => 0.0..=LONGEST,
     }
 }

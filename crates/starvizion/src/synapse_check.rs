@@ -61,6 +61,8 @@ pub enum FieldKind {
     OutlineAlpha,
     /// A shape's own setting, by name.
     Setting(String),
+    /// A coordinate of a Line's or Path's point, by name: `P5X`.
+    Coordinate(String),
 }
 
 /// The check of the Synapse last shown, kept until that Synapse or what reaches it changes, so
@@ -101,7 +103,7 @@ impl FieldKind {
             FieldKind::OutlineThickness => FIELD_OUTLINE,
             FieldKind::OutlineColour => FIELD_OUTLINE_COLOUR,
             FieldKind::OutlineAlpha => FIELD_OUTLINE_ALPHA,
-            FieldKind::Setting(name) => name,
+            FieldKind::Setting(name) | FieldKind::Coordinate(name) => name,
         }
     }
 
@@ -114,7 +116,8 @@ impl FieldKind {
 }
 
 /// The fields of what reaches a Synapse: its Kinesis's, if it has one, what every Synapse can
-/// drive, then each shape setting any of the Engrams has, once, in the order met.
+/// drive, then each shape setting and point coordinate any of the Engrams has, once, in the order
+/// met.
 pub fn engram_fields<'a>(
     engrams: impl IntoIterator<Item = &'a Engram>,
     kinesis: Option<&Kinesis>,
@@ -140,22 +143,36 @@ pub fn engram_fields<'a>(
         .chain(common)
         .map(|(kind, value_type)| EngramField { kind, value_type })
         .collect();
-    for setting in engrams.into_iter().flat_map(Engram::settings) {
+    for field in engrams.into_iter().flat_map(own_fields) {
         if fields
             .iter()
-            .any(|field| field.kind.name() == setting.name())
+            .all(|met| met.kind.name() != field.kind.name())
         {
-            continue;
+            fields.push(field);
         }
-        fields.push(EngramField {
-            kind: FieldKind::Setting(setting.name().to_owned()),
-            value_type: match setting.value() {
-                SettingValue::Number(_) => Number,
-                SettingValue::OnOff(_) => Boolean,
-            },
-        });
     }
     fields
+}
+
+/// The fields only this shape has: its settings, then the coordinates of its points.
+fn own_fields(engram: &Engram) -> impl Iterator<Item = EngramField> {
+    use starcalc::ValueType::{Boolean, Number};
+    let settings = engram.settings().iter().map(|setting| EngramField {
+        kind: FieldKind::Setting(setting.name().to_owned()),
+        value_type: match setting.value() {
+            SettingValue::Number(_) => Number,
+            SettingValue::OnOff(_) => Boolean,
+        },
+    });
+    let points = 0..engram.points().len();
+    let coordinates = points.flat_map(|point| {
+        let point = engram.point_name(point);
+        ["X", "Y"].map(|axis| EngramField {
+            kind: FieldKind::Coordinate(format!("{point}{axis}")),
+            value_type: Number,
+        })
+    });
+    settings.chain(coordinates)
 }
 
 /// Whether a Synapse with `kinesis` plugged in may change the field a formula names `field` on

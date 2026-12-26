@@ -170,6 +170,13 @@ impl Runtime {
                 let messages = step.problems().into_iter();
                 let place = Some((step.synapse().name.as_str(), node));
                 problems.extend(messages.map(|message| problem(place, message)));
+                for (engram, message) in step.engram_failures() {
+                    // WHY: one that fails without a Signal too is listed on its Engram above.
+                    let mut listed = program.engram_problems.iter();
+                    if !listed.any(|(_, name, known)| name == engram && *known == message) {
+                        problems.push(problem(place, format!("{engram}, {message}")));
+                    }
+                }
             }
         }
         problems
@@ -1766,6 +1773,139 @@ mod tests {
             assert!(!bench.ticks());
             assert_eq!(bench.frame(), 0, "nothing runs while the size stays");
         }
+    }
+
+    #[test]
+    fn a_number_follows_a_driven_one_it_is_a_formula_on_until_it_is_driven_itself() {
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("Height * 2", "20");
+        for property in ["Width", "Height"] {
+            bench.switch_on(frame, property);
+        }
+        let axis = bench.axis(1);
+        let mut tall = changer("Tall");
+        tall.add_input("Axis1", ValueType::Number);
+        tall.slots.set_setting("Height", "Axis1 * 100");
+        let mut wide = changer("Wide");
+        wide.slots.set_setting("Opacity", "0.5");
+        let (first, second) = (bench.synapse(&tall), bench.synapse(&wide));
+        bench.wire(axis, (first, Port::Pin(tall.inputs()[0].id())));
+        let object = |synapse: &Synapse| Port::Pin(synapse.objects()[0]);
+        bench.wire((frame, Port::Fixed), (first, object(&tall)));
+        bench.wire((first, Port::Fixed), (second, object(&wide)));
+        let layer = bench.neuronode(true);
+        bench.draw(second, layer);
+        bench.layers(vec![layer]);
+
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_eq!(bench.rectangle(), (100.0, 50.0));
+        assert_eq!(bench.frame(), 0, "nothing runs while the stick is still");
+        assert!(!bench.ticks());
+
+        bench.edit_synapse(first, |tall| tall.slots.set_setting("Width", "7"));
+        bench.edit_synapse(second, |wide| {
+            wide.slots.set_setting("Height", "engram.Height + 1");
+        });
+        bench.move_axis(1, 0.25);
+        bench.frame();
+        assert_eq!(
+            bench.rectangle(),
+            (7.0, 26.0),
+            "driven in the first Synapse, it does not follow in the second"
+        );
+
+        bench.edit_synapse(first, |tall| tall.slots.set_formula("Width", None));
+        bench.frame();
+        assert_eq!(bench.rectangle(), (52.0, 26.0));
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_ticking_synapse_that_changes_nothing_is_not_drawn_again_for_a_formula() {
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("Height * 2", "20");
+        bench.switch_on(frame, "Height");
+        let mut synapse = changer("Still");
+        synapse.slots.set_setting("Height", "time > 0 ? 30 : 30");
+        let node = bench.synapse(&synapse);
+        bench.wire(
+            (frame, Port::Fixed),
+            (node, Port::Pin(synapse.objects()[0])),
+        );
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.rectangle(), (60.0, 30.0));
+
+        assert_eq!(bench.frame(), 1, "it ticks");
+        let program = &bench.runtime.programs[&bench.vizlet.id()];
+        assert!(!program.layers[0].changed(&program.steps));
+    }
+
+    #[test]
+    fn a_formula_that_fails_only_while_a_stick_drives_what_it_reads_is_listed_once() {
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("100 / Height", "20");
+        bench.switch_on(frame, "Height");
+        let axis = bench.axis(1);
+        let mut synapse = changer("Squeeze");
+        synapse.add_input("Axis1", ValueType::Number);
+        synapse.slots.set_setting("Height", "Axis1");
+        let node = bench.synapse(&synapse);
+        bench.wire(axis, (node, Port::Pin(synapse.inputs()[0].id())));
+        bench.wire(
+            (frame, Port::Fixed),
+            (node, Port::Pin(synapse.objects()[0])),
+        );
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.rectangle().0, 5.0, "what it is without the stick");
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].message.starts_with("Frame, Width: "));
+
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_eq!(bench.rectangle().0, 200.0);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_stick_moves_one_point_of_a_path_and_the_others_stay() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Path").unwrap();
+        let mut path = Engram::new("Zigzag", preset, Look::solid(Rgba::WHITE));
+        path.set_formula("P3Y", "VizletHeight / 10");
+        path.set_in_synapse("P2", true);
+        let id = path.id();
+        bench.library.insert_engram(path);
+        let path = bench.add(NodeKind::Engram(id));
+        let axis = bench.axis(1);
+        let mut synapse = changer("Pull");
+        synapse.add_input("Axis1", ValueType::Number);
+        synapse.slots.set_setting("P2X", "Axis1 * 50");
+        // WHY: P1's switch is off, so this changes nothing.
+        synapse.slots.set_setting("P1X", "Axis1 * 50");
+        let node = bench.synapse(&synapse);
+        bench.wire(axis, (node, Port::Pin(synapse.inputs()[0].id())));
+        bench.wire((path, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        let program = &bench.runtime.programs[&bench.vizlet.id()];
+        let points = program.layers[0].engram(&program.steps).engram.points();
+        let points: Vec<(f64, f64)> = points
+            .iter()
+            .map(|point| (point.x.value(), point.y.value()))
+            .collect();
+        assert_eq!(points, [(-30.0, 10.0), (25.0, -10.0), (30.0, 20.0)]);
     }
 
     #[test]

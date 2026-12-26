@@ -195,6 +195,10 @@ mod tests {
         let mut engram = engram(&bench, node);
         engram.apply_preset(Preset::named(preset).unwrap());
         bench.library.insert_engram(engram);
+        // WHY: a click only lands on the screen, and a node is taller than half of it.
+        let up = starvizion_model::GraphPosition { x: 0.0, y: -250.0 };
+        let graph = &mut bench.document.vizlet.graph;
+        graph.move_node(node, up).unwrap();
         for _ in 0..4 {
             bench.frame(Vec::new());
         }
@@ -209,9 +213,19 @@ mod tests {
     }
 
     fn number(bench: &Bench, node: NodeId, label: &str) -> f64 {
-        match engram(bench, node).setting(label) {
-            Some(starvizion_model::SettingValue::Number(value)) => value,
-            other => panic!("{label} is {other:?}"),
+        engram(bench, node).number(label).unwrap().value
+    }
+
+    /// Types `text` in the box called `label` and presses Enter.
+    fn enter(bench: &mut Bench, node: NodeId, label: &str, text: &str) {
+        let middle = box_rect(bench, node, label).unwrap().center();
+        bench.click_screen(middle);
+        bench.frame(Vec::new());
+        bench.type_text(text);
+        bench.press(Key::Enter);
+        // WHY: the box is wider while a formula is typed, and the node takes some frames to shrink.
+        for _ in 0..4 {
+            bench.frame(Vec::new());
         }
     }
 
@@ -278,6 +292,52 @@ mod tests {
             assert_eq!(formula(&bench).as_deref(), Some(typed));
             assert_eq!(number(&bench, node, "Width"), number_now);
         }
+    }
+
+    #[test]
+    fn maths_on_another_setting_follows_it_until_a_number_is_typed() {
+        let (mut bench, node) = bench("Rectangle");
+        enter(&mut bench, node, "Width", "Height * 2");
+        enter(&mut bench, node, "Height", "30");
+        let size = crate::engram_formulas::vizlet_size(bench.document.vizlet.window.size);
+        let drawn = crate::engram_formulas::at_size(&engram(&bench, node), size);
+        assert_eq!(drawn.number("Width").unwrap().value, 60.0);
+
+        enter(&mut bench, node, "Width", "45");
+        let width = engram(&bench, node);
+        let width = width.number("Width").unwrap();
+        assert_eq!((width.value, width.formula), (45.0, None));
+    }
+
+    #[test]
+    fn a_point_takes_numbers_and_formulas_and_one_with_a_formula_is_not_dragged() {
+        for (preset, x, y) in [("Path", "P2X", "P2Y"), ("Line", "EndX", "EndY")] {
+            let (mut bench, node) = bench(preset);
+            enter(&mut bench, node, x, "-12.5");
+            enter(&mut bench, node, y, "Thickness * 4");
+            assert_eq!(number(&bench, node, x), -12.5);
+            assert_eq!(number(&bench, node, y), 8.0);
+
+            for name in [x, y] {
+                let middle = box_rect(&bench, node, name).unwrap().center();
+                bench.drag(middle, middle + vec2(40.0, 0.0));
+            }
+            assert!(number(&bench, node, x) > -12.5);
+            let engram = engram(&bench, node);
+            let y = engram.number(y).unwrap();
+            assert_eq!((y.value, y.formula), (8.0, Some("Thickness * 4")));
+        }
+    }
+
+    #[test]
+    fn a_points_switch_is_for_both_its_coordinates() {
+        let (mut bench, node) = bench("Path");
+        let id = engram_rows::switch_id(&engram(&bench, node), Place::Node, "P2");
+        let at = rect_of(&bench, id).unwrap().center();
+        bench.click_screen(at);
+        let engram = engram(&bench, node);
+        assert!(engram.in_synapse("P2X") && engram.in_synapse("P2Y"));
+        assert!(!engram.in_synapse("P1X") && !engram.in_synapse("P3Y"));
     }
 
     #[test]
@@ -381,10 +441,13 @@ mod tests {
             let line = rect_of(&bench, title).unwrap();
             let look = LOOK_PROPERTIES.iter().copied();
             let settings = engram.settings().iter().map(|setting| setting.name());
+            let points = 0..engram.points().len();
+            let points: Vec<String> = points.map(|point| engram.point_name(point)).collect();
             for property in look
                 .chain(settings)
                 .chain([FIELD_TEXT, FIELD_CANVAS])
                 .filter(|name| engram.has_property(name))
+                .chain(points.iter().map(String::as_str))
             {
                 let id = engram_rows::switch_id(&engram, Place::Node, property);
                 let switch = rect_of(&bench, id)

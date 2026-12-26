@@ -105,7 +105,8 @@ Type errors are found as the expression is typed, not while it runs.
 - A function's name used without a call (`sin + 1`) is an error that says to call it, not "unknown name"
   (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - In a Synapse, a window variable other than `VizletWidth` and `VizletHeight`, or `t`, is a "not available in a Synapse"
-  error. An Engram's box reads those two and nothing else, and the error says so. In a NeuroNode, `t` outside a
+  error. An Engram's box reads those two and the Engram's own settings, and
+  the error says so and names a Synapse for the rest (*Refactor slice 22a, 2026-12-25*). In a NeuroNode, `t` outside a
   Parametric `x` or `y` is its own error (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - A NeuroNode property or Synapse output has a type, and its expression must produce that type. A local takes
   whatever type its expression produces.
@@ -189,7 +190,7 @@ A Synapse can define **local expressions** — named computed values evaluated b
 
 ## Parametric Evaluation
 
-> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22 of the [refactor brief](build-plan/refactor.md): a shape's own formula reads only its own settings and names, `VizletWidth`, `VizletHeight`, functions and signs. It reads no inputs, Variables or time, so do not build what follows about them. Anything that moves goes through a Synapse.
+> **Changed for 0.5** by [D76](DECISIONS.md#d76-starcalc-in-both-editors), in slice 22b of the [refactor brief](build-plan/refactor.md): a shape's own formula reads only its own settings and names, `VizletWidth`, `VizletHeight`, functions and signs. It reads no inputs, Variables or time, so do not build what follows about them. Anything that moves goes through a Synapse.
 
 For Parametric primitives, StarCalc is evaluated in a loop — the sweep parameter is injected at each step alongside all standard variables, while all input, window, and time variables remain constant across the steps within a single frame. This means a Parametric node's shape can be both mathematically defined and reactive to input simultaneously.
 
@@ -260,7 +261,7 @@ If an expression references a variable that has not been bound, it fails validat
 
 ### Window Variables
 
-*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse and in the boxes of an Engram's own numbers. A shape's own formula follows in slice 22 ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
+*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse and in the boxes of an Engram's own numbers. A shape's own formula follows in slice 22b ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
 
 The rest are available only in a Parametric primitive's `x` and `y` (D40), never in a Synapse. With no setup required, they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
 

@@ -371,6 +371,8 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for Kinesis did to the tables; the Vizlets saved have none.
 const BEFORE_KINESIS: &str = "
+    ALTER TABLE engram_points DROP COLUMN x_formula;
+    ALTER TABLE engram_points DROP COLUMN y_formula;
     DROP TABLE kinesis_in_synapse;
     DROP TABLE kineses;
     ALTER TABLE synapses ADD COLUMN x_units TEXT NOT NULL DEFAULT 'fit';
@@ -612,6 +614,42 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let typed = after.slots.glow.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
+}
+
+/// Layout 9: a point was two plain numbers.
+#[test]
+fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    whole.engrams[0].apply_preset(Preset::named("Path").unwrap());
+    whole.engrams[0].set_number("P3X", 42.5);
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE engram_points DROP COLUMN x_formula;
+             ALTER TABLE engram_points DROP COLUMN y_formula;
+             DELETE FROM upgrades WHERE name > '0010';",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
+    assert_eq!(copies(&path).len(), 1);
+
+    let engram = &mut whole.engrams[0];
+    engram.set_formula("P2X", "VizletWidth / 4");
+    engram.set_formula("P3Y", "Thickness * 2");
+    engram.set_in_synapse("P2", true);
+    save(&path, &[&whole]);
+    assert_eq!(read(&path, &whole), whole);
+
+    let engram = &mut whole.engrams[0];
+    engram.apply_preset(Preset::named("Line").unwrap());
+    engram.set_formula("EndY", "-Thickness");
+    save(&path, &[&whole]);
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 6: there was one Text shape, which a Synapse's Text row drives.

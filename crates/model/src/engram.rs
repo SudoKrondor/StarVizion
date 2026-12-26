@@ -10,6 +10,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::point::{self, Coordinate, Point};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Preset,
@@ -43,7 +44,8 @@ pub struct Engram {
     preset: String,
     settings: Vec<Setting>,
     pub look: Look,
-    /// The properties whose In Synapse switch is on, each one the Engram has.
+    /// The In Synapse switches that are on, each one the Engram has: a property's name, or a
+    /// point's for both its coordinates (`P5`).
     in_synapse: BTreeSet<String>,
 }
 
@@ -84,18 +86,11 @@ pub enum ShapeKind {
     Text,
 }
 
-/// A point of a Line or Path, in logical pixels from the shape's own origin.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
 /// A Line: strictly two points.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Line {
-    pub start: Point,
-    pub end: Point,
+    /// Its start and its end.
+    pub points: [Point; 2],
     /// Set on the Engram only: no Synapse drives it (D33).
     pub end_caps: EndCaps,
 }
@@ -161,7 +156,8 @@ pub struct Setting {
     name: String,
     /// With a formula, what that gave when it was typed: what is drawn if it gives nothing.
     value: SettingValue,
-    /// StarCalc that gives the number from the Vizlet's size, such as `VizletWidth / 2` (D67).
+    /// StarCalc that gives the number from the Engram's other settings and the Vizlet's size, such
+    /// as `Radius * 2` or `VizletWidth / 2` (D67, D76).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     formula: Option<String>,
 }
@@ -172,6 +168,14 @@ pub struct Setting {
 pub enum SettingValue {
     Number(f64),
     OnOff(bool),
+}
+
+/// A number of an Engram as it is now: a number setting, or a coordinate of a point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EngramNumber<'a> {
+    pub value: f64,
+    /// The formula the value comes from, if it is not a plain number.
+    pub formula: Option<&'a str>,
 }
 
 /// Why a value cannot go into a setting.
@@ -323,31 +327,172 @@ impl Engram {
             .map(|setting| setting.value)
     }
 
+    /// The points of a Line or a Path, in order; none for another shape.
+    pub fn points(&self) -> &[Point] {
+        match &self.shape {
+            Shape::Line(line) => &line.points,
+            Shape::Path(path) => &path.points,
+            _ => &[],
+        }
+    }
+
+    /// The name of the point at `index` in [`Engram::points`], which its In Synapse switch has too:
+    /// `Start` and `End` on a Line, `P1` and on on a Path. Its coordinates are `P1X` and `P1Y`.
+    pub fn point_name(&self, index: usize) -> String {
+        match self.shape {
+            Shape::Line(_) => point::line_point_name(index),
+            _ => point::path_point_name(index),
+        }
+    }
+
+    /// Which point is called `name`.
+    fn point_at(&self, name: &str) -> Option<usize> {
+        let index = match self.shape {
+            Shape::Line(_) => point::line_point(name),
+            Shape::Path(_) => point::path_point(name),
+            _ => None,
+        };
+        index.filter(|&index| index < self.points().len())
+    }
+
+    fn coordinate(&self, name: &str) -> Option<&Coordinate> {
+        let index = self.point_at(point::point_of_coordinate(name)?)?;
+        let point = &self.points()[index];
+        Some(if name.ends_with('X') {
+            &point.x
+        } else {
+            &point.y
+        })
+    }
+
+    fn coordinate_mut(&mut self, name: &str) -> Option<&mut Coordinate> {
+        let index = self.point_at(point::point_of_coordinate(name)?)?;
+        let points: &mut [Point] = match &mut self.shape {
+            Shape::Line(line) => &mut line.points,
+            Shape::Path(path) => &mut path.points,
+            _ => return None,
+        };
+        let point = &mut points[index];
+        Some(if name.ends_with('X') {
+            &mut point.x
+        } else {
+            &mut point.y
+        })
+    }
+
+    /// The number called `name`: a number setting (`Width`) or a point's coordinate (`P5X`).
+    pub fn number(&self, name: &str) -> Option<EngramNumber<'_>> {
+        if let Some(coordinate) = self.coordinate(name) {
+            return Some(EngramNumber {
+                value: coordinate.value,
+                formula: coordinate.formula(),
+            });
+        }
+        let setting = self.settings.iter().find(|setting| setting.name == name)?;
+        match setting.value {
+            SettingValue::Number(value) => Some(EngramNumber {
+                value,
+                formula: setting.formula(),
+            }),
+            SettingValue::OnOff(_) => None,
+        }
+    }
+
+    /// Where the number called `name` and its formula are kept.
+    fn number_mut(&mut self, name: &str) -> Option<(&mut f64, &mut Option<String>)> {
+        if self.coordinate(name).is_some() {
+            let coordinate = self.coordinate_mut(name)?;
+            return Some((&mut coordinate.value, &mut coordinate.formula));
+        }
+        let mut settings = self.settings.iter_mut();
+        let setting = settings.find(|setting| setting.name == name)?;
+        match &mut setting.value {
+            SettingValue::Number(value) => Some((value, &mut setting.formula)),
+            SettingValue::OnOff(_) => None,
+        }
+    }
+
+    /// Makes the number called `name` a plain `value`; a formula it had goes. Returns whether
+    /// anything changed: nothing does without such a number, or if `value` is not finite.
+    pub fn set_number(&mut self, name: &str, value: f64) -> bool {
+        let Some((number, formula)) = self.number_mut(name).filter(|_| value.is_finite()) else {
+            return false;
+        };
+        let changed = *number != value || formula.is_some();
+        *number = value;
+        *formula = None;
+        changed
+    }
+
+    /// Gives the number called `name` a formula, as typed: it is compiled by the app, never here.
+    /// Its value stays what it was. Nothing happens without such a number.
+    pub fn set_formula(&mut self, name: &str, formula: &str) {
+        if let Some((_, stored)) = self.number_mut(name) {
+            *stored = Some(formula.to_owned());
+        }
+    }
+
+    /// Changes what the formula of the number called `name` gives, and keeps the formula. Returns
+    /// whether it changed: nothing does without such a number, or if `value` is not finite.
+    pub fn set_result(&mut self, name: &str, value: f64) -> bool {
+        let Some((number, _)) = self.number_mut(name).filter(|_| value.is_finite()) else {
+            return false;
+        };
+        let changed = *number != value;
+        *number = value;
+        changed
+    }
+
+    /// The names and formulas of the numbers that have one: the settings, then the coordinates.
+    pub fn formulas(&self) -> Vec<(String, &str)> {
+        let settings = self.settings.iter();
+        let mut formulas: Vec<(String, &str)> = settings
+            .filter_map(|setting| Some((setting.name.clone(), setting.formula()?)))
+            .collect();
+        for (index, point) in self.points().iter().enumerate() {
+            for (axis, coordinate) in [("X", &point.x), ("Y", &point.y)] {
+                if let Some(formula) = coordinate.formula() {
+                    formulas.push((self.point_name(index) + axis, formula));
+                }
+            }
+        }
+        formulas
+    }
+
     /// Whether it has a property called `name` that a Synapse can change: one of its look, a
-    /// setting of its shape, or the words of a Text box (`Text`) or a Text canvas (`Canvas`).
+    /// setting of its shape, a coordinate of one of its points (`P5X`), or the words of a Text box
+    /// (`Text`) or a Text canvas (`Canvas`).
     pub fn has_property(&self, name: &str) -> bool {
         LOOK_PROPERTIES.contains(&name)
             || self.setting(name).is_some()
+            || self.coordinate(name).is_some()
             || self.words_property() == Some(name)
     }
 
-    /// Whether the In Synapse switch of the property called `name` is on: the Synapses this
-    /// Engram reaches have a row for it, and may change it.
-    pub fn in_synapse(&self, name: &str) -> bool {
-        self.in_synapse.contains(name)
+    /// Whether it has an In Synapse switch called `name`: every property has one, but the two
+    /// coordinates of a point share the point's (`P5`).
+    fn has_switch(&self, name: &str) -> bool {
+        self.point_at(name).is_some() || (self.has_property(name) && switch_of(name) == name)
     }
 
-    /// The properties whose In Synapse switch is on.
+    /// Whether the In Synapse switch of the property or point called `name` is on: the Synapses
+    /// this Engram reaches have a row for it, and may change it.
+    pub fn in_synapse(&self, name: &str) -> bool {
+        self.in_synapse.contains(switch_of(name))
+    }
+
+    /// The In Synapse switches that are on: properties, and points for both their coordinates.
     pub fn properties_in_synapse(&self) -> impl Iterator<Item = &str> {
         self.in_synapse.iter().map(String::as_str)
     }
 
-    /// Turns the In Synapse switch of the property called `name` on or off. Nothing happens for
-    /// a property it does not have.
+    /// Turns the In Synapse switch of the property or point called `name` on or off; a coordinate
+    /// has its point's. Nothing happens for one it does not have.
     pub fn set_in_synapse(&mut self, name: &str, on: bool) {
+        let name = switch_of(name);
         if !on {
             self.in_synapse.remove(name);
-        } else if self.has_property(name) {
+        } else if self.has_switch(name) {
             self.in_synapse.insert(name.to_owned());
         }
     }
@@ -378,7 +523,7 @@ impl Engram {
             _ => self.settings = preset.settings(),
         }
         let mut kept = std::mem::take(&mut self.in_synapse);
-        kept.retain(|name| self.has_property(name));
+        kept.retain(|name| self.has_switch(name));
         self.in_synapse = kept;
         if let Some(words) = self.words_property()
             && words_before != Some(words)
@@ -395,13 +540,18 @@ impl Engram {
         }
     }
 
-    /// A Line Engram's points and end caps.
+    /// What a Line Engram has besides its settings.
     pub fn line_mut(&mut self) -> Option<&mut Line> {
         match &mut self.shape {
             Shape::Line(line) => Some(line),
             _ => None,
         }
     }
+}
+
+/// The In Synapse switch of the property called `name`: its point's for a coordinate.
+fn switch_of(name: &str) -> &str {
+    point::point_of_coordinate(name).unwrap_or(name)
 }
 
 impl Shape {
@@ -611,6 +761,15 @@ impl TryFrom<StoredEngram> for Engram {
                 name: setting.name.clone(),
             }
             .to_string());
+        }
+        let points = match &stored.shape {
+            Shape::Line(line) => line.points.as_slice(),
+            Shape::Path(path) => &path.points,
+            _ => &[],
+        };
+        let finite = |point: &Point| point.x.value.is_finite() && point.y.value.is_finite();
+        if !points.iter().all(finite) {
+            return Err("a point's coordinates must be finite numbers".to_owned());
         }
         let expected = Preset::shape_settings(&stored.shape);
         let its_own = stored.settings.iter().enumerate().all(|(at, setting)| {
@@ -874,6 +1033,43 @@ mod tests {
             settings[2].set_formula("VizletWidth"),
             Err(SettingError::WrongType { .. })
         ));
+    }
+
+    #[test]
+    fn a_points_coordinates_are_numbers_by_name_and_share_a_switch() {
+        let look = Look::solid(Rgba::WHITE);
+        let mut path = Engram::new("Zigzag", Preset::named("Path").unwrap(), look);
+        assert!(path.set_number("P2X", 5.0));
+        path.set_formula("P2Y", "VizletHeight / -4");
+        path.set_formula("Thickness", "3");
+        let plain = |value| EngramNumber {
+            value,
+            formula: None,
+        };
+        assert_eq!(path.number("P2X"), Some(plain(5.0)));
+        assert_eq!(path.points()[1].y.value(), -10.0, "the value stays");
+        assert_eq!(path.number("P4X"), None);
+        assert_eq!(path.number("Closed"), None, "on/off");
+        assert!(!path.set_number("P2X", f64::NAN));
+        let formulas = [("Thickness", "3"), ("P2Y", "VizletHeight / -4")];
+        assert_eq!(
+            path.formulas(),
+            formulas.map(|(name, formula)| (name.to_owned(), formula))
+        );
+        assert!(path.set_result("P2Y", -50.0));
+        assert!(path.number("P2Y").unwrap().formula.is_some());
+        assert!(path.set_number("P2Y", -50.0), "the formula goes");
+        assert_eq!(path.number("P2Y"), Some(plain(-50.0)));
+
+        path.set_in_synapse("P2", true);
+        path.set_in_synapse("P4", true);
+        assert!(path.in_synapse("P2X") && path.in_synapse("P2Y") && !path.in_synapse("P1X"));
+        let on: Vec<&str> = path.properties_in_synapse().collect();
+        assert_eq!(on, ["Colour", "P2"]);
+        path.apply_preset(Preset::named("Line").unwrap());
+        assert!(!path.in_synapse("P2"));
+        path.set_in_synapse("End", true);
+        assert!(path.in_synapse("EndX") && !path.in_synapse("StartX"));
     }
 
     #[test]

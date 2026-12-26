@@ -275,7 +275,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 - **Formulas in the boxes** (*built 2026-12-25, Refactor slice 6,
   [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
-  `VizletWidth` and `VizletHeight`. The box then shows ƒ and the number it gives, red when the formula is wrong.
+  `VizletWidth` and `VizletHeight`, and since slice 22a on the Engram's other settings (`Radius * 2`). The box then shows ƒ and the
+  number it gives, red when the formula is wrong.
+- **Points** (*built 2026-12-25, Refactor slice 22a, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** A Line
+  and a Path have a row for each point under their settings: Start and End, or P1, P2 and on, with a box for X, a box for Y and one
+  In Synapse switch. Both boxes take formulas.
 - **In Synapse** (*built 2026-12-25, Refactor slice 5,
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
   end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have none yet.

@@ -32,6 +32,7 @@ mod library;
 mod name;
 mod naming;
 mod neuronode;
+mod point;
 mod preset;
 mod replacement;
 mod signal;
@@ -46,8 +47,8 @@ pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
-    EndCaps, Engram, Gradient, GradientError, GradientStop, LOOK_PROPERTIES, Line, Look, Paint,
-    Path, Point, Setting, SettingError, SettingValue, Shadow, Shape, ShapeKind, Text,
+    EndCaps, Engram, EngramNumber, Gradient, GradientError, GradientStop, LOOK_PROPERTIES, Line,
+    Look, Paint, Path, Setting, SettingError, SettingValue, Shadow, Shape, ShapeKind, Text,
     TextAlignment, TextGrowth,
 };
 pub use graph::{
@@ -63,6 +64,7 @@ pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
+pub use point::{Coordinate, Point, point_of_coordinate};
 pub use preset::{PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 pub use signal::{Signal, SignalKind};

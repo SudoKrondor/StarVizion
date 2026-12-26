@@ -50,6 +50,11 @@ impl CompiledExpr {
         Memory::new(self.smooth_calls, self.rising_calls)
     }
 
+    /// Whether it reads the input at `index` in its context, in any branch.
+    pub(crate) fn reads_input(&self, index: usize) -> bool {
+        self.root.reads(Variable::Input(index))
+    }
+
     /// Evaluates the expression against `frame`. The value has [`CompiledExpr::result_type`]'s
     /// type. Its `smooth()` and `rising()` calls read and update `memory`; a call in a branch that
     /// is not taken leaves its slot as it was. Text it builds with `+` or `format()` is written
@@ -182,19 +187,40 @@ pub(crate) enum Node {
 
 impl Node {
     fn ticks(&self) -> bool {
-        match self {
-            Node::Variable(variable) => matches!(variable, Variable::Time | Variable::DeltaTime),
-            Node::Number(_) | Node::Boolean(_) | Node::Color(_) | Node::Text(_) => false,
-            Node::Smooth { .. } | Node::Rising { .. } => true,
-            Node::Unary { operand, .. } => operand.ticks(),
-            Node::Binary { left, right, .. } => left.ticks() || right.ticks(),
-            Node::Conditional {
-                condition,
-                if_true,
-                if_false,
-            } => condition.ticks() || if_true.ticks() || if_false.ticks(),
-            Node::Call { args, .. } => args.iter().any(Node::ticks),
-        }
+        self.any(&|node| {
+            matches!(
+                node,
+                Node::Variable(Variable::Time | Variable::DeltaTime)
+                    | Node::Smooth { .. }
+                    | Node::Rising { .. }
+            )
+        })
+    }
+
+    fn reads(&self, variable: Variable) -> bool {
+        self.any(&|node| matches!(node, Node::Variable(read) if *read == variable))
+    }
+
+    /// Whether `is_it` holds for this node or one under it.
+    fn any(&self, is_it: &impl Fn(&Node) -> bool) -> bool {
+        is_it(self)
+            || match self {
+                Node::Variable(_)
+                | Node::Number(_)
+                | Node::Boolean(_)
+                | Node::Color(_)
+                | Node::Text(_) => false,
+                Node::Unary { operand, .. } => operand.any(is_it),
+                Node::Binary { left, right, .. } => left.any(is_it) || right.any(is_it),
+                Node::Conditional {
+                    condition,
+                    if_true,
+                    if_false,
+                } => condition.any(is_it) || if_true.any(is_it) || if_false.any(is_it),
+                Node::Call { args, .. } => args.iter().any(|arg| arg.any(is_it)),
+                Node::Smooth { value, speed, .. } => value.any(is_it) || speed.any(is_it),
+                Node::Rising { value, .. } => value.any(is_it),
+            }
     }
 }
 
@@ -243,6 +269,9 @@ impl Checker<'_> {
             return number(variable);
         }
         if self.context.is_engram() && !matches!(name.as_str(), "pi" | "e") {
+            if let Some((variable, value_type)) = self.context.find(&name) {
+                return Ok((Node::Variable(variable), value_type));
+            }
             let kind = if functions::is_function_name(&name) {
                 CompileErrorKind::FunctionWithoutCall(name)
             } else {

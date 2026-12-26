@@ -7,7 +7,7 @@ use rusqlite::{Transaction, params};
 use super::words::{self, Word};
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_TEXT, Kinesis, ModeVisibility, Node, NodeKind, Paint, Point, Port, SettingValue, Shape,
+    FIELD_TEXT, Kinesis, ModeVisibility, Node, NodeKind, Paint, Port, SettingValue, Shape,
     SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
 };
 
@@ -600,16 +600,20 @@ impl Place<'_> {
 
     /// The points of a Line or a Path, and the stops of a gradient.
     fn engram_lists(&self, engram: &Engram) -> Written {
-        let points: Vec<Point> = match engram.shape() {
-            Shape::Line(line) => vec![line.start, line.end],
-            Shape::Path(path) => path.points.clone(),
-            _ => Vec::new(),
-        };
-        for (at, point) in points.iter().enumerate() {
+        for (at, point) in engram.points().iter().enumerate() {
             self.execute(
-                "INSERT INTO engram_points (item_id, node, position, x, y) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![self.item, self.node, at, point.x, point.y],
+                "INSERT INTO engram_points \
+                 (item_id, node, position, x, y, x_formula, y_formula) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    self.item,
+                    self.node,
+                    at,
+                    point.x.value(),
+                    point.y.value(),
+                    point.x.formula(),
+                    point.y.formula(),
+                ],
             )?;
         }
         let Paint::Gradient(gradient) = &engram.look.color else {

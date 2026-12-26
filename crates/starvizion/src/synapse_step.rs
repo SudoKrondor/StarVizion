@@ -13,6 +13,7 @@ use starvizion_starcalc::{
     ValueType, VizletSize,
 };
 
+use crate::engram_formulas::EngramFormulas;
 use crate::placement::Placement;
 use crate::signal_table::{OnPort, SignalTable};
 use crate::sources::SourceFeeds;
@@ -64,6 +65,9 @@ pub struct Step {
     slot_of_field: Vec<Option<usize>>,
     /// The Engrams as this Synapse leaves them, the top one first.
     outgoing: Vec<DrawnEngram>,
+    /// The formulas of each of them on its own numbers, worked out again after what this Synapse
+    /// drives, so `Width = Radius * 2` follows a driven Radius.
+    formulas: Vec<EngramFormulas>,
     fresh: bool,
     drawn_changed: bool,
 }
@@ -158,6 +162,8 @@ impl Step {
                     .position(|(name, _)| *name == field.kind.name())
             })
             .collect();
+        let formulas = outgoing.iter();
+        let formulas = formulas.map(|drawn| EngramFormulas::new(&drawn.engram));
         Step {
             synapse: synapse.clone(),
             kinesis: kinesis.cloned(),
@@ -168,6 +174,7 @@ impl Step {
             inputs,
             incoming,
             slot_of_field,
+            formulas: formulas.collect(),
             outgoing,
             fresh: true,
             drawn_changed: false,
@@ -246,7 +253,8 @@ impl Step {
     /// it alone or its In Synapse switch is off (D66). Returns whether anything changed.
     fn write_outgoing(&mut self, done: &[Step], size: VizletSize) -> bool {
         let mut changed = false;
-        for (index, (source, out)) in self.incoming.iter().zip(&mut self.outgoing).enumerate() {
+        let formulas = self.outgoing.iter_mut().zip(&mut self.formulas);
+        for (index, (source, (out, formulas))) in self.incoming.iter().zip(formulas).enumerate() {
             let incoming = source.engram(done);
             let kinesis = self.kinesis.as_ref();
             let fields = self.fields.iter().zip(&self.slot_of_field);
@@ -262,6 +270,7 @@ impl Step {
             for (field, value) in values.clone() {
                 changed |= write_field(field, value, incoming, out);
             }
+            changed |= formulas.work_out(&mut out.engram, &incoming.engram, size);
             let Some(kinesis) = kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
                 changed |= assign(&mut out.moved, incoming.moved);
@@ -308,6 +317,17 @@ impl Step {
         }
         problems.extend(self.slot_problems());
         problems
+    }
+
+    /// The formulas on the Engrams' own numbers that had none when this last ran, each with its
+    /// Engram's name.
+    pub fn engram_failures(&self) -> impl Iterator<Item = (&str, String)> {
+        let engrams = self.outgoing.iter().zip(&self.formulas);
+        engrams.flat_map(|(drawn, formulas)| {
+            let failures = formulas.failures();
+            failures
+                .map(|(number, error)| (drawn.engram.name.as_str(), format!("{number}: {error}")))
+        })
     }
 
     /// Whether the Kinesis or Engrams here have the property called `name`, all with its In Synapse
@@ -514,6 +534,10 @@ fn incoming_value<'a>(
             (Some(SettingValue::OnOff(on)), ValueType::Boolean) => Value::Boolean(on),
             _ => return EngramValue::Missing,
         },
+        FieldKind::Coordinate(name) => match engram.number(name) {
+            Some(number) => Value::Number(number.value),
+            None => return EngramValue::Missing,
+        },
     };
     EngramValue::Value(value)
 }
@@ -577,7 +601,10 @@ fn write_field(
             Shape::TextCanvas(stored) => write_words(value, stored, out),
             _ => false,
         },
-        FieldKind::Setting(name) => write_setting(name, value, incoming, out),
+        FieldKind::Setting(name) | FieldKind::Coordinate(name) => match on {
+            Some(on) => write_on_off(name, on, out),
+            None => write_number(name, number, incoming, out),
+        },
     }
 }
 
@@ -597,33 +624,48 @@ fn write_words(value: Option<Value<'_>>, stored: &Text, out: &mut DrawnEngram) -
     changed
 }
 
-fn write_setting(
+/// Sets the number called `name`, or the on/off setting where the slot drives neither. A driven
+/// number loses its formula until it is let go, so it is not worked out over what drives it, here
+/// or in the Synapses after this one.
+fn write_number(
     name: &str,
-    value: Option<Value<'_>>,
+    driven: Option<f64>,
     incoming: &DrawnEngram,
     out: &mut DrawnEngram,
 ) -> bool {
-    let Some(stored) = incoming.engram.setting(name) else {
+    if let Some(number) = driven {
+        return out.engram.set_number(name, number);
+    }
+    let Some(stored) = incoming.engram.number(name) else {
+        return match incoming.engram.setting(name) {
+            Some(SettingValue::OnOff(on)) => write_on_off(name, on, out),
+            _ => false,
+        };
+    };
+    let Some(formula) = stored.formula else {
+        return out.engram.set_number(name, stored.value);
+    };
+    let has_formula = out
+        .engram
+        .number(name)
+        .is_some_and(|now| now.formula.is_some());
+    // WHY: a number with its formula is worked out once the others are written. Writing the
+    // incoming one first would count as a change on every run.
+    if has_formula {
+        return false;
+    }
+    out.engram.set_formula(name, formula);
+    out.engram.set_result(name, stored.value);
+    true
+}
+
+fn write_on_off(name: &str, on: bool, out: &mut DrawnEngram) -> bool {
+    let mut settings = out.engram.settings_mut().iter_mut();
+    let Some(setting) = settings.find(|setting| setting.name() == name) else {
         return false;
     };
-    let value = match value {
-        Some(Value::Number(number)) => SettingValue::Number(number),
-        Some(Value::Boolean(on)) => SettingValue::OnOff(on),
-        _ => stored,
-    };
-    let setting = out
-        .engram
-        .settings_mut()
-        .iter_mut()
-        .find(|setting| setting.name() == name)
-        .expect("an outgoing Engram has the incoming one's shape");
-    let changed = setting.value() != value;
-    if changed {
-        setting
-            .set(value)
-            .expect("StarCalc gives a finite value of the field's type");
-    }
-    changed
+    let value = SettingValue::OnOff(on);
+    setting.value() != value && setting.set(value).is_ok()
 }
 
 fn assign<T: PartialEq>(place: &mut T, value: T) -> bool {

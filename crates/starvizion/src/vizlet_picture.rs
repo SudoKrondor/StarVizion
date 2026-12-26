@@ -265,15 +265,15 @@ fn form(engram: &Engram, shape: &Shape) -> Form {
             start_angle: n("StartAngle"),
         },
         Shape::Line(line) => Form::Line {
-            start: pos(line.start),
-            end: pos(line.end),
+            start: pos(&line.points[0]),
+            end: pos(&line.points[1]),
             thickness: n("Thickness"),
             bend: n("BendAmount"),
             caps: caps(line.end_caps),
             dashes: dashes(engram),
         },
         Shape::Path(path) => Form::Path {
-            points: path.points.iter().copied().map(pos).collect(),
+            points: path.points.iter().map(pos).collect(),
             thickness: n("Thickness"),
             closed: on_off(engram, "Closed"),
             dashes: dashes(engram),
@@ -340,8 +340,10 @@ fn caps(caps: EndCaps) -> Caps {
     }
 }
 
-fn pos(point: Point) -> Pos2 {
-    pos2(to_f32(point.x), to_f32(point.y))
+fn pos(point: &Point) -> Pos2 {
+    // WHY: a Signal or a formula can send a point any distance, as it can a setting.
+    let within = |value: f64| to_f32(value.clamp(-LONGEST, LONGEST));
+    pos2(within(point.x.value()), within(point.y.value()))
 }
 
 /// The shape's box, from its Width and Height.

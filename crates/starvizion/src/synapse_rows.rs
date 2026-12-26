@@ -19,6 +19,7 @@ use starvizion_model::{
     FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Graph,
     KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, Paint, PinId, PinType, Port,
     Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput, ValueType,
+    point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -257,9 +258,10 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
         },
         // WHY: a Text canvas has no words of its own; without a formula it draws nothing (D68).
         FIELD_CANVAS => "empty".to_owned(),
-        setting => match engram.setting(setting)? {
-            SettingValue::Number(value) => number(value),
-            SettingValue::OnOff(on) => on_off(on),
+        own => match (engram.number(own), engram.setting(own)) {
+            (Some(found), _) => number(found.value),
+            (None, Some(SettingValue::OnOff(on))) => on_off(on),
+            (None, _) => return None,
         },
     })
 }
@@ -277,7 +279,9 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 /// What a row is called: as on the Engram's node.
 fn label(field: &str) -> String {
     match field {
-        _ if KINESIS_PROPERTIES.contains(&field) => kinesis_label(field),
+        _ if KINESIS_PROPERTIES.contains(&field) || point_of_coordinate(field).is_some() => {
+            axis_label(field)
+        }
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
         FIELD_OUTLINE => "Outline thickness".to_owned(),
@@ -285,8 +289,8 @@ fn label(field: &str) -> String {
     }
 }
 
-/// What a property of a Kinesis is called: `PositionX` is "Position X".
-pub fn kinesis_label(field: &str) -> String {
+/// What a property that may be for one axis is called: `PositionX` is "Position X", `P5X` is "P5 X".
+pub fn axis_label(field: &str) -> String {
     match field.strip_suffix(['X', 'Y']) {
         Some(name) => format!("{name} {}", &field[name.len()..]),
         None => field.to_owned(),
@@ -1020,6 +1024,25 @@ mod tests {
                 port: Port::Fixed,
             }
         }
+    }
+
+    #[test]
+    fn a_point_switched_on_has_a_row_for_x_and_one_for_y() {
+        let mut path = engram("Zigzag", "Path");
+        path.set_in_synapse("Colour", false);
+        path.set_in_synapse("P2", true);
+        let synapse = Synapse::new("Pull");
+        let rows = property_rows(&synapse, &[&path], None);
+        let shown: Vec<(&str, &str, Option<&str>)> = rows
+            .iter()
+            .filter(|row| !["Glow", "Opacity"].contains(&row.field.as_str()))
+            .map(|row| (row.field.as_str(), row.label.as_str(), row.own.as_deref()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("P2X", "P2 X", Some("0")), ("P2Y", "P2 Y", Some("-10"))]
+        );
+        assert_eq!(label("StartX"), "Start X");
     }
 
     #[test]

@@ -92,7 +92,7 @@ enum Owner {
     NeuroNode,
     /// Of the window only `VizletWidth` and `VizletHeight`, and no `t`.
     Synapse,
-    /// Nothing but `VizletWidth` and `VizletHeight` (D67).
+    /// `VizletWidth`, `VizletHeight` and the Engram's own settings, which are its inputs (D67).
     Engram,
 }
 
@@ -127,7 +127,8 @@ impl Context {
         Context::new(Owner::Synapse)
     }
 
-    /// A context for an Engram's own values, which read the Vizlet's size and nothing else.
+    /// A context for an Engram's own values, which read the Vizlet's size and the settings added as
+    /// inputs, and nothing else.
     pub(crate) fn engram() -> Context {
         Context::new(Owner::Engram)
     }

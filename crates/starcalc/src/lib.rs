@@ -28,7 +28,7 @@ mod synapse;
 pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
 pub use context::{Context, VIZLET_HEIGHT, VIZLET_WIDTH, ValueType, VizletSize};
-pub use engram_formula::EngramFormula;
+pub use engram_formula::{EngramFormula, EngramSettings};
 pub use error::{
     CompileError, CompileErrorKind, EvalError, LocalError, NameError, ParseErrorKind, SlotError,
     Span,

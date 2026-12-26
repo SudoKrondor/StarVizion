@@ -6,8 +6,9 @@
 //! adjusts it. Lengths are logical pixels, angles degrees (0 right, 90 down).
 
 use crate::engram::{
-    EndCaps, Line, Path, Point, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
+    EndCaps, Line, Path, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
 };
+use crate::point::Point;
 
 use SettingValue::{Number, OnOff};
 
@@ -240,8 +241,7 @@ const fn familiar(
 
 fn line() -> Shape {
     Shape::Line(Line {
-        start: Point { x: -30.0, y: 0.0 },
-        end: Point { x: 30.0, y: 0.0 },
+        points: [Point::new(-30.0, 0.0), Point::new(30.0, 0.0)],
         end_caps: EndCaps::Round,
     })
 }
@@ -249,9 +249,9 @@ fn line() -> Shape {
 fn path() -> Shape {
     Shape::Path(Path {
         points: vec![
-            Point { x: -30.0, y: 10.0 },
-            Point { x: 0.0, y: -10.0 },
-            Point { x: 30.0, y: 10.0 },
+            Point::new(-30.0, 10.0),
+            Point::new(0.0, -10.0),
+            Point::new(30.0, 10.0),
         ],
     })
 }
