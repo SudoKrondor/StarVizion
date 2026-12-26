@@ -22,7 +22,8 @@ use super::{Edits, Viewer};
 use crate::device_icon::{self, ICONS};
 use crate::devices::{self, Presence};
 use crate::graph_view::{GraphNode, Kind, PinRole, Source};
-use crate::input_sources::{CONNECTED, MISSING};
+use crate::input_sources::paint_status;
+use crate::theme;
 
 /// How wide what the node holds is (the mockup's).
 const WIDTH: f32 = 290.0;
@@ -85,12 +86,12 @@ impl Viewer<'_> {
     /// Whether it is connected, the picker for another device, and In use only.
     fn device_line(&mut self, ui: &mut Ui, shown: &Shown) {
         ui.horizontal(|ui| {
-            let (colour, status) = match shown.presence {
-                Presence::Connected => (CONNECTED, "Connected"),
-                Presence::Unplugged => (MISSING, "Not connected"),
-                Presence::Missing => (MISSING, "Not on this computer"),
+            let (connected, status) = match shown.presence {
+                Presence::Connected => (true, "Connected"),
+                Presence::Unplugged => (false, "Not connected"),
+                Presence::Missing => (false, "Not on this computer"),
             };
-            dot(ui, Some(colour)).on_hover_text(status);
+            status_dot(ui, connected).on_hover_text(status);
             self.device_picker(ui, shown);
             if shown.presence == Presence::Missing {
                 return;
@@ -225,8 +226,9 @@ impl Viewer<'_> {
                 ui.monospace(format!("{value:+.2}"));
             }
             SignalKind::Button if self.devices.is_pressed(shown.device, row.number) => {
-                dot(ui, Some(CONNECTED));
-                ui.colored_label(CONNECTED, RichText::new("ON").strong());
+                let on = theme::palette(ui.ctx()).on;
+                dot(ui, Some(on));
+                ui.colored_label(on, RichText::new("ON").strong());
             }
             SignalKind::Button => {
                 dot(ui, None);
@@ -258,7 +260,7 @@ impl Viewer<'_> {
                 if icon == picked {
                     let fill = ui.visuals().selection.bg_fill;
                     ui.painter().rect_filled(rect, 4.0, fill);
-                    colour = ui.visuals().strong_text_color();
+                    colour = theme::palette(ui.ctx()).on_selection;
                 }
                 device_icon::paint(ui.painter(), rect.shrink(3.0), icon, colour);
                 if response.on_hover_text(name).clicked() {
@@ -300,7 +302,7 @@ impl Viewer<'_> {
     fn line_lamp(&self, ui: &Ui, line: Rect, shown: &Shown, buttons: RangeInclusive<u16>) {
         let lit = self.devices.any_pressed(shown.device, buttons);
         let at = pos2(line.right() - LAMP - 2.0, line.center().y);
-        paint_dot(ui, at, lit.then_some(CONNECTED));
+        paint_dot(ui, at, lit.then_some(theme::palette(ui.ctx()).on));
     }
 
     /// Changes what the node keeps of how it is shown.
@@ -321,7 +323,11 @@ fn in_use_only(shown: &Shown) -> bool {
 
 /// "? axis": in the place of what a Signal does now, where no device does it.
 pub(super) fn question(ui: &mut Ui, kind: SignalKind) {
-    ui.label(RichText::new("?").strong().color(super::device_match::MARK));
+    ui.label(
+        RichText::new("?")
+            .strong()
+            .color(theme::palette(ui.ctx()).mark),
+    );
     ui.weak(match kind {
         SignalKind::Axis => "axis",
         SignalKind::Button => "button",
@@ -366,6 +372,13 @@ fn group_id(vizlet: starvizion_model::VizletId, node: NodeId, group: u16) -> egu
     egui::Id::unique(("button_group", vizlet, node, group))
 }
 
+/// Whether the device is connected.
+fn status_dot(ui: &mut Ui, connected: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(LAMP * 2.0 + 2.0), Sense::hover());
+    paint_status(ui, rect.center(), LAMP, connected);
+    response
+}
+
 /// A lamp: `lit` in that colour, or dark.
 fn dot(ui: &mut Ui, lit: Option<Color32>) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(LAMP * 2.0 + 2.0), Sense::hover());
@@ -407,11 +420,9 @@ pub(super) fn small_bars(ui: &Ui, line: Rect, values: impl Iterator<Item = f64>)
 const MOST_SMALL_BARS: usize = 12;
 
 fn paint_bar(ui: &Ui, rect: Rect, filled: Rect) {
-    let visuals = ui.visuals();
-    ui.painter()
-        .rect_filled(rect, 2.0, visuals.extreme_bg_color);
-    ui.painter()
-        .rect_filled(filled, 0.0, visuals.selection.bg_fill);
+    let palette = theme::palette(ui.ctx());
+    ui.painter().rect_filled(rect, 2.0, palette.track);
+    ui.painter().rect_filled(filled, 0.0, palette.bar);
 }
 
 /// Where a value from -1 to 1 lies, from 0 to 1.

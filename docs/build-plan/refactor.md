@@ -61,6 +61,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/signal_table.rs`, `devices.rs` | `OnPort`: whether only a device's own port will do; `Presence`: connected, unplugged or missing; `Devices::maybe`: the sticks a node asks about | 3b |
 | `crates/starvizion/src/graph_editor/device_match.rs` | The picker, the question, MATCH SIGNALS and what is dropped on them | 3b |
 | `crates/starvizion/src/unplugged.rs` | The lines of unplugged devices in Problems | 3b |
+| `crates/starvizion/src/theme.rs` | `Theme`: the four themes. `Palette` and `palette(context)`: the colours StarVizion paints with itself; `shared_look`: what the Vizlet windows get too | 26a |
+| `crates/starvizion/src/settings_dialog.rs` | `SettingsDialog` and `AppSettings`: the dialog, and `settings.json` | 26a |
+| `crates/starvizion/src/graph_editor/wires.rs` | `Flow`: the moving dashes, and each kind of wire's line pattern | 26a |
 
 ## Open questions
 
@@ -107,6 +110,28 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-25, slice 26a built. All tests pass. The Editor was seen on a screen on Linux in all four themes, and the dialog in light and
+  high contrast, without using the mouse. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): the gear, each theme and the
+  switch, and both again after a restart; the Library view, Selected Node, Vizlet Window, YouTube, Problems and MATCH SIGNALS in each
+  theme; the dashes standing still when another window has the focus; a Vizlet looking the same in each theme.
+  - Decided: "How it is built" in [D62](../DECISIONS.md#d62-settings-and-themes).
+  - **For Alan to know, and to change if he wants:** the dashes stop whenever the main window loses the focus (Krondor), not only when
+    it is hidden. Windows does not tell StarVizion that a borderless game covers it.
+  - **What the dashes cost:** on Krondor's computer, a release build with a graph of four dashed wires in a 1700 × 950 window used 10% to
+    20% of one processor core with the dashes moving, in two runs of 10 seconds each, and 1% to 1.5% with them switched off. It is the
+    whole main window drawn 30 times a second. Without the focus no redraw is asked for (by a test). The graphics card was not measured,
+    nor was Windows.
+  - **(ours), so Alan can change them:** the dot and the bar in the round nibs of on/off and text, the ring for "not connected", and ⚠ on a
+    formula with an error, all only in the last two themes; the dashes of a device that is not there stand still; a new colour for the
+    selected node in light and high contrast; title bars of nodes keep their colours in every theme.
+  - "Must keep working": dark is egui's own, by a test, and the other dark colours were moved as they were. The counters stood at 0 with
+    the dashes moving. Vizlet windows have a context of their own that gets no theme, by a test. The ways to play were **not checked yet**.
+  - One change in dark: StarVizion no longer follows a light system theme.
+  - Changed tests: the two in `pieces.rs` on colours go through all four themes. White names have a contrast of 7 as before, and 4.5 in
+    light, where the pieces keep more of their colour. No test was removed.
+  - The dashes replace the lines egui-snarl drew, found by their place among the shapes. A test fails if a new egui-snarl draws them elsewhere.
+  - **For later slices:** a colour StarVizion paints goes in `Palette`, once for each theme; a new kind of wire also needs a pattern in
+    `wires.rs` (the mockup has them for Kinesis, Glia and Plugin).
 - 2026-12-25, slice 3b built. All tests pass. Seen on a screen on Linux with a made-up Vizlet, without using the mouse; the
   upgrade ran on a copy of Krondor's database. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): pulling a stick with
   its Vizlet on and plugging it back in; the picker and a device dropped on a node; Move it and Press it; a Signal dropped on a line;
@@ -133,7 +158,7 @@ Hand-off notes, newest first:
   - **Alan's ideas for Selected Node:** a device's icon there fits 26b, a small addition; tags to search by fit 26b too, with Ctrl+F, and need
     a decision on what is searched. Everything on a node also in the pane is the rule since slice 4 for each slice that changes a
     node; what is missing today for the kinds already built is best its own small slice after 26b.
-  - **For slice 26a:** the orange of the question mark is `device_match::MARK`, beside the colours in `device_node.rs`; the mark has a word
+  - **For slice 26a:** the orange of the question mark is now `Palette::mark` in `theme.rs`; the mark has a word
     beside it, so it does not depend on the colour.
   - **For slice 26b:** Problems has two lists now, errors and unplugged devices; "Show in graph" on the second goes to the device's node.
   - **For slice 33:** a change of device or match is one edit of the graph; "Yes" changes the device names as well.
@@ -599,16 +624,16 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** the right pane starts folded, both panes fold and remember it, no open Vizlet gives a blank graph, and a test tab with its own left pane can be opened beside a Vizlet's, closed, and closes with it; the right pane is hidden on that tab and comes back as it was on the Vizlet's; clicking, dragging nodes and folding a tall node leave the zoom and the place as they were, also with a node far outside the view; Fit all brings every node into view; scroll bars show when something is outside it; two Vizlets each keep their own zoom, also after a restart. Vizlet Window has what Render 11 lists, with two exceptions: the list of HoloFrames waits for slice 31, and "When to show" waits until a plugin reports game modes **(ours)**.
 **Depends on:** 3. Later node slices add their own toolbar buttons.
 
-#### 26a. Settings dialog and themes: **next**
+#### 26a. Settings dialog and themes: **done** 2026-12-25, to be checked by hand on Linux and Windows
 
 **Today:** the gear does nothing, and the app has one dark theme.
 **Produces:** the Settings dialog in 1.2a, with the four themes: dark, light, colour-blind friendly and high contrast. The other items that `ui-layout.md` lists under Global Settings are not part of this slice. The moving dashes on Signal wires, with their switch. Report what the dashes cost.
 **Removes or replaces:** The gear that does nothing.
 **Must keep working:** The dark theme looks as the app does now. The bottom bar's counters still go to 0 when nothing changes: the dashes redraw only the main window, never a Vizlet, and are not counted **(ours)**.
-**Done when:** a theme applies at once and is remembered; every screen, node and puzzle piece is readable in all four; in the colour-blind friendly one, nothing depends on telling two colours apart; Vizlets look the same in each; and the dashes run from the Signal to the property row, can be switched off, and stop while the main window is hidden.
+**Done when:** a theme applies at once and is remembered; every screen, node and puzzle piece is readable in all four; in the colour-blind friendly one, nothing depends on telling two colours apart; Vizlets look the same in each; and the dashes run from the Signal to the property row, can be switched off, and stop while the main window is hidden. *Krondor, 2026-12-25: they stop whenever the main window does not have the focus.*
 **Depends on:** 26. It comes before the start screen, so the new screens are built with themes in mind.
 
-#### 26b. Problems with "Show in graph", and Ctrl+F: todo
+#### 26b. Problems with "Show in graph", and Ctrl+F: **next**
 
 *Alan, 2026-12-24: in 0.5, as its own small slice ([D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan)).*
 

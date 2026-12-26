@@ -22,19 +22,23 @@ mod list_drag;
 mod node_resize;
 mod synapse_node;
 mod window_controls;
+mod wires;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, Id, Key, Pos2, Rect, Response, RichText, Stroke, StrokeKind, Ui,
+    self, Color32, Id, Key, Painter, Pos2, Rect, Response, RichText, Stroke, StrokeKind, Ui,
     emath::TSTransform,
+    layers::ShapeIdx,
     text::{CCursor, CCursorRange, LayoutJob, TextFormat},
     text_edit::TextEditOutput,
 };
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{DockArea, DockState, TabViewer};
-use egui_snarl::ui::{PinPlacement, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget};
+use egui_snarl::ui::{
+    BackgroundPattern, PinPlacement, SnarlPin, SnarlStyle, SnarlViewer, SnarlWidget,
+};
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, FIELD_TEXT, Graph, GraphError,
@@ -58,13 +62,14 @@ use crate::signal_table::{OnPort, SignalTable};
 use crate::synapse_check::{CheckCache, suggest_name};
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
-use crate::{devices, node_panel, window_panel};
+use crate::{devices, node_panel, theme, window_panel};
 use device_match::DeviceUi;
 use graph_place::{GraphView, Place};
 use list_drag::ListDrag;
 use node_resize::Resizing;
 pub use synapse_node::committed_text;
 use synapse_node::{Side, SynapseUi};
+use wires::{Flow, Signal, WireStart};
 
 /// The open documents and what the graph area shows above them.
 pub struct GraphEditor {
@@ -86,6 +91,8 @@ pub struct GraphEditor {
     renaming: Option<Renaming>,
     /// The Vizlet whose name is being typed in the Selected Node tab, and the text so far.
     panel_name: Option<(VizletId, String)>,
+    /// The dashes on Signal wires run, as set in Settings.
+    pub moving_dashes: bool,
 }
 
 /// A tab being renamed: the Vizlet and the name typed so far.
@@ -123,6 +130,8 @@ struct Document {
     list_drag: Option<ListDrag>,
     /// What its devices' nodes keep between frames.
     device_ui: DeviceUi,
+    /// The dashes on the wires.
+    flow: Flow,
 }
 
 /// A name being typed in place: a new node's title, or a piece's name after a click on it (D43).
@@ -160,6 +169,7 @@ impl Default for GraphEditor {
             synapse_check: CheckCache::default(),
             renaming: None,
             panel_name: None,
+            moving_dashes: true,
         }
     }
 }
@@ -398,6 +408,9 @@ impl GraphEditor {
         (devices, fonts): (Devices, &SystemFonts),
         focused: Option<VizletId>,
     ) -> Vec<(VizletId, Edits)> {
+        for document in &mut self.documents {
+            document.flow.moving = self.moving_dashes;
+        }
         let mut viewer = Tabs {
             documents: &mut self.documents,
             library,
@@ -830,6 +843,7 @@ impl Document {
             resizing: None,
             list_drag: None,
             device_ui: DeviceUi::default(),
+            flow: Flow::default(),
         }
     }
 
@@ -875,7 +889,7 @@ impl Document {
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
         ui.style_mut().interaction.selectable_labels = false;
         let id = ui.make_persistent_id(("vizlet_graph", self.vizlet.id()));
-        let widget = SnarlWidget::new().id(id).style(graph_style());
+        let widget = SnarlWidget::new().id(id).style(graph_style(ui));
         let vizlet_id = self.vizlet.id();
         // WHY: egui-snarl's own response does not tell whether the pointer is on the graph: it
         // does not count as under the pointer while a node is, and its rectangle is not always in
@@ -905,10 +919,15 @@ impl Document {
             lines: Vec::new(),
             body_width: synapse_node::WIDTH,
             window: &mut self.vizlet.window,
+            wires: None,
+            wire_starts: Vec::new(),
         };
         let mut graph_ui = ui.new_child(egui::UiBuilder::new().max_rect(graph_area));
         graph_ui.set_clip_rect(graph_area.intersect(ui.clip_rect()));
         widget.show(&mut self.snarl, &mut viewer, &mut graph_ui);
+        if let Some((painter, wires)) = &viewer.wires {
+            self.flow.draw(ui, painter, *wires, &viewer.wire_starts);
+        }
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let on_graph = pointer.is_some_and(|pos| graph_area.contains(pos));
         if viewer.click.is_some() && on_graph && self.selected != viewer.clicked {
@@ -1505,6 +1524,10 @@ struct Viewer<'a> {
     body_width: f32,
     /// The Vizlet's window settings, which the controls on its node change.
     window: &'a mut WindowSettings,
+    /// What the graph is painted with, and the shape its wires are in.
+    wires: Option<(Painter, ShapeIdx)>,
+    /// Where the wires start, of the outputs drawn so far this frame.
+    wire_starts: Vec<WireStart>,
 }
 
 impl Viewer<'_> {
@@ -1957,6 +1980,47 @@ impl Viewer<'_> {
     }
 }
 
+impl Viewer<'_> {
+    /// Draws the output `pin`, or says where its node drew it.
+    fn output_look(&mut self, pin: &OutPin, ui: &mut Ui, snarl: &Snarl<GraphNode>) -> PieceLook {
+        let node = &snarl[pin.id.node];
+        if node.synapse.is_some() {
+            return self.placed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
+        }
+        if node.kind == Kind::Device {
+            if node.outputs[pin.id.output].role == PinRole::Body {
+                self.device_body(ui, snarl, pin.id.node);
+            }
+            return self.placed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
+        }
+        if node.source == Source::Vizlet {
+            // WHY: the size rows, drawn with the last slot, put the Vizlet's outputs there.
+            let nib = node.outputs[pin.id.output].nib;
+            return match self.anchors.get(&(pin.id.node, Side::Out, pin.id.output)) {
+                Some(&anchor) => PieceLook::at(nib, anchor),
+                None => PieceLook::hidden(nib, ui.min_rect().center()),
+            };
+        }
+        if node.kind == Kind::Engram {
+            return self.engram_body(ui, snarl, pin.id);
+        }
+        self.output_piece(ui, snarl, pin.id, f32::INFINITY)
+    }
+
+    /// Whether what comes out of `node` is a Signal, and one that is there now.
+    fn signal_of(&self, node: &GraphNode) -> Signal {
+        let Source::Node(id) = node.source else {
+            return Signal::No;
+        };
+        match self.graph.node(id).map(|node| &node.kind) {
+            Some(NodeKind::Device(device)) if self.devices.is_connected(device) => Signal::Live,
+            Some(NodeKind::Device(_)) => Signal::Quiet,
+            Some(NodeKind::Source(_)) => Signal::Live,
+            _ => Signal::No,
+        }
+    }
+}
+
 impl SnarlViewer<GraphNode> for Viewer<'_> {
     fn title(&mut self, node: &GraphNode) -> String {
         node.title.clone()
@@ -2125,28 +2189,15 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         ui: &mut Ui,
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
-        let node = &snarl[pin.id.node];
-        if node.synapse.is_some() {
-            return self.placed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
+        let look = self.output_look(pin, ui, snarl);
+        if !look.hidden {
+            self.wire_starts.push(WireStart {
+                at: look.anchor,
+                nib: look.nib,
+                signal: self.signal_of(&snarl[pin.id.node]),
+            });
         }
-        if node.kind == Kind::Device {
-            if node.outputs[pin.id.output].role == PinRole::Body {
-                self.device_body(ui, snarl, pin.id.node);
-            }
-            return self.placed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
-        }
-        if node.source == Source::Vizlet {
-            // WHY: the size rows, drawn with the last slot, put the Vizlet's outputs there.
-            let nib = node.outputs[pin.id.output].nib;
-            return match self.anchors.get(&(pin.id.node, Side::Out, pin.id.output)) {
-                Some(&anchor) => PieceLook::at(nib, anchor),
-                None => PieceLook::hidden(nib, ui.min_rect().center()),
-            };
-        }
-        if node.kind == Kind::Engram {
-            return self.engram_body(ui, snarl, pin.id);
-        }
-        self.output_piece(ui, snarl, pin.id, f32::INFINITY)
+        look
     }
 
     /// The summary line, and the room that makes a resized node as tall as it was made.
@@ -2199,6 +2250,21 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
     }
 
+    fn draw_background(
+        &mut self,
+        background: Option<&BackgroundPattern>,
+        viewport: &Rect,
+        snarl_style: &SnarlStyle,
+        style: &egui::Style,
+        painter: &Painter,
+        _snarl: &Snarl<GraphNode>,
+    ) {
+        if let Some(background) = background {
+            background.draw(viewport, snarl_style, style, painter);
+        }
+        self.wires = Some((painter.clone(), wires::mark(painter)));
+    }
+
     fn current_transform(&mut self, to_global: &mut TSTransform, _snarl: &mut Snarl<GraphNode>) {
         *to_global = self.view.draw_at(*to_global, self.area);
         self.to_screen = *to_global;
@@ -2232,15 +2298,12 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             ui.painter().rect_stroke(
                 rect.expand(2.0),
                 6.0,
-                Stroke::new(2.0, SELECTED_OUTLINE),
+                Stroke::new(2.0, theme::palette(ui.ctx()).selected),
                 StrokeKind::Outside,
             );
         }
     }
 }
-
-/// The outline of the selected node: the mockup's accent orange.
-const SELECTED_OUTLINE: Color32 = Color32::from_rgb(0xFF, 0x71, 0x00);
 
 /// Where the primary button was clicked this frame without Shift or Ctrl, which egui-snarl keeps
 /// for its own selection gestures.
@@ -2255,7 +2318,8 @@ fn plain_click(ui: &Ui) -> Option<Pos2> {
     })
 }
 
-fn graph_style() -> SnarlStyle {
+fn graph_style(ui: &Ui) -> SnarlStyle {
+    let canvas = theme::palette(ui.ctx()).canvas;
     SnarlStyle {
         collapsible: Some(false),
         // WHY: a pin's name box is the piece, nib and hole included (D43), so nothing is set
@@ -2267,11 +2331,13 @@ fn graph_style() -> SnarlStyle {
         // WHY: a double-click on empty space fitted the graph, too easily by accident. Fit all
         // does that now (D61).
         centering: Some(false),
+        bg_frame: canvas.map(|canvas| egui::Frame::canvas(ui.style()).fill(canvas)),
         ..SnarlStyle::new()
     }
 }
 
-/// The mockup's node colours (`docs/mockups/StarVizion_Mockup_v2_Graph.html`).
+/// The mockup's node colours (`docs/mockups/StarVizion_Mockup_v2_Graph.html`). A title bar is
+/// dark with light words in every theme, so these and the words on it do not change.
 fn tint_colour(tint: Tint) -> Color32 {
     match tint {
         Tint::Signal => Color32::from_rgb(0x6B, 0x3A, 0x12),
@@ -2393,13 +2459,23 @@ mod tests {
         }
 
         pub(super) fn frame(&mut self, events: Vec<Event>) -> Edits {
+            self.frame_as(events, |_| {}).0
+        }
+
+        /// A frame with the window as `window` makes it, and what egui is to do after it.
+        pub(super) fn frame_as(
+            &mut self,
+            events: Vec<Event>,
+            window: impl FnOnce(&mut RawInput),
+        ) -> (Edits, egui::FullOutput) {
             self.time += 0.05;
-            let input = RawInput {
+            let mut input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
                 time: Some(self.time),
                 events,
                 ..RawInput::default()
             };
+            window(&mut input);
             let mut edits = Edits::default();
             let devices = Devices {
                 names: &self.names,
@@ -2415,7 +2491,7 @@ mod tests {
                 );
             });
             output.textures_delta.clear();
-            edits
+            (edits, output)
         }
 
         /// A left click at `at`, in graph space.
@@ -3507,6 +3583,8 @@ mod tests {
             lines: Vec::new(),
             body_width: synapse_node::WIDTH,
             window: &mut bench.document.vizlet.window,
+            wires: None,
+            wire_starts: Vec::new(),
         };
         act(&mut viewer, &snarl);
         let edits = viewer.edits;

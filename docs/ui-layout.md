@@ -33,7 +33,7 @@ user's own copy.
   shows the same rows and values as the node.
 - **Zoom** from 20% to 150%, with a picker, − and +, and **Fit all** at the bottom right. The graph never moves or zooms
   by itself. It is fitted only the first time it is opened, and each Vizlet remembers its own zoom and place.
-- **Signal wires** have moving dashes, which can be switched off and stop while the main window is hidden.
+- **Signal wires** have moving dashes, which can be switched off and stop while the main window is hidden or does not have the focus.
 
 **Engram and Synapse editors.** Edit on a node opens a tab beside the Vizlet's. The left pane then shows the shapes, or
 what is attached to that Synapse, with Input sources folded to one line above. The right pane is hidden there. Both
@@ -382,7 +382,7 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 
 ## Global Settings
 
-*For 0.5 the dialog holds the theme and the switch for the moving dashes (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
+*Built 2026-12-25: for 0.5 the dialog holds the theme and the switch for the moving dashes, kept in `settings.json` (slice 26a, [D62](DECISIONS.md#d62-settings-and-themes)). The two storage folders go with the files (slice 3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database)). The rest is not part of 0.5.*
 
 Opened from the settings gear in the top bar: Vizlet storage folder (default: StarVizion's per-user application data folder), HoloFrame storage folder, keyboard capture opt-in (off by default, [D5](DECISIONS.md#d5-keyboard-capture-is-opt-in)), theme, default node opacity, and an attribution name that appears as the `author` field in new Vizlet files. Grid snapping and alignment guides, which served the old editor's canvas, are dropped (*Alan, 2026-12-04*); Vizlets do not snap on the desktop ([Vizlets and the Node System](vizlet-and-node-system.md#user-interaction-with-a-live-vizlet)).
 

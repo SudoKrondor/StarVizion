@@ -4,19 +4,20 @@
 
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, RichText, Ui};
+use eframe::egui::{self, RichText, Ui};
 use starvizion_model::{SourceSignal, YOUTUBE};
 use starvizion_youtube::{
     ChatStatus, EndReason, EventKind, FieldValue, HISTORY_LINES, MembershipKind, SHOWING_SECONDS,
     video_id,
 };
 
-use crate::input_sources::{self, CONNECTED, DraggedInput, MISSING};
+use crate::input_sources::{self, DraggedInput};
+use crate::theme;
 use crate::youtube_chat::{TestKind, YouTubeChat};
 
-/// The dot on its icon: green while connected, as a connected device's is. None while not: offline is how a Vizlet is built and tried, not a missing device.
-pub fn status_colour(chat: &YouTubeChat) -> Option<Color32> {
-    chat.feed().is_connected().then_some(CONNECTED)
+/// Whether its icon has the dot of what is connected. None while it is not: offline is how a Vizlet is built and tried, not a missing device.
+pub fn shown_connected(chat: &YouTubeChat) -> Option<bool> {
+    chat.feed().is_connected().then_some(true)
 }
 
 /// `search` is already lower case; it filters the field rows by name.
@@ -56,10 +57,12 @@ pub fn show(ui: &mut Ui, chat: &mut YouTubeChat, search: &str) {
 
 fn status_line(ui: &mut Ui, status: &ChatStatus) {
     let colour = match status {
-        ChatStatus::Connected => CONNECTED,
+        ChatStatus::Connected => theme::palette(ui.ctx()).on,
         ChatStatus::Reconnecting { .. } => ui.visuals().warn_fg_color,
         ChatStatus::Ended(EndReason::Failed(_)) => ui.visuals().error_fg_color,
-        ChatStatus::Off | ChatStatus::LookingUp | ChatStatus::Ended(_) => MISSING,
+        ChatStatus::Off | ChatStatus::LookingUp | ChatStatus::Ended(_) => {
+            theme::palette(ui.ctx()).off
+        }
     };
     ui.colored_label(colour, format!("⏺ {status}"));
 }
@@ -291,7 +294,7 @@ fn field_value(ui: &mut Ui, name: &str, value: FieldValue<'_>) {
     }
     match value {
         FieldValue::Boolean(true) => {
-            ui.colored_label(CONNECTED, RichText::new("true").strong());
+            ui.colored_label(theme::palette(ui.ctx()).on, RichText::new("true").strong());
         }
         FieldValue::Boolean(false) => {
             ui.weak("false");

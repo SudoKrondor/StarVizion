@@ -23,6 +23,7 @@ use crate::graph_view::{self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, 
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, PropertyRow};
+use crate::theme;
 
 /// How wide a Synapse node is inside its frame until it is resized.
 pub const WIDTH: f32 = 330.0;
@@ -46,8 +47,6 @@ const SPACING: Vec2 = vec2(6.0, 4.0);
 const INK: Color32 = Color32::from_rgb(0x1D, 0x23, 0x30);
 /// A button's face.
 const FACE: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF7);
-/// An "only" note (Mockup E).
-const ONLY: Color32 = Color32::from_rgb(0xE0, 0x9A, 0x3A);
 
 /// What the Synapse nodes of one graph keep between frames: which ƒ lines are open, where each draw piece sits, and the formula errors.
 #[derive(Debug, Default)]
@@ -291,7 +290,7 @@ impl Viewer<'_> {
             RichText::new("Synapse properties")
                 .small()
                 .strong()
-                .color(pieces::colour(Nib::Engram)),
+                .color(pieces::colour(ui.ctx(), Nib::Engram)),
         );
         let rows_view = view.rows_view;
         for (at, row) in view.rows.iter().enumerate() {
@@ -318,7 +317,7 @@ impl Viewer<'_> {
         let outline = Shape::rect_stroke(
             rect,
             6.0,
-            Stroke::new(1.5, pieces::colour(Nib::Engram)),
+            Stroke::new(1.5, pieces::colour(ui.ctx(), Nib::Engram)),
             StrokeKind::Outside,
         );
         ui.painter().set(frame, outline);
@@ -397,7 +396,7 @@ impl Viewer<'_> {
         let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
         let hot = dragging && response.contains_pointer();
         let fill = if hot {
-            ui.visuals().selection.bg_fill.gamma_multiply(0.5)
+            theme::palette(ui.ctx()).hot_fill
         } else {
             ui.visuals().faint_bg_color
         };
@@ -409,7 +408,7 @@ impl Viewer<'_> {
             ui.painter().rect_stroke(
                 rect.expand(1.0),
                 4.0,
-                Stroke::new(2.0, Color32::from_rgb(0x7C, 0xC4, 0xFF)),
+                Stroke::new(2.0, theme::palette(ui.ctx()).hot),
                 StrokeKind::Outside,
             );
         }
@@ -442,14 +441,17 @@ impl Viewer<'_> {
         let open = (model, row.field.clone());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let formula_open = self.synapse_ui.formulas.contains(&open);
-            let mut sign = RichText::new("ƒ").italics();
+            let mut sign = RichText::new("ƒ");
             let mut tip = "Show or change the formula";
             if wrong {
+                if theme::palette(ui.ctx()).patterns {
+                    sign = RichText::new("⚠ƒ");
+                }
                 sign = sign.color(ui.visuals().error_fg_color);
                 tip = "This formula has an error; click to see it";
             }
             let fx = ui
-                .add(egui::Button::new(sign).selected(formula_open))
+                .add(egui::Button::new(sign.italics()).selected(formula_open))
                 .on_hover_text(tip);
             if fx.clicked() && !self.synapse_ui.formulas.remove(&open) {
                 self.synapse_ui.formulas.insert(open.clone());
@@ -472,7 +474,10 @@ impl Viewer<'_> {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.row_button(ui, model, row);
                 if let Some(only) = &row.only {
-                    ui.add(egui::Label::new(RichText::new(only).small().color(ONLY)).truncate());
+                    let text = RichText::new(only)
+                        .small()
+                        .color(theme::palette(ui.ctx()).note);
+                    ui.add(egui::Label::new(text).truncate());
                 }
                 match view.plugged.first() {
                     Some(plugged) => self.signal_chip(ui, pin, model, plugged),
@@ -640,7 +645,10 @@ impl Viewer<'_> {
 fn resting(ui: &mut Ui, row: &PropertyRow) {
     if let Some(formula) = &row.formula {
         let text = format!("ƒ {}", short(formula));
-        ui.add(egui::Label::new(RichText::new(text).monospace().color(ONLY)).truncate())
+        let text = RichText::new(text)
+            .monospace()
+            .color(theme::palette(ui.ctx()).note);
+        ui.add(egui::Label::new(text).truncate())
             .on_hover_text(formula);
         return;
     }
@@ -708,16 +716,12 @@ fn chip(ui: &mut Ui, id: Id, plugged: &Plugged) -> (Response, Response) {
     let body = ui.interact(rect, id, Sense::click_and_drag());
     let (colour, tip) = match plugged.from {
         Some(_) => (
-            pieces::colour(plugged.nib),
+            pieces::colour(ui.ctx(), plugged.nib),
             "Drag to pull it off; click to rename",
         ),
         None => (Color32::GRAY, "Not wired: what it came from is gone"),
     };
-    let dark = Color32::from_rgb(
-        (f32::from(colour.r()) * 0.32) as u8,
-        (f32::from(colour.g()) * 0.32) as u8,
-        (f32::from(colour.b()) * 0.32) as u8,
-    );
+    let dark = pieces::body_fill(theme::palette(ui.ctx()), colour);
     ui.painter().rect(
         rect,
         4.0,

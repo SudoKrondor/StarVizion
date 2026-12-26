@@ -49,7 +49,7 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
 - **A damaged database** is reported, left where it is, and never replaced without asking. Starting a new one renames
   the old one and keeps it.
 - **Where it is:** `StarVizion/starvizion.db` in the per-user data folder (`~/.local/share` on Linux, `%APPDATA%` on
-  Windows). The YouTube key (`youtube.json`) and the window layout (`ui-layout.json`) are outside it, in `StarVizion` in
+  Windows). The YouTube key (`youtube.json`), the settings (`settings.json`) and the window layout (`ui-layout.json`) are outside it, in `StarVizion` in
   the per-user config folder.
 - **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups.
 

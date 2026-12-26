@@ -7,7 +7,7 @@
 use eframe::egui::{self, Id, Key, RichText, Ui};
 use starvizion_model::{Library, VizletId};
 
-use crate::input_sources::{CONNECTED, MISSING};
+use crate::theme;
 use crate::vizlet_windows::VizletWindows;
 
 /// What the user asked for in the Library view.
@@ -92,10 +92,11 @@ fn vizlets(ui: &mut Ui, library: &Library, windows: &VizletWindows) -> Option<Li
             if ui.button(play).on_hover_text(hint).clicked() {
                 action = Some(LibraryAction::Show(id, !shown));
             }
+            let palette = theme::palette(ui.ctx());
             let (status, colour) = if shown {
-                ("ON", CONNECTED)
+                ("ON", palette.on)
             } else {
-                ("OFF", MISSING)
+                ("OFF", palette.off)
             };
             ui.label(RichText::new(status).small().strong().color(colour));
             if let Some(typing) = renaming.as_mut().filter(|renaming| renaming.id == id) {

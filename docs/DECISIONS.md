@@ -1479,6 +1479,18 @@ last two; and that a theme changes StarVizion's own screens and never what a Viz
 
 D11, where the user's theme coloured what plugins show, is dropped ([D81](#d81-alans-answers-on-the-05-plan)).
 
+**How it is built** (slice 26a, plan approved by Krondor, 2026-12-25)
+
+- **The dashes also stop whenever the main window does not have the focus** (Krondor, 2026-12-25). Windows does not say that a
+  borderless game covers a window, so they would go on costing something during a flight. This narrows "always march while the
+  main window is open and visible" of 2026-12-17.
+- The theme and the switch for the dashes are in `settings.json`, outside the database ([D77](#d77-everything-the-user-makes-is-in-one-database)).
+- Dark keeps the colours the app had. The system's own theme is not followed.
+- The dashes run on the wires of a device's Signals and of a data source's fields, at most 30 redraws a second. Those of a device
+  that is not there stand still. Switched off, a wire is solid in dark and light and keeps its still pattern in the last two.
+- In the last two themes, what has only a colour to tell it apart gets a sign: a dot in the round nib of on/off and a bar in that of
+  text, a ring for "not connected", and ⚠ on a formula with an error.
+
 ## D63. What plugs into what: the Engram is the drawing, the Kinesis how it moves
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4).*

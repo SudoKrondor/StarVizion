@@ -26,10 +26,10 @@ use crate::graph_view::{GraphNode, Kind, Piece, PinRole, Source};
 use crate::input_sources::DraggedInput;
 use crate::node_panel;
 use crate::signal_table::{DeviceEntry, OnPort};
-use crate::{device_icon, pieces};
+use crate::{device_icon, pieces, theme};
 
-/// The question mark and what is still to match (the mockup's).
-pub(super) const MARK: Color32 = Color32::from_rgb(0xFF, 0xB3, 0x1A);
+/// The question mark on a title bar, which has the same colour in every theme (the mockup's).
+const TITLE_MARK: Color32 = Color32::from_rgb(0xFF, 0xB3, 0x1A);
 /// Said when a device the user does not have, or a Signal of it, is to be renamed.
 pub(super) const NOT_YOURS_TO_NAME: &str =
     "this device is not yours to name. Choose your own device on its node first";
@@ -232,7 +232,7 @@ impl Viewer<'_> {
             return;
         };
         let question = "This looks like the device that was here. Is it the same one?";
-        ui.label(RichText::new(question).color(MARK));
+        ui.label(RichText::new(question).color(theme::palette(ui.ctx()).mark));
         let mut answer = None;
         let line = ui.horizontal(|ui| {
             for (text, is_same) in [("Yes", true), ("No", false)] {
@@ -570,7 +570,7 @@ fn fitting(ui: &Ui, text: &str) -> std::sync::Arc<egui::Galley> {
 
 /// Around what takes the thing being dragged.
 fn outline(ui: &Ui, rect: Rect) {
-    let stroke = Stroke::new(1.5, MARK);
+    let stroke = Stroke::new(1.5, theme::palette(ui.ctx()).mark);
     ui.painter()
         .rect_stroke(rect.expand(1.0), 4.0, stroke, StrokeKind::Outside);
 }
@@ -578,7 +578,7 @@ fn outline(ui: &Ui, rect: Rect) {
 /// "? missing" after a device's title.
 pub(super) fn mark(ui: &mut Ui, mark: &str) {
     let text = RichText::new(format!("? {mark}")).small().strong();
-    ui.label(text.color(MARK)).on_hover_text(MARK_HELP);
+    ui.label(text.color(TITLE_MARK)).on_hover_text(MARK_HELP);
 }
 
 const MARK_HELP: &str = "Unplugged: your own device, not there now. The drawing stays as it was, \
@@ -637,7 +637,7 @@ fn many(kind: SignalKind) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use eframe::egui::Pos2;
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalValue};
     use starvizion_model::{GraphPosition, NodeKind, SignalNaming, ValueType};
@@ -657,7 +657,7 @@ mod tests {
     }
 
     /// A throttle from somebody else, its axis 3 named.
-    fn theirs() -> DeviceNode {
+    pub(in super::super) fn theirs() -> DeviceNode {
         let device = DeviceIdentity::new(0x044f, 0x0404, None, "their port");
         let mut node = DeviceNode::new(device, "Warthog", 4, 30);
         node.signals.push(SignalNaming {
@@ -668,7 +668,7 @@ mod tests {
         node
     }
 
-    fn plug_in(bench: &mut Bench, key: u32, device: &DeviceNode) {
+    pub(in super::super) fn plug_in(bench: &mut Bench, key: u32, device: &DeviceNode) {
         bench.table.apply(InputEvent::DeviceAdded(DeviceInfo {
             key: DeviceKey::new(key),
             name: device.model.clone(),
@@ -681,7 +681,7 @@ mod tests {
 
     /// The bench with `device` on it, in view and clear of the others, its axis 3 and button 2
     /// wired into the first Synapse.
-    fn bench_with(device: &DeviceNode) -> (Bench, NodeId) {
+    pub(in super::super) fn bench_with(device: &DeviceNode) -> (Bench, NodeId) {
         let mut bench = Bench::new();
         let graph = &mut bench.document.vizlet.graph;
         let others: Vec<NodeId> = graph.nodes().iter().map(|node| node.id).collect();

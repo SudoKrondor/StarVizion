@@ -5,7 +5,7 @@
 use std::num::NonZeroU16;
 
 use eframe::egui::{
-    self, Color32, CursorIcon, Id, Rect, Response, RichText, Sense, Ui, Vec2, pos2,
+    self, Color32, CursorIcon, Id, Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, pos2,
     text::LayoutJob, vec2,
 };
 use starvizion_input::SignalKind;
@@ -14,7 +14,7 @@ use starvizion_model::{DeviceIdentity, DeviceNode, NodeKind, SourceSignal, YOUTU
 use crate::device_names::numbered;
 use crate::devices::{self, Devices};
 use crate::youtube_chat::YouTubeChat;
-use crate::{device_icon, youtube_tab};
+use crate::{device_icon, theme, youtube_tab};
 
 /// What is dragged out of the pane.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,9 +43,6 @@ pub struct InputSourcesState {
     /// The YouTube plugin's fields and settings are shown.
     youtube_open: bool,
 }
-
-pub const CONNECTED: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x6e);
-pub const MISSING: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
 
 const TILE: Vec2 = vec2(80.0, 78.0);
 const ICON: f32 = 40.0;
@@ -129,14 +126,10 @@ fn device_tile(ui: &mut Ui, node: &DeviceNode, devices: Devices) -> Response {
     let id = ui.make_persistent_id(("device", &node.device));
     let title = devices.title(node);
     let icon = devices.icon(node);
-    let status = if devices.is_connected(node) {
-        CONNECTED
-    } else {
-        MISSING
-    };
+    let connected = devices.is_connected(node);
     let payload = DraggedInput::Device(node.clone());
     let response = draggable(ui, id, payload, |ui| {
-        tile(ui, &title, Some(status), |ui, rect| {
+        tile(ui, &title, Some(connected), |ui, rect| {
             device_icon::paint(ui.painter(), rect, icon, ui.visuals().text_color());
         });
     });
@@ -145,10 +138,10 @@ fn device_tile(ui: &mut Ui, node: &DeviceNode, devices: Devices) -> Response {
 
 /// The YouTube plugin: clicked, its fields and settings show under it.
 fn youtube_tile(ui: &mut Ui, youtube: &YouTubeChat, is_open: bool) -> Response {
-    let status = youtube_tab::status_colour(youtube);
+    let connected = youtube_tab::shown_connected(youtube);
     let rect = ui
         .scope(|ui| {
-            tile(ui, YOUTUBE.name, status, |ui, rect| {
+            tile(ui, YOUTUBE.name, connected, |ui, rect| {
                 device_icon::paint_letters(ui.painter(), rect, "YT", YOUTUBE_RED);
             });
         })
@@ -166,20 +159,34 @@ fn youtube_tile(ui: &mut Ui, youtube: &YouTubeChat, is_open: bool) -> Response {
 
 const YOUTUBE_RED: Color32 = Color32::from_rgb(0xC4, 0x1E, 0x1E);
 
-/// An icon with its name under it and a dot saying how it is.
-fn tile(ui: &mut Ui, name: &str, status: Option<Color32>, paint: impl FnOnce(&Ui, Rect)) {
+/// An icon with its name under it, and a dot if it says whether it is `connected`.
+fn tile(ui: &mut Ui, name: &str, connected: Option<bool>, paint: impl FnOnce(&Ui, Rect)) {
     let (rect, _) = ui.allocate_exact_size(TILE, Sense::hover());
     let top = pos2(rect.center().x, rect.top() + 4.0);
     let icon = Rect::from_min_size(top - vec2(ICON / 2.0, 0.0), Vec2::splat(ICON));
     paint(ui, icon);
-    if let Some(status) = status {
+    if let Some(connected) = connected {
         let at = icon.right_top() + vec2(5.0, 4.0);
-        ui.painter().circle_filled(at, 4.0, status);
+        paint_status(ui, at, 4.0, connected);
     }
     let name = ui.painter().layout_job(name_job(ui, name));
     let at = pos2(rect.center().x, icon.bottom() + 6.0);
     let colour = ui.visuals().text_color();
     ui.painter().galley(at, name, colour);
+}
+
+/// The dot that says whether something is connected. Where colour is not enough, the one of what is
+/// not is a ring.
+pub fn paint_status(ui: &Ui, at: Pos2, radius: f32, connected: bool) {
+    let palette = theme::palette(ui.ctx());
+    let painter = ui.painter();
+    if !connected && palette.patterns {
+        let ring = Stroke::new(1.5, palette.off);
+        painter.circle_stroke(at, radius - 0.75, ring);
+        return;
+    }
+    let colour = if connected { palette.on } else { palette.off };
+    painter.circle_filled(at, radius, colour);
 }
 
 /// A device's name on at most two lines.

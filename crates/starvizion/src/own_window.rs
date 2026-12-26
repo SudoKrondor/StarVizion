@@ -378,7 +378,7 @@ impl OwnWindow {
         at: Option<egui::Pos2>,
     ) -> Result<OwnWindow, String> {
         let egui = egui::Context::default();
-        crate::theme::apply(&egui);
+        crate::theme::shared_look(&egui);
         let mut builder = wanted.builder.clone();
         if let Some(at) = at {
             builder = builder.with_position(at);

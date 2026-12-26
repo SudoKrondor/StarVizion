@@ -34,6 +34,7 @@ use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
 use crate::runtime::{Problem, Runtime};
+use crate::settings_dialog::SettingsDialog;
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
 use crate::storage::{self, Opened};
@@ -83,6 +84,7 @@ pub struct StarVizionApp {
     redraws: PerSecond,
     /// Where the window layout is saved (D46).
     layout_file: LayoutFile,
+    settings: SettingsDialog,
     /// The main window's place and size when not maximised; kept while it is maximised, so it
     /// opens there again when un-maximised after a restart.
     main_window: Option<MainWindow>,
@@ -117,7 +119,9 @@ impl StarVizionApp {
         (layout_file, layout): (LayoutFile, UiLayout),
         (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
     ) -> StarVizionApp {
-        theme::apply(context);
+        theme::shared_look(context);
+        let settings = SettingsDialog::load(&folders);
+        settings.settings().theme.apply(context);
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
             // WHY: without controllers the editor still works; the error shows in the Signals
@@ -162,6 +166,7 @@ impl StarVizionApp {
             },
             drawer_height: layout.placement.drawer_height,
             layout_file,
+            settings,
             monitors: Some(monitors),
             library_revision: 0,
             pin_names_synced: None,
@@ -746,7 +751,12 @@ impl eframe::App for StarVizionApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        egui::Panel::top("top_bar").show(ui, |ui| top_bar(ui, &mut self.shell, &self.autosave));
+        egui::Panel::top("top_bar").show(ui, |ui| {
+            if top_bar(ui, &mut self.shell, &self.autosave) {
+                self.settings.open();
+            }
+        });
+        self.graph_editor.moving_dashes = self.settings.settings().moving_dashes;
         let mut problems = self.runtime.problems(&self.library);
         problems.extend(self.load_problems.values().flatten().cloned());
         problems.extend(self.name_problems.iter().cloned());
@@ -777,6 +787,7 @@ impl eframe::App for StarVizionApp {
             // the user may quit and mend the database.
             self.ask_about_database(ui.ctx());
         } else {
+            self.settings.show(ui.ctx());
             self.save_layout(ui.ctx());
         }
         self.keep_loaded();
@@ -794,16 +805,16 @@ impl eframe::App for StarVizionApp {
 }
 
 /// View switch on the left; save state, Undo/Redo and settings on the right. No menus, no Save
-/// button: everything is saved as it changes (D24).
-fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, DatabaseError>) {
+/// button: everything is saved as it changes (D24). Returns whether Settings was clicked.
+fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, DatabaseError>) -> bool {
+    let mut settings = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new("STARVIZION").strong());
         ui.separator();
         ui.selectable_value(&mut shell.view, View::Library, "LIBRARY");
         ui.selectable_value(&mut shell.view, View::Editor, "EDITOR");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // WHY: does nothing yet; Global Settings come in a later slice.
-            let _ = ui.button("⚙").on_hover_text("Settings");
+            settings = ui.button("⚙").on_hover_text("Settings").clicked();
             ui.add_enabled(false, egui::Button::new("↻"))
                 .on_disabled_hover_text("Redo (Ctrl+Y)");
             ui.add_enabled(false, egui::Button::new("↺"))
@@ -811,6 +822,7 @@ fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, DatabaseE
             save_status(ui, autosave);
         });
     });
+    settings
 }
 
 fn save_status(ui: &mut Ui, autosave: &Result<Autosave, DatabaseError>) {

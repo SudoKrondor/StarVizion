@@ -20,6 +20,7 @@ use egui_snarl::ui::{PinWireInfo, SnarlPin, SnarlStyle, WireStyle};
 use starvizion_model::ValueType;
 
 use crate::graph_view::Nib;
+use crate::theme::{self, Palette};
 
 /// The size of a nib, across and down, in graph points.
 pub const NIB_SIZE: f32 = 14.0;
@@ -72,22 +73,26 @@ pub enum PinState {
     Socket,
 }
 
-/// The colour of what a nib carries (D43).
-pub fn colour(nib: Nib) -> Color32 {
+/// The colour of what a nib carries (D43), in the theme `context` has.
+pub fn colour(context: &egui::Context, nib: Nib) -> Color32 {
+    colour_in(theme::palette(context), nib)
+}
+
+fn colour_in(palette: &Palette, nib: Nib) -> Color32 {
     match nib {
-        Nib::Value(ValueType::Number) => Color32::from_rgb(0x3D, 0x9B, 0xFF),
-        Nib::Value(ValueType::Boolean) => Color32::from_rgb(0xFF, 0xB3, 0x1A),
-        Nib::Value(ValueType::Text) => Color32::from_rgb(0xFF, 0x6F, 0xB5),
-        Nib::Value(ValueType::Color) => Color32::from_rgb(0xFF, 0x7F, 0x6B),
-        Nib::Engram => Color32::from_rgb(0x4F, 0xC5, 0x6B),
-        Nib::Drawing => Color32::from_rgb(0xA8, 0x6B, 0xFF),
-        Nib::Layer => Color32::from_rgb(0xF2, 0xC1, 0x4E),
+        Nib::Value(ValueType::Number) => palette.number,
+        Nib::Value(ValueType::Boolean) => palette.boolean,
+        Nib::Value(ValueType::Text) => palette.text,
+        Nib::Value(ValueType::Color) => palette.colour,
+        Nib::Engram => palette.engram,
+        Nib::Drawing => palette.drawing,
+        Nib::Layer => palette.layer,
     }
 }
 
-/// A piece's body: its colour taken well down, so white names read clearly on every colour.
-fn body_fill(colour: Color32) -> Color32 {
-    let dark = |channel: u8| (f32::from(channel) * 0.32) as u8;
+/// A piece's body: its colour taken down, so white names read clearly on every colour.
+pub fn body_fill(palette: &Palette, colour: Color32) -> Color32 {
+    let dark = |channel: u8| (f32::from(channel) * palette.body) as u8;
     Color32::from_rgb(dark(colour.r()), dark(colour.g()), dark(colour.b()))
 }
 
@@ -104,10 +109,10 @@ impl SnarlPin for PieceLook {
         snarl_style: &SnarlStyle,
         _style: &Style,
         _rect: Rect,
-        _painter: &Painter,
+        painter: &Painter,
     ) -> PinWireInfo {
         PinWireInfo {
-            color: colour(self.nib),
+            color: colour(painter.ctx(), self.nib),
             style: snarl_style.wire_style.unwrap_or(WireStyle::Bezier5),
         }
     }
@@ -187,7 +192,7 @@ fn place(ui: &mut Ui, text: egui::Vec2, nib: Nib, state: PinState) -> (Rect, Pos
     let nib_width = if output { NIB_SIZE } else { 0.0 };
     let (whole, _) = ui.allocate_exact_size(vec2(box_width + nib_width, height), Sense::hover());
     let body = Rect::from_min_size(whole.min, vec2(box_width, height));
-    let shape = PieceShape::new(nib, state, body);
+    let shape = PieceShape::new(theme::palette(ui.ctx()), nib, state, body);
     shape.paint(ui.painter(), ui.visuals().extreme_bg_color);
     let text_at = pos2(body.left() + hole + PADDING, body.center().y - text.y / 2.0);
     let look = PieceLook::at(nib, shape.anchor());
@@ -237,7 +242,7 @@ pub fn paint_row(painter: &Painter, rect: Rect, nib: Nib, plugged: bool, fill: C
     } else {
         PinState::Empty
     };
-    let shape = PieceShape::new(nib, state, rect);
+    let shape = PieceShape::new(theme::palette(painter.ctx()), nib, state, rect);
     shape.paint_filled(painter, fill, fill);
     shape.anchor()
 }
@@ -267,7 +272,8 @@ pub fn paint_dragged(context: &egui::Context, at: Pos2, label: &str, nib: Nib) {
         at - vec2(width + NIB_SIZE, height / 2.0),
         vec2(width, height),
     );
-    PieceShape::new(nib, PinState::Piece, body).paint(&painter, Color32::TRANSPARENT);
+    PieceShape::new(theme::palette(context), nib, PinState::Piece, body)
+        .paint(&painter, Color32::TRANSPARENT);
     let text_at = pos2(
         body.left() + PADDING,
         body.center().y - galley.size().y / 2.0,
@@ -277,6 +283,8 @@ pub fn paint_dragged(context: &egui::Context, at: Pos2, label: &str, nib: Nib) {
 
 /// A name box with its nib or hole, as it is drawn.
 struct PieceShape {
+    palette: &'static Palette,
+    kind: Nib,
     colour: Color32,
     state: PinState,
     body: Rect,
@@ -286,7 +294,7 @@ struct PieceShape {
 }
 
 impl PieceShape {
-    fn new(nib: Nib, state: PinState, body: Rect) -> PieceShape {
+    fn new(palette: &'static Palette, nib: Nib, state: PinState, body: Rect) -> PieceShape {
         let edge = if state == PinState::Piece {
             body.right()
         } else {
@@ -297,7 +305,9 @@ impl PieceShape {
             vec2(NIB_SIZE, NIB_SIZE),
         );
         PieceShape {
-            colour: colour(nib),
+            palette,
+            kind: nib,
+            colour: colour_in(palette, nib),
             state,
             body,
             nib_rect,
@@ -317,7 +327,7 @@ impl PieceShape {
     /// in), then strokes the outline; a socket's box is dashed, its hole drawn in full.
     fn paint(&self, painter: &Painter, hole: Color32) {
         let fill = match self.state {
-            PinState::Piece | PinState::Plugged => body_fill(self.colour),
+            PinState::Piece | PinState::Plugged => body_fill(self.palette, self.colour),
             PinState::Empty | PinState::Socket => Color32::TRANSPARENT,
         };
         self.paint_filled(painter, fill, hole);
@@ -327,7 +337,7 @@ impl PieceShape {
     fn paint_filled(&self, painter: &Painter, fill: Color32, hole: Color32) {
         let colour = self.colour;
         let hole_fill = match self.state {
-            PinState::Piece => body_fill(colour),
+            PinState::Piece => body_fill(self.palette, colour),
             PinState::Plugged => colour,
             PinState::Empty | PinState::Socket => hole,
         };
@@ -349,11 +359,36 @@ impl PieceShape {
                 3.0,
             ));
             painter.add(PathShape::line(nib_edge, stroke));
+        } else {
+            let mut whole = box_edge;
+            whole.extend(nib_edge);
+            painter.add(PathShape::closed_line(whole, stroke));
+        }
+        self.paint_sign(painter);
+    }
+
+    /// Where a theme tells nothing apart by colour alone: a dot in the round nib of an on/off
+    /// value and a bar in that of a text. A number's has none.
+    fn paint_sign(&self, painter: &Painter) {
+        if !self.palette.patterns {
             return;
         }
-        let mut whole = box_edge;
-        whole.extend(nib_edge);
-        painter.add(PathShape::closed_line(whole, stroke));
+        let ink = match self.state {
+            PinState::Plugged => body_fill(self.palette, self.colour),
+            _ => self.colour,
+        };
+        let head = NECK_LENGTH + HEAD_RADIUS;
+        let at = self.nib_rect.left_center() + vec2(head * NIB_SIZE, 0.0);
+        match self.kind {
+            Nib::Value(ValueType::Boolean) => {
+                painter.circle_filled(at, 2.0, ink);
+            }
+            Nib::Value(ValueType::Text) => {
+                let up = vec2(0.0, 3.0);
+                painter.line_segment([at - up, at + up], Stroke::new(2.0, ink));
+            }
+            _ => {}
+        }
     }
 
     /// The box's edge, from where the nib or hole leaves it at the bottom round to where it
@@ -417,7 +452,7 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
     };
     let parts = match nib {
         Nib::Value(ValueType::Color) => vec![jigsaw(NECK_WIDTH, teardrop_head(NECK_WIDTH))],
-        Nib::Value(_) => vec![jigsaw(NECK_WIDTH, round_head(NECK_WIDTH, 0.0, 0.39))],
+        Nib::Value(_) => vec![jigsaw(NECK_WIDTH, round_head(NECK_WIDTH, 0.0, HEAD_RADIUS))],
         Nib::Engram => vec![jigsaw(NECK_WIDTH, square_head(NECK_WIDTH))],
         Nib::Drawing => vec![jigsaw(NECK_WIDTH, arrow_head(NECK_WIDTH))],
         Nib::Layer => [-0.26, 0.26]
@@ -439,6 +474,8 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
 /// The neck's width and length, as parts of the nib's size.
 const NECK_WIDTH: f32 = 0.3;
 const NECK_LENGTH: f32 = 0.22;
+/// The radius of a value's round head, in the same parts.
+const HEAD_RADIUS: f32 = 0.39;
 
 /// A head's edge, an open path from the top of the neck round the far side to its bottom, in
 /// units of the nib's size, the root at (0, 0).
@@ -549,6 +586,8 @@ fn rounded(corners: &[Pos2], radius: f32) -> Vec<Pos2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Theme;
+    use crate::theme::tests::contrast;
 
     fn all_nibs() -> [Nib; 7] {
         [
@@ -602,15 +641,14 @@ mod tests {
         for (index, shape) in shapes.iter().enumerate() {
             assert!(!shapes[..index].contains(shape), "nib {index} repeats one");
         }
-        let colours = all_nibs()
-            .iter()
-            .map(|nib| colour(*nib))
-            .collect::<Vec<_>>();
-        for (index, colour) in colours.iter().enumerate() {
-            assert!(
-                !colours[..index].contains(colour),
-                "colour {index} repeats one"
-            );
+        for theme in Theme::ALL {
+            let colours = all_nibs().map(|nib| colour_in(theme.palette(), nib));
+            for (index, colour) in colours.iter().enumerate() {
+                assert!(
+                    !colours[..index].contains(colour),
+                    "{theme:?}: colour {index} repeats one"
+                );
+            }
         }
     }
 
@@ -618,7 +656,7 @@ mod tests {
     fn an_outputs_nib_sticks_out_of_its_box_and_an_inputs_hole_is_cut_into_it() {
         let body = Rect::from_min_size(pos2(10.0, 20.0), vec2(80.0, 22.0));
         for nib in all_nibs() {
-            let piece = PieceShape::new(nib, PinState::Piece, body);
+            let piece = PieceShape::new(Theme::Dark.palette(), nib, PinState::Piece, body);
             assert_eq!(
                 piece.anchor(),
                 pos2(body.right() + NIB_SIZE, body.center().y)
@@ -632,7 +670,7 @@ mod tests {
             );
 
             for state in [PinState::Plugged, PinState::Empty, PinState::Socket] {
-                let slot = PieceShape::new(nib, state, body);
+                let slot = PieceShape::new(Theme::Dark.palette(), nib, state, body);
                 assert_eq!(
                     slot.anchor(),
                     pos2(body.left() + NIB_SIZE / 2.0, body.center().y)
@@ -650,21 +688,15 @@ mod tests {
 
     #[test]
     fn white_names_read_clearly_on_every_piece() {
-        let luminance = |colour: Color32| {
-            let linear = |channel: u8| {
-                let c = f32::from(channel) / 255.0;
-                if c <= 0.04045 {
-                    c / 12.92
-                } else {
-                    ((c + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * linear(colour.r()) + 0.7152 * linear(colour.g()) + 0.0722 * linear(colour.b())
-        };
-        for nib in all_nibs() {
-            let fill = luminance(body_fill(colour(nib)));
-            let contrast = 1.05 / (fill + 0.05);
-            assert!(contrast >= 7.0, "{nib:?}: {contrast}");
+        for theme in Theme::ALL {
+            // WHY: light keeps more of the colour, so its pieces stand out on a light graph.
+            let least = if theme == Theme::Light { 4.5 } else { 7.0 };
+            for nib in all_nibs() {
+                let palette = theme.palette();
+                let fill = body_fill(palette, colour_in(palette, nib));
+                let contrast = contrast(Color32::WHITE, fill);
+                assert!(contrast >= least, "{theme:?} {nib:?}: {contrast}");
+            }
         }
     }
 

@@ -6,8 +6,9 @@ use eframe::egui::{self, CursorIcon, Rect, Response, Stroke, StrokeKind, Ui};
 use egui_snarl::{InPin, Snarl};
 use starvizion_model::{Endpoint, NodeId, Port, Wire};
 
-use super::{DraggedPiece, SELECTED_OUTLINE, Viewer};
+use super::{DraggedPiece, Viewer};
 use crate::graph_view::{self, GraphNode, Piece, Source};
+use crate::theme;
 
 /// How far off its node, in graph points, a line is still being put in order, so one dragged a
 /// little past the top or the bottom is not pulled off.
@@ -53,7 +54,7 @@ impl Viewer<'_> {
         };
         self.lines.push((piece, body.rect));
         if drag.line.piece == piece {
-            let stroke = Stroke::new(2.0, SELECTED_OUTLINE);
+            let stroke = Stroke::new(2.0, theme::palette(ui.ctx()).selected);
             ui.painter()
                 .rect_stroke(body.rect, 4.0, stroke, StrokeKind::Outside);
         }

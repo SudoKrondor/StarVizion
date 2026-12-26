@@ -16,6 +16,7 @@ use starvizion_model::{
 
 use crate::fonts::SystemFonts;
 use crate::number_box::{self, Numbers};
+use crate::theme;
 
 /// Where the rows are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -251,11 +252,11 @@ impl Switches {
         let on = self.on.contains(name);
         let (rect, _) = ui.allocate_exact_size(SWITCH, Sense::hover());
         let response = ui.interact(rect, self.id.with(name), Sense::click());
+        let palette = theme::palette(ui.ctx());
         let (track, knob_x) = if on {
-            (SWITCH_ON, rect.right() - rect.height() / 2.0)
+            (palette.switch_on, rect.right() - rect.height() / 2.0)
         } else {
-            let off = ui.visuals().widgets.inactive.bg_fill;
-            (off, rect.left() + rect.height() / 2.0)
+            (palette.switch_off, rect.left() + rect.height() / 2.0)
         };
         let radius = rect.height() / 2.0;
         let painter = ui.painter();
@@ -271,9 +272,8 @@ impl Switches {
     }
 }
 
-/// The size of an In Synapse switch, and its colour when on: an Engram's.
+/// The size of an In Synapse switch.
 const SWITCH: Vec2 = vec2(28.0, 15.0);
-const SWITCH_ON: Color32 = Color32::from_rgb(0x2F, 0x8A, 0x47);
 
 /// The longest a setting or an outline can be set to.
 const LONGEST: f64 = 10_000.0;
