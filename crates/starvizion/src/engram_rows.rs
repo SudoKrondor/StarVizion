@@ -793,6 +793,13 @@ impl Switches {
         ui.end_row();
     }
 
+    /// The switch of `name` at the end of its row, saying `tip` when hovered, which can be clicked
+    /// only while `enabled`.
+    pub fn end_row_if(&mut self, ui: &mut Ui, name: &str, enabled: bool, tip: &str) {
+        ui.add_enabled_ui(enabled, |ui| self.show_saying(ui, name, tip));
+        ui.end_row();
+    }
+
     fn show(&mut self, ui: &mut Ui, name: &str) {
         let state = if self.on.contains(name) {
             "a row"
@@ -819,7 +826,9 @@ impl Switches {
         painter.rect(rect, radius, track, edge, StrokeKind::Inside);
         let knob = pos2(knob_x, rect.center().y);
         painter.circle_filled(knob, radius - 3.0, Color32::WHITE);
-        if response.on_hover_text(tip).clicked() {
+        // WHY: a switch that cannot be clicked yet says why when hovered.
+        let response = response.on_hover_text(tip).on_disabled_hover_text(tip);
+        if response.clicked() {
             self.flipped = Some(name.to_owned());
         }
     }

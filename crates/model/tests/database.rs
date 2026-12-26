@@ -122,6 +122,9 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
     kinesis.y_units = Units::Pixels;
     kinesis.set_in_synapse("PositionX", false);
     kinesis.set_in_synapse("PivotY", true);
+    for effect in ["FadeIn", "Wave", "WaveSpeed"] {
+        kinesis.set_in_synapse(effect, true);
+    }
     let at = GraphPosition { x: 1.0, y: 2.0 };
     let kind = NodeKind::Kinesis(kinesis.id());
     let node = graph.add_node(kind, at, library).unwrap();
@@ -377,8 +380,14 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// Takes back what the script for Plugin nodes did to the tables; the Vizlets saved have none.
+/// Takes back what the scripts for Kinesis effects and for Plugin nodes did to the tables; the
+/// Vizlets saved have neither.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE kineses DROP COLUMN typewriter;
+    ALTER TABLE kineses DROP COLUMN fade_in;
+    ALTER TABLE kineses DROP COLUMN wave;
+    ALTER TABLE kineses DROP COLUMN wave_speed;
+    DELETE FROM upgrades WHERE name = '0015__kinesis_effects';
     DROP TABLE plugin_node_items;
     DROP TABLE folded_plugin_groups;
     DROP TABLE plugin_nodes;
@@ -644,6 +653,34 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let typed = after.slots.glow.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
+}
+
+/// Layout 14: a Text had a typewriter of its own, which is now on Kinesis.
+#[test]
+fn a_text_of_layout_14_loses_its_typewriter_and_still_loads() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    whole.engrams[0].apply_preset(Preset::named("Text box").unwrap());
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE kineses DROP COLUMN typewriter;
+             ALTER TABLE kineses DROP COLUMN fade_in;
+             ALTER TABLE kineses DROP COLUMN wave;
+             ALTER TABLE kineses DROP COLUMN wave_speed;
+             DELETE FROM upgrades WHERE name = '0015__kinesis_effects';
+             INSERT INTO engram_settings (item_id, node, name, is_on)
+                 SELECT item_id, node, 'TypeWriter', 1 FROM engrams;
+             INSERT INTO engram_settings (item_id, node, name, number)
+                 SELECT item_id, node, 'TypeWriterSpeed', 30 FROM engrams;
+             INSERT INTO engram_in_synapse SELECT item_id, node, 'TypeWriterSpeed' FROM engrams;",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 13: a YouTube field was a node of its own, wired into an input of a Synapse.

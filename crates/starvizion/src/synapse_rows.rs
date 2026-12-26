@@ -23,6 +23,7 @@ use starvizion_model::{
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
+use crate::kinesis_rows;
 use crate::synapse_check::{engram_fields, engram_takes, filled_slots, suggest_name};
 
 /// The colour a Signal on a colour row goes to until another is picked.
@@ -375,9 +376,8 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 /// What a row is called: as on the Engram's node.
 fn label(field: &str) -> String {
     match field {
-        _ if KINESIS_PROPERTIES.contains(&field) || point_of_coordinate(field).is_some() => {
-            axis_label(field)
-        }
+        _ if KINESIS_PROPERTIES.contains(&field) => kinesis_rows::label(field),
+        _ if point_of_coordinate(field).is_some() => axis_label(field),
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
         FIELD_OUTLINE => "Outline thickness".to_owned(),

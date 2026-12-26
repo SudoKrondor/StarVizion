@@ -14,6 +14,7 @@ use starvizion_starcalc::{
 };
 
 use crate::custom_shape::CustomShape;
+use crate::effects::Effects;
 use crate::engram_formulas::EngramFormulas;
 use crate::placement::Placement;
 use crate::plugins::{Plugins, ReadItem};
@@ -297,21 +298,28 @@ impl Step {
             let Some(kinesis) = kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
                 changed |= assign(&mut out.moved, incoming.moved);
+                changed |= assign(&mut out.effects, incoming.effects);
                 continue;
             };
-            let place = Placement::of(kinesis, size, |name| {
+            let driven = |name: &str| {
                 let mut values = values.clone();
                 match values.find(|(field, _)| field.name() == name)?.1 {
                     Some(Value::Number(number)) => Some(number),
                     _ => None,
                 }
-            });
+            };
+            let place = Placement::of(kinesis, size, driven);
+            let effects = Effects::of(kinesis, driven);
             match source {
-                EngramSource::Stored(_) => changed |= assign(&mut out.place, place),
+                EngramSource::Stored(_) => {
+                    changed |= assign(&mut out.place, place);
+                    changed |= assign(&mut out.effects, effects);
+                }
                 EngramSource::Step { .. } => {
                     let moved = place.of_picture(size).after(&incoming.moved);
                     changed |= assign(&mut out.place, incoming.place);
                     changed |= assign(&mut out.moved, moved);
+                    changed |= assign(&mut out.effects, incoming.effects.or(effects));
                 }
             }
         }

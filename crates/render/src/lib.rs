@@ -16,6 +16,7 @@ pub use figure::{Caps, Dashes, Figure};
 pub use form::Form;
 pub use gradient::GradientStop;
 pub use layer::{
-    Face, Layer, Outline, OutlineAlign, OutlineStyle, Paint, Primitive, Shadow, TextFont, paint,
+    Arriving, Face, Layer, LetterWave, Letters, Motion, Outline, OutlineAlign, OutlineStyle, Paint,
+    Primitive, Shadow, TextFont, paint,
 };
 pub use transform::Transform;

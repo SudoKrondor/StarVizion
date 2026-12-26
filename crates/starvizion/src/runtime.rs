@@ -15,12 +15,12 @@ use starvizion_model::{
 use starvizion_starcalc::{Clock, VizletSize};
 
 use crate::devices;
+use crate::effects::Player;
 use crate::engram_formulas;
 use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
 use crate::synapse_rows::kinesis_on;
 use crate::synapse_step::{EngramSource, InputSource, Readings, Step};
-use crate::typewriter::TypeWriters;
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
 #[derive(Debug, Default)]
@@ -58,10 +58,10 @@ struct Program {
     started: f64,
     last_tick: Option<f64>,
     picture: Option<Picture>,
-    /// What its type-writer Texts have typed so far.
-    typewriters: TypeWriters,
-    /// A type-writer Text still has characters to show, so the window is drawn every frame.
-    typing: bool,
+    /// What the drawings with a Kinesis's effects have done so far.
+    player: Player,
+    /// A drawing is still arriving, or a Wave moves it, so the window is drawn every frame.
+    moving: bool,
     /// Why the graph cannot be run at all.
     broken: Option<String>,
 }
@@ -126,12 +126,12 @@ impl Runtime {
     }
 
     /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a plugin's
-    /// item that is changing with time (an age counting, a Showing still on), or a type-writer
-    /// Text is still typing.
+    /// item that is changing with time (an age counting, a Showing still on), or a Kinesis's effect
+    /// is still bringing a drawing in or moving it.
     pub fn ticks(&self, plugins: Plugins) -> bool {
         self.programs.values().any(|program| {
             let mut steps = program.steps.iter();
-            program.typing || steps.any(|step| step.ticks() || step.waits_on_time(plugins))
+            program.moving || steps.any(|step| step.ticks() || step.waits_on_time(plugins))
         })
     }
 
@@ -196,11 +196,14 @@ impl Program {
         let sources = Sources::of(vizlet, library);
         let mut old_steps = HashMap::new();
         let (mut started, mut last_tick) = (now, None);
+        let mut player = Player::default();
         if let Some(previous) = previous {
             if previous.built_from == sources {
                 return previous;
             }
             (started, last_tick) = (previous.started, previous.last_tick);
+            // WHY: what has arrived stays there, so changing the graph does not play it again.
+            player = previous.player;
             old_steps.extend(previous.nodes.into_iter().zip(previous.steps));
         }
         let mut program = Program {
@@ -213,8 +216,8 @@ impl Program {
             started,
             last_tick,
             picture: None,
-            typewriters: TypeWriters::default(),
-            typing: false,
+            player,
+            moving: false,
             broken: None,
         };
         match vizlet.graph.analyse(library) {
@@ -333,7 +336,7 @@ impl Program {
             self.picture = Some(vizlet_picture::picture(vizlet, engrams));
         }
         if let Some(picture) = &mut self.picture {
-            self.typing = self.typewriters.type_out(picture, now);
+            self.moving = self.player.play(picture, now);
         }
         evaluations
     }
@@ -1919,43 +1922,127 @@ mod tests {
         assert_eq!(drawn(&mut bench), [2.0, 1.0, 4.0, 3.0]);
     }
 
+    /// The words of the Text at the back of the bench's picture: how they show this frame.
+    fn letters(bench: &Bench) -> starvizion_render::Letters {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        match &picture.layers[0].primitive {
+            Primitive::Text { letters, .. } => *letters,
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
     #[test]
-    fn a_type_writer_text_types_its_words_drawing_every_frame_until_done() {
+    fn a_typewriter_on_a_kinesis_types_a_text_drawing_every_frame_until_done() {
         let mut bench = Bench::new();
         let preset = Preset::named("Text box").unwrap();
         let mut engram = Engram::new("Typed", preset, Look::solid(Rgba::WHITE));
         engram.text_mut().unwrap().content = "o7 Cmdr".to_owned();
-        for setting in engram.settings_mut() {
-            match setting.name() {
-                "TypeWriter" => setting.set(SettingValue::OnOff(true)).unwrap(),
-                "TypeWriterSpeed" => setting.set(SettingValue::Number(25.0)).unwrap(),
-                _ => {}
-            }
-        }
         let id = engram.id();
         bench.library.insert_engram(engram);
         let text = bench.add(NodeKind::Engram(id));
+        let synapse = changer("Types");
+        let node = bench.synapse(&synapse);
+        bench.kinesis(node, |kinesis| {
+            kinesis.set_in_synapse("Typewriter", true);
+            kinesis.typewriter = 25.0;
+        });
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         let layer = bench.neuronode(true);
-        bench.draw(text, layer);
+        bench.draw(node, layer);
         bench.layers(vec![layer]);
-        let shown = |bench: &Bench| match &bench.runtime.picture(bench.vizlet.id()).unwrap().layers
-            [0]
-        .primitive
-        {
-            Primitive::Text { shown, .. } => *shown,
-            other => panic!("not text: {other:?}"),
+        let shown = |bench: &Bench| {
+            let letters = letters(bench);
+            letters.arriving.map(|arriving| arriving.reached)
         };
 
         bench.frame();
-        assert_eq!(shown(&bench), Some(0));
+        assert_eq!(shown(&bench), Some(0.0));
         assert!(bench.ticks(), "typing draws every frame");
         bench.frame();
-        assert_eq!(shown(&bench), Some(2), "a tenth of a second at 25 a second");
+        assert_eq!(
+            shown(&bench),
+            Some(2.0),
+            "a tenth of a second at 25 a second"
+        );
         for _ in 0..3 {
             bench.frame();
         }
         assert_eq!(shown(&bench), None);
         assert!(!bench.ticks(), "done typing, nothing left to draw");
+
+        bench.edit_kinesis(node, |kinesis| kinesis.rotation = 10.0);
+        bench.frame();
+        assert_eq!(
+            shown(&bench),
+            None,
+            "a change to the graph does not type it again"
+        );
+    }
+
+    #[test]
+    fn a_button_starts_and_stops_a_wave_through_a_formula_and_at_0_nothing_redraws() {
+        let mut synapse = changer("Bob");
+        let fire = synapse.add_input("Fire", ValueType::Boolean);
+        synapse.slots.set_formula("Wave", Some("Fire ? 4 : 0"));
+        let mut bench = Bench::new();
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        let stick = bench.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 1)));
+        let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
+        bench.wire((stick, button), (node, Port::Pin(fire)));
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let press = |bench: &mut Bench, pressed: bool| {
+            bench.signals.apply(InputEvent::SignalChanged {
+                signal: SignalId {
+                    device: DeviceKey::new(1),
+                    kind: SignalKind::Button,
+                    number: NonZeroU16::MIN,
+                },
+                value: SignalValue::Button(pressed),
+            });
+            bench.frame();
+        };
+        let offset = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            picture.layers[0].motion.offset.y
+        };
+        bench.frame();
+        assert_eq!(offset(&bench), 0.0);
+        assert!(!bench.ticks(), "a Wave of 0 does not move or redraw");
+
+        press(&mut bench, true);
+        assert!(bench.ticks(), "the button starts it");
+        let moved = [offset(&bench), {
+            bench.frame();
+            offset(&bench)
+        }];
+        assert_ne!(moved[0], moved[1], "it moves from frame to frame");
+        assert!(moved.iter().all(|y| y.abs() <= 4.0));
+
+        press(&mut bench, false);
+        assert_eq!(offset(&bench), 0.0);
+        assert!(!bench.ticks(), "and stops it");
+    }
+
+    #[test]
+    fn a_later_synapses_fade_in_reaches_a_drawing_whose_own_has_none() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+        bench.kinesis(nodes[1], |kinesis| kinesis.set_in_synapse("FadeIn", true));
+        bench.frame();
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        assert_eq!(picture.effects[0].effects.fade_in, Some(0.5));
+        assert!(picture.layers[0].motion.fade < 1.0, "it fades in");
+        assert!(bench.ticks());
+        for _ in 0..5 {
+            bench.frame();
+        }
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        assert_eq!(picture.layers[0].motion.fade, 1.0);
+        assert!(!bench.ticks(), "faded in, nothing left to draw");
     }
 
     #[test]

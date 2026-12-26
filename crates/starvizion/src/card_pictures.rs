@@ -487,7 +487,7 @@ mod tests {
             let picture = Picture {
                 layers: Vec::new(),
                 background,
-                typewriters: Vec::new(),
+                effects: Vec::new(),
             };
             let window = WindowSize::new(100.0, 50.0).unwrap();
             self.pictures.take(id, &picture, window);

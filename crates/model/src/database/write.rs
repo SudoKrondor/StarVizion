@@ -718,8 +718,8 @@ impl Place<'_> {
         self.execute(
             "INSERT INTO kineses \
              (item_id, node, x_units, y_units, position_x, position_y, rotation, scale_x, scale_y, \
-              pivot_x, pivot_y) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              pivot_x, pivot_y, typewriter, fade_in, wave, wave_speed) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 self.item,
                 self.node,
@@ -732,6 +732,10 @@ impl Place<'_> {
                 kinesis.scale_y,
                 kinesis.pivot_x,
                 kinesis.pivot_y,
+                kinesis.typewriter,
+                kinesis.fade_in,
+                kinesis.wave,
+                kinesis.wave_speed,
             ],
         )?;
         for property in kinesis.properties_in_synapse() {

@@ -34,6 +34,95 @@ pub struct Layer {
     pub transform: Option<Transform>,
     /// Drawn behind it; `None` for no shadow.
     pub shadow: Option<Shadow>,
+    /// What a Kinesis's effects do to all of it this frame: [`Motion::NONE`] as drawn.
+    pub motion: Motion,
+}
+
+impl Layer {
+    /// How see-through it is drawn: its opacity, and how far it has faded in.
+    fn shown_opacity(&self) -> f32 {
+        self.opacity * self.motion.fade
+    }
+}
+
+/// What a Kinesis's effects do to a whole layer in one frame (D69): a shape's Fade in and Wave. A
+/// Text's are its [`Letters`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Motion {
+    /// How far it is moved, in window coordinates, after it is turned and placed, so it may go
+    /// past the window's edge.
+    pub offset: Vec2,
+    /// 0 (not there yet) to 1 (wholly faded in), multiplied into its opacity.
+    pub fade: f32,
+}
+
+impl Motion {
+    /// Still, and wholly there.
+    pub const NONE: Motion = Motion {
+        offset: Vec2::ZERO,
+        fade: 1.0,
+    };
+}
+
+/// How each letter of a Text shows in one frame, as a Kinesis's Typewriter, Fade in and Wave have
+/// it (D55, D69). A letter that is not there yet keeps its place, so the others never move. Letters
+/// are counted in characters, a line break too.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Letters {
+    /// How many letters, from the first, are there whatever is arriving: those of the words before,
+    /// which the new ones only add to.
+    pub kept: usize,
+    /// How the letters after those come in; `None`: they are all there.
+    pub arriving: Option<Arriving>,
+    /// How they go up and down; `None`: they hold still.
+    pub wave: Option<LetterWave>,
+}
+
+/// Letters that come in one after another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Arriving {
+    /// How far they have come, counted in letters after the kept ones: those before this are there,
+    /// or on their way in.
+    pub reached: f32,
+    /// Over how many letters one goes from see-through to whole; 0 or less: each is there at once.
+    pub soft: f32,
+}
+
+/// Letters that go up and down one after another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LetterWave {
+    /// How far each goes either way, in points.
+    pub height: f32,
+    /// Where in its wave the first letter is, in radians. Each next one is a little behind it.
+    pub phase: f32,
+}
+
+/// How far behind the letter before it each letter waves, in radians, as in the mockup.
+const WAVE_LAG: f32 = 0.55;
+
+impl Letters {
+    fn is_plain(&self) -> bool {
+        self.arriving.is_none() && self.wave.is_none()
+    }
+
+    /// How much of the letter at `index` shows: 0 (none) to 1.
+    pub fn alpha(&self, index: usize) -> f32 {
+        let (Some(arriving), Some(after)) = (self.arriving, index.checked_sub(self.kept)) else {
+            return 1.0;
+        };
+        let after = after as f32;
+        if arriving.soft <= 0.0 {
+            return if after < arriving.reached { 1.0 } else { 0.0 };
+        }
+        ((arriving.reached - after) / arriving.soft).clamp(0.0, 1.0)
+    }
+
+    /// How far the letter at `index` is moved down, in points; up below 0.
+    pub fn drop(&self, index: usize) -> f32 {
+        self.wave.map_or(0.0, |wave| {
+            (wave.phase - WAVE_LAG * index as f32).sin() * wave.height
+        })
+    }
 }
 
 /// A line `thickness` points wide along the edge of a shape: on it, inside it or outside it, whole,
@@ -127,9 +216,8 @@ pub enum Primitive {
         content: String,
         size: f32,
         font: TextFont,
-        /// How many characters a type-writer shows so far; `None` shows them all. The hidden
-        /// ones keep their place, so the shown ones never move as more appear.
-        shown: Option<usize>,
+        /// How each letter shows: [`Letters::default`] shows them all, still.
+        letters: Letters,
         /// The widest a line gets before its words wrap onto the next; infinite never wraps.
         wrap: f32,
     },
@@ -158,7 +246,7 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
     }
     let detail = layer.transform.map_or(1.0, Transform::detail);
     if let Some(shadow) = layer.shadow {
-        let color = faded(shadow.color, layer.opacity);
+        let color = faded(shadow.color, layer.shown_opacity());
         let mut shapes = body(&layer.primitive, layer.filled, color, detail);
         if let Some(outline) = &layer.outline {
             shapes.extend(edge(&layer.primitive, outline, color, detail));
@@ -168,7 +256,7 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
             transform.apply(&mut behind);
         }
         // WHY: moved last, so the shadow falls the same way however its shape is turned.
-        behind.translate(shadow.offset);
+        behind.translate(shadow.offset + layer.motion.offset);
         painter.add(Shape::mesh(behind));
     }
     paint_shapes(painter, layer, &layer.paint, |color| {
@@ -189,7 +277,7 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         content,
         size,
         font,
-        shown,
+        letters,
         wrap,
     } = &layer.primitive
     else {
@@ -203,7 +291,6 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
     let detail = (layer.transform).map_or(1.0, |transform| text_detail(transform.detail(), *size));
     let words = Words {
         content,
-        shown: *shown,
         size: *size * detail,
         face: &face,
         halign: alignment.x(),
@@ -211,22 +298,29 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
     };
     // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
     // coloured (Alan, 2026-12-12).
-    let color = faded(layer.paint.start_color(), layer.opacity);
+    let color = faded(layer.paint.start_color(), layer.shown_opacity());
     let mut at = Placed {
         anchor: *anchor,
         alignment: *alignment,
         transform: layer.transform,
         detail,
-        offset: Vec2::ZERO,
+        offset: layer.motion.offset,
         bold: face.fake_bold.then(|| bold_offset(*size)),
     };
+    let laid_out = |color| {
+        let galley = painter.layout_job(words.job(color));
+        if letters.is_plain() {
+            return galley;
+        }
+        Arc::new(lettered(&galley, letters, detail))
+    };
     if let Some(shadow) = layer.shadow {
-        at.offset = shadow.offset;
-        let color = faded(shadow.color, layer.opacity);
-        at.paint(painter, &painter.layout_job(words.job(color)));
-        at.offset = Vec2::ZERO;
+        at.offset = shadow.offset + layer.motion.offset;
+        let color = faded(shadow.color, layer.shown_opacity());
+        at.paint(painter, &laid_out(color));
+        at.offset = layer.motion.offset;
     }
-    at.paint(painter, &painter.layout_job(words.job(color)));
+    at.paint(painter, &laid_out(color));
 }
 
 /// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and transform.
@@ -236,13 +330,17 @@ fn paint_shapes(
     paint: &Paint,
     shapes: impl Fn(Color32) -> Vec<Shape>,
 ) {
-    let drawn = shapes(faded(paint.shape_color(), layer.opacity));
+    let mut drawn = shapes(faded(paint.shape_color(), layer.shown_opacity()));
     if drawn.is_empty() {
         return;
     }
     let detail = layer.transform.map_or(1.0, Transform::detail);
+    let offset = layer.motion.offset;
     let mut mesh = match (paint, layer.transform) {
         (Paint::Solid(_), None) => {
+            for shape in &mut drawn {
+                shape.translate(offset);
+            }
             painter.extend(drawn);
             return;
         }
@@ -253,6 +351,7 @@ fn paint_shapes(
     if let Some(transform) = layer.transform {
         transform.apply(&mut mesh);
     }
+    mesh.translate(offset);
     painter.add(Shape::mesh(mesh));
 }
 
@@ -279,7 +378,6 @@ fn text_detail(scale: f32, size: f32) -> f32 {
 /// A Text's words as they are laid out.
 struct Words<'a> {
     content: &'a str,
-    shown: Option<usize>,
     size: f32,
     face: &'a Face,
     /// Where each line sits in the block: lines of a centred Text are centred on each other.
@@ -288,32 +386,62 @@ struct Words<'a> {
 }
 
 impl Words<'_> {
-    /// The words in `color`, the characters a type-writer has not reached yet see-through.
+    /// The words in `color`.
     fn job(&self, color: Color32) -> LayoutJob {
-        let format = |color| TextFormat {
+        let format = TextFormat {
             font_id: FontId::new(self.size, self.face.family.clone()),
             color,
             italics: self.face.fake_italic,
             ..TextFormat::default()
         };
-        let split = self.shown.map_or(self.content.len(), |count| {
-            let mut characters = self.content.char_indices();
-            characters
-                .nth(count)
-                .map_or(self.content.len(), |(at, _)| at)
-        });
-        let (typed, to_come) = self.content.split_at(split);
         let mut job = LayoutJob {
             halign: self.halign,
             ..LayoutJob::default()
         };
         job.wrap.max_width = self.wrap;
-        job.append(typed, 0.0, format(color));
-        if !to_come.is_empty() {
-            job.append(to_come, 0.0, format(Color32::TRANSPARENT));
-        }
+        job.append(self.content, 0.0, format);
         job
     }
+}
+
+/// `galley`, laid out `detail` times as big as it is drawn, with each letter as `letters` has it:
+/// see-through as far as it has not arrived, and moved by its wave. Every letter keeps its place in
+/// the line.
+fn lettered(galley: &Galley, letters: &Letters, detail: f32) -> Galley {
+    let mut lettered = galley.clone();
+    lettered.mesh_bounds = Rect::NOTHING;
+    let mut index = 0;
+    for row in &mut lettered.rows {
+        let corner = row.pos.to_vec2();
+        let ends_line = row.ends_with_newline;
+        let row = Arc::make_mut(&mut row.row);
+        let visuals = &mut row.visuals;
+        for glyph in &row.glyphs {
+            let alpha = letters.alpha(index);
+            let down = letters.drop(index) * detail;
+            index += 1;
+            // WHY: a glyph with nothing to draw, a space, has no vertices.
+            if glyph.uv_rect.is_nothing() {
+                continue;
+            }
+            let first = glyph.first_vertex as usize;
+            let Some(corners) = visuals.mesh.vertices.get_mut(first..first + 4) else {
+                continue;
+            };
+            for vertex in corners {
+                vertex.color = vertex.color.gamma_multiply(alpha);
+                vertex.pos.y += down;
+            }
+        }
+        // WHY: a line break is a character too, but no glyph.
+        index += usize::from(ends_line);
+        visuals.mesh_bounds = Rect::NOTHING;
+        for vertex in &visuals.mesh.vertices {
+            visuals.mesh_bounds.extend_with(vertex.pos);
+        }
+        lettered.mesh_bounds |= visuals.mesh_bounds.translate(corner);
+    }
+    lettered
 }
 
 /// Where a Text's laid-out words go: at `anchor` by `alignment`, transformed, moved by `offset`,
@@ -631,6 +759,7 @@ mod tests {
             opacity,
             transform: None,
             shadow: None,
+            motion: Motion::NONE,
         }
     }
 
@@ -993,40 +1122,110 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_type_writer_hides_the_characters_it_has_not_reached_and_keeps_their_place() {
+    /// A drawn glyph: its character, its alpha and the top left corner of its box.
+    type Glyphs = Vec<(char, u8, Pos2)>;
+
+    /// `content` laid out in the bundled font, as a Text draws it, and again with `letters`.
+    fn letters_of(content: &str, letters: Letters, wrap: f32) -> (Glyphs, Glyphs) {
+        let context = eframe::egui::Context::default();
         let face = Face::bundled(&TextFont::default());
-        let words = |shown| Words {
-            content: "o7 Cmdr ✓",
-            shown,
+        let words = Words {
+            content,
             size: 16.0,
             face: &face,
-            halign: Align::Center,
-            wrap: f32::INFINITY,
+            halign: Align::LEFT,
+            wrap,
         };
+        let mut galley = None;
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
+            galley = Some(ui.painter().layout_job(words.job(GREEN)));
+        });
+        output.textures_delta.clear();
+        let galley = galley.expect("laid out");
+        let glyphs = |galley: &Galley| {
+            let mut found = Vec::new();
+            for row in &galley.rows {
+                for glyph in row.row.glyphs.iter().filter(|g| !g.uv_rect.is_nothing()) {
+                    let vertex = row.row.visuals.mesh.vertices[glyph.first_vertex as usize];
+                    found.push((glyph.chr, vertex.color.a(), vertex.pos + row.pos.to_vec2()));
+                }
+            }
+            found
+        };
+        (glyphs(&galley), glyphs(&lettered(&galley, &letters, 1.0)))
+    }
+
+    #[test]
+    fn a_typewriter_hides_the_letters_it_has_not_reached_and_they_keep_their_place() {
+        let typed = |kept, reached| Letters {
+            kept,
+            arriving: Some(Arriving { reached, soft: 0.0 }),
+            wave: None,
+        };
+        let (plain, shown) = letters_of("o7 Cmdr ✓", typed(0, 3.0), f32::INFINITY);
+        let alphas: String = shown
+            .iter()
+            .map(|&(c, a, _)| if a == 255 { c } else { '_' })
+            .collect();
+        assert_eq!(alphas, "o7_____", "a space is counted but has no glyph");
+        let places = |glyphs: &[(char, u8, Pos2)]| glyphs.iter().map(|g| g.2).collect::<Vec<_>>();
+        assert_eq!(places(&shown), places(&plain), "nothing moves");
+
+        let (_, shown) = letters_of("o7 Cmdr ✓", typed(0, 8.0), f32::INFINITY);
         assert_eq!(
-            sections(&words(None).job(GREEN)),
-            [("o7 Cmdr ✓", GREEN, false)]
+            shown.last().unwrap(),
+            &('✓', 0, plain.last().unwrap().2),
+            "counted in characters"
         );
+        let (_, shown) = letters_of("o7\nCmdr", typed(3, 1.0), f32::INFINITY);
+        let alphas: Vec<u8> = shown.iter().map(|g| g.1).collect();
         assert_eq!(
-            sections(&words(Some(3)).job(GREEN)),
-            [
-                ("o7 ", GREEN, false),
-                ("Cmdr ✓", Color32::TRANSPARENT, false)
-            ]
+            alphas,
+            [255, 255, 255, 0, 0, 0],
+            "the line break counts, and the kept ones show"
         );
+    }
+
+    #[test]
+    fn letters_fade_in_one_after_another_and_wave_each_a_little_behind_the_last() {
+        let letters = Letters {
+            kept: 1,
+            arriving: Some(Arriving {
+                reached: 1.5,
+                soft: 1.0,
+            }),
+            wave: Some(LetterWave {
+                height: 4.0,
+                phase: std::f32::consts::FRAC_PI_2,
+            }),
+        };
+        let alphas = [0, 1, 2, 3].map(|index| letters.alpha(index));
         assert_eq!(
-            sections(&words(Some(8)).job(GREEN)),
-            [
-                ("o7 Cmdr ", GREEN, false),
-                ("✓", Color32::TRANSPARENT, false)
-            ],
-            "counted in characters, not bytes"
+            alphas,
+            [1.0, 1.0, 0.5, 0.0],
+            "kept, there, half in, not yet"
         );
-        assert_eq!(
-            sections(&words(Some(40)).job(GREEN)),
-            [("o7 Cmdr ✓", GREEN, false)]
-        );
+        assert_eq!(letters.drop(0), 4.0, "the first at the bottom of its wave");
+        assert!(letters.drop(1) < 4.0 && letters.drop(1) > 0.0);
+
+        let (plain, waved) = letters_of("Hi", letters, f32::INFINITY);
+        assert_eq!(waved[0].2, plain[0].2 + Vec2::new(0.0, 4.0));
+        assert_eq!(waved[1].2.x, plain[1].2.x, "only up and down");
+    }
+
+    #[test]
+    fn wrapped_words_count_every_letter_in_their_order() {
+        let first_hidden = |reached| {
+            let typed = Letters {
+                kept: 0,
+                arriving: Some(Arriving { reached, soft: 0.0 }),
+                wave: None,
+            };
+            let (_, shown) = letters_of("aaaa bbbb cccc", typed, 40.0);
+            shown.iter().find(|g| g.1 == 0).map(|g| g.0)
+        };
+        assert_eq!(first_hidden(5.0), Some('b'));
+        assert_eq!(first_hidden(10.0), Some('c'), "the same on the next line");
     }
 
     #[test]
@@ -1041,7 +1240,6 @@ mod tests {
         assert!(face.fake_bold && face.fake_italic);
         let words = Words {
             content: "Gold",
-            shown: None,
             size: 16.0,
             face: &face,
             halign: Align::LEFT,
@@ -1095,6 +1293,37 @@ mod tests {
     }
 
     #[test]
+    fn a_motion_moves_a_shape_and_its_shadow_and_fades_both() {
+        let mut dot = layer(
+            Primitive::Ellipse {
+                center: Pos2::new(10.0, 20.0),
+                radius: Vec2::splat(5.0),
+            },
+            1.0,
+        );
+        dot.shadow = Some(Shadow {
+            offset: Vec2::new(2.0, 3.0),
+            color: Color32::BLACK,
+        });
+        dot.motion = Motion {
+            offset: Vec2::new(0.0, -4.0),
+            fade: 0.5,
+        };
+        let drawn = painted(&dot);
+        let [Shape::Mesh(behind), Shape::Ellipse(front)] = drawn.as_slice() else {
+            panic!("not a shadow then the dot: {drawn:?}");
+        };
+        let middle = behind.calc_bounds().center();
+        assert!(middle.distance(Pos2::new(12.0, 19.0)) < 0.5, "{middle:?}");
+        let half_black = Color32::BLACK.gamma_multiply(0.5);
+        // WHY: the edge's vertices are see-through, for a soft edge.
+        let darkest = behind.vertices.iter().map(|vertex| vertex.color.a()).max();
+        assert_eq!(darkest, Some(half_black.a()));
+        assert_eq!(front.center, Pos2::new(10.0, 16.0));
+        assert_eq!(front.fill, GREEN.gamma_multiply(0.5));
+    }
+
+    #[test]
     fn a_text_with_a_shadow_and_faked_bold_is_drawn_four_times_shadow_first() {
         let mut label = layer(
             Primitive::Text {
@@ -1107,7 +1336,7 @@ mod tests {
                     bold: true,
                     italic: false,
                 },
-                shown: None,
+                letters: Letters::default(),
                 wrap: f32::INFINITY,
             },
             1.0,
@@ -1159,7 +1388,7 @@ mod tests {
                 content: "Ann: hi\nBo: a much longer line\nCy: gg".to_owned(),
                 size: 16.0,
                 font: TextFont::default(),
-                shown: None,
+                letters: Letters::default(),
                 wrap: f32::INFINITY,
             },
             1.0,
@@ -1185,7 +1414,7 @@ mod tests {
                 content: "first\nsecond line".to_owned(),
                 size: 16.0,
                 font: TextFont::default(),
-                shown: None,
+                letters: Letters::default(),
                 wrap: f32::INFINITY,
             },
             1.0,
@@ -1207,7 +1436,7 @@ mod tests {
                 content: "Viewer: this message is far too long to fit on one line".to_owned(),
                 size: 16.0,
                 font: TextFont::default(),
-                shown: None,
+                letters: Letters::default(),
                 wrap: 120.0,
             },
             1.0,
@@ -1229,7 +1458,7 @@ mod tests {
                 content: "Gold".to_owned(),
                 size: 20.0,
                 font: TextFont::default(),
-                shown: None,
+                letters: Letters::default(),
                 wrap: f32::INFINITY,
             },
             1.0,

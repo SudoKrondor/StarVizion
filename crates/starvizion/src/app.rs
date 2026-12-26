@@ -2153,6 +2153,32 @@ mod tests {
     }
 
     #[test]
+    fn a_kinesis_effects_switch_and_value_are_undone_and_redone() {
+        let mut bench = Bench::new("undo-effects");
+        let id = bench.vizlet();
+        bench.click("+ Kinesis");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let kinesis = |bench: &Bench| {
+            let whole = bench.app.library.whole_vizlet(id).unwrap();
+            whole.kineses[0].clone()
+        };
+        let before = kinesis(&bench);
+        let mut after = before.clone();
+        after.set_in_synapse("Wave", true);
+        after.wave = 9.5;
+        bench.app.gestures.single();
+        bench.app.library.insert_kinesis(after.clone());
+        bench
+            .app
+            .library_changed(vec![Item::Kinesis(after.clone())], By::User);
+        bench.frame(Vec::new());
+        bench.app.go(Way::Undo);
+        assert_eq!(kinesis(&bench), before);
+        bench.app.go(Way::Redo);
+        assert_eq!(kinesis(&bench), after);
+    }
+
+    #[test]
     fn a_list_settings_switch_and_its_two_pickers_are_undone_and_redone() {
         let mut bench = Bench::new("undo-list");
         let id = bench.vizlet();

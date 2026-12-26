@@ -99,6 +99,10 @@ pub enum Section {
     Transform,
     /// A Kinesis's PIVOT.
     Pivot,
+    /// A Kinesis's TRANSITIONS: how a drawing arrives.
+    Transitions,
+    /// A Kinesis's ANIMATIONS: what it keeps doing.
+    Animations,
     /// A device's AXES.
     Axes,
     /// A device's BUTTONS.

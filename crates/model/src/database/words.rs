@@ -84,6 +84,8 @@ words!(Section {
     Section::StarCalc => "starcalc",
     Section::Transform => "transform",
     Section::Pivot => "pivot",
+    Section::Transitions => "transitions",
+    Section::Animations => "animations",
     Section::Axes => "axes",
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",

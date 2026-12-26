@@ -66,6 +66,11 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **An Engram may read the Vizlet's width and height,** and no other data: its shape's numbers take a formula (*built
   2026-12-25, Refactor slice 6*).
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
+- **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
+  it moving. Each line on the node has its value always showing, grey until its In Synapse switch turns it on. On a text
+  they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
+  and nothing redraws once they have arrived unless a Wave moves. How they are built is in
+  [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
 - **A Cortex** folds nodes that come before a NeuroNode into one box, and can be saved and used again. It has no
   relation to CortexUnit, which stays dropped (D23).
 - **Vizlets that adapt:** a formula compares the width and the height (`VizletWidth > VizletHeight ? 90 : 0`), so one
@@ -178,7 +183,7 @@ the gap between ([D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look),
 | Bracket corners | `Width` 60, `Height` 40, `CornerArmLength` 10, `Thickness` 2 |
 | Heart | `Size` 30, `WidthToHeightRatio` 1 |
 | Custom formula | `Steps` 240 (3 to 1000), `Closed` on, `Thickness` 2 (used when it is open), and values that can be taken off: `Size` 40, `Wobble` 0.25, `Petals` 6 |
-| Text box, Text canvas | `FontSize` 16, `Bold` off, `Italic` off, `TypeWriter` off, `TypeWriterSpeed` 20 (characters a second); the font family and alignment, and a Text box's words, are set on the Engram |
+| Text box, Text canvas | `FontSize` 16, `Bold` off, `Italic` off, `WrapWidth` 0; the font family and alignment, and a Text box's words, are set on the Engram. The Typewriter is on Kinesis since Refactor slice 11 |
 
 The familiar names change only what differs: **Circle** (an Ellipse), **Square** (a Rectangle), **Rounded rectangle** (60 × 30, corner radius 8), **Capsule** (60 × 20, corner radius 10), **Bar** (a Rectangle 100 × 10; it grows from its centre, or from the pivot of its Kinesis), **Equal-sided triangle** (height 35), **Right triangle** (top point position −1), **Diamond** (4 sides, 30 wide), **Hexagon** (a Polygon), **Parallelogram** (both widths 50, top offset 15), **Curve** (bend 20), **Dashed line**, **Polyline** (a Path), **Closed outline**, **Half circle** (start 180, sweep 180), **Ring** (sweep 360), **Pie wedge** (start 270, sweep 90, thickness 20), **Arc band** (sweep 120, thickness 10), **X** (a Cross at 45) and **Chevron** (an Arrow with no shaft). Counts (`Sides`, `PointCount`, `Count`) are stored as numbers and rounded when drawn, at least 3 sides or points. A new Engram's look is filled, fully opaque, shown, with an outline thickness of 2 and no effects.
 
@@ -247,7 +252,7 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
 
 ### Text Properties
 
-*Since 2026-12-25 (Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)) there are two shapes for text, **Text box** and **Text canvas**. What follows says "a Text" for both; only a Text box has words of its own. For 0.5 the type-writer goes to Kinesis (slice 11) and the drop shadow to Glia (slice 15). Fonts, wrapping, alignment and Lines grow stand for both.*
+*Since 2026-12-25 (Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)) there are two shapes for text, **Text box** and **Text canvas**. What follows says "a Text" for both; only a Text box has words of its own. The type-writer went to Kinesis in slice 11 (2026-12-26, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)); for 0.5 the drop shadow goes to Glia (slice 15). Fonts, wrapping, alignment and Lines grow stand for both.*
 
 *D33, 2026-12-06:* a Text Engram is the text's formatting; its words are fixed, or filled by a Synapse's Text slot from a text Signal. Alan adds a **type-writer effect** (on/off, with a speed).
 

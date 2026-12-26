@@ -1294,7 +1294,7 @@ Signal socket … go"); to confirm with Alan.*
 
 ## D55. A Text Engram is drawn in an installed font, with bold, italic, a drop shadow and a type-writer
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the drop shadow is on Glia only ([D70](#d70-glia-effects)), the type-writer on Kinesis ([D69](#d69-kinesis-placing-and-moving)), and Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). Fonts, bold and italic, and how the type-writer types stand.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the drop shadow is on Glia only ([D70](#d70-glia-effects)), the type-writer on Kinesis ([D69](#d69-kinesis-placing-and-moving)), and Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). Fonts, bold and italic, and how the type-writer types stand. *Since Refactor slice 11 (2026-12-26)* the Typewriter is on Kinesis, with its speed as `kinesis.Typewriter`; `TypeWriter` and `TypeWriterSpeed` are gone from the Text.
 
 *Krondor, 2026-12-21, building YouTube chat Vizlets: chat text needs a font that suits the stream, bold and italic,
 and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision 2 overlaps the Glia node in Alan's
@@ -1696,7 +1696,8 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 - × takes one Signal off. A formula StarVizion wrote is written again for the next Signal on the row. A typed one stays,
   and its ƒ turns red. *Until slice 6* a Signal another formula still read stayed wired, under "Other inputs".
 - Bold and Italic have a switch each on the Style row. The typewriter's two switches were only in the Selected Node panel;
-  since 2026-12-25 they are on the node too, because Krondor could not find them. Slice 11 moves them to the Kinesis. Settings picked from a list have none until slice 7 (*since slice 7b they do, below*).
+  since 2026-12-25 they are on the node too, because Krondor could not find them. *Since slice 11 (2026-12-26)* the Typewriter
+  is on the Kinesis, where its switch turns it on (D69). Settings picked from a list have none until slice 7 (*since slice 7b they do, below*).
 
 **How Vizlet Width and Vizlet Height are built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for
 Alan to change*)
@@ -1874,6 +1875,31 @@ change*)
   Engram's.
 - **Vizlets made before are converted:** a Synapse that used X, Y or Rotation, or had an Engram with a moved anchor, gets a Kinesis
   with the same formulas and pivot.
+
+**How the effects are built** (*2026-12-26, Refactor slice 11, Krondor approving the plan and four picks; our picks, for
+Alan to change*)
+
+- **TRANSITIONS:** Typewriter (letters a second, 20) and Fade in (seconds, 0.5). **ANIMATIONS:** Wave (pixels, 4) and Wave
+  speed (waves a second, 1). The names, units and starting values are the mockup's; in formulas `kinesis.Typewriter`,
+  `kinesis.FadeIn`, `kinesis.Wave`, `kinesis.WaveSpeed`. Slide in, Leave the same way, Shake and Scroll long lines are slice 12.
+- **A new Kinesis has every effect off** (Krondor, 2026-12-26), as a new one leaves the drawing as it is. The mockup has
+  Typewriter on.
+- **Wave speed has a switch of its own,** as in the mockup and as Glia's second values have (D70): Wave's switch turns the
+  wave on, and Wave speed's only makes it a row in the Synapse. It cannot be switched on while Wave is off, is greyed then,
+  and goes off with Wave (Krondor, 2026-12-26, reading the plan's "one switch" with the mockup).
+- **What each does,** as in the mockup's preview: on a text, the Typewriter types letter n at (n + 1) / speed; Fade in fades
+  each letter in over its seconds, after it is typed, or without a Typewriter one after another, the last starting at 70%
+  of the time; Wave moves each letter up and down, each 0.55 radians behind the one before. On a shape, Fade in and Wave act on
+  the whole drawing and the Typewriter does nothing. A Typewriter of 0 or less, or a Fade in of no time, shows the drawing at
+  once. A wave may go past the window's edge.
+- **They play again** when the drawing appears (its window comes on, it or its NeuroNode is shown), when its words change, and
+  when Typewriter or Fade in is switched. Not when another part of the graph is edited: what has arrived stays.
+- **Words that carry on** (D55, D56) keep the letters already there, also with Fade in; only the new letters arrive.
+- **In a chain of Synapses** a drawing has its own Synapse's effects, and a later Synapse's Kinesis adds those that one has
+  off (Krondor, 2026-12-26).
+- **Once they have arrived nothing is drawn again,** unless a Wave moves: a height or a speed of 0 does not redraw.
+- **The Typewriter is not carried over** from a Text made before (Krondor, 2026-12-26: Vizlets so far are test data); the
+  upgrade only takes its two settings off, so the Text still loads.
 
 **Replaces:** X, Y and Rotation on the Synapse, `engram.X` (D33, D48), the two anchors (D33), Fit shown as 0 to 1 (D48),
 Typewriter on the Text (D55).

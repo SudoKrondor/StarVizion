@@ -50,9 +50,9 @@ them is in the Built table of [refactor.md](refactor.md#built).*
 | `crates/starvizion/src/sources.rs` | `SourceFeeds`: what a data source field reads now (a `showing` for its node's seconds) and whether it is still changing with time, so the runtime keeps evaluating it | D53 |
 | `crates/starvizion/src/settings_file.rs` | The app's own settings files in the per-user config folder: format version first, written atomically, owner-only; `LatestSave`, which writes off the render thread and always ends with the latest value | D31, 4 |
 | `crates/starvizion/src/vizlet_windows.rs` | `VizletWindows`: which Vizlets are shown (`shown-vizlets.json`, and at start those set to open when StarVizion starts, D49), the window each should have (title, size, position, always on top, click-through) handed to `own_window.rs` (D47), each window's frames-per-second readout, redrawn only when its `Picture` or lock changed; left-drag unless locked, right-click Edit / Lock / Close, moves reported back as `WindowAction`s; a saved position the window did not report itself was typed in, and moves it (`OpenWindow::follow`) | 4 |
-| `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; a Text's `TextFont`, the drop shadow, the `TypeWriter`s; the capture background | 4, Model 5, 12, 5a, D55 |
+| `crates/starvizion/src/vizlet_picture.rs` | `DrawnEngram` (an Engram as its Synapses left it, with X, Y and rotation); `picture`: those Engrams as layers, the size anchor stopped at the window's edge and turned around the pivot; every shape's settings read into a `Form` (counts rounded, at most 100), placed by its size anchor on its box; a gradient's stops; a Text's `TextFont`, the drop shadow, the layers with a Kinesis's effects (`Playing`, since Refactor 11); the capture background | 4, Model 5, 12, 5a, D55 |
 | `crates/starvizion/src/fonts.rs` | `SystemFonts`: the installed font families, looked for on a thread at start (`fontdb`), faces read on first use; `face`: the face a Text's font is drawn in, in a window's egui context, added to it the first time | D55 |
-| `crates/starvizion/src/typewriter.rs` | `TypeWriters`: how many characters each type-writer Text shows each frame, starting again for other words and carrying on for added ones | D55 |
+| `crates/starvizion/src/effects.rs` | `Player`: how far each drawing with a Kinesis's effects has arrived each frame, starting again for other words and carrying on for added ones. Was `typewriter.rs` (`TypeWriters`) until Refactor slice 11 | D55, Refactor 11 |
 | `crates/starvizion/src/runtime.rs` | `Runtime`: each shown Vizlet's graph as steps in evaluation order, run only where a change reaches or something ticks; its `Picture`; the `Problem`s in it. A wire from the Vizlet node reads its window's width or height (`InputSource::Number`, D50) | 5a |
 | `crates/starvizion/src/synapse_step.rs` | `Step`: one Synapse node running: its inputs, the Engrams coming in, its slots' values written to the Engrams going out, its errors | 5a |
 | `crates/starvizion/src/per_second.rs` | `PerSecond`: the bottom bar's evaluations and redraws per second | 5a |
@@ -112,7 +112,8 @@ Hand-off notes, newest first:
     window knows its fonts.
   - The type-writer is `typewriter.rs`, run by the runtime every frame after the picture: it sets each Text's
     `shown` count, and `Runtime::ticks` stays true while a Text is typing. The hidden characters are laid out
-    see-through, so the text never moves.
+    see-through, so the text never moves. *(Since Refactor slice 11 it is `effects.rs`, and a Text has `Letters`
+    in place of the `shown` count.)*
   - Found: glow, edge fade and edge line are still not drawn. A faked bold is two copies, so at partial opacity
     their overlap is a little denser. Reading a large font file (a CJK collection) happens on the window's frame
     the first time, once.

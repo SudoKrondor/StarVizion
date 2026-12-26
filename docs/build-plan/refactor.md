@@ -140,6 +140,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/user_library.rs`, `database/words.rs` | `Part::Plugin`, `SavedPlugin`, `SavedKind::Plugin` (the word `plugin`), `Part::into_item`: a plugin's node saved by itself | 13b |
 | `crates/starvizion/src/graph_editor/plugin_node.rs`, `node_panel.rs` | `groups`, `rows_place`, `not_installed`: a Plugin node's groups and rows, the same on the node and in Selected Node | 13b |
 | `crates/starvizion/src/library_panel.rs` | `LibraryPanel::new`: a template card for each plugin | 13b |
+| `crates/model/src/kinesis.rs`, `database/upgrades/0015__kinesis_effects.sql` | `Kinesis::typewriter`, `fade_in`, `wave`, `wave_speed`; `FIELD_TYPEWRITER` and the three others in `KINESIS_PROPERTIES`; `KINESIS_EFFECTS`, `effect_of_second`, `Kinesis::can_switch`: Wave speed's switch waits for Wave; `Section::Transitions`, `Section::Animations`. The Text's `TypeWriter` and `TypeWriterSpeed` went | 11 |
+| `crates/render/src/layer.rs` | `Letters`, `Arriving`, `LetterWave`: how each letter of a Text shows, see-through and moved letter by letter after layout (in place of `shown`); `Motion` and `Layer::motion`: a whole layer moved and faded | 11 |
+| `crates/starvizion/src/effects.rs` | `Effects`, `Wave`: a drawing's effects with what its Synapse drove, nearest Kinesis first (`Effects::or`); `Player`: each frame, how far each drawing has arrived, kept across a rebuild; `Playing`, `Drawing`: a layer with effects, and which drawing it is. Replaces `typewriter.rs` | 11 |
+| `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows::transitions` and `animations`: the effects' lines, grey until their switch is on; `label`. `engram_rows::Switches::end_row_if`: a switch that waits | 11 |
 
 ## Open questions
 
@@ -186,6 +190,62 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 11 built. Krondor approved the sources and four picks: Wave speed with a switch of its own that waits for
+  Wave, as in the mockup; every effect off on a new Kinesis; in a chain the nearest Kinesis wins and a later one adds what it
+  has off; no conversion of the old typewriter. All tests pass. Nobody has looked at the new lines or the effects on a screen:
+  the node was tried only by tests that click it, and the effects by tests of what each frame draws.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0015__kinesis_effects.sql`), after a copy of it is
+    made, and an older build does not open it any more. A Text that had the typewriter on loses it: it is not moved to a
+    Kinesis. Plug the Text into a Synapse with a Kinesis and switch Typewriter on there. **No wipe is needed**: the upgrade
+    takes the two old settings off, so those Texts still load. A Synapse row left on `TypeWriter` or `TypeWriterSpeed`
+    stays as a row for a property nothing has, as any row whose property went.
+  - Decided while building: "How the effects are built" in [D69](../DECISIONS.md#d69-kinesis-placing-and-moving); also
+    `vizlet-and-node-system.md` (Nodes, Text Properties), `ui-layout.md` (A Kinesis's Node), `signals-and-synapses.md` and
+    D55's and D66's notes. **(ours), so Alan can change it:** the mockup's names, units and starting values; how each effect
+    looks (the mockup's preview: a Fade in alone staggers the letters over 70% of its time, the wave lags 0.55 a letter); on a
+    shape the Typewriter does nothing, Fade in and Wave act on the whole drawing; they play again when the words change, the
+    drawing appears or Typewriter or Fade in is switched, but not when another part of the graph is edited (before, any edit
+    typed the text again); the Typewriter's name says "Works on text only" when hovered.
+  - "Must keep working", how each was checked: the Typewriter's rules (D55, D56), by the seven tests of `typewriter.rs`, moved
+    to `effects.rs` with the same cases (added words carry on, other words start again, a scrolling history types only the
+    new line, letters not bytes, a speed of 0 shows all), and by
+    `a_typewriter_hides_the_letters_it_has_not_reached_and_they_keep_their_place` in `render`, which checks that no letter
+    moves; typing draws every frame until done, by `a_typewriter_on_a_kinesis_types_a_text_drawing_every_frame_until_done`
+    (the old runtime test, through a Kinesis). The Library's pictures show a drawing whole, also mid-wave
+    (`words_are_drawn_whole_also_while_they_are_arriving_or_waving`).
+  - "Done when", by tests: the node is the same length and a value grey until its switch is on
+    (`an_effects_switch_turns_it_on_its_value_is_grey_until_then_and_the_node_keeps_its_length`); a Wave of 0 does not move or
+    redraw, and a button starts and stops it through `Fire ? 4 : 0`
+    (`a_button_starts_and_stops_a_wave_through_a_formula_and_at_0_nothing_redraws`); all three on one text, and only the wave
+    goes on (`all_three_run_together_and_only_the_wave_goes_on`); they replay when the words change
+    (`they_replay_when_the_words_change_or_an_effect_is_switched`); nothing redraws once they finish, by those and
+    `a_later_synapses_fade_in_reaches_a_drawing_whose_own_has_none`. Also: Wave speed's switch, Undo and Redo of a switch and a
+    value, the four numbers and switches read back from the database, and a Text of layout 14 with the old settings loading.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a
+    second monitor, and OBS, and Linux. The Vizlet windows were not changed, but what they draw is, and a Wave draws every frame.
+    **To check:** a Wave and a Fade in run smoothly while the game has focus, and a faded or waving drawing stays see-through.
+  - **Changed tests:** the two Kinesis tests of `kinesis.rs` count eleven properties and reset Fade in too; the database tests'
+    `BEFORE_PLUGINS` also takes the four new columns back, and `with_a_kinesis` switches three effects on; the render test of
+    the typewriter looks at the glyphs, not the sections; the Vizlet picture's test of a Text's font no longer looks for the
+    typewriter, which the slice takes off the Text; the still's test of half-typed words also waves them; the Kinesis node's
+    bench puts its second Kinesis at y 650, not 50, as the first one's new sections reached over it and which was on top
+    changed from run to run. No test was removed.
+  - **Found, not from this slice:** `cargo test` now and then fails `a_colour_saved_to_the_palette_is_there_after_a_restart`
+    (about 1 run in 6, also on commit d17df67, before this slice) and once
+    `a_deleted_vizlet_that_was_not_loaded_comes_back_with_everything_in_it`. Both restart the app straight after a save, which is
+    written off the render thread, so the restart can read the database before the save lands. Left for a slice that touches
+    saving; run again if one fails.
+  - **Known limits:** a letter half faded in when the words change shows whole; the wave counts from when the drawing appeared.
+    A text's wave turns and scales with it; a shape's goes straight down the window.
+  - **For slice 12:** an effect is a property of `Kinesis` and a line in `kinesis_rows.rs` (`TRANSITIONS`, `ANIMATIONS`,
+    `EFFECT_LINES`); what it does each frame is `effects.rs` (`Effects`, `Arrival::letters`, `motion`). A shape's whole movement
+    is `render::Motion`, a letter's `render::Letters`. Slide from is a list of four, so it needs what 7b built for lists.
+  - **For slice 15:** a drop shadow already moves and fades with `Motion`.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): TRANSITIONS and ANIMATIONS on the Kinesis's node and in
+    Selected Node, in each theme, grey and then not; Wave speed's switch before and after Wave; a chat Text with Typewriter, then
+    with Fade in too, then with Wave, with Try chat line; a dot with Fade in and Wave; `Wave = Fire ? 4 : 0` on a button; Undo
+    of each; the bottom bar's counters at 0 once everything has arrived.
 
 - 2026-12-26, slice 13b built. Krondor approved the sources and four choices: Save to Library for a Plugin node, no upgrade
   script, the top line of YouTube's panel as the icon's hint, and what is typed in a form lost at a restart. All tests pass.
@@ -1076,7 +1136,7 @@ code.
 **Done when:** a Text box shows its words straight into a NeuroNode, a new canvas is blank with an empty formula, and typed words never reach a canvas.
 **Depends on:** 5.
 
-#### 11. Kinesis effects, first set: **next**
+#### 11. Kinesis effects, first set: **built** 2026-12-26, to be checked by hand
 
 **Today:** Typewriter is a setting on the Text Engram.
 **Produces:** the way effects run and combine; the effects' lines on the node as in 1.4, with the value always showing and the In Synapse switch turning the effect on; Typewriter moved to Kinesis; Fade in; Wave.
@@ -1132,7 +1192,7 @@ description says about a connection to 13b.*
 **Done when:** "author: message" can be built without typing a name, and shows a live chat line in the Vizlet.
 **Depends on:** 10, 13.
 
-#### 15. Glia with opacity and drop shadow: todo
+#### 15. Glia with opacity and drop shadow: **next**
 
 **Today:** opacity and shadow are on the Engram, and the Synapse has its own Opacity property row.
 **Produces:** the Glia node with its piece, plugging into a Synapse only, and folding groups; resizing it like every node (D82); overall opacity; drop shadow. Both leave the Engram and the Synapse.

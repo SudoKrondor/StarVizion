@@ -639,7 +639,7 @@ impl Place<'_> {
             |row| Ok(row.get::<_, String>(0)?),
         )?;
         let columns = "SELECT x_units, y_units, position_x, position_y, rotation, scale_x, \
-                       scale_y, pivot_x, pivot_y FROM kineses";
+                       scale_y, pivot_x, pivot_y, typewriter, fade_in, wave, wave_speed FROM kineses";
         let mut kinesis = self.one(columns, "node", |row| {
             Ok(Kinesis {
                 id,
@@ -653,6 +653,10 @@ impl Place<'_> {
                 scale_y: row.get(6)?,
                 pivot_x: row.get(7)?,
                 pivot_y: row.get(8)?,
+                typewriter: row.get(9)?,
+                fade_in: row.get(10)?,
+                wave: row.get(11)?,
+                wave_speed: row.get(12)?,
                 in_synapse: BTreeSet::new(),
             })
         })?;

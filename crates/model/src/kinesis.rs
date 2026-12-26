@@ -1,6 +1,6 @@
-//! A Kinesis: where the drawings of a Synapse are, how they are turned and how big they are, and
-//! the point they turn and resize around (D69). It plugs into Synapses only, one into each, and
-//! may be in several.
+//! A Kinesis: where the drawings of a Synapse are, how they are turned and how big they are, the
+//! point they turn and resize around, and the effects that bring them in and keep them moving
+//! (D69). It plugs into Synapses only, one into each, and may be in several.
 
 use std::collections::BTreeSet;
 
@@ -16,9 +16,13 @@ pub const FIELD_SCALE_X: &str = "ScaleX";
 pub const FIELD_SCALE_Y: &str = "ScaleY";
 pub const FIELD_PIVOT_X: &str = "PivotX";
 pub const FIELD_PIVOT_Y: &str = "PivotY";
+pub const FIELD_TYPEWRITER: &str = "Typewriter";
+pub const FIELD_FADE_IN: &str = "FadeIn";
+pub const FIELD_WAVE: &str = "Wave";
+pub const FIELD_WAVE_SPEED: &str = "WaveSpeed";
 
 /// Every property of a Kinesis, in the order its node shows them.
-pub const KINESIS_PROPERTIES: [&str; 7] = [
+pub const KINESIS_PROPERTIES: [&str; 11] = [
     FIELD_POSITION_X,
     FIELD_POSITION_Y,
     FIELD_ROTATION,
@@ -26,7 +30,21 @@ pub const KINESIS_PROPERTIES: [&str; 7] = [
     FIELD_SCALE_Y,
     FIELD_PIVOT_X,
     FIELD_PIVOT_Y,
+    FIELD_TYPEWRITER,
+    FIELD_FADE_IN,
+    FIELD_WAVE,
+    FIELD_WAVE_SPEED,
 ];
+
+/// The effects whose In Synapse switch turns them on (D69): the node never changes length, and
+/// their values grey out while they are off.
+pub const KINESIS_EFFECTS: [&str; 3] = [FIELD_TYPEWRITER, FIELD_FADE_IN, FIELD_WAVE];
+
+/// The effect a property is the second value of, as Wave speed is Wave's. Its switch only makes it a
+/// row in the Synapse, and works while the effect is on.
+pub fn effect_of_second(name: &str) -> Option<&'static str> {
+    (name == FIELD_WAVE_SPEED).then_some(FIELD_WAVE)
+}
 
 /// One Kinesis. It belongs to one Vizlet (D77).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,7 +66,16 @@ pub struct Kinesis {
     /// own box, 0 its centre. It may lie outside the box, as a needle's does.
     pub pivot_x: f64,
     pub pivot_y: f64,
-    /// The properties whose In Synapse switch is on.
+    /// Letters a second a Text is typed at; 0 or less shows it at once.
+    pub typewriter: f64,
+    /// Seconds a drawing takes to fade in.
+    pub fade_in: f64,
+    /// How far, in logical pixels, a drawing or each letter of a text goes up and down; 0 holds it
+    /// still.
+    pub wave: f64,
+    /// Waves a second.
+    pub wave_speed: f64,
+    /// The properties whose In Synapse switch is on. For an effect, that it is on.
     pub(crate) in_synapse: BTreeSet<String>,
 }
 
@@ -99,6 +126,10 @@ impl Kinesis {
             scale_y: 1.0,
             pivot_x: 0.0,
             pivot_y: 0.0,
+            typewriter: 20.0,
+            fade_in: 0.5,
+            wave: 4.0,
+            wave_speed: 1.0,
             in_synapse: [FIELD_POSITION_X, FIELD_POSITION_Y]
                 .map(str::to_owned)
                 .into(),
@@ -129,6 +160,10 @@ impl Kinesis {
             FIELD_SCALE_Y => self.scale_y,
             FIELD_PIVOT_X => self.pivot_x,
             FIELD_PIVOT_Y => self.pivot_y,
+            FIELD_TYPEWRITER => self.typewriter,
+            FIELD_FADE_IN => self.fade_in,
+            FIELD_WAVE => self.wave,
+            FIELD_WAVE_SPEED => self.wave_speed,
             _ => return None,
         })
     }
@@ -143,6 +178,10 @@ impl Kinesis {
             FIELD_SCALE_Y => &mut self.scale_y,
             FIELD_PIVOT_X => &mut self.pivot_x,
             FIELD_PIVOT_Y => &mut self.pivot_y,
+            FIELD_TYPEWRITER => &mut self.typewriter,
+            FIELD_FADE_IN => &mut self.fade_in,
+            FIELD_WAVE => &mut self.wave,
+            FIELD_WAVE_SPEED => &mut self.wave_speed,
             _ => return None,
         })
     }
@@ -181,13 +220,28 @@ impl Kinesis {
     }
 
     /// Turns the In Synapse switch of the property called `name` on or off. Nothing happens for
-    /// a property it does not have.
+    /// a property it does not have, nor for an effect's second value while the effect is off. An
+    /// effect switched off takes its second value's switch along.
     pub fn set_in_synapse(&mut self, name: &str, on: bool) {
         if !on {
             self.in_synapse.remove(name);
-        } else if self.value(name).is_some() {
+            let seconds = KINESIS_PROPERTIES.into_iter();
+            let mut of_it = seconds.filter(|second| effect_of_second(second) == Some(name));
+            if let Some(second) = of_it.next() {
+                self.in_synapse.remove(second);
+            }
+            return;
+        }
+        let effect_off = effect_of_second(name).is_some_and(|effect| !self.in_synapse(effect));
+        if self.value(name).is_some() && !effect_off {
             self.in_synapse.insert(name.to_owned());
         }
+    }
+
+    /// Whether the switch of the property `name` can be clicked: not an effect's second value while
+    /// the effect is off.
+    pub fn can_switch(&self, name: &str) -> bool {
+        effect_of_second(name).is_none_or(|effect| self.in_synapse(effect))
     }
 }
 
@@ -199,9 +253,11 @@ mod tests {
     fn a_new_kinesis_leaves_a_drawing_as_it_is_and_has_its_position_in_the_synapse() {
         let kinesis = Kinesis::new("Move");
         let values = KINESIS_PROPERTIES.map(|name| kinesis.value(name).unwrap());
-        assert_eq!(values, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
+        let effects = [20.0, 0.5, 4.0, 1.0];
+        assert_eq!(values[..7], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
+        assert_eq!(values[7..], effects, "the mockup's");
         let on: Vec<&str> = kinesis.properties_in_synapse().collect();
-        assert_eq!(on, ["PositionX", "PositionY"]);
+        assert_eq!(on, ["PositionX", "PositionY"], "no effect is on");
         assert_eq!(kinesis.units("PositionX"), Some(Units::Fit));
         assert_eq!(kinesis.units("Rotation"), None);
     }
@@ -213,7 +269,8 @@ mod tests {
             *kinesis.value_mut(name).unwrap() = number.into();
         }
         let values = KINESIS_PROPERTIES.map(|name| kinesis.value(name).unwrap());
-        assert_eq!(values, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+        let numbers: Vec<f64> = (1_u8..=11).map(f64::from).collect();
+        assert_eq!(values.to_vec(), numbers);
         assert_eq!(kinesis.value("X"), None);
         assert!(kinesis.value_mut("Width").is_none());
     }
@@ -230,9 +287,30 @@ mod tests {
     }
 
     #[test]
+    fn wave_speed_is_switched_only_while_wave_is_on_and_goes_off_with_it() {
+        let mut kinesis = Kinesis::new("Move");
+        assert!(!kinesis.can_switch("WaveSpeed"));
+        kinesis.set_in_synapse("WaveSpeed", true);
+        assert!(
+            !kinesis.in_synapse("WaveSpeed"),
+            "refused while Wave is off"
+        );
+
+        kinesis.set_in_synapse("Wave", true);
+        assert!(kinesis.can_switch("WaveSpeed"));
+        kinesis.set_in_synapse("WaveSpeed", true);
+        assert!(kinesis.in_synapse("WaveSpeed"));
+
+        kinesis.set_in_synapse("Wave", false);
+        let on: Vec<&str> = kinesis.properties_in_synapse().collect();
+        assert_eq!(on, ["PositionX", "PositionY"]);
+    }
+
+    #[test]
     fn a_reset_keeps_the_name_and_the_switches() {
         let mut kinesis = Kinesis::new("Move");
         kinesis.rotation = 30.0;
+        kinesis.fade_in = 3.0;
         kinesis.x_units = Units::Pixels;
         kinesis.set_in_synapse("Rotation", true);
         kinesis.set_in_synapse("PositionX", false);
@@ -243,6 +321,7 @@ mod tests {
 
         assert_eq!((kinesis.id(), kinesis.name.as_str()), (id, "Move"));
         assert_eq!((kinesis.rotation, kinesis.x_units), (0.0, Units::Fit));
+        assert_eq!(kinesis.fade_in, 0.5);
         let on: Vec<&str> = kinesis.properties_in_synapse().collect();
         assert_eq!(on, ["PositionY", "Rotation"]);
     }

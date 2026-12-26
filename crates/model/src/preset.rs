@@ -211,14 +211,12 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
             ("Thickness", Number(2.0)),
         ],
         Shape::Heart => &[("Size", Number(30.0)), ("WidthToHeightRatio", Number(1.0))],
-        // WHY: the type-writer speed is in characters a second; a WrapWidth of 0 wraps at the
-        // window's edge (D57).
+        // WHY: a WrapWidth of 0 wraps at the window's edge (D57). The typewriter is on Kinesis
+        // (D69).
         Shape::TextBox(_) | Shape::TextCanvas(_) => &[
             ("FontSize", Number(16.0)),
             ("Bold", OnOff(false)),
             ("Italic", OnOff(false)),
-            ("TypeWriter", OnOff(false)),
-            ("TypeWriterSpeed", Number(20.0)),
             ("WrapWidth", Number(0.0)),
         ],
         // WHY: `Thickness` is only drawn while it is not closed.

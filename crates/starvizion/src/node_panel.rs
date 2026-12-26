@@ -225,6 +225,8 @@ pub fn kinesis(ui: &mut Ui, kinesis: &mut Kinesis, used_by: &[String], size: Viz
     let rows = KinesisRows::new(kinesis, Place::Panel, size);
     section(ui, "TRANSFORM", |ui| rows.transform(ui, kinesis));
     section(ui, "PIVOT", |ui| rows.pivot(ui, kinesis));
+    section(ui, "TRANSITIONS", |ui| rows.transitions(ui, kinesis));
+    section(ui, "ANIMATIONS", |ui| rows.animations(ui, kinesis));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()

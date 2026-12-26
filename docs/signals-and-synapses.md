@@ -66,7 +66,8 @@ NeuroNode ──► Vizlet
   can change it further. The later Synapse wins, and its empty rows change nothing.
 - **Variables** are lines that work something out once, for that Synapse only.
 - **Position, rotation, scale and pivot are on Kinesis, effects on Glia,** one of each per Synapse. In formulas:
-  `kinesis.PositionX`, `glia.Glow`, `engram.Width`.
+  `kinesis.PositionX`, `glia.Glow`, `engram.Width`. A Kinesis's effects too: `Wave = Fire ? 4 : 0` starts and stops a
+  wave with a button (*built 2026-12-26, Refactor slice 11*).
 - **Fit and Pixels:** in Fit, 1 in a formula is the Vizlet's edge and the number box shows 100%. In Pixels, 1 is one pixel.
 - **Copies:** the Multiplier box draws an Engram many times ([D73](DECISIONS.md#d73-copies-and-the-multiplier)).
 

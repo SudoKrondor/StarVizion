@@ -1,5 +1,5 @@
-//! A Kinesis's node (D69): its piece at the top right, then its sections TRANSFORM and PIVOT, which
-//! fold. The rows are the Selected Node panel's (`kinesis_rows.rs`), and a change goes into the
+//! A Kinesis's node (D69): its piece at the top right, then its sections TRANSFORM, PIVOT,
+//! TRANSITIONS and ANIMATIONS, which fold. The rows are the Selected Node panel's (`kinesis_rows.rs`), and a change goes into the
 //! library at once. Also what happens to a Kinesis dropped where it does not go, or on a Synapse
 //! that has one.
 //!
@@ -74,7 +74,13 @@ impl Viewer<'_> {
     fn kinesis_sections(&mut self, ui: &mut Ui, node: NodeId, kinesis: &mut Kinesis) {
         let rows = KinesisRows::new(kinesis, Place::Node, self.size());
         let mut any_open = false;
-        for section in [Section::Transform, Section::Pivot] {
+        let sections = [
+            Section::Transform,
+            Section::Pivot,
+            Section::Transitions,
+            Section::Animations,
+        ];
+        for section in sections {
             let folded = (self.graph.node(node)).is_some_and(|node| node.folded.contains(&section));
             let note = if folded && kinesis_rows::has_rows(kinesis, section) {
                 " (in Synapse)"
@@ -87,6 +93,8 @@ impl Viewer<'_> {
             any_open = true;
             match section {
                 Section::Pivot => rows.pivot(ui, kinesis),
+                Section::Transitions => rows.transitions(ui, kinesis),
+                Section::Animations => rows.animations(ui, kinesis),
                 _ => rows.transform(ui, kinesis),
             }
         }
@@ -296,7 +304,7 @@ mod tests {
     use eframe::egui::{Key, LayerId, Order, Pos2};
     use starvizion_model::{GraphPosition, Units};
 
-    use super::super::tests::Bench;
+    use super::super::tests::{Bench, node_rect};
     use super::super::{NewNode, add_node};
     use super::*;
     use crate::kinesis_rows::ids;
@@ -332,7 +340,8 @@ mod tests {
                 add_node(graph, new, at, &mut bench.library).1.unwrap()
             };
             let first = add(NewNode::Kinesis, -480.0, -350.0);
-            let second = add(NewNode::Kinesis, -480.0, 50.0);
+            // WHY: below the first one's four sections, so neither lies over the other.
+            let second = add(NewNode::Kinesis, -480.0, 650.0);
             let synapse = add(NewNode::Synapse, -100.0, -350.0);
             let engram = add(NewNode::Engram, 2000.0, 2000.0);
             let neuronode = add(NewNode::NeuroNode, 2000.0, 3000.0);
@@ -481,6 +490,67 @@ mod tests {
         }
         let first = plugged.kinesis(plugged.first);
         assert_eq!((first.position_x, first.pivot_y), (1.0, -3.5));
+    }
+
+    impl Plugged {
+        fn height(&self) -> f32 {
+            let document = &self.bench.document;
+            node_rect(&self.bench.context, document, Source::Node(self.first)).height()
+        }
+
+        /// Whether the box of `field` on the first Kinesis's node can be changed, or is grey.
+        fn enabled(&self, field: &str) -> bool {
+            let first = self.kinesis(self.first);
+            let id = ids::number(&first, Place::Node, field);
+            self.bench
+                .context
+                .read_response(id)
+                .expect("drawn")
+                .enabled()
+        }
+
+        fn switch(&mut self, field: &str) {
+            let first = self.kinesis(self.first);
+            self.click(ids::switch(&first, Place::Node, field));
+        }
+    }
+
+    #[test]
+    fn an_effects_switch_turns_it_on_its_value_is_grey_until_then_and_the_node_keeps_its_length() {
+        let mut plugged = Plugged::new();
+        let before = plugged.height();
+        for field in ["Typewriter", "FadeIn", "Wave", "WaveSpeed"] {
+            assert!(!plugged.enabled(field), "{field} is grey");
+        }
+        assert!(plugged.enabled("Rotation"), "not an effect");
+
+        plugged.switch("Typewriter");
+        plugged.switch("Wave");
+
+        let on: Vec<String> = (plugged.kinesis(plugged.first).properties_in_synapse())
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(on, ["PositionX", "PositionY", "Typewriter", "Wave"]);
+        assert!(plugged.enabled("Typewriter") && !plugged.enabled("FadeIn"));
+        assert!(plugged.enabled("Wave") && plugged.enabled("WaveSpeed"));
+        assert_eq!(plugged.height(), before, "the same length");
+        assert_eq!(plugged.row("Wave").kinesis.unwrap().value, 4.0);
+    }
+
+    #[test]
+    fn wave_speeds_switch_works_only_while_wave_is_on_and_goes_off_with_it() {
+        let mut plugged = Plugged::new();
+        let speed_on = |plugged: &Plugged| plugged.kinesis(plugged.first).in_synapse("WaveSpeed");
+        plugged.switch("WaveSpeed");
+        assert!(!speed_on(&plugged), "Wave is off");
+
+        plugged.switch("Wave");
+        plugged.switch("WaveSpeed");
+        assert!(speed_on(&plugged));
+        assert_eq!(plugged.row("WaveSpeed").kinesis.unwrap().value, 1.0);
+
+        plugged.switch("Wave");
+        assert!(!speed_on(&plugged), "off with Wave");
     }
 
     #[test]

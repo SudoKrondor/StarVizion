@@ -351,7 +351,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
   it goes; so is an Engram dropped on a Kinesis.
 - **TRANSFORM:** Position X and Y, each with "%" or "px" and its Fit / Pixels button, Rotation, Scale X and Y.
 - **PIVOT:** nine dots, the pivot's lit, and X and Y to type, also outside the box. Then no dot is lit.
-- Each number has its In Synapse switch, and both sections fold, as on an Engram's node. Selected Node shows the same rows.
+- **TRANSITIONS** and **ANIMATIONS** (*built 2026-12-26, Refactor slice 11*): Typewriter (letters/s) and Fade in (s); Wave
+  (px) and, under it, Wave speed (per s). Each value always shows, grey until its In Synapse switch is on, which turns the
+  effect on, so the node never changes length. Wave speed's switch is grey until Wave is on, and says so when hovered.
+  Typewriter's name says "Works on text only" when hovered. Each section has a line under it saying what it is for.
+- Each number has its In Synapse switch, and the sections fold, as on an Engram's node. Selected Node shows the same rows.
 - **A second Kinesis** let go on a Synapse asks "This Synapse already has a Kinesis. Reset it to defaults?", Yes or No. Escape is No.
 
 ### Right Panel: Selected Node

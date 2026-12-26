@@ -1,12 +1,18 @@
-//! The rows a Kinesis's own numbers are edited in: TRANSFORM and PIVOT (D69). Its node on the graph
-//! and the Selected Node panel both draw these. Each edits the Kinesis it is given in place.
+//! The rows a Kinesis's own numbers are edited in: TRANSFORM, PIVOT, TRANSITIONS and ANIMATIONS
+//! (D69). Its node on the graph and the Selected Node panel both draw these. Each edits the Kinesis
+//! it is given in place.
+//!
+//! An effect's line always shows its value, grey until its In Synapse switch is on, which is what
+//! turns it on, so the node never changes length. Wave speed's own switch only makes it a row in the
+//! Synapse, and works while Wave is on.
 //!
 //! A Synapse's rows show the same numbers, in the same boxes ([`numbers`]).
 
 use eframe::egui::{self, Color32, Id, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use starvizion_model::{
-    FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION,
-    FIELD_SCALE_X, FIELD_SCALE_Y, KINESIS_PROPERTIES, Kinesis, Section, Units,
+    FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
+    FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED,
+    KINESIS_EFFECTS, KINESIS_PROPERTIES, Kinesis, Section, Units, effect_of_second,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -24,11 +30,28 @@ const TRANSFORM: [&str; 5] = [
     FIELD_SCALE_Y,
 ];
 const PIVOT: [&str; 2] = [FIELD_PIVOT_X, FIELD_PIVOT_Y];
+const TRANSITIONS: [&str; 2] = [FIELD_TYPEWRITER, FIELD_FADE_IN];
+const ANIMATIONS: [&str; 2] = [FIELD_WAVE, FIELD_WAVE_SPEED];
+
+/// What an effect's lines are called, and the unit after its value, as in the mockup.
+const EFFECT_LINES: [(&str, &str, &str); 4] = [
+    (FIELD_TYPEWRITER, "Typewriter", "letters/s"),
+    (FIELD_FADE_IN, "Fade in", "s"),
+    (FIELD_WAVE, "Wave", "px"),
+    (FIELD_WAVE_SPEED, "Wave speed", "per s"),
+];
+
+/// How far in an effect's second value's line is, under its effect.
+const SECOND_INDENT: f32 = 12.0;
 
 /// The furthest a position in pixels and an angle go, and the furthest the rest do: past what a
 /// window can show, either way.
 const FURTHEST: f64 = 10_000.0;
 const MOST: f64 = 100.0;
+/// The fastest a Typewriter types, in letters a second, and the longest a Fade in takes: ten
+/// minutes, as long as a plugin's Showing.
+const LETTERS: f64 = 1_000.0;
+const SECONDS: f64 = 600.0;
 
 /// How wide the "%" or "px" after a position's box is, so the buttons after it line up.
 const UNIT_WIDTH: f32 = 16.0;
@@ -70,6 +93,20 @@ impl KinesisRows {
         ui.weak(RichText::new("What it turns and resizes around. 0, 0 = centre.").small());
     }
 
+    /// How the drawing arrives.
+    pub fn transitions(&self, ui: &mut Ui, kinesis: &mut Kinesis) {
+        self.grid(ui, Section::Transitions, kinesis, &TRANSITIONS);
+        let note = "How it arrives. In Synapse turns one on. They combine. Typewriter is for text.";
+        ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+    }
+
+    /// What it keeps doing while it is on screen.
+    pub fn animations(&self, ui: &mut Ui, kinesis: &mut Kinesis) {
+        self.grid(ui, Section::Animations, kinesis, &ANIMATIONS);
+        let note = "What it keeps doing while it is on screen. In Synapse turns one on.";
+        ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+    }
+
     fn grid(&self, ui: &mut Ui, section: Section, kinesis: &mut Kinesis, fields: &[&str]) {
         let mut switches = Switches::new(
             self.id.with("in_synapse"),
@@ -83,18 +120,62 @@ impl KinesisRows {
                 ui.weak(RichText::new("In Synapse").small());
                 ui.end_row();
                 for field in fields {
-                    ui.label(if section == Section::Pivot {
-                        field.trim_start_matches("Pivot").to_owned()
-                    } else {
-                        axis_label(field)
-                    });
-                    ui.horizontal(|ui| self.number(ui, kinesis, field));
-                    switches.end_row(ui, field);
+                    self.line(ui, &mut switches, section, kinesis, field);
                 }
             });
         if let Some(name) = switches.flipped() {
             kinesis.set_in_synapse(name, !kinesis.in_synapse(name));
         }
+    }
+
+    /// The line of the property `field`: its name, its box and its switch. An effect's box is grey
+    /// while the effect is off.
+    fn line(
+        &self,
+        ui: &mut Ui,
+        switches: &mut Switches,
+        section: Section,
+        kinesis: &mut Kinesis,
+        field: &str,
+    ) {
+        let effect = match KINESIS_EFFECTS.iter().find(|effect| **effect == field) {
+            Some(effect) => Some(*effect),
+            None => effect_of_second(field),
+        };
+        let Some(effect) = effect else {
+            ui.label(if section == Section::Pivot {
+                field.trim_start_matches("Pivot").to_owned()
+            } else {
+                axis_label(field)
+            });
+            ui.horizontal(|ui| self.number(ui, kinesis, field));
+            switches.end_row(ui, field);
+            return;
+        };
+        let on = kinesis.in_synapse(effect);
+        let indent = if effect == field { 0.0 } else { SECOND_INDENT };
+        let name = ui.horizontal(|ui| {
+            ui.add_space(indent);
+            ui.add_enabled(on, egui::Label::new(label(field)))
+        });
+        if field == FIELD_TYPEWRITER {
+            name.inner.on_hover_text("Works on text only");
+        }
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(on, |ui| self.number(ui, kinesis, field));
+            let unit = EFFECT_LINES.iter().find(|line| line.0 == field);
+            ui.weak(RichText::new(unit.map_or("", |line| line.2)).small());
+        });
+        let tip = match (kinesis.in_synapse(field), kinesis.can_switch(field)) {
+            (_, false) => format!("Switch {} on first", label(effect)),
+            (true, true) if effect == field => {
+                "On: it works, and it is a row in the Synapse (click to switch)".to_owned()
+            }
+            (false, true) if effect == field => "Off (click to switch)".to_owned(),
+            (true, true) => "A row in the Synapse (click to switch)".to_owned(),
+            (false, true) => "Not a row in the Synapse (click to switch)".to_owned(),
+        };
+        switches.end_row_if(ui, field, kinesis.can_switch(field), &tip);
     }
 
     /// The box of the property `field`, and on a position the button of its units.
@@ -167,6 +248,8 @@ pub fn has_rows(kinesis: &Kinesis, section: Section) -> bool {
     let fields: &[&str] = match section {
         Section::Transform => &TRANSFORM,
         Section::Pivot => &PIVOT,
+        Section::Transitions => &TRANSITIONS,
+        Section::Animations => &ANIMATIONS,
         _ => return false,
     };
     fields.iter().any(|field| kinesis.in_synapse(field))
@@ -179,10 +262,27 @@ pub fn numbers(field: &str, units: Option<Units>) -> Numbers {
         Some(Units::Fit) => Numbers::percent(-MOST..=MOST),
         Some(Units::Pixels) => Numbers::within(-FURTHEST..=FURTHEST),
         None if field == FIELD_ROTATION => Numbers::within(-FURTHEST..=FURTHEST),
+        None if field == FIELD_TYPEWRITER => Numbers::within(0.0..=LETTERS),
+        None if field == FIELD_FADE_IN => Numbers {
+            step: 0.05,
+            ..Numbers::within(0.0..=SECONDS)
+        },
+        None if field == FIELD_WAVE => Numbers {
+            step: 0.5,
+            ..Numbers::within(-FURTHEST..=FURTHEST)
+        },
         None => Numbers {
             step: 0.05,
             ..Numbers::within(-MOST..=MOST)
         },
+    }
+}
+
+/// What the line of the Kinesis property `field` is called: "Fade in", "Position X".
+pub fn label(field: &str) -> String {
+    match EFFECT_LINES.iter().find(|line| line.0 == field) {
+        Some(line) => line.1.to_owned(),
+        None => axis_label(field),
     }
 }
 

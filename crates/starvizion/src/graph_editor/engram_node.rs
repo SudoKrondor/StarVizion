@@ -151,6 +151,8 @@ fn title(section: Section) -> &'static str {
         Section::StarCalc => "STARCALC",
         Section::Transform => "TRANSFORM",
         Section::Pivot => "PIVOT",
+        Section::Transitions => "TRANSITIONS",
+        Section::Animations => "ANIMATIONS",
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",

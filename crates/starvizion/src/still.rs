@@ -13,7 +13,7 @@ use eframe::egui::{
     epaint::{Mesh, Primitive, Vertex},
 };
 use starvizion_model::WindowSize;
-use starvizion_render::Primitive as Drawn;
+use starvizion_render::{Letters, Motion, Primitive as Drawn};
 
 use crate::fonts::{self, SystemFonts};
 use crate::vizlet_picture::Picture;
@@ -85,10 +85,12 @@ fn paint(ui: &egui::Ui, fonts: &SystemFonts, picture: &Picture) {
     let face_of = |font: &_| fonts::face(ui.ctx(), fonts, font);
     for layer in &picture.layers {
         let mut layer = layer.clone();
-        // WHY: a still of words half typed says less than one of all of them.
-        if let Drawn::Text { shown, .. } = &mut layer.primitive {
-            *shown = None;
+        // WHY: a still of a drawing half arrived, or caught mid-wave, says less than one of all
+        // of it as it settles.
+        if let Drawn::Text { letters, .. } = &mut layer.primitive {
+            *letters = Letters::default();
         }
+        layer.motion = Motion::NONE;
         starvizion_render::paint(painter, &layer, &face_of);
     }
 }
@@ -275,6 +277,7 @@ mod tests {
             opacity: 1.0,
             transform: None,
             shadow: None,
+            motion: Motion::NONE,
         }
     }
 
@@ -291,7 +294,7 @@ mod tests {
         let picture = Picture {
             layers,
             background,
-            typewriters: Vec::new(),
+            effects: Vec::new(),
         };
         let window = WindowSize::new(200.0, 100.0).unwrap();
         draw(
@@ -334,24 +337,35 @@ mod tests {
     }
 
     #[test]
-    fn words_are_drawn_whole_also_while_they_are_being_typed() {
-        let words = |shown| {
+    fn words_are_drawn_whole_also_while_they_are_arriving_or_waving() {
+        let words = |letters| {
             let text = Drawn::Text {
                 anchor: Pos2::new(100.0, 50.0),
                 alignment: Align2::CENTER_CENTER,
                 content: "Fuel low".to_owned(),
                 size: 30.0,
                 font: TextFont::default(),
-                shown,
+                letters,
                 wrap: f32::INFINITY,
             };
             still(vec![layer(text, Color32::WHITE)], Color32::TRANSPARENT)
         };
-        let all = words(None);
+        let all = words(Letters::default());
 
         let lit = all.pixels.iter().filter(|pixel| pixel.a() > 128).count();
         assert!((400..6000).contains(&lit), "{lit} pixels are lit");
-        assert_eq!(words(Some(0)), all);
+        let arriving = Letters {
+            kept: 0,
+            arriving: Some(starvizion_render::Arriving {
+                reached: 0.0,
+                soft: 0.0,
+            }),
+            wave: Some(starvizion_render::LetterWave {
+                height: 9.0,
+                phase: 1.0,
+            }),
+        };
+        assert_eq!(words(arriving), all);
     }
 
     #[test]
@@ -359,7 +373,7 @@ mod tests {
         let picture = Picture {
             layers: vec![circle(500.0, Color32::GREEN)],
             background: Color32::TRANSPARENT,
-            typewriters: Vec::new(),
+            effects: Vec::new(),
         };
         for (width, height, expected) in [
             (20.0, 10.0, [40, 20]),
