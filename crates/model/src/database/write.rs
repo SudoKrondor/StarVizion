@@ -7,8 +7,8 @@ use rusqlite::{Transaction, params};
 use super::words::{self, Word};
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y, ModeVisibility, Node, NodeKind, Paint, Point,
-    Port, SettingValue, Shape, SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
+    FIELD_TEXT, Kinesis, ModeVisibility, Node, NodeKind, Paint, Point, Port, SettingValue, Shape,
+    SourceSignal, Synapse, Vizlet, VizletId, WholeVizlet,
 };
 
 type Written = Result<(), rusqlite::Error>;
@@ -292,6 +292,12 @@ fn node_rows(
             place.node(whole, node, "engram", Some(id.to_string()), &engram.name)?;
             place.engram(engram)
         }
+        NodeKind::Kinesis(id) => {
+            let kinesis = whole.kineses.iter().find(|kinesis| kinesis.id() == *id);
+            let kinesis = kinesis.ok_or_else(missing)?;
+            place.node(whole, node, "kinesis", Some(id.to_string()), &kinesis.name)?;
+            place.kinesis(kinesis)
+        }
         NodeKind::NeuroNode(id) => {
             let found = whole.neuronodes.iter().find(|found| found.id() == *id);
             let neuronode = found.ok_or_else(missing)?;
@@ -412,17 +418,9 @@ impl Place<'_> {
 
     fn synapse(&self, synapse: &Synapse) -> Written {
         let (item, node) = (self.item, self.node);
-        let slots = &synapse.slots;
         self.execute(
-            "INSERT INTO synapses (item_id, node, x_units, y_units, next_pin) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                item,
-                node,
-                slots.x_units.word(),
-                slots.y_units.word(),
-                synapse.next_pin
-            ],
+            "INSERT INTO synapses (item_id, node, next_pin) VALUES (?1, ?2, ?3)",
+            params![item, node, synapse.next_pin],
         )?;
         for (at, input) in synapse.inputs().iter().enumerate() {
             self.execute(
@@ -461,9 +459,6 @@ impl Place<'_> {
     fn synapse_properties(&self, synapse: &Synapse) -> Written {
         let slots = &synapse.slots;
         let fields = [
-            (FIELD_X, &slots.x),
-            (FIELD_Y, &slots.y),
-            (FIELD_ROTATION, &slots.rotation),
             (FIELD_COLOUR, &slots.color),
             (FIELD_GLOW, &slots.glow),
             (FIELD_OPACITY, &slots.opacity),
@@ -517,24 +512,19 @@ impl Place<'_> {
             Shape::TextBox(text) => Some(&text.content),
             _ => None,
         };
-        let pivot = engram.anchors.pivot;
         self.execute(
             "INSERT INTO engrams \
-             (item_id, node, shape, preset, anchor_x, anchor_y, pivot_x, pivot_y, fill, \
+             (item_id, node, shape, preset, fill, \
               outline_thickness, colour, opacity, shown, glow, glow_colour, edge_fade, edge_line, \
               edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
               grows, fill_alpha, outline, outline_colour, outline_alpha) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
             params![
                 item,
                 node,
                 words::of_shape(engram.shape()),
                 engram.preset(),
-                engram.anchors.size.x(),
-                engram.anchors.size.y(),
-                pivot.map(|pivot| pivot.x()),
-                pivot.map(|pivot| pivot.y()),
                 look.fill,
                 look.outline_thickness,
                 colour,
@@ -577,6 +567,35 @@ impl Place<'_> {
             )?;
         }
         self.engram_lists(engram)
+    }
+
+    fn kinesis(&self, kinesis: &Kinesis) -> Written {
+        self.execute(
+            "INSERT INTO kineses \
+             (item_id, node, x_units, y_units, position_x, position_y, rotation, scale_x, scale_y, \
+              pivot_x, pivot_y) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                self.item,
+                self.node,
+                kinesis.x_units.word(),
+                kinesis.y_units.word(),
+                kinesis.position_x,
+                kinesis.position_y,
+                kinesis.rotation,
+                kinesis.scale_x,
+                kinesis.scale_y,
+                kinesis.pivot_x,
+                kinesis.pivot_y,
+            ],
+        )?;
+        for property in kinesis.properties_in_synapse() {
+            self.execute(
+                "INSERT INTO kinesis_in_synapse (item_id, node, property) VALUES (?1, ?2, ?3)",
+                params![self.item, self.node, property],
+            )?;
+        }
+        Ok(())
     }
 
     /// The points of a Line or a Path, and the stops of a gradient.
@@ -646,12 +665,15 @@ fn wires(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet, kept: &[Wir
 
 pub(super) const FIXED: &str = "fixed";
 pub(super) const PIN: &str = "pin";
+/// A Synapse's Kinesis input.
+pub(super) const KINESIS: &str = "kinesis";
 /// An old Signal, its id as the pin.
 pub(super) const OLD_SIGNAL: &str = "old_signal";
 
 fn port(end: Endpoint) -> (&'static str, Option<u32>) {
     match end.port {
         Port::Fixed => (FIXED, None),
+        Port::Kinesis => (KINESIS, None),
         Port::Pin(pin) => (PIN, Some(pin.0)),
         Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),
         Port::Old(signal) => (OLD_SIGNAL, Some(signal.0)),

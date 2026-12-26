@@ -699,7 +699,10 @@ pub(super) mod tests {
         let kind = NodeKind::Device(device.clone());
         let node = graph.add_node(kind, at, &bench.library).unwrap();
         let button_2 = Port::Signal(BUTTON, number(2));
-        for (field, port, name) in [("X", axis_of(node, 3).port, "In1"), ("Y", button_2, "In2")] {
+        for (field, port, name) in [
+            ("PositionX", axis_of(node, 3).port, "In1"),
+            ("PositionY", button_2, "In2"),
+        ] {
             bench.plug_on_row(field, Endpoint { node, port }, name);
         }
         frames(&mut bench);

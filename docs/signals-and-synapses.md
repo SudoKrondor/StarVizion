@@ -264,7 +264,7 @@ into it, straight or through other Synapses, and **Static** otherwise.
 
 ### Engrams and property rows
 
-> **Partly replaced for 0.5** by Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 9, 15 and 18 of the [refactor brief](build-plan/refactor.md): the Synapse's own X, Y, Rotation, Opacity and Glow go. Do not build more of those five. The rest is how the app works since slice 5 (2026-12-25).
+> **Partly replaced for 0.5** by Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). Since slice 9 (2026-12-25) position and rotation are on the Kinesis. The Synapse's own Opacity and Glow still go; do not build more of those two. The rest is how the app works.
 
 *Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) and
 2026-12-22 ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)).*
@@ -275,8 +275,11 @@ no input pins. A Synapse is where it is moved and changed:
 - **Engram notches.** A Synapse takes one or more Engrams, or drawings of other Synapses. The first is drawn on top.
 - **In Synapse switches.** Each property of an Engram has a switch. On, it is a **property row** in the box Synapse
   properties, and the Synapse may change it. Off, the Engram's own value applies. A row changes only the Engrams whose
-  switch is on. X, Y, Rotation, Glow and Opacity are the Synapse's own and always rows.
-- **A row with nothing on it** changes nothing and shows the value from the Engram's node. X, Y and Rotation have none.
+  switch is on. Glow and Opacity are the Synapse's own and always rows.
+- **Kinesis** (*built 2026-12-25, Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)*). One plugs into a Synapse, and
+  one Kinesis can be in several. Its properties are `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` and `PivotY`, with
+  the same switches. Without one, a drawing is in the centre.
+- **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis has its number box.
 - **Signals on a row.** The first Signal gives the row its formula, by the table below. Every further Signal, of any type,
   is listed under it and changes nothing until the formula uses it. Example: Rotation with two axes,
   `deg(atan2(StickY, StickX))`. × takes one Signal off.
@@ -292,28 +295,30 @@ no input pins. A Synapse is where it is moved and changed:
   row. The Canvas row starts empty, and without a formula the canvas draws nothing. Switched off, it keeps a typed formula.
 - **Formula names.** Inside a formula, the Synapse's inputs and Variables are plain names (`Axis1`).
   `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`, `engram.Width`), whether its
-  switch is on or not. Examples: `X = Axis1`; `Width = Throttle * 200`;
+  switch is on or not. `kinesis.<name>` is the number on the Kinesis of this Synapse. Examples: `PositionX = Axis1`;
+  `PositionX = kinesis.PositionX + Axis1 / 10`; `Width = Throttle * 200`;
   `Colour = Throttle > 0.9 ? #FF0000 : engram.Colour`. Names are one word with capitals. For the look they are `Visible`,
   `Fill`, `Colour`, `FillAlpha`, `OutlineOn`, `Outline` (its thickness), `OutlineColour` and `OutlineAlpha`. Angles are
-  degrees, clockwise from right (D33). `engram` exists only in property rows: Variables run once per Synapse, not once
+  degrees, clockwise from right (D33). `engram` and `kinesis` exist only in property rows: Variables run once per Synapse, not once
   per Engram.
 - **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A formula runs once for every Engram it changes, and its
   `smooth()` and `rising()` calls remember separately for each. One that reads a setting an Engram does not
   have fails for that Engram only, with a warning in Problems. Reading a gradient Engram's `engram.Colour` keeps
   that Engram's own value, gradient included, without a warning.
-- **X and Y units.** Each of the two rows has a button, saved with the Synapse ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)). **Fit** (the default): 1
+- **Position units.** Position X and Position Y have a button each, on the row and on the Kinesis, one setting in two places ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)). **Fit** (the default): 1
   is the window's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a window that is not square
-  turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`X = Axis1 * 200`).
+  turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`PositionX = Axis1 * 200`).
+  In Fit the number box shows 100% for 1. Switching converts a plain number, so the drawing stays where it is.
   Filling only X, or only Y, locks movement to one direction. Positive X is right, positive Y is down. Shape settings
   are in logical pixels.
 - **The edge is the limit** (*Alan, 2026-12-12, [D42](DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)).
-  After the last Synapse, the point X and Y place stops at the window's edge. Between chained Synapses it is not
-  limited. `engram.X` and `engram.Y` are in the Units of the row that reads them, so `X = engram.X` never moves an
-  Engram.
+  After the last Synapse, the pivot, which is the point the position places, stops at the window's edge. Between chained
+  Synapses it is not limited.
 - **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient across the shape is the Engram's
   alone: a Synapse never changes it, but a colour row can replace it with a plain colour.
-- **Chains.** The drawing goes to a NeuroNode or into another Synapse: **XY Position** (X, Y and glow) →
-  **Edge Warning** (colour) → the Stick Dot NeuroNode. The later one wins, and an empty row changes nothing.
+- **Chains.** The drawing goes to a NeuroNode or into another Synapse: **XY Position** (position and glow) →
+  **Edge Warning** (colour) → the Stick Dot NeuroNode. The later one wins, and an empty row changes nothing. A Kinesis on the
+  later one moves, turns and scales the whole picture from where it is, around the Vizlet's centre.
 - **Straight into a NeuroNode** (*Alan, 2026-12-07, [D36](DECISIONS.md#d36-engrams-into-neuronodes-native-presets-old-engram-files-dropped)*). An Engram can also go
   straight into a NeuroNode, for a completely static drawing such as a background, drawn exactly as
   stored. A Signal never can.

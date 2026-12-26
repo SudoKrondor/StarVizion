@@ -85,6 +85,7 @@ fn colour_in(palette: &Palette, nib: Nib) -> Color32 {
         Nib::Value(ValueType::Text) => palette.text,
         Nib::Value(ValueType::Color) => palette.colour,
         Nib::Engram => palette.engram,
+        Nib::Kinesis => palette.kinesis,
         Nib::Drawing => palette.drawing,
         Nib::Layer => palette.layer,
     }
@@ -454,6 +455,7 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
         Nib::Value(ValueType::Color) => vec![jigsaw(NECK_WIDTH, teardrop_head(NECK_WIDTH))],
         Nib::Value(_) => vec![jigsaw(NECK_WIDTH, round_head(NECK_WIDTH, 0.0, HEAD_RADIUS))],
         Nib::Engram => vec![jigsaw(NECK_WIDTH, square_head(NECK_WIDTH))],
+        Nib::Kinesis => vec![cross()],
         Nib::Drawing => vec![jigsaw(NECK_WIDTH, arrow_head(NECK_WIDTH))],
         Nib::Layer => [-0.26, 0.26]
             .into_iter()
@@ -497,6 +499,29 @@ fn jigsaw(neck_width: f32, head: Head) -> (Vec<Vec<Pos2>>, Vec<Pos2>) {
     edge.extend(head.iter().copied());
     edge.push(pos2(0.0, head_y + half));
     (vec![neck, head], edge)
+}
+
+/// A cross, its left arm the neck: two bars to fill, and the edge round both.
+fn cross() -> (Vec<Vec<Pos2>>, Vec<Pos2>) {
+    let (half, long) = (NECK_WIDTH / 2.0, 0.42);
+    let (left, right) = (NECK_LENGTH + 0.24, NECK_LENGTH + 0.24 + NECK_WIDTH);
+    let edge = [
+        pos2(0.0, -half),
+        pos2(left, -half),
+        pos2(left, -long),
+        pos2(right, -long),
+        pos2(right, -half),
+        pos2(1.0, -half),
+        pos2(1.0, half),
+        pos2(right, half),
+        pos2(right, long),
+        pos2(left, long),
+        pos2(left, half),
+        pos2(0.0, half),
+    ];
+    let across = vec![edge[0], edge[5], edge[6], edge[11]];
+    let down = vec![edge[2], edge[3], edge[8], edge[9]];
+    (vec![across, down], rounded(&edge, 0.06))
 }
 
 /// A round head of radius `radius`, centred at height `y`, just past the neck.
@@ -589,13 +614,14 @@ mod tests {
     use crate::theme::Theme;
     use crate::theme::tests::contrast;
 
-    fn all_nibs() -> [Nib; 7] {
+    fn all_nibs() -> [Nib; 8] {
         [
             Nib::Value(ValueType::Number),
             Nib::Value(ValueType::Boolean),
             Nib::Value(ValueType::Text),
             Nib::Value(ValueType::Color),
             Nib::Engram,
+            Nib::Kinesis,
             Nib::Drawing,
             Nib::Layer,
         ]
@@ -634,6 +660,7 @@ mod tests {
             Nib::Value(ValueType::Number),
             Nib::Value(ValueType::Color),
             Nib::Engram,
+            Nib::Kinesis,
             Nib::Drawing,
             Nib::Layer,
         ]

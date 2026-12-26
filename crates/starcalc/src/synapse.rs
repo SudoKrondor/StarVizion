@@ -17,6 +17,7 @@ use crate::context::{Context, ValueType, VizletSize};
 use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
 use crate::evaluate::{EngramValue, Frame, Halt, Memory, Value};
 use crate::kept::{Kept, KeptSlot, OwnedValue};
+use crate::lexer::FieldOwner;
 
 /// Builds a [`CompiledSynapse`] from a Synapse's inputs, locals, outputs, Engram fields and
 /// slots, added in the order the Synapse lists them. A part that is refused keeps its place, so
@@ -140,10 +141,10 @@ impl SynapseBuilder {
         result
     }
 
-    /// Adds a value the Engrams on the Object pins come in with, which slots read as
-    /// `engram.<name>` and may drive: a common slot's (`X`, `Colour`, `Fill`) or a shape
-    /// setting's (`Width`), one for each name any of those Engrams has. Each Engram's values are
-    /// handed to every [`CompiledSynapse::evaluate`], in the order the fields were added.
+    /// Adds a value slots read as `engram.<name>` or `kinesis.<name>` and may drive: what the
+    /// Engrams on the Object pins come in with, a common slot's (`Colour`, `Fill`) or a shape
+    /// setting's (`Width`), one for each name any of them has, and the Kinesis's (`PositionX`).
+    /// Each Engram's values are handed to every [`CompiledSynapse::evaluate`], in the order the fields were added.
     ///
     /// # Errors
     ///
@@ -153,19 +154,21 @@ impl SynapseBuilder {
     /// # Panics
     ///
     /// If a slot has already been added: add every field first.
-    pub fn add_engram_field(&mut self, name: &str, value_type: ValueType) -> Result<(), NameError> {
-        assert!(
-            self.slots.is_empty(),
-            "every Engram field comes before the slots"
-        );
-        let added = self.context.add_engram_field(name, value_type);
+    pub fn add_field(
+        &mut self,
+        owner: FieldOwner,
+        name: &str,
+        value_type: ValueType,
+    ) -> Result<(), NameError> {
+        assert!(self.slots.is_empty(), "every field comes before the slots");
+        let added = self.context.add_field(owner, name, value_type);
         if added.is_err() {
-            self.context.hold_engram_field_place(value_type);
+            self.context.hold_field_place(owner, value_type);
         }
         added
     }
 
-    /// Adds the slot driving the Engram field `field`, computed by `source` once for each Engram.
+    /// Adds the slot driving the field `field`, computed by `source` once for each Engram.
     /// It produces the field's type and may read every input and local, `engram.<name>` for the
     /// Engram it runs for, `time` and `deltaTime`. Its `smooth()` and `rising()` calls remember
     /// separately for each Engram (D41).
@@ -189,7 +192,7 @@ impl SynapseBuilder {
     fn compile_slot(&self, field: &str, source: &str) -> Result<CompiledSlot, SlotError> {
         let (field_index, value_type) = self
             .context
-            .find_engram_field(field)
+            .find_driven_field(field)
             .ok_or_else(|| SlotError::UnknownField(field.to_owned()))?;
         let expression =
             compile(source, &self.context, Expect::Slot(value_type)).map_err(SlotError::Compile)?;
@@ -202,7 +205,7 @@ impl SynapseBuilder {
     pub fn build(self) -> CompiledSynapse {
         CompiledSynapse {
             input_count: self.context.input_count(),
-            engram_field_count: self.context.engram_field_count(),
+            engram_field_count: self.context.field_count(),
             locals: self.locals,
             outputs: self.outputs,
             slots: self.slots,
@@ -661,7 +664,9 @@ mod tests {
     #[test]
     fn locals_and_slots_read_the_vizlets_size_and_nothing_ticks_for_it() {
         let mut synapse = builder();
-        synapse.add_engram_field("Rotation", Number).unwrap();
+        synapse
+            .add_field(FieldOwner::Engram, "Rotation", Number)
+            .unwrap();
         synapse
             .add_local("wide", "VizletWidth > VizletHeight")
             .unwrap();
@@ -905,10 +910,12 @@ mod tests {
     fn with_engram_fields() -> SynapseBuilder {
         let mut synapse = builder();
         synapse.add_local("half", "a / 2").unwrap();
-        synapse.add_engram_field("X", Number).unwrap();
-        synapse.add_engram_field("Width", Number).unwrap();
+        synapse.add_field(FieldOwner::Engram, "X", Number).unwrap();
         synapse
-            .add_engram_field("Colour", ValueType::Color)
+            .add_field(FieldOwner::Engram, "Width", Number)
+            .unwrap();
+        synapse
+            .add_field(FieldOwner::Engram, "Colour", ValueType::Color)
             .unwrap();
         synapse
     }
@@ -1086,9 +1093,11 @@ mod tests {
     #[test]
     fn a_refused_engram_field_keeps_its_place() {
         let mut synapse = builder();
-        synapse.add_engram_field("X", Number).unwrap();
-        assert!(synapse.add_engram_field("X", Number).is_err());
-        synapse.add_engram_field("Width", Number).unwrap();
+        synapse.add_field(FieldOwner::Engram, "X", Number).unwrap();
+        assert!(synapse.add_field(FieldOwner::Engram, "X", Number).is_err());
+        synapse
+            .add_field(FieldOwner::Engram, "Width", Number)
+            .unwrap();
         synapse.add_slot("Width", "engram.Width + 1").unwrap();
         let synapse = synapse.build();
         let mut state = synapse.state(1);

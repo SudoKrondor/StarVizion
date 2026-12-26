@@ -63,24 +63,16 @@ pub struct Local {
 
 /// What a Synapse changes on the Engrams wired into it: one StarCalc formula per slot, `None`
 /// (blank) keeping the Engram's own value (D33). An Engram's own property is changed only while
-/// its In Synapse switch is on ([`crate::Engram::in_synapse`]).
+/// its In Synapse switch is on ([`crate::Engram::in_synapse`]), and so is one of its Kinesis's.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Slots {
-    /// Places the Engram's size anchor across, from the centre.
-    pub x: Option<String>,
-    pub x_units: Units,
-    /// Places the Engram's size anchor down, from the centre.
-    pub y: Option<String>,
-    pub y_units: Units,
-    /// Degrees, clockwise from right, around the Engram's rotation pivot.
-    pub rotation: Option<String>,
     pub color: Option<String>,
     pub glow: Option<String>,
     pub opacity: Option<String>,
     /// A Text box's words, such as `Chat` from a text Signal.
     pub text: Option<String>,
-    /// The Engram's other properties by name, such as `Width`, `FillAlpha` or `Canvas`. Only filled ones
-    /// are kept.
+    /// The Engram's other properties and the Kinesis's by name, such as `Width`, `Canvas` or
+    /// `PositionX`. Only filled ones are kept.
     pub settings: Vec<SettingSlot>,
     /// The Signals and values plugged onto the rows of the Synapse properties box (D48). A row
     /// can have several, first the one that drives it while it has no formula of its own.
@@ -90,19 +82,16 @@ pub struct Slots {
 /// A Signal or a value on a row of the Synapse properties box (D48).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowInput {
-    /// The field the row drives, as formulas name it: `X`, `Colour`, `CornerRadius`.
+    /// The field the row drives, as formulas name it: `PositionX`, `Colour`, `CornerRadius`.
     pub field: String,
     /// The value input the Signal or value is wired into.
     pub input: PinId,
-    /// X and Y only: the row's formula runs the other way, `-Axis1`.
+    /// Position X and Y only: the row's formula runs the other way, `-Axis1`.
     pub inverted: bool,
 }
 
 /// The names formulas give the fields every Engram has (`docs/signals-and-synapses.md`); a
 /// shape setting goes by its own name.
-pub const FIELD_X: &str = "X";
-pub const FIELD_Y: &str = "Y";
-pub const FIELD_ROTATION: &str = "Rotation";
 pub const FIELD_COLOUR: &str = "Colour";
 pub const FIELD_GLOW: &str = "Glow";
 pub const FIELD_OPACITY: &str = "Opacity";
@@ -120,18 +109,7 @@ pub const FIELD_OUTLINE: &str = "Outline";
 pub const FIELD_OUTLINE_COLOUR: &str = "OutlineColour";
 pub const FIELD_OUTLINE_ALPHA: &str = "OutlineAlpha";
 
-/// What 1 means in an X or Y slot (D33; "Fit", D48).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Units {
-    /// 1 is the NeuroNode's edge, −1 the opposite edge, 0 the centre, each axis to its own edge.
-    #[default]
-    Fit,
-    /// 1 is one logical pixel from the centre.
-    Pixels,
-}
-
-/// A formula driving one shape setting by name.
+/// A formula driving one property by name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingSlot {
     /// The setting's name, one word with capitals: `OuterRadius`.
@@ -148,13 +126,10 @@ impl Slots {
             .map(|slot| slot.formula.as_str())
     }
 
-    /// The formula of the slot driving the field called `field` (`X`, `Colour`, or a shape
+    /// The formula of the slot driving the field called `field` (`PositionX`, `Colour`, or a shape
     /// setting's name), if one does.
     pub fn formula(&self, field: &str) -> Option<&str> {
         match field {
-            FIELD_X => self.x.as_deref(),
-            FIELD_Y => self.y.as_deref(),
-            FIELD_ROTATION => self.rotation.as_deref(),
             FIELD_COLOUR => self.color.as_deref(),
             FIELD_GLOW => self.glow.as_deref(),
             FIELD_OPACITY => self.opacity.as_deref(),
@@ -167,9 +142,6 @@ impl Slots {
     pub fn set_formula(&mut self, field: &str, formula: Option<&str>) {
         let formula = formula.filter(|formula| !formula.trim().is_empty());
         let slot = match field {
-            FIELD_X => &mut self.x,
-            FIELD_Y => &mut self.y,
-            FIELD_ROTATION => &mut self.rotation,
             FIELD_COLOUR => &mut self.color,
             FIELD_GLOW => &mut self.glow,
             FIELD_OPACITY => &mut self.opacity,

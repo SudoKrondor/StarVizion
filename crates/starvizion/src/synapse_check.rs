@@ -4,16 +4,16 @@
 //!
 //! Plain data, tested without a window.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION,
-    FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, SettingValue, Slots, Synapse, ValueType,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
+    FIELD_VISIBLE, KINESIS_PROPERTIES, Kinesis, NodeId, SettingValue, Slots, Synapse, ValueType,
 };
 use starvizion_starcalc::{
-    self as starcalc, CompileError, CompiledSynapse, Context, Expect, LocalError, NameError,
-    SlotError, SynapseBuilder, compile,
+    self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
+    NameError, SlotError, SynapseBuilder, compile,
 };
 
 /// What is wrong with each part of one Synapse, in the order the Synapse lists them; `None` where
@@ -32,7 +32,8 @@ pub struct InputCheck {
     pub default: Option<CompileError>,
 }
 
-/// A value an Engram comes into a Synapse with, which slots read as `engram.<name>` and drive.
+/// A value an Engram or the Kinesis comes into a Synapse with, which slots read as
+/// `engram.<name>` or `kinesis.<name>` and drive.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngramField {
     pub kind: FieldKind,
@@ -41,9 +42,8 @@ pub struct EngramField {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldKind {
-    X,
-    Y,
-    Rotation,
+    /// One of [`KINESIS_PROPERTIES`].
+    Kinesis(&'static str),
     Colour,
     Glow,
     Opacity,
@@ -88,9 +88,7 @@ impl FieldKind {
     /// The name a formula reads it by.
     pub fn name(&self) -> &str {
         match self {
-            FieldKind::X => FIELD_X,
-            FieldKind::Y => FIELD_Y,
-            FieldKind::Rotation => FIELD_ROTATION,
+            FieldKind::Kinesis(name) => name,
             FieldKind::Colour => FIELD_COLOUR,
             FieldKind::Glow => FIELD_GLOW,
             FieldKind::Opacity => FIELD_OPACITY,
@@ -106,16 +104,25 @@ impl FieldKind {
             FieldKind::Setting(name) => name,
         }
     }
+
+    fn owner(&self) -> FieldOwner {
+        match self {
+            FieldKind::Kinesis(_) => FieldOwner::Kinesis,
+            _ => FieldOwner::Engram,
+        }
+    }
 }
 
-/// The fields of the Engrams reaching a Synapse: what every Synapse can drive, then each shape
-/// setting any of them has, once, in the order met.
-pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<EngramField> {
+/// The fields of what reaches a Synapse: its Kinesis's, if it has one, what every Synapse can
+/// drive, then each shape setting any of the Engrams has, once, in the order met.
+pub fn engram_fields<'a>(
+    engrams: impl IntoIterator<Item = &'a Engram>,
+    kinesis: Option<&Kinesis>,
+) -> Vec<EngramField> {
     use starcalc::ValueType::{Boolean, Color, Number, Text};
-    let mut fields: Vec<EngramField> = [
-        (FieldKind::X, Number),
-        (FieldKind::Y, Number),
-        (FieldKind::Rotation, Number),
+    let of_kinesis = kinesis.map(|_| KINESIS_PROPERTIES.map(FieldKind::Kinesis));
+    let of_kinesis = of_kinesis.into_iter().flatten().map(|kind| (kind, Number));
+    let common = [
         (FieldKind::Colour, Color),
         (FieldKind::Glow, Number),
         (FieldKind::Opacity, Number),
@@ -128,9 +135,11 @@ pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<E
         (FieldKind::OutlineThickness, Number),
         (FieldKind::OutlineColour, Color),
         (FieldKind::OutlineAlpha, Number),
-    ]
-    .map(|(kind, value_type)| EngramField { kind, value_type })
-    .into();
+    ];
+    let mut fields: Vec<EngramField> = of_kinesis
+        .chain(common)
+        .map(|(kind, value_type)| EngramField { kind, value_type })
+        .collect();
     for setting in engrams.into_iter().flat_map(Engram::settings) {
         if fields
             .iter()
@@ -149,12 +158,15 @@ pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<E
     fields
 }
 
-/// Whether the Synapses `engram` reaches may change the field a formula names `field`: its place,
-/// turn, glow and opacity, which are the Synapse's own, and each property of the Engram whose In
-/// Synapse switch is on (D66).
-pub fn engram_takes(field: &str, engram: &Engram) -> bool {
+/// Whether a Synapse with `kinesis` plugged in may change the field a formula names `field` on
+/// `engram`: its glow and opacity, which are the Synapse's own, and each property of the Kinesis or
+/// of the Engram whose In Synapse switch is on (D66).
+pub fn engram_takes(field: &str, engram: &Engram, kinesis: Option<&Kinesis>) -> bool {
     match field {
-        FIELD_X | FIELD_Y | FIELD_ROTATION | FIELD_GLOW | FIELD_OPACITY => true,
+        FIELD_GLOW | FIELD_OPACITY => true,
+        field if KINESIS_PROPERTIES.contains(&field) => {
+            kinesis.is_some_and(|kinesis| kinesis.in_synapse(field))
+        }
         property => engram.in_synapse(property),
     }
 }
@@ -168,20 +180,25 @@ pub struct FormulaErrors {
     pub fields: HashSet<String>,
 }
 
-/// Checks the formulas of `synapse` against the Engrams reaching it, together and each alone.
-pub fn formula_errors(synapse: &Synapse, engrams: &[&Engram]) -> FormulaErrors {
+/// Checks the formulas of `synapse` against its Kinesis and the Engrams reaching it, together and
+/// each alone.
+pub fn formula_errors(
+    synapse: &Synapse,
+    engrams: &[&Engram],
+    kinesis: Option<&Kinesis>,
+) -> FormulaErrors {
     let mut errors = FormulaErrors::default();
     let slots = filled_slots(&synapse.slots);
-    let (_, check) = build(synapse, &engram_fields(engrams.iter().copied()));
+    let (_, check) = build(synapse, &engram_fields(engrams.iter().copied(), kinesis));
     for ((field, _), error) in slots.iter().zip(&check.slots) {
         if error.is_some() {
             errors.fields.insert((*field).to_owned());
         }
     }
     for engram in engrams {
-        let (_, alone) = build(synapse, &engram_fields([*engram]));
+        let (_, alone) = build(synapse, &engram_fields([*engram], kinesis));
         for ((field, _), error) in slots.iter().zip(&alone.slots) {
-            if error.is_some() && engram_takes(field, engram) {
+            if error.is_some() && engram_takes(field, engram, kinesis) {
                 errors.fields.insert((*field).to_owned());
             }
         }
@@ -189,41 +206,52 @@ pub fn formula_errors(synapse: &Synapse, engrams: &[&Engram]) -> FormulaErrors {
     errors
 }
 
-/// The formula errors of each Synapse node shown, kept until the Synapse or its Engrams change,
-/// so a graph is not compiled again every frame.
+/// The formula errors of each Synapse node shown, kept until the Synapse, its Engrams or its
+/// Kinesis change, so a graph is not compiled again every frame.
 #[derive(Debug, Default)]
 pub struct ErrorCache {
-    checked:
-        std::collections::HashMap<starvizion_model::NodeId, (Synapse, Vec<Engram>, FormulaErrors)>,
+    checked: HashMap<NodeId, Checked>,
+}
+
+/// What a Synapse was last checked with, and what came of it.
+#[derive(Debug)]
+struct Checked {
+    synapse: Synapse,
+    engrams: Vec<Engram>,
+    kinesis: Option<Kinesis>,
+    errors: FormulaErrors,
 }
 
 impl ErrorCache {
     pub fn errors(
         &mut self,
-        node: starvizion_model::NodeId,
+        node: NodeId,
         synapse: &Synapse,
         engrams: &[&Engram],
+        kinesis: Option<&Kinesis>,
     ) -> &FormulaErrors {
-        let stale = self.checked.get(&node).is_none_or(|(checked, with, _)| {
-            checked != synapse
-                || with.len() != engrams.len()
-                || with.iter().zip(engrams).any(|(a, b)| a != *b)
+        let stale = self.checked.get(&node).is_none_or(|with| {
+            with.synapse != *synapse
+                || with.kinesis.as_ref() != kinesis
+                || with.engrams.len() != engrams.len()
+                || with.engrams.iter().zip(engrams).any(|(a, b)| a != *b)
         });
         if stale {
-            let errors = formula_errors(synapse, engrams);
-            let kept = engrams.iter().map(|engram| (*engram).clone()).collect();
-            self.checked.insert(node, (synapse.clone(), kept, errors));
+            let checked = Checked {
+                synapse: synapse.clone(),
+                engrams: engrams.iter().map(|engram| (*engram).clone()).collect(),
+                kinesis: kinesis.cloned(),
+                errors: formula_errors(synapse, engrams, kinesis),
+            };
+            self.checked.insert(node, checked);
         }
-        &self.checked[&node].2
+        &self.checked[&node].errors
     }
 }
 
 /// The slots that hold a formula, each with the name of the field it drives.
 pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
     let common = [
-        ("X", &slots.x),
-        ("Y", &slots.y),
-        ("Rotation", &slots.rotation),
         ("Colour", &slots.color),
         ("Glow", &slots.glow),
         ("Opacity", &slots.opacity),
@@ -269,7 +297,7 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
         .collect();
     for field in fields {
         builder
-            .add_engram_field(field.kind.name(), field.value_type)
+            .add_field(field.kind.owner(), field.kind.name(), field.value_type)
             .expect("properties are valid names, each listed once");
     }
     let slots = filled_slots(&synapse.slots)
@@ -399,9 +427,9 @@ mod tests {
             name: "outside".to_owned(),
             expression: "abs(x) > 0.05".to_owned(),
         });
-        synapse.slots.x = Some("outside ? x : 0".to_owned());
+        synapse.slots.glow = Some("outside ? x : 0".to_owned());
 
-        let (_, check) = build(&synapse, &engram_fields([]));
+        let (_, check) = build(&synapse, &engram_fields([], None));
 
         assert_eq!(check.inputs, [InputCheck::default()]);
         assert_eq!(check.locals, [None]);
@@ -422,10 +450,10 @@ mod tests {
             name: "half".to_owned(),
             expression: "y /".to_owned(),
         });
-        synapse.slots.x = Some("half".to_owned());
-        synapse.slots.y = Some("y".to_owned());
+        synapse.slots.glow = Some("half".to_owned());
+        synapse.slots.opacity = Some("y".to_owned());
 
-        let (_, check) = build(&synapse, &engram_fields([]));
+        let (_, check) = build(&synapse, &engram_fields([], None));
 
         assert!(matches!(check.inputs[0].name, Some(NameError::NotAName(_))));
         assert!(check.inputs[0].default.is_some(), "a boolean default");
@@ -448,19 +476,19 @@ mod tests {
         );
         let mut synapse = Synapse::new("Slots");
         synapse.add_input("Axis1", ValueType::Number);
-        synapse.slots.x = Some("Axis1".to_owned());
-        synapse.slots.y = Some("Axis2".to_owned());
+        synapse.slots.glow = Some("Axis1".to_owned());
+        synapse.slots.opacity = Some("Axis2".to_owned());
         synapse.slots.set_setting("Width", "engram.Width * 2");
         synapse.slots.set_setting("Radius", "5");
 
-        let fields = engram_fields([&circle]);
+        let fields = engram_fields([&circle], None);
         let (_, check) = build(&synapse, &fields);
 
         let names: Vec<&str> = filled_slots(&synapse.slots)
             .into_iter()
             .map(|(name, _)| name)
             .collect();
-        assert_eq!(names, ["X", "Y", "Width", "Radius"]);
+        assert_eq!(names, ["Glow", "Opacity", "Width", "Radius"]);
         assert_eq!(check.slots[0], None);
         assert!(matches!(check.slots[1], Some(SlotError::Compile(_))));
         assert_eq!(check.slots[2], None);
@@ -473,7 +501,10 @@ mod tests {
             .iter()
             .map(|preset| Engram::new(preset.name(), preset, Look::solid(Rgba::WHITE)))
             .collect();
-        build(&Synapse::new("Any"), &engram_fields(&engrams));
+        build(
+            &Synapse::new("Any"),
+            &engram_fields(&engrams, Some(&Kinesis::new("Move"))),
+        );
     }
 
     #[test]
@@ -489,16 +520,24 @@ mod tests {
         bar.set_in_synapse("Width", true);
         let mut synapse = Synapse::new("Rows");
         synapse.slots.set_setting("Width", "120");
-        synapse.slots.x = Some("engram.Width / 100".to_owned());
-        synapse.slots.y = Some("1 +".to_owned());
+        let slots = &mut synapse.slots;
+        slots.set_formula("PositionX", Some("engram.Width / 100"));
+        slots.set_formula("PositionY", Some("1 +"));
+        slots.set_formula("Rotation", Some("1 +"));
+        let kinesis = Kinesis::new("Move");
 
-        let errors = formula_errors(&synapse, &[&bar, &star]);
+        let errors = formula_errors(&synapse, &[&bar, &star], Some(&kinesis));
 
         assert!(!errors.fields.contains("Width"), "wiring a row never warns");
-        assert!(errors.fields.contains("X"), "the Star has no Width to read");
-        assert!(errors.fields.contains("Y"));
-        let only_bars = formula_errors(&synapse, &[&bar]);
-        assert!(!only_bars.fields.contains("X"));
+        assert!(
+            errors.fields.contains("PositionX"),
+            "the Star has no Width to read"
+        );
+        assert!(errors.fields.contains("PositionY"));
+        let only_bars = formula_errors(&synapse, &[&bar], Some(&kinesis));
+        assert!(!only_bars.fields.contains("PositionX"));
+        let without = formula_errors(&synapse, &[&bar], None);
+        assert!(without.fields.contains("PositionX"), "no Kinesis to drive");
     }
 
     #[test]

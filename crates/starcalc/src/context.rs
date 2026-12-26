@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::error::NameError;
 use crate::functions;
-use crate::lexer;
+use crate::lexer::{self, FieldOwner};
 
 /// StarCalc's four value types. Nothing converts between them implicitly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub struct VizletSize {
 }
 
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 15] = [
+const RESERVED_NAMES: [&str; 16] = [
     VIZLET_WIDTH,
     VIZLET_HEIGHT,
     "width",
@@ -61,11 +61,13 @@ const RESERVED_NAMES: [&str; 15] = [
     "e",
     "true",
     "false",
-    lexer::ENGRAM,
+    FieldOwner::Engram.name(),
+    FieldOwner::Kinesis.name(),
 ];
 
 /// The inputs and locals one NeuroNode or Synapse defines, in order, which its expressions are
-/// compiled against, and for a Synapse the Engram fields its slots read as `engram.<name>`.
+/// compiled against, and for a Synapse the fields its slots read as `engram.<name>` and
+/// `kinesis.<name>`.
 ///
 /// Locals are added one by one, each after its own expression compiles, so a local sees only the
 /// locals above it.
@@ -74,7 +76,15 @@ pub struct Context {
     owner: Owner,
     inputs: Vec<(String, ValueType)>,
     locals: Vec<(String, ValueType)>,
-    engram_fields: Vec<(String, ValueType)>,
+    fields: Vec<Field>,
+}
+
+/// A value a Synapse's slots read as `engram.<name>` or `kinesis.<name>`, and may drive.
+#[derive(Debug, Clone)]
+struct Field {
+    owner: FieldOwner,
+    name: String,
+    value_type: ValueType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,8 +103,8 @@ pub(crate) enum Variable {
     Input(usize),
     /// The local at this position in the context.
     Local(usize),
-    /// `engram.<name>`: the Engram field at this position in the context.
-    EngramField(usize),
+    /// `engram.<name>` or `kinesis.<name>`: the field at this position in the context.
+    Field(usize),
     Width,
     Height,
     CenterX,
@@ -127,7 +137,7 @@ impl Context {
             owner,
             inputs: Vec::new(),
             locals: Vec::new(),
-            engram_fields: Vec::new(),
+            fields: Vec::new(),
         }
     }
 
@@ -154,30 +164,45 @@ impl Context {
         Ok(())
     }
 
-    /// Adds a value the Engrams on a Synapse's Object pins come in with, which its slots read as
-    /// `engram.<name>`: a common slot's (`X`, `Colour`) or a shape setting's (`Width`), as one
-    /// word with capitals (D33). It may share a name with a function or an input: `engram.Length`
+    /// Adds a value a Synapse's slots read as `engram.<name>` or `kinesis.<name>`: a common slot's
+    /// (`Colour`), a shape setting's (`Width`) or a Kinesis's (`PositionX`), as one
+    /// word with capitals (D33, D69). It may share a name with a function or an input: `engram.Length`
     /// is not `length()`.
     ///
     /// # Errors
     ///
-    /// Returns a [`NameError`] if `name` is not a valid name or is already an Engram field here.
-    pub fn add_engram_field(&mut self, name: &str, value_type: ValueType) -> Result<(), NameError> {
+    /// Returns a [`NameError`] if `name` is not a valid name or is already a field here,
+    /// of either.
+    pub fn add_field(
+        &mut self,
+        owner: FieldOwner,
+        name: &str,
+        value_type: ValueType,
+    ) -> Result<(), NameError> {
         if !lexer::is_name(name) {
             return Err(NameError::NotAName(name.to_owned()));
         }
-        if self.find_engram_field(name).is_some() {
+        // WHY: across both owners, as a slot drives a field by its bare name.
+        if self.find_driven_field(name).is_some() {
             return Err(NameError::Duplicate(name.to_owned()));
         }
-        self.engram_fields.push((name.to_owned(), value_type));
+        self.fields.push(Field {
+            owner,
+            name: name.to_owned(),
+            value_type,
+        });
         Ok(())
     }
 
-    /// Keeps the place of an Engram field whose name was refused, so the fields after it keep
-    /// their positions. No slot can read or drive it.
-    pub(crate) fn hold_engram_field_place(&mut self, value_type: ValueType) {
-        // WHY: an empty name is never a StarCalc name, so `find_engram_field` never matches it.
-        self.engram_fields.push((String::new(), value_type));
+    /// Keeps the place of a field whose name was refused, so the fields after it keep their
+    /// positions. No slot can read or drive it.
+    pub(crate) fn hold_field_place(&mut self, owner: FieldOwner, value_type: ValueType) {
+        // WHY: an empty name is never a StarCalc name, so nothing that looks for one matches it.
+        self.fields.push(Field {
+            owner,
+            name: String::new(),
+            value_type,
+        });
     }
 
     /// Keeps the place of an input whose name was refused, so the inputs after it keep their
@@ -199,25 +224,31 @@ impl Context {
         self.inputs.len()
     }
 
-    pub(crate) fn engram_field_count(&self) -> usize {
-        self.engram_fields.len()
+    pub(crate) fn field_count(&self) -> usize {
+        self.fields.len()
     }
 
-    /// The Engram field with this name: its position and type.
-    pub(crate) fn find_engram_field(&self, name: &str) -> Option<(usize, ValueType)> {
-        self.engram_fields
-            .iter()
-            .position(|(existing, _)| existing == name)
-            .map(|index| (index, self.engram_fields[index].1))
+    /// The field `owner` has by this name: its position and type.
+    pub(crate) fn find_field(&self, owner: FieldOwner, name: &str) -> Option<(usize, ValueType)> {
+        self.field_where(|field| field.owner == owner && field.name == name)
     }
 
-    /// The first Engram field whose name matches this one but for capitals, for the error's
-    /// "did you mean" hint.
-    pub(crate) fn engram_field_ignoring_case(&self, name: &str) -> Option<&str> {
-        self.engram_fields
+    /// The field a slot called `name` drives, whichever has it.
+    pub(crate) fn find_driven_field(&self, name: &str) -> Option<(usize, ValueType)> {
+        self.field_where(|field| field.name == name)
+    }
+
+    fn field_where(&self, is_it: impl Fn(&Field) -> bool) -> Option<(usize, ValueType)> {
+        let index = self.fields.iter().position(is_it)?;
+        Some((index, self.fields[index].value_type))
+    }
+
+    /// The names of `owner`'s fields, for an error's "did you mean" hint.
+    pub(crate) fn field_names(&self, owner: FieldOwner) -> impl Iterator<Item = &str> {
+        self.fields
             .iter()
-            .map(|(existing, _)| existing.as_str())
-            .find(|existing| !existing.is_empty() && existing.eq_ignore_ascii_case(name))
+            .filter(move |field| field.owner == owner && !field.name.is_empty())
+            .map(|field| field.name.as_str())
     }
 
     pub(crate) fn is_synapse(&self) -> bool {
@@ -318,19 +349,22 @@ mod tests {
     fn engram_fields_are_names_used_once_and_may_match_functions_and_inputs() {
         let mut context = Context::synapse();
         context.add_input("Width", ValueType::Number).unwrap();
-        for name in ["Width", "Length", "X", "Fill"] {
-            assert_eq!(context.add_engram_field(name, ValueType::Number), Ok(()));
+        for name in ["Width", "Length", "Opacity", "Fill"] {
+            assert_eq!(
+                context.add_field(FieldOwner::Engram, name, ValueType::Number),
+                Ok(())
+            );
         }
         assert_eq!(
-            context.add_engram_field("Width", ValueType::Boolean),
+            context.add_field(FieldOwner::Engram, "Width", ValueType::Boolean),
             Err(NameError::Duplicate("Width".to_owned()))
         );
         assert_eq!(
-            context.add_engram_field("Outer radius", ValueType::Number),
+            context.add_field(FieldOwner::Engram, "Outer radius", ValueType::Number),
             Err(NameError::NotAName("Outer radius".to_owned()))
         );
         assert_eq!(
-            context.find_engram_field("Fill"),
+            context.find_field(FieldOwner::Engram, "Fill"),
             Some((3, ValueType::Number))
         );
     }

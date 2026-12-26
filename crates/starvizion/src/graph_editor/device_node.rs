@@ -504,14 +504,17 @@ mod tests {
         click(&mut bench, group_id(vizlet, node, 1));
         assert_eq!(signals(&bench, node).len(), 6 + 12, "9 to 12 are open too");
 
-        bench.plug_on_row("X", axis_of(node, 3), "Axis3");
+        bench.plug_on_row("PositionX", axis_of(node, 3), "Axis3");
         for section in [Section::Buttons, Section::Axes] {
             click(&mut bench, section_id(vizlet, node, section));
         }
 
         assert_eq!(signals(&bench, node), [(SignalKind::Axis, 3)]);
         let wires = bench.document.snarl.wires().count();
-        assert_eq!(wires, 2, "still drawn, beside the Engram's");
+        assert_eq!(
+            wires, 3,
+            "still drawn, beside the Engram's and the Kinesis's"
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::context::{self, Context, ValueType, Variable};
 use crate::error::{CompileError, CompileErrorKind, Span};
 use crate::evaluate::{self, Frame, Halt, Memory, Value};
 use crate::functions::{self, Function, Signature};
-use crate::lexer;
+use crate::lexer::FieldOwner;
 use crate::parser::{self, BinaryOp, Expr, ExprKind, UnaryOp};
 
 /// What an expression is written for, which decides the type it must produce and whether `t`,
@@ -204,7 +204,7 @@ struct Checker<'a> {
     context: &'a Context,
     /// Compiling a Parametric `x` or `y`.
     in_sweep: bool,
-    /// Compiling a Synapse slot, which may read `engram.<name>`.
+    /// Compiling a Synapse slot, which may read `engram.<name>` and `kinesis.<name>`.
     in_slot: bool,
     /// The `smooth()` calls checked so far, which number their memory slots.
     smooth_calls: usize,
@@ -221,7 +221,7 @@ impl Checker<'_> {
             ExprKind::Color(color) => Ok((Node::Color(color), ValueType::Color)),
             ExprKind::Text(text) => Ok((Node::Text(text), ValueType::Text)),
             ExprKind::Name(name) => self.name(name, span),
-            ExprKind::EngramField(field) => self.engram_field(field, span),
+            ExprKind::Field(owner, field) => self.field(owner, field, span),
             ExprKind::Unary { op, operand } => self.unary(op, *operand, span),
             ExprKind::Binary { op, left, right } => self.binary(op, *left, *right, span),
             ExprKind::Conditional {
@@ -250,18 +250,18 @@ impl Checker<'_> {
             };
             return Err(CompileError::new(kind, span));
         }
+        if let Some(owner) = FieldOwner::named(&name) {
+            return Err(CompileError::new(
+                CompileErrorKind::WithoutField(owner),
+                span,
+            ));
+        }
         match name.as_str() {
             "pi" => return Ok((Node::Number(std::f64::consts::PI), ValueType::Number)),
             "e" => return Ok((Node::Number(std::f64::consts::E), ValueType::Number)),
             "time" => return number(Variable::Time),
             "deltaTime" => return number(Variable::DeltaTime),
             "t" => return self.sweep_parameter(span),
-            lexer::ENGRAM => {
-                return Err(CompileError::new(
-                    CompileErrorKind::EngramWithoutField,
-                    span,
-                ));
-            }
             _ => {}
         }
         if let Some(variable) = context::window_variable(&name) {
@@ -284,22 +284,42 @@ impl Checker<'_> {
         Err(CompileError::new(kind, span))
     }
 
-    /// `engram.<name>`: a value the slot's Engram came in with.
-    fn engram_field(&self, field: String, span: Span) -> Checked {
+    /// `engram.<name>` or `kinesis.<name>`: a value the slot's Engram or the Kinesis came in with.
+    fn field(&self, owner: FieldOwner, field: String, span: Span) -> Checked {
         if !self.in_slot {
-            return Err(CompileError::new(CompileErrorKind::EngramOutsideSlot, span));
+            return Err(CompileError::new(
+                CompileErrorKind::OutsideSlot(owner),
+                span,
+            ));
         }
-        let Some((index, value_type)) = self.context.find_engram_field(&field) else {
-            let kind = match self.context.engram_field_ignoring_case(&field) {
-                Some(meant) => CompileErrorKind::EngramFieldCase {
-                    found: field,
-                    field: meant.to_owned(),
-                },
-                None => CompileErrorKind::UnknownEngramField(field),
-            };
-            return Err(CompileError::new(kind, span));
+        let Some((index, value_type)) = self.context.find_field(owner, &field) else {
+            return Err(CompileError::new(self.unknown_field(owner, field), span));
         };
-        Ok((Node::Variable(Variable::EngramField(index)), value_type))
+        Ok((Node::Variable(Variable::Field(index)), value_type))
+    }
+
+    /// What is wrong with a field `owner` does not have, and what may have been meant.
+    fn unknown_field(&self, owner: FieldOwner, found: String) -> CompileErrorKind {
+        let names = || self.context.field_names(owner);
+        if let Some(meant) = names().find(|name| name.eq_ignore_ascii_case(&found)) {
+            let field = meant.to_owned();
+            return CompileErrorKind::FieldCase {
+                owner,
+                found,
+                field,
+            };
+        }
+        match owner {
+            FieldOwner::Engram => CompileErrorKind::UnknownEngramField(found),
+            FieldOwner::Kinesis if names().next().is_none() => CompileErrorKind::NoKinesis(found),
+            FieldOwner::Kinesis => {
+                // WHY: `kinesis.X` is what one types first, and three of its fields end in X.
+                let part = found.to_ascii_lowercase();
+                let meant = names().filter(|name| name.to_ascii_lowercase().contains(&part));
+                let meant = meant.take(2).map(str::to_owned).collect();
+                CompileErrorKind::UnknownKinesisField { found, meant }
+            }
+        }
     }
 
     fn sweep_parameter(&self, span: Span) -> Checked {
@@ -937,8 +957,12 @@ mod tests {
         let mut context = Context::synapse();
         context.add_input("Axis1", Number).unwrap();
         context.add_local("Speed", Number).unwrap();
-        context.add_engram_field("Width", Number).unwrap();
-        context.add_engram_field("Colour", Color).unwrap();
+        context
+            .add_field(FieldOwner::Engram, "Width", Number)
+            .unwrap();
+        context
+            .add_field(FieldOwner::Engram, "Colour", Color)
+            .unwrap();
         context
     }
 
@@ -970,7 +994,7 @@ mod tests {
         for expect in [Expect::Any, Expect::Type(Number)] {
             assert_eq!(
                 error_in("1 + engram.Width", &context, expect),
-                (K::EngramOutsideSlot, span(4, 16))
+                (K::OutsideSlot(FieldOwner::Engram), span(4, 16))
             );
         }
         assert_eq!(
@@ -980,7 +1004,8 @@ mod tests {
         assert_eq!(
             error_in("engram.width", &context, Expect::Slot(Number)),
             (
-                K::EngramFieldCase {
+                K::FieldCase {
+                    owner: FieldOwner::Engram,
                     found: "width".to_owned(),
                     field: "Width".to_owned()
                 },
@@ -996,11 +1021,46 @@ mod tests {
         );
         assert_eq!(
             error_in("engram + 1", &context, Expect::Slot(Number)),
-            (K::EngramWithoutField, span(0, 6))
+            (K::WithoutField(FieldOwner::Engram), span(0, 6))
         );
         assert_eq!(
             error_in("Axis1.x", &context, Expect::Slot(Number)),
             (K::Parse(ParseErrorKind::DotAfterName), span(0, 6))
+        );
+    }
+
+    #[test]
+    fn a_kinesis_is_read_like_an_engram_and_says_when_it_is_not_there() {
+        let mut context = synapse_with_engram_fields();
+        let slot = Expect::Slot(Number);
+        let said = |source: &str, context: &Context| error_in(source, context, slot).0.to_string();
+        assert_eq!(
+            said("kinesis.PositionX", &context),
+            "`kinesis.PositionX` needs a Kinesis on this Synapse"
+        );
+        for name in ["PositionX", "PositionY", "Rotation", "ScaleX", "ScaleY"] {
+            context
+                .add_field(FieldOwner::Kinesis, name, Number)
+                .unwrap();
+        }
+        let source = "kinesis.PositionX + engram.Width";
+        assert!(compile(source, &context, slot).is_ok());
+        assert_eq!(
+            said("kinesis.X", &context),
+            "a Kinesis has no `X`; write `kinesis.PositionX` or `kinesis.ScaleX`"
+        );
+        assert_eq!(said("kinesis.Width", &context), "a Kinesis has no `Width`");
+        assert_eq!(
+            said("kinesis.positionX", &context),
+            "a Kinesis has no `positionX`; did you mean `kinesis.PositionX`?"
+        );
+        assert_eq!(
+            said("engram.PositionX", &context),
+            "no Engram on this Synapse has `PositionX`"
+        );
+        assert_eq!(
+            error_in("kinesis.Rotation", &context, Expect::Any).0,
+            K::OutsideSlot(FieldOwner::Kinesis)
         );
     }
 

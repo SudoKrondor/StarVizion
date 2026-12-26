@@ -54,7 +54,7 @@ and `throttle` are different variables.
 - **Numbers:** `1`, `1.5`, `.5`, `1e3`, `1.5e-3`. Not `1.`, `1_000`, `1.5.2` or a number run into a name
   (`2pi`). A minus sign is an operator, not part of the number. A number too large to represent is an error.
 - **Names:** an ASCII letter or `_`, then letters, digits or `_`. `true` and `false` are the boolean literals.
-  `True` is just a name. A `.` may follow only `engram`, with a name straight after it and no spaces:
+  `True` is just a name. A `.` may follow only `engram` or, since 2026-12-25 (Refactor slice 9), `kinesis`, with a name straight after it and no spaces:
   `engram.Width`. `a.b`, `engram.` and `engram.Width.x` are errors (*D33; settled by Krondor, 2026-12-12,
   StarCalc slice 5b*).
 - **Colors:** `#` and exactly 6 or 8 hex digits, in either case.
@@ -118,9 +118,12 @@ Type errors are found as the expression is typed, not while it runs.
   value as it came in on the Engram the Synapse is changing (`engram.Colour`, `engram.Radius`). Names are one word with capitals, like input variables: a setting labelled "Outer radius" is `engram.OuterRadius` (*Alan, 2026-12-06*).
 - *Settled by Krondor, 2026-12-12, StarCalc slice 5b:* `engram.<name>` exists only in a slot; in a local or an
   output it is an error, since those run once per Synapse. `engram` on its own is an error that asks for a name.
-  `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as `X` or
+  `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as `Glow` or
   `Colour`, or a shape setting); otherwise it is an error. It may share a name with a function: `engram.Length`
   is not `length()`.
+- *Refactor slice 9, 2026-12-25 ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)):* `kinesis.<name>` is the number on the Kinesis of the Synapse:
+  `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` or `PivotY`. The rules for `engram.<name>` hold for it. Without a Kinesis on the
+  Synapse it is an error that says so. `engram.X`, `engram.Y` and `engram.Rotation` are gone.
 - *Alan, 2026-12-15:* when `engram.<name>` differs from an Engram field only by capitals, it is still an error
   (names stay case-sensitive), and the message names the field meant: "no Engram on this Synapse has `colour`; did
   you mean `engram.Colour`?" (`CompileErrorKind::EngramFieldCase`).

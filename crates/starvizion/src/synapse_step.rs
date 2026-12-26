@@ -6,13 +6,14 @@
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Text, Units,
+    Engram, Kinesis, Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Text,
 };
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
     ValueType, VizletSize,
 };
 
+use crate::placement::Placement;
 use crate::signal_table::{OnPort, SignalTable};
 use crate::sources::SourceFeeds;
 use crate::synapse_check::{self, EngramField, FieldKind, SynapseCheck, filled_slots};
@@ -51,6 +52,8 @@ pub enum InputSource {
 #[derive(Debug)]
 pub struct Step {
     synapse: Synapse,
+    /// The one plugged into it.
+    kinesis: Option<Kinesis>,
     fields: Vec<EngramField>,
     check: SynapseCheck,
     compiled: CompiledSynapse,
@@ -100,11 +103,11 @@ impl EngramSource {
 }
 
 impl Step {
-    /// A step that has not run. `sources` gives one source per input of `synapse`, `done` the
+    /// A step that has not run, of `synapse` with `kinesis` plugged in. `sources` gives one source per input of `synapse`, `done` the
     /// steps before it. `previous` is the same node's step before an edit: if nothing it runs
     /// changed, what its formulas remember is kept.
     pub fn new(
-        synapse: &Synapse,
+        (synapse, kinesis): (&Synapse, Option<&Kinesis>),
         sources: Vec<InputSource>,
         incoming: Vec<EngramSource>,
         done: &[Step],
@@ -114,7 +117,8 @@ impl Step {
             .iter()
             .map(|source| source.engram(done).clone())
             .collect();
-        let fields = synapse_check::engram_fields(outgoing.iter().map(|drawn| &drawn.engram));
+        let engrams = outgoing.iter().map(|drawn| &drawn.engram);
+        let fields = synapse_check::engram_fields(engrams, kinesis);
         let inputs = synapse
             .inputs()
             .iter()
@@ -156,6 +160,7 @@ impl Step {
             .collect();
         Step {
             synapse: synapse.clone(),
+            kinesis: kinesis.cloned(),
             fields,
             check,
             compiled,
@@ -229,7 +234,7 @@ impl Step {
             engrams.extend(
                 self.fields
                     .iter()
-                    .map(|field| incoming_value(field, drawn, &self.synapse, size)),
+                    .map(|field| incoming_value(field, drawn, self.kinesis.as_ref())),
             );
         }
         let _span = tracing::warn_span!("Synapse", name = %self.synapse.name).entered();
@@ -243,11 +248,39 @@ impl Step {
         let mut changed = false;
         for (index, (source, out)) in self.incoming.iter().zip(&mut self.outgoing).enumerate() {
             let incoming = source.engram(done);
-            for (field, slot) in self.fields.iter().zip(&self.slot_of_field) {
-                let takes = synapse_check::engram_takes(field.kind.name(), &incoming.engram);
+            let kinesis = self.kinesis.as_ref();
+            let fields = self.fields.iter().zip(&self.slot_of_field);
+            let values = fields.map(|(field, slot)| {
+                let takes =
+                    synapse_check::engram_takes(field.kind.name(), &incoming.engram, kinesis);
                 let slot = slot.filter(|_| takes);
-                let value = slot.and_then(|slot| self.state.slot(index, slot));
-                changed |= write_field(&field.kind, value, incoming, out, &self.synapse, size);
+                (
+                    &field.kind,
+                    slot.and_then(|slot| self.state.slot(index, slot)),
+                )
+            });
+            for (field, value) in values.clone() {
+                changed |= write_field(field, value, incoming, out);
+            }
+            let Some(kinesis) = kinesis else {
+                changed |= assign(&mut out.place, incoming.place);
+                changed |= assign(&mut out.moved, incoming.moved);
+                continue;
+            };
+            let place = Placement::of(kinesis, size, |name| {
+                let mut values = values.clone();
+                match values.find(|(field, _)| field.name() == name)?.1 {
+                    Some(Value::Number(number)) => Some(number),
+                    _ => None,
+                }
+            });
+            match source {
+                EngramSource::Stored(_) => changed |= assign(&mut out.place, place),
+                EngramSource::Step { .. } => {
+                    let moved = place.of_picture(size).after(&incoming.moved);
+                    changed |= assign(&mut out.place, incoming.place);
+                    changed |= assign(&mut out.moved, moved);
+                }
             }
         }
         changed
@@ -277,13 +310,23 @@ impl Step {
         problems
     }
 
-    /// Whether Engrams here have the property called `name`, all with its In Synapse switch off.
+    /// Whether the Kinesis or Engrams here have the property called `name`, all with its In Synapse
+    /// switch off.
     fn is_switched_off(&self, name: &str) -> bool {
+        if let Some(kinesis) = &self.kinesis
+            && kinesis.value(name).is_some()
+        {
+            return !kinesis.in_synapse(name);
+        }
         let mut having = (self.outgoing.iter())
             .map(|drawn| &drawn.engram)
             .filter(|engram| engram.has_property(name))
             .peekable();
-        having.peek().is_some() && having.all(|engram| !synapse_check::engram_takes(name, engram))
+        having.peek().is_some() && having.all(|engram| !self.takes(name, engram))
+    }
+
+    fn takes(&self, name: &str, engram: &Engram) -> bool {
+        synapse_check::engram_takes(name, engram, self.kinesis.as_ref())
     }
 
     fn slot_problems(&self) -> Vec<String> {
@@ -300,7 +343,7 @@ impl Step {
             }
             for (engram, drawn) in self.outgoing.iter().enumerate() {
                 // WHY: a property switched off is not changed, whatever its formula does there.
-                if !synapse_check::engram_takes(name, &drawn.engram) {
+                if !self.takes(name, &drawn.engram) {
                     continue;
                 }
                 if let Some(error) = own_failure(self.state.slot_failure(engram, slot)) {
@@ -425,31 +468,21 @@ fn default_value(source: &str, value_type: ValueType) -> HeldValue {
     HeldValue::of(state.output(0))
 }
 
-/// What 1 in the X (or Y) slot is, in logical pixels: with Fit, half the window's `length` that
-/// way.
-fn pixels_per_unit(units: Units, length: f64) -> f64 {
-    match units {
-        Units::Fit => length / 2.0,
-        Units::Pixels => 1.0,
-    }
-}
-
-/// The value `drawn` comes in with, as a formula reads it. X and Y are in the units of the slot
-/// that reads them, whatever units an earlier Synapse used, so `X = engram.X` never moves the
-/// Engram (Alan, 2026-12-12).
+/// The value `drawn` comes in with, as a formula reads it; for a field of the Kinesis, the number
+/// on the Kinesis itself, in its own units, so `PositionX = kinesis.PositionX` never moves
+/// anything.
 fn incoming_value<'a>(
     field: &EngramField,
     drawn: &'a DrawnEngram,
-    synapse: &Synapse,
-    size: VizletSize,
+    kinesis: Option<&Kinesis>,
 ) -> EngramValue<'a> {
     let engram = &drawn.engram;
     let look = &engram.look;
-    let slots = &synapse.slots;
     let value = match &field.kind {
-        FieldKind::X => Value::Number(drawn.x / pixels_per_unit(slots.x_units, size.width)),
-        FieldKind::Y => Value::Number(drawn.y / pixels_per_unit(slots.y_units, size.height)),
-        FieldKind::Rotation => Value::Number(drawn.rotation),
+        FieldKind::Kinesis(name) => match kinesis.and_then(|kinesis| kinesis.value(name)) {
+            Some(number) => Value::Number(number),
+            None => return EngramValue::Missing,
+        },
         FieldKind::Colour => match &look.color {
             Paint::Solid(color) => Value::Color(starcalc_colour(*color)),
             Paint::Gradient(_) => return EngramValue::Gradient,
@@ -489,15 +522,13 @@ fn starcalc_colour(Rgba { r, g, b, a }: Rgba) -> Color {
     Color { r, g, b, a }
 }
 
-/// Sets one field of `out` to the slot's `value`, or to the incoming Engram's where there is
-/// none. Returns whether it changed.
+/// Sets one field of the Engram in `out` to the slot's `value`, or to the incoming one's where there
+/// is none. Returns whether it changed.
 fn write_field(
     field: &FieldKind,
     value: Option<Value<'_>>,
     incoming: &DrawnEngram,
     out: &mut DrawnEngram,
-    synapse: &Synapse,
-    size: VizletSize,
 ) -> bool {
     let number = match value {
         Some(Value::Number(number)) => Some(number),
@@ -511,18 +542,10 @@ fn write_field(
         Some(Value::Color(Color { r, g, b, a })) => Some(Rgba { r, g, b, a }),
         _ => None,
     };
-    let slots = &synapse.slots;
     let (look, stored) = (&mut out.engram.look, &incoming.engram.look);
     match field {
-        FieldKind::X => {
-            let scale = pixels_per_unit(slots.x_units, size.width);
-            assign(&mut out.x, number.map_or(incoming.x, |x| x * scale))
-        }
-        FieldKind::Y => {
-            let scale = pixels_per_unit(slots.y_units, size.height);
-            assign(&mut out.y, number.map_or(incoming.y, |y| y * scale))
-        }
-        FieldKind::Rotation => assign(&mut out.rotation, number.unwrap_or(incoming.rotation)),
+        // WHY: they place the Engram together, once all of them are known.
+        FieldKind::Kinesis(_) => false,
         FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
         FieldKind::Opacity => assign(&mut look.opacity, number.unwrap_or(stored.opacity)),
         FieldKind::Colour => match colour {

@@ -23,7 +23,7 @@ use crate::theme;
 /// Where the rows are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Place {
-    /// On the Engram's node, which has no explanations and leaves the effects to the panel.
+    /// On the Engram's node, which has no explanations and leaves glow, shadow and opacity to the panel.
     Node,
     /// In the Selected Node panel.
     Panel,
@@ -136,14 +136,13 @@ impl EngramRows<'_> {
 
     /// Draws rows of `engram` that hold In Synapse switches, and flips the one clicked.
     fn with_switches(&self, engram: &mut Engram, draw: impl FnOnce(&mut Engram, &mut Switches)) {
-        let mut switches = Switches {
-            id: self.id.with("in_synapse"),
-            on: engram.properties_in_synapse().map(str::to_owned).collect(),
-            flipped: None,
-        };
+        let mut switches = Switches::new(
+            self.id.with("in_synapse"),
+            engram.properties_in_synapse().map(str::to_owned),
+        );
         draw(engram, &mut switches);
-        if let Some(name) = switches.flipped {
-            engram.set_in_synapse(&name, !engram.in_synapse(&name));
+        if let Some(name) = switches.flipped() {
+            engram.set_in_synapse(name, !engram.in_synapse(name));
         }
     }
 
@@ -164,14 +163,10 @@ impl EngramRows<'_> {
         number_box::show(ui, self.id.with(label), value, numbers, None);
     }
 
-    /// A setting's row, by the name formulas read it by. The Style row has Bold and Italic; the
-    /// typewriter is an effect, so only the panel has it.
+    /// A setting's row, by the name formulas read it by. The Style row has Bold and Italic.
     fn setting_row(&self, ui: &mut Ui, setting: &mut Setting, switches: &mut Switches) {
         let name = setting.name().to_owned();
-        let is_effect = name.starts_with("TypeWriter");
-        if STYLES.iter().any(|(style, _)| *style == name)
-            || (is_effect && self.place == Place::Node)
-        {
+        if STYLES.iter().any(|(style, _)| *style == name) {
             return;
         }
         ui.monospace(&name);
@@ -274,9 +269,9 @@ impl EngramRows<'_> {
     }
 }
 
-/// The In Synapse switches of an Engram while its rows are drawn (D66): each says whether a
+/// The In Synapse switches of an Engram or a Kinesis while its rows are drawn (D66): each says whether a
 /// Synapse has a row for that property, and may change it.
-struct Switches {
+pub struct Switches {
     id: Id,
     on: HashSet<String>,
     /// The property whose switch was clicked.
@@ -284,8 +279,22 @@ struct Switches {
 }
 
 impl Switches {
+    /// The switches under `id`, those of the properties `on` switched on.
+    pub fn new(id: Id, on: impl Iterator<Item = String>) -> Switches {
+        Switches {
+            id,
+            on: on.collect(),
+            flipped: None,
+        }
+    }
+
+    /// The property whose switch was clicked.
+    pub fn flipped(&self) -> Option<&str> {
+        self.flipped.as_deref()
+    }
+
     /// The switch of the property called `name`, as formulas read it, at the end of its row.
-    fn end_row(&mut self, ui: &mut Ui, name: &str) {
+    pub fn end_row(&mut self, ui: &mut Ui, name: &str) {
         self.show(ui, name);
         ui.end_row();
     }
@@ -323,7 +332,7 @@ const LONGEST: f64 = 10_000.0;
 const TEXT_WIDTH: f32 = 200.0;
 
 const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or the \
-                          window when that is 0, placed by X and Y.";
+                          window when that is 0, placed by its Kinesis.";
 
 fn rows_id(engram: &Engram, place: Place) -> Id {
     Id::unique(("engram_rows", engram.id(), place))

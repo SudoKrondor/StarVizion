@@ -146,6 +146,8 @@ fn title(section: Section) -> &'static str {
     match section {
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",
+        Section::Transform => "TRANSFORM",
+        Section::Pivot => "PIVOT",
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",
@@ -382,7 +384,7 @@ mod tests {
             for property in look
                 .chain(settings)
                 .chain([FIELD_TEXT, FIELD_CANVAS])
-                .filter(|name| engram.has_property(name) && !name.starts_with("TypeWriter"))
+                .filter(|name| engram.has_property(name))
             {
                 let id = engram_rows::switch_id(&engram, Place::Node, property);
                 let switch = rect_of(&bench, id)
@@ -407,7 +409,7 @@ mod tests {
             for setting in before.settings() {
                 let is_number =
                     matches!(setting.value(), starvizion_model::SettingValue::Number(_));
-                if is_number && setting.name() != "TypeWriterSpeed" {
+                if is_number {
                     let shown = box_rect(&bench, node, setting.name());
                     assert!(shown.is_some(), "{} {}", preset.name(), setting.name());
                 }

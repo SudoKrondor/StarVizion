@@ -35,5 +35,6 @@ pub use error::{
 };
 pub use evaluate::{EngramValue, Value};
 pub use functions::Arity;
+pub use lexer::FieldOwner;
 pub use rename::rename_names;
 pub use synapse::{Clock, CompiledSynapse, SynapseBuilder, SynapseState};

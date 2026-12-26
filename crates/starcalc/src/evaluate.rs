@@ -250,7 +250,7 @@ impl<'a> Evaluation<'_, 'a> {
                 .get(index)
                 .expect("the frame has a value for every local above the expression")
                 .read()?,
-            Variable::EngramField(index) => match frame.engram.get(index) {
+            Variable::Field(index) => match frame.engram.get(index) {
                 Some(EngramValue::Value(value)) => *value,
                 Some(EngramValue::Missing) => {
                     return Err(EvalError::MissingEngramSetting.into());

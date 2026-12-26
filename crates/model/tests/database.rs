@@ -12,9 +12,10 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
-    DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, Library, Local,
-    Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, PinId, Port, Preset, Rgba, RowInput,
-    Shadow, SignalKind, SignalNaming, SourceSignal, Synapse, ValueType, WholeVizlet,
+    DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
+    Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, PinId, Port,
+    Preset, Rgba, RowInput, Shadow, SignalKind, SignalNaming, Slots, SourceSignal, Synapse, Units,
+    ValueType, WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -99,8 +100,36 @@ fn everything() -> WholeVizlet {
         graph.add_node(kind, at, &library).unwrap();
         whole.engrams.push(engram);
     }
+    whole.kineses.push(with_a_kinesis(graph, &library));
     with_another_device(graph);
     whole
+}
+
+/// Plugs a Kinesis with every value of its own into the first Synapse of `graph`.
+fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
+    let mut kinesis = Kinesis::new("Swing");
+    for (name, number) in KINESIS_PROPERTIES.into_iter().zip(1_u8..) {
+        *kinesis.value_mut(name).unwrap() = f64::from(number) / 4.0;
+    }
+    kinesis.y_units = Units::Pixels;
+    kinesis.set_in_synapse("PositionX", false);
+    kinesis.set_in_synapse("PivotY", true);
+    let at = GraphPosition { x: 1.0, y: 2.0 };
+    let kind = NodeKind::Kinesis(kinesis.id());
+    let node = graph.add_node(kind, at, library).unwrap();
+    let mut nodes = graph.nodes().iter();
+    let synapse = nodes.find(|node| matches!(node.kind, NodeKind::Synapse(_)));
+    let socket = Endpoint {
+        node: synapse.unwrap().id,
+        port: Port::Kinesis,
+    };
+    let from = Endpoint {
+        node,
+        port: Port::Fixed,
+    };
+    graph.connect(from, socket, library).unwrap();
+    assert_eq!(graph.kinesis_on(socket.node), Some(node));
+    kinesis
 }
 
 /// Puts another device in the place of the stick, its one line matched by hand and a Signal named.
@@ -186,7 +215,7 @@ fn two_vizlets_each_have_their_own_xy_position() {
     assert_eq!(left.synapse.name, right.synapse.name);
     save(&folder.database(), &[&left.whole(), &right.whole()]);
 
-    right.synapse.slots.x = Some("-X".to_owned());
+    right.synapse.slots.set_formula("PositionX", Some("-X"));
     save(&folder.database(), &[&right.whole()]);
 
     assert_eq!(read(&folder.database(), &left.whole()), left.whole());
@@ -340,10 +369,24 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
+/// Takes back what the script for Kinesis did to the tables; the Vizlets saved have none.
+const BEFORE_KINESIS: &str = "
+    DROP TABLE kinesis_in_synapse;
+    DROP TABLE kineses;
+    ALTER TABLE synapses ADD COLUMN x_units TEXT NOT NULL DEFAULT 'fit';
+    ALTER TABLE synapses ADD COLUMN y_units TEXT NOT NULL DEFAULT 'fit';
+    ALTER TABLE engrams ADD COLUMN anchor_x REAL NOT NULL DEFAULT 0;
+    ALTER TABLE engrams ADD COLUMN anchor_y REAL NOT NULL DEFAULT 0;
+    ALTER TABLE engrams ADD COLUMN pivot_x REAL;
+    ALTER TABLE engrams ADD COLUMN pivot_y REAL;
+    DELETE FROM upgrades WHERE name > '0009';
+";
+
 /// `whole` as layout 3 had it: no switches, and the usual rows shown on every node.
 fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
     save(path, &[whole]);
     let connection = Connection::open(path).unwrap();
+    connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE engram_settings DROP COLUMN formula;
@@ -489,11 +532,11 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let slots = &mut size.slots;
     slots.set_setting("Width", "Wide");
     slots.opacity = Some("(Speed ? 1 : 0)".to_owned());
-    slots.rotation = Some("Turn * 90".to_owned());
+    slots.glow = Some("Turn * 90".to_owned());
     slots.rows = vec![
         on_row("Width", inputs[0]),
         on_row("Opacity", inputs[1]),
-        on_row("Rotation", inputs[2]),
+        on_row("Glow", inputs[2]),
     ];
     let (mut shape, _, shape_object) = synapse_with("Shape", &[]);
     shape.slots.set_setting("Height", "time");
@@ -566,7 +609,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     assert_eq!(after.slots.rows, [on_row("Width", inputs[0])]);
     assert_eq!(after.slots.setting("Width"), Some("Wide"));
     assert_eq!(after.slots.opacity, None, "StarVizion made it");
-    let typed = after.slots.rotation.as_deref();
+    let typed = after.slots.glow.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
 }
@@ -584,6 +627,7 @@ fn a_text_of_layout_6_becomes_a_text_box_with_its_words_and_its_row() {
     whole.synapses[0].slots.text = Some("\"Low\"".to_owned());
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch(
             "UPDATE engrams SET shape = 'text', preset = 'Text';
@@ -637,10 +681,10 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
         local("quarter", "half / 2"),
     ];
     let slots = &mut synapse.slots;
-    slots.x = Some("X * VizletWidth".to_owned());
-    slots.y = Some("quarter".to_owned());
+    slots.set_formula("X", Some("X * VizletWidth"));
+    slots.set_formula("Y", Some("quarter"));
     slots.opacity = Some("VizletWidth_2 / VizletWidth_10 + VizletHeight".to_owned());
-    slots.rotation = Some("engram.Rea + Read*2".to_owned());
+    slots.set_formula("Rotation", Some("engram.Rea + Read*2"));
     slots.rows = vec![
         on_row("X", on_a_row),
         on_row("Opacity", sizes[1].0),
@@ -649,6 +693,7 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     let mut expected = whole.clone();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE engram_settings DROP COLUMN formula;
@@ -690,11 +735,24 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     let slots = &mut expected.synapses[0].slots;
     slots.opacity = Some("VizletWidth / VizletWidth + VizletHeight".to_owned());
     slots.rows = vec![
-        on_row("X", on_a_row),
+        on_row("PositionX", on_a_row),
         on_row("Rotation", read),
-        on_row("Y", through),
+        on_row("PositionY", through),
     ];
-    assert_eq!(&after.slots, slots);
+    for (old, now) in [("X", "PositionX"), ("Y", "PositionY")] {
+        let formula = slots.formula(old).unwrap().to_owned();
+        slots.set_formula(old, None);
+        slots.set_formula(now, Some(&formula));
+    }
+    let in_order = |slots: &Slots| {
+        let mut settings = slots.settings.clone();
+        settings.sort_by(|a, b| a.name.cmp(&b.name));
+        settings
+    };
+    slots.settings = in_order(slots);
+    let mut now = after.slots.clone();
+    now.settings = in_order(&now);
+    assert_eq!(&now, slots);
     assert_eq!(after.locals[0].expression, "Through / VizletWidth");
     let wired = |input: PinId| {
         let mut wires = upgraded.vizlet.graph.wires().iter();
@@ -703,7 +761,112 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     assert!(left.into_iter().all(wired));
     assert!(!wired(unread));
     let before = whole.vizlet.graph.wires().len();
-    assert_eq!(upgraded.vizlet.graph.wires().len(), before + 2);
+    assert_eq!(
+        upgraded.vizlet.graph.wires().len(),
+        before + 3,
+        "and the Kinesis's"
+    );
+}
+
+/// Layout 8: a Synapse placed and turned its drawings itself, and an Engram had two anchors.
+#[test]
+fn a_synapse_of_layout_8_that_placed_something_gets_a_kinesis_that_does_it_now() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    let synapse = &mut whole.synapses[0];
+    let input = synapse.inputs()[0].id();
+    synapse.slots.set_formula("X", Some("X"));
+    synapse
+        .slots
+        .set_formula("Rotation", Some("engram.Rotation + 5"));
+    synapse
+        .slots
+        .set_formula("Width", Some("engram.X + engram.Width"));
+    synapse.slots.rows = vec![on_row("X", input), on_row("Width", input)];
+    // Two more that take nothing: one places in pixels, one does nothing to a drawing's place.
+    let mut library = Library::default();
+    let (pixels, idle) = (Synapse::new("Pixels"), Synapse::new("Idle"));
+    library.load(whole.clone());
+    library.insert_synapse(pixels.clone());
+    library.insert_synapse(idle.clone());
+    let at = GraphPosition { x: 500.0, y: 20.0 };
+    let nodes = [&pixels, &idle].map(|synapse| {
+        let kind = NodeKind::Synapse(synapse.id());
+        whole.vizlet.graph.add_node(kind, at, &library).unwrap()
+    });
+    whole.synapses.extend([pixels, idle]);
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_KINESIS).unwrap();
+    connection
+        .execute_batch("UPDATE engrams SET anchor_x = -1, anchor_y = 0.5")
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE synapses SET y_units = 'pixels' WHERE node = ?1",
+            [number(nodes[0])],
+        )
+        .unwrap();
+    drop(connection);
+
+    let upgraded = read(&path, &whole);
+
+    let [first, second] = upgraded.kineses.as_slice() else {
+        panic!("{:?}", upgraded.kineses);
+    };
+    assert_ne!(first.id(), second.id());
+    assert_eq!(
+        (first.name.as_str(), second.name.as_str()),
+        ("New Kinesis", "New Kinesis 2")
+    );
+    assert_eq!((first.pivot_x, first.pivot_y), (-1.0, 0.5));
+    assert_eq!((second.pivot_x, second.pivot_y), (0.0, 0.0));
+    assert_eq!((first.x_units, first.y_units), (Units::Fit, Units::Fit));
+    assert_eq!(
+        (second.x_units, second.y_units),
+        (Units::Fit, Units::Pixels)
+    );
+    assert_eq!(
+        (first.scale_x, first.scale_y, first.rotation),
+        (1.0, 1.0, 0.0)
+    );
+    let on = |kinesis: &Kinesis| -> Vec<String> {
+        kinesis.properties_in_synapse().map(str::to_owned).collect()
+    };
+    assert_eq!(on(first), ["PositionX", "PositionY", "Rotation"]);
+    assert_eq!(on(second), ["PositionX", "PositionY"]);
+
+    let slots = &upgraded.synapses[0].slots;
+    assert_eq!(slots.formula("X"), None);
+    assert_eq!(slots.formula("PositionX"), Some("X"));
+    assert_eq!(slots.formula("Rotation"), Some("kinesis.Rotation + 5"));
+    let width = slots.formula("Width");
+    assert_eq!(width, Some("kinesis.PositionX + engram.Width"));
+    assert_eq!(
+        slots.rows,
+        [on_row("PositionX", input), on_row("Width", input)]
+    );
+
+    let graph = &upgraded.vizlet.graph;
+    let kinesis_of = |synapse: NodeId| {
+        let node = graph.node(graph.kinesis_on(synapse)?)?;
+        Some(node.kind.clone())
+    };
+    let xy = whole.vizlet.graph.nodes()[1].id;
+    assert_eq!(kinesis_of(xy), Some(NodeKind::Kinesis(first.id())));
+    assert_eq!(kinesis_of(nodes[0]), Some(NodeKind::Kinesis(second.id())));
+    assert_eq!(kinesis_of(nodes[1]), None);
+    assert!(graph.wires().starts_with(whole.vizlet.graph.wires()));
+    assert_eq!(graph.nodes().len(), whole.vizlet.graph.nodes().len() + 2);
+
+    // A node added after the upgrade gets a number of its own, and it all saves again.
+    library.load(upgraded.clone());
+    let mut again = upgraded.clone();
+    let field = NodeKind::Source(SourceSignal::new("youtube", "chat.message"));
+    again.vizlet.graph.add_node(field, at, &library).unwrap();
+    save(&path, &[&again]);
+    assert_eq!(read(&path, &again), again);
 }
 
 /// The number a node or a pin is stored under.
@@ -886,12 +1049,14 @@ fn a_duplicate_is_the_same_vizlet_with_parts_of_its_own() {
     let parts = (
         original.synapses.len(),
         original.engrams.len(),
+        original.kineses.len(),
         original.neuronodes.len(),
     );
     assert_eq!(
         (
             copy.synapses.len(),
             copy.engrams.len(),
+            copy.kineses.len(),
             copy.neuronodes.len()
         ),
         parts

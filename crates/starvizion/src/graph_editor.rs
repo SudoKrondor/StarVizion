@@ -19,6 +19,7 @@ mod device_node;
 mod engram_node;
 mod find;
 pub mod graph_place;
+mod kinesis_node;
 mod list_drag;
 mod node_resize;
 mod synapse_node;
@@ -43,8 +44,8 @@ use egui_snarl::ui::{
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
     CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, Graph, GraphError,
-    GraphPosition, Item, Library, Look, NeuroNode, NodeId, NodeKind, PinId, PinType, Port, Preset,
-    Rgba, RowsView, Synapse, SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings,
+    GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, PinId, PinType, Port,
+    Preset, Rgba, RowsView, Synapse, SynapseId, Vizlet, VizletId, WindowPosition, WindowSettings,
     WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
@@ -67,10 +68,11 @@ use crate::{devices, engram_formulas, node_panel, theme, window_panel};
 use device_match::DeviceUi;
 use find::Finding;
 use graph_place::{GraphView, Place};
+use kinesis_node::SecondKinesis;
 use list_drag::ListDrag;
 use node_resize::Resizing;
-pub use synapse_node::committed_text;
 use synapse_node::{Side, SynapseUi};
+pub use synapse_node::{committed_text, units_button};
 use wires::{Flow, Signal, WireStart};
 
 /// The open documents and what the graph area shows above them.
@@ -136,6 +138,8 @@ struct Document {
     list_drag: Option<ListDrag>,
     /// What its devices' nodes keep between frames.
     device_ui: DeviceUi,
+    /// A Kinesis dropped on a Synapse that has one, while the user is asked what to do.
+    second_kinesis: Option<SecondKinesis>,
     /// The dashes on the wires.
     flow: Flow,
 }
@@ -192,6 +196,7 @@ impl Default for GraphEditor {
 enum NewNode {
     Synapse,
     Engram,
+    Kinesis,
     NeuroNode,
 }
 
@@ -557,8 +562,19 @@ impl GraphEditor {
             Item::Engram(after) => library.engram(after.id()).cloned(),
             _ => None,
         };
-        insert_item(library, item.clone());
-        edits.items.push(item);
+        let kinesis_before = match &item {
+            Item::Kinesis(after) => library.kinesis(after.id()).cloned(),
+            _ => None,
+        };
+        if let (Some(before), Item::Kinesis(after)) = (kinesis_before, &item) {
+            let size = engram_formulas::vizlet_size(document.vizlet.window.size);
+            let graph = &document.vizlet.graph;
+            let changed = kinesis_node::save_kinesis(graph, library, &before, after.clone(), size);
+            edits.items.extend(changed);
+        } else {
+            insert_item(library, item.clone());
+            edits.items.push(item);
+        }
         if let Some(before) = engram_before {
             let graph = &document.vizlet.graph;
             let cleared = synapse_rows::clear_canvas_on_shape_change(graph, library, &before);
@@ -888,6 +904,7 @@ impl Document {
             resizing: None,
             list_drag: None,
             device_ui: DeviceUi::default(),
+            second_kinesis: None,
             flow: Flow::default(),
         }
     }
@@ -1039,6 +1056,7 @@ impl Document {
             edits.merge(Edits::from_result(added.map(|_| ())));
         }
         let delete = focused
+            && self.second_kinesis.is_none()
             && ui
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
             && ui.memory(|memory| memory.focused().is_none());
@@ -1051,10 +1069,29 @@ impl Document {
         {
             self.selected = None;
         }
+        self.ask_about_second_kinesis(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
             self.drop_rows_without_engram(library, &mut edits);
         }
         edits
+    }
+
+    /// Asks what to do with a Kinesis dropped on a Synapse that has one, and does it once answered.
+    fn ask_about_second_kinesis(&mut self, ui: &Ui, library: &mut Library, edits: &mut Edits) {
+        if let Some(second) = edits.second_kinesis.take() {
+            self.second_kinesis = Some(second);
+        }
+        let Some(second) = self.second_kinesis else {
+            return;
+        };
+        let Some(yes) = second.ask(ui, &self.vizlet.graph, library) else {
+            return;
+        };
+        self.second_kinesis = None;
+        let size = engram_formulas::vizlet_size(self.vizlet.window.size);
+        edits.merge(second.answered(yes, &mut self.vizlet.graph, library, size));
+        // WHY: the graph was drawn before the answer.
+        ui.ctx().request_repaint();
     }
 
     /// Takes off every Synapse row whose Engram has left it, with what was plugged onto it, and
@@ -1110,8 +1147,8 @@ impl Document {
     }
 }
 
-/// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram
-/// or NeuroNode if it was edited, not yet in the library.
+/// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram,
+/// Kinesis or NeuroNode if it was edited, not yet in the library.
 fn edit_node(
     ui: &mut Ui,
     vizlet: &Vizlet,
@@ -1151,10 +1188,17 @@ fn edit_node(
                 return missing_item(ui, graph, node, library);
             };
             let mut synapse = before.clone();
+            let kinesis_before = synapse_rows::kinesis_on(graph, node, library);
+            let mut kinesis = kinesis_before.cloned();
             let fields = node_panel::fields_reaching(graph, node, library);
             let taken = node_panel::properties_taken(graph, node, library);
             let check = synapse_check.check(before, fields);
-            node_panel::synapse(ui, &mut synapse, check, &taken, size);
+            node_panel::synapse(ui, &mut synapse, kinesis.as_mut(), check, &taken, size);
+            // WHY: only a click on Fit / Pixels changes the Kinesis, and one click changes one
+            // thing.
+            if kinesis.as_ref() != kinesis_before {
+                return kinesis.map(Item::Kinesis);
+            }
             (synapse != *before).then_some(Item::Synapse(synapse))
         }
         NodeKind::Engram(item) => {
@@ -1165,6 +1209,18 @@ fn edit_node(
             let used_by = node_panel::fed_by(graph, node, library);
             node_panel::engram(ui, &mut engram, &used_by, fonts, size);
             (engram != *before).then_some(Item::Engram(engram))
+        }
+        NodeKind::Kinesis(item) => {
+            let Some(before) = library.kinesis(*item) else {
+                return missing_item(ui, graph, node, library);
+            };
+            let mut kinesis = before.clone();
+            let used_by: Vec<String> = graph
+                .synapses_of_kinesis(node)
+                .map(|synapse| graph.label(synapse, library))
+                .collect();
+            node_panel::kinesis(ui, &mut kinesis, &used_by, size);
+            (kinesis != *before).then_some(Item::Kinesis(kinesis))
         }
         NodeKind::NeuroNode(item) => {
             let Some(before) = library.neuronode(*item) else {
@@ -1183,7 +1239,7 @@ fn edit_node(
     }
 }
 
-/// A node whose Synapse, Engram or NeuroNode was not loaded: there is nothing to edit.
+/// A node whose Synapse, Engram, Kinesis or NeuroNode was not loaded: there is nothing to edit.
 fn missing_item(ui: &mut Ui, graph: &Graph, node: NodeId, library: &Library) -> Option<Item> {
     ui.weak(format!(
         "{} is not in the User Library.",
@@ -1192,11 +1248,12 @@ fn missing_item(ui: &mut Ui, graph: &Graph, node: NodeId, library: &Library) -> 
     None
 }
 
-/// Puts an edited Synapse, Engram or NeuroNode into the library in place of its old copy.
+/// Puts an edited Synapse, Engram, Kinesis or NeuroNode into the library in place of its old copy.
 fn insert_item(library: &mut Library, item: Item) {
     match item {
         Item::Synapse(synapse) => library.insert_synapse(synapse),
         Item::Engram(engram) => library.insert_engram(engram),
+        Item::Kinesis(kinesis) => library.insert_kinesis(kinesis),
         Item::NeuroNode(neuronode) => library.insert_neuronode(neuronode),
         Item::Vizlet(vizlet) => library.insert_vizlet(vizlet),
     }
@@ -1208,9 +1265,11 @@ struct Edits {
     graph_changed: bool,
     /// A control on the Vizlet node changed its window settings.
     window_changed: bool,
-    /// New Synapses, Engrams and NeuroNodes, already in the library, to be saved.
+    /// New Synapses, Engrams, Kineses and NeuroNodes, already in the library, to be saved.
     items: Vec<Item>,
     refused: Option<String>,
+    /// A Kinesis was dropped on a Synapse that has one.
+    second_kinesis: Option<SecondKinesis>,
     /// What to do next, about an edit that was not refused.
     hint: Option<String>,
     /// Names typed in place, to be given to what they name.
@@ -1229,6 +1288,9 @@ impl Edits {
         self.renamed.extend(other.renamed);
         self.icons.extend(other.icons);
         self.moved.extend(other.moved);
+        if other.second_kinesis.is_some() {
+            self.second_kinesis = other.second_kinesis;
+        }
         if other.refused.is_some() {
             self.refused = other.refused;
         }
@@ -1264,6 +1326,7 @@ fn add_buttons(ui: &mut Ui, on_graph: bool) -> Option<NewNode> {
     for (new, label) in [
         (NewNode::Engram, "+ Engram"),
         (NewNode::Synapse, "+ Synapse"),
+        (NewNode::Kinesis, "+ Kinesis"),
         (NewNode::NeuroNode, "+ NeuroNode"),
     ] {
         if ui.add_enabled(on_graph, egui::Button::new(label)).clicked() {
@@ -1310,7 +1373,7 @@ fn new_vizlet_name(library: &Library) -> String {
         .expect("an unbounded range always yields an unused name")
 }
 
-/// Makes a new Synapse, Engram or NeuroNode as the mockup's toolbar does, puts it in the library
+/// Makes a new Synapse, Engram, Kinesis or NeuroNode as the mockup's toolbar does, puts it in the library
 /// and adds it to the graph at `at`, numbered if a node of its kind in this graph has its name. Returns the edits and the node, if it was added.
 fn add_node(
     graph: &mut Graph,
@@ -1330,6 +1393,12 @@ fn add_node(
             let engram = new_engram(&free_node_name("New Circle", graph, library, is_engram));
             library.insert_engram(engram.clone());
             (NodeKind::Engram(engram.id()), Item::Engram(engram))
+        }
+        NewNode::Kinesis => {
+            let is_kinesis = |kind: &NodeKind| matches!(kind, NodeKind::Kinesis(_));
+            let kinesis = Kinesis::new(&free_node_name("New Kinesis", graph, library, is_kinesis));
+            library.insert_kinesis(kinesis.clone());
+            (NodeKind::Kinesis(kinesis.id()), Item::Kinesis(kinesis))
         }
         NewNode::NeuroNode => {
             let is_neuronode = |kind: &NodeKind| matches!(kind, NodeKind::NeuroNode(_));
@@ -1406,6 +1475,11 @@ fn rename(
                     let mut engram = library.engram(*id)?.clone();
                     renamed(&mut engram.name)?;
                     Item::Engram(engram)
+                }
+                NodeKind::Kinesis(id) => {
+                    let mut kinesis = library.kinesis(*id)?.clone();
+                    renamed(&mut kinesis.name)?;
+                    Item::Kinesis(kinesis)
                 }
                 NodeKind::NeuroNode(id) => {
                     let mut neuronode = library.neuronode(*id)?.clone();
@@ -1500,6 +1574,9 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
     };
     match graph.output_type(from, library) {
         Ok(PinType::Object) => {}
+        Ok(PinType::Kinesis) => {
+            return Edits::refused("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
+        }
         Ok(PinType::Value(_)) => {
             return Edits::refused(
                 "this takes an Engram or a Synapse's drawing; a Signal or a value goes onto a row"
@@ -1703,7 +1780,17 @@ impl Viewer<'_> {
         label: &str,
         to: InPinId,
     ) -> Edits {
-        match graph_view::drop_edit(snarl, piece, to) {
+        let edit = graph_view::drop_edit(snarl, piece, to);
+        if let (Piece::Output(from), Source::Node(node)) = (piece, snarl[to.node].source)
+            && !matches!(edit, DropEdit::Kinesis { .. })
+            && let Some(reason) = kinesis_node::refusal(self.graph, from, node)
+        {
+            return Edits::refused(reason.to_owned());
+        }
+        match edit {
+            DropEdit::Kinesis { from, node } => {
+                kinesis_node::plug(self.graph, self.library, from, node)
+            }
             DropEdit::Plug { from, to } => {
                 Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
             }
@@ -1984,6 +2071,16 @@ impl Viewer<'_> {
         {
             self.remove_slot(node, id);
         }
+        let is_kinesis = graph_pin.role == PinRole::Port(Port::Kinesis);
+        if is_kinesis
+            && state == PinState::Plugged
+            && ui
+                .small_button("×")
+                .on_hover_text("Unplug this Kinesis")
+                .clicked()
+        {
+            self.unwire(snarl, pin.id);
+        }
         if is_line && ui.small_button("×").on_hover_text("Unplug").clicked() {
             self.unwire(snarl, pin.id);
         }
@@ -2068,6 +2165,9 @@ impl Viewer<'_> {
         }
         if node.kind == Kind::Engram {
             return self.engram_body(ui, snarl, pin.id);
+        }
+        if node.kind == Kind::Kinesis {
+            return self.kinesis_body(ui, snarl, pin.id);
         }
         self.output_piece(ui, snarl, pin.id, f32::INFINITY)
     }
@@ -2356,6 +2456,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         let source = snarl[node].source;
         self.drag_line(ui, source, rect);
         self.refuse_off_row(ui, &snarl[node], rect);
+        self.refuse_on_kinesis(ui, &snarl[node], rect);
         self.take_device(ui, &snarl[node], rect);
         // WHY: `rect` is in graph space, the click in screen space.
         let click = self.click.map(|click| self.to_screen.inverse() * click);
@@ -2411,6 +2512,7 @@ fn tint_colour(tint: Tint) -> Color32 {
         Tint::Signal => Color32::from_rgb(0x6B, 0x3A, 0x12),
         Tint::Synapse => Color32::from_rgb(0x1C, 0x5E, 0x6B),
         Tint::Engram => Color32::from_rgb(0x6B, 0x5A, 0x12),
+        Tint::Kinesis => Color32::from_rgb(0x4A, 0x2F, 0x6B),
         Tint::NeuroNode => Color32::from_rgb(0x1F, 0x5A, 0x33),
         Tint::Vizlet => Color32::from_rgb(0x7A, 0x2E, 0x1A),
     }
@@ -2428,6 +2530,7 @@ fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
     let colour = match kind {
         Kind::Device | Kind::Signal => Color32::from_rgb(0xFF, 0xD9, 0xB0),
         Kind::Engram => Color32::from_rgb(0xF3, 0xE6, 0xA3),
+        Kind::Kinesis => Color32::from_rgb(0xE2, 0xCC, 0xFF),
         Kind::Synapse => Color32::from_rgb(0x8F, 0xE3, 0xEF),
         Kind::NeuroNode | Kind::Vizlet => Color32::from_rgb(0xD6, 0xDC, 0xE4),
     };
@@ -3729,10 +3832,29 @@ mod tests {
             viewer.edits = viewer.drop_piece(snarl, piece, "New Circle", socket);
         });
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
+        plug_kinesis(bench, node);
         // WHY: egui-snarl lays a node out at the row heights of the frame before, so the first
         // frame after the Engram's rows appear has them out of place; the next has them right.
         bench.frame(Vec::new());
         bench.frame(Vec::new());
+    }
+
+    /// Adds a new Kinesis, well away from the other nodes, and plugs it into the Synapse at `node`.
+    fn plug_kinesis(bench: &mut Bench, node: NodeId) -> NodeId {
+        let away = GraphPosition {
+            x: -3000.0,
+            y: -3000.0,
+        };
+        let graph = &mut bench.document.vizlet.graph;
+        add_node(graph, NewNode::Kinesis, away, &mut bench.library);
+        let kinesis = graph.nodes().last().unwrap().id;
+        let from = Endpoint {
+            node: kinesis,
+            port: Port::Fixed,
+        };
+        let edits = kinesis_node::plug(graph, &bench.library, from, node);
+        assert_eq!(edits.refused, None);
+        kinesis
     }
 
     fn drop_axis(bench: &mut Bench, number: u16, on: InPinId) -> Edits {
@@ -3794,7 +3916,9 @@ mod tests {
                 };
                 let edits = add_pin(graph, &mut self.library, circle, node);
                 assert_eq!(edits.refused, None);
+                plug_kinesis(self, node);
             }
+            let graph = &mut self.document.vizlet.graph;
             synapse_rows::plug_row(graph, &mut self.library, (node, field), from, name).unwrap();
         }
     }
@@ -3835,16 +3959,19 @@ mod tests {
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
 
-        let on = row(&bench, xy, "X");
+        let on = row(&bench, xy, "PositionX");
         let edits = drop_youtube(&mut bench, "superchat.age", on);
         assert_eq!(edits.refused, None);
-        assert_eq!(synapse(&bench, xy).slots.formula("X"), Some("SuperchatAge"));
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionX"),
+            Some("SuperchatAge")
+        );
 
         let on = row(&bench, xy, "Opacity");
         let edits = drop_youtube(&mut bench, "superchat.showing", on);
         assert_eq!(edits.refused, None);
 
-        let on = row(&bench, xy, "Y");
+        let on = row(&bench, xy, "PositionY");
         let edits = drop_youtube(&mut bench, "superchat.message", on);
         assert_eq!(
             edits.refused.as_deref(),
@@ -3857,9 +3984,9 @@ mod tests {
         let mut bench = Bench::new();
         let [xy, engram, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
-        let on = row(&bench, xy, "X");
+        let on = row(&bench, xy, "PositionX");
         drop_axis(&mut bench, 1, on);
-        let on = row(&bench, xy, "Y");
+        let on = row(&bench, xy, "PositionY");
         drop_axis(&mut bench, 2, on);
         assert_eq!(signal_wires_into(&bench, xy), 2);
         let signals = bench.document.vizlet.graph.nodes().len();
@@ -3879,8 +4006,9 @@ mod tests {
         assert!(left.inputs().iter().all(|input| input.value_type != number));
         // WHY: the Signals are unplugged, not deleted.
         assert_eq!(bench.document.vizlet.graph.nodes().len(), signals);
-        let saved = bench.library.vizlet(bench.document.vizlet.id()).unwrap();
-        assert_eq!(saved.graph.wires(), bench.document.vizlet.graph.wires());
+        let wires = bench.document.vizlet.graph.wires();
+        assert_eq!(wires.len(), 1, "the Kinesis stays");
+        assert_eq!(wires[0].to.port, Port::Kinesis);
     }
 
     #[test]
@@ -3907,9 +4035,9 @@ mod tests {
             viewer.edits = viewer.drop_piece(snarl, piece, "Second", socket);
         });
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
-        let on = row(&bench, xy, "X");
+        let on = row(&bench, xy, "PositionX");
         drop_axis(&mut bench, 1, on);
-        let on = row(&bench, xy, "Y");
+        let on = row(&bench, xy, "PositionY");
         drop_axis(&mut bench, 2, on);
 
         clear_around(&mut bench, xy);
@@ -3920,7 +4048,10 @@ mod tests {
             synapse_rows::engrams_reaching(&bench.document.vizlet.graph, xy, &bench.library);
         assert_eq!(reaching.len(), 1, "Engrams reaching");
         assert_eq!(signal_wires_into(&bench, xy), 2, "Signal wires");
-        assert_eq!(synapse(&bench, xy).slots.x.as_deref(), Some("Axis1"));
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionX"),
+            Some("Axis1")
+        );
     }
 
     #[test]
@@ -3940,7 +4071,7 @@ mod tests {
         plug_engram(&mut bench, xy);
         assert_eq!(synapse(&bench, xy).objects().len(), 1);
 
-        for (number, field) in [(1, "X"), (2, "Y")] {
+        for (number, field) in [(1, "PositionX"), (2, "PositionY")] {
             let on = row(&bench, xy, field);
             let edits = drop_axis(&mut bench, number, on);
             assert!(edits.refused.is_none(), "{:?}", edits.refused);
@@ -3952,8 +4083,8 @@ mod tests {
             .map(|input| input.name.as_str())
             .collect();
         assert_eq!(names, ["Axis1", "Axis1_2"], "a name already taken gets _2");
-        assert_eq!(synapse_now.slots.x.as_deref(), Some("Axis1"));
-        assert_eq!(synapse_now.slots.y.as_deref(), Some("Axis1_2"));
+        assert_eq!(synapse_now.slots.formula("PositionX"), Some("Axis1"));
+        assert_eq!(synapse_now.slots.formula("PositionY"), Some("Axis1_2"));
 
         let drawing = drawing(&bench, xy);
         let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
@@ -3972,8 +4103,8 @@ mod tests {
         assert_eq!(graph.layers(), [neuronode]);
         assert_eq!(
             graph.wires().len(),
-            4,
-            "the Engram, two axes and the drawing"
+            5,
+            "the Engram, the Kinesis, two axes and the drawing"
         );
         let analysis = graph.analyse(&bench.library).unwrap();
         assert_eq!(
@@ -4148,7 +4279,7 @@ mod tests {
         let mut bench = Bench::new();
         let [xy, engram, neuronode, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
-        let x_row = row(&bench, xy, "X");
+        let x_row = row(&bench, xy, "PositionX");
         let object_socket = engram_socket(&bench, xy);
         let circle = out_pin(&bench, Source::Node(engram), 0);
         let draw_slot = in_pin(&bench, Source::Node(neuronode), 0);
@@ -4178,8 +4309,8 @@ mod tests {
         assert!(synapse.inputs().is_empty() && synapse.objects().len() == 1);
         assert_eq!(
             bench.document.vizlet.graph.wires().len(),
-            1,
-            "the Engram only"
+            2,
+            "the Engram and the Kinesis only"
         );
         assert_eq!(
             bench.document.vizlet.graph.nodes().len(),
@@ -4195,22 +4326,25 @@ mod tests {
         plug_engram(&mut bench, xy);
         clear_around(&mut bench, xy);
         for number in [1, 3] {
-            let on = row(&bench, xy, "X");
+            let on = row(&bench, xy, "PositionX");
             let edits = drop_axis(&mut bench, number, on);
             assert!(edits.refused.is_none(), "{:?}", edits.refused);
         }
         bench.frame(Vec::new());
         assert_eq!(synapse(&bench, xy).inputs().len(), 2);
-        assert_eq!(synapse(&bench, xy).slots.x.as_deref(), Some("Axis1"));
-        assert_eq!(bench.document.vizlet.graph.wires().len(), 3);
-        let first = row(&bench, xy, "X");
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionX"),
+            Some("Axis1")
+        );
+        assert_eq!(bench.document.vizlet.graph.wires().len(), 4);
+        let first = row(&bench, xy, "PositionX");
         let second = InPinId {
             input: first.input + 1,
             ..first
         };
         let (above, below) = (bench.row_rect(first), bench.row_rect(second));
         assert!(below.top() >= above.bottom(), "{above:?} {below:?}");
-        let next_row = bench.row_rect(row(&bench, xy, "Y"));
+        let next_row = bench.row_rect(row(&bench, xy, "PositionY"));
         assert!(next_row.top() >= below.bottom(), "{below:?} {next_row:?}");
 
         for left in [1, 0] {
@@ -4220,10 +4354,10 @@ mod tests {
                 bench.frame(Vec::new());
             }
             assert_eq!(synapse(&bench, xy).inputs().len(), left);
-            assert_eq!(bench.document.vizlet.graph.wires().len(), left + 1);
+            assert_eq!(bench.document.vizlet.graph.wires().len(), left + 2);
         }
-        assert_eq!(synapse(&bench, xy).slots.x, None);
-        assert_eq!(row(&bench, xy, "X"), first, "the row stays");
+        assert_eq!(synapse(&bench, xy).slots.formula("PositionX"), None);
+        assert_eq!(row(&bench, xy, "PositionX"), first, "the row stays");
     }
 
     #[test]
@@ -4322,13 +4456,16 @@ mod tests {
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         bench.frame(Vec::new());
-        let at = bench.row_rect(row(&bench, xy, "Y")).center();
+        let at = bench.row_rect(row(&bench, xy, "PositionY")).center();
 
         let axis = bench.axis(1);
         let edits = bench.drop_at(axis, at);
 
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
-        assert_eq!(synapse(&bench, xy).slots.y.as_deref(), Some("Axis1"));
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionY"),
+            Some("Axis1")
+        );
     }
 
     #[test]
@@ -4337,16 +4474,23 @@ mod tests {
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         bench.frame(Vec::new());
-        let at = bench.row_rect(row(&bench, xy, "X")).center();
+        let at = bench.row_rect(row(&bench, xy, "PositionX")).center();
         let axis = bench.axis(1);
         bench.drop_at(axis, at);
-        assert_eq!(synapse(&bench, xy).slots.x.as_deref(), Some("Axis1"));
-        let chip = bench.piece_rect(NameField::Slot(row(&bench, xy, "X")));
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionX"),
+            Some("Axis1")
+        );
+        let chip = bench.piece_rect(NameField::Slot(row(&bench, xy, "PositionX")));
         // × sits at the chip's right end.
         bench.click_screen(pos2(chip.right() - 10.0, chip.center().y));
-        assert_eq!(synapse(&bench, xy).slots.x, None, "× unplugged it");
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionX"),
+            None,
+            "× unplugged it"
+        );
 
-        for (number, field) in [(2, "Y"), (3, "X")] {
+        for (number, field) in [(2, "PositionY"), (3, "PositionX")] {
             let at = bench.row_rect(row(&bench, xy, field)).center();
             let axis = bench.axis(number);
             let edits = bench.drop_at(axis, at);
@@ -4354,8 +4498,8 @@ mod tests {
         }
         let synapse = synapse(&bench, xy);
         // WHY: the bench names every axis Axis1.
-        assert_eq!(synapse.slots.y.as_deref(), Some("Axis1"));
-        assert_eq!(synapse.slots.x.as_deref(), Some("Axis1_2"));
+        assert_eq!(synapse.slots.formula("PositionY"), Some("Axis1"));
+        assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1_2"));
     }
 
     #[test]
@@ -4364,13 +4508,13 @@ mod tests {
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         bench.frame(Vec::new());
-        let at = bench.row_rect(row(&bench, xy, "X")).center();
+        let at = bench.row_rect(row(&bench, xy, "PositionX")).center();
         let axis = bench.axis(1);
         bench.drop_at(axis, at);
         let chip = bench
-            .piece_rect(NameField::Slot(row(&bench, xy, "X")))
+            .piece_rect(NameField::Slot(row(&bench, xy, "PositionX")))
             .center();
-        let y_row = bench.row_rect(row(&bench, xy, "Y")).center();
+        let y_row = bench.row_rect(row(&bench, xy, "PositionY")).center();
 
         bench.frame(vec![Event::PointerMoved(chip)]);
         bench.frame(vec![Event::PointerButton {
@@ -4392,14 +4536,14 @@ mod tests {
         bench.frame(Vec::new());
 
         let moved = synapse(&bench, xy);
-        assert_eq!(moved.slots.x, None);
-        assert_eq!(moved.slots.y.as_deref(), Some("Axis1"));
-        let at = bench.row_rect(row(&bench, xy, "X")).center();
+        assert_eq!(moved.slots.formula("PositionX"), None);
+        assert_eq!(moved.slots.formula("PositionY"), Some("Axis1"));
+        let at = bench.row_rect(row(&bench, xy, "PositionX")).center();
         let axis = bench.axis(2);
         let edits = bench.drop_at(axis, at);
         assert!(edits.refused.is_none(), "{:?}", edits.refused);
         assert!(
-            synapse(&bench, xy).slots.x.is_some(),
+            synapse(&bench, xy).slots.formula("PositionX").is_some(),
             "a Signal still plugs in"
         );
     }
@@ -4412,7 +4556,7 @@ mod tests {
         bench.frame(Vec::new());
         let axis = bench.axis(1);
         let nodes = bench.document.vizlet.graph.nodes().len();
-        let x_row = bench.row_rect(row(&bench, xy, "X"));
+        let x_row = bench.row_rect(row(&bench, xy, "PositionX"));
         let heading = heading_of(&bench, xy);
         // On a Synapse with no Engram, just above "drop an Engram here".
         let socket = bench.piece_rect(NameField::Slot(engram_socket(&bench, second)));
@@ -4465,8 +4609,9 @@ mod tests {
 
         assert!(matches!(edits.items[..], [Item::Synapse(_)]));
         assert!(synapse(&bench, xy).objects().is_empty());
+        let wires = bench.document.vizlet.graph.wires();
         assert!(
-            bench.document.vizlet.graph.wires().is_empty(),
+            wires.iter().all(|wire| wire.to.port == Port::Kinesis),
             "the Engram's wire and the drawing's both go"
         );
     }
@@ -4646,7 +4791,7 @@ mod tests {
         let source = Source::Node(synapse);
         plug_engram(&mut bench, synapse);
         clear_around(&mut bench, synapse);
-        let x = row(&bench, synapse, "X");
+        let x = row(&bench, synapse, "PositionX");
         let before = bench.frame_rect(source);
 
         bench.drag(right_edge(before), right_edge(before) - vec2(600.0, 0.0));
@@ -4697,7 +4842,7 @@ mod tests {
         let source = Source::Node(synapse);
         plug_engram(&mut bench, synapse);
         clear_around(&mut bench, synapse);
-        let x = row(&bench, synapse, "X");
+        let x = row(&bench, synapse, "PositionX");
         for moved in [140.0, -100.0] {
             let frame = bench.frame_rect(source);
             let before = bench.row_rect(x).width();
@@ -4841,10 +4986,10 @@ mod tests {
         let mut bench = Bench::new();
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
-        let on = row(&bench, xy, "X");
+        let on = row(&bench, xy, "PositionX");
         drop_axis(&mut bench, 1, on);
         bench.frame(Vec::new());
-        let field = NameField::Slot(row(&bench, xy, "X"));
+        let field = NameField::Slot(row(&bench, xy, "PositionX"));
         let at = bench.piece_rect(field).center();
 
         bench.click_screen(at);
@@ -4873,10 +5018,10 @@ mod tests {
         assert!(bench.document.naming.is_none(), "a drag renames nothing");
         assert_eq!(
             bench.document.vizlet.graph.wires().len(),
-            1,
-            "the Signal was pulled off; the Engram stays"
+            2,
+            "the Signal was pulled off; the Engram and the Kinesis stay"
         );
-        assert!(synapse(&bench, xy).slots.x.is_none());
+        assert!(synapse(&bench, xy).slots.formula("PositionX").is_none());
     }
 
     fn rename_in(
@@ -5330,16 +5475,19 @@ mod tests {
         let mut bench = Bench::new();
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
-        let on = row(&bench, xy, "X");
+        let on = row(&bench, xy, "PositionX");
         drop_axis(&mut bench, 1, on);
         bench.frame(Vec::new());
-        let on = row(&bench, xy, "X");
+        let on = row(&bench, xy, "PositionX");
         let edits = with_viewer(&mut bench, |viewer, snarl| {
             viewer.edits = viewer.drop_piece(snarl, Piece::Size("VizletWidth"), "VizletWidth", on);
         });
         let reason = edits.refused.unwrap();
         assert!(reason.contains("type VizletWidth"), "{reason}");
-        assert_eq!(synapse(&bench, xy).slots.x.as_deref(), Some("Axis1"));
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionX"),
+            Some("Axis1")
+        );
     }
 
     #[test]
@@ -5400,10 +5548,12 @@ mod tests {
         let [xy, _, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
         clear_around(&mut bench, xy);
-        let x_row = row(&bench, xy, "X");
+        let x_row = row(&bench, xy, "PositionX");
         drop_axis(&mut bench, 1, x_row);
         bench.frame(Vec::new());
-        let shown = |bench: &Bench| ["X", "Y", "Opacity"].map(|field| bench.row_shown(xy, field));
+        let shown = |bench: &Bench| {
+            ["PositionX", "PositionY", "Opacity"].map(|field| bench.row_shown(xy, field))
+        };
         assert_eq!(shown(&bench), [true, true, true]);
 
         for (view, rows) in [
@@ -5435,7 +5585,7 @@ mod tests {
         for at in [heading_of(&bench, xy), size] {
             bench.show_rows(xy, RowsView::Filled);
             assert!(
-                !bench.row_shown(xy, "X"),
+                !bench.row_shown(xy, "PositionX"),
                 "nothing is in use, so no row shows"
             );
 
@@ -5446,7 +5596,7 @@ mod tests {
             assert!(said.contains("every row"), "{said}");
             let node = bench.document.vizlet.graph.node(xy).unwrap();
             assert_eq!(node.rows_view, RowsView::All);
-            assert!(bench.row_shown(xy, "X") && bench.row_shown(xy, "Y"));
+            assert!(bench.row_shown(xy, "PositionX") && bench.row_shown(xy, "PositionY"));
         }
         assert!(
             synapse(&bench, xy).inputs().is_empty(),

@@ -4,10 +4,10 @@ use std::num::NonZeroU16;
 use std::path::PathBuf;
 
 use starvizion_model::{
-    Anchor, CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, Gradient,
-    GradientStop, GraphPosition, Library, Look, NeuroNode, NodeKind, Paint, Port, Preset, Rgba,
-    RowsView, Section, SettingValue, SignalKind, SignalNaming, Synapse, Units, ValueType, Vizlet,
-    WholeVizlet, WindowPosition, WindowSettings, WindowSize,
+    CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, Gradient, GradientStop,
+    GraphPosition, Library, Look, NeuroNode, NodeKind, Paint, Port, Preset, Rgba, RowsView,
+    Section, SettingValue, SignalKind, SignalNaming, Synapse, ValueType, Vizlet, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -49,8 +49,7 @@ impl StickDot {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("X", ValueType::Number);
         let object = synapse.add_object();
-        synapse.slots.x = Some("X".to_owned());
-        synapse.slots.y_units = Units::Pixels;
+        synapse.slots.glow = Some("X".to_owned());
         synapse.slots.set_setting("Width", "abs(X) * VizletWidth");
         let engram = orange_bar();
         let neuronode = NeuroNode::new("Stick Dot");
@@ -109,12 +108,13 @@ impl StickDot {
             vizlet: self.vizlet.clone(),
             synapses: vec![self.synapse.clone()],
             engrams: vec![self.engram.clone()],
+            kineses: Vec::new(),
             neuronodes: vec![self.neuronode.clone()],
         }
     }
 }
 
-/// A Bar with an edited setting that has a formula, a gradient, a moved pivot and Width in its Synapse, so every part of an Engram is
+/// A Bar with an edited setting that has a formula, a gradient and Width in its Synapse, so every part of an Engram is
 /// written and read.
 fn orange_bar() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x88, 0x00);
@@ -151,7 +151,6 @@ fn orange_bar() -> Engram {
         .unwrap();
     height.set(SettingValue::Number(4.0)).unwrap();
     height.set_formula("VizletHeight / 30").unwrap();
-    engram.anchors.pivot = Some(Anchor::new(0.5, -1.0).unwrap());
     engram.set_in_synapse("Width", true);
     engram
 }

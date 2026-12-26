@@ -37,6 +37,8 @@ pub struct Numbers {
     pub step: f64,
     /// Only whole numbers.
     pub whole: bool,
+    /// Shown and typed as a percentage: 0.5 is 50.
+    pub percent: bool,
 }
 
 impl Numbers {
@@ -46,6 +48,7 @@ impl Numbers {
             range,
             step: 1.0,
             whole: false,
+            percent: false,
         }
     }
 
@@ -55,6 +58,34 @@ impl Numbers {
             step: 0.05,
             ..Numbers::within(0.0..=1.0)
         }
+    }
+
+    /// Any number in `range`, shown as a percentage, in steps of 1%.
+    pub fn percent(range: RangeInclusive<f64>) -> Numbers {
+        Numbers {
+            step: 0.01,
+            percent: true,
+            ..Numbers::within(range)
+        }
+    }
+
+    /// `value` as the box shows it.
+    fn shown(&self, value: f64) -> String {
+        if self.percent {
+            // WHY: hundredths of a percent are finer than a pixel.
+            text_of((value * 10_000.0).round() / 100.0)
+        } else {
+            text_of(value)
+        }
+    }
+
+    /// The number typed, if it is one.
+    fn typed(&self, text: &str) -> Option<f64> {
+        if !self.percent {
+            return number_in(text);
+        }
+        let text = text.trim();
+        Some(number_in(text.strip_suffix('%').unwrap_or(text))? / 100.0)
     }
 
     /// `value` as the box can hold it: in the range, and with four decimals at most.
@@ -199,13 +230,13 @@ impl Holds<'_> {
     fn text(&self) -> String {
         match self.formula {
             Some(formula) => formula.text.to_owned(),
-            None => text_of(self.value),
+            None => self.numbers.shown(self.value),
         }
     }
 
     /// What `typed` enters; nothing if the box cannot take it.
     fn entered(&self, typed: &str) -> Option<Entered> {
-        if let Some(number) = number_in(typed) {
+        if let Some(number) = self.numbers.typed(typed) {
             return Some(Entered::Number(self.numbers.fitted(number)));
         }
         let typed = typed.trim();
@@ -261,7 +292,7 @@ fn handled(
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let on_arrow = |at: egui::Pos2| (at.x > rect.right() - ARROWS).then(|| at.y < rect.center().y);
-    paint(ui, rect, &response, &text_of(value), words);
+    paint(ui, rect, &response, &numbers.shown(value), words);
 
     let (now, modifiers, moved, down) = ui.input(|input| {
         let pointer = &input.pointer;
@@ -277,7 +308,7 @@ fn handled(
         numbers.fitted(if up { value + by } else { value - by })
     };
     let start_typing = || Doing::Typing {
-        text: text_of(value),
+        text: numbers.shown(value),
         focused: false,
     };
     let held = down && response.is_pointer_button_down_on();
@@ -383,14 +414,14 @@ fn typing(
     let field_id = id.with("typed");
     let mut new = None;
     for (up, modifiers) in arrow_keys(ui, field_id) {
-        let from = match number_in(&text) {
+        let from = match numbers.typed(&text) {
             Some(number) => number,
             None if holds.takes_formulas => continue,
             None => holds.value,
         };
         let by = numbers.step_with(modifiers);
         let stepped = numbers.fitted(if up { from + by } else { from - by });
-        text = text_of(stepped);
+        text = numbers.shown(stepped);
         new = Some(Entered::Number(stepped));
     }
     let is_formula = holds.takes_formulas && !text.is_empty() && number_in(&text).is_none();
@@ -792,6 +823,22 @@ mod tests {
         bench.typed("40");
         bench.key(Key::Enter);
         assert_eq!((bench.value, bench.formula), (40.0, None));
+    }
+
+    #[test]
+    fn a_percentage_is_dragged_and_typed_as_one_and_kept_as_a_fraction() {
+        let mut bench = Bench::new(0.5, Numbers::percent(-100.0..=100.0));
+        bench.drag(8);
+        assert_eq!(bench.value, 0.52, "4 points to start, then 4 for 2 steps");
+        for (typed, value) in [("75", 0.75), ("-12.5 %", -0.125), ("150%", 1.5)] {
+            bench.open();
+            bench.typed(typed);
+            bench.key(Key::Enter);
+            assert_eq!(bench.value, value, "{typed}");
+        }
+        bench.open();
+        bench.key(Key::ArrowUp);
+        assert_eq!(bench.value, 1.51);
     }
 
     #[test]

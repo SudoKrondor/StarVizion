@@ -242,9 +242,6 @@ pub fn rename_in_formulas(synapse: &mut Synapse, renames: &[(&str, &str)]) {
 
 fn slot_formulas(slots: &mut Slots, mut apply: impl FnMut(&mut String)) {
     let Slots {
-        x,
-        y,
-        rotation,
         color,
         glow,
         opacity,
@@ -252,10 +249,7 @@ fn slot_formulas(slots: &mut Slots, mut apply: impl FnMut(&mut String)) {
         settings,
         ..
     } = slots;
-    for formula in [x, y, rotation, color, glow, opacity, text]
-        .into_iter()
-        .flatten()
-    {
+    for formula in [color, glow, opacity, text].into_iter().flatten() {
         apply(formula);
     }
     for setting in settings {
@@ -398,8 +392,8 @@ mod tests {
         let one = synapse.add_input("In1", ValueType::Number);
         let two = synapse.add_input("In2", ValueType::Number);
         synapse.add_object();
-        synapse.slots.x = Some("In1".to_owned());
-        synapse.slots.y = Some("In2 * 2".to_owned());
+        synapse.slots.set_formula("PositionX", Some("In1"));
+        synapse.slots.set_formula("PositionY", Some("In2 * 2"));
         synapse.locals.push(Local {
             name: "both".to_owned(),
             expression: "In1 + In2 + engram.X".to_owned(),
@@ -419,8 +413,8 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now), ["Axis1", "Axis2"]);
-        assert_eq!(now.slots.x.as_deref(), Some("Axis1"));
-        assert_eq!(now.slots.y.as_deref(), Some("Axis2 * 2"));
+        assert_eq!(now.slots.formula("PositionX"), Some("Axis1"));
+        assert_eq!(now.slots.formula("PositionY"), Some("Axis2 * 2"));
         assert_eq!(now.locals[0].expression, "Axis1 + Axis2 + engram.X");
         assert_eq!(bench.sync(), 0, "names already right change nothing");
     }
@@ -446,8 +440,8 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now), ["Axis2", "Axis1"]);
-        assert_eq!(now.slots.x.as_deref(), Some("Axis2"));
-        assert_eq!(now.slots.y.as_deref(), Some("Axis1 * 2"));
+        assert_eq!(now.slots.formula("PositionX"), Some("Axis2"));
+        assert_eq!(now.slots.formula("PositionY"), Some("Axis1 * 2"));
 
         bench.vizlet.graph.set_match(stick, line, None);
         bench.sync();
@@ -474,7 +468,7 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now), ["LeftRoll", "In2"]);
-        assert_eq!(now.slots.x.as_deref(), Some("LeftRoll"));
+        assert_eq!(now.slots.formula("PositionX"), Some("LeftRoll"));
     }
 
     #[test]
@@ -495,7 +489,7 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now)[0], "Axis2");
-        assert_eq!(now.slots.x.as_deref(), Some("Axis2"));
+        assert_eq!(now.slots.formula("PositionX"), Some("Axis2"));
     }
 
     #[test]
@@ -521,7 +515,9 @@ mod tests {
     fn a_signal_named_like_the_vizlets_size_gets_a_number_and_formulas_keep_the_size() {
         let mut bench = Bench::new();
         let (mut synapse, one, _) = xy();
-        synapse.slots.x = Some("In1 / VizletWidth".to_owned());
+        synapse
+            .slots
+            .set_formula("PositionX", Some("In1 / VizletWidth"));
         synapse.input_mut(one).unwrap().name = "In1".to_owned();
         let node = bench.synapse(&synapse);
         bench.signal_into(axis(&left(), 1), (node, one));
@@ -533,7 +529,10 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now)[0], "VizletWidth_2");
-        assert_eq!(now.slots.x.as_deref(), Some("VizletWidth_2 / VizletWidth"));
+        assert_eq!(
+            now.slots.formula("PositionX"),
+            Some("VizletWidth_2 / VizletWidth")
+        );
     }
 
     #[test]
@@ -551,7 +550,7 @@ mod tests {
             input_names(&now),
             ["D3344_080E2000_Axis1", "D3344_03F5_Axis1"]
         );
-        assert_eq!(now.slots.y.as_deref(), Some("D3344_03F5_Axis1 * 2"));
+        assert_eq!(now.slots.formula("PositionY"), Some("D3344_03F5_Axis1 * 2"));
 
         let to = Endpoint {
             node,
@@ -562,7 +561,7 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now)[0], "Axis1");
-        assert_eq!(now.slots.x.as_deref(), Some("Axis1"));
+        assert_eq!(now.slots.formula("PositionX"), Some("Axis1"));
     }
 
     #[test]
@@ -583,7 +582,7 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now), ["LeftStick_Roll", "RightStick_Roll"]);
-        assert_eq!(now.slots.y.as_deref(), Some("RightStick_Roll * 2"));
+        assert_eq!(now.slots.formula("PositionY"), Some("RightStick_Roll * 2"));
     }
 
     #[test]

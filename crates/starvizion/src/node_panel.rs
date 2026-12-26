@@ -9,12 +9,12 @@
 use std::collections::HashSet;
 use std::num::NonZeroU16;
 
-use eframe::egui::{self, Key, Response, RichText, TextEdit, Ui, WidgetText};
+use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION,
-    FIELD_X, FIELD_Y, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, Paint, Port, Rgba, Shadow, SignalKind, Slots, SourceSignal,
-    Synapse, Units, ValueType, Vizlet,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_OPACITY, Graph,
+    KINESIS_PROPERTIES, Kinesis, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
+    NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint, Port, Rgba, Shadow, SignalKind, Slots,
+    SourceSignal, Synapse, ValueType, Vizlet,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -22,6 +22,8 @@ use crate::device_names::DeviceNames;
 use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place, see_through_colour_button};
 use crate::fonts::SystemFonts;
+use crate::graph_editor::units_button;
+use crate::kinesis_rows::KinesisRows;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{EngramField, SynapseCheck, engram_fields, filled_slots, suggest_name};
 use crate::synapse_rows;
@@ -199,10 +201,12 @@ pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
 
 /// A Synapse: its name, its Variables and, when it takes an Engram, what it changes.
 /// `check` holds the errors of the Synapse as it was before this frame's edit, and `taken` the
-/// properties its Engrams let it change ([`properties_taken`]). `size` is the Vizlet's.
+/// properties its Kinesis and its Engrams let it change ([`properties_taken`]). `kinesis`
+/// is the one plugged in, whose Fit or Pixels is changed here too. `size` is the Vizlet's.
 pub fn synapse(
     ui: &mut Ui,
     synapse: &mut Synapse,
+    kinesis: Option<&mut Kinesis>,
     check: &SynapseCheck,
     taken: &[String],
     size: VizletSize,
@@ -227,6 +231,7 @@ pub fn synapse(
     section(ui, "VARIABLES", |ui| variables(ui, synapse, check));
     if synapse.draws() {
         section(ui, "WHAT IT CHANGES", |ui| {
+            kinesis_slots(ui, &mut synapse.slots, kinesis, check, size);
             slots(ui, &mut synapse.slots, taken, check)
         });
     }
@@ -263,7 +268,6 @@ pub fn engram(
         fraction_row(ui, "Opacity", &mut engram.look.opacity);
         rows.visible(ui, engram);
     });
-    section(ui, "ANCHORS", |ui| anchors(ui, engram));
     let look = &mut engram.look;
     section(ui, "EFFECTS", |ui| {
         fraction_row(ui, "Glow", &mut look.glow);
@@ -273,6 +277,26 @@ pub fn engram(
         colour_row(ui, "Edge colour", &mut look.edge_color);
         ui.weak("These are base values. A Synapse's slots can change them.");
         shadow_rows(ui, &mut look.shadow);
+    });
+}
+
+/// A Kinesis: where the drawing is, how it is turned and how big it is, and what it feeds. Fit goes
+/// by `size`, the Vizlet's.
+pub fn kinesis(ui: &mut Ui, kinesis: &mut Kinesis, used_by: &[String], size: VizletSize) {
+    kind_card(ui, "KINESIS", |ui| {
+        name_field(ui, &mut kinesis.name);
+    });
+    let rows = KinesisRows::new(kinesis, Place::Panel, size);
+    section(ui, "TRANSFORM", |ui| rows.transform(ui, kinesis));
+    section(ui, "PIVOT", |ui| rows.pivot(ui, kinesis));
+    section(ui, "USED BY", |ui| {
+        let feeds = if used_by.is_empty() {
+            "(nothing wired)".to_owned()
+        } else {
+            used_by.join(", ")
+        };
+        read_only_rows(ui, "kinesis_used_by", &[("Feeds", feeds)]);
+        ui.weak("One Kinesis can feed several Synapses, one into each.");
     });
 }
 
@@ -399,17 +423,18 @@ pub fn removed_ports(before: &Synapse, after: &Synapse) -> Vec<Port> {
     ports
 }
 
-/// What a Synapse's slots can read and drive on the Engrams reaching its Object pins, straight
+/// What a Synapse's slots can read and drive on its Kinesis and the Engrams reaching its Object pins, straight
 /// or through other Synapses' Draw outputs.
 pub fn fields_reaching(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<EngramField> {
-    engram_fields(engrams_reaching(graph, synapse, library))
+    let kinesis = synapse_rows::kinesis_on(graph, synapse, library);
+    engram_fields(engrams_reaching(graph, synapse, library), kinesis)
 }
 
 /// The Engram properties the Synapse at `synapse` may change: those switched on in an Engram
 /// reaching it, in the order formulas list them.
 pub fn properties_taken(graph: &Graph, synapse: NodeId, library: &Library) -> Vec<String> {
     let engrams = engrams_reaching(graph, synapse, library);
-    engram_fields(engrams.iter().copied())
+    engram_fields(engrams.iter().copied(), None)
         .iter()
         .map(|field| field.kind.name())
         .filter(|name| engrams.iter().any(|engram| engram.in_synapse(name)))
@@ -495,48 +520,94 @@ fn variables(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
     }
 }
 
-/// One formula field per slot, blank keeping the Engram's value: the Synapse's own, X and Y with
-/// their Units, then a field per Engram property in `taken`, and for any other that holds a
-/// formula, so a stored formula never disappears. A slot's error shows on the row below it.
-fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck) {
-    let errors: Vec<(String, String)> = filled_slots(slots)
+/// A formula field for each property of the Kinesis whose In Synapse switch is on, or that holds a
+/// formula, blank keeping the Kinesis's number. The positions have their Fit / Pixels button.
+fn kinesis_slots(
+    ui: &mut Ui,
+    slots: &mut Slots,
+    mut kinesis: Option<&mut Kinesis>,
+    check: &SynapseCheck,
+    size: VizletSize,
+) {
+    let errors = slot_errors(slots, check);
+    let is_shown = |name: &&str| {
+        let switched_on = |kinesis: &&mut Kinesis| kinesis.in_synapse(name);
+        kinesis.as_ref().is_some_and(switched_on) || slots.formula(name).is_some()
+    };
+    let names: Vec<&str> = KINESIS_PROPERTIES.into_iter().filter(is_shown).collect();
+    if names.is_empty() {
+        return;
+    }
+    ui.weak("KINESIS PROPERTIES");
+    let spacing = ui.spacing().item_spacing.x;
+    let labels = widest(ui, names.iter().copied(), egui::TextStyle::Monospace);
+    let width = (ui.available_width() - labels - UNITS_WIDTH - 2.0 * spacing).max(MIN_FIELD_WIDTH);
+    egui::Grid::new("kinesis_slots")
+        .num_columns(3)
+        .show(ui, |ui| {
+            for name in names {
+                ui.monospace(name);
+                let mut formula = slots.formula(name).map(str::to_owned);
+                if formula_field(ui, &mut formula, width, "keeps Kinesis value") {
+                    slots.set_formula(name, formula.as_deref());
+                }
+                if let Some(kinesis) = &mut kinesis
+                    && let Some(units) = kinesis.units(name)
+                {
+                    let id = Id::unique(("panel_units", kinesis.id(), name));
+                    if units_button(ui, id, units).clicked() {
+                        kinesis.switch_units(name, synapse_rows::half_window(name, size));
+                    }
+                }
+                ui.end_row();
+                error_row(ui, &errors, name);
+            }
+        });
+}
+
+/// What is wrong with each filled slot that has an error, by the name of what it drives.
+fn slot_errors(slots: &Slots, check: &SynapseCheck) -> Vec<(String, String)> {
+    filled_slots(slots)
         .into_iter()
         .zip(&check.slots)
         .filter_map(|((name, _), error)| Some((name.to_owned(), error.as_ref()?.to_string())))
-        .collect();
-    let error_row = |ui: &mut Ui, slot: &str| {
-        for (_, error) in errors.iter().filter(|(name, _)| name == slot) {
-            ui.label("");
-            error_line(ui, Some(error));
-            ui.end_row();
-        }
-    };
+        .collect()
+}
+
+/// The error of the slot called `slot`, if it has one, on a grid row of its own.
+fn error_row(ui: &mut Ui, errors: &[(String, String)], slot: &str) {
+    for (_, error) in errors.iter().filter(|(name, _)| name == slot) {
+        ui.label("");
+        error_line(ui, Some(error));
+        ui.end_row();
+    }
+}
+
+/// One formula field per slot, blank keeping the Engram's value: the Synapse's own, then a field
+/// per Engram property in `taken`, and for any other that holds a
+/// formula, so a stored formula never disappears. A slot's error shows on the row below it.
+fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck) {
+    let errors = slot_errors(slots, check);
     // WHY: a grid gives a field only last frame's column width, so a field asking for all the
     // room stays as narrow as it first was; each is given the room left after the labels.
     let spacing = ui.spacing().item_spacing.x;
-    let labels = widest(ui, ["Rotation", "Opacity"], egui::TextStyle::Body);
-    let width = (ui.available_width() - labels - UNITS_WIDTH - 2.0 * spacing).max(MIN_FIELD_WIDTH);
-    egui::Grid::new("slots").num_columns(3).show(ui, |ui| {
-        position_row(ui, "X", &mut slots.x, &mut slots.x_units, width);
-        error_row(ui, "X");
-        position_row(ui, "Y", &mut slots.y, &mut slots.y_units, width);
-        error_row(ui, "Y");
-        for (label, slot) in [
-            ("Rotation", &mut slots.rotation),
-            ("Glow", &mut slots.glow),
-            ("Opacity", &mut slots.opacity),
-        ] {
+    let labels = widest(ui, ["Glow", "Opacity"], egui::TextStyle::Body);
+    let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
+    egui::Grid::new("slots").num_columns(2).show(ui, |ui| {
+        for (label, slot) in [("Glow", &mut slots.glow), ("Opacity", &mut slots.opacity)] {
             ui.label(label);
-            formula_field(ui, slot, width);
+            formula_field(ui, slot, width, KEEPS_ENGRAM);
             ui.end_row();
-            error_row(ui, label);
+            error_row(ui, &errors, label);
         }
     });
-    let own = [FIELD_X, FIELD_Y, FIELD_ROTATION, FIELD_GLOW, FIELD_OPACITY];
+    let own = |name: &str| {
+        [FIELD_GLOW, FIELD_OPACITY].contains(&name) || KINESIS_PROPERTIES.contains(&name)
+    };
     let stored = filled_slots(slots)
         .into_iter()
         .map(|(name, _)| name.to_owned())
-        .filter(|name| !own.contains(&name.as_str()) && !taken.contains(name));
+        .filter(|name| !own(name) && !taken.contains(name));
     let names: Vec<String> = taken.iter().cloned().chain(stored).collect();
     if names.is_empty() {
         return;
@@ -554,17 +625,20 @@ fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck)
             for name in names {
                 ui.monospace(&name);
                 let mut formula = slots.formula(&name).map(str::to_owned);
-                if formula_field(ui, &mut formula, width) {
+                if formula_field(ui, &mut formula, width, KEEPS_ENGRAM) {
                     slots.set_formula(&name, formula.as_deref());
                 }
                 ui.end_row();
-                error_row(ui, &name);
+                error_row(ui, &errors, &name);
             }
         });
 }
 
-/// How wide the Fit / Pixels choice beside X and Y is.
-const UNITS_WIDTH: f32 = 90.0;
+/// How wide the Fit / Pixels button after a position is.
+const UNITS_WIDTH: f32 = 20.0;
+
+/// What an empty formula field says.
+const KEEPS_ENGRAM: &str = "keeps Engram value";
 
 /// The narrowest a formula field gets in a narrow panel, which then scrolls.
 const MIN_FIELD_WIDTH: f32 = 120.0;
@@ -584,39 +658,13 @@ fn widest<'a>(ui: &Ui, labels: impl IntoIterator<Item = &'a str>, style: egui::T
         .fold(0.0, f32::max)
 }
 
-fn position_row(
-    ui: &mut Ui,
-    label: &str,
-    slot: &mut Option<String>,
-    units: &mut Units,
-    width: f32,
-) {
-    ui.label(label);
-    formula_field(ui, slot, width);
-    egui::ComboBox::from_id_salt(label)
-        .width(UNITS_WIDTH)
-        .selected_text(units_label(*units))
-        .show_ui(ui, |ui| {
-            for choice in [Units::Fit, Units::Pixels] {
-                ui.selectable_value(units, choice, units_label(choice));
-            }
-        });
-    ui.end_row();
-}
-
-fn units_label(units: Units) -> &'static str {
-    match units {
-        Units::Fit => "Fit",
-        Units::Pixels => "Pixels",
-    }
-}
-
-/// A slot's formula field, `width` wide; blank stores `None`. Returns whether it changed.
-fn formula_field(ui: &mut Ui, slot: &mut Option<String>, width: f32) -> bool {
+/// A slot's formula field, `width` wide, which says `hint` while it is blank; blank stores `None`.
+/// Returns whether it changed.
+fn formula_field(ui: &mut Ui, slot: &mut Option<String>, width: f32, hint: &str) -> bool {
     let mut text = slot.clone().unwrap_or_default();
     let field = TextEdit::singleline(&mut text)
         .code_editor()
-        .hint_text("keeps Engram value")
+        .hint_text(hint)
         // WHY: a grid cell caps the desired width at last frame's column; a minimum is kept.
         .min_size(egui::vec2(width, 0.0))
         .desired_width(width);
@@ -625,24 +673,6 @@ fn formula_field(ui: &mut Ui, slot: &mut Option<String>, width: f32) -> bool {
         *slot = (!text.trim().is_empty()).then_some(text);
     }
     changed
-}
-
-/// Where the shape grows from and turns around, as X and Y on its box (−1..1).
-fn anchors(ui: &mut Ui, engram: &Engram) {
-    let at = |anchor: starvizion_model::Anchor| format!("{}, {}", anchor.x(), anchor.y());
-    let pivot = match engram.anchors.pivot {
-        Some(pivot) => at(pivot),
-        None => "follows the size anchor".to_owned(),
-    };
-    read_only_rows(
-        ui,
-        "engram_anchors",
-        &[
-            ("Size anchor", at(engram.anchors.size)),
-            ("Rotation pivot", pivot),
-        ],
-    );
-    ui.weak("Anchors are picked on a 9-dot grid in the Engram editor, which comes later.");
 }
 
 /// The header of the panel: what kind of node it is, then its name.
@@ -746,11 +776,7 @@ mod tests {
                 .map(|widget| widget.rect)
                 .collect()
         });
-        assert_eq!(
-            fields.len(),
-            7,
-            "X, Y, Rotation, Opacity, Glow, and the two taken"
-        );
+        assert_eq!(fields.len(), 4, "Opacity, Glow, and the two taken");
         for field in &fields {
             assert!(field.width() > 200.0, "too narrow: {field:?}");
             assert!(field.right() <= 400.0, "wider than the panel: {field:?}");

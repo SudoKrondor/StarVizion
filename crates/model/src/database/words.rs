@@ -72,6 +72,8 @@ words!(RowsView {
 words!(Section {
     Section::Draws => "draws",
     Section::Look => "look",
+    Section::Transform => "transform",
+    Section::Pivot => "pivot",
     Section::Axes => "axes",
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",

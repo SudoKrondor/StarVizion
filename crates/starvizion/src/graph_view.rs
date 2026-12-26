@@ -104,6 +104,7 @@ pub enum Tint {
     Signal,
     Synapse,
     Engram,
+    Kinesis,
     NeuroNode,
     Vizlet,
 }
@@ -115,6 +116,7 @@ pub enum Kind {
     /// A data source's field (D53).
     Signal,
     Engram,
+    Kinesis,
     Synapse,
     NeuroNode,
     Vizlet,
@@ -127,6 +129,7 @@ impl Kind {
             Kind::Device => "DEVICE",
             Kind::Signal => "SIGNAL",
             Kind::Engram => "ENGRAM",
+            Kind::Kinesis => "KINESIS",
             Kind::Synapse => "SYNAPSE",
             Kind::NeuroNode => "NEURONODE",
             Kind::Vizlet => "VIZLET",
@@ -177,6 +180,8 @@ pub enum Nib {
     Value(ValueType),
     /// An Engram as stored: a rounded square head.
     Engram,
+    /// A Kinesis: a cross (ours, D69).
+    Kinesis,
     /// A Synapse's drawing, the Engrams it changed: a rounded arrow head.
     Drawing,
     /// A NeuroNode as one of the Vizlet's layers: a double bump.
@@ -235,6 +240,11 @@ pub enum DropEdit {
         from: Endpoint,
         node: NodeId,
         row: usize,
+    },
+    /// Plug the Kinesis into the Synapse at `node`, or ask what to do if it has one (D69).
+    Kinesis {
+        from: Endpoint,
+        node: NodeId,
     },
     /// Write the Vizlet size called `name` into the formula of this row of the Synapse at `node`.
     Size {
@@ -381,6 +391,9 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
         }
         (Piece::Layer(_), _, _) => {
             DropEdit::Refuse("a NeuroNode's layer goes only into the Vizlet node")
+        }
+        (Piece::Output(from), Source::Node(node), PinRole::Port(Port::Kinesis)) => {
+            DropEdit::Kinesis { from, node }
         }
         (Piece::Output(from), Source::Node(node), PinRole::Port(port)) => DropEdit::Plug {
             from,
@@ -684,6 +697,22 @@ fn describe(
             synapse: None,
             size: None,
         },
+        NodeKind::Kinesis(item) => GraphNode {
+            source,
+            tint: Tint::Kinesis,
+            kind: Kind::Kinesis,
+            badge: None,
+            summary: match library.kinesis(*item) {
+                Some(_) => None,
+                None => Some("not in the User Library".to_owned()),
+            },
+            inputs: Vec::new(),
+            outputs: vec![fixed(&title, Nib::Kinesis, NameOf::Item(node.id))],
+            title,
+            mark: None,
+            synapse: None,
+            size: None,
+        },
         NodeKind::NeuroNode(item) => GraphNode {
             source,
             tint: Tint::NeuroNode,
@@ -788,7 +817,8 @@ fn body(nib: Nib) -> GraphPin {
 }
 
 /// A Synapse's pins and its box (D48). Inputs: the hidden pin drawing it all, one per empty row
-/// and per Signal on a row, the Engram notches, then "drop an Engram here". Its one output is the drawing, if it takes an Engram, shown in
+/// and per Signal on a row, the Engram notches, then "drop an Engram here" and the place of its
+/// Kinesis. Its one output is the drawing, if it takes an Engram, shown in
 /// the title bar.
 fn synapse_pins(
     synapse: &starvizion_model::Synapse,
@@ -812,7 +842,8 @@ fn synapse_pins(
                 }
         })
     };
-    let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams)
+    let kinesis = synapse_rows::kinesis_on(graph, node, library);
+    let rows: Vec<RowView> = synapse_rows::property_rows(synapse, &engrams, kinesis)
         .into_iter()
         .map(|row| {
             let plugged = row
@@ -874,6 +905,7 @@ fn synapse_pins(
         name_of: None,
         row: None,
     });
+    inputs.push(kinesis_slot(graph, library, node));
     let mut outputs = Vec::new();
     if synapse.draws() {
         outputs.push(GraphPin {
@@ -894,6 +926,22 @@ fn synapse_pins(
             .map_or(RowsView::All, |shown| shown.rows_view),
     };
     (inputs, outputs, view)
+}
+
+/// Where a Synapse takes its one Kinesis: the notch of the one plugged in, or the socket for it.
+fn kinesis_slot(graph: &Graph, library: &Library, synapse: NodeId) -> GraphPin {
+    let plugged = graph.kinesis_on(synapse);
+    GraphPin {
+        label: plugged.map_or_else(
+            || "drop a Kinesis here".to_owned(),
+            |kinesis| graph.label(kinesis, library),
+        ),
+        nib: Nib::Kinesis,
+        role: PinRole::Port(Port::Kinesis),
+        socket: plugged.is_none(),
+        name_of: plugged.map(NameOf::Item),
+        row: None,
+    }
 }
 
 /// A NeuroNode's list: a line for each drawing on it, the one in front first, and the socket for
@@ -953,7 +1001,7 @@ fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
         // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
         (NodeKind::Source(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
-        (_, Port::Pin(_) | Port::Signal(..) | Port::Old(_)) => None,
+        (_, Port::Kinesis | Port::Pin(_) | Port::Signal(..) | Port::Old(_)) => None,
     }
 }
 
@@ -964,6 +1012,7 @@ fn nib_of(graph: &Graph, from: Endpoint, library: &Library) -> Nib {
         .is_some_and(|node| matches!(node.kind, NodeKind::Engram(_)));
     match graph.output_type(from, library) {
         Ok(PinType::Value(value_type)) => Nib::Value(value_type),
+        Ok(PinType::Kinesis) => Nib::Kinesis,
         Ok(PinType::Object) if is_engram => Nib::Engram,
         // WHY: a wire from an output the source no longer has is drawn as a drawing; it cannot
         // be laid anyway (`lay_wires`).
@@ -982,7 +1031,7 @@ fn engram_summary(engram: &Engram) -> String {
 #[cfg(test)]
 mod tests {
     use starvizion_model::{
-        CaptureBackground, DeviceIdentity, FIELD_X, Look, NeuroNode, PinId, Preset, Rgba, RowInput,
+        CaptureBackground, DeviceIdentity, Kinesis, Look, NeuroNode, PinId, Preset, Rgba, RowInput,
         Synapse, WindowPosition, WindowSettings, WindowSize,
     };
 
@@ -999,6 +1048,7 @@ mod tests {
         x: PinId,
         circle: NodeId,
         stick_dot: NodeId,
+        kinesis: NodeId,
     }
 
     fn chain() -> Chain {
@@ -1007,9 +1057,9 @@ mod tests {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("X", ValueType::Number);
         let object = synapse.add_object();
-        synapse.slots.x = Some("X".to_owned());
+        synapse.slots.set_formula("PositionX", Some("X"));
         synapse.slots.rows.push(RowInput {
-            field: FIELD_X.to_owned(),
+            field: "PositionX".to_owned(),
             input: x,
             inverted: false,
         });
@@ -1021,6 +1071,7 @@ mod tests {
         );
         engram.set_in_synapse("Width", true);
         let neuronode = NeuroNode::new("Stick Dot");
+        let kinesis = Kinesis::new("Move");
         let kinds = [
             NodeKind::Device(DeviceNode::new(
                 DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5"),
@@ -1031,12 +1082,14 @@ mod tests {
             NodeKind::Synapse(synapse.id()),
             NodeKind::Engram(engram.id()),
             NodeKind::NeuroNode(neuronode.id()),
+            NodeKind::Kinesis(kinesis.id()),
         ];
+        library.insert_kinesis(kinesis);
         library.insert_synapse(synapse);
         library.insert_engram(engram);
         library.insert_neuronode(neuronode);
         let graph = &mut vizlet.graph;
-        let [axis, xy, circle, stick_dot] = kinds.map(|kind| {
+        let [axis, xy, circle, stick_dot, kinesis] = kinds.map(|kind| {
             graph
                 .add_node(kind, GraphPosition { x: 10.0, y: 20.0 }, &library)
                 .unwrap()
@@ -1056,6 +1109,11 @@ mod tests {
         graph
             .connect(fixed(xy), fixed(stick_dot), &library)
             .unwrap();
+        let socket = Endpoint {
+            node: xy,
+            port: Port::Kinesis,
+        };
+        graph.connect(fixed(kinesis), socket, &library).unwrap();
         graph.set_layers(vec![stick_dot], &library).unwrap();
         Chain {
             library,
@@ -1065,6 +1123,7 @@ mod tests {
             x,
             circle,
             stick_dot,
+            kinesis,
         }
     }
 
@@ -1130,7 +1189,7 @@ mod tests {
         let chain = chain();
         let snarl = shown(&chain);
 
-        assert_eq!(snarl.nodes().count(), 5);
+        assert_eq!(snarl.nodes().count(), 6);
         let xy = &snarl[snarl_id(&snarl, Source::Node(chain.xy))];
         assert_eq!(xy.title, "XY Position");
         assert_eq!(xy.kind, Kind::Synapse);
@@ -1148,7 +1207,7 @@ mod tests {
         );
         assert_eq!(xy.inputs[1].row, Some(0));
         let after_rows = &labels(&xy.inputs)[1 + rows.len()..];
-        assert_eq!(after_rows, ["Orange Circle", "drop an Engram here"]);
+        assert_eq!(after_rows, ["Orange Circle", "drop an Engram here", "Move"]);
         assert_eq!(labels(&xy.outputs), ["XY Position"]);
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
         assert_eq!(
@@ -1170,8 +1229,8 @@ mod tests {
             labels(&vizlet.inputs),
             ["Stick Dot", "drop a NeuroNode here"]
         );
-        // Three model wires and one layer wire.
-        assert_eq!(snarl.wires().count(), 4);
+        // Four model wires and one layer wire.
+        assert_eq!(snarl.wires().count(), 5);
         let layer_wire = (
             OutPinId {
                 node: snarl_id(&snarl, Source::Node(chain.stick_dot)),
@@ -1196,6 +1255,7 @@ mod tests {
         assert_eq!(Kind::Synapse.tag(), "SYNAPSE");
         assert_eq!(kind(&snarl, Source::Node(chain.circle)), Kind::Engram);
         assert_eq!(kind(&snarl, Source::Node(chain.stick_dot)), Kind::NeuroNode);
+        assert_eq!(kind(&snarl, Source::Node(chain.kinesis)), Kind::Kinesis);
         assert_eq!(kind(&snarl, Source::Vizlet), Kind::Vizlet);
     }
 
@@ -1224,7 +1284,7 @@ mod tests {
             (&xy_names[..3], &xy_names[circle..]),
             (
                 &[None, signal(1), None][..],
-                &[item(chain.circle), None][..]
+                &[item(chain.circle), None, item(chain.kinesis)][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );
@@ -1396,6 +1456,9 @@ mod tests {
         let circle = at(&xy.inputs, |pin| pin.label == "Orange Circle");
         assert_eq!(xy.inputs[circle].nib, Nib::Engram);
         assert_eq!(xy.outputs.last().unwrap().nib, Nib::Drawing);
+        let kinesis = at(&xy.inputs, |pin| pin.label == "Move");
+        let slot = &xy.inputs[kinesis];
+        assert_eq!((slot.nib, slot.socket), (Nib::Kinesis, false));
         let stick_dot = node(&snarl, chain.stick_dot);
         assert_eq!(
             (stick_dot.inputs[0].nib, stick_dot.inputs[0].socket),
@@ -1424,7 +1487,7 @@ mod tests {
         chain.vizlet.graph.remove_node(chain.xy).unwrap();
         sync_named(&mut snarl, &chain.vizlet, &chain.library);
 
-        assert_eq!(snarl.nodes().count(), 4);
+        assert_eq!(snarl.nodes().count(), 5);
         assert_eq!(snarl_id(&snarl, Source::Node(chain.circle)), circle_before);
         assert_eq!(snarl_id(&snarl, Source::Vizlet), vizlet_before);
         // Only the layer wire is left.

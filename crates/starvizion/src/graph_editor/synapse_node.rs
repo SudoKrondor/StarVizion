@@ -15,13 +15,17 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
-use starvizion_model::{Item, NodeId, PinId, Rgba, RowsView, Units, ValueType};
+use starvizion_model::{
+    FIELD_POSITION_X, FIELD_POSITION_Y, Item, NodeId, PinId, Rgba, RowsView, Units, ValueType,
+};
 
 use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
 use crate::engram_rows::colour_button;
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
 };
+use crate::kinesis_rows;
+use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
@@ -221,9 +225,10 @@ impl Viewer<'_> {
             return FormulaErrors::default();
         };
         let engrams = synapse_rows::engrams_reaching(self.graph, model, self.library);
+        let kinesis = synapse_rows::kinesis_on(self.graph, model, self.library);
         self.synapse_ui
             .errors
-            .errors(model, synapse, &engrams)
+            .errors(model, synapse, &engrams, kinesis)
             .clone()
     }
 
@@ -260,7 +265,11 @@ impl Viewer<'_> {
                 }
                 let id = InPinId { node, input: index };
                 // WHY: room for the × of a notch, a small button after it.
-                let removable = matches!(pin.role, PinRole::Port(starvizion_model::Port::Pin(_)));
+                let removable = match pin.role {
+                    PinRole::Port(starvizion_model::Port::Pin(_)) => true,
+                    PinRole::Port(starvizion_model::Port::Kinesis) => !pin.socket,
+                    _ => false,
+                };
                 let width = self.body_width - if removable { remove_width(ui) } else { 0.0 };
                 let look = ui.horizontal(|ui| self.slot(ui, snarl, id, width)).inner;
                 self.anchors.insert((node, Side::In, index), look.anchor);
@@ -512,10 +521,10 @@ impl Viewer<'_> {
             }
             if let Some(units) = row.units {
                 ui.add_space(6.0);
-                if units_button(ui, units).clicked() {
-                    self.edit_synapse(model, |synapse| {
-                        synapse_rows::toggle_units(synapse, &row.field);
-                    });
+                let id = self.row_id("row_units", model, &row.field);
+                if units_button(ui, id, units).clicked() {
+                    let half = synapse_rows::half_window(&row.field, self.size());
+                    self.edit_kinesis_on(model, |kinesis| kinesis.switch_units(&row.field, half));
                 }
             }
             if let Some(mut picked) = row.picked
@@ -535,13 +544,13 @@ impl Viewer<'_> {
                 }
                 match view.plugged.first() {
                     Some(plugged) => self.signal_chip(ui, pin, model, plugged),
-                    None => resting(ui, row),
+                    None => self.resting(ui, model, row),
                 }
             });
         });
     }
 
-    /// The row's round button: X and Y turn their Signal the other way, Fill colour shows its
+    /// The row's round button: Position X and Y turn their Signal the other way, Fill colour shows its
     /// colour; the rest show their name until they get icons (Render 13f).
     fn row_button(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let units = match row.units {
@@ -550,8 +559,8 @@ impl Viewer<'_> {
             None => "",
         };
         match row.field.as_str() {
-            "X" | "Y" => {
-                let vertical = row.field == "Y";
+            FIELD_POSITION_X | FIELD_POSITION_Y => {
+                let vertical = row.field == FIELD_POSITION_Y;
                 let state = if row.inverted { "Inverted" } else { "Normal" };
                 let response = round_button(ui, row.inverted, |painter, rect, ink| {
                     paint_double_arrow(painter, rect, ink, vertical);
@@ -619,7 +628,42 @@ impl Viewer<'_> {
         }
     }
 
-    /// The row's ƒ line: `X =` and its formula, red when it is wrong (D48, answer 2).
+    /// The id of `what` on the row driving `field` of the Synapse at `model`.
+    fn row_id(&self, what: &str, model: NodeId, field: &str) -> Id {
+        Id::unique((what, self.vizlet, model, field))
+    }
+
+    /// What a row without a Signal shows: its formula's start, or the number of its Kinesis, which
+    /// is changed here or there, or the value its Engrams keep.
+    fn resting(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
+        let (Some(kinesis), None) = (&row.kinesis, &row.formula) else {
+            resting(ui, row);
+            return;
+        };
+        let mut value = kinesis.value;
+        let id = self.row_id("row_number", model, &row.field);
+        let numbers = kinesis_rows::numbers(&row.field, row.units);
+        let (_, changed) = number_box::show(ui, id, &mut value, &numbers, None);
+        if let Some(units) = row.units {
+            kinesis_rows::unit_sign(ui, units);
+        }
+        let on = RichText::new(format!("on {}", kinesis.name)).italics();
+        ui.add(egui::Label::new(on.small().weak()).truncate())
+            .on_hover_text(format!(
+                "The same value as on {}: change it here or there. Drop a Signal or type a \
+                 formula, and that counts instead, in this Synapse only.",
+                kinesis.name
+            ));
+        if changed {
+            self.edit_kinesis_on(model, |kinesis| {
+                if let Some(number) = kinesis.value_mut(&row.field) {
+                    *number = value;
+                }
+            });
+        }
+    }
+
+    /// The row's ƒ line: `PositionX =` and its formula, red when it is wrong (D48, answer 2).
     fn formula_line(&mut self, ui: &mut Ui, model: NodeId, view: &RowView, wrong: bool) {
         let row = &view.row;
         ui.horizontal(|ui| {
@@ -637,7 +681,7 @@ impl Viewer<'_> {
             let note = (!notes.is_empty()).then(|| format!("({})", notes.join(", ")));
             let note_width = note.as_ref().map_or(0.0, |_| 90.0);
             let current = row.formula.clone().unwrap_or_default();
-            let id = Id::unique(("row_formula", self.vizlet, model, &row.field));
+            let id = self.row_id("row_formula", model, &row.field);
             let width = ui.available_width() - note_width;
             if let Some(typed) = committed_text(ui, id, &current, width, wrong) {
                 self.edit_synapse(model, |synapse| {
@@ -883,10 +927,12 @@ pub fn paint_round(
     paint(painter, icon, ink);
 }
 
-/// The small square bevelled button beside ƒ on X and Y (D48, answer 3): Fit shows a frame with
+/// The small square bevelled button of Position X and Y (D48, answer 3; D69), on a Synapse's row and
+/// on the Kinesis: Fit shows a frame with
 /// 8 arrows out from the centre, Pixels a 4 × 4 dot grid. Its tooltip names the state.
-fn units_button(ui: &mut Ui, units: Units) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(SQUARE, SQUARE), Sense::click());
+pub fn units_button(ui: &mut Ui, id: Id, units: Units) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(SQUARE, SQUARE), Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
     let down = response.is_pointer_button_down_on();
     let painter = ui.painter();
     let face = rect.translate(vec2(0.0, if down { 0.0 } else { -1.0 }));
@@ -937,10 +983,15 @@ fn units_button(ui: &mut Ui, units: Units) -> Response {
         }
     }
     let tip = match units {
-        Units::Fit => "Fit: 1 = edge of NeuroNode",
-        Units::Pixels => "Pixels: 1 = 1 pixel from centre",
+        Units::Fit => {
+            "Fit: 0 = the centre, 100% = the edge. In a formula the edge is 1, so 50% is 0.5"
+        }
+        Units::Pixels => "Pixels: 1 = 1 pixel from the centre",
     };
-    response.on_hover_text(tip)
+    response.on_hover_text(format!(
+        "{tip}\nSwitching keeps the drawing where it is. The Kinesis and its Synapse always show \
+         the same choice."
+    ))
 }
 
 /// A line with an arrow head at each end, across or down.

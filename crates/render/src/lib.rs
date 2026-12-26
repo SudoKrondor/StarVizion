@@ -10,8 +10,10 @@ mod figure;
 mod form;
 mod gradient;
 mod layer;
+mod transform;
 
 pub use figure::{Caps, Dashes, Figure};
 pub use form::Form;
 pub use gradient::GradientStop;
-pub use layer::{Face, Layer, Outline, Paint, Primitive, Shadow, TextFont, Turn, paint};
+pub use layer::{Face, Layer, Outline, Paint, Primitive, Shadow, TextFont, paint};
+pub use transform::Transform;

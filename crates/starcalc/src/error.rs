@@ -5,6 +5,7 @@ use std::fmt;
 
 use crate::context::ValueType;
 use crate::functions::Arity;
+use crate::lexer::FieldOwner;
 
 /// A byte range in an expression's source text: where the editor draws its error marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,10 +81,10 @@ pub enum ParseErrorKind {
     UnexpectedEnd { expected: &'static str },
     /// Nesting deeper than StarCalc allows, or a chain of too many operators.
     TooDeep,
-    /// A `.` after a name other than `engram`, or after `engram.<name>`.
+    /// A `.` after a name other than `engram` and `kinesis`, or after `engram.<name>`.
     DotAfterName,
-    /// `engram.` with no name after it.
-    MissingEngramField,
+    /// `engram.` or `kinesis.` with no name after it.
+    MissingField(FieldOwner),
 }
 
 impl fmt::Display for ParseErrorKind {
@@ -124,11 +125,17 @@ impl fmt::Display for ParseErrorKind {
                 "the expression is nested too deeply or chains too many operators"
             ),
             Self::DotAfterName => {
-                write!(f, "only `engram` takes a `.`, as in `engram.Width`")
+                write!(
+                    f,
+                    "only `engram` and `kinesis` take a `.`, as in `engram.Width`"
+                )
             }
-            Self::MissingEngramField => {
-                write!(f, "`engram.` needs a name after it, like `engram.Width`")
-            }
+            Self::MissingField(owner) => write!(
+                f,
+                "`{}.` needs a name after it, like `{}`",
+                owner.name(),
+                owner.example()
+            ),
         }
     }
 }
@@ -226,16 +233,23 @@ pub enum CompileErrorKind {
         expected: ValueType,
         found: ValueType,
     },
-    /// `engram` on its own, without `.<name>`.
-    EngramWithoutField,
-    /// `engram.<name>` outside a Synapse slot: locals and outputs run once per Synapse, not once
-    /// per Engram.
-    EngramOutsideSlot,
+    /// `engram` or `kinesis` on its own, without `.<name>`.
+    WithoutField(FieldOwner),
+    /// `engram.<name>` or `kinesis.<name>` outside a Synapse slot: locals and outputs run once per
+    /// Synapse, not once per Engram.
+    OutsideSlot(FieldOwner),
     /// `engram.<name>` naming something no Engram on the Synapse has.
     UnknownEngramField(String),
-    /// `engram.<name>` naming an Engram field with different capitals (`engram.colour` for
-    /// `Colour`).
-    EngramFieldCase { found: String, field: String },
+    /// `kinesis.<name>` on a Synapse with no Kinesis plugged in.
+    NoKinesis(String),
+    /// `kinesis.<name>` naming something a Kinesis does not have, with what may have been meant.
+    UnknownKinesisField { found: String, meant: Vec<String> },
+    /// A field named with different capitals (`engram.colour` for `Colour`).
+    FieldCase {
+        owner: FieldOwner,
+        found: String,
+        field: String,
+    },
 }
 
 impl fmt::Display for CompileErrorKind {
@@ -295,20 +309,42 @@ impl fmt::Display for CompileErrorKind {
             Self::ResultType { expected, found } => {
                 write!(f, "this must give {expected}, found {found}")
             }
-            Self::EngramWithoutField => {
-                write!(f, "`engram` needs a name after it, like `engram.Width`")
-            }
-            Self::EngramOutsideSlot => write!(
+            Self::WithoutField(owner) => write!(
                 f,
-                "`engram` is only available in a slot, which runs once for each Engram"
+                "`{}` needs a name after it, like `{}`",
+                owner.name(),
+                owner.example()
+            ),
+            Self::OutsideSlot(owner) => write!(
+                f,
+                "`{}` is only available in a slot, which runs once for each Engram",
+                owner.name()
             ),
             Self::UnknownEngramField(name) => {
                 write!(f, "no Engram on this Synapse has `{name}`")
             }
-            Self::EngramFieldCase { found, field } => write!(
-                f,
-                "no Engram on this Synapse has `{found}`; did you mean `engram.{field}`?"
-            ),
+            Self::NoKinesis(name) => {
+                write!(f, "`kinesis.{name}` needs a Kinesis on this Synapse")
+            }
+            Self::UnknownKinesisField { found, meant } => {
+                write!(f, "a Kinesis has no `{found}`")?;
+                for (at, name) in meant.iter().enumerate() {
+                    let before = if at == 0 { "; write" } else { " or" };
+                    write!(f, "{before} `kinesis.{name}`")?;
+                }
+                Ok(())
+            }
+            Self::FieldCase {
+                owner,
+                found,
+                field,
+            } => {
+                match owner {
+                    FieldOwner::Engram => write!(f, "no Engram on this Synapse has `{found}`")?,
+                    FieldOwner::Kinesis => write!(f, "a Kinesis has no `{found}`")?,
+                }
+                write!(f, "; did you mean `{}.{field}`?", owner.name())
+            }
         }
     }
 }
@@ -409,11 +445,11 @@ impl fmt::Display for LocalError {
 
 impl std::error::Error for LocalError {}
 
-/// Why a Synapse slot was left out: no Engram on the Synapse has what it drives, or its formula
+/// Why a Synapse slot was left out: nothing on the Synapse has what it drives, or its formula
 /// does not compile. The slot then keeps each Engram's own value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotError {
-    /// The slot drives a setting no Engram on the Synapse has.
+    /// The slot drives a field that neither an Engram on the Synapse nor its Kinesis has.
     UnknownField(String),
     Compile(CompileError),
 }
@@ -421,7 +457,7 @@ pub enum SlotError {
 impl fmt::Display for SlotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownField(name) => write!(f, "no Engram on this Synapse has `{name}`"),
+            Self::UnknownField(name) => write!(f, "nothing on this Synapse has `{name}`"),
             Self::Compile(error) => error.fmt(f),
         }
     }

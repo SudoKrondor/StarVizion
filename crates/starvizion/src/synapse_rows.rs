@@ -1,6 +1,6 @@
 //! The rows of a Synapse node (D48, Mockup E; D66): one row in the Synapse properties box for each
-//! property the Synapse may change: its own X, Y, Rotation, Glow and Opacity, and each property of
-//! an Engram plugged in whose In Synapse switch is on. What each row shows is worked out here from
+//! property the Synapse may change: its own Glow and Opacity, and each property of
+//! the Kinesis and of an Engram plugged in whose In Synapse switch is on (D69). What each row shows is worked out here from
 //! the model, and what is done on a row is turned into a model edit here, so both are tested
 //! without a window.
 //!
@@ -16,9 +16,9 @@ use std::collections::HashSet;
 use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, Graph, Library,
-    NodeId, NodeKind, Paint, PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape,
-    Synapse, Units, ValueInput, ValueType,
+    FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Graph,
+    KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, Paint, PinId, PinType, Port,
+    Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput, ValueType,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -30,7 +30,7 @@ const FIRST_PICKED: Rgba = Rgba::opaque(0xFF, 0x00, 0x00);
 /// One row of the Synapse properties box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PropertyRow {
-    /// The field it drives, as formulas name it: `X`, `Colour`, `CornerRadius`.
+    /// The field it drives, as formulas name it: `PositionX`, `Colour`, `CornerRadius`.
     pub field: String,
     /// What the row is called: "Position X", "Corner radius".
     pub label: String,
@@ -38,14 +38,15 @@ pub struct PropertyRow {
     /// The Engrams it changes, when not all of them: "New Square only".
     pub only: Option<String>,
     /// The value its Engrams have on their nodes, which they keep while nothing is on the row;
-    /// several different ones with commas between. `None` for a place and a turn, which an Engram
-    /// does not have.
+    /// several different ones with commas between. `None` on a row of the Kinesis.
     pub own: Option<String>,
+    /// On a row of the Kinesis, the Kinesis and its number.
+    pub kinesis: Option<OnKinesis>,
     /// The Signals and values plugged on, the first one the one its formula was made for.
     pub signals: Vec<RowSignal>,
-    /// X and Y: the first Signal runs the other way.
+    /// Position X and Y: the first Signal runs the other way.
     pub inverted: bool,
-    /// X and Y: what 1 means.
+    /// Position X and Y: what 1 means, as the Kinesis says.
     pub units: Option<Units>,
     /// The slot's formula, as stored.
     pub formula: Option<String>,
@@ -53,6 +54,14 @@ pub struct PropertyRow {
     pub typed: bool,
     /// A colour row whose Signal goes between the Engram's own colour and this one.
     pub picked: Option<Rgba>,
+}
+
+/// The number a row's Kinesis has, which counts while nothing is on the row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OnKinesis {
+    /// The Kinesis's name.
+    pub name: String,
+    pub value: f64,
 }
 
 /// A Signal or a value on a row, wired into the value input `input`.
@@ -118,21 +127,24 @@ impl PropertyRow {
     }
 }
 
-/// The rows for the Engrams reaching a Synapse: the place, the fill's colour and the words
-/// first, then the rest in the order formulas list them, each a property at least one of the
-/// Engrams takes ([`engram_takes`]). None without an Engram (D48, answer 6b).
-pub fn property_rows(synapse: &Synapse, engrams: &[&Engram]) -> Vec<PropertyRow> {
+/// The rows for the Engrams reaching a Synapse and the Kinesis on it: the Kinesis's in the order
+/// its node has them, the fill's colour and the words, then the rest in the order formulas list
+/// them, each a property the Kinesis or at least one of the Engrams takes ([`engram_takes`]). None
+/// without an Engram (D48, answer 6b).
+pub fn property_rows(
+    synapse: &Synapse,
+    engrams: &[&Engram],
+    kinesis: Option<&Kinesis>,
+) -> Vec<PropertyRow> {
     let order = |name: &str| match name {
-        FIELD_X => 0,
-        FIELD_Y => 1,
+        name if KINESIS_PROPERTIES.contains(&name) => 0,
         FIELD_COLOUR => 2,
         FIELD_TEXT | FIELD_CANVAS => 3,
         FIELD_GLOW => 4,
         FIELD_OPACITY => 5,
-        FIELD_ROTATION => 6,
-        _ => 7,
+        _ => 6,
     };
-    let mut fields = engram_fields(engrams.iter().copied());
+    let mut fields = engram_fields(engrams.iter().copied(), kinesis);
     fields.sort_by_key(|field| order(field.kind.name()));
     fields
         .into_iter()
@@ -141,7 +153,7 @@ pub fn property_rows(synapse: &Synapse, engrams: &[&Engram]) -> Vec<PropertyRow>
             let taking: Vec<&Engram> = engrams
                 .iter()
                 .copied()
-                .filter(|engram| engram_takes(name, engram))
+                .filter(|engram| engram_takes(name, engram, kinesis))
                 .collect();
             if taking.is_empty() {
                 return None;
@@ -150,6 +162,7 @@ pub fn property_rows(synapse: &Synapse, engrams: &[&Engram]) -> Vec<PropertyRow>
                 synapse,
                 (name, model_type(field.value_type)),
                 &taking,
+                kinesis.filter(|kinesis| kinesis.value(name).is_some()),
                 taking.len() < engrams.len(),
             ))
         })
@@ -160,6 +173,7 @@ fn row(
     synapse: &Synapse,
     (field, value_type): (&str, ValueType),
     taking: &[&Engram],
+    kinesis: Option<&Kinesis>,
     not_all: bool,
 ) -> PropertyRow {
     let slots = &synapse.slots;
@@ -179,12 +193,14 @@ fn row(
         value_type,
         only: not_all.then(|| format!("{} only", names.join(", "))),
         own: own_values(field, taking),
+        kinesis: kinesis.and_then(|kinesis| {
+            Some(OnKinesis {
+                name: kinesis.name.clone(),
+                value: kinesis.value(field)?,
+            })
+        }),
         inverted: signals.first().is_some_and(|(row, _)| row.inverted),
-        units: match field {
-            FIELD_X => Some(slots.x_units),
-            FIELD_Y => Some(slots.y_units),
-            _ => None,
-        },
+        units: kinesis.and_then(|kinesis| kinesis.units(field)),
         typed: !signals.is_empty() && formula.is_some() && made.is_none(),
         picked: made.and_then(|made| made.picked),
         formula,
@@ -222,7 +238,6 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
         Paint::Gradient(_) => "gradient".to_owned(),
     };
     Some(match field {
-        FIELD_X | FIELD_Y | FIELD_ROTATION => return None,
         FIELD_GLOW => number(look.glow),
         FIELD_OPACITY => number(look.opacity),
         FIELD_VISIBLE => on_off(look.shown),
@@ -262,12 +277,19 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 /// What a row is called: as on the Engram's node.
 fn label(field: &str) -> String {
     match field {
-        FIELD_X => "Position X".to_owned(),
-        FIELD_Y => "Position Y".to_owned(),
+        _ if KINESIS_PROPERTIES.contains(&field) => kinesis_label(field),
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
         FIELD_OUTLINE => "Outline thickness".to_owned(),
         _ => words(field),
+    }
+}
+
+/// What a property of a Kinesis is called: `PositionX` is "Position X".
+pub fn kinesis_label(field: &str) -> String {
+    match field.strip_suffix(['X', 'Y']) {
+        Some(name) => format!("{name} {}", &field[name.len()..]),
+        None => field.to_owned(),
     }
 }
 
@@ -367,6 +389,21 @@ pub fn engrams_reaching<'a>(graph: &Graph, node: NodeId, library: &'a Library) -
     crate::node_panel::engrams_reaching(graph, node, library)
 }
 
+/// The Kinesis plugged into the Synapse at `synapse`.
+pub fn kinesis_on<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> Option<&'a Kinesis> {
+    let node = graph.node(graph.kinesis_on(synapse)?)?;
+    match node.kind {
+        NodeKind::Kinesis(id) => library.kinesis(id),
+        _ => None,
+    }
+}
+
+/// The rows of the Synapse at `node`, as it is now.
+fn rows_at(graph: &Graph, library: &Library, node: NodeId, synapse: &Synapse) -> Vec<PropertyRow> {
+    let engrams = engrams_reaching(graph, node, library);
+    property_rows(synapse, &engrams, kinesis_on(graph, node, library))
+}
+
 fn synapse_at(graph: &Graph, library: &Library, node: NodeId) -> Result<Synapse, String> {
     match graph.node(node).map(|node| &node.kind) {
         Some(NodeKind::Synapse(id)) => library
@@ -395,17 +432,19 @@ pub fn plug_row(
     label: &str,
 ) -> Result<Synapse, String> {
     let before = synapse_at(graph, library, node)?;
-    let engrams = engrams_reaching(graph, node, library);
-    let Some(row) = property_rows(&before, &engrams)
+    let Some(row) = rows_at(graph, library, node, &before)
         .into_iter()
         .find(|row| row.field == field)
     else {
-        return Err("no Engram on this Synapse has that property switched on".to_owned());
+        return Err("nothing on this Synapse has that property switched on".to_owned());
     };
     let piece = match graph.output_type(from, library) {
         Ok(PinType::Value(piece)) => piece,
         Ok(PinType::Object) => {
             return Err("an Engram or a drawing goes into \"drop an Engram here\"".to_owned());
+        }
+        Ok(PinType::Kinesis) => {
+            return Err("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
         }
         Err(error) => return Err(error.to_string()),
     };
@@ -517,16 +556,16 @@ pub fn unplug_signal(
         });
         synapse.slots.set_formula(&field, formula.as_deref());
     }
-    let shown = shown_fields(&synapse, &engrams_reaching(graph, node, library));
+    let shown = shown_fields(graph, library, node, &synapse);
     let others: Vec<String> = shown.into_iter().filter(|other| *other != field).collect();
     move_or_unplug(graph, &mut synapse, node, input, &others);
     library.insert_synapse(synapse.clone());
     Some(synapse)
 }
 
-/// The fields of the rows a Synapse shows for `engrams`, in their order.
-fn shown_fields(synapse: &Synapse, engrams: &[&Engram]) -> Vec<String> {
-    let rows = property_rows(synapse, engrams).into_iter();
+/// The fields of the rows the Synapse at `node` shows, in their order.
+fn shown_fields(graph: &Graph, library: &Library, node: NodeId, synapse: &Synapse) -> Vec<String> {
+    let rows = rows_at(graph, library, node, synapse).into_iter();
     rows.map(|row| row.field).collect()
 }
 
@@ -588,11 +627,11 @@ fn row_reading(synapse: &Synapse, input: &ValueInput, rows: &[String]) -> Option
     rows.iter().find(is_reading).cloned()
 }
 
-/// Takes every row off the Synapses of `graph` that no Engram reaching them takes any more, with
-/// what is plugged onto it and its wires (D48, D66): when an Engram leaves a Synapse or switches a
-/// property off, nothing stays wired to a row that is no longer shown. A row another Engram still
+/// Takes every row off the Synapses of `graph` that nothing on them takes any more, with
+/// what is plugged onto it and its wires (D48, D66): when an Engram or the Kinesis leaves a Synapse
+/// or switches a property off, nothing stays wired to a row that is no longer shown. A row another Engram still
 /// takes stays. A formula typed on a row goes only when a switch took the row away: without its
-/// Engram it waits for the next one. One typed for a Text canvas also stays while its switch is
+/// Engram or Kinesis it waits for the next one. One typed for a Text canvas also stays while its switch is
 /// off (D68). Returns every Synapse changed, already in the library.
 pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec<Synapse> {
     let synapses: Vec<NodeId> = graph
@@ -607,9 +646,18 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
             continue;
         };
         let engrams = engrams_reaching(graph, node, library);
-        let taken = |field: &str| engrams.iter().any(|engram| engram_takes(field, engram));
-        let switched_off =
-            |field: &str| !taken(field) && engrams.iter().any(|engram| engram.has_property(field));
+        let kinesis = kinesis_on(graph, node, library);
+        let taken = |field: &str| {
+            let mut engrams = engrams.iter();
+            engrams.any(|engram| engram_takes(field, engram, kinesis))
+        };
+        let switched_off = |field: &str| {
+            let of_kinesis = kinesis.filter(|kinesis| kinesis.value(field).is_some());
+            match of_kinesis {
+                Some(kinesis) => !kinesis.in_synapse(field),
+                None => !taken(field) && engrams.iter().any(|engram| engram.has_property(field)),
+            }
+        };
         let on_rows = synapse.slots.rows.iter().map(|row| row.field.as_str());
         let formulas = filled_slots(&synapse.slots);
         let gone: HashSet<String> = on_rows
@@ -625,7 +673,7 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
         if gone.is_empty() {
             continue;
         }
-        let shown = shown_fields(&synapse, &engrams);
+        let shown = shown_fields(graph, library, node, &synapse);
         let canvas = (gone.contains(FIELD_CANVAS) && switched_off(FIELD_CANVAS))
             .then(|| typed_formula(&synapse, FIELD_CANVAS))
             .flatten();
@@ -702,10 +750,10 @@ fn reads(formula: &str, name: &str) -> bool {
     starcalc::rename_names(formula, &[(name, "_")]).is_some()
 }
 
-/// Turns the first Signal on the X or Y row the other way, its formula made again (D48). Returns
+/// Turns the first Signal on the Position X or Y row the other way, its formula made again (D48). Returns
 /// whether anything changed: nothing does on a row with nothing plugged on.
 pub fn toggle_inverted(synapse: &mut Synapse, field: &str) -> bool {
-    if !matches!(field, FIELD_X | FIELD_Y) {
+    if !matches!(field, FIELD_POSITION_X | FIELD_POSITION_Y) {
         return false;
     }
     let Some(at) = synapse.slots.rows.iter().position(|row| row.field == field) else {
@@ -724,17 +772,55 @@ pub fn toggle_inverted(synapse: &mut Synapse, field: &str) -> bool {
     true
 }
 
-/// Switches X or Y between Fit and Pixels (D48). The formula stays as it is.
-pub fn toggle_units(synapse: &mut Synapse, field: &str) {
-    let units = match field {
-        FIELD_X => &mut synapse.slots.x_units,
-        FIELD_Y => &mut synapse.slots.y_units,
-        _ => return,
+/// Half the window that way: how many pixels it is from its centre to the edge that Position X or Y
+/// goes to.
+pub fn half_window(field: &str, size: VizletSize) -> f64 {
+    let length = if field == FIELD_POSITION_Y {
+        size.height
+    } else {
+        size.width
     };
-    *units = match units {
-        Units::Fit => Units::Pixels,
-        Units::Pixels => Units::Fit,
+    length / 2.0
+}
+
+/// Gives the plain numbers typed on the Position rows that a Kinesis feeds its other units, where
+/// `after` switched them, so the drawing stays where it is in a Vizlet of `size` (D69). Any other
+/// formula stays as it was typed. Returns every Synapse changed, already in the library.
+pub fn convert_typed_positions(
+    graph: &Graph,
+    library: &mut Library,
+    (before, after): (&Kinesis, &Kinesis),
+    size: VizletSize,
+) -> Vec<Synapse> {
+    let is_it = |node: &&Node| node.kind == NodeKind::Kinesis(after.id());
+    let Some(kinesis) = graph.nodes().iter().find(is_it).map(|node| node.id) else {
+        return Vec::new();
     };
+    let mut changed = Vec::new();
+    for node in graph.synapses_of_kinesis(kinesis) {
+        let Ok(before_edit) = synapse_at(graph, library, node) else {
+            continue;
+        };
+        let mut synapse = before_edit.clone();
+        for field in [FIELD_POSITION_X, FIELD_POSITION_Y] {
+            let Some(units) = before
+                .units(field)
+                .filter(|_| before.units(field) != after.units(field))
+            else {
+                continue;
+            };
+            let typed = synapse.slots.formula(field);
+            if let Some(number) = typed.and_then(|text| text.trim().parse::<f64>().ok()) {
+                let number = units.converted(number, half_window(field, size));
+                synapse.slots.set_formula(field, Some(&number.to_string()));
+            }
+        }
+        if synapse != before_edit {
+            library.insert_synapse(synapse.clone());
+            changed.push(synapse);
+        }
+    }
+    changed
 }
 
 /// Gives the row driving `field` the formula `text`, typed by hand. Blank text gives a row with
@@ -786,7 +872,7 @@ mod tests {
 
     use super::*;
 
-    /// A Synapse with `engrams` plugged in, and an axis and a button on the graph.
+    /// A Synapse with `engrams` and a Kinesis with Rotation switched on plugged in, and an axis and a button on the graph.
     struct Bench {
         graph: Graph,
         library: Library,
@@ -827,6 +913,14 @@ mod tests {
             };
             graph.connect(fixed, to, &library).unwrap();
         }
+        let mut kinesis = Kinesis::new("Move");
+        kinesis.set_in_synapse("Rotation", true);
+        let kind = NodeKind::Kinesis(kinesis.id());
+        library.insert_kinesis(kinesis);
+        let from = graph.add_node(kind, at, &library).unwrap();
+        let end = |node, port| Endpoint { node, port };
+        let (from, to) = (end(from, Port::Fixed), end(node, Port::Kinesis));
+        graph.connect(from, to, &library).unwrap();
         let device = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5");
         let stick = NodeKind::Device(DeviceNode::new(device, "Stick", 1, 1));
         let stick = graph.add_node(stick, at, &library).unwrap();
@@ -855,7 +949,13 @@ mod tests {
 
         fn rows(&self) -> Vec<PropertyRow> {
             let engrams = engrams_reaching(&self.graph, self.synapse, &self.library);
-            property_rows(self.synapse(), &engrams)
+            let kinesis = kinesis_on(&self.graph, self.synapse, &self.library);
+            property_rows(self.synapse(), &engrams, kinesis)
+        }
+
+        fn kinesis(&self) -> Kinesis {
+            let kinesis = kinesis_on(&self.graph, self.synapse, &self.library);
+            kinesis.unwrap().clone()
         }
 
         fn row(&self, field: &str) -> PropertyRow {
@@ -925,7 +1025,7 @@ mod tests {
     #[test]
     fn what_a_devices_signals_feed_is_named_by_the_row_and_the_synapse() {
         let mut bench = bench(&[("Circle", "Circle")]);
-        bench.plug("X", bench.axis, "Axis1").unwrap();
+        bench.plug("PositionX", bench.axis, "Axis1").unwrap();
         let feeds =
             crate::node_panel::fed_by_signals(&bench.graph, bench.axis.node, &bench.library);
         let to = "Position X on Dot".to_owned();
@@ -943,10 +1043,17 @@ mod tests {
         let bench = bench(&[("New Circle", "Circle"), ("New Square", "Square")]);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        let own = ["X", "Y", "Colour", "Glow", "Opacity", "Rotation"];
+        let own = [
+            "PositionX",
+            "PositionY",
+            "Rotation",
+            "Colour",
+            "Glow",
+            "Opacity",
+        ];
         assert_eq!(fields, own);
         assert!(rows.iter().all(|row| !row.in_use() && row.only.is_none()));
-        assert_eq!(bench.row("X").units, Some(Units::Fit));
+        assert_eq!(bench.row("PositionX").units, Some(Units::Fit));
     }
 
     #[test]
@@ -954,7 +1061,10 @@ mod tests {
         let bench = bench(&[("Chat", "Text box"), ("Box", "Rectangle")]);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        assert_eq!(&fields[..4], ["X", "Y", "Colour", "Text"]);
+        assert_eq!(
+            &fields[..5],
+            ["PositionX", "PositionY", "Rotation", "Colour", "Text"]
+        );
         assert_eq!(bench.row("Text").only.as_deref(), Some("Chat only"));
     }
 
@@ -977,7 +1087,7 @@ mod tests {
         assert_eq!(bench.row("Outline").own.as_deref(), Some("2, 7.13"));
         assert_eq!(bench.row("Outline").label, "Outline thickness");
         assert_eq!(bench.row("Colour").own.as_deref(), Some("#FFFFFFFF"));
-        assert_eq!(bench.row("X").own, None, "an Engram has no place");
+        assert_eq!(bench.row("PositionX").own, None, "an Engram has no place");
     }
 
     #[test]
@@ -1000,7 +1110,7 @@ mod tests {
 
         assert!(bench.synapse().inputs().is_empty());
         assert_eq!(bench.synapse().slots, Default::default());
-        assert_eq!(bench.graph.wires().len(), 2, "the Engrams'");
+        assert_eq!(bench.graph.wires().len(), 3, "the Engrams'");
         bench.switch(0, "Width", true);
         assert!(!bench.row("Width").in_use());
     }
@@ -1010,27 +1120,27 @@ mod tests {
         let mut bench = bench(&[("Dot", "Square")]);
         bench.switch(0, "Width", true);
         let mut synapse = bench.plug("Width", bench.axis, "Axis1").unwrap();
-        synapse.slots.y = Some("Axis1 * 2".to_owned());
+        synapse.slots.set_formula("PositionY", Some("Axis1 * 2"));
         bench.library.insert_synapse(synapse);
 
         bench.switch(0, "Width", false);
         bench.drop_rows();
 
-        assert_eq!(bench.row("Y").signals.len(), 1);
-        assert_eq!(bench.row("Y").formula.as_deref(), Some("Axis1 * 2"));
-        assert_eq!(bench.graph.wires().len(), 2, "still wired");
+        assert_eq!(bench.row("PositionY").signals.len(), 1);
+        assert_eq!(bench.row("PositionY").formula.as_deref(), Some("Axis1 * 2"));
+        assert_eq!(bench.graph.wires().len(), 3, "still wired");
     }
 
     #[test]
     fn a_signal_on_a_row_is_a_wired_input_read_by_the_rows_formula() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        let synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
+        let synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
 
-        assert_eq!(synapse.slots.x.as_deref(), Some("Axis1"));
+        assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1"));
         let input = synapse.inputs()[0].id();
-        assert_eq!(synapse.slots.row("X").next().unwrap().input, input);
-        assert_eq!(bench.graph.wires().len(), 2, "the Engram's and the axis's");
-        let row = bench.row("X");
+        assert_eq!(synapse.slots.row("PositionX").next().unwrap().input, input);
+        assert_eq!(bench.graph.wires().len(), 3, "the Engram's and the axis's");
+        let row = bench.row("PositionX");
         let signal = RowSignal {
             input,
             name: "Axis1".to_owned(),
@@ -1043,9 +1153,12 @@ mod tests {
     fn a_button_on_a_number_row_is_0_or_1_and_an_axis_on_an_on_off_row_is_on_above_0() {
         let mut bench = bench(&[("New Circle", "Circle")]);
         bench.switch(0, "Fill", true);
-        bench.plug("Y", bench.button, "Button1").unwrap();
+        bench.plug("PositionY", bench.button, "Button1").unwrap();
         let synapse = bench.plug("Fill", bench.axis, "Axis1").unwrap();
-        assert_eq!(synapse.slots.y.as_deref(), Some("(Button1 ? 1 : 0)"));
+        assert_eq!(
+            synapse.slots.formula("PositionY"),
+            Some("(Button1 ? 1 : 0)")
+        );
         assert_eq!(synapse.slots.setting("Fill"), Some("Axis1 > 0"));
     }
 
@@ -1098,8 +1211,8 @@ mod tests {
         let message = bench.message();
         let before = (bench.synapse().clone(), bench.graph.clone());
 
-        assert!(bench.plug("X", circle, "New Circle").is_err());
-        assert!(bench.plug("X", message, "ChatMessage").is_err());
+        assert!(bench.plug("PositionX", circle, "New Circle").is_err());
+        assert!(bench.plug("PositionX", message, "ChatMessage").is_err());
         assert!(bench.plug("Colour", message, "ChatMessage").is_err());
         assert!(
             bench.plug("Width", bench.axis, "Axis1").is_err(),
@@ -1112,18 +1225,18 @@ mod tests {
     #[test]
     fn a_second_signal_of_any_type_is_listed_and_changes_nothing() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        bench.plug("X", bench.axis, "Axis1").unwrap();
-        bench.plug("X", bench.button, "Button1").unwrap();
+        bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        bench.plug("PositionX", bench.button, "Button1").unwrap();
         let message = bench.message();
-        let synapse = bench.plug("X", message, "ChatMessage").unwrap();
+        let synapse = bench.plug("PositionX", message, "ChatMessage").unwrap();
 
-        assert_eq!(synapse.slots.x.as_deref(), Some("Axis1"));
-        let row = bench.row("X");
+        assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1"));
+        let row = bench.row("PositionX");
         let names: Vec<&str> = row.signals.iter().map(|on| on.name.as_str()).collect();
         assert_eq!(names, ["Axis1", "Button1", "ChatMessage"]);
         assert!(!row.typed);
-        assert_eq!(bench.graph.wires().len(), 4);
-        let again = bench.plug("X", bench.button, "Button1");
+        assert_eq!(bench.graph.wires().len(), 5);
+        let again = bench.plug("PositionX", bench.button, "Button1");
         assert!(again.is_err(), "it is there already");
     }
 
@@ -1139,9 +1252,9 @@ mod tests {
         set_row_formula(&mut synapse, &bench.row("Text"), typed);
 
         let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
-        let errors = crate::synapse_check::formula_errors(&synapse, &engrams);
+        let errors = crate::synapse_check::formula_errors(&synapse, &engrams, None);
         assert!(errors.fields.is_empty(), "{errors:?}");
-        let rows = property_rows(&synapse, &engrams);
+        let rows = property_rows(&synapse, &engrams, None);
         let text = rows.iter().find(|row| row.field == "Text").unwrap();
         assert_eq!(text.formula.as_deref(), Some(typed));
         let names = text.signals.iter().map(|signal| signal.name.as_str());
@@ -1151,7 +1264,7 @@ mod tests {
     #[test]
     fn taking_signals_off_one_by_one_leaves_a_typed_formula_and_no_made_one() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        for field in ["X", "Rotation"] {
+        for field in ["PositionX", "Rotation"] {
             bench.plug(field, bench.axis, "Axis1").unwrap();
             bench.plug(field, bench.button, "Button1").unwrap();
         }
@@ -1165,43 +1278,53 @@ mod tests {
         bench.library.insert_synapse(synapse);
 
         let made = Some("(Button1 ? 1 : 0)");
-        assert_eq!(bench.unplug("X", 0).slots.x.as_deref(), made);
-        assert_eq!(bench.unplug("X", 0).slots.x, None);
         assert_eq!(
-            bench.unplug("Rotation", 1).slots.rotation.as_deref(),
+            bench.unplug("PositionX", 0).slots.formula("PositionX"),
+            made
+        );
+        assert_eq!(
+            bench.unplug("PositionX", 0).slots.formula("PositionX"),
+            None
+        );
+        assert_eq!(
+            bench.unplug("Rotation", 1).slots.formula("Rotation"),
             Some(both.as_str())
         );
         let after = bench.unplug("Rotation", 0);
-        assert_eq!(after.slots.rotation.as_deref(), Some(both.as_str()));
+        assert_eq!(after.slots.formula("Rotation"), Some(both.as_str()));
         assert!(after.inputs().is_empty() && after.slots.rows.is_empty());
-        let errors = crate::synapse_check::formula_errors(&after, &[]);
+        let errors = crate::synapse_check::formula_errors(&after, &[], Some(&bench.kinesis()));
         assert!(errors.fields.contains("Rotation"), "the names are missing");
     }
 
     #[test]
     fn a_signal_whose_source_went_is_wired_again_by_the_next_of_its_type() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        let before = bench.plug("X", bench.axis, "Axis1").unwrap();
+        let before = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
         bench.graph.disconnect(Endpoint {
             node: bench.synapse,
             port: Port::Pin(before.inputs()[0].id()),
         });
-        let after = bench.plug("X", bench.axis, "Axis1").unwrap();
+        let after = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
         assert_eq!(after, before);
-        assert_eq!(bench.graph.wires().len(), 2);
+        assert_eq!(bench.graph.wires().len(), 3);
     }
 
     #[test]
     fn x_on_a_signal_unplugs_it_and_the_row_stays_empty() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        let input = bench.plug("X", bench.axis, "Axis1").unwrap().inputs()[0].id();
+        let input = bench
+            .plug("PositionX", bench.axis, "Axis1")
+            .unwrap()
+            .inputs()[0]
+            .id();
 
-        let after = bench.unplug("X", 0);
+        let after = bench.unplug("PositionX", 0);
 
         assert!(after.inputs().is_empty() && after.slots.rows.is_empty());
-        assert_eq!(after.slots.x, None);
-        assert_eq!(bench.graph.wires().len(), 1, "only the Engram's");
-        assert!(!bench.row("X").in_use());
+        assert_eq!(after.slots.formula("PositionX"), None);
+        assert_eq!(bench.graph.wires().len(), 2, "only the Engram's");
+        assert!(!bench.row("PositionX").in_use());
         let (graph, library) = (&mut bench.graph, &mut bench.library);
         assert!(unplug_signal(graph, library, bench.synapse, input).is_none());
     }
@@ -1214,46 +1337,49 @@ mod tests {
         };
         for y in ["Axis1 * 2", "quarter"] {
             let mut bench = bench(&[("New Circle", "Circle")]);
-            let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
+            let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
             synapse.locals = vec![local("half", "Axis1 / 2"), local("quarter", "half / 2")];
-            synapse.slots.y = Some(y.to_owned());
+            synapse.slots.set_formula("PositionY", Some(y));
             bench.library.insert_synapse(synapse);
 
-            let after = bench.unplug("X", 0);
+            let after = bench.unplug("PositionX", 0);
 
-            assert_eq!(after.slots.x, None);
-            assert_eq!(bench.row("Y").signals[0].name, "Axis1", "{y}");
-            assert_eq!(bench.graph.wires().len(), 2, "still wired");
+            assert_eq!(after.slots.formula("PositionX"), None);
+            assert_eq!(bench.row("PositionY").signals[0].name, "Axis1", "{y}");
+            assert_eq!(bench.graph.wires().len(), 3, "still wired");
 
-            let after = bench.unplug("Y", 0);
+            let after = bench.unplug("PositionY", 0);
             assert!(after.inputs().is_empty(), "no row but its own reads it");
-            assert_eq!(bench.graph.wires().len(), 1);
+            assert_eq!(bench.graph.wires().len(), 2);
         }
     }
 
     #[test]
     fn a_signal_only_an_unused_variable_reads_is_unplugged() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
+        let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
         synapse.locals.push(starvizion_model::Local {
             name: "half".to_owned(),
             expression: "Axis1 / 2".to_owned(),
         });
         bench.library.insert_synapse(synapse);
-        assert!(bench.unplug("X", 0).inputs().is_empty());
+        assert!(bench.unplug("PositionX", 0).inputs().is_empty());
     }
 
     #[test]
     fn the_vizlets_size_dropped_on_an_empty_row_is_its_formula_and_is_used_by_it() {
         let mut bench = bench(&[("Chat", "Text box")]);
-        let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
-        for (field, formula) in [("Y", "VizletWidth"), ("Text", "format(VizletWidth, 2)")] {
+        let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        for (field, formula) in [
+            ("PositionY", "VizletWidth"),
+            ("Text", "format(VizletWidth, 2)"),
+        ] {
             let row = bench.row(field);
             assert_eq!(drop_size(&mut synapse, &row, "VizletWidth"), Ok(()));
             assert_eq!(synapse.slots.formula(field), Some(formula));
         }
         let before = synapse.clone();
-        assert!(drop_size(&mut synapse, &bench.row("X"), "VizletWidth").is_err());
+        assert!(drop_size(&mut synapse, &bench.row("PositionX"), "VizletWidth").is_err());
         assert_eq!(synapse, before);
 
         let size = VizletSize {
@@ -1262,50 +1388,107 @@ mod tests {
         };
         let [width, height] = size_rows(&synapse, size);
         assert_eq!((width.value, height.value), (300.0, 200.0));
-        assert_eq!(width.used_by, ["Position Y", "Text"]);
+        assert_eq!(width.used_by, ["Text", "Position Y"]);
         assert!(height.used_by.is_empty());
         bench.library.insert_synapse(synapse);
-        assert!(bench.row("Y").shown_in(RowsView::Filled));
+        assert!(bench.row("PositionY").shown_in(RowsView::Filled));
     }
 
     #[test]
-    fn inverting_x_runs_its_signal_the_other_way_and_units_switch_fit_and_pixels() {
+    fn inverting_x_runs_its_signal_the_other_way() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
+        let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
 
-        assert!(toggle_inverted(&mut synapse, "X"));
-        assert_eq!(synapse.slots.x.as_deref(), Some("-Axis1"));
-        assert!(!toggle_inverted(&mut synapse, "Y"), "nothing on Y");
-        toggle_units(&mut synapse, "X");
-        assert_eq!(synapse.slots.x_units, Units::Pixels);
-        assert_eq!(
-            synapse.slots.x.as_deref(),
-            Some("-Axis1"),
-            "the formula stays"
-        );
+        assert!(toggle_inverted(&mut synapse, "PositionX"));
+        assert_eq!(synapse.slots.formula("PositionX"), Some("-Axis1"));
+        assert!(!toggle_inverted(&mut synapse, "PositionY"), "nothing on Y");
         bench.library.insert_synapse(synapse.clone());
-        let row = bench.row("X");
+        let row = bench.row("PositionX");
         assert!(row.inverted && !row.typed);
 
-        assert!(toggle_inverted(&mut synapse, "X"));
-        toggle_units(&mut synapse, "X");
-        assert_eq!(synapse.slots.x.as_deref(), Some("Axis1"));
-        assert_eq!(synapse.slots.x_units, Units::Fit);
+        assert!(toggle_inverted(&mut synapse, "PositionX"));
+        assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1"));
+    }
+
+    #[test]
+    fn a_typed_number_goes_along_with_the_kinesis_units_and_a_formula_stays() {
+        let size = VizletSize {
+            width: 300.0,
+            height: 200.0,
+        };
+        for (typed, x_after) in [("0.5", "75"), ("-1", "-150"), ("time / 2", "time / 2")] {
+            let mut bench = bench(&[("New Circle", "Circle")]);
+            let mut synapse = bench.synapse().clone();
+            synapse.slots.set_formula("PositionX", Some(typed));
+            synapse.slots.set_formula("PositionY", Some("0.5"));
+            bench.library.insert_synapse(synapse);
+            let before = bench.kinesis();
+            let mut after = before.clone();
+            after.switch_units("PositionX", half_window("PositionX", size));
+
+            let (graph, library) = (&bench.graph, &mut bench.library);
+            let changed = convert_typed_positions(graph, library, (&before, &after), size);
+
+            assert_eq!(changed.len(), usize::from(typed != x_after));
+            let slots = &bench.synapse().slots;
+            assert_eq!(slots.formula("PositionX"), Some(x_after));
+            assert_eq!(slots.formula("PositionY"), Some("0.5"), "Y has its own");
+        }
+    }
+
+    #[test]
+    fn the_rows_of_a_kinesis_follow_its_switches_and_show_its_numbers() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let mut kinesis = bench.kinesis();
+        kinesis.set_in_synapse("PositionY", false);
+        kinesis.set_in_synapse("PivotX", true);
+        kinesis.pivot_x = -1.0;
+        bench.library.insert_kinesis(kinesis);
+        let rows = bench.rows();
+        let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
+        assert_eq!(&fields[..3], ["PositionX", "Rotation", "PivotX"]);
+        let own = OnKinesis {
+            name: "Move".to_owned(),
+            value: -1.0,
+        };
+        assert_eq!(bench.row("PivotX").kinesis, Some(own));
+
+        bench.plug("PivotX", bench.axis, "Axis1").unwrap();
+        let mut kinesis = bench.kinesis();
+        kinesis.set_in_synapse("PivotX", false);
+        bench.library.insert_kinesis(kinesis);
+        assert_eq!(bench.drop_rows().len(), 1);
+        assert_eq!(bench.synapse().slots, Default::default());
+    }
+
+    #[test]
+    fn a_kinesis_unplugged_takes_its_rows_and_their_signals_along() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        bench.graph.disconnect(Endpoint {
+            node: bench.synapse,
+            port: Port::Kinesis,
+        });
+        assert_eq!(bench.drop_rows().len(), 1);
+        assert!(bench.synapse().inputs().is_empty());
+        let rows = bench.rows();
+        let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
+        assert_eq!(fields, ["Colour", "Glow", "Opacity"]);
     }
 
     #[test]
     fn a_typed_formula_keeps_the_signal_on_its_row_and_blank_gives_its_formula_back() {
         let mut bench = bench(&[("New Circle", "Circle")]);
-        let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
-        let row = bench.row("X");
+        let mut synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        let row = bench.row("PositionX");
 
         set_row_formula(&mut synapse, &row, "Axis1 * 0.5");
         bench.library.insert_synapse(synapse.clone());
-        let typed = bench.row("X");
+        let typed = bench.row("PositionX");
         assert!(typed.typed && typed.signals.len() == 1);
 
         set_row_formula(&mut synapse, &typed, "  ");
-        assert_eq!(synapse.slots.x.as_deref(), Some("Axis1"));
+        assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1"));
     }
 
     #[test]
@@ -1322,7 +1505,7 @@ mod tests {
         assert!(row.shown_in(RowsView::Filled) && !row.typed);
 
         set_row_formula(&mut synapse, &row, "");
-        assert_eq!(synapse.slots.rotation, None);
+        assert_eq!(synapse.slots.formula("Rotation"), None);
     }
 
     fn reshape(bench: &mut Bench, at: usize, preset: &str) -> Vec<Synapse> {
@@ -1362,7 +1545,7 @@ mod tests {
         bench.switch(0, "Canvas", false);
         bench.drop_rows();
         assert!(bench.synapse().inputs().is_empty());
-        assert_eq!(bench.graph.wires().len(), 1, "only the Engram's");
+        assert_eq!(bench.graph.wires().len(), 2, "only the Engram's");
         assert_eq!(bench.synapse().slots.formula("Canvas"), Some(typed));
         assert!(bench.drop_rows().is_empty(), "it stays");
 
@@ -1370,7 +1553,7 @@ mod tests {
         let synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
         assert_eq!(synapse.slots.formula("Canvas"), Some(typed));
         let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
-        let errors = crate::synapse_check::formula_errors(&synapse, &engrams);
+        let errors = crate::synapse_check::formula_errors(&synapse, &engrams, None);
         assert!(errors.fields.is_empty(), "{errors:?}");
     }
 

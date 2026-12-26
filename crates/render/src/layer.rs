@@ -9,12 +9,11 @@ use std::sync::Arc;
 use eframe::egui::{
     Align, Align2, Color32, CornerRadius, FontFamily, FontId, Galley, Mesh, Painter, Pos2, Rect,
     Shape, Stroke, StrokeKind, TextFormat, Vec2,
-    emath::Rot2,
     epaint::{Tessellator, TextShape},
     text::LayoutJob,
 };
 
-use crate::{Figure, GradientStop, gradient};
+use crate::{Figure, GradientStop, Transform, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
 /// coordinates (egui points). An Engram that is not shown is not given to `render` at all.
@@ -30,8 +29,8 @@ pub struct Layer {
     pub outline: Option<Outline>,
     /// 0.0 (invisible) to 1.0; anything outside is clamped.
     pub opacity: f32,
-    /// How far it is turned, and around which point; `None` as drawn.
-    pub turn: Option<Turn>,
+    /// How it is turned and resized, and around which point; `None` as drawn.
+    pub transform: Option<Transform>,
     /// Drawn behind it; `None` for no shadow.
     pub shadow: Option<Shadow>,
 }
@@ -82,13 +81,6 @@ impl Face {
     }
 }
 
-/// A rotation around a point in window coordinates, clockwise.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Turn {
-    pub radians: f32,
-    pub pivot: Pos2,
-}
-
 /// What a layer draws.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Primitive {
@@ -127,71 +119,30 @@ pub enum Paint {
 /// Draws `layer` with `painter`, its shadow first. `face_of` says which face draws a Text's font
 /// in the painter's fonts.
 pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) {
-    let opacity = layer.opacity;
-    if let Primitive::Text {
-        anchor,
-        alignment,
-        content,
-        size,
-        font,
-        shown,
-        wrap,
-    } = &layer.primitive
-    {
-        // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
-        if *size <= 0.0 {
-            return;
-        }
-        let face = face_of(font);
-        let words = Words {
-            content,
-            shown: *shown,
-            size: *size,
-            face: &face,
-            halign: alignment.x(),
-            wrap: *wrap,
-        };
-        // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
-        // coloured (Alan, 2026-12-12).
-        let galley = painter.layout_job(words.job(faded(layer.paint.start_color(), opacity)));
-        // WHY: aligned lines are laid out around x = 0 (centred) or left of it (right), so the
-        // galley's own corner is taken off where its box goes.
-        let corner = alignment.anchor_size(*anchor, galley.size()).min - galley.rect.min.to_vec2();
-        let bold = face.fake_bold.then(|| bold_offset(*size));
-        if let Some(shadow) = layer.shadow {
-            let behind = painter.layout_job(words.job(faded(shadow.color, opacity)));
-            let at = Placed {
-                corner,
-                turn: layer.turn,
-                offset: shadow.offset,
-                bold,
-            };
-            at.paint(painter, &behind);
-        }
-        let at = Placed {
-            corner,
-            turn: layer.turn,
-            offset: Vec2::ZERO,
-            bold,
-        };
-        at.paint(painter, &galley);
+    if layer.transform.is_some_and(Transform::is_flat) {
         return;
     }
+    if let Primitive::Text { .. } = &layer.primitive {
+        paint_text(painter, layer, face_of);
+        return;
+    }
+    let detail = layer.transform.map_or(1.0, Transform::detail);
     if let Some(shadow) = layer.shadow {
-        let color = faded(shadow.color, opacity);
-        let mut shapes = body(&layer.primitive, layer.filled, color);
+        let color = faded(shadow.color, layer.opacity);
+        let mut shapes = body(&layer.primitive, layer.filled, color, detail);
         if let Some(outline) = &layer.outline {
             shapes.extend(edge(&layer.primitive, outline.thickness, color));
         }
-        let mut behind = tessellate(painter, shapes);
-        if let Some(turn) = layer.turn {
-            behind.rotate(Rot2::from_angle(turn.radians), turn.pivot);
+        let mut behind = tessellate(painter, shapes, detail);
+        if let Some(transform) = layer.transform {
+            transform.apply(&mut behind);
         }
+        // WHY: moved last, so the shadow falls the same way however its shape is turned.
         behind.translate(shadow.offset);
         painter.add(Shape::mesh(behind));
     }
     paint_shapes(painter, layer, &layer.paint, |color| {
-        body(&layer.primitive, layer.filled, color)
+        body(&layer.primitive, layer.filled, color, detail)
     });
     if let Some(outline) = &layer.outline {
         paint_shapes(painter, layer, &outline.paint, |color| {
@@ -200,7 +151,55 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
     }
 }
 
-/// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and turn.
+/// Draws `layer`'s Text, its shadow first; nothing for any other primitive.
+fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) {
+    let Primitive::Text {
+        anchor,
+        alignment,
+        content,
+        size,
+        font,
+        shown,
+        wrap,
+    } = &layer.primitive
+    else {
+        return;
+    };
+    // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
+    if *size <= 0.0 {
+        return;
+    }
+    let face = face_of(font);
+    let detail = (layer.transform).map_or(1.0, |transform| text_detail(transform.detail(), *size));
+    let words = Words {
+        content,
+        shown: *shown,
+        size: *size * detail,
+        face: &face,
+        halign: alignment.x(),
+        wrap: *wrap * detail,
+    };
+    // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
+    // coloured (Alan, 2026-12-12).
+    let color = faded(layer.paint.start_color(), layer.opacity);
+    let mut at = Placed {
+        anchor: *anchor,
+        alignment: *alignment,
+        transform: layer.transform,
+        detail,
+        offset: Vec2::ZERO,
+        bold: face.fake_bold.then(|| bold_offset(*size)),
+    };
+    if let Some(shadow) = layer.shadow {
+        at.offset = shadow.offset;
+        let color = faded(shadow.color, layer.opacity);
+        at.paint(painter, &painter.layout_job(words.job(color)));
+        at.offset = Vec2::ZERO;
+    }
+    at.paint(painter, &painter.layout_job(words.job(color)));
+}
+
+/// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and transform.
 fn paint_shapes(
     painter: &Painter,
     layer: &Layer,
@@ -211,19 +210,40 @@ fn paint_shapes(
     if drawn.is_empty() {
         return;
     }
-    let mut mesh = match (paint, layer.turn) {
+    let detail = layer.transform.map_or(1.0, Transform::detail);
+    let mut mesh = match (paint, layer.transform) {
         (Paint::Solid(_), None) => {
             painter.extend(drawn);
             return;
         }
-        (Paint::Solid(_), Some(_)) => tessellate(painter, drawn),
-        (Paint::Gradient(stops), _) => gradient::apply(&tessellate(painter, drawn), stops),
+        (Paint::Solid(_), Some(_)) => tessellate(painter, drawn, detail),
+        (Paint::Gradient(stops), _) => gradient::apply(&tessellate(painter, drawn, detail), stops),
     };
     // WHY: turned after it is coloured, so a gradient turns with its shape.
-    if let Some(turn) = layer.turn {
-        mesh.rotate(Rot2::from_angle(turn.radians), turn.pivot);
+    if let Some(transform) = layer.transform {
+        transform.apply(&mut mesh);
     }
     painter.add(Shape::mesh(mesh));
+}
+
+/// The largest a resized Text is laid out, in points. Bigger ones are stretched from here, as
+/// every size takes room in the texture its letters are kept in.
+const LARGEST_LETTERS: f32 = 200.0;
+
+/// The smallest a resized Text is laid out, in points.
+const SMALLEST_LETTERS: f32 = 1.0;
+
+/// How much bigger than its `size` a Text is laid out when it is drawn `scale` times as big.
+///
+/// WHY: in four steps to a doubling, so a Text a Signal resizes reuses the letters it was drawn
+/// with a moment ago instead of filling their texture with a new size every frame.
+fn text_detail(scale: f32, size: f32) -> f32 {
+    if scale == 1.0 {
+        return 1.0;
+    }
+    let step = ((scale.log2() * 4.0).ceil() / 4.0).exp2();
+    let smallest = (SMALLEST_LETTERS / size).min(1.0);
+    step.clamp(smallest, (LARGEST_LETTERS / size).max(1.0))
 }
 
 /// A Text's words as they are laid out.
@@ -266,51 +286,70 @@ impl Words<'_> {
     }
 }
 
-/// Where a Text's laid-out words go: their top-left `corner`, turned, moved by `offset`, and
-/// drawn again `bold` points to the right when bold is faked.
+/// Where a Text's laid-out words go: at `anchor` by `alignment`, transformed, moved by `offset`,
+/// and drawn again `bold` points to the right when bold is faked.
 struct Placed {
-    corner: Pos2,
-    turn: Option<Turn>,
+    anchor: Pos2,
+    alignment: Align2,
+    transform: Option<Transform>,
+    /// How many times bigger than they are drawn the words are laid out, before the transform.
+    detail: f32,
     offset: Vec2,
     bold: Option<f32>,
 }
 
 impl Placed {
     fn paint(&self, painter: &Painter, galley: &Arc<Galley>) {
-        let nudges = std::iter::once(0.0).chain(self.bold);
-        for nudge in nudges {
-            let corner = self.corner + Vec2::new(nudge, 0.0);
-            let text = match self.turn {
-                // WHY: the bold nudge turns with the words; the shadow's offset does not, as the
-                // light it falls from stays put.
-                Some(turn) => TextShape::new(
-                    turn.point(corner) + self.offset,
-                    Arc::clone(galley),
-                    Color32::PLACEHOLDER,
-                )
-                .with_angle(turn.radians),
-                None => TextShape::new(
-                    corner + self.offset,
-                    Arc::clone(galley),
-                    Color32::PLACEHOLDER,
-                ),
-            };
-            painter.add(text);
+        // WHY: aligned lines are laid out around x = 0 (centred) or left of it (right), so the
+        // galley's own corner is taken off where its box goes.
+        let size = galley.size() / self.detail;
+        let corner = self.alignment.anchor_size(self.anchor, size).min
+            - galley.rect.min.to_vec2() / self.detail;
+        for nudge in std::iter::once(0.0).chain(self.bold) {
+            painter.add(self.words(corner + Vec2::new(nudge, 0.0), galley));
         }
     }
+
+    /// `galley` with its corner at `corner` before the transform.
+    // WHY: the bold nudge turns with the words; the shadow's offset does not, as the light it
+    // falls from stays put.
+    fn words(&self, corner: Pos2, galley: &Arc<Galley>) -> TextShape {
+        let plain =
+            |at: Pos2| TextShape::new(at + self.offset, Arc::clone(galley), Color32::PLACEHOLDER);
+        let Some(transform) = self.transform else {
+            return plain(corner);
+        };
+        if let Some(radians) = transform.only_turned() {
+            return plain(transform.point(corner)).with_angle(radians);
+        }
+        let to =
+            |point: Pos2| transform.point(corner + point.to_vec2() / self.detail) + self.offset;
+        let moved = Arc::new(moved_letters(galley, to));
+        TextShape::new(Pos2::ZERO, moved, Color32::PLACEHOLDER)
+    }
+}
+
+/// `galley` with every letter's corners put where `to` says. egui's own text can only be turned.
+fn moved_letters(galley: &Galley, to: impl Fn(Pos2) -> Pos2) -> Galley {
+    let mut moved = galley.clone();
+    moved.mesh_bounds = Rect::NOTHING;
+    for row in &mut moved.rows {
+        let corner = std::mem::take(&mut row.pos).to_vec2();
+        let visuals = &mut Arc::make_mut(&mut row.row).visuals;
+        visuals.mesh_bounds = Rect::NOTHING;
+        for vertex in &mut visuals.mesh.vertices {
+            vertex.pos = to(vertex.pos + corner);
+            visuals.mesh_bounds.extend_with(vertex.pos);
+        }
+        moved.mesh_bounds |= visuals.mesh_bounds;
+    }
+    moved
 }
 
 /// How far apart a faked bold draws its two copies: a twentieth of the size, at least half a
 /// point.
 fn bold_offset(size: f32) -> f32 {
     (size / 20.0).max(0.5)
-}
-
-impl Turn {
-    /// Where `point` ends up.
-    fn point(self, point: Pos2) -> Pos2 {
-        self.pivot + Rot2::from_angle(self.radians) * (point - self.pivot)
-    }
 }
 
 impl Paint {
@@ -331,11 +370,12 @@ impl Paint {
     }
 }
 
-/// `shapes` as one mesh, anti-aliased as egui would draw them.
-fn tessellate(painter: &Painter, shapes: Vec<Shape>) -> Mesh {
+/// `shapes` as one mesh, anti-aliased as egui would draw them `detail` times as big.
+fn tessellate(painter: &Painter, shapes: Vec<Shape>, detail: f32) -> Mesh {
     let options = painter.ctx().tessellation_options(|options| *options);
     // WHY: the font texture's size is only read for text, and these shapes hold none.
-    let mut tessellator = Tessellator::new(painter.pixels_per_point(), options, [1, 1], Vec::new());
+    let pixels_per_point = painter.pixels_per_point() * detail;
+    let mut tessellator = Tessellator::new(pixels_per_point, options, [1, 1], Vec::new());
     let mut mesh = Mesh::default();
     for shape in shapes {
         tessellator.tessellate_shape(shape, &mut mesh);
@@ -345,10 +385,10 @@ fn tessellate(painter: &Painter, shapes: Vec<Shape>) -> Mesh {
 
 /// The shapes that draw any primitive but a Text in `color`, without its outline: its areas if
 /// `filled`, and its lines. A Text needs the painter's fonts to be laid out, so it has none here:
-/// [`paint`] draws it.
-fn body(primitive: &Primitive, filled: bool, color: Color32) -> Vec<Shape> {
+/// [`paint`] draws it. It is drawn `detail` times as big.
+fn body(primitive: &Primitive, filled: bool, color: Color32, detail: f32) -> Vec<Shape> {
     match primitive {
-        Primitive::Figure { figure } => figure.body(filled, color),
+        Primitive::Figure { figure } => figure.body(filled, color, detail),
         Primitive::Ellipse { center, radius } if filled => {
             vec![Shape::ellipse_filled(
                 *center,
@@ -416,7 +456,7 @@ mod tests {
             filled: true,
             outline: None,
             opacity,
-            turn: None,
+            transform: None,
             shadow: None,
         }
     }
@@ -424,7 +464,7 @@ mod tests {
     /// What `layer`, without its outline, draws with a solid colour.
     fn drawn(layer: &Layer) -> Vec<Shape> {
         let color = faded(layer.paint.start_color(), layer.opacity);
-        body(&layer.primitive, layer.filled, color)
+        body(&layer.primitive, layer.filled, color, 1.0)
     }
 
     #[test]
@@ -443,16 +483,6 @@ mod tests {
         assert_eq!(ellipse.center, Pos2::new(10.0, 20.0));
         assert_eq!(ellipse.radius, Vec2::new(5.0, 3.0));
         assert_eq!(ellipse.fill, GREEN.gamma_multiply(0.5));
-    }
-
-    #[test]
-    fn a_quarter_turn_is_clockwise_around_its_pivot() {
-        let turn = Turn {
-            radians: std::f32::consts::FRAC_PI_2,
-            pivot: Pos2::new(10.0, 10.0),
-        };
-        let turned = turn.point(Pos2::new(30.0, 10.0));
-        assert!(turned.distance(Pos2::new(10.0, 30.0)) < 1e-4, "{turned:?}");
     }
 
     #[test]
@@ -772,5 +802,84 @@ mod tests {
         for line in &lines {
             assert!(line.right() <= anchor.x + 120.0 + 0.5, "{line:?}");
         }
+    }
+
+    /// A Text of `content` at size 20, resized by `x` and `y` around the point 100, 100 it is at.
+    fn resized_text(x: f32, y: f32) -> Layer {
+        let anchor = Pos2::new(100.0, 100.0);
+        let mut label = layer(
+            Primitive::Text {
+                anchor,
+                alignment: Align2::LEFT_TOP,
+                content: "Gold".to_owned(),
+                size: 20.0,
+                font: TextFont::default(),
+                shown: None,
+                wrap: f32::INFINITY,
+            },
+            1.0,
+        );
+        label.transform = Some(Transform {
+            x_axis: Vec2::new(x, 0.0),
+            y_axis: Vec2::new(0.0, y),
+            pivot: anchor,
+        });
+        label
+    }
+
+    fn letters(drawn: &[Shape]) -> Rect {
+        let [Shape::Text(text)] = drawn else {
+            panic!("not one text: {drawn:?}");
+        };
+        text.visual_bounding_rect()
+    }
+
+    #[test]
+    fn a_resized_text_grows_and_is_mirrored_around_its_pivot() {
+        let mut plain = resized_text(1.0, 1.0);
+        plain.transform = None;
+        let plain = letters(&painted(&plain));
+        let wide = letters(&painted(&resized_text(3.0, 1.0)));
+        let near = |a: f32, b: f32| (a - b).abs() < 3.0;
+        assert!(
+            near(wide.width(), plain.width() * 3.0),
+            "{wide:?} {plain:?}"
+        );
+        assert!(near(wide.height(), plain.height()), "{wide:?} {plain:?}");
+        let mirrored = letters(&painted(&resized_text(-1.0, 1.0)));
+        assert!(near(mirrored.left(), 200.0 - plain.right()), "{mirrored:?}");
+        assert!(painted(&resized_text(0.0, 1.0)).is_empty());
+    }
+
+    #[test]
+    fn a_resized_text_is_laid_out_in_few_sizes_and_never_too_big_or_too_small() {
+        assert_eq!(text_detail(1.0, 5000.0), 1.0);
+        assert_eq!(text_detail(2.0, 16.0), 2.0);
+        assert_eq!(text_detail(1.95, 16.0), text_detail(1.99, 16.0));
+        assert!(text_detail(100.0, 16.0) * 16.0 <= LARGEST_LETTERS);
+        assert!(text_detail(0.01, 16.0) * 16.0 >= SMALLEST_LETTERS);
+    }
+
+    #[test]
+    fn a_shape_made_bigger_keeps_its_soft_edge_as_thin_as_before() {
+        let mut dot = layer(
+            Primitive::Ellipse {
+                center: Pos2::ZERO,
+                radius: Vec2::splat(5.0),
+            },
+            1.0,
+        );
+        dot.transform = Some(Transform {
+            x_axis: Vec2::new(100.0, 0.0),
+            y_axis: Vec2::new(0.0, 100.0),
+            pivot: Pos2::ZERO,
+        });
+        let drawn = painted(&dot);
+        let [Shape::Mesh(mesh)] = drawn.as_slice() else {
+            panic!("not one mesh: {drawn:?}");
+        };
+        let reach = mesh.calc_bounds().width() / 2.0;
+        assert!((499.0..502.0).contains(&reach), "{reach}");
+        assert!(mesh.vertices.len() > 200, "smooth: {}", mesh.vertices.len());
     }
 }

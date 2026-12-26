@@ -4,7 +4,7 @@
 //!
 //! Wires are checked as they are added: an output into an input of the same type, one wire per
 //! input, no loops. Only a NeuroNode's Draw input takes any number of wires: they are its list of
-//! drawings, in the order of [`Graph::wires`], the first in front (D74). A Synapse, Engram or NeuroNode is in a graph at most once; to use one twice,
+//! drawings, in the order of [`Graph::wires`], the first in front (D74). A Synapse, Engram, Kinesis or NeuroNode is in a graph at most once; to use one twice,
 //! duplicate it.
 //!
 //! The Vizlet node is implied, never stored as a node: its layer pins are [`Graph::layers`], and
@@ -17,8 +17,8 @@ use std::num::NonZeroU16;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DeviceIdentity, DeviceNode, EngramId, Library, NeuroNodeId, OldSignalId, PinId, Replacement,
-    Signal, SignalKind, SourceSignal, SynapseId, SynapsePin, ValueType, replacement,
+    DeviceIdentity, DeviceNode, EngramId, KinesisId, Library, NeuroNodeId, OldSignalId, PinId,
+    Replacement, Signal, SignalKind, SourceSignal, SynapseId, SynapsePin, ValueType, replacement,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -83,6 +83,10 @@ pub enum Section {
     Draws,
     /// An Engram's LOOK.
     Look,
+    /// A Kinesis's TRANSFORM.
+    Transform,
+    /// A Kinesis's PIVOT.
+    Pivot,
     /// A device's AXES.
     Axes,
     /// A device's BUTTONS.
@@ -110,7 +114,7 @@ impl RowsView {
     }
 }
 
-/// What a node is. Synapses, Engrams and NeuroNodes are referred to by id; a device and a data
+/// What a node is. Synapses, Engrams, Kineses and NeuroNodes are referred to by id; a device and a data
 /// source's field are stored in the graph itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +125,7 @@ pub enum NodeKind {
     Source(SourceSignal),
     Synapse(SynapseId),
     Engram(EngramId),
+    Kinesis(KinesisId),
     NeuroNode(NeuroNodeId),
 }
 
@@ -129,8 +134,10 @@ pub enum NodeKind {
 #[serde(rename_all = "snake_case")]
 pub enum Port {
     /// The node's one fixed pin: a data source field's value, an Engram's visual object, a
-    /// Synapse's Draw output or a NeuroNode's Draw input.
+    /// Kinesis, a Synapse's Draw output or a NeuroNode's Draw input.
     Fixed,
+    /// Where a Synapse takes its one Kinesis, an input. It is no [`PinId`]: every Synapse has it.
+    Kinesis,
     /// One of a Synapse's own pins.
     Pin(PinId),
     /// One Signal of a device, an output.
@@ -168,6 +175,8 @@ pub enum PinType {
     Value(ValueType),
     /// An Engram, changed or not.
     Object,
+    /// What places, turns and resizes the drawings of a Synapse (D69).
+    Kinesis,
 }
 
 impl Graph {
@@ -195,7 +204,7 @@ impl Graph {
     ///
     /// # Errors
     ///
-    /// [`GraphError::AlreadyInGraph`] if the Synapse, Engram or NeuroNode is already in this graph.
+    /// [`GraphError::AlreadyInGraph`] if the Synapse, Engram, Kinesis or NeuroNode is already in this graph.
     pub fn add_node(
         &mut self,
         kind: NodeKind,
@@ -235,6 +244,24 @@ impl Graph {
             .iter()
             .filter(move |wire| wire.to == list)
             .map(|wire| wire.from)
+    }
+
+    /// The Kinesis plugged into the Synapse at `synapse`: its node.
+    pub fn kinesis_on(&self, synapse: NodeId) -> Option<NodeId> {
+        let socket = Endpoint {
+            node: synapse,
+            port: Port::Kinesis,
+        };
+        let wire = self.wires.iter().find(|wire| wire.to == socket)?;
+        Some(wire.from.node)
+    }
+
+    /// The Synapses the Kinesis at `kinesis` is plugged into.
+    pub fn synapses_of_kinesis(&self, kinesis: NodeId) -> impl Iterator<Item = NodeId> {
+        self.wires
+            .iter()
+            .filter(move |wire| wire.from.node == kinesis && wire.to.port == Port::Kinesis)
+            .map(|wire| wire.to.node)
     }
 
     /// Moves the drawing from `from` to place `to` in the list of the NeuroNode at `node`, the
@@ -386,7 +413,7 @@ impl Graph {
     }
 
     /// Takes a node out of this graph with its wires, its layer and its group membership. A
-    /// Synapse, Engram or NeuroNode stays in the library, to be used again.
+    /// Synapse, Engram, Kinesis or NeuroNode stays in the library, to be used again.
     ///
     /// # Errors
     ///
@@ -647,7 +674,7 @@ impl Graph {
         Some(graph)
     }
 
-    /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a
+    /// How a node is named in a message: a Synapse, Engram, Kinesis or NeuroNode by its name, a
     /// device by the user's name for it, else its model.
     pub fn label(&self, id: NodeId, library: &Library) -> String {
         let Some(node) = self.node(id) else {
@@ -663,6 +690,9 @@ impl Graph {
             NodeKind::Engram(item) => library
                 .engram(*item)
                 .map_or_else(|| format!("missing Engram {item}"), |e| e.name.clone()),
+            NodeKind::Kinesis(item) => library
+                .kinesis(*item)
+                .map_or_else(|| format!("missing Kinesis {item}"), |k| k.name.clone()),
             NodeKind::NeuroNode(item) => library
                 .neuronode(*item)
                 .map_or_else(|| format!("missing NeuroNode {item}"), |n| n.name.clone()),
@@ -698,13 +728,14 @@ impl Graph {
             }
             (NodeKind::Source(signal), Port::Fixed) => signal.value_type().map(PinType::Value),
             (NodeKind::Engram(_), Port::Fixed) => Some(PinType::Object),
+            (NodeKind::Kinesis(_), Port::Fixed) => Some(PinType::Kinesis),
             (NodeKind::Synapse(item), port) => {
                 let synapse = library
                     .synapse(*item)
                     .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
                 match port {
                     Port::Fixed => synapse.draws().then_some(PinType::Object),
-                    Port::Pin(_) | Port::Signal(..) | Port::Old(_) => None,
+                    Port::Kinesis | Port::Pin(_) | Port::Signal(..) | Port::Old(_) => None,
                 }
             }
             _ => None,
@@ -721,6 +752,7 @@ impl Graph {
             .ok_or(GraphError::UnknownNode(end.node))?;
         let found = match (&node.kind, end.port) {
             (NodeKind::NeuroNode(_), Port::Fixed) => Some(PinType::Object),
+            (NodeKind::Synapse(_), Port::Kinesis) => Some(PinType::Kinesis),
             (NodeKind::Synapse(item), Port::Pin(pin)) => {
                 let synapse = library
                     .synapse(*item)
@@ -773,7 +805,7 @@ fn value_of(kind: SignalKind) -> PinType {
 /// [`Graph::label`] names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphError {
-    /// A Synapse, Engram or NeuroNode used twice in one graph.
+    /// A Synapse, Engram, Kinesis or NeuroNode used twice in one graph.
     AlreadyInGraph {
         node: String,
     },
@@ -862,6 +894,7 @@ impl fmt::Display for PinType {
             PinType::Value(ValueType::Color) => "a colour",
             PinType::Value(ValueType::Text) => "text",
             PinType::Object => "an Engram",
+            PinType::Kinesis => "a Kinesis",
         })
     }
 }

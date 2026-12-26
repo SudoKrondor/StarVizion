@@ -3,6 +3,7 @@
 //! - A [`Synapse`] shapes Signals in StarCalc and, through its [`Slots`], moves and changes the
 //!   [`Engram`]s (stored drawings) wired into it (D26). An Engram's shape comes from a [`Preset`]
 //!   and has named settings (D33).
+//! - A [`Kinesis`] places, turns and resizes the drawings of the Synapses it is plugged into (D69).
 //! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws its list of drawings.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
 //!   and group. [`Graph::analyse`] works out the evaluation order, and Live or Static.
@@ -26,6 +27,7 @@ mod device_node;
 mod engram;
 mod graph;
 mod id;
+mod kinesis;
 mod library;
 mod name;
 mod naming;
@@ -44,15 +46,19 @@ pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
-    Anchor, AnchorError, Anchors, EndCaps, Engram, Gradient, GradientError, GradientStop,
-    LOOK_PROPERTIES, Line, Look, Paint, Path, Point, Setting, SettingError, SettingValue, Shadow,
-    Shape, ShapeKind, Text, TextAlignment, TextGrowth,
+    EndCaps, Engram, Gradient, GradientError, GradientStop, LOOK_PROPERTIES, Line, Look, Paint,
+    Path, Point, Setting, SettingError, SettingValue, Shadow, Shape, ShapeKind, Text,
+    TextAlignment, TextGrowth,
 };
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
     Port, RowsView, Section, Wire,
 };
-pub use id::{EngramId, NeuroNodeId, SynapseId, VizletId};
+pub use id::{EngramId, KinesisId, NeuroNodeId, SynapseId, VizletId};
+pub use kinesis::{
+    FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION,
+    FIELD_SCALE_X, FIELD_SCALE_Y, KINESIS_PROPERTIES, Kinesis, Units,
+};
 pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
@@ -66,9 +72,9 @@ pub use source::{
 };
 pub use synapse::{
     FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION,
-    FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, Local, PinId, RowInput, SettingSlot, Slots,
-    Synapse, SynapsePin, Units, ValueInput, ValueType,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
+    FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, ValueInput,
+    ValueType,
 };
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,

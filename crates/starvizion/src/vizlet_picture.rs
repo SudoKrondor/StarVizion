@@ -13,8 +13,10 @@ use starvizion_model::{
     TextAlignment, TextGrowth, Vizlet,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Layer, Outline, Primitive, Shadow, TextFont, Turn,
+    Caps, Dashes, Form, GradientStop, Layer, Outline, Primitive, Shadow, TextFont, Transform,
 };
+
+use crate::placement::{Moved, Placement};
 
 /// The most sides, points or ticks a shape is drawn with.
 // WHY: a count driven by a Synapse could run away to millions and stall the window's drawing
@@ -47,27 +49,24 @@ pub struct TypeWriter {
 }
 
 /// An Engram on its way to a window, as the Synapses before it left it: its stored values with
-/// the driven ones replaced, and where its size anchor sits.
+/// the driven ones replaced, and where it goes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawnEngram {
     pub engram: Engram,
-    /// Logical pixels right of the window's centre. May lie past the edge between Synapses; only
-    /// drawing stops it there.
-    pub x: f64,
-    /// Logical pixels below the window's centre.
-    pub y: f64,
-    /// Degrees, clockwise, around the Engram's pivot.
-    pub rotation: f64,
+    /// Where its pivot is, and how it is turned and resized around that: the Kinesis of the Synapse
+    /// it is wired into.
+    pub place: Placement,
+    /// What the Kineses of later Synapses did to the picture it is in.
+    pub moved: Moved,
 }
 
 impl DrawnEngram {
-    /// As stored: centred, not turned.
+    /// As stored: centred, not turned, at its own size.
     pub fn stored(engram: Engram) -> DrawnEngram {
         DrawnEngram {
             engram,
-            x: 0.0,
-            y: 0.0,
-            rotation: 0.0,
+            place: Placement::CENTRED,
+            moved: Moved::NOT,
         }
     }
 }
@@ -103,68 +102,78 @@ fn typewriter_speed(engram: &Engram) -> Option<f64> {
     typing.then(|| f64::from(number(engram, "TypeWriterSpeed")))
 }
 
-/// `drawn` in a window whose centre is `half` from its top left corner. Its size anchor stops at
-/// the window's edge, whatever its Synapses said (Alan, 2026-12-12).
+/// `drawn` in a window whose centre is `half` from its top left corner. Its pivot stops at the
+/// window's edge, whatever its Synapses said (Alan, 2026-12-12).
 fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
-    let from_centre = Vec2::new(to_f32(drawn.x), to_f32(drawn.y)).clamp(-half, half);
-    let anchor_at = half.to_pos2() + from_centre;
-    let mut layer = layer(&drawn.engram, anchor_at)?;
-    if let Primitive::Text {
-        anchor,
-        alignment,
-        size,
-        wrap,
-        ..
-    } = &mut layer.primitive
-    {
-        let (left, right) = text_box(&drawn.engram, anchor.x, *size, half.x * 2.0);
-        anchor.x = match alignment.x() {
-            Align::Min => left,
-            Align::Center => (left + right) / 2.0,
-            Align::Max => right,
-        };
-        *wrap = right - left;
-    }
-    let degrees = drawn.rotation.rem_euclid(360.0);
-    if degrees != 0.0 {
-        layer.turn = Some(Turn {
-            radians: to_f32(degrees).to_radians(),
-            pivot: pivot_at(&drawn.engram, anchor_at),
+    let place = &drawn.place;
+    let [x, y] = drawn.moved.point([place.x, place.y]);
+    let from_centre = Vec2::new(to_f32(x), to_f32(y)).clamp(-half, half);
+    let pivot_at = half.to_pos2() + from_centre;
+    let mut layer = layer(&drawn.engram, place, pivot_at)?;
+    place_text(&mut layer.primitive, drawn, pivot_at, half.x * 2.0);
+    let turned = drawn.moved.after(&place.turn_and_scale());
+    if !turned.keeps_shapes() {
+        let axis = |[x, y]: [f64; 2]| Vec2::new(to_f32(x), to_f32(y));
+        layer.transform = Some(Transform {
+            x_axis: axis(turned.x_axis),
+            y_axis: axis(turned.y_axis),
+            pivot: pivot_at,
         });
     }
     Some(layer)
 }
 
-/// The left and right edges of a Text's box (D57): `WrapWidth` wide, or the window's width when
-/// it is 0, placed at `x` by the Engram's size anchor as any shape is, and stopped at the
+/// Puts a Text's lines in its box (D57) in a window `window` wide; any other shape stays as it is.
+///
+/// WHY: the box is worked out as large as it is drawn, so a Text made bigger wraps sooner and its
+/// words stay in the window. Its place and width are then handed on as they are before the scale.
+fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, pivot_at: Pos2, window: f32) {
+    let Primitive::Text {
+        anchor,
+        alignment,
+        size,
+        wrap,
+        ..
+    } = primitive
+    else {
+        return;
+    };
+    let scale = to_f32(drawn.place.scale_x);
+    if scale == 0.0 {
+        return;
+    }
+    let edges = text_box(drawn, pivot_at.x, *size * scale.abs(), window);
+    let unscaled = |x: f32| pivot_at.x + (x - pivot_at.x) / scale;
+    let (one, other) = (unscaled(edges.0), unscaled(edges.1));
+    let (left, right) = (one.min(other), one.max(other));
+    anchor.x = match alignment.x() {
+        Align::Min => left,
+        Align::Center => (left + right) / 2.0,
+        Align::Max => right,
+    };
+    *wrap = right - left;
+}
+
+/// The left and right edges of a Text's box as it is drawn (D57): `WrapWidth` wide, or the
+/// window's width when it is 0, with its pivot's X at `x` as any shape's, and stopped at the
 /// window's edges. Its lines are aligned left, centre or right inside it and wrap at its edges.
-/// Never narrower than the font size, so a word still shows a letter to a line.
-fn text_box(engram: &Engram, x: f32, size: f32, window: f32) -> (f32, f32) {
-    let asked = number(engram, "WrapWidth");
+/// Never narrower than the font `size`, so a word still shows a letter to a line.
+fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
+    let scale = to_f32(drawn.place.scale_x);
+    let asked = number(&drawn.engram, "WrapWidth") * scale.abs();
     let width = if asked > 0.0 { asked } else { window };
-    // WHY: the size anchor runs from -1 (the box's left edge on X) to 1 (its right edge).
-    let anchor = to_f32(engram.anchors.size.x());
-    let left = (x - width * (anchor + 1.0) / 2.0).max(0.0);
+    // WHY: the pivot runs from -1 (the box's left edge) to 1 (its right edge); mirrored, the box
+    // lies on the other side of it.
+    let pivot = to_f32(drawn.place.pivot_x) * scale.signum();
+    let left = (x - width * (pivot + 1.0) / 2.0).max(0.0);
     let right = (left + width).min(window);
     let left = left.min(right - size).max(0.0);
     (left, right.max(left + size))
 }
 
-/// Where the rotation pivot of `engram` is with its size anchor at `anchor_at`.
-fn pivot_at(engram: &Engram, anchor_at: Pos2) -> Pos2 {
-    let bounds = match engram.shape() {
-        Shape::Ellipse | Shape::Rectangle => Rect::from_center_size(Pos2::ZERO, box_size(engram)),
-        // WHY: a text's box is known only once egui lays it out, so it turns where it is placed.
-        Shape::TextBox(_) | Shape::TextCanvas(_) => return anchor_at,
-        shape => form(engram, shape).bounds(),
-    };
-    let (size, pivot) = (engram.anchors.size, engram.anchors.pivot());
-    let apart = Vec2::new(to_f32(pivot.x() - size.x()), to_f32(pivot.y() - size.y()));
-    anchor_at + apart * bounds.size() / 2.0
-}
-
-/// How `engram` is drawn with its size anchor at `center`; `None` if it is not shown.
-fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
+/// How `engram` is drawn with the pivot of `place` at `pivot_at`, not turned or resized yet; `None`
+/// if it is not shown.
+fn layer(engram: &Engram, place: &Placement, pivot_at: Pos2) -> Option<Layer> {
     let look = &engram.look;
     if !look.shown {
         return None;
@@ -173,7 +182,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         Shape::Ellipse => {
             let size = box_size(engram);
             Primitive::Ellipse {
-                center: box_around(engram, center, size).center(),
+                center: box_around(place, pivot_at, size).center(),
                 radius: size / 2.0,
             }
         }
@@ -185,14 +194,14 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
                 0.0
             };
             Primitive::Rectangle {
-                rect: box_around(engram, center, size),
+                rect: box_around(place, pivot_at, size),
                 corner_radius,
             }
         }
         // WHY: a text's box is known only once egui lays it out, so its alignment places it at
-        // the centre instead of its anchor (Krondor, 2026-12-11).
+        // the pivot (Krondor, 2026-12-11), and the pivot's Y says nothing.
         Shape::TextBox(text) | Shape::TextCanvas(text) => Primitive::Text {
-            anchor: center,
+            anchor: pivot_at,
             alignment: text_alignment(text.alignment, text.grows),
             content: text.content.clone(),
             size: number(engram, "FontSize"),
@@ -207,7 +216,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         shape => {
             let form = form(engram, shape);
             Primitive::Figure {
-                figure: form.figure(origin_for(engram, center, form.bounds())),
+                figure: form.figure(origin_for(place, pivot_at, form.bounds())),
             }
         }
     };
@@ -217,7 +226,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         filled: look.fill,
         outline: look.outline.then(|| outline(look)),
         opacity: to_f32(look.opacity),
-        turn: None,
+        transform: None,
         shadow: look.shadow.map(|shadow| Shadow {
             offset: Vec2::new(to_f32(shadow.x), to_f32(shadow.y)),
             color: color32(shadow.color),
@@ -340,20 +349,19 @@ fn box_size(engram: &Engram) -> Vec2 {
     Vec2::new(number(engram, "Width"), number(engram, "Height"))
 }
 
-/// The box of `size` whose size anchor is at `anchor_at`: an anchor of −1, 0 (the left edge's
-/// middle) puts the box to the right of it.
-fn box_around(engram: &Engram, anchor_at: Pos2, size: Vec2) -> Rect {
+/// The box of `size` whose pivot is at `pivot_at`: a pivot of −1, 0 (the left edge's middle) puts
+/// the box to the right of it.
+fn box_around(place: &Placement, pivot_at: Pos2, size: Vec2) -> Rect {
     let centred = Rect::from_center_size(Pos2::ZERO, size);
-    Rect::from_center_size(origin_for(engram, anchor_at, centred), size)
+    Rect::from_center_size(origin_for(place, pivot_at, centred), size)
 }
 
-/// Where a shape's own origin goes so that its size anchor, on `bounds` (its box around that
-/// origin), lands at `anchor_at`.
-fn origin_for(engram: &Engram, anchor_at: Pos2, bounds: Rect) -> Pos2 {
-    let anchor = engram.anchors.size;
-    let on_box =
-        bounds.center() + Vec2::new(to_f32(anchor.x()), to_f32(anchor.y())) * bounds.size() / 2.0;
-    anchor_at - on_box.to_vec2()
+/// Where a shape's own origin goes so that its pivot, on `bounds` (its box around that origin) or
+/// outside it, lands at `pivot_at`.
+fn origin_for(place: &Placement, pivot_at: Pos2, bounds: Rect) -> Pos2 {
+    let pivot = Vec2::new(to_f32(place.pivot_x), to_f32(place.pivot_y));
+    let on_box = bounds.center() + pivot * bounds.size() / 2.0;
+    pivot_at - on_box.to_vec2()
 }
 
 fn outline(look: &Look) -> Outline {
@@ -460,7 +468,7 @@ fn text_alignment(alignment: TextAlignment, grows: TextGrowth) -> Align2 {
 
 #[cfg(test)]
 mod tests {
-    use starvizion_model::{Anchor, PRESETS, Preset, WindowPosition, WindowSettings, WindowSize};
+    use starvizion_model::{PRESETS, Preset, WindowPosition, WindowSettings, WindowSize};
 
     use super::*;
 
@@ -504,12 +512,27 @@ mod tests {
     /// A circle of radius 10 in the 300 × 200 window.
     fn drawn(x: f64, y: f64) -> Layer {
         let drawn = DrawnEngram {
-            x,
-            y,
+            place: at(x, y),
             ..DrawnEngram::stored(circle(10.0))
         };
         let vizlet = Vizlet::new("Test", "", window());
         picture(&vizlet, std::iter::once(&drawn)).layers.remove(0)
+    }
+
+    fn at(x: f64, y: f64) -> Placement {
+        Placement {
+            x,
+            y,
+            ..Placement::CENTRED
+        }
+    }
+
+    fn pivoted(pivot_x: f64, pivot_y: f64) -> Placement {
+        Placement {
+            pivot_x,
+            pivot_y,
+            ..Placement::CENTRED
+        }
     }
 
     fn center_of(layer: &Layer) -> Pos2 {
@@ -545,16 +568,96 @@ mod tests {
     fn an_engram_turns_around_its_pivot() {
         let mut bar = DrawnEngram::stored(engram("Bar", Rgba::WHITE));
         let half = CENTER.to_vec2();
-        assert_eq!(drawn_layer(&bar, half).unwrap().turn, None);
+        assert_eq!(drawn_layer(&bar, half).unwrap().transform, None);
 
-        bar.rotation = 450.0;
-        let turn = drawn_layer(&bar, half).unwrap().turn.unwrap();
-        assert_eq!(turn.radians, std::f32::consts::FRAC_PI_2);
-        assert_eq!(turn.pivot, CENTER, "the pivot follows the size anchor");
+        // Its right end, then a needle's point outside the box.
+        for (pivot_x, centre) in [(1.0, -50.0), (-2.0, 100.0)] {
+            bar.place = Placement {
+                rotation: 450.0,
+                ..pivoted(pivot_x, 0.0)
+            };
+            let layer = drawn_layer(&bar, half).unwrap();
+            let Primitive::Rectangle { rect, .. } = layer.primitive else {
+                panic!("{:?}", layer.primitive);
+            };
+            assert_eq!(rect.center(), CENTER + Vec2::new(centre, 0.0));
+            let turned = layer.transform.unwrap();
+            assert_eq!(turned.pivot, CENTER);
+            let now = turned.point(rect.center());
+            assert!((now - (CENTER + Vec2::new(0.0, centre))).length() < 1e-3);
+        }
+    }
 
-        bar.engram.anchors.pivot = Some(Anchor::new(1.0, 0.0).unwrap());
-        let turn = drawn_layer(&bar, half).unwrap().turn.unwrap();
-        assert_eq!(turn.pivot, CENTER + Vec2::new(100.0, 0.0), "its right end");
+    #[test]
+    fn scale_grows_a_drawing_away_from_its_pivot() {
+        let mut bar = DrawnEngram::stored(engram("Bar", Rgba::WHITE));
+        bar.place = Placement {
+            scale_x: 1.5,
+            ..pivoted(-1.0, 0.0)
+        };
+        let layer = drawn_layer(&bar, CENTER.to_vec2()).unwrap();
+        let Primitive::Rectangle { rect, .. } = layer.primitive else {
+            panic!("{:?}", layer.primitive);
+        };
+        let transform = layer.transform.unwrap();
+        assert_eq!(transform.point(rect.left_center()), CENTER);
+        let right = CENTER + Vec2::new(150.0, 0.0);
+        assert_eq!(transform.point(rect.right_center()), right);
+    }
+
+    #[test]
+    fn a_picture_moved_by_a_later_synapse_takes_its_pivot_along_as_far_as_the_edge() {
+        let mut dot = DrawnEngram::stored(circle(10.0));
+        dot.place = at(50.0, 0.0);
+        dot.moved = Placement {
+            rotation: 90.0,
+            ..at(0.0, 20.0)
+        }
+        .turn_and_scale();
+        let half = CENTER.to_vec2();
+        let layer = drawn_layer(&dot, half).unwrap();
+        assert_eq!(center_of(&layer).round(), Pos2::new(150.0, 150.0));
+        dot.place = at(500.0, 0.0);
+        let layer = drawn_layer(&dot, half).unwrap();
+        assert_eq!(center_of(&layer).round(), Pos2::new(150.0, 200.0));
+    }
+
+    #[test]
+    fn a_scaled_text_keeps_its_words_in_the_window() {
+        for scale_x in [3.0, -3.0, 0.5] {
+            for (alignment, x) in [
+                (TextAlignment::Left, 100.0),
+                (TextAlignment::Center, 0.0),
+                (TextAlignment::Right, -140.0),
+            ] {
+                let mut label = engram("Text box", Rgba::WHITE);
+                label.text_mut().unwrap().alignment = alignment;
+                let label = DrawnEngram {
+                    place: Placement {
+                        scale_x,
+                        ..at(x, 0.0)
+                    },
+                    ..DrawnEngram::stored(label)
+                };
+                let layer = drawn_layer(&label, CENTER.to_vec2()).unwrap();
+                let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
+                    panic!("{:?}", layer.primitive);
+                };
+                let left = match alignment {
+                    TextAlignment::Left => anchor.x,
+                    TextAlignment::Center => anchor.x - wrap / 2.0,
+                    TextAlignment::Right => anchor.x - wrap,
+                };
+                let transform = layer.transform.unwrap();
+                for edge in [left, left + wrap] {
+                    let x = transform.point(Pos2::new(edge, 100.0)).x;
+                    assert!(
+                        (-0.01..=300.01).contains(&x),
+                        "{alignment:?} {scale_x}: {x}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -567,9 +670,9 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_grows_from_its_size_anchor_at_the_left_end() {
+    fn a_bar_with_its_pivot_at_the_left_end_grows_to_the_right() {
         let bar = engram("Bar", Rgba::opaque(0, 255, 0));
-        let layer = layer(&bar, CENTER).unwrap();
+        let layer = layer(&bar, &pivoted(-1.0, 0.0), CENTER).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -589,8 +692,7 @@ mod tests {
         capsule.look.fill = false;
         capsule.look.outline = true;
         capsule.look.outline_thickness = 3.0;
-        capsule.anchors.size = Anchor::new(1.0, 1.0).unwrap();
-        let layer = layer(&capsule, CENTER).unwrap();
+        let layer = layer(&capsule, &pivoted(1.0, 1.0), CENTER).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -605,7 +707,7 @@ mod tests {
     #[test]
     fn a_text_is_placed_at_the_centre_at_its_font_size() {
         let label = engram("Text box", Rgba::WHITE);
-        let layer = layer(&label, CENTER).unwrap();
+        let layer = layer(&label, &Placement::CENTRED, CENTER).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Text {
@@ -621,9 +723,9 @@ mod tests {
     }
 
     #[test]
-    fn a_texts_box_is_the_window_or_its_wrap_width_placed_by_its_size_anchor() {
+    fn a_texts_box_is_the_window_or_its_wrap_width_placed_by_its_pivot() {
         for preset in ["Text box", "Text canvas"] {
-            let mut label = engram(preset, Rgba::WHITE);
+            let mut label = DrawnEngram::stored(engram(preset, Rgba::WHITE));
             assert_eq!(
                 text_box(&label, 150.0, 16.0, 300.0),
                 (0.0, 300.0),
@@ -634,13 +736,13 @@ mod tests {
                 (100.0, 300.0),
                 "stopped at the window's edge"
             );
-            for setting in label.settings_mut() {
+            for setting in label.engram.settings_mut() {
                 if setting.name() == "WrapWidth" {
                     setting.set(SettingValue::Number(100.0)).unwrap();
                 }
             }
             assert_eq!(text_box(&label, 150.0, 16.0, 300.0), (100.0, 200.0));
-            label.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
+            label.place = pivoted(-1.0, 0.0);
             assert_eq!(
                 text_box(&label, 150.0, 16.0, 300.0),
                 (150.0, 250.0),
@@ -666,9 +768,8 @@ mod tests {
             let placed = |label: &Engram| {
                 let drawn = DrawnEngram {
                     engram: label.clone(),
-                    x: 0.0,
-                    y: 0.0,
-                    rotation: 0.0,
+                    place: Placement::CENTRED,
+                    moved: Moved::NOT,
                 };
                 let layer = drawn_layer(&drawn, Vec2::new(150.0, 100.0)).unwrap();
                 let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
@@ -701,7 +802,7 @@ mod tests {
                 setting.set(value).unwrap();
             }
             label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
-            let layer = layer(&label, CENTER).unwrap();
+            let layer = layer(&label, &Placement::CENTRED, CENTER).unwrap();
             let Primitive::Text { font, .. } = &layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -749,17 +850,17 @@ mod tests {
         disc.look.fill_alpha = 0.2;
         disc.look.outline_alpha = 0.4;
 
-        let drawn = layer(&disc, CENTER).unwrap();
+        let drawn = layer(&disc, &Placement::CENTRED, CENTER).unwrap();
         assert!(drawn.filled);
         assert_eq!(drawn.paint, solid(0xFF, 0, 0, 51));
         assert_eq!(drawn.outline.unwrap().paint, solid(0xFF, 0, 0, 102));
 
         disc.look.color = Paint::Solid(Rgba::opaque(0, 0xFF, 0));
-        let drawn = layer(&disc, CENTER).unwrap();
+        let drawn = layer(&disc, &Placement::CENTRED, CENTER).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0xFF, 0, 102));
 
         disc.look.outline_color = Some(Rgba::opaque(0, 0, 0xFF));
-        let drawn = layer(&disc, CENTER).unwrap();
+        let drawn = layer(&disc, &Placement::CENTRED, CENTER).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0, 0xFF, 102));
     }
 
@@ -767,8 +868,8 @@ mod tests {
     fn every_preset_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
-            let layer =
-                layer(&engram, CENTER).unwrap_or_else(|| panic!("{} is not drawn", preset.name()));
+            let layer = layer(&engram, &Placement::CENTRED, CENTER)
+                .unwrap_or_else(|| panic!("{} is not drawn", preset.name()));
             if let Primitive::Figure { figure, .. } = &layer.primitive {
                 let drawn = figure.areas.len() + figure.strokes.len();
                 assert!(drawn > 0, "{} draws nothing", preset.name());
@@ -776,11 +877,79 @@ mod tests {
         }
     }
 
+    /// What `drawn` paints in the 300 × 200 window: how many vertices, then the sums of their X and Y,
+    /// plain and weighted by their place in the list.
+    fn painted(drawn: &DrawnEngram) -> [f64; 5] {
+        let layer = drawn_layer(drawn, CENTER.to_vec2()).unwrap();
+        let context = eframe::egui::Context::default();
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
+            starvizion_render::paint(ui.painter(), &layer, &starvizion_render::Face::bundled);
+        });
+        output.textures_delta.clear();
+        let meshes = context.tessellate(output.shapes, output.pixels_per_point);
+        let vertices = meshes.iter().flat_map(|mesh| match &mesh.primitive {
+            eframe::epaint::Primitive::Mesh(mesh) => mesh.vertices.as_slice(),
+            eframe::epaint::Primitive::Callback(_) => &[],
+        });
+        let mut sums = [0.0; 5];
+        for (at, vertex) in vertices.enumerate() {
+            let (x, y) = (f64::from(vertex.pos.x), f64::from(vertex.pos.y));
+            let weight = (at % 97) as f64;
+            for (sum, more) in sums.iter_mut().zip([1.0, x, y, x * weight, y * weight]) {
+                *sum += more;
+            }
+        }
+        sums
+    }
+
+    /// `engram` a little off the centre, turned by `degrees`.
+    fn off_centre(engram: Engram, degrees: f64) -> DrawnEngram {
+        DrawnEngram {
+            place: Placement {
+                x: 20.0,
+                y: 10.0,
+                rotation: degrees,
+                ..Placement::CENTRED
+            },
+            ..DrawnEngram::stored(engram)
+        }
+    }
+
+    // WHY: `drawn_presets.txt` was written by the drawing code as it was before Kinesis (Refactor 9), so a
+    // preset that is not scaled is drawn as it always was.
     #[test]
-    fn a_shape_is_placed_by_its_size_anchor_on_its_box() {
-        let mut triangle = engram("Triangle", Rgba::WHITE);
-        triangle.anchors.size = Anchor::new(-1.0, -1.0).unwrap();
-        let layer = layer(&triangle, CENTER).unwrap();
+    fn every_preset_is_drawn_as_before_kinesis() {
+        let mut lines = include_str!("drawn_presets.txt").lines();
+        for preset in PRESETS {
+            for degrees in [0.0, 30.0] {
+                let mut engram = engram(preset.name(), Rgba::WHITE);
+                engram.look.outline = true;
+                engram.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
+                let mut drawn = off_centre(engram, degrees);
+                if preset.name() == "Bar" {
+                    // WHY: a Bar's anchor was its left end; the pivot of its Kinesis is now.
+                    drawn.place.pivot_x = -1.0;
+                }
+                let now = painted(&drawn);
+                let line = lines.next().unwrap_or_default();
+                let before: Vec<f64> = (line.rsplit(':').next().unwrap_or_default())
+                    .split_whitespace()
+                    .map(|number| number.parse().unwrap())
+                    .collect();
+                let same = before.len() == now.len()
+                    && before
+                        .iter()
+                        .zip(now)
+                        .all(|(before, now)| (before - now).abs() <= now.abs() * 1e-5 + 0.01);
+                assert!(same, "{} at {degrees}: {now:?}, was {line}", preset.name());
+            }
+        }
+    }
+
+    #[test]
+    fn a_shape_is_placed_by_its_pivot_on_its_box() {
+        let triangle = engram("Triangle", Rgba::WHITE);
+        let layer = layer(&triangle, &pivoted(-1.0, -1.0), CENTER).unwrap();
         let expected = Form::Triangle {
             width: 40.0,
             height: 40.0,
@@ -793,7 +962,7 @@ mod tests {
     #[test]
     fn a_star_is_centred_on_its_full_circle() {
         let star = engram("Star", Rgba::WHITE);
-        let layer = layer(&star, CENTER).unwrap();
+        let layer = layer(&star, &Placement::CENTRED, CENTER).unwrap();
         let expected = Form::Star {
             points: 5,
             outer_radius: 20.0,

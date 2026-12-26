@@ -17,8 +17,8 @@ pub(crate) enum TokenKind {
     Color(Color),
     Text(String),
     Name(String),
-    /// `engram.<name>`, holding the name after the dot.
-    EngramField(String),
+    /// `engram.<name>` or `kinesis.<name>`, holding the name after the dot.
+    Field(FieldOwner, String),
     Plus,
     Minus,
     Star,
@@ -50,7 +50,8 @@ impl TokenKind {
             Self::Color(_) => "a color",
             Self::Text(_) => "text",
             Self::Name(_) => "a name",
-            Self::EngramField(_) => "an Engram's value",
+            Self::Field(FieldOwner::Engram, _) => "an Engram's value",
+            Self::Field(FieldOwner::Kinesis, _) => "a Kinesis's value",
             Self::Plus => "`+`",
             Self::Minus => "`-`",
             Self::Star => "`*`",
@@ -164,7 +165,7 @@ impl Lexer<'_> {
         self.eat_name_chars();
         let name = &self.source[start..self.pos];
         if self.peek() == Some('.') {
-            return self.engram_field(name, start);
+            return self.field(name, start);
         }
         Ok(match name {
             "true" => TokenKind::Bool(true),
@@ -173,15 +174,16 @@ impl Lexer<'_> {
         })
     }
 
-    /// `engram.<name>`, the only name a `.` may follow (D33). The lexer is at the `.`.
-    fn engram_field(&mut self, name: &str, start: usize) -> Result<TokenKind, ParseError> {
+    /// `engram.<name>` or `kinesis.<name>`, the only names a `.` may follow (D33, D69). The lexer
+    /// is at the `.`.
+    fn field(&mut self, name: &str, start: usize) -> Result<TokenKind, ParseError> {
         self.pos += 1;
-        if name != ENGRAM {
+        let Some(owner) = FieldOwner::named(name) else {
             return Err(self.error(ParseErrorKind::DotAfterName, start));
-        }
+        };
         let field_start = self.pos;
         if !self.peek().is_some_and(is_name_start) {
-            return Err(self.error(ParseErrorKind::MissingEngramField, start));
+            return Err(self.error(ParseErrorKind::MissingField(owner), start));
         }
         self.eat_name_chars();
         if self.peek() == Some('.') {
@@ -189,7 +191,7 @@ impl Lexer<'_> {
             return Err(self.error(ParseErrorKind::DotAfterName, start));
         }
         let field = self.source[field_start..self.pos].to_owned();
-        Ok(TokenKind::EngramField(field))
+        Ok(TokenKind::Field(owner, field))
     }
 
     fn color(&mut self) -> Result<TokenKind, ParseError> {
@@ -306,8 +308,38 @@ impl Lexer<'_> {
     }
 }
 
-/// The name that starts `engram.<name>`: the value a slot's Engram came in with.
-pub(crate) const ENGRAM: &str = "engram";
+/// What a slot reads a value of with a `.`, as it came in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldOwner {
+    /// The Engram the slot runs for: `engram.Width`.
+    Engram,
+    /// The Kinesis plugged into the Synapse: `kinesis.PositionX`.
+    Kinesis,
+}
+
+impl FieldOwner {
+    /// The name before the `.`.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Engram => "engram",
+            Self::Kinesis => "kinesis",
+        }
+    }
+
+    pub(crate) fn named(name: &str) -> Option<FieldOwner> {
+        [Self::Engram, Self::Kinesis]
+            .into_iter()
+            .find(|owner| owner.name() == name)
+    }
+
+    /// A field most of them have, for an example in an error message.
+    pub(crate) fn example(self) -> &'static str {
+        match self {
+            Self::Engram => "engram.Width",
+            Self::Kinesis => "kinesis.PositionX",
+        }
+    }
+}
 
 /// Whether `text` is one whole StarCalc name, as the lexer would read it.
 pub(crate) fn is_name(text: &str) -> bool {
@@ -567,13 +599,13 @@ mod tests {
     }
 
     #[test]
-    fn engram_fields() {
+    fn engram_and_kinesis_fields() {
         assert_eq!(
-            kinds("engram.Width*engram._x2 engram"),
+            kinds("engram.Width*kinesis._x2 engram"),
             [
-                TokenKind::EngramField("Width".to_owned()),
+                TokenKind::Field(FieldOwner::Engram, "Width".to_owned()),
                 TokenKind::Star,
-                TokenKind::EngramField("_x2".to_owned()),
+                TokenKind::Field(FieldOwner::Kinesis, "_x2".to_owned()),
                 name("engram"),
             ]
         );
@@ -586,15 +618,16 @@ mod tests {
     }
 
     #[test]
-    fn a_dot_follows_only_engram() {
+    fn a_dot_follows_only_engram_and_kinesis() {
+        let missing = ParseErrorKind::MissingField;
         let cases = [
             ("a.b", ParseErrorKind::DotAfterName, 0, 2),
             ("1 + Axis1.x", ParseErrorKind::DotAfterName, 4, 10),
             ("a.5", ParseErrorKind::DotAfterName, 0, 2),
             ("engram.Width.x", ParseErrorKind::DotAfterName, 0, 13),
-            ("engram.", ParseErrorKind::MissingEngramField, 0, 7),
-            ("engram. Width", ParseErrorKind::MissingEngramField, 0, 7),
-            ("engram.2", ParseErrorKind::MissingEngramField, 0, 7),
+            ("engram.", missing(FieldOwner::Engram), 0, 7),
+            ("engram. Width", missing(FieldOwner::Engram), 0, 7),
+            ("kinesis.2", missing(FieldOwner::Kinesis), 0, 8),
         ];
         for (source, kind, start, end) in cases {
             assert_eq!(lex_error(source), (kind, Span::new(start, end)), "{source}");

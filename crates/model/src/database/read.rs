@@ -1,26 +1,26 @@
 //! Reading what is saved: the list of Vizlets, which are on, and one Vizlet with every part of
 //! it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, OLD_SIGNAL, PIN};
+use super::write::{FIXED, KINESIS, OLD_SIGNAL, PIN};
 use super::{DatabaseError, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::PinId;
 use crate::{
-    Anchor, Anchors, CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
-    GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Line, Local, Look,
-    ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point, Port, Rgba,
-    RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, SourceSignal,
-    Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize, Wire,
+    CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId, GameModeId,
+    Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, Kinesis, KinesisId, Line,
+    Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Path, Point, Port,
+    Rgba, RowInput, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots,
+    SourceSignal, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary,
+    WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -61,6 +61,7 @@ pub(super) fn vizlet(
         vizlet: vizlet_row(connection, id, item)?,
         synapses: Vec::new(),
         engrams: Vec::new(),
+        kineses: Vec::new(),
         neuronodes: Vec::new(),
     };
     let mut problems = Vec::new();
@@ -295,6 +296,7 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
     let port: String = row.get(column)?;
     Ok(match port.as_str() {
         FIXED => Port::Fixed,
+        KINESIS => Port::Kinesis,
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
         OLD_SIGNAL => Port::Old(OldSignalId(row.get(column + 1)?)),
         other => {
@@ -312,7 +314,7 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Reads the node, and puts the Synapse, Engram or NeuroNode it is into `whole`.
+    /// Reads the node, and puts the Synapse, Engram, Kinesis or NeuroNode it is into `whole`.
     fn node(&self, row: &NodeRow, whole: &mut WholeVizlet) -> Result<Node, RowError> {
         let part = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
         let name = &row.name;
@@ -328,6 +330,11 @@ impl Place<'_> {
                 let id = EngramId(part()?);
                 whole.engrams.push(self.engram(id, name)?);
                 NodeKind::Engram(id)
+            }
+            "kinesis" => {
+                let id = KinesisId(part()?);
+                whole.kineses.push(self.kinesis(id, name)?);
+                NodeKind::Kinesis(id)
             }
             "neuronode" => {
                 let id = NeuroNodeId(part()?);
@@ -462,13 +469,9 @@ impl Place<'_> {
                 expression: row.get(1)?,
             })
         })?;
-        let mut slots = self.slots()?;
-        let columns = "SELECT x_units, y_units, next_pin FROM synapses";
-        let next_pin = self.one(columns, "node", |row| {
-            slots.x_units = word(row, 0)?;
-            slots.y_units = word(row, 1)?;
-            Ok(row.get(2)?)
-        })?;
+        let slots = self.slots()?;
+        let columns = "SELECT next_pin FROM synapses";
+        let next_pin = self.one(columns, "node", |row| Ok(row.get(0)?))?;
         Ok(Synapse {
             id,
             name: name.to_owned(),
@@ -480,7 +483,7 @@ impl Place<'_> {
         })
     }
 
-    /// The formulas and the plugged rows; the units are still to be filled in.
+    /// The formulas and the plugged rows.
     fn slots(&self) -> Result<Slots, RowError> {
         let mut slots = Slots::default();
         let formulas = self.list("SELECT property, formula FROM synapse_formulas", |row| {
@@ -521,16 +524,7 @@ impl Place<'_> {
             params![self.item, self.node],
             |row| Ok(row.get::<_, String>(0)?),
         )?;
-        let columns = "SELECT preset, anchor_x, anchor_y, pivot_x, pivot_y FROM engrams";
-        let (preset, anchors) = self.one(columns, "node", |row| {
-            let pivot: (Option<f64>, Option<f64>) = (row.get(3)?, row.get(4)?);
-            let pivot = match pivot {
-                (Some(x), Some(y)) => Some(Anchor::new(x, y).map_err(invalid)?),
-                _ => None,
-            };
-            let size = Anchor::new(row.get(1)?, row.get(2)?).map_err(invalid)?;
-            Ok((row.get(0)?, Anchors { size, pivot }))
-        })?;
+        let preset = self.one("SELECT preset FROM engrams", "node", |row| Ok(row.get(0)?))?;
         let stored = StoredEngram {
             id,
             name: name.to_owned(),
@@ -538,10 +532,40 @@ impl Place<'_> {
             preset,
             settings,
             look: self.look()?,
-            anchors,
             in_synapse: in_synapse.into_iter().collect(),
         };
         Engram::try_from(stored).map_err(RowError::Invalid)
+    }
+
+    fn kinesis(&self, id: KinesisId, name: &str) -> Result<Kinesis, RowError> {
+        let in_synapse = list(
+            self.connection,
+            "SELECT property FROM kinesis_in_synapse WHERE item_id = ?1 AND node = ?2",
+            params![self.item, self.node],
+            |row| Ok(row.get::<_, String>(0)?),
+        )?;
+        let columns = "SELECT x_units, y_units, position_x, position_y, rotation, scale_x, \
+                       scale_y, pivot_x, pivot_y FROM kineses";
+        let mut kinesis = self.one(columns, "node", |row| {
+            Ok(Kinesis {
+                id,
+                name: name.to_owned(),
+                x_units: word(row, 0)?,
+                y_units: word(row, 1)?,
+                position_x: row.get(2)?,
+                position_y: row.get(3)?,
+                rotation: row.get(4)?,
+                scale_x: row.get(5)?,
+                scale_y: row.get(6)?,
+                pivot_x: row.get(7)?,
+                pivot_y: row.get(8)?,
+                in_synapse: BTreeSet::new(),
+            })
+        })?;
+        for property in &in_synapse {
+            kinesis.set_in_synapse(property, true);
+        }
+        Ok(kinesis)
     }
 
     fn shape(&self) -> Result<Shape, RowError> {

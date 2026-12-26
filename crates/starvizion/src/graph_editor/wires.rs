@@ -148,6 +148,7 @@ fn pattern(start: &WireStart, patterns: bool, moving: bool) -> Option<&'static [
         Nib::Value(ValueType::Text) => Some(&[8.0, 2.0, 1.0, 2.0]),
         Nib::Value(ValueType::Color) => Some(&[10.0, 3.0]),
         Nib::Engram => None,
+        Nib::Kinesis => Some(&[14.0, 6.0]),
         Nib::Drawing => Some(&[13.0, 3.0, 2.0, 3.0]),
         Nib::Layer => Some(&[1.0, 5.0]),
     }
@@ -332,6 +333,7 @@ mod tests {
             Nib::Value(ValueType::Text),
             Nib::Value(ValueType::Color),
             Nib::Engram,
+            Nib::Kinesis,
             Nib::Drawing,
             Nib::Layer,
         ];

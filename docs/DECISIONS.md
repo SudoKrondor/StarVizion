@@ -858,6 +858,9 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 
 ## D42. Live positions stop at the window edge, and `engram.X` is in the reader's units
 
+*Partly replaced (Refactor slice 9, 2026-12-25, [D69](#d69-kinesis-placing-and-moving)):* what stops at the edge is the pivot of the
+Kinesis. There is no `engram.X` or `engram.Y` any more: a later Synapse moves the drawing from where it is.
+
 *Alan, 2026-12-12, approving the plan for Render and editor slice 5 (1A 2A 3A 4A, plus the edge rule).*
 
 - **The Vizlet's edge is the furthest an Engram goes.** Its final X and Y, after every chained Synapse, are limited
@@ -1349,7 +1352,7 @@ of the next one replacing it at once.
 
 ## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down.
 
 *Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
 its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
@@ -1658,7 +1661,7 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 **How it is built** (*2026-12-25, Refactor slice 5, Krondor approving the plan*)
 
 - The switches are kept with the Engram. A new Engram has its Fill colour on, and a Text also its words. The Synapse's own
-  X, Y, Rotation, Glow and Opacity are always rows until their slices.
+  X, Y, Rotation, Glow and Opacity are always rows until their slices. *Since slice 9* only Glow and Opacity are.
 - On a Vizlet saved before, every property a Synapse changed gets its switch on. A Signal plugged onto a row whose switch
   goes off is unplugged, and the row's formula goes too. A Text canvas keeps a typed one ([D68](#d68-text-box-and-text-canvas)).
 - StarVizion writes the row's formula for the first Signal. On a colour row it goes from `engram.Colour` to the colour picked
@@ -1666,8 +1669,8 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
   picked colour.
 - × takes one Signal off. A formula StarVizion wrote is written again for the next Signal on the row. A typed one stays,
   and its ƒ turns red. *Until slice 6* a Signal another formula still read stayed wired, under "Other inputs".
-- Bold and Italic have a switch each on the Style row. The typewriter's two switches are only in the Selected Node panel
-  until slice 17. Settings picked from a list have none until slice 7.
+- Bold and Italic have a switch each on the Style row. The typewriter's two switches were only in the Selected Node panel;
+  since 2026-12-25 they are on the node too, because Krondor could not find them. Slice 11 moves them to the Kinesis. Settings picked from a list have none until slice 7.
 
 **How Vizlet Width and Vizlet Height are built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for
 Alan to change*)
@@ -1771,6 +1774,27 @@ between Fit and Pixels; a Signal on an effect drives its value and does not swit
 has only its switch.
 
 *To test on purpose:* whether two Synapses in a chain, to turn several Engrams as one, is too clumsy (Alan).
+
+**How TRANSFORM and PIVOT are built** (*2026-12-25, Refactor slice 9, Krondor approving the plan; our picks, for Alan to
+change*)
+
+- A new Kinesis leaves the drawing as it is. Position X and Y have their switch on, the rest off.
+- **Position places the pivot.** Moving the pivot to another dot therefore moves the drawing, and a bar with its pivot at its left end
+  keeps that end where it is as it fills. The pivot is a point of the drawing's own box, −1 to 1, and scale and rotation go
+  around it.
+- **A drawing from another Synapse** is moved, scaled and turned as one picture around the Vizlet's centre. There, −1 to 1 of the pivot is
+  the window, and it says only what the picture turns and scales around.
+- **The edge, in a chain:** each Engram's own pivot stops at the edge, not the picture as a whole. A picture pushed past the edge
+  loses its form there.
+- **A text:** Pivot X places its box, and Pivot Y does nothing, because Lines grow says which way lines go. A scaled text wraps
+  earlier or later, so its words stay in the window. Only a later Synapse that scales or turns the picture can push them out.
+- **Fit / Pixels** also converts a plain number typed as the row's formula. Any other formula stays as typed.
+- **A second Kinesis:** Yes puts the numbers and Fit / Pixels of the first one back to a new one's. Its name, its switches and what is
+  on its rows stay. The second one leaves the graph, unless it is also plugged into another Synapse.
+- A Kinesis can be plugged into several Synapses. Its rows show on a Synapse only while a drawing is plugged in there, before the
+  Engram's.
+- **Vizlets made before are converted:** a Synapse that used X, Y or Rotation, or had an Engram with a moved anchor, gets a Kinesis
+  with the same formulas and pivot.
 
 **Replaces:** X, Y and Rotation on the Synapse, `engram.X` (D33, D48), the two anchors (D33), Fit shown as 0 to 1 (D48),
 Typewriter on the Text (D55).

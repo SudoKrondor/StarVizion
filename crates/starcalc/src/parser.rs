@@ -3,7 +3,7 @@
 
 use crate::color::Color;
 use crate::error::{ParseError, ParseErrorKind, Span};
-use crate::lexer::{self, Token, TokenKind};
+use crate::lexer::{self, FieldOwner, Token, TokenKind};
 
 /// How deep an expression may nest: each parenthesis, call argument, conditional branch, unary
 /// operator and exponent counts as one level, and so does each further operator in a chain such
@@ -56,8 +56,8 @@ pub(crate) enum ExprKind {
     Text(String),
     /// A binding, local, constant, or window or time variable. Which one is resolved later.
     Name(String),
-    /// `engram.<name>` in a Synapse slot, holding the name after the dot.
-    EngramField(String),
+    /// `engram.<name>` or `kinesis.<name>` in a Synapse slot, holding the name after the dot.
+    Field(FieldOwner, String),
     Unary {
         op: UnaryOp,
         operand: Box<Expr>,
@@ -258,7 +258,7 @@ impl Parser {
                 return self.call(name, token.span);
             }
             TokenKind::Name(name) => ExprKind::Name(name),
-            TokenKind::EngramField(field) => ExprKind::EngramField(field),
+            TokenKind::Field(owner, field) => ExprKind::Field(owner, field),
             TokenKind::LeftParen => return self.parenthesized(token.span),
             _ => return Err(unexpected(&token, "a value")),
         };
@@ -387,7 +387,7 @@ mod tests {
             ExprKind::Color(c) => format!("#{:02X}{:02X}{:02X}{:02X}", c.r, c.g, c.b, c.a),
             ExprKind::Text(text) => format!("{text:?}"),
             ExprKind::Name(name) => name.clone(),
-            ExprKind::EngramField(field) => format!("engram.{field}"),
+            ExprKind::Field(owner, field) => format!("{}.{field}", owner.name()),
             ExprKind::Unary { op, operand } => format!("({} {})", unary_symbol(*op), show(operand)),
             ExprKind::Binary { op, left, right } => {
                 format!("({} {} {})", binary_symbol(*op), show(left), show(right))

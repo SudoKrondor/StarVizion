@@ -270,8 +270,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Number boxes** are dragged left or right (2 points a step), stepped with the arrows at their end (held, they repeat) or the
   up and down keys, or clicked and typed in: Enter or a click elsewhere keeps the number, Escape the old one. A step is 1,
   or 0.05 for fractions; Shift makes it 10 times bigger, Alt 10 times finer.
-- **Selected Node shows the same rows.** It also has what is not on the node: overall opacity, the effects, the gradient's
-  stops, the typewriter and the anchors.
+- **Selected Node shows the same rows.** It also has what is not on the node: overall opacity, the effects and the gradient's
+  stops.
 
 - **Formulas in the boxes** (*built 2026-12-25, Refactor slice 6,
   [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
@@ -288,17 +288,29 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Title bar:** its name, SYNAPSE, and its drawing's piece, the one thing that comes out.
 - **Synapse properties:** a row for each property the Synapse may change
   ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). A row has its hole, its name
-  (on X and Y a button that inverts, on Fill colour the colour), "New Square only" when it does not change every Engram,
-  its first Signal, and at the right Fit / Pixels on X and Y and ƒ, which opens the formula. ƒ is red while the formula has
+  (on Position X and Y a button that inverts, on Fill colour the colour), "New Square only" when it does not change every Engram,
+  its first Signal, and at the right Fit / Pixels on Position X and Y and ƒ, which opens the formula. ƒ is red while the formula has
   an error. A colour row with a Signal has the picked colour before ƒ.
 - **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows, also without an Engram and with
   "Filled only" on: the size now, and "used by Rotation, Glow" or "not used". The number is dragged onto an empty row, or its
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
-- **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between.
+- **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
+  Kinesis has its number box, the same number as on its node.
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
-- **Under the box:** the Engram notches, then "drop an Engram here".
+- **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here".
+
+### A Kinesis's Node
+
+*Built 2026-12-25 (Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)).*
+
+- **Under the title:** its piece, a cross, which goes into a Synapse. Anywhere else it is refused, with a message that says where
+  it goes; so is an Engram dropped on a Kinesis.
+- **TRANSFORM:** Position X and Y, each with "%" or "px" and its Fit / Pixels button, Rotation, Scale X and Y.
+- **PIVOT:** nine dots, the pivot's lit, and X and Y to type, also outside the box. Then no dot is lit.
+- Each number has its In Synapse switch, and both sections fold, as on an Engram's node. Selected Node shows the same rows.
+- **A second Kinesis** let go on a Synapse asks "This Synapse already has a Kinesis. Reset it to defaults?", Yes or No. Escape is No.
 
 ### Right Panel: Selected Node
 
@@ -307,8 +319,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
-- **Synapse:** *since 2026-12-25 (Refactor slice 5):* its name, its **Variables**, and one formula field for each property row. The lists of pins are gone. *Before:* a Synapse with an Object pin has **What it changes**: one formula field each for X and Y (each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
-- **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; the size anchor and rotation pivot, each picked with a 9-dot grid; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
+- **Synapse:** *since 2026-12-25 (Refactor slice 5):* its name, its **Variables**, and one formula field for each property row. The lists of pins are gone. *Before:* a Synapse with an Object pin has **What it changes**: one formula field each for X and Y (*on the Kinesis since Refactor slice 9*; each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
+- **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (its drawings, top to bottom). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
 

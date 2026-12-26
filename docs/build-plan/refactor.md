@@ -85,6 +85,14 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/history.rs` | `History`: the steps of Undo and Redo, as plain data; `Gestures`: which changes are one step | 33 |
 | `crates/starvizion/src/app.rs` | `By`: whether the user or StarVizion made a change; `go`, `put_back`, `remove_vizlet`: carrying out Undo and Redo | 33 |
 | `crates/model/src/graph.rs` | `Graph::keep_folds_of`: a graph folded as another is | 33 |
+| `crates/model/src/kinesis.rs`, `database/upgrades/0009__kinesis.sql` | `Kinesis`: its numbers, `Units` and switches; the old X, Y, Rotation and anchors turned into Kineses | 9 |
+| `crates/model/src/graph.rs` | `Port::Kinesis`, `PinType::Kinesis`; `Graph::kinesis_on` and `synapses_of_kinesis` | 9 |
+| `crates/render/src/transform.rs` | `Transform`: a layer turned and scaled around a point | 9 |
+| `crates/starcalc/src/lexer.rs` | `FieldOwner`: what stands before the dot, `engram` or `kinesis` | 9 |
+| `crates/starvizion/src/placement.rs` | `Placement` and `Moved`: where a Kinesis puts a drawing, and what a later one does to the picture | 9 |
+| `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows`: the rows of TRANSFORM and PIVOT, the same on the node and in Selected Node | 9 |
+| `crates/starvizion/src/graph_editor/kinesis_node.rs` | The Kinesis's node, where it may be plugged in, and `SecondKinesis`: the question | 9 |
+| `crates/starvizion/src/synapse_rows.rs` | `convert_typed_positions`: a number typed on a row, in its new units | 9 |
 
 ## Open questions
 
@@ -131,6 +139,36 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-25, slice 9 built. All tests pass. Not started on a screen yet: Claude had no way to look at it. **To be checked by hand** on
+  Linux (Krondor) and on Windows (Alan): the Kinesis node and its cross in each theme; the nine dots; Fit / Pixels on the node and on the
+  row, with the Vizlet's window open; the question about a second Kinesis; an Engram dropped on a Kinesis and a Kinesis dropped on a
+  NeuroNode; a stick on Position X; and the typewriter's two rows on a Text box's and a Text canvas's node.
+  - Decided (Krondor, approving the plan): "How TRANSFORM and PIVOT are built" in [D69](../DECISIONS.md#d69-kinesis-placing-and-moving).
+    **All of it is (ours), so Alan can change it.**
+  - **Still open in "Done when":** Alan has to try turning two Engrams as one picture through a second Synapse, and say whether that is too
+    clumsy. That and what a picture does at the edge are in
+    [Questions-for-Alan-9.md](../decisions/Questions-for-Alan-9.md).
+  - **Tell Alan before he starts this build:** the database is converted, and copied first; an older build does not open it. The upgrade was
+    tested on a copy of Krondor's database.
+  - **What can look different in a Vizlet made before:** two Synapses in a chain that both set X or Y (they now add up) or both turn; a Bar that
+    shares a Synapse with another shape; a Bar straight into a NeuroNode, which is now centred. An anchor for turning that
+    was not the one for size is dropped; no build could set one. A new Bar grows from its centre until a Kinesis sets its pivot.
+  - "Must keep working", how each was checked: every preset, straight and turned, by a test that compares what is painted with numbers recorded
+    before the change; Fit, Pixels, the edge and Invert, by their old tests on the new rows; a Text's box, by its old tests and a new
+    one that scales it; an Engram without a Kinesis in the centre, by a test.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second monitor,
+    and OBS, and Linux. The Vizlet windows were not changed, but what is drawn in them now goes through a transform. Look for
+    turned and scaled shapes and texts that are blurred, cut off or not see-through.
+  - Changed tests: `X`, `Y` and `Rotation` are rows of a Kinesis, so the graphs in many tests have one plugged in, and one wire more. The
+    tests of `engram.X` and of the two anchors went with what they tested.
+  - The typewriter's rows are on the text nodes now, as Krondor asked while this was built. See the note under slice 33.
+  - **For slice 11:** `Section` gets the two new sections, `Kinesis` its effects, and `KinesisRows` their lines. An effect may go past the
+    edge, so it has to come after the stop in `vizlet_picture.rs`.
+  - **For slice 15:** the socket, the question and the refusals in `kinesis_node.rs` are what Glia needs too. `FieldOwner` in StarCalc gets
+    `glia`.
+  - **For slice 20:** `Placement` and `Moved` in `placement.rs` say where a drawing is; a copy's offset is added after the stop at the edge.
+  - **For slice 28:** a Kinesis has no Library card yet.
+
 - 2026-12-25, slice 33 built. All tests pass. Not started on a screen yet. **To be checked by hand** on Linux (Krondor) and on Windows
   (Alan): Undo and Redo, with the arrows and the keys, after dragging a node, a number and a line of a NeuroNode; after typing a
   formula on a node and in Selected Node; after renaming a Signal; after deleting a Vizlet that is on, and one that is off; and
@@ -155,6 +193,7 @@ Hand-off notes, newest first:
   - **For slice 28:** what is saved to the Library is not in the history yet.
   - **Found by Krondor, for slice 11:** the typewriter effect cannot be found. It is still there: `TypeWriter` and `TypeWriterSpeed`
     are under WHAT IT DRAWS in the Selected Node pane, for a Text box and a Text canvas, but not on the node, and that pane starts folded.
+    *Since 2026-12-25 (while building slice 9)* both are on the node too, under WHAT IT DRAWS.
     Slice 11 moves it to the Kinesis node, with its own switch.
 
 - 2026-12-25, slice 27 built. All tests pass. It was started on Linux with a copy of Krondor's database: the upgrade ran, the card showed
@@ -614,7 +653,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ### Stage B. New nodes
 
-#### 9. Kinesis with Transform: **next**
+#### 9. Kinesis with Transform: **built** 2026-12-25, to be checked by hand
 
 **Today:** Position and Rotation are the Synapse's own property rows. There is no scale. The Engram has two anchors.
 **Produces:** the Kinesis node with its piece, plugging into a Synapse only, one per Synapse, with no socket for an Engram; Position, Rotation, Scale and one Pivot (9 dots and typed numbers, may lie outside the box) with switches; the Engram's two anchors gone; the Synapse's own X, Y and Rotation property rows gone. The Fit / Pixels button on the Kinesis and on the Synapse's property rows, always in step, with a percentage in the number box while in Fit. The names `kinesis.PositionX` and so on in formulas. Invert stays on the position property rows. The stop at the Vizlet's edge now applies to the new pivot.
@@ -729,7 +768,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ### Stage C. Editors
 
-#### 22. Editable shape formulas: todo
+#### 22. Editable shape formulas: **next**
 
 **Today:** planned as StarCalc 6.
 **Produces:** the read-only STARCALC section on the Engram's node (1.4). What StarCalc 6 describes, with `VizletWidth` and `VizletHeight` readable in a shape's formula, and lines such as `BendAmount = 20` that set an Engram's own properties, with maths on its other settings such as `Width = Radius * 2`, the choice sign `? :`, and formulas in a Path's points. An In Synapse switch for each Path point. Names the user adds to a custom shape's formula, each with a box and an In Synapse switch. Untouched presets keep their built-in drawing. Time, Signals, `smooth()` and `rising()` are refused in an Engram, with a message that says to use a Synapse.

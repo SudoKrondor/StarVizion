@@ -6,8 +6,7 @@
 //! adjusts it. Lengths are logical pixels, angles degrees (0 right, 90 down).
 
 use crate::engram::{
-    Anchor, EndCaps, Line, Path, Point, Setting, SettingValue, Shape, Text, TextAlignment,
-    TextGrowth,
+    EndCaps, Line, Path, Point, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
 };
 
 use SettingValue::{Number, OnOff};
@@ -19,7 +18,6 @@ pub struct Preset {
     shape: fn() -> Shape,
     /// Starting values that differ from the shape's own.
     changes: &'static [(&'static str, SettingValue)],
-    size_anchor: Anchor,
 }
 
 /// The shapes first, in the order of the design doc's table, then the familiar names.
@@ -63,13 +61,11 @@ pub const PRESETS: &[Preset] = &[
             ("CornerRadius", Number(10.0)),
         ],
     ),
-    Preset {
-        name: "Bar",
-        shape: || Shape::Rectangle,
-        changes: &[("Width", Number(100.0)), ("Height", Number(10.0))],
-        // WHY: a bar grows from its left end as a Synapse drives its Width (D33).
-        size_anchor: Anchor::known(-1.0, 0.0),
-    },
+    familiar(
+        "Bar",
+        || Shape::Rectangle,
+        &[("Width", Number(100.0)), ("Height", Number(10.0))],
+    ),
     familiar(
         "Equal-sided triangle",
         || Shape::Triangle,
@@ -239,7 +235,6 @@ const fn familiar(
         name,
         shape,
         changes,
-        size_anchor: Anchor::CENTRE,
     }
 }
 
@@ -282,10 +277,6 @@ impl Preset {
 
     pub(crate) fn shape(&self) -> Shape {
         (self.shape)()
-    }
-
-    pub(crate) fn size_anchor(&self) -> Anchor {
-        self.size_anchor
     }
 
     /// The shape's settings with this preset's starting values.

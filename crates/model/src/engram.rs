@@ -1,9 +1,9 @@
-//! An Engram: one stored drawing, a shape with its named settings, its base look and two anchors,
+//! An Engram: one stored drawing, a shape with its named settings, and its base look,
 //! with no pins. It reads nothing but the Vizlet's size; a Synapse moves and changes it (`docs/vizlet-and-node-system.md`,
 //! Engrams and Shape Presets; D26, D33).
 //!
 //! An Engram has no size and no position of its own: its shape's settings say how big it is, and
-//! a Synapse's X and Y place its size anchor.
+//! the Kinesis of a Synapse places it ([`crate::Kinesis`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -43,7 +43,6 @@ pub struct Engram {
     preset: String,
     settings: Vec<Setting>,
     pub look: Look,
-    pub anchors: Anchors,
     /// The properties whose In Synapse switch is on, each one the Engram has.
     in_synapse: BTreeSet<String>,
 }
@@ -123,7 +122,7 @@ pub struct Text {
     pub content: String,
     /// `None` uses the bundled font.
     pub font_family: Option<String>,
-    /// Where each line sits: left, centre or right of the point X and Y place.
+    /// Where each line sits: left, centre or right of the point its Kinesis places.
     pub alignment: TextAlignment,
     /// Which way more lines grow from that point (D56). Left out of the file when both ways.
     #[serde(default, skip_serializing_if = "TextGrowth::is_both")]
@@ -138,7 +137,7 @@ pub enum TextAlignment {
     Right,
 }
 
-/// Which way a Text of several lines grows from the point X and Y place (D56): up, so its last
+/// Which way a Text of several lines grows from the point its Kinesis places (D56): up, so its last
 /// line stays there and a chat rises as lines come in, down from its first line, or both ways
 /// with the point in its middle.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,33 +272,8 @@ pub enum GradientError {
     OutOfOrder,
 }
 
-/// The size anchor (the point the shape grows from, which a Synapse's X and Y place) and the
-/// rotation pivot. The pivot follows the size anchor until it is moved (D33).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Anchors {
-    pub size: Anchor,
-    /// `None` while it follows the size anchor.
-    pub pivot: Option<Anchor>,
-}
-
-/// A point on the shape's box: X and Y from −1 to 1, 0, 0 being the centre and −1, −1 the top
-/// left corner.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "StoredAnchor")]
-pub struct Anchor {
-    x: f64,
-    y: f64,
-}
-
-/// An X or Y outside −1..1.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AnchorError {
-    pub x: f64,
-    pub y: f64,
-}
-
 impl Engram {
-    /// A new Engram drawing `preset`'s shape with its starting settings and anchor. A Synapse can
+    /// A new Engram drawing `preset`'s shape with its starting settings. A Synapse can
     /// change its Fill colour, and the words of a Text box or a Text canvas; every other In Synapse switch is off.
     pub fn new(name: &str, preset: &Preset, look: Look) -> Engram {
         let mut engram = Engram {
@@ -309,7 +283,6 @@ impl Engram {
             preset: String::new(),
             settings: Vec::new(),
             look,
-            anchors: Anchors::centre(),
             in_synapse: BTreeSet::from([FIELD_COLOUR.to_owned()]),
         };
         engram.apply_preset(preset);
@@ -388,8 +361,8 @@ impl Engram {
         }
     }
 
-    /// Switches to `preset`'s shape, settings and size anchor. The look stays (*Krondor,
-    /// 2026-12-05*); the pivot follows the new size anchor again. The In Synapse switches of the
+    /// Switches to `preset`'s shape and settings. The look stays (*Krondor,
+    /// 2026-12-05*). The In Synapse switches of the
     /// properties the new shape has too stay as they are, and a shape turned into a Text box or a
     /// Text canvas has its words on. Between those two everything stays but the words (D68).
     pub fn apply_preset(&mut self, preset: &Preset) {
@@ -402,13 +375,7 @@ impl Engram {
                 let content = std::mem::take(&mut text.content);
                 *text = Text { content, ..before };
             }
-            _ => {
-                self.settings = preset.settings();
-                self.anchors = Anchors {
-                    size: preset.size_anchor(),
-                    pivot: None,
-                };
-            }
+            _ => self.settings = preset.settings(),
         }
         let mut kept = std::mem::take(&mut self.in_synapse);
         kept.retain(|name| self.has_property(name));
@@ -614,49 +581,6 @@ impl Gradient {
     }
 }
 
-impl Anchors {
-    /// Both anchors at the centre of the shape's box.
-    pub fn centre() -> Anchors {
-        Anchors {
-            size: Anchor::CENTRE,
-            pivot: None,
-        }
-    }
-
-    /// The rotation pivot: the size anchor until it was moved.
-    pub fn pivot(&self) -> Anchor {
-        self.pivot.unwrap_or(self.size)
-    }
-}
-
-impl Anchor {
-    pub const CENTRE: Anchor = Anchor { x: 0.0, y: 0.0 };
-
-    /// # Errors
-    ///
-    /// If `x` or `y` lies outside −1..1.
-    pub fn new(x: f64, y: f64) -> Result<Anchor, AnchorError> {
-        let within = |value: f64| (-1.0..=1.0).contains(&value);
-        if !within(x) || !within(y) {
-            return Err(AnchorError { x, y });
-        }
-        Ok(Anchor { x, y })
-    }
-
-    /// For the preset table, whose anchors are known to be in range.
-    pub(crate) const fn known(x: f64, y: f64) -> Anchor {
-        Anchor { x, y }
-    }
-
-    pub fn x(&self) -> f64 {
-        self.x
-    }
-
-    pub fn y(&self) -> f64 {
-        self.y
-    }
-}
-
 /// An Engram as it is read back, checked before it becomes an [`Engram`].
 #[derive(Deserialize)]
 pub(crate) struct StoredEngram {
@@ -666,7 +590,6 @@ pub(crate) struct StoredEngram {
     pub preset: String,
     pub settings: Vec<Setting>,
     pub look: Look,
-    pub anchors: Anchors,
     #[serde(default)]
     pub in_synapse: BTreeSet<String>,
 }
@@ -724,27 +647,12 @@ impl TryFrom<StoredEngram> for Engram {
             preset: stored.preset,
             settings,
             look: stored.look,
-            anchors: stored.anchors,
             in_synapse: BTreeSet::new(),
         };
         for name in &stored.in_synapse {
             engram.set_in_synapse(name, true);
         }
         Ok(engram)
-    }
-}
-
-#[derive(Deserialize)]
-struct StoredAnchor {
-    x: f64,
-    y: f64,
-}
-
-impl TryFrom<StoredAnchor> for Anchor {
-    type Error = AnchorError;
-
-    fn try_from(stored: StoredAnchor) -> Result<Anchor, AnchorError> {
-        Anchor::new(stored.x, stored.y)
     }
 }
 
@@ -779,18 +687,6 @@ impl fmt::Display for GradientError {
 }
 
 impl std::error::Error for GradientError {}
-
-impl fmt::Display for AnchorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "an anchor's X and Y are from -1 to 1, not {}, {}",
-            self.x, self.y
-        )
-    }
-}
-
-impl std::error::Error for AnchorError {}
 
 impl fmt::Display for SettingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -845,32 +741,13 @@ mod tests {
     }
 
     #[test]
-    fn an_anchor_lies_on_the_shapes_box() {
-        assert!(Anchor::new(-1.0, 1.0).is_ok());
-        assert!(Anchor::new(1.5, 0.0).is_err());
-        assert!(Anchor::new(0.0, -1.01).is_err());
-    }
-
-    #[test]
-    fn the_pivot_follows_the_size_anchor_until_moved() {
-        let mut anchors = Anchors {
-            size: Anchor::new(-1.0, 0.0).unwrap(),
-            pivot: None,
-        };
-        assert_eq!(anchors.pivot(), anchors.size);
-        anchors.pivot = Some(Anchor::CENTRE);
-        assert_eq!(anchors.pivot(), Anchor::CENTRE);
-    }
-
-    #[test]
-    fn switching_preset_keeps_the_look_and_takes_the_new_settings_and_anchor() {
+    fn switching_preset_keeps_the_look_and_takes_the_new_settings() {
         let mut engram = Engram::new(
             "Dot",
             Preset::named("Circle").unwrap(),
             Look::solid(Rgba::BLACK),
         );
         engram.look.opacity = 0.5;
-        engram.anchors.pivot = Some(Anchor::new(1.0, 1.0).unwrap());
 
         engram.apply_preset(Preset::named("Bar").unwrap());
 
@@ -879,8 +756,6 @@ mod tests {
         assert_eq!(engram.setting("Width"), Some(SettingValue::Number(100.0)));
         assert_eq!(engram.setting("Height"), Some(SettingValue::Number(10.0)));
         assert_eq!(engram.look.opacity, 0.5);
-        assert_eq!(engram.anchors.size, Anchor::new(-1.0, 0.0).unwrap());
-        assert_eq!(engram.anchors.pivot, None);
     }
 
     #[test]
@@ -937,7 +812,6 @@ mod tests {
                 _ => {}
             }
         }
-        engram.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
         engram.set_in_synapse("FontSize", true);
         let label = engram.clone();
 
@@ -947,7 +821,6 @@ mod tests {
         assert_eq!(on, ["Canvas", "Colour", "FontSize"]);
         assert!(!engram.has_property("Text"));
         assert_eq!(engram.settings, label.settings);
-        assert_eq!(engram.anchors, label.anchors);
         let expected = Text {
             content: String::new(),
             ..label.shape.text().unwrap().clone()
@@ -1034,7 +907,6 @@ mod tests {
             preset: engram.preset.clone(),
             settings: engram.settings.clone(),
             look: engram.look.clone(),
-            anchors: engram.anchors,
             in_synapse: engram.in_synapse.clone(),
         };
         stored.settings[0].value = SettingValue::Number(f64::INFINITY);

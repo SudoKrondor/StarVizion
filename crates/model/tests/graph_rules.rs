@@ -4,9 +4,9 @@
 use std::num::NonZeroU16;
 
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Library, Look,
-    NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, Port, Preset, Rgba, Section, SignalKind,
-    SourceSignal, Synapse, ValueType, Wire, button_group,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Kinesis,
+    Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba,
+    Section, SignalKind, SourceSignal, Synapse, ValueType, Wire, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -109,8 +109,8 @@ fn xy_position(bench: &mut Bench) -> XyPosition {
     let x = synapse.add_input("X", ValueType::Number);
     let y = synapse.add_input("Y", ValueType::Number);
     let object = synapse.add_object();
-    synapse.slots.x = Some("X".to_owned());
-    synapse.slots.y = Some("Y".to_owned());
+    synapse.slots.set_formula("PositionX", Some("X"));
+    synapse.slots.set_formula("PositionY", Some("Y"));
     XyPosition {
         node: bench.synapse(synapse),
         x,
@@ -701,4 +701,64 @@ fn a_new_device_opens_with_its_first_buttons_and_without_its_details() {
     assert!(node.open_groups.iter().eq([&0]));
     let group = |number| button_group(NonZeroU16::new(number).unwrap());
     assert_eq!([1, 8, 9, 33].map(group), [0, 0, 1, 4]);
+}
+
+#[test]
+fn a_kinesis_plugs_into_synapses_only_one_into_each() {
+    let mut bench = Bench::new();
+    let engram = bench.engram("Dot");
+    let neuronode = bench.neuronode("Layer");
+    let mut takes = Synapse::new("Move");
+    let object = takes.add_object();
+    let takes = bench.synapse(takes);
+    let bare = bench.synapse(Synapse::new("Bare"));
+    let [first, second] = ["First", "Second"].map(|name| {
+        let kinesis = Kinesis::new(name);
+        let kind = NodeKind::Kinesis(kinesis.id());
+        bench.library.insert_kinesis(kinesis);
+        bench.add(kind)
+    });
+    let fixed = |node| Endpoint {
+        node,
+        port: Port::Fixed,
+    };
+    let socket = |node| Endpoint {
+        node,
+        port: Port::Kinesis,
+    };
+
+    bench.connect(fixed(first), socket(takes)).unwrap();
+    bench.connect(fixed(first), socket(bare)).unwrap();
+    assert_eq!(bench.graph.kinesis_on(takes), Some(first));
+    let fed: Vec<NodeId> = bench.graph.synapses_of_kinesis(first).collect();
+    assert_eq!(fed, [takes, bare]);
+    assert_eq!(
+        bench.connect(fixed(second), socket(takes)),
+        Err(GraphError::InputTaken {
+            node: "Move".to_owned()
+        })
+    );
+    let on_a_drawing = Endpoint {
+        node: takes,
+        port: Port::Pin(object),
+    };
+    for to in [on_a_drawing, fixed(neuronode)] {
+        let refused = bench.connect(fixed(second), to);
+        assert!(
+            matches!(
+                refused,
+                Err(GraphError::TypeMismatch {
+                    output: PinType::Kinesis,
+                    input: PinType::Object,
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
+    }
+    let refused = bench.connect(fixed(engram), socket(bare));
+    assert!(refused.is_err(), "an Engram is no Kinesis");
+
+    bench.graph.remove_node(first).unwrap();
+    assert_eq!(bench.graph.kinesis_on(takes), None);
 }

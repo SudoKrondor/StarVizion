@@ -52,7 +52,7 @@ impl Graph {
             let kind = &self.node(id).expect("ordered nodes are in the graph").kind;
             let data = match kind {
                 NodeKind::Device(_) | NodeKind::Source(_) => true,
-                NodeKind::Engram(_) => false,
+                NodeKind::Engram(_) | NodeKind::Kinesis(_) => false,
                 NodeKind::Synapse(_) => fed,
                 NodeKind::NeuroNode(_) => {
                     let mode = if fed {

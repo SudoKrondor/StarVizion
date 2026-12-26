@@ -4,8 +4,8 @@
 //! Render Loop).
 
 use starvizion_starcalc::{
-    Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, Value, ValueType,
-    VizletSize,
+    Clock, Color, CompiledSynapse, EngramValue, EvalError, FieldOwner, SynapseBuilder, Value,
+    ValueType, VizletSize,
 };
 
 fn synapse() -> CompiledSynapse {
@@ -56,7 +56,9 @@ fn synapse() -> CompiledSynapse {
         ("Colour", ValueType::Color),
         ("Text", ValueType::Text),
     ] {
-        synapse.add_engram_field(name, value_type).unwrap();
+        synapse
+            .add_field(FieldOwner::Engram, name, value_type)
+            .unwrap();
     }
     for (field, source) in [
         ("X", "smooth(engram.X + throttle, 3)"),

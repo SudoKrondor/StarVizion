@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use starvizion_model::{
-    Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Graph, Library, NodeId,
+    Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Graph, Kinesis, Library, NodeId,
     NodeKind, PinId, Port, SourceSignal, Synapse, Vizlet, VizletId, WindowSize, Wire,
 };
 use starvizion_starcalc::{Clock, VizletSize};
@@ -18,6 +18,7 @@ use crate::devices;
 use crate::engram_formulas;
 use crate::problems::InGraph;
 use crate::sources::SourceFeeds;
+use crate::synapse_rows::kinesis_on;
 use crate::synapse_step::{EngramSource, InputSource, Readings, Step};
 use crate::typewriter::TypeWriters;
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
@@ -84,6 +85,7 @@ enum Item {
     Source(SourceSignal),
     Synapse(Option<Synapse>),
     Engram(Option<Engram>),
+    Kinesis(Option<Kinesis>),
     NeuroNode { shown: bool },
 }
 
@@ -249,7 +251,8 @@ impl Program {
                 .flat_map(|from| self.engrams_from(graph, from, library))
                 .collect();
             let old = old_steps.remove(&node);
-            let step = Step::new(synapse, inputs, incoming, &self.steps, old);
+            let on_synapse = (synapse, kinesis_on(graph, node, library));
+            let step = Step::new(on_synapse, inputs, incoming, &self.steps, old);
             self.steps.push(step);
             self.nodes.push(node);
         }
@@ -329,6 +332,7 @@ impl Sources {
             NodeKind::Source(signal) => Item::Source(signal.clone()),
             NodeKind::Synapse(id) => Item::Synapse(library.synapse(*id).cloned()),
             NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
+            NodeKind::Kinesis(id) => Item::Kinesis(library.kinesis(*id).cloned()),
             NodeKind::NeuroNode(id) => Item::NeuroNode {
                 shown: library.neuronode(*id).is_some_and(|layer| layer.shown),
             },
@@ -372,9 +376,13 @@ fn input_source(
         },
         Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
         // WHY: only a drawing comes out of a Synapse.
-        Some(NodeKind::Engram(_) | NodeKind::Synapse(_) | NodeKind::NeuroNode(_)) | None => {
-            InputSource::Default
-        }
+        Some(
+            NodeKind::Engram(_)
+            | NodeKind::Kinesis(_)
+            | NodeKind::Synapse(_)
+            | NodeKind::NeuroNode(_),
+        )
+        | None => InputSource::Default,
     }
 }
 
@@ -397,11 +405,11 @@ fn is_shown_neuronode(graph: &Graph, node: NodeId, library: &Library) -> bool {
 mod tests {
     use std::num::NonZeroU16;
 
-    use eframe::egui::{Color32, Pos2};
+    use eframe::egui::{Color32, Pos2, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        DeviceNode, GraphPosition, Look, NeuroNode, Preset, Rgba, SettingValue, Units, ValueType,
-        WindowPosition, WindowSettings,
+        DeviceNode, GraphPosition, KINESIS_PROPERTIES, Look, NeuroNode, Preset, Rgba, SettingValue,
+        Units, ValueType, WindowPosition, WindowSettings,
     };
     use starvizion_render::{Paint, Primitive};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -494,7 +502,36 @@ mod tests {
 
         fn synapse(&mut self, synapse: &Synapse) -> NodeId {
             self.library.insert_synapse(synapse.clone());
-            self.add(NodeKind::Synapse(synapse.id()))
+            let node = self.add(NodeKind::Synapse(synapse.id()));
+            let drives = |name: &&str| synapse.slots.formula(name).is_some();
+            let driven: Vec<&str> = KINESIS_PROPERTIES.into_iter().filter(drives).collect();
+            if !driven.is_empty() {
+                self.kinesis(node, |kinesis| {
+                    for name in driven {
+                        kinesis.set_in_synapse(name, true);
+                    }
+                });
+            }
+            node
+        }
+
+        /// Plugs a new Kinesis, edited by `edit`, into the Synapse at `synapse`.
+        fn kinesis(&mut self, synapse: NodeId, edit: impl FnOnce(&mut Kinesis)) -> NodeId {
+            let mut kinesis = Kinesis::new("Move");
+            edit(&mut kinesis);
+            let kind = NodeKind::Kinesis(kinesis.id());
+            self.library.insert_kinesis(kinesis);
+            let node = self.add(kind);
+            self.wire((node, Port::Fixed), (synapse, Port::Kinesis));
+            node
+        }
+
+        fn edit_kinesis(&mut self, synapse: NodeId, edit: impl FnOnce(&mut Kinesis)) {
+            let kinesis = kinesis_on(&self.vizlet.graph, synapse, &self.library);
+            let mut kinesis = kinesis.unwrap().clone();
+            edit(&mut kinesis);
+            self.library.insert_kinesis(kinesis);
+            self.runtime.library_changed();
         }
 
         /// One of the stick's axes, on a node of its own.
@@ -591,14 +628,14 @@ mod tests {
         ) {
             let mut synapse = changer("Chat");
             synapse.add_input(name, value_type);
-            synapse.slots.x = Some(formula.to_owned());
-            synapse.slots.x_units = Units::Pixels;
+            synapse.slots.set_formula("PositionX", Some(formula));
             let source = self.add(NodeKind::Source(field));
             let dot = self.circle(10.0);
             let node = self.synapse(&synapse);
             let input = synapse.inputs()[0].id();
             self.wire((source, Port::Fixed), (node, Port::Pin(input)));
             self.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+            self.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
             let layer = self.neuronode(true);
             self.draw(node, layer);
             self.layers(vec![layer]);
@@ -661,8 +698,8 @@ mod tests {
         synapse.add_input("Axis1", ValueType::Number);
         synapse.add_input("Axis2", ValueType::Number);
         synapse.add_object();
-        synapse.slots.x = Some("Axis1".to_owned());
-        synapse.slots.y = Some("Axis2".to_owned());
+        synapse.slots.set_formula("PositionX", Some("Axis1"));
+        synapse.slots.set_formula("PositionY", Some("Axis2"));
         synapse
     }
 
@@ -758,7 +795,9 @@ mod tests {
     #[test]
     fn an_unchanged_drawing_stops_the_change() {
         let mut steady = xy_position();
-        steady.slots.x = Some("sign(Axis1) / 2".to_owned());
+        steady
+            .slots
+            .set_formula("PositionX", Some("sign(Axis1) / 2"));
         let mut bench = Bench::new();
         chain(&mut bench, &steady, &[changer("After")]);
         bench.frame();
@@ -773,9 +812,11 @@ mod tests {
     #[test]
     fn a_needle_turns_to_where_two_axes_point() {
         let mut needle = xy_position();
-        needle.slots.x = None;
-        needle.slots.y = None;
-        needle.slots.rotation = Some("deg(atan2(Axis2, Axis1))".to_owned());
+        needle.slots.set_formula("PositionX", None);
+        needle.slots.set_formula("PositionY", None);
+        needle
+            .slots
+            .set_formula("Rotation", Some("deg(atan2(Axis2, Axis1))"));
         let mut bench = Bench::new();
         chain(&mut bench, &needle, &[]);
         for (x, y, degrees) in [(1.0, 0.0, 0.0_f32), (0.0, 1.0, 90.0), (-1.0, 0.0, 180.0)] {
@@ -783,7 +824,8 @@ mod tests {
             bench.move_axis(2, y);
             bench.frame();
             let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
-            let turned = layer.turn.map_or(0.0, |turn| turn.radians.to_degrees());
+            let right = layer.transform.map_or(Vec2::RIGHT, |turned| turned.x_axis);
+            let turned = right.angle().to_degrees();
             assert!((turned - degrees).abs() < 1e-3, "{turned}, not {degrees}");
         }
         assert_eq!(bench.problems(), []);
@@ -856,17 +898,16 @@ mod tests {
     #[test]
     fn the_final_position_stops_at_the_edge_but_a_chain_sees_the_real_one() {
         let mut first = xy_position();
-        first.slots.x = Some("Axis1 * 3".to_owned());
+        first.slots.set_formula("PositionX", Some("Axis1 * 3"));
         let mut bench = Bench::new();
         chain(&mut bench, &first, &[]);
         bench.move_axis(1, 1.0);
         bench.frame();
         assert_eq!(bench.dot(), Pos2::new(300.0, 100.0));
 
-        let mut halve = changer("Halve");
-        halve.slots.x = Some("engram.X / 6".to_owned());
         let mut bench = Bench::new();
-        chain(&mut bench, &first, &[halve]);
+        let nodes = chain(&mut bench, &first, &[changer("Back")]);
+        bench.kinesis(nodes[1], |kinesis| kinesis.position_x = -2.5);
         bench.move_axis(1, 1.0);
         bench.frame();
         assert_eq!(bench.dot(), Pos2::new(225.0, 100.0));
@@ -903,27 +944,143 @@ mod tests {
     }
 
     #[test]
-    fn engram_x_is_in_the_units_of_the_synapse_that_reads_it() {
-        let mut pixels = changer("Pixels");
-        pixels.slots.x = Some("engram.X + 10".to_owned());
-        pixels.slots.x_units = Units::Pixels;
-        let mut same = changer("Same");
-        same.slots.x = Some("engram.X".to_owned());
+    fn a_formula_reads_the_kinesis_number_in_its_own_units() {
+        let mut nudged = xy_position();
+        let slots = &mut nudged.slots;
+        slots.set_formula("PositionX", Some("kinesis.PositionX + Axis1 * 100"));
         let mut bench = Bench::new();
-        chain(&mut bench, &xy_position(), &[pixels, same]);
-        bench.move_axis(1, 0.2);
+        let nodes = chain(&mut bench, &nudged, &[]);
+        bench.edit_kinesis(nodes[0], |kinesis| {
+            kinesis.x_units = Units::Pixels;
+            kinesis.position_x = 10.0;
+        });
+        bench.move_axis(1, 0.5);
         bench.frame();
-        let x = bench.dot().x;
-        assert!((x - 190.0).abs() < 1e-3, "150 + 0.2 × 150 + 10, not {x}");
+        assert_eq!(bench.dot().x, 210.0, "150 + 10 + 50");
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_stick_goes_edge_to_edge_in_fit_half_way_halved_and_a_pixel_in_pixels() {
+        for (formula, units, reach) in [
+            ("Axis1", Units::Fit, 150.0),
+            ("Axis1 / 2", Units::Fit, 75.0),
+            ("Axis1", Units::Pixels, 1.0),
+        ] {
+            let mut synapse = xy_position();
+            synapse.slots.set_formula("PositionX", Some(formula));
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &synapse, &[]);
+            bench.edit_kinesis(nodes[0], |kinesis| kinesis.x_units = units);
+            for way in [-1.0, 1.0] {
+                bench.move_axis(1, way);
+                bench.frame();
+                assert_eq!(bench.dot().x, 150.0 + reach * way as f32, "{formula}");
+            }
+        }
+    }
+
+    /// Two circles into one Synapse with a Kinesis edited by `edit`, then through a second
+    /// Synapse, onto one layer. Returns both Synapses' nodes.
+    fn two_circles(bench: &mut Bench, edit: impl FnOnce(&mut Kinesis)) -> [NodeId; 2] {
+        let dots = [10.0, 20.0].map(|radius| bench.circle(radius));
+        let mut first = changer("First");
+        first.add_object();
+        let second = changer("Second");
+        let nodes = [bench.synapse(&first), bench.synapse(&second)];
+        for (dot, &pin) in dots.into_iter().zip(first.objects()) {
+            bench.wire((dot, Port::Fixed), (nodes[0], Port::Pin(pin)));
+        }
+        bench.kinesis(nodes[0], edit);
+        let object = Port::Pin(second.objects()[0]);
+        bench.wire((nodes[0], Port::Fixed), (nodes[1], object));
+        let layer = bench.neuronode(true);
+        bench.draw(nodes[1], layer);
+        bench.layers(vec![layer]);
+        nodes
+    }
+
+    /// Where the centre of everything drawn is, the top one first.
+    fn centres(bench: &Bench) -> Vec<Pos2> {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let moved = picture.layers.iter().zip(bench.circles());
+        let mut centres: Vec<Pos2> = moved
+            .map(|(layer, (centre, _))| match layer.transform {
+                Some(transform) => transform.point(centre).round(),
+                None => centre,
+            })
+            .collect();
+        centres.reverse();
+        centres
+    }
+
+    #[test]
+    fn a_kinesis_places_an_engram_without_a_signal() {
+        let mut bench = Bench::new();
+        two_circles(&mut bench, |kinesis| kinesis.position_y = 0.5);
+        bench.frame();
+        assert_eq!(centres(&bench), [Pos2::new(150.0, 150.0); 2]);
+    }
+
+    #[test]
+    fn engrams_on_one_synapse_turn_around_their_own_pivots_and_as_one_through_a_second() {
+        let mut bench = Bench::new();
+        let nodes = two_circles(&mut bench, |kinesis| {
+            kinesis.rotation = 90.0;
+            kinesis.pivot_x = -1.0;
+        });
+        bench.frame();
+        // Each has its left end at the centre, and hangs down from it.
+        let own = [Pos2::new(150.0, 110.0), Pos2::new(150.0, 120.0)];
+        assert_eq!(centres(&bench), own);
+
+        bench.kinesis(nodes[1], |kinesis| {
+            kinesis.rotation = 90.0;
+            kinesis.scale_x = 2.0;
+            kinesis.scale_y = 2.0;
+        });
+        bench.runtime.library_changed();
+        bench.frame();
+        // The whole picture turns around the Vizlet's centre, and is twice as large.
+        let as_one = [Pos2::new(130.0, 100.0), Pos2::new(110.0, 100.0)];
+        assert_eq!(centres(&bench), as_one);
+    }
+
+    #[test]
+    fn a_picture_turns_around_the_pivot_of_the_later_kinesis_in_the_window() {
+        let mut bench = Bench::new();
+        let nodes = two_circles(&mut bench, |_| {});
+        bench.kinesis(nodes[1], |kinesis| {
+            kinesis.rotation = 180.0;
+            kinesis.pivot_x = 0.2;
+        });
+        bench.frame();
+        assert_eq!(centres(&bench), [Pos2::new(210.0, 100.0); 2]);
+    }
+
+    #[test]
+    fn a_kinesis_taken_out_leaves_the_engram_in_the_centre_and_its_formula_waiting() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[]);
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_ne!(bench.dot().x, 150.0);
+        bench.vizlet.graph.disconnect(Endpoint {
+            node: nodes[0],
+            port: Port::Kinesis,
+        });
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(150.0, 100.0));
     }
 
     #[test]
     fn a_synapse_reading_time_runs_every_frame_and_counts_from_the_start() {
         let mut clock = xy_position();
-        clock.slots.x = Some("time * 100".to_owned());
-        clock.slots.x_units = Units::Pixels;
+        clock.slots.set_formula("PositionX", Some("time * 100"));
         let mut bench = Bench::new();
-        chain(&mut bench, &clock, &[]);
+        let nodes = chain(&mut bench, &clock, &[]);
+        bench.edit_kinesis(nodes[0], |kinesis| kinesis.x_units = Units::Pixels);
         assert_eq!(bench.frame(), 1);
         assert_eq!(bench.dot().x, 150.0, "time starts at 0");
         assert!(bench.ticks());
@@ -1240,7 +1397,9 @@ mod tests {
     #[test]
     fn an_edit_elsewhere_keeps_what_smooth_remembers() {
         let mut smooth = xy_position();
-        smooth.slots.x = Some("smooth(Axis1, 5)".to_owned());
+        smooth
+            .slots
+            .set_formula("PositionX", Some("smooth(Axis1, 5)"));
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &smooth, &[changer("After")]);
         bench.frame();
@@ -1249,7 +1408,9 @@ mod tests {
         let before = bench.dot().x;
         assert!(before > 150.0 && before < 300.0, "on its way: {before}");
 
-        bench.edit_synapse(nodes[1], |after| after.slots.y = Some("0.5".to_owned()));
+        bench.edit_synapse(nodes[1], |after| {
+            after.slots.opacity = Some("0.5".to_owned())
+        });
         bench.frame();
         let after = bench.dot().x;
         assert!(after > before && after < 300.0, "{before} then {after}");
@@ -1258,7 +1419,7 @@ mod tests {
     #[test]
     fn a_failing_slot_keeps_its_last_good_value_and_is_listed() {
         let mut divide = xy_position();
-        divide.slots.x = Some("0.1 / Axis1".to_owned());
+        divide.slots.set_formula("PositionX", Some("0.1 / Axis1"));
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &divide, &[]);
         bench.move_axis(1, 0.2);
@@ -1274,7 +1435,7 @@ mod tests {
             [Problem {
                 vizlet: "Test".to_owned(),
                 node: Some("XY Position".to_owned()),
-                message: "X of Dot: division by zero".to_owned(),
+                message: "PositionX of Dot: division by zero".to_owned(),
                 place: Some(InGraph {
                     vizlet: bench.vizlet.id(),
                     node: Some(nodes[0]),
@@ -1292,7 +1453,7 @@ mod tests {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &xy_position(), &[]);
         bench.edit_synapse(nodes[0], |synapse| {
-            synapse.slots.x = Some("Axis1 +".to_owned());
+            synapse.slots.set_formula("PositionX", Some("Axis1 +"));
         });
         bench.move_axis(1, 1.0);
         bench.move_axis(2, 1.0);
@@ -1300,7 +1461,10 @@ mod tests {
         assert_eq!(bench.dot(), Pos2::new(150.0, 200.0));
         let problems = bench.problems();
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].message.starts_with("X: "), "{problems:?}");
+        assert!(
+            problems[0].message.starts_with("PositionX: "),
+            "{problems:?}"
+        );
     }
 
     #[test]
@@ -1415,9 +1579,9 @@ mod tests {
         let other_layer = bench.neuronode(true);
         for (x, layer) in [("10", layer), ("20", other_layer)] {
             let mut synapse = changer("Mover");
-            synapse.slots.x = Some(x.to_owned());
-            synapse.slots.x_units = Units::Pixels;
+            synapse.slots.set_formula("PositionX", Some(x));
             let node = bench.synapse(&synapse);
+            bench.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
             bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
             bench.draw(node, layer);
         }
@@ -1630,7 +1794,9 @@ mod tests {
         let dot = bench.circle(5.0);
         let mut synapse = Synapse::new("Tall or wide");
         let object = synapse.add_object();
-        synapse.slots.x = Some("VizletWidth > VizletHeight ? 1 : 0".to_owned());
+        synapse
+            .slots
+            .set_formula("PositionX", Some("VizletWidth > VizletHeight ? 1 : 0"));
         let node = bench.synapse(&synapse);
         bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
         let layer = bench.neuronode(true);
@@ -1668,7 +1834,7 @@ mod tests {
         for name in ["One", "Two", "Three"] {
             let mut synapse = changer(name);
             let input = synapse.add_input("Axis1", ValueType::Number);
-            synapse.slots.x = Some("Axis1".to_owned());
+            synapse.slots.set_formula("PositionX", Some("Axis1"));
             let (dot, layer) = (bench.circle(10.0), bench.neuronode(true));
             let node = bench.synapse(&synapse);
             bench.wire(axis, (node, Port::Pin(input)));

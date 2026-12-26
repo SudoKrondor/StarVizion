@@ -6,7 +6,7 @@
 
 use eframe::egui::{Color32, Mesh, Pos2, Shape, Stroke, Vec2};
 
-/// The width of the rim that fades an area's edge out, in points.
+/// The width of the rim that fades an area's edge out, in points of the window.
 const FEATHER: f32 = 1.0;
 
 /// A dash period shorter than this is drawn as a solid line: dashes that small cannot be seen,
@@ -68,12 +68,12 @@ pub struct Dashes {
 
 impl Figure {
     /// The egui shapes that draw it in `color`, without its outline: its areas if `filled`, and
-    /// its lines.
-    pub(crate) fn body(&self, filled: bool, color: Color32) -> Vec<Shape> {
+    /// its lines. It is drawn `detail` times as big as it is here.
+    pub(crate) fn body(&self, filled: bool, color: Color32, detail: f32) -> Vec<Shape> {
         let mut shapes = Vec::new();
         if filled {
             let areas = self.areas.iter().chain(&self.inside);
-            shapes.extend(areas.map(|area| Shape::mesh(area.fill(color))));
+            shapes.extend(areas.map(|area| Shape::mesh(area.fill(color, FEATHER / detail))));
         }
         for stroke in &self.strokes {
             stroke.shapes(color, &mut shapes);
@@ -197,8 +197,9 @@ impl Area {
         }
     }
 
-    /// Its triangles in `color`, with a rim along every edge fading out to transparent.
-    fn fill(&self, color: Color32) -> Mesh {
+    /// Its triangles in `color`, with a rim `rim` points wide along every edge fading out to
+    /// transparent.
+    fn fill(&self, color: Color32, rim: f32) -> Mesh {
         let mut mesh = Mesh::default();
         for triangle in &self.triangles {
             let first = next_index(&mesh);
@@ -208,7 +209,7 @@ impl Area {
             mesh.add_triangle(first, first + 1, first + 2);
         }
         for contour in &self.contours {
-            feather(&mut mesh, contour, color);
+            feather(&mut mesh, contour, color, rim);
         }
         mesh
     }
@@ -338,8 +339,8 @@ fn dash(points: &[Pos2], dashes: Dashes) -> Vec<Vec<Pos2>> {
     pieces
 }
 
-/// Adds a rim outside `contour`, from `color` at the edge to transparent `FEATHER` points out.
-fn feather(mesh: &mut Mesh, contour: &[Pos2], color: Color32) {
+/// Adds a rim outside `contour`, from `color` at the edge to transparent `rim` points out.
+fn feather(mesh: &mut Mesh, contour: &[Pos2], color: Color32, rim: f32) {
     let count = contour.len();
     if count < 2 {
         return;
@@ -350,7 +351,7 @@ fn feather(mesh: &mut Mesh, contour: &[Pos2], color: Color32) {
         let next = contour[(i + 1) % count];
         let normal = vertex_normal(previous, contour[i], next);
         mesh.colored_vertex(contour[i], color);
-        mesh.colored_vertex(contour[i] + normal * FEATHER, Color32::TRANSPARENT);
+        mesh.colored_vertex(contour[i] + normal * rim, Color32::TRANSPARENT);
     }
     let count = u32::try_from(count).expect("a contour has fewer than 4 billion points");
     for i in 0..count {
@@ -533,7 +534,7 @@ mod tests {
             pos2(4.0, 4.0),
             pos2(0.0, 4.0),
         ];
-        let mesh = Area::polygon(square).fill(Color32::WHITE);
+        let mesh = Area::polygon(square).fill(Color32::WHITE, FEATHER);
         let rim: Vec<Pos2> = mesh
             .vertices
             .iter()
