@@ -34,8 +34,21 @@ impl ValueType {
     }
 }
 
+/// What formulas call the Vizlet's size, in a Synapse and in an Engram (D66, D67).
+pub const VIZLET_WIDTH: &str = "VizletWidth";
+pub const VIZLET_HEIGHT: &str = "VizletHeight";
+
+/// The size of the Vizlet's window in logical pixels: what `VizletWidth` and `VizletHeight` read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VizletSize {
+    pub width: f64,
+    pub height: f64,
+}
+
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 13] = [
+const RESERVED_NAMES: [&str; 15] = [
+    VIZLET_WIDTH,
+    VIZLET_HEIGHT,
     "width",
     "height",
     "centerX",
@@ -67,8 +80,10 @@ pub struct Context {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Owner {
     NeuroNode,
-    /// A Synapse is window-independent: no window variables, no `t`.
+    /// Of the window only `VizletWidth` and `VizletHeight`, and no `t`.
     Synapse,
+    /// Nothing but `VizletWidth` and `VizletHeight` (D67).
+    Engram,
 }
 
 /// A variable an expression reads, resolved to where its value will come from.
@@ -97,9 +112,14 @@ impl Context {
         Context::new(Owner::NeuroNode)
     }
 
-    /// A context for a Synapse's locals and outputs, without window variables.
+    /// A context for a Synapse's locals and outputs. Of the window it has only the Vizlet's size.
     pub fn synapse() -> Context {
         Context::new(Owner::Synapse)
+    }
+
+    /// A context for an Engram's own values, which read the Vizlet's size and nothing else.
+    pub(crate) fn engram() -> Context {
+        Context::new(Owner::Engram)
     }
 
     fn new(owner: Owner) -> Context {
@@ -204,6 +224,10 @@ impl Context {
         self.owner == Owner::Synapse
     }
 
+    pub(crate) fn is_engram(&self) -> bool {
+        self.owner == Owner::Engram
+    }
+
     /// The input or local with this name, and its type.
     pub(crate) fn find(&self, name: &str) -> Option<(Variable, ValueType)> {
         let position = |list: &[(String, ValueType)]| {
@@ -231,6 +255,15 @@ impl Context {
             return Err(NameError::Duplicate(name.to_owned()));
         }
         Ok(())
+    }
+}
+
+/// The Vizlet's width or height, if this is its name. Every context has them.
+pub(crate) fn vizlet_variable(name: &str) -> Option<Variable> {
+    match name {
+        VIZLET_WIDTH => Some(Variable::Width),
+        VIZLET_HEIGHT => Some(Variable::Height),
+        _ => None,
     }
 }
 

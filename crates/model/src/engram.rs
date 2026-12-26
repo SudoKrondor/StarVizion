@@ -1,5 +1,5 @@
 //! An Engram: one stored drawing, a shape with its named settings, its base look and two anchors,
-//! with no pins. It reads nothing; a Synapse moves and changes it (`docs/vizlet-and-node-system.md`,
+//! with no pins. It reads nothing but the Vizlet's size; a Synapse moves and changes it (`docs/vizlet-and-node-system.md`,
 //! Engrams and Shape Presets; D26, D33).
 //!
 //! An Engram has no size and no position of its own: its shape's settings say how big it is, and
@@ -154,7 +154,11 @@ impl TextGrowth {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Setting {
     name: String,
+    /// With a formula, what that gave when it was typed: what is drawn if it gives nothing.
     value: SettingValue,
+    /// StarCalc that gives the number from the Vizlet's size, such as `VizletWidth / 2` (D67).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    formula: Option<String>,
 }
 
 /// A setting's value: a number (logical pixels, degrees or a count) or on/off.
@@ -433,6 +437,16 @@ impl Setting {
         Setting {
             name: name.to_owned(),
             value,
+            formula: None,
+        }
+    }
+
+    /// As the database has it.
+    pub(crate) fn read(name: String, value: SettingValue, formula: Option<String>) -> Setting {
+        Setting {
+            name,
+            value,
+            formula,
         }
     }
 
@@ -445,12 +459,33 @@ impl Setting {
         self.value
     }
 
-    /// Changes the value, keeping its type.
+    /// The formula its number comes from, if it is not a plain value.
+    pub fn formula(&self) -> Option<&str> {
+        self.formula.as_deref()
+    }
+
+    /// Gives a number a formula, as typed: it is compiled by the app, never here. The value stays
+    /// what it was.
+    ///
+    /// # Errors
+    ///
+    /// If the setting is on/off.
+    pub fn set_formula(&mut self, formula: &str) -> Result<(), SettingError> {
+        if !matches!(self.value, SettingValue::Number(_)) {
+            return Err(SettingError::WrongType {
+                name: self.name.clone(),
+            });
+        }
+        self.formula = Some(formula.to_owned());
+        Ok(())
+    }
+
+    /// Changes the value, keeping its type. A formula it had goes.
     ///
     /// # Errors
     ///
     /// If `value` is not the setting's type, or is a number that is not finite. The setting keeps
-    /// its value.
+    /// its value and its formula.
     pub fn set(&mut self, value: SettingValue) -> Result<(), SettingError> {
         if !value.same_type(self.value) {
             return Err(SettingError::WrongType {
@@ -463,6 +498,7 @@ impl Setting {
             });
         }
         self.value = value;
+        self.formula = None;
         Ok(())
     }
 }
@@ -867,6 +903,24 @@ mod tests {
             engram.setting("RoundedCorners"),
             Some(SettingValue::OnOff(true))
         );
+    }
+
+    #[test]
+    fn a_number_can_have_a_formula_until_a_plain_value_takes_its_place() {
+        let preset = Preset::named("Rectangle").unwrap();
+        let mut engram = Engram::new("Box", preset, Look::solid(Rgba::WHITE));
+        let settings = engram.settings_mut();
+        assert_eq!(settings[0].set_formula("VizletWidth / 2"), Ok(()));
+        assert_eq!(settings[0].formula(), Some("VizletWidth / 2"));
+        assert_eq!(settings[0].value(), SettingValue::Number(40.0));
+        assert!(settings[0].set(SettingValue::Number(f64::NAN)).is_err());
+        assert!(settings[0].formula().is_some());
+        settings[0].set(SettingValue::Number(7.0)).unwrap();
+        assert_eq!(settings[0].formula(), None);
+        assert!(matches!(
+            settings[2].set_formula("VizletWidth"),
+            Err(SettingError::WrongType { .. })
+        ));
     }
 
     #[test]

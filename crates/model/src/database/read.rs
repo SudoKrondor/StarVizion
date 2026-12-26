@@ -8,7 +8,7 @@ use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, OLD_SIGNAL, PIN, VIZLET_HEIGHT, VIZLET_WIDTH};
+use super::write::{FIXED, OLD_SIGNAL, PIN};
 use super::{DatabaseError, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
@@ -266,10 +266,9 @@ fn wires(connection: &Connection, item: &str) -> Result<Vec<Wire>, RowError> {
     let query = "SELECT from_node, from_port, from_pin, to_node, to_port, to_pin FROM wires \
                  WHERE item_id = ?1 ORDER BY position";
     list(connection, query, [item], |row| {
-        let from: Option<u32> = row.get(0)?;
         Ok(Wire {
             from: Endpoint {
-                node: from.map_or(NodeId::VIZLET, NodeId),
+                node: NodeId(row.get(0)?),
                 port: port(row, 1)?,
             },
             to: Endpoint {
@@ -287,8 +286,6 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
         FIXED => Port::Fixed,
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
         OLD_SIGNAL => Port::Old(OldSignalId(row.get(column + 1)?)),
-        VIZLET_WIDTH => Port::VizletWidth,
-        VIZLET_HEIGHT => Port::VizletHeight,
         other => {
             let kind = SignalKind::from_word(other).ok_or_else(|| unknown_word(other))?;
             Port::Signal(kind, row.get(column + 1)?)
@@ -495,7 +492,8 @@ impl Place<'_> {
     fn engram(&self, id: EngramId, name: &str) -> Result<Engram, RowError> {
         let settings = list(
             self.connection,
-            "SELECT name, number, is_on FROM engram_settings WHERE item_id = ?1 AND node = ?2",
+            "SELECT name, number, is_on, formula FROM engram_settings \
+             WHERE item_id = ?1 AND node = ?2",
             params![self.item, self.node],
             |row| {
                 let name: String = row.get(0)?;
@@ -503,7 +501,7 @@ impl Place<'_> {
                     Some(number) => SettingValue::Number(number),
                     None => SettingValue::OnOff(row.get(2)?),
                 };
-                Ok(Setting::new(&name, value))
+                Ok(Setting::read(name, value, row.get(3)?))
             },
         )?;
         let in_synapse = list(

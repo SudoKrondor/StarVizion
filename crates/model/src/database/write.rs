@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use rusqlite::{Transaction, params};
 
 use super::words::{self, Word};
-use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
     FIELD_ROTATION, FIELD_TEXT, FIELD_X, FIELD_Y, ModeVisibility, Node, NodeKind, Paint, Point,
@@ -552,9 +551,9 @@ impl Place<'_> {
                 SettingValue::OnOff(is_on) => (None, Some(is_on)),
             };
             self.execute(
-                "INSERT INTO engram_settings (item_id, node, name, number, is_on) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![item, node, setting.name(), number, is_on],
+                "INSERT INTO engram_settings (item_id, node, name, number, is_on, formula) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![item, node, setting.name(), number, is_on, setting.formula()],
             )?;
         }
         for property in engram.properties_in_synapse() {
@@ -604,11 +603,10 @@ impl Place<'_> {
 fn wires(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet, kept: &[WireRow]) -> Written {
     let graph = &vizlet.graph;
     let of_graph = graph.wires().iter().map(|wire| {
-        let from = (wire.from.node != NodeId::VIZLET).then_some(wire.from.node.0);
         let (from_port, from_pin) = port(wire.from);
         let (to_port, to_pin) = port(wire.to);
         (
-            from,
+            Some(wire.from.node.0),
             from_port.to_owned(),
             from_pin,
             wire.to.node.0,
@@ -636,8 +634,6 @@ pub(super) const FIXED: &str = "fixed";
 pub(super) const PIN: &str = "pin";
 /// An old Signal, its id as the pin.
 pub(super) const OLD_SIGNAL: &str = "old_signal";
-pub(super) const VIZLET_WIDTH: &str = "vizlet_width";
-pub(super) const VIZLET_HEIGHT: &str = "vizlet_height";
 
 fn port(end: Endpoint) -> (&'static str, Option<u32>) {
     match end.port {
@@ -645,7 +641,5 @@ fn port(end: Endpoint) -> (&'static str, Option<u32>) {
         Port::Pin(pin) => (PIN, Some(pin.0)),
         Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),
         Port::Old(signal) => (OLD_SIGNAL, Some(signal.0)),
-        Port::VizletWidth => (VIZLET_WIDTH, None),
-        Port::VizletHeight => (VIZLET_HEIGHT, None),
     }
 }

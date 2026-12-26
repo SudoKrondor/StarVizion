@@ -63,7 +63,8 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **Shapes:** the 15 shapes and their familiar names, **Text box** (labels) and **Text canvas** (text from a plugin),
   **Grid** (lines, dots, polar), and a user's own as a **Custom formula**, a **Path** (which can have breaks) or a
   **Closed outline**.
-- **An Engram may read the Vizlet's width and height,** and no other data.
+- **An Engram may read the Vizlet's width and height,** and no other data: its shape's numbers take a formula (*built
+  2026-12-25, Refactor slice 6*).
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
 - **A Cortex** folds nodes that come before a NeuroNode into one box, and can be saved and used again. It has no
   relation to CortexUnit, which stays dropped (D23).

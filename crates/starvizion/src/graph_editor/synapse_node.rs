@@ -1,5 +1,5 @@
-//! A Synapse node as Mockup E draws it (D48, D66): the Synapse properties box, one row per property
-//! the Synapse may change, each row a slot for its Signals, then the Engram notches and "drop an
+//! A Synapse node as Mockup E draws it (D48, D66): the Synapse properties box, with Vizlet Width and
+//! Vizlet Height, then one row per property the Synapse may change, each row a slot for its Signals, then the Engram notches and "drop an
 //! Engram here". The draw piece, the one thing that comes out of it, sits in the title bar.
 //!
 //! egui-snarl draws a node's inputs, then its outputs, one pin at a time. The first input draws
@@ -15,14 +15,16 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
-use starvizion_model::{Item, NodeId, PinId, Rgba, RowsView, Units};
+use starvizion_model::{Item, NodeId, PinId, Rgba, RowsView, Units, ValueType};
 
 use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
 use crate::engram_rows::colour_button;
-use crate::graph_view::{self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source};
+use crate::graph_view::{
+    self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
+};
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
-use crate::synapse_rows::{self, PropertyRow};
+use crate::synapse_rows::{self, PropertyRow, SizeRow};
 use crate::theme;
 
 /// How wide a Synapse node is inside its frame until it is resized.
@@ -41,6 +43,8 @@ const SIGNAL_INDENT: f32 = 30.0;
 pub const ROUND: f32 = 24.0;
 /// The Fit / Pixels button's size across.
 const SQUARE: f32 = 18.0;
+/// What Vizlet Width and Vizlet Height carry.
+const NUMBER: Nib = Nib::Value(ValueType::Number);
 /// Space between items in the node.
 const SPACING: Vec2 = vec2(6.0, 4.0);
 /// The ink of a bevelled button, as Mockup E's.
@@ -224,7 +228,7 @@ impl Viewer<'_> {
     }
 
     /// All of a Synapse's node under its title: the Synapse properties box, the Engram notches,
-    /// "drop an Engram here" and any input on no row.
+    /// and "drop an Engram here".
     pub(super) fn synapse_body(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = snarl[node].clone();
         self.body_width = self.synapse_width(&shown) - ui.spacing().item_spacing.x;
@@ -235,9 +239,8 @@ impl Viewer<'_> {
         ui.vertical(|ui| {
             ui.set_width(self.body_width);
             ui.spacing_mut().item_spacing = SPACING;
-            if view.has_engram {
-                self.properties_box(ui, snarl, node, model, view, &errors);
-            } else {
+            self.properties_box(ui, snarl, node, model, view, &errors);
+            if !view.has_engram {
                 ui.add(
                     egui::Label::new(
                         RichText::new(
@@ -251,22 +254,12 @@ impl Viewer<'_> {
                 );
             }
             ui.add_space(4.0);
-            let mut loose_caption = false;
             for (index, pin) in shown.inputs.iter().enumerate() {
                 if pin.row.is_some() || pin.role == PinRole::Body {
                     continue;
                 }
-                let loose = matches!(pin.nib, Nib::Value(_));
-                if loose && !loose_caption {
-                    loose_caption = true;
-                    ui.label(
-                        RichText::new("Other inputs, read by formulas")
-                            .small()
-                            .weak(),
-                    );
-                }
                 let id = InPinId { node, input: index };
-                // WHY: room for the × of an input that can be removed, a small button after it.
+                // WHY: room for the × of a notch, a small button after it.
                 let removable = matches!(pin.role, PinRole::Port(starvizion_model::Port::Pin(_)));
                 let width = self.body_width - if removable { remove_width(ui) } else { 0.0 };
                 let look = ui.horizontal(|ui| self.slot(ui, snarl, id, width)).inner;
@@ -281,7 +274,7 @@ impl Viewer<'_> {
         snarl: &Snarl<GraphNode>,
         node: SnarlId,
         model: NodeId,
-        view: &graph_view::SynapseView,
+        view: &SynapseView,
         errors: &FormulaErrors,
     ) {
         let frame = ui.painter().add(Shape::Noop);
@@ -292,6 +285,9 @@ impl Viewer<'_> {
                 .strong()
                 .color(pieces::colour(ui.ctx(), Nib::Engram)),
         );
+        for size in &view.sizes {
+            self.size_row(ui, model, view, size);
+        }
         let rows_view = view.rows_view;
         for (at, row) in view.rows.iter().enumerate() {
             if !row.row.shown_in(rows_view) {
@@ -304,7 +300,10 @@ impl Viewer<'_> {
                 self.formula_line(ui, model, row, wrong);
             }
         }
-        if rows_view == RowsView::Filled && !view.rows.iter().any(|row| row.row.in_use()) {
+        if view.has_engram
+            && rows_view == RowsView::Filled
+            && !view.rows.iter().any(|row| row.row.in_use())
+        {
             ui.label(RichText::new("No rows in use yet").small().italics().weak());
         }
         if !view.rows.is_empty() {
@@ -322,6 +321,65 @@ impl Viewer<'_> {
         );
         ui.painter().set(frame, outline);
         ui.add_space(2.0);
+    }
+
+    /// Vizlet Width or Vizlet Height (D66): its number, which is dragged onto a row, and what reads
+    /// it. "Filled only" never hides it, and nothing plugs into it.
+    fn size_row(&mut self, ui: &mut Ui, model: NodeId, view: &SynapseView, size: &SizeRow) {
+        let (rect, _) = ui.allocate_exact_size(vec2(self.body_width, ROW_HEIGHT), Sense::hover());
+        let id = Id::unique(("vizlet_size", self.vizlet, model, size.name));
+        let row = ui.interact(rect, id.with("row"), Sense::hover());
+        let fill = ui.visuals().faint_bg_color;
+        let used = !size.used_by.is_empty();
+        pieces::paint_row(ui.painter(), rect, NUMBER, used, fill);
+        // WHY: with rows hidden, the whole node takes the drop and shows them again
+        // (`refuse_off_row`).
+        let hides_rows = view.has_engram && view.rows_view == RowsView::Filled;
+        let released = ui.input(|input| input.pointer.any_released());
+        if row.contains_pointer() && released && !hides_rows {
+            self.refuse_on_size_row(ui.ctx(), size);
+        }
+        let mut line = ui.new_child(
+            UiBuilder::new()
+                .max_rect(inside_row(rect))
+                .layout(Layout::left_to_right(Align::Center))
+                .id_salt(size.name),
+        );
+        line.spacing_mut().item_spacing = SPACING;
+        line.add_sized(
+            vec2(80.0, ROUND),
+            egui::Label::new(RichText::new(size.label).small()).truncate(),
+        );
+        let number = size_chip(&mut line, id, size);
+        if number.drag_started() {
+            let dragged = DraggedPiece {
+                piece: Piece::Size(size.name),
+                label: size.name.to_owned(),
+                nib: NUMBER,
+            };
+            egui::DragAndDrop::set_payload(line.ctx(), dragged);
+        }
+        let used_by = if used {
+            format!("used by {}", size.used_by.join(", "))
+        } else {
+            "not used".to_owned()
+        };
+        let text = RichText::new(&used_by).small().weak();
+        line.add(egui::Label::new(text).truncate())
+            .on_hover_text(used_by);
+    }
+
+    /// Takes what was let go over the row of `size`, which is only read, and says so.
+    fn refuse_on_size_row(&mut self, context: &egui::Context, size: &SizeRow) {
+        match super::take_dropped(context) {
+            // WHY: a number let go where it was picked up is a drag the user gave up.
+            Some(super::Dropped::Piece(dragged)) if matches!(dragged.piece, Piece::Size(_)) => {}
+            Some(_) => self.edits.merge(Edits::refused(format!(
+                "{} is only read, nothing plugs into it: drop it on the row it should drive",
+                size.label
+            ))),
+            None => {}
+        }
     }
 
     /// "Filled only", which shows only the rows in use and, pressed again, every row. The view is
@@ -415,13 +473,9 @@ impl Viewer<'_> {
         if response.contains_pointer() && ui.input(|input| input.pointer.any_released()) {
             self.take_drop_at(ui.ctx(), snarl, pin);
         }
-        let inner = Rect::from_min_max(
-            pos2(rect.left() + NIB_SIZE + 6.0, rect.top()),
-            pos2(rect.right() - 6.0, rect.bottom()),
-        );
         let mut line = ui.new_child(
             UiBuilder::new()
-                .max_rect(inner)
+                .max_rect(inside_row(rect))
                 .layout(Layout::left_to_right(Align::Center))
                 .id_salt(("row", pin.input)),
         );
@@ -639,6 +693,35 @@ impl Viewer<'_> {
             ..Edits::default()
         });
     }
+}
+
+/// What a row holds: all of `rect` but the hole at its left and a little at its right.
+fn inside_row(rect: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(rect.left() + NIB_SIZE + 6.0, rect.top()),
+        pos2(rect.right() - 6.0, rect.bottom()),
+    )
+}
+
+/// The Vizlet's width or height now, as a chip to drag onto a row.
+fn size_chip(ui: &mut Ui, id: Id, size: &SizeRow) -> Response {
+    let text = format!("{}", (size.value * 100.0).round() / 100.0);
+    let galley = pieces::elided(ui, &text, 80.0);
+    let chip = vec2(galley.size().x + 12.0, ROUND - 2.0);
+    let (rect, _) = ui.allocate_exact_size(chip, Sense::hover());
+    let colour = pieces::colour(ui.ctx(), NUMBER);
+    let fill = pieces::body_fill(theme::palette(ui.ctx()), colour);
+    let edge = Stroke::new(1.0, colour);
+    ui.painter().rect(rect, 4.0, fill, edge, StrokeKind::Inside);
+    let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(text_at, galley, Color32::WHITE);
+    let measure = size.label.trim_start_matches("Vizlet ").to_lowercase();
+    ui.interact(rect, id, Sense::click_and_drag())
+        .on_hover_text(format!(
+            "{}: the Vizlet's {measure} now, in pixels. Drag the number onto a row, or type {} in \
+             a formula.",
+            size.name, size.name
+        ))
 }
 
 /// What a row without a Signal shows: its formula's start, or the value its Engrams keep.

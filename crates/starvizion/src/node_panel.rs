@@ -13,19 +13,17 @@ use eframe::egui::{self, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION,
     FIELD_X, FIELD_Y, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS, NeuroNode,
-    NeuroNodeMode, NodeId, NodeKind, Paint, PinId, Port, Rgba, Shadow, SignalKind, Slots,
-    SourceSignal, Synapse, Units, ValueType, Vizlet,
+    NeuroNodeMode, NodeId, NodeKind, Paint, Port, Rgba, Shadow, SignalKind, Slots, SourceSignal,
+    Synapse, Units, ValueType, Vizlet,
 };
+use starvizion_starcalc::VizletSize;
 
 use crate::device_names::DeviceNames;
 use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place, see_through_colour_button};
 use crate::fonts::SystemFonts;
-use crate::pin_names;
 use crate::signal_table::SignalTable;
-use crate::synapse_check::{
-    EngramField, SynapseCheck, engram_fields, filled_slots, formula_name, suggest_name,
-};
+use crate::synapse_check::{EngramField, SynapseCheck, engram_fields, filled_slots, suggest_name};
 use crate::synapse_rows;
 
 /// A device (D64): its name, which is the user's to give, which device it is, and what its Signals
@@ -201,10 +199,30 @@ pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
 
 /// A Synapse: its name, its Variables and, when it takes an Engram, what it changes.
 /// `check` holds the errors of the Synapse as it was before this frame's edit, and `taken` the
-/// properties its Engrams let it change ([`properties_taken`]).
-pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, taken: &[String]) {
+/// properties its Engrams let it change ([`properties_taken`]). `size` is the Vizlet's.
+pub fn synapse(
+    ui: &mut Ui,
+    synapse: &mut Synapse,
+    check: &SynapseCheck,
+    taken: &[String],
+    size: VizletSize,
+) {
     kind_card(ui, "SYNAPSE", |ui| {
         name_field(ui, &mut synapse.name);
+    });
+    section(ui, "VIZLET SIZE", |ui| {
+        let rows = synapse_rows::size_rows(synapse, size).map(|row| {
+            let used = match row.used_by.as_slice() {
+                [] => "not used".to_owned(),
+                readers => format!("used by {}", readers.join(", ")),
+            };
+            (
+                RichText::new(row.name).monospace(),
+                format!("{} px, {used}", row.value),
+            )
+        });
+        read_only_rows(ui, "synapse_vizlet_size", &rows);
+        ui.weak("Formulas read these by name, without a wire.");
     });
     section(ui, "VARIABLES", |ui| variables(ui, synapse, check));
     if synapse.draws() {
@@ -214,13 +232,19 @@ pub fn synapse(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck, taken: 
     }
 }
 
-/// An Engram: what it draws, what it feeds, its look and its effects. Plain values, no StarCalc.
-/// A Text's font is one of `fonts`.
-pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &SystemFonts) {
+/// An Engram: what it draws, what it feeds, its look and its effects. Its shape's numbers can be
+/// formulas on `size`, the Vizlet's. A Text's font is one of `fonts`.
+pub fn engram(
+    ui: &mut Ui,
+    engram: &mut Engram,
+    used_by: &[String],
+    fonts: &SystemFonts,
+    size: VizletSize,
+) {
     kind_card(ui, "ENGRAM", |ui| {
         name_field(ui, &mut engram.name);
     });
-    let rows = EngramRows::new(engram, Place::Panel, fonts);
+    let rows = EngramRows::new(engram, Place::Panel, fonts, size);
     section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
@@ -436,23 +460,6 @@ pub fn drawing_names(graph: &Graph, node: NodeId, library: &Library) -> Vec<Stri
         .drawings(node)
         .map(|from| graph.label(from.node, library))
         .collect()
-}
-
-/// Renames an unwired input to `typed`, as a StarCalc name, and every formula that reads it. A
-/// name in use gets a number (`suggest_name`); one with nothing usable in it is ignored.
-pub(crate) fn rename_input(synapse: &mut Synapse, id: PinId, typed: &str) {
-    let Some(old) = synapse.inputs().iter().find(|input| input.id() == id) else {
-        return;
-    };
-    let old = old.name.clone();
-    if formula_name(typed).is_empty() || formula_name(typed) == old {
-        return;
-    }
-    let new = suggest_name(typed, synapse);
-    if let Some(input) = synapse.input_mut(id) {
-        input.name.clone_from(&new);
-    }
-    pin_names::rename_in_formulas(synapse, &[(old.as_str(), new.as_str())]);
 }
 
 fn variables(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {
@@ -705,7 +712,7 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Pos2, RawInput, Rect, Vec2};
-    use starvizion_model::{Endpoint, GraphPosition, Look, Preset};
+    use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset};
 
     use super::*;
     use crate::editor_view::{self, EditorPart, PanelWidths};
@@ -750,32 +757,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn renaming_an_unwired_input_renames_its_formulas() {
-        let mut synapse = Synapse::new("Hand named");
-        let x = synapse.add_input("In1", ValueType::Number);
-        synapse.add_input("Taken", ValueType::Number);
-        synapse.add_object();
-        synapse.slots.x = Some("In1 * 2".to_owned());
-
-        rename_input(&mut synapse, x, "stick x");
-        assert_eq!(synapse.inputs()[0].name, "StickX");
-        assert_eq!(synapse.slots.x.as_deref(), Some("StickX * 2"));
-
-        rename_input(&mut synapse, x, "Taken");
-        assert_eq!(synapse.inputs()[0].name, "Taken_2");
-        assert_eq!(synapse.slots.x.as_deref(), Some("Taken_2 * 2"));
-
-        rename_input(&mut synapse, x, "  ");
-        assert_eq!(
-            synapse.inputs()[0].name,
-            "Taken_2",
-            "nothing usable is ignored"
-        );
-    }
-
-    /// Alan saw the Selected Node panel grow until it covered the graph once a Synapse had a
-    /// Variable: the row was wider than the panel, and the panel widened to fit it every frame.
     #[test]
     fn a_variable_fits_the_panel_and_never_widens_it() {
         let mut synapse = Synapse::new("Sensory");

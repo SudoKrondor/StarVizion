@@ -345,7 +345,8 @@ fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
     let connection = Connection::open(path).unwrap();
     connection
         .execute_batch(
-            "DROP TABLE engram_in_synapse;
+            "ALTER TABLE engram_settings DROP COLUMN formula;
+             DROP TABLE engram_in_synapse;
              CREATE TABLE synapse_outputs (
                  item_id TEXT NOT NULL, node INTEGER NOT NULL, position INTEGER NOT NULL,
                  pin INTEGER NOT NULL, name TEXT NOT NULL, value_type TEXT NOT NULL,
@@ -565,6 +566,103 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let typed = after.slots.rotation.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
+}
+
+/// Layout 5: the size fed inputs of its own on three rows, and Signals sat on no row.
+#[test]
+fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    let synapse = &mut whole.synapses[0];
+    let number = ValueType::Number;
+    let on_a_row = synapse.inputs()[0].id();
+    let sizes = [
+        ("VizletWidth", "vizlet_width"),
+        ("VizletWidth_2", "vizlet_width"),
+        ("VizletWidth_10", "vizlet_width"),
+        ("VizletHeight", "vizlet_height"),
+    ]
+    .map(|(name, port)| (synapse.add_input(name, number), port));
+    let pulled_off = synapse.add_input("VizletHeight", number);
+    let read = synapse.add_input("Read", number);
+    let through = synapse.add_input("Through", number);
+    let unread = synapse.add_input("Rea", number);
+    let local = |name: &str, expression: &str| Local {
+        name: name.to_owned(),
+        expression: expression.to_owned(),
+    };
+    synapse.locals = vec![
+        local("half", "Through / VizletWidth_10"),
+        local("quarter", "half / 2"),
+    ];
+    let slots = &mut synapse.slots;
+    slots.x = Some("X * VizletWidth".to_owned());
+    slots.y = Some("quarter".to_owned());
+    slots.opacity = Some("VizletWidth_2 / VizletWidth_10 + VizletHeight".to_owned());
+    slots.rotation = Some("engram.Rea + Read*2".to_owned());
+    slots.rows = vec![
+        on_row("X", on_a_row),
+        on_row("Opacity", sizes[1].0),
+        on_row("Opacity", pulled_off),
+    ];
+    let mut expected = whole.clone();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE engram_settings DROP COLUMN formula;
+             DELETE FROM upgrades WHERE name > '0006';",
+        )
+        .unwrap();
+    let node = whole
+        .vizlet
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Synapse(_)))
+        .unwrap()
+        .id;
+    let from_axis = "SELECT item_id, ?1, from_node, from_port, from_pin, to_node, to_port, ?2 \
+                     FROM wires WHERE from_port = 'axis' LIMIT 1";
+    for (position, input) in [(50, read), (51, through), (52, unread)] {
+        let insert = format!("INSERT INTO wires {from_axis}");
+        connection
+            .execute(&insert, (position, self::number(input)))
+            .unwrap();
+    }
+    for (position, (input, port)) in (60..).zip(sizes) {
+        connection
+            .execute(
+                "INSERT INTO wires SELECT item_id, ?1, NULL, ?2, NULL, ?3, 'pin', ?4 FROM vizlets",
+                (position, port, self::number(node), self::number(input)),
+            )
+            .unwrap();
+    }
+    drop(connection);
+
+    let upgraded = self::read(&path, &whole);
+
+    let after = &upgraded.synapses[0];
+    let left: Vec<PinId> = after.inputs().iter().map(|input| input.id()).collect();
+    assert_eq!(left, [on_a_row, read, through]);
+    let slots = &mut expected.synapses[0].slots;
+    slots.opacity = Some("VizletWidth / VizletWidth + VizletHeight".to_owned());
+    slots.rows = vec![
+        on_row("X", on_a_row),
+        on_row("Rotation", read),
+        on_row("Y", through),
+    ];
+    assert_eq!(&after.slots, slots);
+    assert_eq!(after.locals[0].expression, "Through / VizletWidth");
+    let wired = |input: PinId| {
+        let mut wires = upgraded.vizlet.graph.wires().iter();
+        wires.any(|wire| wire.to.port == Port::Pin(input))
+    };
+    assert!(left.into_iter().all(wired));
+    assert!(!wired(unread));
+    let before = whole.vizlet.graph.wires().len();
+    assert_eq!(upgraded.vizlet.graph.wires().len(), before + 2);
 }
 
 /// The number a node or a pin is stored under.

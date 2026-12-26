@@ -35,7 +35,8 @@ impl Viewer<'_> {
                 ui.set_width(WIDTH);
                 let look = ui
                     .horizontal(|ui| {
-                        EngramRows::new(&engram, Place::Node, self.fonts).visible(ui, &mut engram);
+                        EngramRows::new(&engram, Place::Node, self.fonts, self.size())
+                            .visible(ui, &mut engram);
                         let most = ui.available_width();
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             self.output_piece(ui, snarl, pin, most)
@@ -73,7 +74,7 @@ impl Viewer<'_> {
         engram: &mut Engram,
         summary: Option<&str>,
     ) {
-        let rows = EngramRows::new(engram, Place::Node, self.fonts);
+        let rows = EngramRows::new(engram, Place::Node, self.fonts, self.size());
         if self.section(ui, node, Section::Draws, "").open {
             rows.what_it_draws(ui, engram);
         } else if let Some(summary) = summary {
@@ -242,6 +243,31 @@ mod tests {
         assert_eq!(number(&bench, node, "Width"), 85.0);
         let saved = kept.iter().flat_map(|edits| &edits.items);
         assert_eq!(saved.count(), 1, "handed over once, to be saved");
+    }
+
+    #[test]
+    fn a_formula_typed_in_a_box_is_kept_with_the_number_it_gives() {
+        let (mut bench, node) = bench("Rectangle");
+        let formula = |bench: &Bench| {
+            let engram = engram(bench, node);
+            let mut settings = engram.settings().iter();
+            let width = settings.find(|setting| setting.name() == "Width").unwrap();
+            width.formula().map(str::to_owned)
+        };
+        let window = f64::from(bench.document.vizlet.window.size.width());
+        for (typed, number_now) in [
+            ("VizletWidth / 2", window / 2.0),
+            ("VizletWide", window / 2.0),
+        ] {
+            let middle = box_rect(&bench, node, "Width").unwrap().center();
+            bench.click_screen(middle);
+            bench.frame(Vec::new());
+            bench.type_text(typed);
+            bench.press(Key::Enter);
+            bench.frame(Vec::new());
+            assert_eq!(formula(&bench).as_deref(), Some(typed));
+            assert_eq!(number(&bench, node, "Width"), number_now);
+        }
     }
 
     #[test]

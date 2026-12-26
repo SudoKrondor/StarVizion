@@ -1,6 +1,8 @@
 //! The number box on the nodes and in the Selected Node panel (Refactor 4): drag it left or right,
 //! click or hold its arrows, or click it and type. Shift makes the steps bigger, Alt finer. How
 //! far each goes is as in the mockups (`docs/mockups/device-nodes/StarVizion_Common.js`).
+//!
+//! An Engram's own numbers also take a formula, typed in the same box (D67).
 
 use std::ops::RangeInclusive;
 
@@ -11,8 +13,12 @@ use eframe::egui::{
     vec2,
 };
 
+use crate::theme;
+
 /// How wide a number box is.
 const WIDTH: f32 = 72.0;
+/// How wide it is while a formula is typed in it.
+const FORMULA_WIDTH: f32 = 160.0;
 /// How wide its arrows are, at its right end.
 const ARROWS: f32 = 14.0;
 /// How far the pointer moves, in points on screen, before a press is a drag and not a click.
@@ -89,6 +95,31 @@ enum Doing {
     Typing { text: String, focused: bool },
 }
 
+/// The formula a box's number comes from.
+#[derive(Debug, Clone, Copy)]
+pub struct Formula<'a> {
+    pub text: &'a str,
+    /// What is wrong with it, if it gives no number.
+    pub error: Option<&'a str>,
+}
+
+/// What was entered in a box that takes formulas.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Entered {
+    /// A plain number, in place of any formula.
+    Number(f64),
+    Formula(String),
+}
+
+/// What a box shows and takes.
+struct Holds<'a> {
+    value: f64,
+    numbers: &'a Numbers,
+    words: Option<&'a str>,
+    formula: Option<Formula<'a>>,
+    takes_formulas: bool,
+}
+
 /// A number box holding `value`, its state kept under `id`. Shows `words` instead of the number,
 /// if given, until it is typed in. Returns whether `value` changed.
 pub fn show(
@@ -98,10 +129,61 @@ pub fn show(
     numbers: &Numbers,
     words: Option<&str>,
 ) -> (Response, bool) {
+    let holds = Holds {
+        value: *value,
+        numbers,
+        words,
+        formula: None,
+        takes_formulas: false,
+    };
+    let (response, entered) = run(ui, id, &holds);
+    let new = match entered {
+        Some(Entered::Number(new)) if new != *value => Some(new),
+        _ => None,
+    };
+    if let Some(new) = new {
+        *value = new;
+    }
+    (response, new.is_some())
+}
+
+/// A box like [`show`] that also takes a formula. With one it shows ƒ and `value`, the number it
+/// gives; a click edits the formula, and it does not drag or step. Returns what was entered.
+pub fn show_with_formula(
+    ui: &mut Ui,
+    id: Id,
+    value: f64,
+    numbers: &Numbers,
+    words: Option<&str>,
+    formula: Option<Formula>,
+) -> (Response, Option<Entered>) {
+    let holds = Holds {
+        value,
+        numbers,
+        words,
+        formula,
+        takes_formulas: true,
+    };
+    let (response, entered) = run(ui, id, &holds);
+    let changed = |entered: &Entered| match entered {
+        Entered::Number(new) => formula.is_some() || *new != value,
+        Entered::Formula(text) => formula.is_none_or(|formula| formula.text != text),
+    };
+    (response, entered.filter(changed))
+}
+
+/// One frame of the box, keeping what it is in the middle of.
+fn run(ui: &mut Ui, id: Id, holds: &Holds) -> (Response, Option<Entered>) {
     let doing = ui.data_mut(|data| data.get_temp::<Doing>(id));
-    let (response, doing, new) = match doing {
-        Some(Doing::Typing { text, focused }) => typing(ui, id, *value, numbers, text, focused),
-        doing => handled(ui, id, *value, numbers, words, doing),
+    let (response, doing, entered) = match doing {
+        Some(Doing::Typing { text, focused }) => typing(ui, id, holds, text, focused),
+        doing => match holds.formula {
+            Some(formula) => with_formula(ui, id, holds, formula),
+            None => {
+                let (response, doing, new) = handled(ui, id, holds, doing);
+                (response, doing, new.map(Entered::Number))
+            }
+        },
     };
     ui.data_mut(|data| match doing {
         Some(doing) => {
@@ -109,24 +191,72 @@ pub fn show(
         }
         None => data.remove::<Doing>(id),
     });
-    let new = new.filter(|new| new != value);
-    if let Some(new) = new {
-        *value = new;
-    }
-    (response, new.is_some())
+    (response, entered)
 }
 
-type Outcome = (Response, Option<Doing>, Option<f64>);
+impl Holds<'_> {
+    /// What the box is opened with for typing.
+    fn text(&self) -> String {
+        match self.formula {
+            Some(formula) => formula.text.to_owned(),
+            None => text_of(self.value),
+        }
+    }
 
-/// The box while nothing is typed in it.
+    /// What `typed` enters; nothing if the box cannot take it.
+    fn entered(&self, typed: &str) -> Option<Entered> {
+        if let Some(number) = number_in(typed) {
+            return Some(Entered::Number(self.numbers.fitted(number)));
+        }
+        let typed = typed.trim();
+        (self.takes_formulas && !typed.is_empty()).then(|| Entered::Formula(typed.to_owned()))
+    }
+}
+
+/// The box while its number comes from `formula` and nothing is typed in it: a click opens it.
+fn with_formula(
+    ui: &mut Ui,
+    id: Id,
+    holds: &Holds,
+    formula: Formula,
+) -> (Response, Option<Doing>, Option<Entered>) {
+    let size = vec2(WIDTH, ui.spacing().interact_size.y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
+    paint_formula(ui, rect, &response, holds.value, formula.error.is_some());
+    let doing = (response.clicked() || response.gained_focus()).then(|| {
+        ui.ctx().request_repaint();
+        Doing::Typing {
+            text: holds.text(),
+            focused: false,
+        }
+    });
+    let tip = match formula.error {
+        Some(error) => format!("ƒ {}\n{error}", formula.text),
+        None => format!(
+            "ƒ {}\nClick to change it; type a number to replace it.",
+            formula.text
+        ),
+    };
+    let response = response
+        .on_hover_cursor(CursorIcon::Text)
+        .on_hover_text(tip);
+    (response, doing, None)
+}
+
+/// The box while nothing is typed in it and it holds a plain number.
 fn handled(
     ui: &mut Ui,
     id: Id,
-    value: f64,
-    numbers: &Numbers,
-    words: Option<&str>,
+    holds: &Holds,
     doing: Option<Doing>,
-) -> Outcome {
+) -> (Response, Option<Doing>, Option<f64>) {
+    let &Holds {
+        value,
+        numbers,
+        words,
+        ..
+    } = holds;
     let size = vec2(WIDTH, ui.spacing().interact_size.y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(rect, id, Sense::click_and_drag());
@@ -200,10 +330,13 @@ fn handled(
     }
     let response = response
         .on_hover_cursor(CursorIcon::ResizeHorizontal)
-        .on_hover_text(
+        .on_hover_text(if holds.takes_formulas {
+            "Drag left or right, use the arrows, or click and type a number or a formula, such as \
+             VizletWidth / 2. Shift = bigger steps, Alt = finer."
+        } else {
             "Drag left or right, use the arrows, or click and type. Shift = bigger steps, \
-             Alt = finer.",
-        );
+             Alt = finer."
+        });
     (response, doing, new)
 }
 
@@ -237,32 +370,38 @@ fn dragged(
     (Some(pressed), new)
 }
 
-/// The box while a number is typed in it: kept on Enter or a click elsewhere, put back on Escape
-/// or if it is no number. The up and down keys step it.
+/// The box while something is typed in it: kept on Enter or a click elsewhere, put back on Escape
+/// or if the box cannot take it. The up and down keys step a number.
 fn typing(
     ui: &mut Ui,
     id: Id,
-    value: f64,
-    numbers: &Numbers,
+    holds: &Holds,
     mut text: String,
     focused: bool,
-) -> Outcome {
+) -> (Response, Option<Doing>, Option<Entered>) {
+    let numbers = holds.numbers;
     let field_id = id.with("typed");
     let mut new = None;
     for (up, modifiers) in arrow_keys(ui, field_id) {
-        let from = new.or_else(|| number_in(&text)).unwrap_or(value);
+        let from = match number_in(&text) {
+            Some(number) => number,
+            None if holds.takes_formulas => continue,
+            None => holds.value,
+        };
         let by = numbers.step_with(modifiers);
         let stepped = numbers.fitted(if up { from + by } else { from - by });
         text = text_of(stepped);
-        new = Some(stepped);
+        new = Some(Entered::Number(stepped));
     }
+    let is_formula = holds.takes_formulas && !text.is_empty() && number_in(&text).is_none();
+    let width = if is_formula { FORMULA_WIDTH } else { WIDTH };
     let field = egui::TextEdit::singleline(&mut text)
         .id(field_id)
-        .desired_width(WIDTH)
-        .min_size(vec2(WIDTH, ui.spacing().interact_size.y))
+        .desired_width(width)
+        .min_size(vec2(width, ui.spacing().interact_size.y))
         .margin(vec2(4.0, 0.0))
         .align(egui::Align2::LEFT_CENTER);
-    let size = vec2(WIDTH, ui.spacing().interact_size.y);
+    let size = vec2(width, ui.spacing().interact_size.y);
     let output = ui.allocate_ui(size, |ui| field.show(ui)).inner;
     let response = output.response.response;
     if !focused {
@@ -291,8 +430,8 @@ fn typing(
     }
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
     // WHY: a number left as it was shown is no change, though it may be shown rounded.
-    if (left || response.lost_focus()) && !escaped && text != text_of(value) {
-        new = number_in(&text).map(|typed| numbers.fitted(typed)).or(new);
+    if (left || response.lost_focus()) && !escaped && text != holds.text() {
+        new = holds.entered(&text).or(new);
     }
     (response, None, new)
 }
@@ -332,7 +471,30 @@ fn text_of(value: f64) -> String {
     format!("{}", (value * 10_000.0).round() / 10_000.0 + 0.0)
 }
 
-fn paint(ui: &Ui, rect: Rect, response: &Response, number: &str, words: Option<&str>) {
+/// The box of a number that comes from a formula: ƒ and the number, red when the formula is wrong.
+fn paint_formula(ui: &Ui, rect: Rect, response: &Response, value: f64, wrong: bool) {
+    let painter = paint_frame(ui, rect, response);
+    let number = text_of(value);
+    let palette = theme::palette(ui.ctx());
+    let (sign, color) = match wrong {
+        true if palette.patterns => ("⚠ƒ", ui.visuals().error_fg_color),
+        true => ("ƒ", ui.visuals().error_fg_color),
+        false => ("ƒ", palette.note),
+    };
+    painter.text(
+        pos2(rect.left() + 4.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        format!("{sign} {number}"),
+        egui::TextStyle::Body.resolve(ui.style()),
+        color,
+    );
+    response.widget_info(|| {
+        WidgetInfo::drag_value(ui.is_enabled(), number.parse().unwrap_or_default())
+    });
+}
+
+/// The empty box at `rect`. Returns what paints inside it.
+fn paint_frame(ui: &Ui, rect: Rect, response: &Response) -> egui::Painter {
     let visuals = ui.visuals();
     let hovered = response.hovered() || response.is_pointer_button_down_on();
     let edge = if hovered {
@@ -348,6 +510,13 @@ fn paint(ui: &Ui, rect: Rect, response: &Response, number: &str, words: Option<&
         edge,
         StrokeKind::Inside,
     );
+    painter
+}
+
+fn paint(ui: &Ui, rect: Rect, response: &Response, number: &str, words: Option<&str>) {
+    let painter = paint_frame(ui, rect, response);
+    let visuals = ui.visuals();
+    let hovered = response.hovered() || response.is_pointer_button_down_on();
     let (text, color, style) = match words {
         Some(words) => (words, visuals.weak_text_color(), egui::TextStyle::Small),
         None => (number, visuals.text_color(), egui::TextStyle::Body),
@@ -400,6 +569,9 @@ mod tests {
         numbers: Numbers,
         time: f64,
         modifiers: Modifiers,
+        /// Whether the box takes formulas, and the one it has.
+        formulas: bool,
+        formula: Option<String>,
     }
 
     impl Bench {
@@ -410,6 +582,8 @@ mod tests {
                 numbers,
                 time: 0.0,
                 modifiers: Modifiers::NONE,
+                formulas: false,
+                formula: None,
             };
             bench.frame(Vec::new());
             bench
@@ -425,10 +599,22 @@ mod tests {
                 ..RawInput::default()
             };
             let (value, numbers) = (&mut self.value, &self.numbers);
+            let mut entered = None;
             let mut output = self.context.run_ui(input, |ui| {
-                show(ui, box_id(), value, numbers, None);
+                if !self.formulas {
+                    show(ui, box_id(), value, numbers, None);
+                    return;
+                }
+                let formula = self.formula.as_deref();
+                let formula = formula.map(|text| Formula { text, error: None });
+                entered = show_with_formula(ui, box_id(), *value, numbers, None, formula).1;
             });
             output.textures_delta.clear();
+            match entered {
+                Some(Entered::Number(number)) => (self.value, self.formula) = (number, None),
+                Some(Entered::Formula(text)) => self.formula = Some(text),
+                None => {}
+            }
         }
 
         fn rect(&self) -> Rect {
@@ -568,6 +754,44 @@ mod tests {
         third.open();
         third.key(Key::Enter);
         assert_eq!(third.value, 1.0 / 3.0, "shown rounded, but not changed");
+    }
+
+    #[test]
+    fn a_formula_is_typed_edited_and_replaced_by_a_number_but_never_dragged() {
+        let mut bench = Bench::new(40.0, Numbers::within(0.0..=100.0));
+        bench.formulas = true;
+        bench.open();
+        bench.typed("VizletWidth");
+        assert_eq!(bench.formula, None, "not before it is finished");
+        bench.key(Key::Enter);
+        assert_eq!(bench.formula.as_deref(), Some("VizletWidth"));
+
+        bench.drag(40);
+        bench.key(Key::Escape);
+        let rect = bench.rect();
+        bench.press(pos2(rect.right() - 5.0, rect.top() + 3.0));
+        bench.button(pos2(rect.right() - 5.0, rect.top() + 3.0), false);
+        bench.frame(Vec::new());
+        bench.key(Key::ArrowUp);
+        bench.key(Key::Escape);
+        assert_eq!(bench.formula.as_deref(), Some("VizletWidth"));
+        assert_eq!(bench.value, 40.0);
+
+        bench.open();
+        bench.key(Key::End);
+        bench.typed(" / 2");
+        bench.key(Key::Enter);
+        assert_eq!(bench.formula.as_deref(), Some("VizletWidth / 2"));
+
+        bench.open();
+        bench.key(Key::Delete);
+        bench.key(Key::Enter);
+        assert!(bench.formula.is_some(), "nothing typed keeps it");
+
+        bench.open();
+        bench.typed("40");
+        bench.key(Key::Enter);
+        assert_eq!((bench.value, bench.formula), (40.0, None));
     }
 
     #[test]

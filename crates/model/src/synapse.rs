@@ -41,7 +41,7 @@ pub enum ValueType {
     Text,
 }
 
-/// A named input that reads a value: a Signal, a data source's field or the Vizlet's size.
+/// A named input that reads a value: a Signal or a data source's field.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValueInput {
     pub(crate) id: PinId,

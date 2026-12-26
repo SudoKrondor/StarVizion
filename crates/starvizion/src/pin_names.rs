@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use std::num::NonZeroU16;
 
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, FormerDevice, Graph, Library, NodeId, NodeKind,
-    OldSignal, PinId, Port, SignalKind, Slots, SourceSignal, Synapse, Vizlet,
+    DeviceIdentity, DeviceNode, FormerDevice, Graph, Library, NodeId, NodeKind, OldSignal, PinId,
+    Port, SignalKind, Slots, SourceSignal, Synapse, Vizlet,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
@@ -53,14 +53,6 @@ fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices
         else {
             continue;
         };
-        if let Some(name) = vizlet_output_name(wire.from) {
-            wanted.push(Wanted {
-                pin: input.id(),
-                plain: name.to_owned(),
-                prefixed: name.to_owned(),
-            });
-            continue;
-        }
         let Some(from) = graph.node(wire.from.node) else {
             continue;
         };
@@ -85,19 +77,6 @@ fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices
         }
     }
     wanted
-}
-
-/// The name an input fed by one of the Vizlet node's outputs gets, and the piece's name on the
-/// node: `VizletWidth`, `VizletHeight` (D50). `None` for any other output.
-pub fn vizlet_output_name(from: Endpoint) -> Option<&'static str> {
-    if from.node != NodeId::VIZLET {
-        return None;
-    }
-    match from.port {
-        Port::VizletWidth => Some("VizletWidth"),
-        Port::VizletHeight => Some("VizletHeight"),
-        _ => None,
-    }
 }
 
 /// A Signal's name for a pin, and with its device in front: the user's name for the device
@@ -288,8 +267,8 @@ fn slot_formulas(slots: &mut Slots, mut apply: impl FnMut(&mut String)) {
 mod tests {
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent};
     use starvizion_model::{
-        CaptureBackground, GraphPosition, Local, ValueType, WindowPosition, WindowSettings,
-        WindowSize,
+        CaptureBackground, Endpoint, GraphPosition, Local, ValueType, WindowPosition,
+        WindowSettings, WindowSize,
     };
 
     use super::*;
@@ -536,6 +515,25 @@ mod tests {
 
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now), ["SuperchatAuthor", "SuperchatShowing"]);
+    }
+
+    #[test]
+    fn a_signal_named_like_the_vizlets_size_gets_a_number_and_formulas_keep_the_size() {
+        let mut bench = Bench::new();
+        let (mut synapse, one, _) = xy();
+        synapse.slots.x = Some("In1 / VizletWidth".to_owned());
+        synapse.input_mut(one).unwrap().name = "In1".to_owned();
+        let node = bench.synapse(&synapse);
+        bench.signal_into(axis(&left(), 1), (node, one));
+        let (names, table) = (&mut bench.names, &bench.table);
+        let named = "Vizlet Width".to_owned();
+        names.set_signal_name(&left(), SignalKind::Axis, NonZeroU16::MIN, table, named);
+
+        bench.sync();
+
+        let now = bench.current(&synapse);
+        assert_eq!(input_names(&now)[0], "VizletWidth_2");
+        assert_eq!(now.slots.x.as_deref(), Some("VizletWidth_2 / VizletWidth"));
     }
 
     #[test]

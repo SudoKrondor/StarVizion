@@ -8,7 +8,7 @@ use starvizion_input::SignalValue;
 use starvizion_model::{Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Units};
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
-    ValueType,
+    ValueType, VizletSize,
 };
 
 use crate::signal_table::{OnPort, SignalTable};
@@ -21,13 +21,6 @@ use crate::vizlet_picture::DrawnEngram;
 pub struct Readings<'a> {
     pub signals: &'a SignalTable,
     pub sources: SourceFeeds<'a>,
-}
-
-/// Half the window's width and height: what 1 means in a Fit X or Y.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HalfWindow {
-    pub x: f64,
-    pub y: f64,
 }
 
 /// Where an Engram comes from.
@@ -51,9 +44,6 @@ pub enum InputSource {
     AtRest,
     /// A data source's field (D53).
     Source(SourceSignal),
-    /// The Vizlet window's width or height (D50): read only, the same until the window is
-    /// resized, which builds the program again.
-    Number(f64),
 }
 
 #[derive(Debug)]
@@ -204,7 +194,7 @@ impl Step {
         &mut self,
         done: &[Step],
         readings: Readings,
-        half: HalfWindow,
+        size: VizletSize,
         clock: Clock,
         tick: bool,
     ) -> bool {
@@ -217,15 +207,15 @@ impl Step {
         if !due {
             return false;
         }
-        self.evaluate(done, half, clock);
-        self.drawn_changed = self.write_outgoing(done, half) || self.fresh;
+        self.evaluate(done, size, clock);
+        self.drawn_changed = self.write_outgoing(done, size) || self.fresh;
         self.fresh = false;
         true
     }
 
     // WHY: the two lists below are allocated on each run. They borrow from this step and the ones
     // before it, so they cannot be kept, and a Synapse that has nothing to do never gets here.
-    fn evaluate(&mut self, done: &[Step], half: HalfWindow, clock: Clock) {
+    fn evaluate(&mut self, done: &[Step], size: VizletSize, clock: Clock) {
         let inputs: Vec<Value<'_>> = self
             .inputs
             .iter()
@@ -237,17 +227,17 @@ impl Step {
             engrams.extend(
                 self.fields
                     .iter()
-                    .map(|field| incoming_value(field, drawn, &self.synapse, half)),
+                    .map(|field| incoming_value(field, drawn, &self.synapse, size)),
             );
         }
         let _span = tracing::warn_span!("Synapse", name = %self.synapse.name).entered();
         self.compiled
-            .evaluate(&inputs, &engrams, clock, &mut self.state);
+            .evaluate(&inputs, &engrams, clock, size, &mut self.state);
     }
 
     /// Gives each outgoing Engram its slots' values, or the incoming Engram's where a slot leaves
     /// it alone or its In Synapse switch is off (D66). Returns whether anything changed.
-    fn write_outgoing(&mut self, done: &[Step], half: HalfWindow) -> bool {
+    fn write_outgoing(&mut self, done: &[Step], size: VizletSize) -> bool {
         let mut changed = false;
         for (index, (source, out)) in self.incoming.iter().zip(&mut self.outgoing).enumerate() {
             let incoming = source.engram(done);
@@ -255,7 +245,7 @@ impl Step {
                 let takes = synapse_check::engram_takes(field.kind.name(), &incoming.engram);
                 let slot = slot.filter(|_| takes);
                 let value = slot.and_then(|slot| self.state.slot(index, slot));
-                changed |= write_field(&field.kind, value, incoming, out, &self.synapse, half);
+                changed |= write_field(&field.kind, value, incoming, out, &self.synapse, size);
             }
         }
         changed
@@ -337,7 +327,6 @@ impl Input {
                     None => return false,
                 }
             }
-            InputSource::Number(number) => Some(Value::Number(*number)),
         };
         // WHY: the graph refuses a wire of the wrong type, but a hand-edited file may hold one;
         // that input reads its default.
@@ -412,14 +401,20 @@ fn default_value(source: &str, value_type: ValueType) -> HeldValue {
         time: 0.0,
         delta_time: 0.0,
     };
-    compiled.evaluate(&[], &[], start, &mut state);
+    // WHY: a default is a plain value, so no size is read.
+    let size = VizletSize {
+        width: 0.0,
+        height: 0.0,
+    };
+    compiled.evaluate(&[], &[], start, size, &mut state);
     HeldValue::of(state.output(0))
 }
 
-/// What 1 in the X (or Y) slot is, in logical pixels.
-fn pixels_per_unit(units: Units, half: f64) -> f64 {
+/// What 1 in the X (or Y) slot is, in logical pixels: with Fit, half the window's `length` that
+/// way.
+fn pixels_per_unit(units: Units, length: f64) -> f64 {
     match units {
-        Units::Fit => half,
+        Units::Fit => length / 2.0,
         Units::Pixels => 1.0,
     }
 }
@@ -431,14 +426,14 @@ fn incoming_value<'a>(
     field: &EngramField,
     drawn: &'a DrawnEngram,
     synapse: &Synapse,
-    half: HalfWindow,
+    size: VizletSize,
 ) -> EngramValue<'a> {
     let engram = &drawn.engram;
     let look = &engram.look;
     let slots = &synapse.slots;
     let value = match &field.kind {
-        FieldKind::X => Value::Number(drawn.x / pixels_per_unit(slots.x_units, half.x)),
-        FieldKind::Y => Value::Number(drawn.y / pixels_per_unit(slots.y_units, half.y)),
+        FieldKind::X => Value::Number(drawn.x / pixels_per_unit(slots.x_units, size.width)),
+        FieldKind::Y => Value::Number(drawn.y / pixels_per_unit(slots.y_units, size.height)),
         FieldKind::Rotation => Value::Number(drawn.rotation),
         FieldKind::Colour => match &look.color {
             Paint::Solid(color) => Value::Color(starcalc_colour(*color)),
@@ -483,7 +478,7 @@ fn write_field(
     incoming: &DrawnEngram,
     out: &mut DrawnEngram,
     synapse: &Synapse,
-    half: HalfWindow,
+    size: VizletSize,
 ) -> bool {
     let number = match value {
         Some(Value::Number(number)) => Some(number),
@@ -501,11 +496,11 @@ fn write_field(
     let (look, stored) = (&mut out.engram.look, &incoming.engram.look);
     match field {
         FieldKind::X => {
-            let scale = pixels_per_unit(slots.x_units, half.x);
+            let scale = pixels_per_unit(slots.x_units, size.width);
             assign(&mut out.x, number.map_or(incoming.x, |x| x * scale))
         }
         FieldKind::Y => {
-            let scale = pixels_per_unit(slots.y_units, half.y);
+            let scale = pixels_per_unit(slots.y_units, size.height);
             assign(&mut out.y, number.map_or(incoming.y, |y| y * scale))
         }
         FieldKind::Rotation => assign(&mut out.rotation, number.unwrap_or(incoming.rotation)),

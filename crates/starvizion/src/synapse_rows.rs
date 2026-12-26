@@ -20,7 +20,7 @@ use starvizion_model::{
     PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput,
     ValueType,
 };
-use starvizion_starcalc as starcalc;
+use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
 use crate::synapse_check::{engram_fields, engram_takes, filled_slots, suggest_name};
 
@@ -60,6 +60,47 @@ pub struct PropertyRow {
 pub struct RowSignal {
     pub input: PinId,
     pub name: String,
+}
+
+/// One of the two rows every Synapse starts with (D66): the Vizlet's width or height, which its
+/// formulas read by name. Nothing plugs into it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SizeRow {
+    /// What formulas call it: `VizletWidth`.
+    pub name: &'static str,
+    /// What the row is called: "Vizlet Width".
+    pub label: &'static str,
+    /// The size now, in logical pixels.
+    pub value: f64,
+    /// The rows and Variables whose formulas read it.
+    pub used_by: Vec<String>,
+}
+
+/// Vizlet Width and Vizlet Height, as they are in a Vizlet of this size.
+pub fn size_rows(synapse: &Synapse, size: VizletSize) -> [SizeRow; 2] {
+    [
+        (VIZLET_WIDTH, "Vizlet Width", size.width),
+        (VIZLET_HEIGHT, "Vizlet Height", size.height),
+    ]
+    .map(|(name, title, value)| SizeRow {
+        name,
+        label: title,
+        value,
+        used_by: used_by(synapse, name),
+    })
+}
+
+/// The rows and Variables of `synapse` whose formulas read `name`, as they are called.
+fn used_by(synapse: &Synapse, name: &str) -> Vec<String> {
+    let slots = filled_slots(&synapse.slots).into_iter();
+    let rows = slots
+        .filter(|(_, formula)| reads(formula, name))
+        .map(|(field, _)| label(field));
+    let locals = synapse.locals.iter();
+    let variables = locals
+        .filter(|local| reads(&local.expression, name))
+        .map(|local| local.name.clone());
+    rows.chain(variables).collect()
 }
 
 impl PropertyRow {
@@ -206,7 +247,8 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
     })
 }
 
-/// What an input is called on its Synapse's node: its row, or its own name on none.
+/// What an input is called on its Synapse's node: its row; its own name if a hand-edited file has
+/// it on none.
 pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
     let mut rows = synapse.slots.rows.iter();
     if let Some(row) = rows.find(|row| row.input == input) {
@@ -419,7 +461,27 @@ pub fn plug_row(
     Ok(synapse)
 }
 
-/// Takes the Signal on `input` off its row (D48, ×). A formula StarVizion made for it is made
+/// Writes the Vizlet size called `name`, its number dropped on `row`, into the row's formula. No
+/// wire is needed: formulas read it by name (D66).
+///
+/// # Errors
+///
+/// What to do instead, if something is on the row already.
+pub fn drop_size(synapse: &mut Synapse, row: &PropertyRow, name: &str) -> Result<(), String> {
+    if row.in_use() {
+        return Err(format!(
+            "{} is in use already: type {name} into its formula",
+            row.label
+        ));
+    }
+    let target = (row.field.as_str(), row.value_type);
+    let formula = auto_formula(target, (ValueType::Number, name), false, FIRST_PICKED);
+    synapse.slots.set_formula(&row.field, formula.as_deref());
+    Ok(())
+}
+
+/// Takes the Signal on `input` off its row (D48, ×). If the formula of another row reads it, it
+/// goes onto that row; else it is unplugged. A formula StarVizion made for it is made
 /// again for the next Signal on the row, or goes with the last one; one typed by hand stays, and
 /// shows what it no longer finds. Returns the Synapse, already in the library, or `None` if
 /// `input` is on no row.
@@ -453,32 +515,52 @@ pub fn unplug_signal(
         });
         synapse.slots.set_formula(&field, formula.as_deref());
     }
-    remove_unread(graph, &mut synapse, node, input, &field);
+    let shown = shown_fields(&synapse, &engrams_reaching(graph, node, library));
+    let others: Vec<String> = shown.into_iter().filter(|other| *other != field).collect();
+    move_or_unplug(graph, &mut synapse, node, input, &others);
     library.insert_synapse(synapse.clone());
     Some(synapse)
 }
 
-/// Takes the row driving `field` off `synapse`: its Signals and its formula.
-fn clear_row(graph: &mut Graph, synapse: &mut Synapse, node: NodeId, field: &str) {
+/// The fields of the rows a Synapse shows for `engrams`, in their order.
+fn shown_fields(synapse: &Synapse, engrams: &[&Engram]) -> Vec<String> {
+    let rows = property_rows(synapse, engrams).into_iter();
+    rows.map(|row| row.field).collect()
+}
+
+/// Takes the row driving `field` off `synapse`: its Signals and its formula. `shown` are the rows
+/// that stay.
+fn clear_row(
+    graph: &mut Graph,
+    synapse: &mut Synapse,
+    node: NodeId,
+    field: &str,
+    shown: &[String],
+) {
     let inputs: Vec<PinId> = synapse.slots.row(field).map(|row| row.input).collect();
     synapse.slots.rows.retain(|row| row.field != field);
     synapse.slots.set_formula(field, None);
     for input in inputs {
-        remove_unread(graph, synapse, node, input, field);
+        move_or_unplug(graph, synapse, node, input, shown);
     }
 }
 
-/// Removes `input`, which was on the row driving `field`, and its wire, unless the formula of
-/// another row or a Variable reads it: then it stays, wired, on no row.
-fn remove_unread(
+/// Puts `input`, just taken off its row, on the first of `rows` whose formula reads it, so every
+/// Signal of a Synapse is on a row; if none does, it goes, with its wire.
+fn move_or_unplug(
     graph: &mut Graph,
     synapse: &mut Synapse,
     node: NodeId,
     input: PinId,
-    field: &str,
+    rows: &[String],
 ) {
-    let read = input_of(synapse, input).is_some_and(|input| reads(synapse, &input.name, field));
-    if read {
+    let reading = input_of(synapse, input).and_then(|input| row_reading(synapse, input, rows));
+    if let Some(field) = reading {
+        synapse.slots.rows.push(RowInput {
+            field,
+            input,
+            inverted: false,
+        });
         return;
     }
     graph.disconnect(Endpoint {
@@ -486,6 +568,22 @@ fn remove_unread(
         port: Port::Pin(input),
     });
     synapse.remove_pin(input);
+}
+
+/// The first of `rows` whose formula reads `input`, itself or through Variables.
+fn row_reading(synapse: &Synapse, input: &ValueInput, rows: &[String]) -> Option<String> {
+    let mut names = vec![input.name.as_str()];
+    // WHY: a Variable reads only those above it, so once down the list finds them all.
+    for local in &synapse.locals {
+        if names.iter().any(|name| reads(&local.expression, name)) {
+            names.push(&local.name);
+        }
+    }
+    let is_reading = |field: &&String| {
+        let formula = synapse.slots.formula(field);
+        formula.is_some_and(|formula| names.iter().any(|name| reads(formula, name)))
+    };
+    rows.iter().find(is_reading).cloned()
 }
 
 /// Takes every row off the Synapses of `graph` that no Engram reaching them takes any more, with
@@ -524,8 +622,9 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
         if gone.is_empty() {
             continue;
         }
+        let shown = shown_fields(&synapse, &engrams);
         for field in gone {
-            clear_row(graph, &mut synapse, node, &field);
+            clear_row(graph, &mut synapse, node, &field, &shown);
         }
         library.insert_synapse(synapse.clone());
         changed.push(synapse);
@@ -533,22 +632,11 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
     changed
 }
 
-/// Whether a formula of `synapse` reads `name`, other than the one of the row driving `except`.
-fn reads(synapse: &Synapse, name: &str, except: &str) -> bool {
-    let slots = filled_slots(&synapse.slots);
-    synapse
-        .locals
-        .iter()
-        .map(|local| local.expression.as_str())
-        .chain(
-            slots
-                .into_iter()
-                .filter(|(field, _)| *field != except)
-                .map(|(_, formula)| formula),
-        )
-        // WHY: renaming finds whole names the way StarCalc reads them, skipping `engram.<name>`,
-        // quoted text and numbers; a name it would rename is one the formula reads.
-        .any(|formula| starcalc::rename_names(formula, &[(name, "_")]).is_some())
+/// Whether `formula` reads `name`.
+fn reads(formula: &str, name: &str) -> bool {
+    // WHY: renaming finds whole names the way StarCalc reads them, skipping `engram.<name>`,
+    // quoted text and numbers; a name it would rename is one the formula reads.
+    starcalc::rename_names(formula, &[(name, "_")]).is_some()
 }
 
 /// Turns the first Signal on the X or Y row the other way, its formula made again (D48). Returns
@@ -757,7 +845,11 @@ mod tests {
 
         /// A text to plug in: the latest chat message.
         fn message(&mut self) -> Endpoint {
-            let field = starvizion_model::SourceSignal::new("youtube", "chat.message");
+            self.chat("chat.message")
+        }
+
+        fn chat(&mut self, field: &str) -> Endpoint {
+            let field = starvizion_model::SourceSignal::new("youtube", field);
             let at = GraphPosition::default();
             let kind = NodeKind::Source(field);
             Endpoint {
@@ -851,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn a_signal_another_formula_reads_stays_wired_when_its_row_goes() {
+    fn a_signal_another_row_reads_moves_there_when_its_row_goes() {
         let mut bench = bench(&[("Dot", "Square")]);
         bench.switch(0, "Width", true);
         let mut synapse = bench.plug("Width", bench.axis, "Axis1").unwrap();
@@ -861,7 +953,8 @@ mod tests {
         bench.switch(0, "Width", false);
         bench.drop_rows();
 
-        assert_eq!(bench.synapse().inputs().len(), 1);
+        assert_eq!(bench.row("Y").signals.len(), 1);
+        assert_eq!(bench.row("Y").formula.as_deref(), Some("Axis1 * 2"));
         assert_eq!(bench.graph.wires().len(), 2, "still wired");
     }
 
@@ -972,6 +1065,27 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_line_and_its_author_on_the_text_row_make_one_text() {
+        let mut bench = bench(&[("Chat", "Text")]);
+        let (author, message) = (bench.chat("chat.author"), bench.chat("chat.message"));
+        bench.plug("Text", author, "ChatAuthor").unwrap();
+        bench.plug("Text", message, "ChatMessage").unwrap();
+        let mut synapse = bench.synapse().clone();
+        let typed = "ChatAuthor + \": \" + ChatMessage";
+
+        set_row_formula(&mut synapse, &bench.row("Text"), typed);
+
+        let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
+        let errors = crate::synapse_check::formula_errors(&synapse, &engrams);
+        assert!(errors.fields.is_empty(), "{errors:?}");
+        let rows = property_rows(&synapse, &engrams);
+        let text = rows.iter().find(|row| row.field == "Text").unwrap();
+        assert_eq!(text.formula.as_deref(), Some(typed));
+        let names = text.signals.iter().map(|signal| signal.name.as_str());
+        assert_eq!(names.collect::<Vec<_>>(), ["ChatAuthor", "ChatMessage"]);
+    }
+
+    #[test]
     fn taking_signals_off_one_by_one_leaves_a_typed_formula_and_no_made_one() {
         let mut bench = bench(&[("New Circle", "Circle")]);
         for field in ["X", "Rotation"] {
@@ -1030,17 +1144,65 @@ mod tests {
     }
 
     #[test]
-    fn an_input_another_formula_reads_stays_wired_when_its_row_is_unplugged() {
+    fn x_on_a_signal_moves_it_to_the_first_row_reading_it_itself_or_through_variables() {
+        let local = |name: &str, expression: &str| starvizion_model::Local {
+            name: name.to_owned(),
+            expression: expression.to_owned(),
+        };
+        for y in ["Axis1 * 2", "quarter"] {
+            let mut bench = bench(&[("New Circle", "Circle")]);
+            let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
+            synapse.locals = vec![local("half", "Axis1 / 2"), local("quarter", "half / 2")];
+            synapse.slots.y = Some(y.to_owned());
+            bench.library.insert_synapse(synapse);
+
+            let after = bench.unplug("X", 0);
+
+            assert_eq!(after.slots.x, None);
+            assert_eq!(bench.row("Y").signals[0].name, "Axis1", "{y}");
+            assert_eq!(bench.graph.wires().len(), 2, "still wired");
+
+            let after = bench.unplug("Y", 0);
+            assert!(after.inputs().is_empty(), "no row but its own reads it");
+            assert_eq!(bench.graph.wires().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_signal_only_an_unused_variable_reads_is_unplugged() {
         let mut bench = bench(&[("New Circle", "Circle")]);
         let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
-        synapse.slots.y = Some("Axis1 * 2".to_owned());
+        synapse.locals.push(starvizion_model::Local {
+            name: "half".to_owned(),
+            expression: "Axis1 / 2".to_owned(),
+        });
         bench.library.insert_synapse(synapse);
+        assert!(bench.unplug("X", 0).inputs().is_empty());
+    }
 
-        let after = bench.unplug("X", 0);
+    #[test]
+    fn the_vizlets_size_dropped_on_an_empty_row_is_its_formula_and_is_used_by_it() {
+        let mut bench = bench(&[("Chat", "Text")]);
+        let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
+        for (field, formula) in [("Y", "VizletWidth"), ("Text", "format(VizletWidth, 2)")] {
+            let row = bench.row(field);
+            assert_eq!(drop_size(&mut synapse, &row, "VizletWidth"), Ok(()));
+            assert_eq!(synapse.slots.formula(field), Some(formula));
+        }
+        let before = synapse.clone();
+        assert!(drop_size(&mut synapse, &bench.row("X"), "VizletWidth").is_err());
+        assert_eq!(synapse, before);
 
-        assert_eq!(after.inputs().len(), 1);
-        assert!(after.slots.rows.is_empty());
-        assert_eq!(bench.graph.wires().len(), 2, "the Engram's and the axis's");
+        let size = VizletSize {
+            width: 300.0,
+            height: 200.0,
+        };
+        let [width, height] = size_rows(&synapse, size);
+        assert_eq!((width.value, height.value), (300.0, 200.0));
+        assert_eq!(width.used_by, ["Position Y", "Text"]);
+        assert!(height.used_by.is_empty());
+        bench.library.insert_synapse(synapse);
+        assert!(bench.row("Y").shown_in(RowsView::Filled));
     }
 
     #[test]

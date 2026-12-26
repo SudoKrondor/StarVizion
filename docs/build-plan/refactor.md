@@ -68,6 +68,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/find.rs` | Ctrl+F: the field, and the nodes with a text in their name | 26b |
 | `crates/starvizion/src/graph_editor.rs`, `graph_editor/graph_place.rs` | `GraphEditor::show_node` and `GraphView::bring_into_view`: selecting a node and moving the view to it | 26b |
 
+| `crates/starcalc/src/context.rs`, `engram_formula.rs` | `VizletSize`, and the names `VizletWidth` and `VizletHeight`; `EngramFormula`: a formula that reads the size and nothing else | 6 |
+| `crates/model/src/engram.rs` | `Setting::formula`, `set_formula`: a shape's number that comes from a formula | 6 |
+| `crates/model/src/database/upgrades/0006__vizlet_size.sql` | Those formulas; the size's wires turned into names, and every Signal put on a row or unplugged | 6 |
+| `crates/starvizion/src/engram_formulas.rs` | An Engram's formulas worked out for one window size, for what is drawn and what the nodes show | 6 |
+| `crates/starvizion/src/number_box.rs` | `show_with_formula`: the number box that also takes a formula | 6 |
+| `crates/starvizion/src/synapse_rows.rs` | `SizeRow`, `size_rows`, `drop_size`: the two rows every Synapse starts with; `move_or_unplug`: every Signal is on a row | 6 |
+
 ## Open questions
 
 None. Alan answered the last ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
@@ -112,6 +119,34 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 6 built. All tests pass. The upgrade ran on a copy of Krondor's database, and that Vizlet was seen on a screen on
+  Linux, without using the mouse. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): dragging a number onto an empty
+  row and onto one in use; a formula typed in an Engram's box, on the node and in Selected Node; W and H changed with the window open; ×
+  on a Signal that another row reads; and how it looks.
+  - Decided (Krondor, approving the plan): "How Vizlet Width and Vizlet Height are built" in
+    [D66](../DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and "How reading the size is built" in
+    [D67](../DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look). **All of it is (ours), so Alan can change it.**
+  - **Tell Alan before he starts this build:** an older build will not open the converted database, which is copied first. A Signal that
+    was under "Other inputs" and that no row's formula uses loses its wire.
+  - Vizlet windows have no handles to resize them yet, so "resized" means W and H changed in StarVizion.
+  - A wrong formula, or one with no number at this size, draws the number the box had when the formula was typed, not the one from just
+    before the resize.
+  - Picking another shape gives the Engram that shape's own numbers, as before, so its formulas go.
+  - "Must keep working", how each was checked: the boxes and switches of the Vizlet node, by the tests they had; the resize, by tests with
+    and without a Synapse; STATIC, because no wire is needed any more, and a test that nothing ticks; a chat line and its author
+    in one formula, by a test written first and passed on the old code too. The ways to play were **not checked yet**.
+  - Changed tests: × on a Signal another formula reads, and a property switched off, now move the Signal to that row
+    (`synapse_rows.rs`); the Rectangle that follows the window has no wires (`runtime.rs`); renaming on a piece without the unwired input, and
+    points on the Synapse node that moved down by two rows (`graph_editor.rs`); Signals wired to a loose input are on rows now (the benches of
+    `device_match.rs` and `device_node.rs`); the pins of a Synapse without the socket (`graph_view.rs`). **Removed,** for things that are gone:
+    the wires from the Vizlet node (4 in `graph_rules.rs`); its two pieces (1), and three on the value socket (`graph_editor.rs`); an input
+    on no row (`graph_view.rs`), and renaming one (`node_panel.rs`). Dragging the width onto a row is a new test in place of the old one.
+  - **For slice 7:** list settings have no box, so they take no formula.
+  - **For slice 22:** `EngramFormula` reads only the size; a shape's own settings and names have to be added to its context.
+  - **For slice 23:** a formula on an Engram is a plain `Setting::formula`, compiled by the app and not by the model.
+  - **For slice 25:** the Synapse panel has VIZLET SIZE, which only shows.
+  - **For slice 33:** a number typed over a formula takes the formula away; Undo should bring it back.
 
 - 2026-12-25, slice 26b built. All tests pass. Not started on a screen yet. **To be checked by hand** on Linux (Krondor) and on Windows
   (Alan): "Show in graph" on a formula error with the Vizlet's tab closed, open and behind another, from the LIBRARY too; on an unplugged
@@ -462,7 +497,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** switching a property on adds its property row at once, switching it off removes the property row and the Engram's own value applies, a Signal on a number property row drives the drawing, a needle follows a stick from two Signals on its Rotation property row, a property row with one Signal looks as it does today, a dot moved by one Synapse is turned red by a button on the Fill colour property row of a second one, and with that property row empty it keeps the colour it came with; and a Signal on a colour property row goes between the Engram's colour and one picked beside it (the mockup refuses this, and the plan wins); a Synapse has one pull-off piece, its drawing, and no way to send a value to another Synapse; the word Locals is nowhere on screen, and Variables made before the change still work; with two Engrams and a property switched on in one of them, the other does not change.
 **Depends on:** 4.
 
-#### 6. Vizlet Width and Height in every Synapse: **next**
+#### 6. Vizlet Width and Height in every Synapse: **built** 2026-12-25, to be checked by hand
 
 **Today:** the Vizlet node has two pull-off pieces for them, and Synapses have a socket for loose Signals and values.
 **Produces:** the two property rows first in every Synapse; the names `VizletWidth` and `VizletHeight` readable in an Engram's number boxes and in a Synapse's formulas (a shape's own formula follows in slice 22); the Vizlet node's two pieces and the D54 socket removed.
@@ -500,7 +535,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** dropping a second Kinesis asks whether to reset the first, and No changes nothing, and the second one is gone from the graph; pressing Fit / Pixels on the Kinesis changes it on the Synapse, and the other way round, and the drawing does not move; 100% in Fit is the edge in a window of any size; a stick alone on Position X goes edge to edge in Fit, half as far with `/ 2`, and 1 pixel each way in Pixels; a dot follows a stick, and is half visible when the stick pushes it to the edge; an Engram sits off-centre through a Synapse with a Kinesis and no Signal; two Engrams on one Synapse each turn around their own pivot; the same two turn as one picture through a second Synapse, and **Alan has tried that and said whether it is too clumsy**; a bar fills from its left end; a needle turns around a point outside itself; Scale grows a drawing around its pivot; and dropping an Engram on a Kinesis, or a Kinesis on a NeuroNode, is refused with a message.
 **Depends on:** 5.
 
-#### 10. Text box and Text canvas: todo
+#### 10. Text box and Text canvas: **next**
 
 **Today:** one Text shape.
 **Produces:** the two shapes as in 1.4, with the same setting names on screen and in formulas.
@@ -793,7 +828,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
 | `source_fields`, `neuronodes` | What a node of that kind has |
 | `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists. `synapse_rows` has the Signals on its property rows |
-| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others |
+| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others. It has its formula, if it has one |
 | `engram_in_synapse` | One property of an Engram whose In Synapse switch is on |
 | `devices`, `signal_names` | A device the user has had, with its model, name and icon; one Signal's name |
 

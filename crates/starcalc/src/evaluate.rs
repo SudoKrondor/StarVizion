@@ -67,9 +67,11 @@ pub(crate) struct Frame<'a> {
     pub(crate) locals: &'a [Kept],
     /// The fields of the Engram a slot runs for, in the context's order; empty outside a slot.
     pub(crate) engram: &'a [EngramValue<'a>],
-    /// The Vizlet window's width, from which `centerX` and `aspectRatio` follow. Unused in a Synapse.
+    /// The Vizlet window's width, which `VizletWidth` also reads, and from which `centerX` and
+    /// `aspectRatio` follow.
     pub(crate) width: f64,
-    /// The Vizlet window's height, from which `centerY` and `aspectRatio` follow. Unused in a Synapse.
+    /// The Vizlet window's height, which `VizletHeight` also reads, and from which `centerY` and
+    /// `aspectRatio` follow.
     pub(crate) height: f64,
     /// Seconds since the Vizlet started: `time`.
     pub(crate) time: f64,

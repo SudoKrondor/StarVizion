@@ -104,7 +104,8 @@ Type errors are found as the expression is typed, not while it runs.
   expression could refer to it (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - A function's name used without a call (`sin + 1`) is an error that says to call it, not "unknown name"
   (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
-- In a Synapse, a window variable or `t` is a "not available in a Synapse" error. In a NeuroNode, `t` outside a
+- In a Synapse, a window variable other than `VizletWidth` and `VizletHeight`, or `t`, is a "not available in a Synapse"
+  error. An Engram's box reads those two and nothing else, and the error says so. In a NeuroNode, `t` outside a
   Parametric `x` or `y` is its own error (*settled by Krondor, 2026-12-04, StarCalc slice 2*).
 - A NeuroNode property or Synapse output has a type, and its expression must produce that type. A local takes
   whatever type its expression produces.
@@ -177,7 +178,7 @@ A Synapse can define **local expressions** — named computed values evaluated b
 
 *Alan, 2026-12-11 ([D40](DECISIONS.md#d40-neuronodes-run-no-starcalc-synapse-outputs-fall-back-to-their-types-default)):* since D26 a NeuroNode is a blank pane with no property expressions and no locals, so StarCalc runs only in Synapses. Its NeuroNode context remains only for a Parametric primitive's `x` and `y` (window variables and `t`).
 
-**Scope:** locals are per [Synapse](signals-and-synapses.md#synapses). A local defined in one Synapse is not visible to others. A calculation that more than one needs belongs in a Synapse of its own, as an output wired to the others (this replaces the roadmap's Vizlet-wide shared locals). Window variables are not available in a Synapse.
+**Scope:** locals are per [Synapse](signals-and-synapses.md#synapses). A local defined in one Synapse is not visible to others. A calculation that more than one needs belongs in a Synapse of its own, as an output wired to the others (this replaces the roadmap's Vizlet-wide shared locals). Of the window, a Synapse has only `VizletWidth` and `VizletHeight`.
 
 **Locals do not remember** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*). A local is a pure calculation: it cannot read its own last value, so there is no user-written toggle (`on = rising(Press) ? !on : on` is not allowed). Controller buttons are momentary, and StarVizion shows the input rather than toggling things. Memory lives in the source (a chat Signal that keeps its last lines) or inside built-in functions (`smooth()`, `rising()`).
 
@@ -256,9 +257,9 @@ If an expression references a variable that has not been bound, it fails validat
 
 ### Window Variables
 
-*For 0.5: `VizletWidth` and `VizletHeight` are readable in every Synapse and Engram (slices 6 and 22, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
+*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse and in the boxes of an Engram's own numbers. A shape's own formula follows in slice 22 ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
 
-Available only in a Parametric primitive's `x` and `y` (D40), never in a Synapse. With no setup required, they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
+The rest are available only in a Parametric primitive's `x` and `y` (D40), never in a Synapse. With no setup required, they reflect the Vizlet's current window geometry: width, height, centre X (width/2), centre Y (height/2), and aspect ratio (width/height). These let an expression like "axis value times half the window width, offset from centre" work correctly regardless of the Vizlet's actual size.
 
 ### Time Variables
 
@@ -314,7 +315,7 @@ that changed is redrawn (D21).
 
 ### Reserved Names
 
-`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots.
+`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is reserved specifically because it is injected automatically as the sweep parameter during Parametric primitive evaluation. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots.
 
 ### Built-in Constants
 

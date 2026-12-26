@@ -134,7 +134,6 @@ What a device's Signals do now is on its node, and nowhere else.
 > **Partly replaced for 0.5.** The tabs, the puzzle pieces, renaming on a piece and pulling pieces off stand. In the
 > slices of the [refactor brief](build-plan/refactor.md) these change, so do not build more of them:
 >
-> - the socket "drop a Signal or value here": Signals go on property rows (6, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box))
 > - a deleted node staying in the User Library: it is gone unless it was saved there (3, [D77](DECISIONS.md#d77-everything-the-user-makes-is-in-one-database))
 
 Each open Vizlet is a document tab, like a file in a code editor, with its own graph. "+ New Vizlet", above the tabs, creates one, and its window appears on the desktop at once. Double-clicking a tab renames it in a field beside that button. *Alan, 2026-12-14 ([D46](DECISIONS.md#d46-vizlet-tabs-split-and-float-the-window-layout-is-saved)):* a tab dragged to an edge of the graph area splits it, so two Vizlets show side by side; dragged out of the tab bar, it floats. The graph last clicked is in focus: the toolbar adds to it and the right panel shows it. The layout, with the main window's place and the panel sizes, is saved and comes back on the next start.
@@ -157,8 +156,8 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **Names.** Every piece shows its name: a Signal's is the name formulas read (`Axis1`,
   `Roll`); an Engram, a Synapse's drawing and a NeuroNode's layer carry the item's name. A slot for an Engram or a
   drawing shows what is plugged in, "Engram or Synapse" while empty; the Vizlet node's layers show their NeuroNodes.
-- **Sockets.** A Synapse ends in two dashed sockets, "drop a Signal or value here" (adds a named input) and "drop an
-  Engram or Synapse here" (adds an Object pin); a NeuroNode's list ends in "drop an Engram or Synapse
+- **Sockets.** A Synapse ends in a dashed socket, "drop an Engram here" (adds a notch; it also takes a Synapse's
+  drawing); a NeuroNode's list ends in "drop an Engram or Synapse
   here", and the Vizlet node's in "drop a NeuroNode here" (*D48, 2026-12-17*).
 - **Lists** (*built 2026-12-25, Refactor slice 8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)*)**.** A NeuroNode's drawings and the Vizlet node's
   NeuroNodes are lists, the top line in front. A line is dragged up or down on its node, outlined in orange, and the
@@ -170,7 +169,7 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
   Synapse's slot removes the slot.
-- **One "+ Synapse" button** adds an empty, plain Synapse: sockets only, no starting pins.
+- **One "+ Synapse" button** adds an empty Synapse: Vizlet Width, Vizlet Height and the socket.
 - *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
   - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: DEVICE, SIGNAL (a YouTube
     field), ENGRAM, SYNAPSE, NEURONODE,
@@ -181,14 +180,7 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
   - **Renaming on the piece.** A click on a piece's name (a drag still takes it or pulls it off) opens the name for
     typing, the same keys keeping or dropping it. A Signal's piece names the Signal on its device, a blank name giving it back its own (`Axis1`); an Engram's piece, a Synapse's drawing and a NeuroNode's
     layer rename that item in this Vizlet (D44). A click on a
-    filled slot renames the piece plugged into it; on an unwired input, the input itself, with its formulas.
-
-  - **Any value for the formulas** (*Krondor, 2026-12-21,
-    [D54](DECISIONS.md#d54-a-synapse-takes-any-value-for-its-formulas-drop-a-signal-or-value-here)*). Every
-    Synapse ends its left side with "drop a Signal or value here": whatever value is dropped, text included, becomes
-    an input named after it under "Other inputs, read by formulas", for any of its formulas to read. *Krondor,
-    2026-12-25:* text dropped there also gets a word on where it shows, above the graph: "Drop it on the Text row to show
-    it", or "Add a Text Engram first".
+    filled slot renames the piece plugged into it.
 
 The text below describes what slice 3 built; where it differs, the list above holds.
 
@@ -255,6 +247,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Selected Node shows the same rows.** It also has what is not on the node: overall opacity, the effects, the gradient's
   stops, the typewriter and the anchors.
 
+- **Formulas in the boxes** (*built 2026-12-25, Refactor slice 6,
+  [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
+  `VizletWidth` and `VizletHeight`. The box then shows ƒ and the number it gives, red when the formula is wrong.
 - **In Synapse** (*built 2026-12-25, Refactor slice 5,
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
   end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have none yet.
@@ -270,11 +265,14 @@ The text below describes what slice 3 built; where it differs, the list above ho
   (on X and Y a button that inverts, on Fill colour the colour), "New Square only" when it does not change every Engram,
   its first Signal, and at the right Fit / Pixels on X and Y and ƒ, which opens the formula. ƒ is red while the formula has
   an error. A colour row with a Signal has the picked colour before ƒ.
+- **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows, also without an Engram and with
+  "Filled only" on: the size now, and "used by Rotation, Glow" or "not used". The number is dragged onto an empty row, or its
+  name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between.
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
-- **Under the box:** the Engram notches, "drop an Engram here", then the inputs no row has and their socket.
+- **Under the box:** the Engram notches, then "drop an Engram here".
 
 ### Right Panel: Selected Node
 

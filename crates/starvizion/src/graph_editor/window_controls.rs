@@ -1,7 +1,7 @@
 //! The Vizlet node's window controls. Just under the title bar and above the NeuroNode layer
 //! slots: a row of switches (Always on top, Click-through, Locked, Open when StarVizion starts),
 //! one round button each, then number boxes for the window's place on screen. Below the slots:
-//! a box each for its width and height, beside the outputs that send them (D50). They change
+//! a box each for its width and height. They change
 //! the same `WindowSettings` as the Vizlet Window tab, so a change in either shows in the other,
 //! and a moved window shows its new place in the boxes.
 

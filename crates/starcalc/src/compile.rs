@@ -239,6 +239,17 @@ impl Checker<'_> {
 
     fn name(&self, name: String, span: Span) -> Checked {
         let number = |variable| Ok((Node::Variable(variable), ValueType::Number));
+        if let Some(variable) = context::vizlet_variable(&name) {
+            return number(variable);
+        }
+        if self.context.is_engram() && !matches!(name.as_str(), "pi" | "e") {
+            let kind = if functions::is_function_name(&name) {
+                CompileErrorKind::FunctionWithoutCall(name)
+            } else {
+                CompileErrorKind::NotInEngram(name)
+            };
+            return Err(CompileError::new(kind, span));
+        }
         match name.as_str() {
             "pi" => return Ok((Node::Number(std::f64::consts::PI), ValueType::Number)),
             "e" => return Ok((Node::Number(std::f64::consts::E), ValueType::Number)),
@@ -393,6 +404,10 @@ impl Checker<'_> {
             Signature::Dark => return self.dark(args),
             Signature::Smooth | Signature::Rising if self.in_sweep => {
                 let kind = CompileErrorKind::RemembersInSweep(builtin.name);
+                return Err(CompileError::new(kind, name_span));
+            }
+            Signature::Smooth | Signature::Rising if self.context.is_engram() => {
+                let kind = CompileErrorKind::NotInEngram(format!("{}()", builtin.name));
                 return Err(CompileError::new(kind, name_span));
             }
             Signature::Smooth => return self.smooth(args),

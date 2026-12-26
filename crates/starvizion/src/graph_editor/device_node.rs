@@ -437,7 +437,7 @@ fn ordered(a: f32, b: f32) -> RangeInclusive<f32> {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Event, Id};
-    use starvizion_model::{Endpoint, GraphPosition, ValueType};
+    use starvizion_model::GraphPosition;
 
     use super::super::engram_node::section_id;
     use super::super::tests::{Bench, axis_of, stick};
@@ -504,24 +504,14 @@ mod tests {
         click(&mut bench, group_id(vizlet, node, 1));
         assert_eq!(signals(&bench, node).len(), 6 + 12, "9 to 12 are open too");
 
-        let synapse = bench.document.vizlet.graph.nodes()[0].clone();
-        let NodeKind::Synapse(item) = synapse.kind else {
-            panic!("the first node is a Synapse");
-        };
-        let mut with_input = bench.library.synapse(item).unwrap().clone();
-        let to = Endpoint {
-            node: synapse.id,
-            port: Port::Pin(with_input.add_input("Axis3", ValueType::Number)),
-        };
-        bench.library.insert_synapse(with_input);
-        let graph = &mut bench.document.vizlet.graph;
-        graph.connect(axis_of(node, 3), to, &bench.library).unwrap();
+        bench.plug_on_row("X", axis_of(node, 3), "Axis3");
         for section in [Section::Buttons, Section::Axes] {
             click(&mut bench, section_id(vizlet, node, section));
         }
 
         assert_eq!(signals(&bench, node), [(SignalKind::Axis, 3)]);
-        assert_eq!(bench.document.snarl.wires().count(), 1, "still drawn");
+        let wires = bench.document.snarl.wires().count();
+        assert_eq!(wires, 2, "still drawn, beside the Engram's");
     }
 
     #[test]

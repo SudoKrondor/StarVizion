@@ -13,7 +13,7 @@
 use tracing::warn;
 
 use crate::compile::{CompiledExpr, Expect, compile};
-use crate::context::{Context, ValueType};
+use crate::context::{Context, ValueType, VizletSize};
 use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
 use crate::evaluate::{EngramValue, Frame, Halt, Memory, Value};
 use crate::kept::{Kept, KeptSlot, OwnedValue};
@@ -321,6 +321,7 @@ impl CompiledSynapse {
         inputs: &[Value<'_>],
         engrams: &[EngramValue<'_>],
         clock: Clock,
+        size: VizletSize,
         state: &mut SynapseState,
     ) -> bool {
         assert_eq!(
@@ -339,20 +340,26 @@ impl CompiledSynapse {
             state.engram_count * self.engram_field_count,
             "one value per Engram field for each Engram"
         );
-        self.evaluate_locals(inputs, clock, state);
-        let outputs_changed = self.evaluate_outputs(inputs, clock, state);
-        let slots_changed = self.evaluate_slots(inputs, engrams, clock, state);
+        self.evaluate_locals(inputs, clock, size, state);
+        let outputs_changed = self.evaluate_outputs(inputs, clock, size, state);
+        let slots_changed = self.evaluate_slots(inputs, engrams, clock, size, state);
         outputs_changed || slots_changed
     }
 
-    fn evaluate_locals(&self, inputs: &[Value<'_>], clock: Clock, state: &mut SynapseState) {
+    fn evaluate_locals(
+        &self,
+        inputs: &[Value<'_>],
+        clock: Clock,
+        size: VizletSize,
+        state: &mut SynapseState,
+    ) {
         let memories = state.local_memories.iter_mut();
         for (index, (local, memory)) in self.locals.iter().zip(memories).enumerate() {
             let Some(local) = local else { continue };
             let (above, from_here) = state.locals.split_at_mut(index);
             let result = local
                 .expression
-                .evaluate(&frame(inputs, above, clock), memory)
+                .evaluate(&frame(inputs, above, clock, size), memory)
                 .map_err(failure);
             let kept = &mut from_here[0];
             match result {
@@ -374,6 +381,7 @@ impl CompiledSynapse {
         &self,
         inputs: &[Value<'_>],
         clock: Clock,
+        size: VizletSize,
         state: &mut SynapseState,
     ) -> bool {
         let SynapseState {
@@ -382,7 +390,7 @@ impl CompiledSynapse {
             output_memories,
             ..
         } = state;
-        let frame = frame(inputs, locals, clock);
+        let frame = frame(inputs, locals, clock, size);
         let mut changed = false;
         let parts = self.outputs.iter().zip(outputs).zip(output_memories);
         for (index, ((output, kept), memory)) in parts.enumerate() {
@@ -414,6 +422,7 @@ impl CompiledSynapse {
         inputs: &[Value<'_>],
         engrams: &[EngramValue<'_>],
         clock: Clock,
+        size: VizletSize,
         state: &mut SynapseState,
     ) -> bool {
         let SynapseState {
@@ -429,7 +438,7 @@ impl CompiledSynapse {
         for engram in 0..*engram_count {
             let frame = Frame {
                 engram: &engrams[engram * field_count..(engram + 1) * field_count],
-                ..frame(inputs, locals, clock)
+                ..frame(inputs, locals, clock, size)
             };
             let this_engram = engram * slot_count..(engram + 1) * slot_count;
             let kept = slots[this_engram.clone()].iter_mut();
@@ -498,14 +507,18 @@ fn failure(halt: Halt) -> EvalError {
     }
 }
 
-fn frame<'a>(inputs: &'a [Value<'a>], locals: &'a [Kept], clock: Clock) -> Frame<'a> {
+fn frame<'a>(
+    inputs: &'a [Value<'a>],
+    locals: &'a [Kept],
+    clock: Clock,
+    size: VizletSize,
+) -> Frame<'a> {
     Frame {
         inputs,
         locals,
         engram: &[],
-        // WHY: a Synapse has no window variables, so nothing compiled for one reads these.
-        width: 0.0,
-        height: 0.0,
+        width: size.width,
+        height: size.height,
         time: clock.time,
         delta_time: clock.delta_time,
         sweep_parameter: None,
@@ -611,6 +624,11 @@ mod tests {
         delta_time: 0.0,
     };
 
+    const SIZE: VizletSize = VizletSize {
+        width: 300.0,
+        height: 200.0,
+    };
+
     /// The inputs `a`, `b` and `fire`, in that order.
     fn builder() -> SynapseBuilder {
         let mut synapse = SynapseBuilder::new();
@@ -634,10 +652,34 @@ mod tests {
         let synapse = synapse.build();
         let mut state = synapse.state(0);
 
-        assert!(synapse.evaluate(&inputs(1.0, 2.0, false), &[], STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(1.0, 2.0, false), &[], STILL, SIZE, &mut state));
 
         assert_eq!(state.output(0), Value::Number(9.0));
         assert_eq!(state.output(1), Value::Boolean(true));
+    }
+
+    #[test]
+    fn locals_and_slots_read_the_vizlets_size_and_nothing_ticks_for_it() {
+        let mut synapse = builder();
+        synapse.add_engram_field("Rotation", Number).unwrap();
+        synapse
+            .add_local("wide", "VizletWidth > VizletHeight")
+            .unwrap();
+        synapse.add_slot("Rotation", "wide ? 90 : 0").unwrap();
+        let synapse = synapse.build();
+        assert!(!synapse.ticks());
+        let mut state = synapse.state(1);
+        let rotation = [EngramValue::Value(Value::Number(0.0))];
+        let tall = VizletSize {
+            width: 100.0,
+            ..SIZE
+        };
+
+        for (size, turned) in [(SIZE, 90.0), (tall, 0.0)] {
+            let inputs = inputs(0.0, 0.0, false);
+            assert!(synapse.evaluate(&inputs, &rotation, STILL, size, &mut state));
+            assert_eq!(state.slot(0, 0), Some(Value::Number(turned)));
+        }
     }
 
     #[test]
@@ -656,7 +698,7 @@ mod tests {
         let synapse = synapse.build();
         let mut state = synapse.state(0);
 
-        synapse.evaluate(&inputs(3.0, 0.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(3.0, 0.0, false), &[], STILL, SIZE, &mut state);
 
         assert_eq!(
             state.output(0),
@@ -685,6 +727,7 @@ mod tests {
             &[Value::Number(1.0), Value::Number(2.0)],
             &[],
             STILL,
+            SIZE,
             &mut state,
         );
 
@@ -707,8 +750,8 @@ mod tests {
         let synapse = synapse.build();
         let mut state = synapse.state(0);
 
-        synapse.evaluate(&inputs(4.0, 2.0, false), &[], STILL, &mut state);
-        synapse.evaluate(&inputs(5.0, 0.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(4.0, 2.0, false), &[], STILL, SIZE, &mut state);
+        synapse.evaluate(&inputs(5.0, 0.0, false), &[], STILL, SIZE, &mut state);
 
         assert_eq!(state.local_failure(0), Some(EvalError::DivisionByZero));
         assert_eq!(state.local_failure(1), Some(EvalError::LocalFailed));
@@ -731,17 +774,17 @@ mod tests {
         let red = Value::Color(Color::from_hex("FF0000").unwrap());
         let white = Value::Color(Color::from_hex("FFFFFF").unwrap());
 
-        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state));
+        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, SIZE, &mut state));
         assert_eq!(state.output(0), Value::Number(0.0));
         assert_eq!(state.output(1), white);
         assert_eq!(state.output_failure(1), Some(EvalError::DivisionByZero));
 
-        assert!(synapse.evaluate(&inputs(1.0, 4.0, false), &[], STILL, &mut state));
-        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(1.0, 4.0, false), &[], STILL, SIZE, &mut state));
+        assert!(!synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, SIZE, &mut state));
         assert_eq!(state.output(0), Value::Number(0.25));
         assert_eq!(state.output(1), red);
 
-        synapse.evaluate(&inputs(1.0, 2.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(1.0, 2.0, false), &[], STILL, SIZE, &mut state);
         assert_eq!(state.output(0), Value::Number(0.5));
         assert_eq!(state.output_failure(0), None);
     }
@@ -753,9 +796,9 @@ mod tests {
         let synapse = synapse.build();
         let mut state = synapse.state(0);
 
-        assert!(synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state));
-        assert!(!synapse.evaluate(&inputs(2.0, 0.0, false), &[], STILL, &mut state));
-        assert!(synapse.evaluate(&inputs(-1.0, 0.0, false), &[], STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, SIZE, &mut state));
+        assert!(!synapse.evaluate(&inputs(2.0, 0.0, false), &[], STILL, SIZE, &mut state));
+        assert!(synapse.evaluate(&inputs(-1.0, 0.0, false), &[], STILL, SIZE, &mut state));
     }
 
     #[test]
@@ -771,7 +814,7 @@ mod tests {
         assert_eq!(state.output(0), Value::Text(""));
 
         let message = String::from("o7");
-        synapse.evaluate(&[Value::Text(&message)], &[], STILL, &mut state);
+        synapse.evaluate(&[Value::Text(&message)], &[], STILL, SIZE, &mut state);
         drop(message);
 
         assert_eq!(state.output(0), Value::Text("o7"));
@@ -786,12 +829,12 @@ mod tests {
         let synapse = synapse.build();
         let mut state = synapse.state(0);
 
-        synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, SIZE, &mut state);
         assert_eq!(state.output(0), Value::Text(""));
         assert_eq!(state.output_failure(0), Some(EvalError::DivisionByZero));
 
-        synapse.evaluate(&inputs(1.0, 4.0, false), &[], STILL, &mut state);
-        synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, &mut state);
+        synapse.evaluate(&inputs(1.0, 4.0, false), &[], STILL, SIZE, &mut state);
+        synapse.evaluate(&inputs(1.0, 0.0, false), &[], STILL, SIZE, &mut state);
         assert_eq!(state.output(0), Value::Text("Speed: 0.3"));
     }
 
@@ -808,7 +851,7 @@ mod tests {
         let mut state = synapse.state(0);
 
         let texts = [Value::Text("NightOwl"), Value::Text("o7")];
-        synapse.evaluate(&texts, &[], STILL, &mut state);
+        synapse.evaluate(&texts, &[], STILL, SIZE, &mut state);
 
         assert_eq!(state.output(0), Value::Text("NightOwl: o7!"));
     }
@@ -826,8 +869,8 @@ mod tests {
             delta_time: 0.1,
         };
 
-        synapse.evaluate(&inputs(0.0, 0.0, false), &[], STILL, &mut state);
-        synapse.evaluate(&inputs(1.0, 0.0, true), &[], tick, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, false), &[], STILL, SIZE, &mut state);
+        synapse.evaluate(&inputs(1.0, 0.0, true), &[], tick, SIZE, &mut state);
 
         assert_eq!(state.output(0), Value::Boolean(true));
         let Value::Number(smoothed) = state.output(1) else {
@@ -891,7 +934,7 @@ mod tests {
         let mut state = synapse.state(2);
         let engrams = [engram(1.0, Some(10.0), RED), engram(5.0, Some(20.0), RED)].concat();
 
-        assert!(synapse.evaluate(&inputs(4.0, 0.5, false), &engrams, STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(4.0, 0.5, false), &engrams, STILL, SIZE, &mut state));
 
         assert_eq!(state.output(0), Value::Number(3.0));
         assert_eq!(state.slot(0, 0), Some(Value::Number(3.5)));
@@ -899,7 +942,7 @@ mod tests {
         assert_eq!(state.slot(0, 1), Some(Value::Number(20.0)));
         assert_eq!(state.slot(1, 1), Some(Value::Number(40.0)));
         assert!(
-            !synapse.evaluate(&inputs(4.0, 0.5, false), &engrams, STILL, &mut state),
+            !synapse.evaluate(&inputs(4.0, 0.5, false), &engrams, STILL, SIZE, &mut state),
             "nothing changed"
         );
     }
@@ -920,8 +963,8 @@ mod tests {
         let first = [engram(0.0, Some(0.0), RED), engram(0.0, Some(0.0), RED)].concat();
         let second = [engram(1.0, Some(1.0), RED), engram(1.0, Some(1.0), RED)].concat();
 
-        synapse.evaluate(&inputs(0.0, 0.0, false), &first, STILL, &mut state);
-        synapse.evaluate(&inputs(0.0, 0.0, false), &second, tick, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, false), &first, STILL, SIZE, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, false), &second, tick, SIZE, &mut state);
 
         let once = 1.0 - (-0.1_f64).exp();
         for engram in 0..2 {
@@ -944,7 +987,7 @@ mod tests {
         let mut state = synapse.state(2);
         let engrams = [engram(0.0, Some(10.0), RED), engram(0.0, None, RED)].concat();
 
-        synapse.evaluate(&inputs(0.5, 0.0, false), &engrams, STILL, &mut state);
+        synapse.evaluate(&inputs(0.5, 0.0, false), &engrams, STILL, SIZE, &mut state);
 
         assert_eq!(state.slot(0, 0), Some(Value::Number(50.0)));
         assert_eq!(state.slot(1, 0), None);
@@ -960,8 +1003,8 @@ mod tests {
         let mut state = synapse.state(2);
         let engrams = [engram(0.0, Some(10.0), RED), engram(0.0, None, RED)].concat();
 
-        synapse.evaluate(&inputs(3.0, 0.0, false), &engrams, STILL, &mut state);
-        synapse.evaluate(&inputs(3.0, 0.0, true), &engrams, STILL, &mut state);
+        synapse.evaluate(&inputs(3.0, 0.0, false), &engrams, STILL, SIZE, &mut state);
+        synapse.evaluate(&inputs(3.0, 0.0, true), &engrams, STILL, SIZE, &mut state);
 
         assert_eq!(state.slot(0, 0), Some(Value::Number(10.0)));
         assert_eq!(state.slot_failure(0, 0), None);
@@ -977,7 +1020,7 @@ mod tests {
         assert_eq!(state.slot(1, 1), Some(Value::Color(RED)), "other slots run");
 
         let mut fresh = synapse.state(2);
-        synapse.evaluate(&inputs(3.0, 0.0, true), &engrams, STILL, &mut fresh);
+        synapse.evaluate(&inputs(3.0, 0.0, true), &engrams, STILL, SIZE, &mut fresh);
         assert_eq!(fresh.slot(1, 0), None, "never succeeded: its own value");
         assert_eq!(
             fresh.slot_failure(1, 0),
@@ -1002,10 +1045,10 @@ mod tests {
             EngramValue::Gradient,
         ];
 
-        synapse.evaluate(&inputs(0.0, 0.0, true), &gradient, STILL, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, true), &gradient, STILL, SIZE, &mut state);
         assert_eq!(state.slot(0, 0), Some(Value::Color(RED)), "firing");
 
-        assert!(synapse.evaluate(&inputs(0.0, 0.0, false), &gradient, STILL, &mut state));
+        assert!(synapse.evaluate(&inputs(0.0, 0.0, false), &gradient, STILL, SIZE, &mut state));
         assert_eq!(state.slot(0, 0), None, "the gradient, not its last red");
         assert_eq!(state.slot_failure(0, 0), None);
         assert_eq!(state.slot(0, 1), None, "any slot reading it keeps its own");
@@ -1031,6 +1074,7 @@ mod tests {
             &inputs(2.0, 0.0, false),
             &engram(0.0, Some(1.0), RED),
             STILL,
+            SIZE,
             &mut state,
         );
 
@@ -1050,7 +1094,7 @@ mod tests {
         let mut state = synapse.state(1);
         let fields = [1.0, 2.0, 3.0].map(|n| EngramValue::Value(Value::Number(n)));
 
-        synapse.evaluate(&inputs(0.0, 0.0, false), &fields, STILL, &mut state);
+        synapse.evaluate(&inputs(0.0, 0.0, false), &fields, STILL, SIZE, &mut state);
 
         assert_eq!(state.slot(0, 0), Some(Value::Number(4.0)));
     }
@@ -1074,7 +1118,7 @@ mod tests {
         let engrams = [engram(0.0, Some(1.0), RED), engram(0.0, None, RED)].concat();
         let warnings = count_warnings(|| {
             for b in [0.0, 0.0, 1.0] {
-                synapse.evaluate(&inputs(0.0, b, false), &engrams, STILL, &mut state);
+                synapse.evaluate(&inputs(0.0, b, false), &engrams, STILL, SIZE, &mut state);
             }
         });
 
@@ -1091,7 +1135,7 @@ mod tests {
         let mut state = synapse.state(0);
         let warnings = count_warnings(|| {
             for b in [0.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
-                synapse.evaluate(&inputs(1.0, b, false), &[], STILL, &mut state);
+                synapse.evaluate(&inputs(1.0, b, false), &[], STILL, SIZE, &mut state);
             }
         });
 

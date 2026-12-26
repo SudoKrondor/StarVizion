@@ -640,7 +640,7 @@ fn many(kind: SignalKind) -> &'static str {
 pub(super) mod tests {
     use eframe::egui::Pos2;
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalValue};
-    use starvizion_model::{GraphPosition, NodeKind, SignalNaming, ValueType};
+    use starvizion_model::{GraphPosition, NodeKind, SignalNaming};
 
     use crate::devices::Devices;
     use crate::signal_table::SignalTable;
@@ -692,14 +692,6 @@ pub(super) mod tests {
             };
             graph.move_node(other, away).unwrap();
         }
-        let synapse = graph.nodes()[0].clone();
-        let NodeKind::Synapse(item) = synapse.kind else {
-            panic!("the first node is a Synapse");
-        };
-        let mut with_inputs = bench.library.synapse(item).unwrap().clone();
-        let axis = with_inputs.add_input("In1", ValueType::Number);
-        let button = with_inputs.add_input("In2", ValueType::Boolean);
-        bench.library.insert_synapse(with_inputs);
         let at = GraphPosition {
             x: -400.0,
             y: -400.0,
@@ -707,13 +699,8 @@ pub(super) mod tests {
         let kind = NodeKind::Device(device.clone());
         let node = graph.add_node(kind, at, &bench.library).unwrap();
         let button_2 = Port::Signal(BUTTON, number(2));
-        for (from, pin) in [(axis_of(node, 3).port, axis), (button_2, button)] {
-            let from = Endpoint { node, port: from };
-            let to = Endpoint {
-                node: synapse.id,
-                port: Port::Pin(pin),
-            };
-            graph.connect(from, to, &bench.library).unwrap();
+        for (field, port, name) in [("X", axis_of(node, 3).port, "In1"), ("Y", button_2, "In2")] {
+            bench.plug_on_row(field, Endpoint { node, port }, name);
         }
         frames(&mut bench);
         (bench, node)
@@ -918,7 +905,8 @@ pub(super) mod tests {
         });
         let from = |bench: &Bench| {
             let wires = bench.document.vizlet.graph.wires().iter();
-            wires.map(|wire| wire.from.node).collect::<Vec<_>>()
+            let signals = wires.filter(|wire| wire.from.port != Port::Fixed);
+            signals.map(|wire| wire.from.node).collect::<Vec<_>>()
         };
         assert!(from(&bench).contains(&mine) && from(&bench).contains(&node));
 

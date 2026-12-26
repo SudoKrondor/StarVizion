@@ -78,12 +78,7 @@ impl Graph {
     fn evaluation_order(&self, library: &Library) -> Result<Vec<NodeId>, GraphError> {
         let mut waiting_on: HashMap<NodeId, usize> =
             self.nodes().iter().map(|node| (node.id, 0)).collect();
-        // WHY: the Vizlet node is not a node to order; its size is there before anything runs.
-        let ordered = self
-            .wires()
-            .iter()
-            .filter(|wire| wire.from.node != NodeId::VIZLET);
-        for wire in ordered.clone() {
+        for wire in self.wires() {
             for end in [wire.from.node, wire.to.node] {
                 if !waiting_on.contains_key(&end) {
                     return Err(GraphError::UnknownNode(end));

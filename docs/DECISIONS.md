@@ -1154,7 +1154,7 @@ slice 4 note in `holoframes-and-persistence.md` that a shared Vizlet never arriv
 
 ## D50. The Vizlet node sends its window's width and height
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the two pieces on the Vizlet node go, and width and height are the first two property rows of every Synapse ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The names `VizletWidth` and `VizletHeight` stand, and reading them still makes nothing Live.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the two pieces on the Vizlet node go, and width and height are the first two property rows of every Synapse ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The names `VizletWidth` and `VizletHeight` stand, and reading them still makes nothing Live. Built 2026-12-25 (Refactor slice 6).
 
 *Alan, 2026-12-18 (the request); how it is stored, Claude, 2026-12-18.*
 
@@ -1256,7 +1256,7 @@ overwriting the last; and sounds, a new capability, probably a node a true/false
 
 ## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
 
-*Replaced by the 0.5 design (Alan, recorded 2026-12-24):* the socket goes. Signals go on property rows, which take several ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)).
+*Replaced by the 0.5 design (Alan, recorded 2026-12-24):* the socket goes. Signals go on property rows, which take several ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)). Built 2026-12-25 (Refactor slice 6).
 
 *Krondor, 2026-12-21, building a YouTube chat Vizlet: a chat message had nowhere to go on a Synapse whose Engram is
 a Rectangle, as its rows take only numbers, on/off and colour. "The Synapse should be expanded to take the data sent
@@ -1641,9 +1641,20 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
   beside it. A gradient cannot be blended, so with an axis it stays as it is (D41), and with a button it gives way to the
   picked colour.
 - × takes one Signal off. A formula StarVizion wrote is written again for the next Signal on the row. A typed one stays,
-  and its ƒ turns red. A Signal another formula still reads stays wired, under "Other inputs".
+  and its ƒ turns red. *Until slice 6* a Signal another formula still read stayed wired, under "Other inputs".
 - Bold and Italic have a switch each on the Style row. The typewriter's two switches are only in the Selected Node panel
   until slice 17. Settings picked from a list have none until slice 7.
+
+**How Vizlet Width and Vizlet Height are built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for
+Alan to change*)
+
+- They are the first two rows of every Synapse, also without an Engram, and "Filled only" does not hide them. Each shows the size
+  now and what reads it. Formulas read `VizletWidth` and `VizletHeight` by name; there is no wire.
+- The number dropped on an empty row becomes its formula. On a row in use, a message says which name to type. A
+  Signal dropped on the two rows is refused.
+- **Every Signal of a Synapse is on a row.** One taken off with ×, or whose row goes, moves to the first row whose formula reads
+  it, itself or through Variables. If there is none it is unplugged. Saved Vizlets are changed the same way.
+- `VizletWidth` and `VizletHeight` are reserved names. A Signal called "Vizlet Width" is `VizletWidth_2` in formulas.
 
 ## D67. An Engram is only a shape and its look
 
@@ -1673,6 +1684,15 @@ formulas, as in the mockup.
   for fill and outline no longer have an alpha. A gradient's stops keep theirs until slice 17.
 - **Lines and words have the fill's colour and alpha,** and are drawn with Fill off too: Line, Path, Crosshair, Tick marks,
   Bracket corners and Text. The outline settings do nothing on them.
+
+**How reading the size is built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for Alan to change*)
+
+- The boxes of the shape's own numbers (Width, Radius) take a formula. Fill alpha and the outline's numbers stay plain.
+- A formula reads `VizletWidth`, `VizletHeight`, functions and signs. The Engram's own settings (`Radius * 2`) come with the
+  later Engram slices. Signals, `time`, `smooth()` and `rising()` are refused with a message.
+- The box shows ƒ and the number. It is not dragged or stepped; a click edits the formula, and a plain number replaces it.
+- A wrong formula stays, red, and is listed in Problems. What is drawn is the number the box had when it was typed.
+- It is worked out when the window's size or the Engram changes, never every frame, and makes nothing Live.
 
 **Replaces:** glow, edge fade, edge line and overall opacity on the Engram (D26, D33, D37; edge line and its colour do not
 come back), the gradient there (D33, D41), the drop shadow there (D55), the two anchors (D33), the Bar growing from its

@@ -8,8 +8,7 @@
 //! duplicate it.
 //!
 //! The Vizlet node is implied, never stored as a node: its layer pins are [`Graph::layers`], and
-//! its two outputs, the window's width and height, are wire ends at [`NodeId::VIZLET`] (D50). No
-//! wire goes into it, so reading its size never closes a loop.
+//! formulas read its size by name, without a wire (D66).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -42,12 +41,6 @@ pub struct Graph {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct NodeId(pub(crate) u32);
-
-impl NodeId {
-    /// The Vizlet node itself, which is not stored as a node: a wire from it starts at its
-    /// [`Port::VizletWidth`] or [`Port::VizletHeight`], and no wire goes into it (D50).
-    pub const VIZLET: NodeId = NodeId(u32::MAX);
-}
 
 /// Where a node sits on the graph, so it reopens as it was left.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -144,10 +137,6 @@ pub enum Port {
     Signal(SignalKind, NonZeroU16),
     /// A Signal of a device another one took the place of, an output (D65).
     Old(OldSignalId),
-    /// The Vizlet's window width in pixels, an output of the Vizlet node ([`NodeId::VIZLET`]).
-    VizletWidth,
-    /// The Vizlet's window height in pixels, an output of the Vizlet node.
-    VizletHeight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -643,9 +632,6 @@ impl Graph {
     /// How a node is named in a message: a Synapse, Engram or NeuroNode by its name, a
     /// device by the user's name for it, else its model.
     pub fn label(&self, id: NodeId, library: &Library) -> String {
-        if id == NodeId::VIZLET {
-            return "the Vizlet".to_owned();
-        }
         let Some(node) = self.node(id) else {
             return format!("unknown node {}", id.0);
         };
@@ -682,14 +668,6 @@ impl Graph {
     ///
     /// If `end` is not an output of a node of this graph.
     pub fn output_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
-        if end.node == NodeId::VIZLET {
-            return match end.port {
-                Port::VizletWidth | Port::VizletHeight => Ok(PinType::Value(ValueType::Number)),
-                _ => Err(GraphError::NoSuchOutput {
-                    node: self.label(end.node, library),
-                }),
-            };
-        }
         let node = self
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;
@@ -708,11 +686,7 @@ impl Graph {
                     .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
                 match port {
                     Port::Fixed => synapse.draws().then_some(PinType::Object),
-                    Port::Pin(_)
-                    | Port::Signal(..)
-                    | Port::Old(_)
-                    | Port::VizletWidth
-                    | Port::VizletHeight => None,
+                    Port::Pin(_) | Port::Signal(..) | Port::Old(_) => None,
                 }
             }
             _ => None,
@@ -722,13 +696,8 @@ impl Graph {
         })
     }
 
-    /// The type an input pin takes. The Vizlet node has none: its size is only read.
+    /// The type an input pin takes.
     fn input_type(&self, end: Endpoint, library: &Library) -> Result<PinType, GraphError> {
-        if end.node == NodeId::VIZLET {
-            return Err(GraphError::NoSuchInput {
-                node: self.label(end.node, library),
-            });
-        }
         let node = self
             .node(end.node)
             .ok_or(GraphError::UnknownNode(end.node))?;

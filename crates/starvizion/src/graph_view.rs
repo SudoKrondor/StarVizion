@@ -27,10 +27,12 @@ use starvizion_model::{
     NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, SignalKind,
     SourceSignal, ValueType, Vizlet, Wire,
 };
+use starvizion_starcalc::VizletSize;
 
 use crate::devices::{self, Devices, Presence};
+use crate::engram_formulas;
 use crate::pin_names;
-use crate::synapse_rows::{self, PropertyRow};
+use crate::synapse_rows::{self, PropertyRow, SizeRow};
 
 /// One node as the graph shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +60,9 @@ pub struct GraphNode {
 /// A Synapse node's box (D48).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SynapseView {
-    /// The Synapse properties box; empty without an Engram, when there is no box.
+    /// Vizlet Width and Vizlet Height, which every Synapse starts with (D66).
+    pub sizes: [SizeRow; 2],
+    /// The rows under them; none without an Engram.
     pub rows: Vec<RowView>,
     /// An Engram or a drawing is plugged in: there is something to draw.
     pub has_engram: bool,
@@ -145,8 +149,6 @@ pub enum NameOf {
     /// The Synapse, Engram or NeuroNode of this node, in this Vizlet only (D44), or its device,
     /// everywhere (D64).
     Item(NodeId),
-    /// An input of the Synapse at this node with nothing wired in.
-    Input(NodeId, PinId),
     /// The Vizlet itself, from the Vizlet node's title: the same as renaming its tab.
     Vizlet,
 }
@@ -187,17 +189,9 @@ pub enum Piece {
     Output(Endpoint),
     /// A NeuroNode's way into the Vizlet node.
     Layer(NodeId),
-}
-
-/// A Synapse's drop socket: it adds a pin for the piece dropped on it (D43). Its Signals go onto
-/// rows (D48), so the one socket left is "drop an Engram here".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Socket {
-    /// Adds an Object pin: an Engram or another Synapse's drawing.
-    Object,
-    /// Adds an input of any value type, text included, named after what is dropped, for the
-    /// Synapse's formulas to read: a data source's field such as a chat message (D54).
-    Value,
+    /// The number on a Synapse's Vizlet Width or Vizlet Height row, by the name formulas read
+    /// (D66). It has no wire.
+    Size(&'static str),
 }
 
 /// What a pin is in the model.
@@ -212,8 +206,9 @@ pub enum PinRole {
     /// The Vizlet node's layer pin at this place, top first; one past the last layer is the
     /// socket, which puts a NeuroNode in front.
     Layer(usize),
-    /// One of a Synapse's drop sockets.
-    Socket(Socket),
+    /// A Synapse's "drop an Engram here", which adds an Object pin for the piece dropped on it
+    /// (D43).
+    Socket,
     /// A row of the Synapse properties box with nothing plugged on, by its place in
     /// [`SynapseView::rows`]. A Signal on a row is its input's [`PinRole::Port`].
     Row(usize),
@@ -230,15 +225,20 @@ pub enum DropEdit {
         from: Endpoint,
         to: Endpoint,
     },
-    /// Give the Synapse at `node` a new pin for the piece, and plug it in.
+    /// Give the Synapse at `node` a new Object pin for the piece, and plug it in.
     AddPin {
         from: Endpoint,
         node: NodeId,
-        socket: Socket,
     },
     /// Plug onto the row at this place of the Synapse at `node`, beside what is there.
     Row {
         from: Endpoint,
+        node: NodeId,
+        row: usize,
+    },
+    /// Write the Vizlet size called `name` into the formula of this row of the Synapse at `node`.
+    Size {
+        name: &'static str,
         node: NodeId,
         row: usize,
     },
@@ -303,10 +303,11 @@ pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, de
         .node_ids()
         .map(|(id, node)| (node.source, id))
         .collect();
+    let size = engram_formulas::vizlet_size(vizlet.window.size);
     let vizlet_node = describe_vizlet(vizlet, library);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
     for node in graph.nodes() {
-        let mut described = describe(node, graph, library, analysis.as_ref(), devices);
+        let mut described = describe(node, graph, library, analysis.as_ref(), devices, size);
         // WHY: only a Synapse is resized (Alan, 2026-12-18); the rest fit what they show.
         if described.synapse.is_some() {
             described.size = node.size;
@@ -350,10 +351,6 @@ pub fn piece(snarl: &Snarl<GraphNode>, from: OutPinId) -> Option<Piece> {
     match (node.source, node.outputs.get(from.output)?.role) {
         (Source::Node(node), PinRole::Port(port)) => Some(Piece::Output(Endpoint { node, port })),
         (Source::Node(node), PinRole::LayerOutput) => Some(Piece::Layer(node)),
-        (Source::Vizlet, PinRole::Port(port)) => Some(Piece::Output(Endpoint {
-            node: NodeId::VIZLET,
-            port,
-        })),
         _ => None,
     }
 }
@@ -364,10 +361,17 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
     let in_node = &snarl[to.node];
     let in_pin = &in_node.inputs[to.input];
     let in_role = in_pin.role;
-    if let (Piece::Output(from), Source::Node(node), Some(row)) =
-        (piece, in_node.source, in_pin.row)
-    {
-        return DropEdit::Row { from, node, row };
+    match (piece, in_node.source, in_pin.row) {
+        (Piece::Output(from), Source::Node(node), Some(row)) => {
+            return DropEdit::Row { from, node, row };
+        }
+        (Piece::Size(name), Source::Node(node), Some(row)) => {
+            return DropEdit::Size { name, node, row };
+        }
+        (Piece::Size(_), _, _) => {
+            return DropEdit::Refuse("the Vizlet's size goes onto a property row of a Synapse");
+        }
+        _ => {}
     }
     match (piece, in_node.source, in_role) {
         (Piece::Layer(node), Source::Vizlet, PinRole::Layer(at)) => {
@@ -389,8 +393,8 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
                 port: Port::Fixed,
             },
         },
-        (Piece::Output(from), Source::Node(node), PinRole::Socket(socket)) => {
-            DropEdit::AddPin { from, node, socket }
+        (Piece::Output(from), Source::Node(node), PinRole::Socket) => {
+            DropEdit::AddPin { from, node }
         }
         (_, Source::Node(_), PinRole::Body) => DropEdit::Refuse("drop it on a row or a notch"),
         _ => DropEdit::Refuse("only a NeuroNode's layer goes into the Vizlet node"),
@@ -531,12 +535,7 @@ fn find_pin(
     node: NodeId,
     index: impl Fn(&GraphNode) -> Option<usize>,
 ) -> Option<(SnarlId, usize)> {
-    let source = if node == NodeId::VIZLET {
-        Source::Vizlet
-    } else {
-        Source::Node(node)
-    };
-    let &id = shown.get(&source)?;
+    let &id = shown.get(&Source::Node(node))?;
     Some((id, index(&snarl[id])?))
 }
 
@@ -579,25 +578,7 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
         badge: None,
         summary: Some("Vizlet window, top layer first".to_owned()),
         inputs,
-        outputs: [Port::VizletWidth, Port::VizletHeight]
-            .into_iter()
-            .map(|port| {
-                let from = Endpoint {
-                    node: NodeId::VIZLET,
-                    port,
-                };
-                GraphPin {
-                    label: pin_names::vizlet_output_name(from)
-                        .unwrap_or_default()
-                        .to_owned(),
-                    nib: Nib::Value(ValueType::Number),
-                    role: PinRole::Port(port),
-                    socket: false,
-                    name_of: None,
-                    row: None,
-                }
-            })
-            .collect(),
+        outputs: Vec::new(),
         mark: None,
         synapse: None,
         size: None,
@@ -610,6 +591,7 @@ fn describe(
     library: &Library,
     analysis: Option<&Analysis>,
     devices: Devices,
+    size: VizletSize,
 ) -> GraphNode {
     let title = graph.label(node.id, library);
     let source = Source::Node(node.id);
@@ -674,7 +656,7 @@ fn describe(
                     size: None,
                 };
             };
-            let (inputs, outputs, view) = synapse_pins(synapse, node.id, graph, library);
+            let (inputs, outputs, view) = synapse_pins(synapse, node.id, graph, library, size);
             GraphNode {
                 source,
                 title,
@@ -806,16 +788,20 @@ fn body(nib: Nib) -> GraphPin {
 }
 
 /// A Synapse's pins and its box (D48). Inputs: the hidden pin drawing it all, one per empty row
-/// and per Signal on a row, the Engram notches, "drop an Engram here", then any value input on no
-/// row, which formulas still read. Its one output is the drawing, if it takes an Engram, shown in
+/// and per Signal on a row, the Engram notches, then "drop an Engram here". Its one output is the drawing, if it takes an Engram, shown in
 /// the title bar.
 fn synapse_pins(
     synapse: &starvizion_model::Synapse,
     node: NodeId,
     graph: &Graph,
     library: &Library,
+    size: VizletSize,
 ) -> (Vec<GraphPin>, Vec<GraphPin>, SynapseView) {
-    let engrams = synapse_rows::engrams_reaching(graph, node, library);
+    let engrams: Vec<Engram> = synapse_rows::engrams_reaching(graph, node, library)
+        .into_iter()
+        .map(|engram| engram_formulas::at_size(engram, size))
+        .collect();
+    let engrams: Vec<&Engram> = engrams.iter().collect();
     let has_engram = !engrams.is_empty();
     let wire_into = |pin: PinId| {
         graph.wires().iter().find(|wire| {
@@ -852,7 +838,6 @@ fn synapse_pins(
         })
         .collect();
     let mut inputs = vec![body(Nib::Engram)];
-    let mut on_rows = Vec::new();
     for (at, view) in rows.iter().enumerate() {
         let pin = |nib, role, name_of| GraphPin {
             label: view.row.label.clone(),
@@ -867,7 +852,6 @@ fn synapse_pins(
             inputs.push(pin(nib, PinRole::Row(at), None));
         }
         for plugged in &view.plugged {
-            on_rows.push(plugged.input);
             let role = PinRole::Port(Port::Pin(plugged.input));
             inputs.push(pin(plugged.nib, role, plugged.name_of.clone()));
         }
@@ -885,32 +869,7 @@ fn synapse_pins(
     inputs.push(GraphPin {
         label: "drop an Engram here".to_owned(),
         nib: Nib::Engram,
-        role: PinRole::Socket(Socket::Object),
-        socket: true,
-        name_of: None,
-        row: None,
-    });
-    for input in synapse.inputs() {
-        if on_rows.contains(&input.id()) {
-            continue;
-        }
-        let plugged = wire_into(input.id());
-        inputs.push(GraphPin {
-            label: input.name.clone(),
-            nib: Nib::Value(input.value_type),
-            role: PinRole::Port(Port::Pin(input.id())),
-            socket: false,
-            name_of: match plugged {
-                Some(wire) => name_of_output(graph, wire.from),
-                None => Some(NameOf::Input(node, input.id())),
-            },
-            row: None,
-        });
-    }
-    inputs.push(GraphPin {
-        label: "drop a Signal or value here".to_owned(),
-        nib: Nib::Value(ValueType::Text),
-        role: PinRole::Socket(Socket::Value),
+        role: PinRole::Socket,
         socket: true,
         name_of: None,
         row: None,
@@ -927,6 +886,7 @@ fn synapse_pins(
         });
     }
     let view = SynapseView {
+        sizes: synapse_rows::size_rows(synapse, size),
         rows,
         has_engram,
         rows_view: graph
@@ -993,10 +953,7 @@ fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
         // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
         (NodeKind::Source(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
-        (
-            _,
-            Port::Pin(_) | Port::Signal(..) | Port::Old(_) | Port::VizletWidth | Port::VizletHeight,
-        ) => None,
+        (_, Port::Pin(_) | Port::Signal(..) | Port::Old(_)) => None,
     }
 }
 
@@ -1191,14 +1148,7 @@ mod tests {
         );
         assert_eq!(xy.inputs[1].row, Some(0));
         let after_rows = &labels(&xy.inputs)[1 + rows.len()..];
-        assert_eq!(
-            after_rows,
-            [
-                "Orange Circle",
-                "drop an Engram here",
-                "drop a Signal or value here"
-            ]
-        );
+        assert_eq!(after_rows, ["Orange Circle", "drop an Engram here"]);
         assert_eq!(labels(&xy.outputs), ["XY Position"]);
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
         assert_eq!(
@@ -1274,7 +1224,7 @@ mod tests {
             (&xy_names[..3], &xy_names[circle..]),
             (
                 &[None, signal(1), None][..],
-                &[item(chain.circle), None, None][..]
+                &[item(chain.circle), None][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );
@@ -1286,30 +1236,6 @@ mod tests {
         assert_eq!(
             names(&node(Source::Vizlet).inputs),
             vec![item(chain.stick_dot), None]
-        );
-    }
-
-    #[test]
-    fn an_unwired_input_on_no_row_is_its_own_name() {
-        let mut chain = chain();
-        let NodeKind::Synapse(item) = chain.vizlet.graph.node(chain.xy).unwrap().kind else {
-            panic!("the second node is the Synapse");
-        };
-        let mut synapse = chain.library.synapse(item).unwrap().clone();
-        let loose = synapse.add_input("Gain", ValueType::Number);
-        chain.library.insert_synapse(synapse);
-        chain.vizlet.graph.remove_node(chain.axis).unwrap();
-        let snarl = shown(&chain);
-        let xy = &snarl[snarl_id(&snarl, Source::Node(chain.xy))];
-
-        let gain = at(&xy.inputs, |pin| pin.label == "Gain");
-        assert_eq!(
-            xy.inputs[gain].row, None,
-            "an input on no row is shown on its own"
-        );
-        assert_eq!(
-            xy.inputs[gain].name_of,
-            Some(NameOf::Input(chain.xy, loose))
         );
     }
 
@@ -1416,7 +1342,7 @@ mod tests {
         let xy = snarl_id(&snarl, Source::Node(chain.xy));
         let pin = |input| InPinId { node: xy, input };
         let inputs = &snarl[xy].inputs;
-        let socket = at(inputs, |pin| pin.role == PinRole::Socket(Socket::Object));
+        let socket = at(inputs, |pin| pin.role == PinRole::Socket);
         let y_row = at(inputs, |pin| pin.row == Some(1));
         let axis = roll(chain.axis);
         let circle = Endpoint {
@@ -1428,8 +1354,7 @@ mod tests {
             drop_edit(&snarl, Piece::Output(circle), pin(socket)),
             DropEdit::AddPin {
                 from: circle,
-                node: chain.xy,
-                socket: Socket::Object
+                node: chain.xy
             }
         );
         assert_eq!(unwire(&snarl, pin(socket)), None);
@@ -1442,6 +1367,19 @@ mod tests {
                 row: 1
             }
         );
+        let width = Piece::Size("VizletWidth");
+        assert_eq!(
+            drop_edit(&snarl, width, pin(y_row)),
+            DropEdit::Size {
+                name: "VizletWidth",
+                node: chain.xy,
+                row: 1
+            }
+        );
+        assert!(matches!(
+            drop_edit(&snarl, width, pin(socket)),
+            DropEdit::Refuse(_)
+        ));
         assert!(matches!(
             drop_edit(&snarl, Piece::Output(axis), pin(0)),
             DropEdit::Refuse(_)

@@ -135,7 +135,7 @@ pub fn problems_of(name: &str, place: Option<InGraph>, messages: Vec<String>) ->
         tracing::error!("{name}: {message}");
         Problem {
             vizlet: name.to_owned(),
-            synapse: None,
+            node: None,
             message,
             place,
         }

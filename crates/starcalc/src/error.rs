@@ -182,6 +182,8 @@ pub enum CompileErrorKind {
     UnknownFunction(String),
     /// A window variable or `t` used in a Synapse, which has neither.
     NotInSynapse(String),
+    /// Something an Engram cannot read: a Signal, `time`, or a function that remembers.
+    NotInEngram(String),
     /// `t` used outside a Parametric primitive's `x` and `y`.
     SweepParameterOutsideSweep,
     /// `smooth()` or `rising()`, named here, in a Parametric primitive's `x` or `y`. Those run once
@@ -248,6 +250,10 @@ impl fmt::Display for CompileErrorKind {
             }
             Self::UnknownFunction(name) => write!(f, "there is no function `{name}`"),
             Self::NotInSynapse(name) => write!(f, "`{name}` is not available in a Synapse"),
+            Self::NotInEngram(name) => write!(
+                f,
+                "an Engram cannot read `{name}`, only VizletWidth and VizletHeight"
+            ),
             Self::SweepParameterOutsideSweep => {
                 write!(f, "`t` is only available in a Parametric x and y")
             }

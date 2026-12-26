@@ -5,6 +5,7 @@
 
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, Value, ValueType,
+    VizletSize,
 };
 
 fn synapse() -> CompiledSynapse {
@@ -82,6 +83,10 @@ fn repeated_evaluation_does_not_allocate() {
         time: 1.5,
         delta_time: 1.0 / 144.0,
     };
+    let size = VizletSize {
+        width: 300.0,
+        height: 200.0,
+    };
     let engrams = [
         EngramValue::Value(Value::Number(10.0)),
         EngramValue::Value(Value::Number(40.0)),
@@ -99,11 +104,11 @@ fn repeated_evaluation_does_not_allocate() {
     ];
     // WHY: the first evaluation writes the texts into the state's buffers; after that the buffers
     // are reused.
-    synapse.evaluate(&inputs, &engrams, clock, &mut state);
+    synapse.evaluate(&inputs, &engrams, clock, size, &mut state);
 
     let allocations = allocation_counter::measure(|| {
         for _ in 0..1_000 {
-            synapse.evaluate(&inputs, &engrams, clock, &mut state);
+            synapse.evaluate(&inputs, &engrams, clock, size, &mut state);
         }
     });
 

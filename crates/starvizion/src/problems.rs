@@ -41,8 +41,8 @@ pub fn show(ui: &mut Ui, problems: &[Problem], unplugged: &[UnpluggedDevice]) ->
 }
 
 fn problem_line(ui: &mut Ui, problem: &Problem) -> Option<InGraph> {
-    ui.strong(match &problem.synapse {
-        Some(synapse) => format!("{} ▶ {synapse}", problem.vizlet),
+    ui.strong(match &problem.node {
+        Some(node) => format!("{} ▶ {node}", problem.vizlet),
         None => problem.vizlet.clone(),
     });
     ui.colored_label(ui.visuals().error_fg_color, &problem.message);
@@ -102,7 +102,7 @@ mod tests {
         };
         let problem = |place| Problem {
             vizlet: "Panel".to_owned(),
-            synapse: None,
+            node: None,
             message: "broken".to_owned(),
             place,
         };

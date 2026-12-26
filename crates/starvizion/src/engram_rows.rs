@@ -13,9 +13,11 @@ use starvizion_model::{
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Look,
     PRESETS, Paint, Rgba, Setting, SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth,
 };
+use starvizion_starcalc::VizletSize;
 
+use crate::engram_formulas;
 use crate::fonts::SystemFonts;
-use crate::number_box::{self, Numbers};
+use crate::number_box::{self, Entered, Formula, Numbers};
 use crate::theme;
 
 /// Where the rows are drawn.
@@ -34,17 +36,25 @@ pub struct EngramRows<'a> {
     id: Id,
     /// The fonts a Text can be drawn in.
     fonts: &'a SystemFonts,
+    /// The Vizlet's size, which the formulas on its numbers read.
+    size: VizletSize,
 }
 
 /// The settings that are buttons on the Style row, with what each button says.
 const STYLES: [(&str, &str); 2] = [("Bold", "B"), ("Italic", "I")];
 
 impl EngramRows<'_> {
-    pub fn new<'a>(engram: &Engram, place: Place, fonts: &'a SystemFonts) -> EngramRows<'a> {
+    pub fn new<'a>(
+        engram: &Engram,
+        place: Place,
+        fonts: &'a SystemFonts,
+        size: VizletSize,
+    ) -> EngramRows<'a> {
         EngramRows {
             place,
             id: rows_id(engram, place),
             fonts,
+            size,
         }
     }
 
@@ -160,24 +170,54 @@ impl EngramRows<'_> {
             return;
         }
         ui.monospace(&name);
-        let edited = match setting.value() {
-            SettingValue::Number(mut value) => {
-                let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
-                let numbers = setting_numbers(&name);
-                let id = self.id.with(&name);
-                let (response, _) = number_box::show(ui, id, &mut value, &numbers, words);
-                if let Some(help) = setting_help(&name) {
-                    response.on_hover_text(help);
-                }
-                SettingValue::Number(value)
-            }
+        match setting.value() {
+            SettingValue::Number(value) => self.setting_number(ui, setting, value),
             SettingValue::OnOff(mut on) => {
                 ui.checkbox(&mut on, "");
-                SettingValue::OnOff(on)
+                set(setting, SettingValue::OnOff(on));
             }
-        };
-        set(setting, edited);
+        }
         switches.end_row(ui, &name);
+    }
+
+    /// The box of a setting that is a number, `stored` or what its formula gives.
+    fn setting_number(&self, ui: &mut Ui, setting: &mut Setting, stored: f64) {
+        let result = setting
+            .formula()
+            .map(|formula| engram_formulas::number(formula, self.size));
+        let (value, error) = match result {
+            Some(Ok(value)) => (value, None),
+            Some(Err(error)) => (stored, Some(error)),
+            None => (stored, None),
+        };
+        let name = setting.name();
+        let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
+        let (numbers, help) = (setting_numbers(name), setting_help(name));
+        let id = self.id.with(name);
+        let formula = setting.formula().map(|text| Formula {
+            text,
+            error: error.as_deref(),
+        });
+        let (response, entered) =
+            number_box::show_with_formula(ui, id, value, &numbers, words, formula);
+        if let Some(help) = help {
+            response.on_hover_text(help);
+        }
+        match entered {
+            Some(Entered::Number(number)) => set(setting, SettingValue::Number(number)),
+            Some(Entered::Formula(text)) => self.set_formula(setting, &text, value),
+            None => {}
+        }
+    }
+
+    /// Gives `setting` the formula `text`, and the number it gives now to fall back on; a wrong one
+    /// leaves `shown`, the number the box had.
+    fn set_formula(&self, setting: &mut Setting, text: &str, shown: f64) {
+        let number = engram_formulas::number(text, self.size).unwrap_or(shown);
+        set(setting, SettingValue::Number(number));
+        if let Err(error) = setting.set_formula(text) {
+            tracing::warn!("{error}; the setting keeps its value");
+        }
     }
 
     fn text_rows(&self, ui: &mut Ui, text: &mut Text, switches: &mut Switches) {
@@ -345,7 +385,7 @@ fn style_row(ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
 }
 
 fn set(setting: &mut Setting, value: SettingValue) {
-    if value != setting.value()
+    if (value != setting.value() || setting.formula().is_some())
         && let Err(error) = setting.set(value)
     {
         tracing::warn!("{error}; the setting keeps its value");

@@ -13,6 +13,7 @@ mod device_names;
 mod devices;
 mod editor_tab;
 mod editor_view;
+mod engram_formulas;
 mod engram_rows;
 mod folders;
 mod fonts;

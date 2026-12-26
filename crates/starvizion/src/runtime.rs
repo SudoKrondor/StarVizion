@@ -12,12 +12,13 @@ use starvizion_model::{
     Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Graph, Library, NodeId,
     NodeKind, PinId, Port, SourceSignal, Synapse, Vizlet, VizletId, WindowSize, Wire,
 };
-use starvizion_starcalc::Clock;
+use starvizion_starcalc::{Clock, VizletSize};
 
 use crate::devices;
+use crate::engram_formulas;
 use crate::problems::InGraph;
 use crate::sources::SourceFeeds;
-use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Readings, Step};
+use crate::synapse_step::{EngramSource, InputSource, Readings, Step};
 use crate::typewriter::TypeWriters;
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
@@ -32,8 +33,8 @@ pub struct Runtime {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub vizlet: String,
-    /// The Synapse it is in; `None` if it is the whole graph.
-    pub synapse: Option<String>,
+    /// The Synapse or Engram it is in; `None` if it is the whole graph.
+    pub node: Option<String>,
     pub message: String,
     /// Where "Show in graph" goes; `None` if there is nothing to open.
     pub place: Option<InGraph>,
@@ -49,7 +50,9 @@ struct Program {
     nodes: Vec<NodeId>,
     /// The Engrams on the shown layers, back to front.
     layers: Vec<EngramSource>,
-    half: HalfWindow,
+    /// What is wrong with the Engrams' own formulas: the node, its Engram's name and the message.
+    engram_problems: Vec<(NodeId, String, String)>,
+    size: VizletSize,
     /// When the window was switched on, on the caller's clock: StarCalc's `time` counts from here.
     started: f64,
     last_tick: Option<f64>,
@@ -146,21 +149,24 @@ impl Runtime {
         programs.sort_by_cached_key(|(name, id, _)| ((*name).to_owned(), id.to_string()));
         let mut problems = Vec::new();
         for (vizlet, id, program) in programs {
-            let problem = |step: Option<(&Synapse, NodeId)>, message: String| Problem {
+            let problem = |at: Option<(&str, NodeId)>, message: String| Problem {
                 vizlet: vizlet.to_owned(),
-                synapse: step.map(|(synapse, _)| synapse.name.clone()),
+                node: at.map(|(name, _)| name.to_owned()),
                 message,
                 place: Some(InGraph {
                     vizlet: id,
-                    node: step.map(|(_, node)| node),
+                    node: at.map(|(_, node)| node),
                 }),
             };
             if let Some(message) = &program.broken {
                 problems.push(problem(None, message.clone()));
             }
+            for (node, engram, message) in &program.engram_problems {
+                problems.push(problem(Some((engram, *node)), message.clone()));
+            }
             for (step, &node) in program.steps.iter().zip(&program.nodes) {
                 let messages = step.problems().into_iter();
-                let place = Some((step.synapse(), node));
+                let place = Some((step.synapse().name.as_str(), node));
                 problems.extend(messages.map(|message| problem(place, message)));
             }
         }
@@ -182,16 +188,13 @@ impl Program {
             (started, last_tick) = (previous.started, previous.last_tick);
             old_steps.extend(previous.nodes.into_iter().zip(previous.steps));
         }
-        let size = vizlet.window.size;
         let mut program = Program {
             built_from: sources,
             steps: Vec::new(),
             nodes: Vec::new(),
             layers: Vec::new(),
-            half: HalfWindow {
-                x: f64::from(size.width()) / 2.0,
-                y: f64::from(size.height()) / 2.0,
-            },
+            engram_problems: Vec::new(),
+            size: engram_formulas::vizlet_size(vizlet.window.size),
             started,
             last_tick,
             picture: None,
@@ -219,9 +222,15 @@ impl Program {
         mut old_steps: HashMap<NodeId, Step>,
     ) {
         let graph = &vizlet.graph;
-        let size = vizlet.window.size;
         let on_graph = graph.device_identities();
         for &node in analysis.evaluation_order() {
+            if let Some(NodeKind::Engram(id)) = graph.node(node).map(|node| &node.kind)
+                && let Some(engram) = library.engram(*id)
+            {
+                let found = engram_formulas::problems(engram, self.size).into_iter();
+                let found = found.map(|problem| (node, engram.name.clone(), problem));
+                self.engram_problems.extend(found);
+            }
             let Some(NodeKind::Synapse(id)) = graph.node(node).map(|node| &node.kind) else {
                 continue;
             };
@@ -231,7 +240,7 @@ impl Program {
             let inputs = synapse
                 .inputs()
                 .iter()
-                .map(|input| input_source(graph, &on_graph, (node, input.id()), size))
+                .map(|input| input_source(graph, &on_graph, (node, input.id())))
                 .collect();
             let incoming = synapse
                 .objects()
@@ -264,7 +273,8 @@ impl Program {
         match graph.node(from.node).map(|node| &node.kind) {
             Some(NodeKind::Engram(id)) => library
                 .engram(*id)
-                .map(|engram| EngramSource::Stored(Box::new(DrawnEngram::stored(engram.clone()))))
+                .map(|engram| engram_formulas::at_size(engram, self.size))
+                .map(|engram| EngramSource::Stored(Box::new(DrawnEngram::stored(engram))))
                 .into_iter()
                 .collect(),
             Some(NodeKind::Synapse(_)) if from.port == Port::Fixed => {
@@ -296,7 +306,7 @@ impl Program {
         let mut evaluations = 0;
         for index in 0..self.steps.len() {
             let (done, rest) = self.steps.split_at_mut(index);
-            evaluations += u32::from(rest[0].run(done, readings, self.half, clock, tick));
+            evaluations += u32::from(rest[0].run(done, readings, self.size, clock, tick));
         }
         let steps = &self.steps;
         if self.picture.is_none() || self.layers.iter().any(|layer| layer.changed(steps)) {
@@ -343,23 +353,15 @@ impl Sources {
     }
 }
 
-/// What is wired into the value input `pin` of `node`; the Vizlet node's outputs read `size`.
+/// What is wired into the value input `pin` of `node`.
 fn input_source(
     graph: &Graph,
     on_graph: &[DeviceIdentity],
     (node, pin): (NodeId, PinId),
-    size: WindowSize,
 ) -> InputSource {
     let Some(from) = wired_into(graph, node, Port::Pin(pin)) else {
         return InputSource::Default;
     };
-    if from.node == NodeId::VIZLET {
-        return match from.port {
-            Port::VizletWidth => InputSource::Number(f64::from(size.width())),
-            Port::VizletHeight => InputSource::Number(f64::from(size.height())),
-            _ => InputSource::Default,
-        };
-    }
     match graph.node(from.node).map(|node| &node.kind) {
         Some(NodeKind::Device(_)) => match graph.signal_at(from) {
             Some(signal) => {
@@ -613,6 +615,37 @@ mod tests {
             layers.map(|layer| circle(&layer.primitive)).collect()
         }
 
+        /// The width and height of the Rectangle on the front layer.
+        fn rectangle(&self) -> (f32, f32) {
+            let picture = self.runtime.picture(self.vizlet.id()).unwrap();
+            match &picture.layers[0].primitive {
+                Primitive::Rectangle { rect, .. } => (rect.width(), rect.height()),
+                other => panic!("not a rectangle: {other:?}"),
+            }
+        }
+
+        fn resize(&mut self, width: f32, height: f32) {
+            self.vizlet.window.size = WindowSize::new(width, height).unwrap();
+            self.runtime.library_changed();
+            self.frame();
+        }
+
+        /// A Rectangle whose Width and Height are these formulas.
+        fn sized_rectangle(&mut self, width: &str, height: &str) -> NodeId {
+            let preset = Preset::named("Rectangle").unwrap();
+            let mut engram = Engram::new("Frame", preset, Look::solid(Rgba::WHITE));
+            for setting in engram.settings_mut() {
+                match setting.name() {
+                    "Width" => setting.set_formula(width).unwrap(),
+                    "Height" => setting.set_formula(height).unwrap(),
+                    _ => {}
+                }
+            }
+            let id = engram.id();
+            self.library.insert_engram(engram);
+            self.add(NodeKind::Engram(id))
+        }
+
         fn dot(&self) -> Pos2 {
             self.circles()[0].0
         }
@@ -691,7 +724,7 @@ mod tests {
 
         let problems = bench.problems();
         assert_eq!(problems.len(), 1);
-        assert_eq!(problems[0].synapse, None);
+        assert_eq!(problems[0].node, None);
         assert!(bench.circles().is_empty());
     }
 
@@ -1098,7 +1131,7 @@ mod tests {
             bench.problems(),
             [Problem {
                 vizlet: "Test".to_owned(),
-                synapse: Some("XY Position".to_owned()),
+                node: Some("XY Position".to_owned()),
                 message: "X of Dot: division by zero".to_owned(),
                 place: Some(InGraph {
                     vizlet: bench.vizlet.id(),
@@ -1383,36 +1416,106 @@ mod tests {
         bench.library.insert_engram(outline);
         let frame = bench.add(NodeKind::Engram(frame));
         let mut synapse = Synapse::new("Fit the window");
-        let width = synapse.add_input("VizletWidth", ValueType::Number);
-        let height = synapse.add_input("VizletHeight", ValueType::Number);
         let object = synapse.add_object();
         synapse.slots.set_setting("Width", "VizletWidth - 1");
         synapse.slots.set_setting("Height", "VizletHeight - 1");
         let node = bench.synapse(&synapse);
-        let vizlet = NodeId::VIZLET;
-        bench.wire((vizlet, Port::VizletWidth), (node, Port::Pin(width)));
-        bench.wire((vizlet, Port::VizletHeight), (node, Port::Pin(height)));
         bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
         bench.layers(vec![layer]);
-        let size = |bench: &Bench| {
-            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
-            match &picture.layers[0].primitive {
-                Primitive::Rectangle { rect, .. } => (rect.width(), rect.height()),
-                other => panic!("not a rectangle: {other:?}"),
-            }
-        };
-
         bench.frame();
-        assert_eq!(size(&bench), (199.0, 199.0));
+        assert_eq!(bench.rectangle(), (199.0, 199.0));
         assert!(bench.problems().is_empty(), "{:?}", bench.problems());
 
         bench.vizlet.window.size = WindowSize::new(250.0, 250.0).unwrap();
         // WHY: the app tells the runtime of every changed item, a resized Vizlet included.
         bench.runtime.library_changed();
         bench.frame();
-        assert_eq!(size(&bench), (249.0, 249.0));
+        assert_eq!(bench.rectangle(), (249.0, 249.0));
+    }
+
+    #[test]
+    fn an_engrams_own_formula_follows_the_window_with_and_without_a_synapse() {
+        for through_a_synapse in [false, true] {
+            let mut bench = Bench::new();
+            let frame = bench.sized_rectangle("VizletWidth", "VizletHeight / 2");
+            let layer = bench.neuronode(true);
+            if through_a_synapse {
+                let mut synapse = Synapse::new("Still");
+                let object = synapse.add_object();
+                let node = bench.synapse(&synapse);
+                bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
+                bench.draw(node, layer);
+            } else {
+                bench.draw(frame, layer);
+            }
+            bench.layers(vec![layer]);
+
+            bench.frame();
+            assert_eq!(bench.rectangle(), (300.0, 100.0));
+            bench.resize(120.0, 400.0);
+            assert_eq!(bench.rectangle(), (120.0, 200.0));
+            assert_eq!(bench.problems(), []);
+            assert!(!bench.ticks());
+            assert_eq!(bench.frame(), 0, "nothing runs while the size stays");
+        }
+    }
+
+    #[test]
+    fn a_synapse_reads_the_number_an_engrams_formula_gives() {
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("VizletWidth / 3", "20");
+        bench.switch_on(frame, "Width");
+        let mut synapse = Synapse::new("Double");
+        let object = synapse.add_object();
+        synapse.slots.set_setting("Width", "engram.Width * 2");
+        let node = bench.synapse(&synapse);
+        bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.rectangle(), (200.0, 20.0));
+        bench.resize(150.0, 200.0);
+        assert_eq!(bench.rectangle(), (100.0, 20.0));
+    }
+
+    #[test]
+    fn a_property_row_comparing_the_two_switches_when_the_window_goes_from_tall_to_wide() {
+        let mut bench = Bench::new();
+        bench.vizlet.window.size = WindowSize::new(200.0, 300.0).unwrap();
+        let dot = bench.circle(5.0);
+        let mut synapse = Synapse::new("Tall or wide");
+        let object = synapse.add_object();
+        synapse.slots.x = Some("VizletWidth > VizletHeight ? 1 : 0".to_owned());
+        let node = bench.synapse(&synapse);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+
+        bench.frame();
+        assert_eq!(bench.dot(), Pos2::new(100.0, 150.0));
+        bench.resize(400.0, 300.0);
+        assert_eq!(bench.dot(), Pos2::new(400.0, 150.0));
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_wrong_formula_on_an_engram_is_listed_with_its_node() {
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("VizletWide", "20");
+        let layer = bench.neuronode(true);
+        bench.draw(frame, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.rectangle(), (40.0, 20.0));
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].node.as_deref(), Some("Frame"));
+        assert!(problems[0].message.starts_with("Width: "), "{problems:?}");
+        assert_eq!(problems[0].place.unwrap().node, Some(frame));
     }
 
     #[test]

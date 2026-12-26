@@ -215,7 +215,7 @@ evaluated or redrawn.
 
 ## Synapses
 
-> **Partly replaced for 0.5** by [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), in slices 6, 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). Slice 5 is built (2026-12-25): a Synapse has no value outputs and its locals are called Variables. Inputs that drive no row go with their socket in slice 6. Written in StarCalc, no loops, and state only inside built-in functions stand. Which part of the script-only editor of D34 stays is asked in the brief.
+> **Partly replaced for 0.5** by [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box) and [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out), in slices 6, 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). Slice 5 is built (2026-12-25): a Synapse has no value outputs and its locals are called Variables. Slice 6 is built (2026-12-25): every input is on a property row, and formulas read the Vizlet's size by name. Written in StarCalc, no loops, and state only inside built-in functions stand. Which part of the script-only editor of D34 stays is asked in the brief.
 
 A **Synapse** shapes Signals: a deadband on a twitchy axis, smoothing, averaging two throttles, combining two axes
 into an XY position, turning a fuel percentage into a warning colour. It shows input; it does not toggle things
@@ -225,7 +225,8 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
   Variables for in-between steps. StarCalc is the only place behaviour lives.
 - **Typed script** (*Alan, 2026-12-06, [D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)*). There is no visual drag-and-wire mode; the Synapse editor
   offers blocks (functions and snippets) to insert into the script instead.
-- **Inputs** are Signals and the Vizlet's size, each given a name inside the Synapse. *Krondor,
+- **Inputs** are Signals, each given a name inside the Synapse, and each on a property row. The Vizlet's size needs none:
+  formulas read `VizletWidth` and `VizletHeight` (*2026-12-25, Refactor slice 6*). *Krondor,
   2026-12-05 (Render 10):* an input has a **label** (any text, shown on the node) and a **variable** (a StarCalc
   name, what formulas read). *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* wiring a Signal onto a Synapse, or onto its
   "+ add input", creates the input, its label taken from the Signal ("Axis 1", or the Signal's user-given name) and
@@ -248,8 +249,9 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
 - **Data flow only.** The graph carries values; it has no events or flow control. A condition is a StarCalc
   expression (`a ? b : c`) inside a Synapse.
 - **Synapses chain.** A drawing goes from one Synapse into another. A loop is an error shown in the editor, never at run time.
-- **Window-independent.** Window variables (`width`, `height`, `centerX`, `centerY`, `aspectRatio`) are not
-  available in a Synapse; `time` and `deltaTime` are.
+- **The window.** A Synapse reads `VizletWidth` and `VizletHeight`, in logical pixels
+  ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)). The other window variables (`width`, `height`,
+  `centerX`, `centerY`, `aspectRatio`) are not available in a Synapse; `time` and `deltaTime` are.
 - **State.** Stateful functions such as `smooth()` and `rising()` keep their state per Synapse. A Variable never
   remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
   source (a chat Signal keeps its last lines) or inside a built-in function.

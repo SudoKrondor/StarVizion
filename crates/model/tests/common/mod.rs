@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use starvizion_model::{
     Anchor, CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, Gradient,
-    GradientStop, GraphPosition, Library, Look, NeuroNode, NodeId, NodeKind, Paint, Port, Preset,
-    Rgba, RowsView, Section, SettingValue, SignalKind, SignalNaming, Synapse, Units, ValueType,
-    Vizlet, WholeVizlet, WindowPosition, WindowSettings, WindowSize,
+    GradientStop, GraphPosition, Library, Look, NeuroNode, NodeKind, Paint, Port, Preset, Rgba,
+    RowsView, Section, SettingValue, SignalKind, SignalNaming, Synapse, Units, ValueType, Vizlet,
+    WholeVizlet, WindowPosition, WindowSettings, WindowSize,
 };
 
 /// An empty folder under the system's temporary folder, removed when dropped.
@@ -48,11 +48,10 @@ impl StickDot {
     pub fn new() -> StickDot {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("X", ValueType::Number);
-        let width = synapse.add_input("VizletWidth", ValueType::Number);
         let object = synapse.add_object();
         synapse.slots.x = Some("X".to_owned());
         synapse.slots.y_units = Units::Pixels;
-        synapse.slots.set_setting("Width", "abs(X) * 200");
+        synapse.slots.set_setting("Width", "abs(X) * VizletWidth");
         let engram = orange_bar();
         let neuronode = NeuroNode::new("Stick Dot");
         let mut vizlet = Vizlet::new("Stick", "Krondor", window());
@@ -86,14 +85,6 @@ impl StickDot {
             port: Port::Signal(SignalKind::Axis, NonZeroU16::MIN),
         };
         graph.connect(roll, pin(xy, x), &library).unwrap();
-        // WHY: the Vizlet's width feeds the Synapse that draws on the Vizlet's own layer (D50).
-        let vizlet_width = Endpoint {
-            node: NodeId::VIZLET,
-            port: Port::VizletWidth,
-        };
-        graph
-            .connect(vizlet_width, pin(xy, width), &library)
-            .unwrap();
         graph
             .connect(fixed(bar), pin(xy, object), &library)
             .unwrap();
@@ -123,7 +114,7 @@ impl StickDot {
     }
 }
 
-/// A Bar with an edited setting, a gradient, a moved pivot and Width in its Synapse, so every part of an Engram is
+/// A Bar with an edited setting that has a formula, a gradient, a moved pivot and Width in its Synapse, so every part of an Engram is
 /// written and read.
 fn orange_bar() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x88, 0x00);
@@ -159,6 +150,7 @@ fn orange_bar() -> Engram {
         .find(|setting| setting.name() == "Height")
         .unwrap();
     height.set(SettingValue::Number(4.0)).unwrap();
+    height.set_formula("VizletHeight / 30").unwrap();
     engram.anchors.pivot = Some(Anchor::new(0.5, -1.0).unwrap());
     engram.set_in_synapse("Width", true);
     engram
