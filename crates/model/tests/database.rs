@@ -241,6 +241,7 @@ fn a_deleted_vizlet_stays_deleted_and_leaves_no_part_behind() {
     change(&folder.database(), |autosave| {
         autosave.vizlet_changed(whole.clone());
         autosave.shown_changed(vec![id]);
+        autosave.picture_changed(id, vec![1]);
     });
     let filled = rows_of_vizlets(&folder.database());
     assert!(filled.iter().all(|(_, rows)| *rows > 0), "{filled:?}");
@@ -359,6 +360,7 @@ fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
              DROP TABLE replaced_signals;
              DROP TABLE replaced_devices;
              ALTER TABLE device_nodes DROP COLUMN replacement;
+             DROP TABLE pictures;
              DELETE FROM upgrades WHERE name > '0004';",
         )
         .unwrap();
@@ -585,6 +587,7 @@ fn a_text_of_layout_6_becomes_a_text_box_with_its_words_and_its_row() {
     connection
         .execute_batch(
             "UPDATE engrams SET shape = 'text', preset = 'Text';
+             DROP TABLE pictures;
              DELETE FROM upgrades WHERE name > '0007';",
         )
         .unwrap();
@@ -649,6 +652,7 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     connection
         .execute_batch(
             "ALTER TABLE engram_settings DROP COLUMN formula;
+             DROP TABLE pictures;
              DELETE FROM upgrades WHERE name > '0006';",
         )
         .unwrap();
@@ -860,4 +864,69 @@ fn a_part_of_no_vizlet_is_not_looked_for() {
     let library = Library::default();
     let item = starvizion_model::Item::Synapse(Synapse::new("Loose"));
     assert_eq!(library.vizlet_of(&item), None);
+}
+
+#[test]
+fn a_duplicate_is_the_same_vizlet_with_parts_of_its_own() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let original = everything();
+    let mut library = Library::default();
+    library.load(original.clone());
+
+    let id = original.vizlet.id();
+    let copy = library.duplicate_vizlet(id).unwrap();
+    let again = library.duplicate_vizlet(copy.id()).unwrap();
+
+    assert_eq!(
+        (copy.name.as_str(), again.name.as_str()),
+        ("Stick 2", "Stick 2 2")
+    );
+    let copy = library.whole_vizlet(copy.id()).unwrap();
+    let parts = (
+        original.synapses.len(),
+        original.engrams.len(),
+        original.neuronodes.len(),
+    );
+    assert_eq!(
+        (
+            copy.synapses.len(),
+            copy.engrams.len(),
+            copy.neuronodes.len()
+        ),
+        parts
+    );
+    let (graph, copied) = (&original.vizlet.graph, &copy.vizlet.graph);
+    assert_eq!(copied.wires(), graph.wires());
+    assert_eq!(copied.layers(), graph.layers());
+    assert_eq!(copied.groups(), graph.groups());
+    assert_eq!(copy.vizlet.window, original.vizlet.window);
+    // WHY: the database refuses a part that is in two Vizlets.
+    save(path, &[&original, &copy]);
+    assert_eq!(read(path, &original), original);
+    assert_eq!(read(path, &copy), copy);
+}
+
+#[test]
+fn a_picture_stays_when_its_vizlet_is_saved_again_and_goes_with_it() {
+    let folder = TempFolder::new();
+    let path = &folder.database();
+    let stick = StickDot::new();
+    let id = stick.vizlet.id();
+    let picture = || Database::open(path).unwrap().picture(id).unwrap();
+    change(path, |autosave| {
+        autosave.vizlet_changed(stick.whole());
+        autosave.picture_changed(id, vec![1]);
+        autosave.picture_changed(id, vec![2, 3]);
+    });
+    assert_eq!(picture(), Some(vec![2, 3]));
+
+    save(path, &[&stick.whole()]);
+    assert_eq!(picture(), Some(vec![2, 3]));
+
+    change(path, |autosave| {
+        autosave.delete(id);
+        autosave.picture_changed(id, vec![4]);
+    });
+    assert_eq!(picture(), None);
 }

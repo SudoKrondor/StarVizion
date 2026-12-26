@@ -69,6 +69,9 @@ x11rb = { version = "0.13", default-features = false }
 # reads the font files; `fontconfig` finds Linux's font folders as other apps do. Not `memmap`: it maps files with
 # unsafe code, and a font is read once when first used.
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"] }
+# WHY: the still picture on a Vizlet's card is kept in the database as a PNG (D60, D77). eframe already builds this
+# version, so it adds no crate.
+png = "0.18"
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.

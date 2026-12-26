@@ -165,6 +165,7 @@ mod tests {
     use starvizion_model::VizletId;
 
     use super::*;
+    use crate::shell::{Drawer, View};
 
     #[test]
     fn a_layout_with_panes_never_drawn_loads_again() {
@@ -205,6 +206,24 @@ mod tests {
         assert_eq!(open, [EditorTab::Vizlet(id)]);
         assert!(loaded.placement.shell.right_folded);
         assert!(loaded.placement.graph_places.is_empty());
+    }
+
+    /// Earlier versions had a Library drawer.
+    #[test]
+    fn a_layout_with_a_drawer_that_is_gone_keeps_everything_else() {
+        for (saved, expected) in [
+            ("\"Library\"", None),
+            ("null", None),
+            ("\"Problems\"", Some(Drawer::Problems)),
+        ] {
+            let file = format!(
+                r#"{{"right_width": 300.0, "shell": {{"view": "Editor", "drawer": {saved}}}}}"#
+            );
+            let loaded: Layout = serde_json::from_str(&file).unwrap();
+            assert_eq!(loaded.placement.shell.drawer(), expected);
+            assert_eq!(loaded.placement.shell.view, View::Editor);
+            assert_eq!(loaded.placement.right_width, Some(300.0));
+        }
     }
 
     #[test]

@@ -695,15 +695,11 @@ impl GraphEditor {
     /// Returns the Vizlet it made or renamed, and what to add.
     fn toolbar(&mut self, ui: &mut Ui, library: &mut Library) -> (Vec<Item>, Option<NewNode>) {
         let on_graph = self.focused().is_some();
-        let mut created = None;
+        let mut create = false;
         let mut renamed = Renamed::Typing;
         let mut add = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("+ New Vizlet").clicked() {
-                let vizlet = new_vizlet(library);
-                library.insert_vizlet(vizlet.clone());
-                created = Some(vizlet);
-            }
+            create = ui.button("+ New Vizlet").clicked();
             ui.separator();
             add = add_buttons(ui, on_graph);
             if let Some(renaming) = self.renaming.as_mut() {
@@ -723,13 +719,21 @@ impl GraphEditor {
                 changed.extend(self.rename(renaming.id, &name, library));
             }
         }
-        if let Some(vizlet) = created {
-            tracing::info!(name = %vizlet.name, "Vizlet created");
-            self.open(vizlet.id(), library);
-            self.created = Some(vizlet.id());
-            changed.push(Item::Vizlet(vizlet));
+        if create {
+            changed.push(self.create_vizlet(library));
         }
         (changed, add)
+    }
+
+    /// Makes a new, empty Vizlet, opens it in a tab and returns it to be saved. Its window is to
+    /// be switched on ([`GraphEditor::take_created`]).
+    pub fn create_vizlet(&mut self, library: &mut Library) -> Item {
+        let vizlet = new_vizlet(library);
+        tracing::info!(name = %vizlet.name, "Vizlet created");
+        library.insert_vizlet(vizlet.clone());
+        self.open(vizlet.id(), library);
+        self.created = Some(vizlet.id());
+        Item::Vizlet(vizlet)
     }
 
     /// Renames an open Vizlet and puts it in the library. Returns it to be saved, or nothing if

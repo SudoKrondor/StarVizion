@@ -63,6 +63,33 @@ pub struct Palette {
     pub patterns: bool,
 }
 
+/// The colours over the picture on a card. The same in every theme: a Vizlet is made to be seen
+/// over a game, and its light lines would be lost on a light card.
+pub struct Poster {
+    pub back: Color32,
+    /// Behind ON and OFF.
+    pub badge: Color32,
+    pub on: Color32,
+    pub off: Color32,
+    /// The round play button, and the triangle or square on it.
+    pub play: Color32,
+    pub play_sign: Color32,
+    /// The "···", and what is behind it under the pointer.
+    pub sign: Color32,
+    pub hovered: Color32,
+}
+
+pub const POSTER: Poster = Poster {
+    back: rgb(0x10161F),
+    badge: Color32::from_black_alpha(140),
+    on: rgb(0x5FE05F),
+    off: rgb(0xAAAAAA),
+    play: Color32::from_rgba_premultiplied(235, 235, 235, 235),
+    play_sign: rgb(0x222222),
+    sign: rgb(0xDDDDDD),
+    hovered: Color32::from_rgba_premultiplied(51, 51, 51, 51),
+};
+
 const DARK: Palette = Palette {
     number: rgb(0x3D9BFF),
     boolean: rgb(0xFFB31A),

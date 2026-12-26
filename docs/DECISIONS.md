@@ -1435,6 +1435,20 @@ written. They are not Alan's own decisions, and Alan can change any of them.*
 - A card dropped on a column where it does not belong is refused with a short message.
 - A second, simpler throttle gauge ships too. HoloFrame templates show under the Vizlets filter with their own tag.
 
+**How it is built** (*2026-12-25, Refactor slice 27, Krondor approving the plan; our picks, for Alan to change*)
+
+- **"+ New Vizlet"** is at the top of the Vizlets column too, and does what it does in the toolbar.
+- **The picture is taken** when a Vizlet is switched off, when LIBRARY is opened (of those that are on), when StarVizion
+  closes, and once for a Vizlet that is on and has none. Never during a flight, so nothing is saved then
+  ([D77](#d77-everything-the-user-makes-is-in-one-database)). After a crash the card has the picture before.
+- **It is drawn separately,** by the processor on a thread of its own, from what the window draws. It is not read back from
+  the Vizlet's window, so a card changes nothing about the windows that VR and OBS capture. It shows the whole window, see-through
+  parts too, on a dark background that is the same in every theme. It is a PNG of 264 pixels at most each way.
+- **A click selects a card,** and a click on the selected one selects none. EDITOR opens the selected Vizlet; with none
+  selected it is as it was left.
+- **Duplicate** makes a separate Vizlet with parts of its own ([D44](#d44-nothing-is-shared-live-between-vizlets)), called "Throttle 2". It is switched off and
+  selected, and has everything else of the original: its picture, and "Open when StarVizion starts".
+
 **Replaces:** the Library view of D24 and `ui-layout.md`; copying a template into the User Library before it is used
 (D23, `ui-layout.md`).
 

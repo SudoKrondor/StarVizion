@@ -45,6 +45,15 @@ pub(super) fn shown(transaction: &Transaction<'_>, shown: &[VizletId]) -> Writte
     Ok(())
 }
 
+/// Puts `png` in place of the picture on the Vizlet's card. One that is not saved gets none.
+pub(super) fn picture(transaction: &Transaction<'_>, id: VizletId, png: &[u8]) -> Written {
+    transaction.execute(
+        "INSERT OR REPLACE INTO pictures (item_id, png) SELECT id, ?2 FROM items WHERE id = ?1",
+        (id.to_string(), png),
+    )?;
+    Ok(())
+}
+
 /// Puts `whole` in place of the Vizlet as it was. The nodes in `unread` are not in `whole`,
 /// because they could not be read: they keep their rows and their wires.
 pub(super) fn vizlet(

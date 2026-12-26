@@ -3468,6 +3468,7 @@ dependencies = [
  "fontdb",
  "glutin",
  "glutin-winit",
+ "png",
  "raw-window-handle",
  "serde",
  "serde_json",

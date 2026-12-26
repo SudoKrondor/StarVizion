@@ -4,9 +4,11 @@
 
 use std::collections::HashMap;
 
+use jiff::Timestamp;
+
 use crate::{
     Engram, EngramId, NameError, NeuroNode, NeuroNodeId, NodeKind, Synapse, SynapseId, Vizlet,
-    VizletId, checked_name,
+    VizletId, checked_name, free_name,
 };
 
 /// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
@@ -48,6 +50,40 @@ pub struct WholeVizlet {
     pub synapses: Vec<Synapse>,
     pub engrams: Vec<Engram>,
     pub neuronodes: Vec<NeuroNode>,
+}
+
+impl WholeVizlet {
+    /// A separate Vizlet called `name`, made now, that is otherwise the same: it and every part
+    /// get an id of their own, so changing one never changes the other (D44).
+    pub fn copy(&self, name: &str) -> WholeVizlet {
+        let mut copy = self.clone();
+        copy.vizlet.id = VizletId::generate();
+        copy.vizlet.created = Timestamp::from_second(Timestamp::now().as_second())
+            .expect("a time already on the clock, cut to the second, is in range");
+        copy.vizlet.name = name.to_owned();
+        let mut new_ids = HashMap::new();
+        for synapse in &mut copy.synapses {
+            let old = NodeKind::Synapse(synapse.id);
+            synapse.id = SynapseId::generate();
+            new_ids.insert(old, NodeKind::Synapse(synapse.id));
+        }
+        for engram in &mut copy.engrams {
+            let old = NodeKind::Engram(engram.id());
+            engram.renew_id();
+            new_ids.insert(old, NodeKind::Engram(engram.id()));
+        }
+        for neuronode in &mut copy.neuronodes {
+            let old = NodeKind::NeuroNode(neuronode.id);
+            neuronode.id = NeuroNodeId::generate();
+            new_ids.insert(old, NodeKind::NeuroNode(neuronode.id));
+        }
+        for node in &mut copy.vizlet.graph.nodes {
+            if let Some(new) = new_ids.remove(&node.kind) {
+                node.kind = new;
+            }
+        }
+        copy
+    }
 }
 
 impl Library {
@@ -179,6 +215,20 @@ impl Library {
             }
         }
         Some(whole)
+    }
+
+    /// Adds a copy of a loaded Vizlet, "`its name` 2" or the next number that is free. Returns
+    /// it, to be saved; `None` if the Vizlet is not loaded.
+    pub fn duplicate_vizlet(&mut self, id: VizletId) -> Option<Vizlet> {
+        let whole = self.whole_vizlet(id)?;
+        let taken: Vec<String> = self
+            .vizlet_names()
+            .map(|(_, name)| name.to_owned())
+            .collect();
+        let copy = whole.copy(&free_name(&whole.vizlet.name, &taken));
+        let vizlet = copy.vizlet.clone();
+        self.load(copy);
+        Some(vizlet)
     }
 
     /// The loaded Vizlet `item` belongs to; `None` for a part no graph uses, such as one whose

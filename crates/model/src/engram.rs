@@ -316,6 +316,11 @@ impl Engram {
         engram
     }
 
+    /// Makes this another Engram that is the same in everything but its id.
+    pub(crate) fn renew_id(&mut self) {
+        self.id = EngramId::generate();
+    }
+
     pub fn id(&self) -> EngramId {
         self.id
     }

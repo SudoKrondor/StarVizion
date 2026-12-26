@@ -76,6 +76,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/engram.rs`, `database/upgrades/0007__text_box_and_canvas.sql` | `Shape::TextBox` and `Shape::TextCanvas`, both with a `Text`; `Shape::text`; a Text made before is a Text box | 10 |
 | `crates/starvizion/src/synapse_rows.rs` | The Canvas row; `clear_canvas_on_shape_change` | 10 |
 | `crates/starvizion/src/synapse_rows.rs` | `SizeRow`, `size_rows`, `drop_size`: the two rows every Synapse starts with; `move_or_unplug`: every Signal is on a row | 6 |
+| `crates/starvizion/src/library_view.rs` | `LibraryView`: the start screen's three columns and the Vizlets' cards; `LibraryAction` | 27 |
+| `crates/starvizion/src/still.rs` | `draw`: a small picture of what a Vizlet's window draws, made without the window; `to_png`, `from_png` | 27 |
+| `crates/starvizion/src/card_pictures.rs` | `CardPictures`: the thread that draws and reads the pictures, and which are in memory | 27 |
+| `crates/starvizion/src/theme.rs` | `POSTER`: the colours over a card's picture, the same in every theme | 27 |
+| `crates/model/src/library.rs` | `WholeVizlet::copy`, `Library::duplicate_vizlet`: a separate Vizlet whose parts have ids of their own | 27 |
+| `crates/model/src/autosave.rs`, `database/upgrades/0008__pictures.sql` | `picture_changed`, `load_picture`, `pictures`: the pictures, in a table of their own | 27 |
 
 ## Open questions
 
@@ -121,6 +127,30 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 27 built. All tests pass. It was started on Linux with a copy of Krondor's database: the upgrade ran, the card showed
+  its Vizlet's picture on and off, the picture was saved as StarVizion closed, and a window layout with the old Library drawer loaded.
+  The mouse was not used. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): everything on a card (play, select,
+  double-click, Rename, Duplicate, Delete); + New Vizlet; LIBRARY and EDITOR back and forth; and the look of the cards in each theme.
+  - Decided (Krondor, approving the plan): "How it is built" in [D60](../DECISIONS.md#d60-the-start-screen). **All of it is (ours), so
+    Alan can change it.**
+  - **Tell Alan before he starts this build:** the database is converted, and copied first; an older build does not open it.
+  - `png` is now a dependency of our own. eframe already built it, so no crate was added.
+  - The STARVIZION name in the top bar went, as in the plan and the mockup.
+  - "Must keep working", how each was checked: the delete question, on and off, the double-click and renaming, by tests written on the old
+    list first and then moved to the cards; the names of new Vizlets, by the tests they had, on the same code; which windows come back,
+    by the test of the database, whose code is the same; the Vizlet node and the Vizlet Window tab were not touched.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, a second monitor and OBS, and Linux. The Vizlet
+    windows and what draws them were not changed. Look for a stutter when a Vizlet is switched off or LIBRARY is opened during a game.
+  - Changed tests: the older layouts in `tests/database.rs` lose the `pictures` table; two tests that used the Library drawer use the
+    others. No test was removed.
+  - Known limits: a node that could not be read (it is in Problems) is not in a duplicate; and what was typed as "Throttle 2"
+    duplicates to "Throttle 2 2", by the name rule of slice 2.
+  - **For slice 28:** the Library column is empty in `LibraryView::show`. `WholeVizlet::copy` gives a copy its own ids, and `still.rs` can
+    draw previews.
+  - **For slice 31:** so is the HoloFrames column.
+  - **For slice 33:** Duplicate, Delete and Rename are in `app.rs` (`duplicate_vizlet`, `delete_vizlet`, `rename_vizlet`). Deleting a Vizlet
+    deletes its picture too, so bringing it back needs a new one.
 
 - 2026-12-25, slice 10 built. All tests pass. Not started on a screen yet. **To be checked by hand** on Linux (Krondor) and on Windows
   (Alan): picking Text box and Text canvas on a node and in Selected Node; a chat line on the Canvas row; the Canvas switch off and
@@ -734,7 +764,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ### Stage D. Library and start screen
 
-#### 27. Start screen: **next**
+#### 27. Start screen: **built** 2026-12-25, to be checked by hand
 
 **Today:** three panes with a plain list of Vizlets.
 **Produces:** the layout in 1.2 with poster cards. The HoloFrames and Library columns are empty until slices 28 and 31.
@@ -786,7 +816,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a live Twitch line shows in the template, and the combined one shows both.
 **Depends on:** 13, 29, and a decision on whether Twitch is built in. It is Krondor's to build (Alan). It starts by checking what Twitch offers now, and Alan agrees the list. No other slice waits for it.
 
-#### 33. Undo and Redo: todo
+#### 33. Undo and Redo: **next**
 
 **Today:** not built (Render 7). The two arrows in the top bar are always off and do nothing. Alan expected them to work.
 **Produces:** what Render 7 describes, covering everything built so far. The arrows stay lit for as long as there is something to undo or redo, also after the change has been saved.
@@ -849,6 +879,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `items` | One Vizlet; later one thing in the Library, or one template |
 | `vizlets`, `vizlet_tags`, `vizlet_modes`, `windows` | What a Vizlet has besides its graph |
 | `shown_vizlets` | One Vizlet that is on |
+| `pictures` | The still picture on one Vizlet's card, a PNG |
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |
 | `wires` | One wire, with its place in the list |
@@ -868,7 +899,7 @@ the first release the database may also be thrown away, and the hand-off note th
   `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
 - **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins;
-  descriptions, pictures and the Library's and templates' items (27 to 30); HoloFrames (31).
+  descriptions and the Library's and templates' items (28 to 30); HoloFrames (31).
 
 #### How export uses this later (slice 36)
 

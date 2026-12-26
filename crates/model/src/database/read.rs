@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use jiff::Timestamp;
-use rusqlite::{Connection, Params, Row, params};
+use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
@@ -38,6 +38,17 @@ pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, R
 pub(super) fn shown(connection: &Connection) -> Result<Vec<VizletId>, RowError> {
     let query = "SELECT item_id FROM shown_vizlets ORDER BY position";
     list(connection, query, [], |row| Ok(VizletId(uuid(row, 0)?)))
+}
+
+/// The picture on the Vizlet's card, a PNG; `None` if it has none.
+pub(super) fn picture(
+    connection: &Connection,
+    id: VizletId,
+) -> Result<Option<Vec<u8>>, rusqlite::Error> {
+    connection
+        .prepare_cached("SELECT png FROM pictures WHERE item_id = ?1")?
+        .query_row([id.to_string()], |row| row.get(0))
+        .optional()
 }
 
 /// The Vizlet, and the numbers of its nodes that could not be read.

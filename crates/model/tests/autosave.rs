@@ -129,3 +129,28 @@ fn one_vizlet_the_database_refuses_does_not_keep_another_from_being_saved() {
     let read = reopened.read_vizlet(good.vizlet.id()).unwrap();
     assert_eq!(read.vizlet, good.whole());
 }
+
+#[test]
+fn a_picture_read_back_is_the_latest_one_saved_or_not() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    let id = stick.vizlet.id();
+    let database = Database::open(&folder.database()).unwrap();
+    let (asked, answered) = mpsc::channel();
+    let report = move |_: &SaveStatus| asked.send(()).unwrap_or_default();
+    let autosave = Autosave::start(database, NEVER, report).unwrap();
+    let load = || {
+        autosave.load_picture(id);
+        loop {
+            answered.recv_timeout(PATIENCE).unwrap();
+            if let Some(loaded) = autosave.pictures().next() {
+                break loaded.png.unwrap();
+            }
+        }
+    };
+
+    assert_eq!(load(), None);
+    autosave.vizlet_changed(stick.whole());
+    autosave.picture_changed(id, vec![7]);
+    assert_eq!(load(), Some(vec![7]));
+}

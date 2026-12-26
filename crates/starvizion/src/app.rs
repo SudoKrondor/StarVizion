@@ -21,6 +21,7 @@ use starvizion_model::{
 };
 use tracing::Level;
 
+use crate::card_pictures::CardPictures;
 use crate::device_names::DeviceNames;
 use crate::devices::Devices;
 use crate::editor_tab::LeftPane;
@@ -29,7 +30,7 @@ use crate::folders::Folders;
 use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
 use crate::input_sources::{self, InputSourcesState};
-use crate::library_view::LibraryAction;
+use crate::library_view::{LibraryAction, LibraryView};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
@@ -44,7 +45,7 @@ use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
 use crate::unplugged::{self, UnpluggedDevice};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
-use crate::{editor_view, library_view, pin_names, theme, ui_layout};
+use crate::{editor_view, pin_names, theme, ui_layout};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -69,10 +70,17 @@ pub struct StarVizionApp {
     to_open: Option<VizletId>,
     /// To be renamed once they are loaded.
     to_rename: HashMap<VizletId, String>,
+    /// To be duplicated once they are loaded.
+    to_duplicate: HashSet<VizletId>,
     /// What could not be read of the Vizlets in use.
     load_problems: HashMap<VizletId, Vec<Problem>>,
     name_problems: Vec<Problem>,
     graph_editor: GraphEditor,
+    library_view: LibraryView,
+    /// The still pictures on the Vizlets' cards.
+    card_pictures: CardPictures,
+    /// The last frame showed the LIBRARY: the pictures are taken as it opens.
+    library_showed: bool,
     /// The windows of the Vizlets switched on.
     windows: VizletWindows,
     /// The installed fonts a Text Engram can be drawn in, looked for at start.
@@ -151,9 +159,13 @@ impl StarVizionApp {
             asked: HashSet::new(),
             to_open: None,
             to_rename: HashMap::new(),
+            to_duplicate: HashSet::new(),
             load_problems: HashMap::new(),
             name_problems: Vec::new(),
             graph_editor: GraphEditor::default(),
+            library_view: LibraryView::default(),
+            card_pictures: CardPictures::start(context, Arc::clone(&fonts)),
+            library_showed: false,
             windows: VizletWindows::new(own_windows, Arc::clone(&fonts)),
             fonts,
             runtime: Runtime::default(),
@@ -257,6 +269,7 @@ impl StarVizionApp {
             .loaded_vizlets()
             .chain(self.to_open)
             .chain(self.to_rename.keys().copied())
+            .chain(self.to_duplicate.iter().copied())
             .collect();
         self.asked.retain(|id| in_use.contains(id));
         self.load_problems.retain(|id, _| in_use.contains(id));
@@ -307,6 +320,9 @@ impl StarVizionApp {
         }
         if let Some(name) = self.to_rename.remove(&id) {
             self.rename_vizlet(id, name);
+        }
+        if self.to_duplicate.remove(&id) {
+            self.duplicate_vizlet(id);
         }
     }
 
@@ -381,6 +397,7 @@ impl StarVizionApp {
     /// database with everything in it.
     fn delete_vizlet(&mut self, id: VizletId) {
         self.windows.set_shown(id, false);
+        self.card_pictures.forget(id);
         self.graph_editor.close(id);
         if !self.library.remove_vizlet(id) {
             return;
@@ -390,6 +407,99 @@ impl StarVizionApp {
         self.runtime.library_changed();
         if let Ok(autosave) = &self.autosave {
             autosave.delete(id);
+        }
+    }
+
+    /// Makes a new Vizlet and opens it in the Editor, its window on.
+    fn create_vizlet(&mut self) {
+        let created = self.graph_editor.create_vizlet(&mut self.library);
+        self.library_changed(vec![created]);
+        self.shell.view = View::Editor;
+        self.show_created();
+    }
+
+    /// Switches the window of a Vizlet just made on.
+    fn show_created(&mut self) {
+        if let Some(created) = self.graph_editor.take_created() {
+            self.windows.set_shown(created, true);
+        }
+    }
+
+    /// Makes another Vizlet like this one, now or as soon as it is loaded: with its picture,
+    /// switched off, and selected.
+    fn duplicate_vizlet(&mut self, id: VizletId) {
+        let Some(copy) = self.library.duplicate_vizlet(id) else {
+            self.to_duplicate.insert(id);
+            return;
+        };
+        tracing::info!(name = %copy.name, "Vizlet duplicated");
+        let (new, window) = (copy.id(), copy.window.size);
+        self.library_changed(vec![Item::Vizlet(copy)]);
+        self.library_view.select(new);
+        if let Some(picture) = self.runtime.picture(id) {
+            self.card_pictures.take(new, picture, window);
+        } else if let Ok(autosave) = &self.autosave {
+            self.card_pictures.copy(id, new, autosave);
+        }
+    }
+
+    /// Switches a Vizlet's window on or off. What it drew last stays on its card.
+    fn switch(&mut self, id: VizletId, on: bool) {
+        if !on {
+            // WHY: before it is off, when the runtime drops what it draws.
+            self.take_picture(id);
+        }
+        self.windows.set_shown(id, on);
+    }
+
+    /// Puts what a Vizlet draws now on its card, if it is on.
+    fn take_picture(&mut self, id: VizletId) {
+        let picture = self.runtime.picture(id);
+        if let (Some(picture), Some(vizlet)) = (picture, self.library.vizlet(id)) {
+            self.card_pictures.take(id, picture, vizlet.window.size);
+        }
+    }
+
+    /// Puts what every Vizlet that is on draws now on its card.
+    fn take_pictures(&mut self) {
+        for id in self.windows.shown().to_vec() {
+            self.take_picture(id);
+        }
+    }
+
+    /// Gives each Vizlet that is on and has no picture its first one, once it has drawn.
+    fn take_first_pictures(&mut self) {
+        for id in self.windows.shown().to_vec() {
+            if self.card_pictures.is_blank(id) {
+                self.take_picture(id);
+            }
+        }
+    }
+
+    /// The top bar was used, `before` being the view until then. EDITOR opens the Vizlet selected
+    /// in the LIBRARY; with none selected the Editor is as it was left.
+    fn view_picked(&mut self, before: View) {
+        if (before, self.shell.view) == (View::Library, View::Editor)
+            && let Some(id) = self.library_view.selected(&self.library)
+        {
+            self.open_in_editor(id);
+        }
+    }
+
+    /// The LIBRARY, and what was asked for in it.
+    fn library(&mut self, ui: &mut Ui) {
+        let autosave = self.autosave.as_ref().ok();
+        let pictures = &mut self.card_pictures;
+        let picture_of = &mut |id| pictures.of(id, autosave);
+        let (library, windows) = (&self.library, &self.windows);
+        match self.library_view.show(ui, library, windows, picture_of) {
+            Some(LibraryAction::New) => self.create_vizlet(),
+            Some(LibraryAction::Open(id)) => self.open_in_editor(id),
+            Some(LibraryAction::Show(id, on)) => self.switch(id, on),
+            Some(LibraryAction::Duplicate(id)) => self.duplicate_vizlet(id),
+            Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
+            Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
+            None => {}
         }
     }
 
@@ -436,7 +546,7 @@ impl StarVizionApp {
                     self.open_in_editor(id);
                     context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
                 }
-                WindowAction::Close => self.windows.set_shown(id, false),
+                WindowAction::Close => self.switch(id, false),
                 WindowAction::ToggleLock | WindowAction::Moved(_) => {
                     self.change_window(id, action);
                 }
@@ -613,9 +723,7 @@ impl StarVizionApp {
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
         }
-        if let Some(created) = self.graph_editor.take_created() {
-            self.windows.set_shown(created, true);
-        }
+        self.show_created();
     }
 }
 
@@ -761,11 +869,18 @@ impl eframe::App for StarVizionApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let before = self.shell.view;
         egui::Panel::top("top_bar").show(ui, |ui| {
             if top_bar(ui, &mut self.shell, &self.autosave) {
                 self.settings.open();
             }
         });
+        self.view_picked(before);
+        if self.shell.view == View::Library && !self.library_showed {
+            self.take_pictures();
+        }
+        self.library_showed = self.shell.view == View::Library;
+        self.card_pictures.update(self.autosave.as_ref().ok());
         self.graph_editor.moving_dashes = self.settings.settings().moving_dashes;
         let mut problems = self.runtime.problems(&self.library);
         problems.extend(self.load_problems.values().flatten().cloned());
@@ -787,13 +902,7 @@ impl eframe::App for StarVizionApp {
             }
         }
         match self.shell.view {
-            View::Library => match library_view::show(ui, &self.library, &self.windows) {
-                Some(LibraryAction::Open(id)) => self.open_in_editor(id),
-                Some(LibraryAction::Show(id, shown)) => self.windows.set_shown(id, shown),
-                Some(LibraryAction::Delete(id)) => self.delete_vizlet(id),
-                Some(LibraryAction::Rename(id, name)) => self.rename_vizlet(id, name),
-                None => {}
-            },
+            View::Library => self.library(ui),
             View::Editor => self.editor(ui),
         }
         if self.database_unusable() {
@@ -809,6 +918,13 @@ impl eframe::App for StarVizionApp {
         // WHY: a window switched on or an item edited this pass is drawn in its window now, not
         // on the next input.
         self.run_vizlets(ui.ctx(), false);
+        self.take_first_pictures();
+    }
+
+    /// The pictures are taken once more, and saved with everything else as `autosave` is dropped.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.take_pictures();
+        self.card_pictures.finish(self.autosave.as_ref().ok());
     }
 
     /// Fully transparent, so the Vizlet window shows only its layer. The main window's panels
@@ -823,8 +939,6 @@ impl eframe::App for StarVizionApp {
 fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, DatabaseError>) -> bool {
     let mut settings = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("STARVIZION").strong());
-        ui.separator();
         ui.selectable_value(&mut shell.view, View::Library, "LIBRARY");
         ui.selectable_value(&mut shell.view, View::Editor, "EDITOR");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -872,7 +986,6 @@ fn bottom_bar(ui: &mut Ui, shell: &mut Shell, problems: usize, (evaluated, redra
     };
     ui.horizontal(|ui| {
         for (drawer, label) in [
-            (Drawer::Library, "Library"),
             (Drawer::OutputLog, "Output Log"),
             (Drawer::Problems, problems.as_str()),
         ] {
@@ -919,11 +1032,6 @@ fn drawer_contents(
     (problems, unplugged): (&[Problem], &[UnpluggedDevice]),
 ) -> Option<InGraph> {
     match drawer {
-        Drawer::Library => {
-            ui.heading("Library");
-            ui.weak("Template Library and User Library: Synapses, NeuroNodes and Vizlets.");
-            None
-        }
         Drawer::OutputLog => {
             ui.heading("Output Log");
             output_log_lines(ui, output_log);
@@ -989,12 +1097,7 @@ mod tests {
         let context = egui::Context::default();
         let output_log = OutputLog::default();
         let mut heights = Vec::new();
-        for drawer in [
-            Drawer::OutputLog,
-            Drawer::Library,
-            Drawer::Problems,
-            Drawer::OutputLog,
-        ] {
+        for drawer in [Drawer::OutputLog, Drawer::Problems, Drawer::OutputLog] {
             let mut output = context.run_ui(RawInput::default(), |ui| {
                 let (rect, _) = drawer_panel(ui, drawer, None, &output_log, (&[], &[]));
                 heights.push((drawer, rect.height()));

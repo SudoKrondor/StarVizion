@@ -63,24 +63,33 @@ The main window has two views, switched at the top left: **Library** (the landin
 
 ## Library View
 
-> **Replaced for 0.5** by [D60](DECISIONS.md#d60-the-start-screen), in slices 27 and 28 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Import and Export come after 0.5 ([D78](DECISIONS.md#d78-after-05-export-import-and-backups)), the settings of a HoloFrame need a new place (slice 31), and which Vizlets are on moves into the database (slice 3).
+> **Changed for 0.5** by [D60](DECISIONS.md#d60-the-start-screen). The three columns and the Vizlets are built (slice 27 of the [refactor brief](build-plan/refactor.md)); HoloFrames and Library are empty until slices 31 and 28. What is below about HoloFrames, and about import and export, is older: import and export come after 0.5 ([D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and the settings of a HoloFrame need a new place (slice 31).
 
-The landing page, in thirds.
-
-*Built 2026-12-05 (Render and editor slice 4), until the Library view slice:* the Vizlets pane is a plain list, each Vizlet with a **play** button that switches its window on or off and its **ON** or **OFF** status; double-clicking a name opens it in the Editor. Which Vizlets are on is kept in `shown-vizlets.json` in the per-user config folder, not in the Vizlet's file, so a shared Vizlet never arrives switched on, and they come back on at the next start. *2026-12-24 (D77):* which are on is in the database now. *2026-12-18 (D49):* a Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start, shared or not. A new Vizlet is switched on when it is made. *2026-12-21:* "Rename…" in a Vizlet's **…** menu turns its name into a field, with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one, and a blank name renames nothing. Its open tab and its file take the new name.
+The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 ### Vizlets (left)
 
-One poster card per Vizlet, in the style of Plex's movie posters (Krondor's design, kept in the mockup): the thumbnail is a live mini preview drawn from the Vizlet itself, not a screenshot, with three icon buttons on its corners so the actions are visible without hovering: **play** (top left, turns the window on/off and fills in when on), **pencil** (bottom left, opens it as a document tab in the Editor; double-click does the same) and **dots** (bottom right, a menu with duplicate, export and delete with confirmation). Below the poster: name, tags, status (**ON**, **OFF** or **Device missing**) and the HoloFrames it belongs to. Clicking a card selects it and shows its properties on the right. Header buttons: **Import**, **Export**, **+ New Vizlet**.
+*Built 2026-12-25 (Refactor slice 27, [D60](DECISIONS.md#d60-the-start-screen)); all of "How it is built" there is ours, so Alan can change it.*
+
+**+ New Vizlet** at the top, then one poster card per Vizlet, by name:
+
+- **Picture:** what the Vizlet last drew. It is a still, taken when the Vizlet is switched off, when LIBRARY is opened and when StarVizion closes.
+- **Badge** (top left): **ON** or **OFF**.
+- **"···"** (top right): **Rename…**, **Duplicate** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
+- **Play** (bottom right): switches the Vizlet's window on, or off when it is on.
+- **Name** along the bottom, cut short when it does not fit.
+
+A click selects a card, and EDITOR then opens that Vizlet. A double-click opens it at once. The card has no pencil, no tags and no word about a missing device: a double-click opens it, and Problems lists devices.
+
+Which Vizlets are on is in the database, and they come back on at the next start. A Vizlet set to open when StarVizion starts (a switch on the Vizlet node) opens at every start (*D49*). A new Vizlet is switched on when it is made; a duplicate is not.
 
 ### HoloFrames (middle)
 
 One card per [HoloFrame](holoframes-and-persistence.md#holoframes): on/off for the whole group (an active group's card is highlighted), its members as chips (× removes a member, never the Vizlet), and badges for auto-switch game modes and window kind override. **Membership is set by drag-and-drop:** drag a Vizlet card onto a HoloFrame card to add it, or onto "+ New HoloFrame" to start a group with it. Dropping a Vizlet that is already a member does nothing. A Vizlet can be in several HoloFrames. Header buttons: **Import**, **Export**, **+ New HoloFrame**.
 
-### Properties (right)
+### Library (right)
 
-- A selected **Vizlet** shows the same [Vizlet Window panel](#vizlet-window-panel) as the Editor.
-- A selected **HoloFrame** shows its name, ID (read-only), members, on/off, **Mode-Based Switching** (manual only, or assigned to game modes, per [Mode-Based HoloFrame Switching](holoframes-and-persistence.md#mode-based-holoframe-switching)), **Window Kind Override** (none, overlay, capture window, or both; whole group only, per [Window Kind Override](holoframes-and-persistence.md#window-kind-override)), Export and Delete (delete keeps the Vizlets). This replaces the separate HoloFrame Editor screen. Changes are saved at once, like everything else.
+Empty until slice 28. A Vizlet's own settings are on the Vizlet node and in the [Vizlet Window panel](#vizlet-window-panel).
 
 ### Import and export
 
@@ -186,13 +195,13 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-05 (Render and editor slice 3, decided by Krondor):*
 
-- **Opening.** Double-clicking a Vizlet's name in the Library view opens it as a tab; × on a tab closes the tab, not
+- **Opening.** Double-clicking a Vizlet's card in the LIBRARY opens it as a tab; × on a tab closes the tab, not
   the Vizlet. Until Vizlet windows are built (Render 4), the proof-of-concept Vizlet keeps a tab of its own.
 - **Renaming.** Double-click a tab to type a new name: Enter or a click elsewhere keeps it, Escape drops it, and a
   blank name is ignored. The Vizlet node's Selected Node panel has the same name as an editable field. The file is
   renamed with it (*Krondor, 2026-12-05*).
   *Changed 2026-12-24 (Refactor slice 2):* a name that is blank, or that another Vizlet has, is refused wherever a
-  Vizlet is renamed, and the old name stays. The reason shows above the graph, or above the list in the Library view,
+  Vizlet is renamed, and the old name stays. The reason shows above the graph, or above the cards in the LIBRARY,
   and in the Output Log. The Selected Node field keeps its name on Enter or a click elsewhere, not on every key.
   Capitals count: "Throttle" and "throttle" are two names (*Krondor*).
 - **A new Vizlet** is called "New Vizlet 1", "New Vizlet 2" and so on, taking the lowest number no Vizlet has yet
@@ -340,11 +349,8 @@ The window itself (the same panel as in the Library):
 
 ## Bottom Bar
 
-> **Changed for 0.5:** the **Library** button and its drawer go (slices 27 and 28, [D60](DECISIONS.md#d60-the-start-screen)). The Library is a column on the start screen and a tab in the right pane, and a template goes straight into the Vizlet. Output Log, Problems and the readout stay.
+**Output Log** and **Problems** each open the same drawer above the bar. The Library button and its drawer went in Refactor slice 27 ([D60](DECISIONS.md#d60-the-start-screen)).
 
-**Library**, **Output Log** and **Problems** each open the same drawer under the graph.
-
-- **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, Engrams, Groups, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
 - **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19). *Built 2026-12-04:* every `tracing` event at INFO or above, the same lines the console shows, with the time of day in UTC; the last 1000 lines are kept, errors and warnings coloured.
 - **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged *(built 2026-12-25, Refactor slice 3b: one quiet line for each device, naming the Vizlets that are on and use it)*, a plugin failed to load, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count. *Built 2026-12-12 (Render and editor slice 5a, Alan):* a plain list of the StarCalc errors in the Vizlets that are on, each with its Vizlet, Synapse and field, and the count; *"Show in graph" built 2026-12-25 (Refactor slice 26b):* it opens the Vizlet's tab, selects the node and brings it into view. An unplugged device has one button for each Vizlet that uses it. A node that could not be read is not on the graph, so its button only opens the tab. A line with nothing to open, such as a device's name that could not be read, has no button. Plugins come with the Plugin node.
 - **Readout.** On the right: Synapse evaluations and window redraws in the last second.

@@ -37,7 +37,7 @@ Vizlets are not dockable and do not snap to other Vizlets, monitors, or desktop 
 - Those Vizlets close their overlay windows
 - When the device reconnects, the user re-activates the Vizlets manually
 
-StarVizion finds the affected Vizlets by following the Synapses that use the device's Signals downstream. Each affected Vizlet shows **Device missing** on its Library card, and the device appears in the Editor's Problems panel with a jump to the Synapse or node that uses it.
+StarVizion finds the affected Vizlets by following the Synapses that use the device's Signals downstream. The device appears in the Editor's Problems panel with a jump to the Synapse or node that uses it.
 
 This behaviour is intentionally simple. Players who need visual confirmation of their controls rarely run without their HOTAS connected, so over-engineering reconnection logic is not warranted.
 

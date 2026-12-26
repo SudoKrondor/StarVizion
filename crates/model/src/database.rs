@@ -59,6 +59,8 @@ pub(crate) struct Changes {
     pub deleted: HashSet<VizletId>,
     pub shown: Option<Vec<VizletId>>,
     pub names: Option<Vec<DeviceNaming>>,
+    /// The pictures on the Vizlets' cards, as PNGs.
+    pub pictures: HashMap<VizletId, Vec<u8>>,
 }
 
 impl Database {
@@ -174,6 +176,15 @@ impl Database {
         Ok(read)
     }
 
+    /// The picture on a Vizlet's card, a PNG; `None` if it has none.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn picture(&self, id: VizletId) -> Result<Option<Vec<u8>>, DatabaseError> {
+        Ok(read::picture(&self.connection, id)?)
+    }
+
     /// Saves `changes`, all together. Returns why for each thing that could not be saved; those
     /// stay in `changes`.
     pub(crate) fn save(&mut self, changes: &mut Changes) -> Vec<String> {
@@ -200,6 +211,10 @@ impl Database {
         }
         for (id, vizlet) in &changes.vizlets {
             write::vizlet(&transaction, vizlet, self.unread.get(id))?;
+        }
+        // WHY: after the Vizlets, so a new one is there to have a picture.
+        for (id, png) in &changes.pictures {
+            write::picture(&transaction, *id, png)?;
         }
         if let Some(shown) = &changes.shown {
             write::shown(&transaction, shown)?;
@@ -251,6 +266,14 @@ impl Database {
             failures.push(format!("could not save the device names: {error}"));
             changes.names = one.names;
         }
+        let one = Changes {
+            pictures: std::mem::take(&mut changes.pictures),
+            ..Changes::default()
+        };
+        if let Err(error) = self.save_together(&one) {
+            failures.push(format!("could not save the pictures of Vizlets: {error}"));
+            changes.pictures = one.pictures;
+        }
         failures
     }
 }
@@ -266,6 +289,7 @@ impl Changes {
             + self.deleted.len()
             + usize::from(self.shown.is_some())
             + usize::from(self.names.is_some())
+            + self.pictures.len()
     }
 }
 

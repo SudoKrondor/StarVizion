@@ -38,7 +38,7 @@ mod synapse;
 mod vizlet;
 
 pub use analysis::{Analysis, NeuroNodeMode};
-pub use autosave::{Autosave, Delays, Loaded, SaveStatus};
+pub use autosave::{Autosave, Delays, Loaded, LoadedPicture, SaveStatus};
 pub use color::{ColorParseError, Rgba};
 pub use database::{Database, DatabaseError, ReadVizlet};
 pub use device::DeviceIdentity;

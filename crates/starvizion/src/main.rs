@@ -8,6 +8,7 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod card_pictures;
 mod device_icon;
 mod device_names;
 mod devices;
@@ -37,6 +38,7 @@ mod settings_file;
 mod shell;
 mod signal_table;
 mod sources;
+mod still;
 mod storage;
 mod synapse_check;
 mod synapse_rows;
