@@ -66,6 +66,9 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **An Engram may read the Vizlet's width and height,** and no other data: its shape's numbers take a formula (*built
   2026-12-25, Refactor slice 6*).
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
+- **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): its switch turns it on, and every Engram on its Synapse is then
+  that see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built
+  is in [D70](DECISIONS.md#d70-glia-effects).
 - **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
   it moving. Each line on the node has its value always showing, grey until its In Synapse switch turns it on. On a text
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
@@ -131,9 +134,9 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 *Since Refactor slice 7a (2026-12-26) the outline also lies inside, on or outside the edge, and is whole, dashed or dotted, with
 the gap between ([D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), "How the outline is built").*
 
-**Base look:** fill (on/off), outline thickness, colour, opacity (its resting value; a Synapse's Opacity slot changes it live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
+**Base look:** fill (on/off), outline thickness, colour, opacity (*on the Glia since Refactor slice 15a, 2026-12-26*; before, its resting value, which a Synapse's Opacity slot changed live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
 
-**Changed by Synapse slots** (*before slice 9; X, Y and Rotation are now the Kinesis's*)**:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name, and `Fill`, which reaches every Engram ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*
+**Changed by Synapse slots** (*before slice 9; X, Y and Rotation are now the Kinesis's, and Opacity the Glia's since slice 15a*)**:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name, and `Fill`, which reaches every Engram ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*
 
 **Switching an Engram's shape** (*Krondor, 2026-12-05, Render and editor slice 10*) keeps its look and gives the new shape's own values their starting points. Switching back starts the old shape afresh. *Built 2026-12-11 (Model slice 5):* picking a preset keeps the look and takes the preset's settings (*until slice 9, 2026-12-25, its size anchor too*). The starting values are in [Shape Presets](#shape-presets).
 

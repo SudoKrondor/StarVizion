@@ -46,7 +46,7 @@ pub struct VizletSize {
 }
 
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 16] = [
+const RESERVED_NAMES: [&str; 17] = [
     VIZLET_WIDTH,
     VIZLET_HEIGHT,
     "width",
@@ -63,6 +63,7 @@ const RESERVED_NAMES: [&str; 16] = [
     "false",
     FieldOwner::Engram.name(),
     FieldOwner::Kinesis.name(),
+    FieldOwner::Glia.name(),
 ];
 
 /// The names of the window that only a Vizlet's formulas before Synapses could read. No formula reads

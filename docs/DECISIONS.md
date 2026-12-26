@@ -1687,7 +1687,8 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 **How it is built** (*2026-12-25, Refactor slice 5, Krondor approving the plan*)
 
 - The switches are kept with the Engram. A new Engram has its Fill colour on, and a Text also its words. The Synapse's own
-  X, Y, Rotation, Glow and Opacity are always rows until their slices. *Since slice 9* only Glow and Opacity are.
+  X, Y, Rotation, Glow and Opacity are always rows until their slices. *Since slice 9* only Glow and Opacity are, and *since
+  slice 15a* only Glow: Opacity is the Glia's (D70).
 - On a Vizlet saved before, every property a Synapse changed gets its switch on. A Signal plugged onto a row whose switch
   goes off is unplugged, and the row's formula goes too. A Text canvas keeps a typed one ([D68](#d68-text-box-and-text-canvas)).
 - StarVizion writes the row's formula for the first Signal. On a colour row it goes from `engram.Colour` to the colour picked
@@ -1923,6 +1924,23 @@ Typewriter on the Text (D55).
 what passed.
 
 **Replaces:** the same effects on the Engram (see D67) and `engram.Glow` (D33, D48).
+
+**How opacity is built** (*2026-12-26, Refactor slice 15a, Krondor approving the plan and its split into 15a and 15b; our
+picks, for Alan to change*)
+
+- **The node:** GLIA in the mockup's teal (`#14514a`), its piece a diamond, its group OPACITY AND BLENDING with Opacity only, as
+  a percentage. Blend mode and Edge fade wait for slices 18 and 19, the drop shadow for 15b.
+- **A new Glia has nothing switched on,** so plugging one in changes nothing until its switch is on. The mockup has Glow on,
+  which comes with slice 18.
+- **Opacity's switch turns it on** with no Signal: the drawing is then the Glia's opacity see-through. A Signal or formula on
+  the row takes its place, kept between 0 and 1. Off, the drawing is solid and the row goes, with what was on it.
+- **"Drop a Glia here"** is always there on a Synapse, after the Kinesis's socket, as the Kinesis's is. A Glia plugged in shows
+  as a notch with ×.
+- **In a chain of Synapses the opacities multiply:** a drawing at 50% that goes into a Synapse whose Glia is at 40% is drawn at
+  20%. The drop shadow (15b) will be the nearest Glia's.
+- **The second-Glia question** is the second Kinesis's, with Glia in its words. Yes resets the numbers and keeps the switches.
+- **Nothing is carried over** (Krondor, 2026-12-26: Vizlets so far are test data): the upgrade drops the Engram's opacity, and a
+  Synapse's Opacity formula stays, without a Glia to read until one is plugged in.
 
 ## D71. One Plugin node, described by the plugin
 

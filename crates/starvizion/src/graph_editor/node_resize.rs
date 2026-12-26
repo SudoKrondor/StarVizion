@@ -34,7 +34,7 @@ fn usual_width(kind: Kind) -> Option<f32> {
     match kind {
         Kind::Synapse => Some(330.0),
         Kind::Engram => Some(288.0),
-        Kind::Kinesis => Some(288.0),
+        Kind::Kinesis | Kind::Glia => Some(288.0),
         Kind::Device => Some(298.0),
         Kind::Plugin => Some(300.0),
         Kind::NeuroNode | Kind::Vizlet => None,
@@ -46,9 +46,9 @@ fn usual_width(kind: Kind) -> Option<f32> {
 pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
     match kind {
         Kind::Synapse => 180.0,
-        Kind::Engram | Kind::Kinesis if folded => 180.0,
+        Kind::Engram | Kind::Kinesis | Kind::Glia if folded => 180.0,
         Kind::Engram => 278.0,
-        Kind::Kinesis => 250.0,
+        Kind::Kinesis | Kind::Glia => 250.0,
         Kind::Device => 240.0,
         Kind::Plugin => 230.0,
         Kind::NeuroNode => 160.0,

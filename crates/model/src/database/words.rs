@@ -41,6 +41,7 @@ words!(SavedKind {
     SavedKind::Synapse => "synapse",
     SavedKind::Engram => "engram",
     SavedKind::Kinesis => "kinesis",
+    SavedKind::Glia => "glia",
     SavedKind::NeuroNode => "neuronode",
     SavedKind::Plugin => "plugin",
 });
@@ -86,6 +87,7 @@ words!(Section {
     Section::Pivot => "pivot",
     Section::Transitions => "transitions",
     Section::Animations => "animations",
+    Section::Blending => "blending",
     Section::Axes => "axes",
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",

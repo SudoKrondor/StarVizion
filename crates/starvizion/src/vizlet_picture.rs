@@ -58,6 +58,8 @@ pub struct DrawnEngram {
     pub moved: Moved,
     /// The effects of those Kineses.
     pub effects: Effects,
+    /// How solid the Glias of its Synapses leave it, all multiplied: 1 is solid, 0 not seen (D70).
+    pub opacity: f64,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
     pub custom: Option<CustomShape>,
 }
@@ -72,6 +74,7 @@ impl DrawnEngram {
             place: Placement::CENTRED,
             moved: Moved::NOT,
             effects: Effects::NONE,
+            opacity: 1.0,
         }
     }
 }
@@ -273,7 +276,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
         paint: paint(&look.color, look.fill_alpha),
         filled: look.fill,
         outline: look.outline.then(|| outline(look)),
-        opacity: to_f32(look.opacity),
+        opacity: to_f32(drawn.opacity),
         transform: None,
         shadow: look.shadow.map(|shadow| Shadow {
             offset: Vec2::new(to_f32(shadow.x), to_f32(shadow.y)),

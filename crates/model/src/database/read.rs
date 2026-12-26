@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, KINESIS, OLD_SIGNAL, PIN, PLUGIN};
+use super::write::{FIXED, GLIA, KINESIS, OLD_SIGNAL, PIN, PLUGIN};
 use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
@@ -17,12 +17,12 @@ use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, Repl
 use crate::synapse::PinId;
 use crate::{
     CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
-    GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, ItemId, Kinesis,
-    KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint,
-    Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind, SavedPlugin,
-    SavedSummary, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, Synapse,
-    SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition,
-    WindowSettings, WindowSize, Wire,
+    GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group,
+    ItemId, Kinesis, KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node,
+    NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind,
+    SavedPlugin, SavedSummary, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming,
+    Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
+    WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -114,6 +114,7 @@ pub(super) fn vizlet(
         synapses: Vec::new(),
         engrams: Vec::new(),
         kineses: Vec::new(),
+        glias: Vec::new(),
         neuronodes: Vec::new(),
     };
     let mut problems = Vec::new();
@@ -138,6 +139,7 @@ pub(super) fn vizlet(
                     Some(Part::Synapse(synapse)) => whole.synapses.push(synapse),
                     Some(Part::Engram(engram)) => whole.engrams.push(engram),
                     Some(Part::Kinesis(kinesis)) => whole.kineses.push(kinesis),
+                    Some(Part::Glia(glia)) => whole.glias.push(glia),
                     Some(Part::NeuroNode(neuronode)) => whole.neuronodes.push(neuronode),
                     // WHY: a plugin's node, like a device's, is all in the graph; `node` gives
                     // no part for it.
@@ -367,6 +369,7 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
     Ok(match port.as_str() {
         FIXED => Port::Fixed,
         KINESIS => Port::Kinesis,
+        GLIA => Port::Glia,
         PLUGIN => Port::Plugin,
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
         OLD_SIGNAL => Port::Old(OldSignalId(row.get(column + 1)?)),
@@ -385,7 +388,7 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
-    /// Reads the node, and the Synapse, Engram, Kinesis or NeuroNode it is.
+    /// Reads the node, and the Synapse, Engram, Kinesis, Glia or NeuroNode it is.
     fn node(&self, row: &NodeRow) -> Result<(Node, Option<Part>), RowError> {
         let part_id = || self.one("SELECT part_id FROM nodes", "number", |row| uuid(row, 0));
         let name = &row.name;
@@ -406,6 +409,11 @@ impl Place<'_> {
                 let id = KinesisId(part_id()?);
                 let kinesis = self.kinesis(id, name)?;
                 (NodeKind::Kinesis(id), Some(Part::Kinesis(kinesis)))
+            }
+            "glia" => {
+                let id = GliaId(part_id()?);
+                let glia = self.glia(id, name)?;
+                (NodeKind::Glia(id), Some(Part::Glia(glia)))
             }
             "neuronode" => {
                 let id = NeuroNodeId(part_id()?);
@@ -666,6 +674,27 @@ impl Place<'_> {
         Ok(kinesis)
     }
 
+    fn glia(&self, id: GliaId, name: &str) -> Result<Glia, RowError> {
+        let in_synapse = list(
+            self.connection,
+            "SELECT property FROM glia_in_synapse WHERE item_id = ?1 AND node = ?2",
+            params![self.item, self.node],
+            |row| Ok(row.get::<_, String>(0)?),
+        )?;
+        let mut glia = self.one("SELECT opacity FROM glias", "node", |row| {
+            Ok(Glia {
+                id,
+                name: name.to_owned(),
+                opacity: row.get(0)?,
+                in_synapse: BTreeSet::new(),
+            })
+        })?;
+        for property in &in_synapse {
+            glia.set_in_synapse(property, true);
+        }
+        Ok(glia)
+    }
+
     fn shape(&self) -> Result<Shape, RowError> {
         let columns = "SELECT x, x_formula, y, y_formula FROM engram_points";
         let points = self.list(columns, |row| {
@@ -712,7 +741,7 @@ impl Place<'_> {
                 color: colour(row, 1)?,
             })
         })?;
-        let columns = "SELECT fill, outline_thickness, colour, opacity, shown, glow, glow_colour, \
+        let columns = "SELECT fill, outline_thickness, colour, shown, glow, glow_colour, \
                        edge_fade, edge_line, edge_colour, shadow_x, shadow_y, shadow_colour, \
                        fill_alpha, outline, outline_colour, outline_alpha, outline_align, \
                        outline_style, dash_spacing \
@@ -722,10 +751,10 @@ impl Place<'_> {
                 Some(colour) => Paint::Solid(colour),
                 None => Paint::Gradient(Gradient::new(stops).map_err(invalid)?),
             };
-            let shadow = match optional_colour(row, 12)? {
+            let shadow = match optional_colour(row, 11)? {
                 Some(color) => Some(Shadow {
-                    x: row.get(10)?,
-                    y: row.get(11)?,
+                    x: row.get(9)?,
+                    y: row.get(10)?,
                     color,
                 }),
                 None => None,
@@ -733,21 +762,20 @@ impl Place<'_> {
             Ok(Look {
                 fill: row.get(0)?,
                 color,
-                fill_alpha: row.get(13)?,
-                outline: row.get(14)?,
+                fill_alpha: row.get(12)?,
+                outline: row.get(13)?,
                 outline_thickness: row.get(1)?,
-                outline_align: word(row, 17)?,
-                outline_style: word(row, 18)?,
-                dash_spacing: row.get(19)?,
-                outline_color: optional_colour(row, 15)?,
-                outline_alpha: row.get(16)?,
-                opacity: row.get(3)?,
-                shown: row.get(4)?,
-                glow: row.get(5)?,
-                glow_color: colour(row, 6)?,
-                edge_fade: row.get(7)?,
-                edge_line: row.get(8)?,
-                edge_color: colour(row, 9)?,
+                outline_align: word(row, 16)?,
+                outline_style: word(row, 17)?,
+                dash_spacing: row.get(18)?,
+                outline_color: optional_colour(row, 14)?,
+                outline_alpha: row.get(15)?,
+                shown: row.get(3)?,
+                glow: row.get(4)?,
+                glow_color: colour(row, 5)?,
+                edge_fade: row.get(6)?,
+                edge_line: row.get(7)?,
+                edge_color: colour(row, 8)?,
                 shadow,
             })
         })

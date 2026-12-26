@@ -94,7 +94,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starcalc/src/lexer.rs` | `FieldOwner`: what stands before the dot, `engram` or `kinesis` | 9 |
 | `crates/starvizion/src/placement.rs` | `Placement` and `Moved`: where a Kinesis puts a drawing, and what a later one does to the picture | 9 |
 | `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows`: the rows of TRANSFORM and PIVOT, the same on the node and in Selected Node | 9 |
-| `crates/starvizion/src/graph_editor/kinesis_node.rs` | The Kinesis's node, where it may be plugged in, and `SecondKinesis`: the question | 9 |
+| `crates/starvizion/src/graph_editor/kinesis_node.rs` | The Kinesis's node, where it may be plugged in, and `SecondKinesis`: the question (since 15a `SecondOne` in `second_one.rs`) | 9 |
 | `crates/starvizion/src/synapse_rows.rs` | `convert_typed_positions`: a number typed on a row, in its new units | 9 |
 | `crates/starcalc/src/engram_formula.rs` | `EngramSettings`: the settings an Engram's formulas may read; `EngramFormula::reads` | 22a |
 | `crates/model/src/point.rs`, `database/upgrades/0010__point_formulas.sql` | `Point` and `Coordinate`: a number or a formula; `point_of_coordinate`: `P5` for `P5X` | 22a |
@@ -144,6 +144,14 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/render/src/layer.rs` | `Letters`, `Arriving`, `LetterWave`: how each letter of a Text shows, see-through and moved letter by letter after layout (in place of `shown`); `Motion` and `Layer::motion`: a whole layer moved and faded | 11 |
 | `crates/starvizion/src/effects.rs` | `Effects`, `Wave`: a drawing's effects with what its Synapse drove, nearest Kinesis first (`Effects::or`); `Player`: each frame, how far each drawing has arrived, kept across a rebuild; `Playing`, `Drawing`: a layer with effects, and which drawing it is. Replaces `typewriter.rs` | 11 |
 | `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows::transitions` and `animations`: the effects' lines, grey until their switch is on; `label`. `engram_rows::Switches::end_row_if`: a switch that waits | 11 |
+| `crates/model/src/glia.rs`, `database/upgrades/0016__glia.sql` | `Glia`: its opacity and switches, `opacity_on`, `reset`; `GLIA_PROPERTIES`, `FIELD_OPACITY`; `NodeKind::Glia`, `Port::Glia`, `PinType::Glia`, `Graph::glia_on`, `synapses_of_glia`, `Section::Blending`, `SavedKind::Glia`, `Part::Glia`, `Item::Glia`. `Look::opacity` and the Synapse's `Slots::opacity` went | 15a |
+| `crates/starcalc/src/lexer.rs`, `error.rs` | `FieldOwner::Glia`: `glia.` before the dot; `CompileErrorKind::NoGlia`, `UnknownGliaField` | 15a |
+| `crates/starvizion/src/synapse_check.rs` | `PluggedNodes`: the Kinesis and the Glia of a Synapse, in place of a lone Kinesis; `FieldKind::Glia` | 15a |
+| `crates/starvizion/src/synapse_rows.rs` | `OnNode`, `NodeOf`: a row's number on its Kinesis or Glia (in place of `OnKinesis`); `glia_on`, `plugged_on` | 15a |
+| `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `glia_opacity`, `DrawnEngram::opacity`: how solid the Glias of its Synapses leave a drawing, multiplied down a chain | 15a |
+| `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs` | `GliaRows`: OPACITY AND BLENDING, the same on the node and in Selected Node; the Glia's node, where it may be plugged in | 15a |
+| `crates/starvizion/src/graph_editor/second_one.rs` | `SecondOne`, `OneEach`, `plug_one`: a second Kinesis or Glia on a Synapse, and the question. Replaces `SecondKinesis` | 15a |
+| `crates/starvizion/src/pieces.rs`, `theme.rs`, `graph_editor/wires.rs` | `Nib::Glia`, a diamond; `Palette::glia` in the four themes; its wire's dashes | 15a |
 
 ## Open questions
 
@@ -190,6 +198,51 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 15a built. Krondor split 15 into 15a (Glia with opacity) and 15b (its drop shadow) and approved the
+  picks written under slice 15. All tests pass; fmt and clippy are clean. Nobody has looked at the Glia's node, its diamond
+  or a see-through drawing on a screen: the node was tried only by tests that click it, and the opacity by tests of what each
+  frame draws.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0016__glia.sql`), after a copy of it is made, and an
+    older build does not open it any more. **An Engram's opacity is not carried over:** every drawing is solid again. To make
+    one see-through, plug a Glia into its Synapse and switch Opacity on. A Synapse that had an Opacity formula keeps it, and it
+    counts again once a Glia with Opacity on is plugged in. **No wipe is needed.**
+  - Decided while building: "How opacity is built" in [D70](../DECISIONS.md#d70-glia-effects), and D66's note; also
+    `ui-layout.md` (A Glia's Node, a Synapse's sockets, Selected Node), `vizlet-and-node-system.md`, `signals-and-synapses.md`
+    and `starcalc-expression-engine.md` (`glia.Opacity`). **(ours), so Alan can change it:** the mockup's teal, diamond, wire
+    dashes and "+ Glia" between "+ Synapse" and "+ Kinesis", as `ui-layout.md` lists them; Opacity typed as a percentage; a
+    driven opacity kept between 0 and 1; the card's line "Gives a drawing its effects".
+  - "Done when", by tests: Opacity grey until its switch is on, which gives the Synapse its row
+    (`opacity_is_grey_until_its_switch_turns_it_on_which_gives_the_synapse_its_row`); see-through with no Signal
+    (`a_glias_opacity_switched_on_makes_the_drawing_see_through_with_no_signal`); a number typed on the row changes on the
+    Glia and the other way (`a_number_typed_on_the_synapses_row_changes_on_the_glia_and_the_other_way`); the second-Glia
+    question (`yes_resets_the_first_glia_and_the_second_one_goes`,
+    `no_and_escape_leave_the_first_glia_as_it_is_and_the_second_one_goes`); two Engrams alike
+    (`one_glia_makes_every_engram_on_its_synapse_see_through_alike`); a Signal drives it
+    (`a_signal_drives_the_opacity_never_past_solid_or_nothing`). Also: opacities multiply in a chain, the socket and notch, a
+    Glia refused anywhere but its socket, its row and formula going when its switch goes off, `glia.Opacity` and its errors,
+    Undo and Redo, Save to Library across a restart, and the Glia read back from the database.
+  - "Must keep working", how it was checked: opacity is drawn as before (the layer's opacity, which the render tests and
+    `slots_change_the_look_and_the_shapes_settings` check, now through `glia.Opacity / 2`). Fill alpha and Outline alpha are
+    not touched. **Not checked yet, in any of the ways to play** (Windows VR, borderless, windowed, exclusive fullscreen with
+    the Vizlet on a second monitor, OBS, and Linux): a half see-through drawing looks right, with no box or edge around it,
+    and a Vizlet with a see-through background stays see-through. 15b asks for the same check with the shadow, so both can be
+    looked at then.
+  - **Changed tests:** every test that set `slots.opacity` or `look.opacity` now uses the Glia, a `glia.Opacity` formula or
+    another property: in `runtime.rs` the chat line's test and `slots_change_the_look_and_the_shapes_settings` read the Glia,
+    and `an_edit_elsewhere_keeps_what_smooth_remembers` and
+    `a_number_follows_a_driven_one_it_is_a_formula_on_until_it_is_driven_itself` edit Glow; in `synapse_check.rs`
+    `each_error_shows_under_its_own_field` and `slots_are_checked_against_the_engrams_that_reach_the_synapse` use Text;
+    `synapse_rows.rs`, `node_panel.rs` and `graph_editor.rs` (`filled_only_shows_just_the_rows_in_use_and_again_every_row`)
+    no longer list an Opacity row; `graph_view.rs` lists "drop a Glia here"; the Kinesis node's tests ask `SecondOne` and read
+    `on_node`; `pieces.rs` and `wires.rs` count the Glia's nib and wire. In the model, the database tests set the Opacity
+    formula by name and save a Glia, `BEFORE_GLIA` takes the upgrade back for the layout-14 test, and the Engram test of a
+    preset switch checks the fill alpha in place of the opacity. The graph editor's bench puts its Engram 30 lower, as the
+    first Synapse is one socket taller and covered its title. No test was removed.
+  - **Next, 15b:** the shadow fields are still on `Look` (`shadow`) and on Selected Node's Engram (`shadow_rows`). The Glia's
+    `GLIA_PROPERTIES` and `Section` take the new group; `glia_rows.rs` gets DROP SHADOW; `vizlet_picture.rs` takes the shadow
+    from the nearest Glia (`DrawnEngram` needs a field for it, as for the opacity); a colour row a Signal drives works as the
+    Engram's colour rows do (`FieldKind`, `Picked`).
 
 - 2026-12-26, slice 11 built. Krondor approved the sources and four picks: Wave speed with a switch of its own that waits for
   Wave, as in the mockup; every effect off on a new Kinesis; in a chain the nearest Kinesis wins and a later one adds what it
@@ -1192,7 +1245,13 @@ description says about a connection to 13b.*
 **Done when:** "author: message" can be built without typing a name, and shows a live chat line in the Vizlet.
 **Depends on:** 10, 13.
 
-#### 15. Glia with opacity and drop shadow: **next**
+#### 15. Glia with opacity and drop shadow: split into 15a and 15b
+
+*Split by Krondor, 2026-12-26, as too big for one session: Glia is a new kind of node, and the drop shadow brings the first
+colour of a node that a Synapse drives. "Depends on 15" elsewhere in this brief means both. Krondor approved these picks
+(ours, for Alan to change): a new Glia has nothing switched on until Glow is built (slice 18); Shadow blur, Blend mode and Edge
+fade wait for slices 18 and 19; a shadow starts at 2, 2, black, alpha 0.6, as today (D55); the Glia socket is always there, as
+the Kinesis's; in a chain of Synapses opacity multiplies and the nearest Glia's shadow wins; nothing is converted.*
 
 **Today:** opacity and shadow are on the Engram, and the Synapse has its own Opacity property row.
 **Produces:** the Glia node with its piece, plugging into a Synapse only, and folding groups; resizing it like every node (D82); overall opacity; drop shadow. Both leave the Engram and the Synapse.
@@ -1200,6 +1259,26 @@ description says about a connection to 13b.*
 **Must keep working:** How a shadow and opacity look now. Fill alpha and Outline alpha stay on the Engram. A Vizlet with a see-through background stays see-through. The ways to play (2.1).
 **Done when:** turning on the shadow's main switch shows it with no Signal on the property row; its other values come from the Glia; a number typed on the property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from the graph; one Glia gives two Engrams on a Synapse the same shadow, and a Signal can drive the opacity. **To check on screen, in all the ways to play:** a drop shadow and a half see-through drawing look right, without a box or an edge around them.
 **Depends on:** 5, 9, whose question about a second one it uses too.
+
+#### 15a. Glia with opacity: **built** 2026-12-26, to be checked by hand
+
+**Produces:** the Glia node with its piece (a diamond), "+ Glia", the socket "drop a Glia here" with a notch and ×, its
+group OPACITY AND BLENDING with Opacity only, resizing (D82), the question about a second one, Selected Node, a Library card
+and Save to Library, Undo, its tables in the database, and `glia.Opacity` in formulas.
+**Removes or replaces:** Opacity on the Engram, and the Synapse's own Opacity property row with the name `engram.Opacity`.
+**Done when:** switching Opacity on makes a drawing see-through with no Signal on the property row; a number typed on the
+property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from
+the graph; one Glia makes two Engrams on a Synapse see-through alike; a Signal can drive the opacity.
+
+#### 15b. Glia's drop shadow: **next**
+
+**Produces:** the DROP SHADOW group: Alpha, its main value, and Offset X, Offset Y and Colour, grey until Alpha is on;
+Shadow colour as a colour property row a Signal drives, as the Engram's colours are; `glia.ShadowAlpha` and the others.
+**Removes or replaces:** The drop shadow on the Engram.
+**Done when:** turning on the shadow's main switch shows it with no Signal on the property row; its other values come from the
+Glia; one Glia gives two Engrams on a Synapse the same shadow. **To check on screen, in all the ways to play:** a drop shadow and
+a half see-through drawing look right, without a box or an edge around them.
+**Depends on:** 15a.
 
 #### 16. Trial: can we draw glow, blur and blending: **built** 2026-12-24, to be checked by Alan and Krondor
 

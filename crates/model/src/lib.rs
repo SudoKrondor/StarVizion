@@ -5,6 +5,7 @@
 //!   and has named settings (D33).
 //! - A [`PluginNode`] is a plugin's node, such as YouTube's: which of its items a Synapse reads.
 //! - A [`Kinesis`] places, turns and resizes the drawings of the Synapses it is plugged into (D69).
+//! - A [`Glia`] gives the drawings of the Synapses it is plugged into their effects (D70).
 //! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws its list of drawings.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
 //!   and group. [`Graph::analyse`] works out the evaluation order, and Live or Static.
@@ -27,6 +28,7 @@ mod database;
 mod device;
 mod device_node;
 mod engram;
+mod glia;
 mod graph;
 mod id;
 mod kinesis;
@@ -55,11 +57,12 @@ pub use engram::{
     SettingValue, Shadow, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError,
     list_options,
 };
+pub use glia::{FIELD_OPACITY, GLIA_PROPERTIES, Glia};
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
     Port, RowsView, Section, Wire,
 };
-pub use id::{EngramId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
+pub use id::{EngramId, GliaId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
 pub use kinesis::{
     FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
     FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED,
@@ -76,10 +79,10 @@ pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, Replace
 pub use signal::{Signal, SignalKind};
 pub use synapse::{
     FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OPACITY, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots,
-    Synapse, SynapsePin, ValueInput, ValueType,
+    FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
+    FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, ValueInput,
+    ValueType,
 };
 pub use user_library::{Part, Saved, SavedKind, SavedPlugin, SavedSummary, UserLibrary};
 pub use vizlet::{

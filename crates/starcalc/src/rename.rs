@@ -12,7 +12,8 @@ pub fn rename_names(source: &str, renames: &[(&str, &str)]) -> Option<String> {
     let mut out = String::with_capacity(source.len());
     let mut changed = false;
     let mut rest = source;
-    // WHY: a name straight after `engram.` or `kinesis.` is a field, not one of the Synapse's names.
+    // WHY: a name straight after `engram.`, `kinesis.` or `glia.` is a field, not one of the
+    // Synapse's names.
     let mut after_owner_dot = false;
     while let Some(c) = rest.chars().next() {
         let taken = if c == '"' {

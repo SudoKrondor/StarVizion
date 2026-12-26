@@ -1,6 +1,6 @@
 //! The rows of a Synapse node (D48, Mockup E; D66): one row in the Synapse properties box for each
-//! property the Synapse may change: its own Glow and Opacity, and each property of
-//! the Kinesis and of an Engram plugged in whose In Synapse switch is on (D69). What each row shows is worked out here from
+//! property the Synapse may change: its own Glow, and each property of the Kinesis, the Glia
+//! and an Engram plugged in whose In Synapse switch is on (D69, D70). What each row shows is worked out here from
 //! the model, and what is done on a row is turned into a model edit here, so both are tested
 //! without a window.
 //!
@@ -15,16 +15,16 @@ use std::collections::HashSet;
 
 use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X,
-    FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
+    FIELD_VISIBLE, GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
     NodeId, NodeKind, Paint, PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape,
     Synapse, Units, ValueInput, ValueType, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
-use crate::kinesis_rows;
-use crate::synapse_check::{engram_fields, engram_takes, filled_slots, suggest_name};
+use crate::synapse_check::{PluggedNodes, engram_fields, engram_takes, filled_slots, suggest_name};
+use crate::{glia_rows, kinesis_rows};
 
 /// The colour a Signal on a colour row goes to until another is picked.
 const FIRST_PICKED: Rgba = Rgba::opaque(0xFF, 0x00, 0x00);
@@ -40,10 +40,10 @@ pub struct PropertyRow {
     /// The Engrams it changes, when not all of them: "New Square only".
     pub only: Option<String>,
     /// The value its Engrams have on their nodes, which they keep while nothing is on the row;
-    /// several different ones with commas between. `None` on a row of the Kinesis.
+    /// several different ones with commas between. `None` on a row of the Kinesis or the Glia.
     pub own: Option<String>,
-    /// On a row of the Kinesis, the Kinesis and its number.
-    pub kinesis: Option<OnKinesis>,
+    /// On a row of the Kinesis or the Glia, that node and its number.
+    pub on_node: Option<OnNode>,
     /// The Signals and values plugged on, the first one the one its formula was made for.
     pub signals: Vec<RowSignal>,
     /// Position X and Y: the first Signal runs the other way.
@@ -142,12 +142,20 @@ impl Picked {
     }
 }
 
-/// The number a row's Kinesis has, which counts while nothing is on the row.
+/// The number a row's Kinesis or Glia has, which counts while nothing is on the row.
 #[derive(Debug, Clone, PartialEq)]
-pub struct OnKinesis {
-    /// The Kinesis's name.
+pub struct OnNode {
+    pub of: NodeOf,
+    /// The Kinesis's or the Glia's name.
     pub name: String,
     pub value: f64,
+}
+
+/// Which node a row's own number is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeOf {
+    Kinesis,
+    Glia,
 }
 
 /// A Signal or a value on a row, wired into the value input `input`.
@@ -213,24 +221,24 @@ impl PropertyRow {
     }
 }
 
-/// The rows for the Engrams reaching a Synapse and the Kinesis on it: the Kinesis's in the order
-/// its node has them, the fill's colour and the words, then the rest in the order formulas list
-/// them, each a property the Kinesis or at least one of the Engrams takes ([`engram_takes`]). None
-/// without an Engram (D48, answer 6b).
+/// The rows for the Engrams reaching a Synapse and the Kinesis and Glia on it: the Kinesis's in
+/// the order its node has them, the fill's colour and the words, the glow, the Glia's, then the
+/// rest in the order formulas list them, each a property the Kinesis, the Glia or at least one of
+/// the Engrams takes ([`engram_takes`]). None without an Engram (D48, answer 6b).
 pub fn property_rows(
     synapse: &Synapse,
     engrams: &[&Engram],
-    kinesis: Option<&Kinesis>,
+    plugged: PluggedNodes,
 ) -> Vec<PropertyRow> {
     let order = |name: &str| match name {
         name if KINESIS_PROPERTIES.contains(&name) => 0,
         FIELD_COLOUR => 2,
         FIELD_TEXT | FIELD_CANVAS => 3,
         FIELD_GLOW => 4,
-        FIELD_OPACITY => 5,
+        name if GLIA_PROPERTIES.contains(&name) => 5,
         _ => 6,
     };
-    let mut fields = engram_fields(engrams.iter().copied(), kinesis);
+    let mut fields = engram_fields(engrams.iter().copied(), plugged);
     fields.sort_by_key(|field| order(field.kind.name()));
     fields
         .into_iter()
@@ -239,7 +247,7 @@ pub fn property_rows(
             let taking: Vec<&Engram> = engrams
                 .iter()
                 .copied()
-                .filter(|engram| engram_takes(name, engram, kinesis))
+                .filter(|engram| engram_takes(name, engram, plugged))
                 .collect();
             if taking.is_empty() {
                 return None;
@@ -248,7 +256,7 @@ pub fn property_rows(
                 synapse,
                 (name, model_type(field.value_type)),
                 &taking,
-                kinesis.filter(|kinesis| kinesis.value(name).is_some()),
+                plugged,
                 taking.len() < engrams.len(),
             ))
         })
@@ -259,9 +267,12 @@ fn row(
     synapse: &Synapse,
     (field, value_type): (&str, ValueType),
     taking: &[&Engram],
-    kinesis: Option<&Kinesis>,
+    plugged: PluggedNodes,
     not_all: bool,
 ) -> PropertyRow {
+    let kinesis = plugged
+        .kinesis
+        .filter(|kinesis| kinesis.value(field).is_some());
     let slots = &synapse.slots;
     let formula = slots.formula(field).map(str::to_owned);
     let signals: Vec<(&RowInput, &ValueInput)> = slots
@@ -286,12 +297,7 @@ fn row(
         value_type,
         only: not_all.then(|| format!("{} only", names.join(", "))),
         own: own_values(field, taking),
-        kinesis: kinesis.and_then(|kinesis| {
-            Some(OnKinesis {
-                name: kinesis.name.clone(),
-                value: kinesis.value(field)?,
-            })
-        }),
+        on_node: on_node(field, plugged),
         inverted: signals.first().is_some_and(|(row, _)| row.inverted),
         units: kinesis.and_then(|kinesis| kinesis.units(field)),
         typed: !signals.is_empty() && formula.is_some() && made.is_none(),
@@ -306,6 +312,25 @@ fn row(
             })
             .collect(),
     }
+}
+
+/// The number the Kinesis or the Glia of `plugged` has for `field`, if one has it.
+fn on_node(field: &str, plugged: PluggedNodes) -> Option<OnNode> {
+    if let Some(kinesis) = plugged.kinesis
+        && let Some(value) = kinesis.value(field)
+    {
+        return Some(OnNode {
+            of: NodeOf::Kinesis,
+            name: kinesis.name.clone(),
+            value,
+        });
+    }
+    let glia = plugged.glia?;
+    Some(OnNode {
+        of: NodeOf::Glia,
+        name: glia.name.clone(),
+        value: glia.value(field)?,
+    })
 }
 
 fn input_of(synapse: &Synapse, input: PinId) -> Option<&ValueInput> {
@@ -336,7 +361,6 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
     };
     Some(match field {
         FIELD_GLOW => number(look.glow),
-        FIELD_OPACITY => number(look.opacity),
         FIELD_VISIBLE => on_off(look.shown),
         FIELD_FILL => on_off(look.fill),
         FIELD_COLOUR => paint(&look.color),
@@ -377,6 +401,7 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 fn label(field: &str) -> String {
     match field {
         _ if KINESIS_PROPERTIES.contains(&field) => kinesis_rows::label(field),
+        _ if GLIA_PROPERTIES.contains(&field) => glia_rows::label(field),
         _ if point_of_coordinate(field).is_some() => axis_label(field),
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
@@ -486,8 +511,8 @@ fn made_from(field: &str, input: &ValueInput, inverted: bool, formula: &str) -> 
     })
 }
 
-/// `synapse` as it is saved to the Library, by itself: with no Signals, no Engram and no Kinesis
-/// plugged in, and without the formulas StarVizion wrote for its Signals. Typed formulas and the
+/// `synapse` as it is saved to the Library, by itself: with no Signals, no Engram, no Kinesis and
+/// no Glia plugged in, and without the formulas StarVizion wrote for its Signals. Typed formulas and the
 /// Variables stay.
 pub fn without_what_is_plugged_in(synapse: &Synapse) -> Synapse {
     let mut alone = synapse.clone();
@@ -540,10 +565,27 @@ pub fn kinesis_on<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> O
     }
 }
 
+/// The Glia plugged into the Synapse at `synapse`.
+pub fn glia_on<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> Option<&'a Glia> {
+    let node = graph.node(graph.glia_on(synapse)?)?;
+    match node.kind {
+        NodeKind::Glia(id) => library.glia(id),
+        _ => None,
+    }
+}
+
+/// The Kinesis and the Glia plugged into the Synapse at `synapse`.
+pub fn plugged_on<'a>(graph: &Graph, synapse: NodeId, library: &'a Library) -> PluggedNodes<'a> {
+    PluggedNodes {
+        kinesis: kinesis_on(graph, synapse, library),
+        glia: glia_on(graph, synapse, library),
+    }
+}
+
 /// The rows of the Synapse at `node`, as it is now.
 fn rows_at(graph: &Graph, library: &Library, node: NodeId, synapse: &Synapse) -> Vec<PropertyRow> {
     let engrams = engrams_reaching(graph, node, library);
-    property_rows(synapse, &engrams, kinesis_on(graph, node, library))
+    property_rows(synapse, &engrams, plugged_on(graph, node, library))
 }
 
 fn synapse_at(graph: &Graph, library: &Library, node: NodeId) -> Result<Synapse, String> {
@@ -587,6 +629,9 @@ pub fn plug_row(
         }
         Ok(PinType::Kinesis) => {
             return Err("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
+        }
+        Ok(PinType::Glia) => {
+            return Err("a Glia goes into \"drop a Glia here\"".to_owned());
         }
         Ok(PinType::Plugin) => {
             return Err(
@@ -781,10 +826,10 @@ fn row_reading(synapse: &Synapse, input: &ValueInput, rows: &[String]) -> Option
 }
 
 /// Takes every row off the Synapses of `graph` that nothing on them takes any more, with
-/// what is plugged onto it and its wires (D48, D66): when an Engram or the Kinesis leaves a Synapse
+/// what is plugged onto it and its wires (D48, D66): when an Engram, the Kinesis or the Glia leaves a Synapse
 /// or switches a property off, nothing stays wired to a row that is no longer shown. A row another Engram still
 /// takes stays. A formula typed on a row goes only when a switch took the row away: without its
-/// Engram or Kinesis it waits for the next one. One typed for a Text canvas also stays while its switch is
+/// Engram, Kinesis or Glia it waits for the next one. One typed for a Text canvas also stays while its switch is
 /// off (D68). Returns every Synapse changed, already in the library.
 pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec<Synapse> {
     let synapses: Vec<NodeId> = graph
@@ -799,17 +844,14 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
             continue;
         };
         let engrams = engrams_reaching(graph, node, library);
-        let kinesis = kinesis_on(graph, node, library);
+        let plugged = plugged_on(graph, node, library);
         let taken = |field: &str| {
             let mut engrams = engrams.iter();
-            engrams.any(|engram| engram_takes(field, engram, kinesis))
+            engrams.any(|engram| engram_takes(field, engram, plugged))
         };
-        let switched_off = |field: &str| {
-            let of_kinesis = kinesis.filter(|kinesis| kinesis.value(field).is_some());
-            match of_kinesis {
-                Some(kinesis) => !kinesis.in_synapse(field),
-                None => !taken(field) && engrams.iter().any(|engram| engram.has_property(field)),
-            }
+        let switched_off = |field: &str| match plugged.in_synapse(field) {
+            Some(on) => !on,
+            None => !taken(field) && engrams.iter().any(|engram| engram.has_property(field)),
         };
         let on_rows = synapse.slots.rows.iter().map(|row| row.field.as_str());
         let formulas = filled_slots(&synapse.slots);
@@ -1125,8 +1167,8 @@ mod tests {
 
         fn rows(&self) -> Vec<PropertyRow> {
             let engrams = engrams_reaching(&self.graph, self.synapse, &self.library);
-            let kinesis = kinesis_on(&self.graph, self.synapse, &self.library);
-            property_rows(self.synapse(), &engrams, kinesis)
+            let plugged = plugged_on(&self.graph, self.synapse, &self.library);
+            property_rows(self.synapse(), &engrams, plugged)
         }
 
         fn kinesis(&self) -> Kinesis {
@@ -1189,10 +1231,10 @@ mod tests {
         path.set_in_synapse("Colour", false);
         path.set_in_synapse("P2", true);
         let synapse = Synapse::new("Pull");
-        let rows = property_rows(&synapse, &[&path], None);
+        let rows = property_rows(&synapse, &[&path], PluggedNodes::default());
         let shown: Vec<(&str, &str, Option<&str>)> = rows
             .iter()
-            .filter(|row| !["Glow", "Opacity"].contains(&row.field.as_str()))
+            .filter(|row| row.field != "Glow")
             .map(|row| (row.field.as_str(), row.label.as_str(), row.own.as_deref()))
             .collect();
         assert_eq!(
@@ -1223,14 +1265,7 @@ mod tests {
         let bench = bench(&[("New Circle", "Circle"), ("New Square", "Square")]);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        let own = [
-            "PositionX",
-            "PositionY",
-            "Rotation",
-            "Colour",
-            "Glow",
-            "Opacity",
-        ];
+        let own = ["PositionX", "PositionY", "Rotation", "Colour", "Glow"];
         assert_eq!(fields, own);
         assert!(rows.iter().all(|row| !row.in_use() && row.only.is_none()));
         assert_eq!(bench.row("PositionX").units, Some(Units::Fit));
@@ -1565,8 +1600,11 @@ mod tests {
         let after = bench.unplug("Rotation", 0);
         assert_eq!(after.slots.formula("Rotation"), Some(both.as_str()));
         assert!(after.inputs().is_empty() && after.slots.rows.is_empty());
-        let errors =
-            crate::synapse_check::formula_errors(&after, &[], (Some(&bench.kinesis()), &[]));
+        let errors = crate::synapse_check::formula_errors(
+            &after,
+            &[],
+            (PluggedNodes::kinesis(&bench.kinesis()), &[]),
+        );
         assert!(errors.fields.contains("Rotation"), "the names are missing");
     }
 
@@ -1720,11 +1758,12 @@ mod tests {
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
         assert_eq!(&fields[..3], ["PositionX", "Rotation", "PivotX"]);
-        let own = OnKinesis {
+        let own = OnNode {
+            of: NodeOf::Kinesis,
             name: "Move".to_owned(),
             value: -1.0,
         };
-        assert_eq!(bench.row("PivotX").kinesis, Some(own));
+        assert_eq!(bench.row("PivotX").on_node, Some(own));
 
         bench.plug("PivotX", bench.axis, "Axis1").unwrap();
         let mut kinesis = bench.kinesis();
@@ -1746,7 +1785,7 @@ mod tests {
         assert!(bench.synapse().inputs().is_empty());
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        assert_eq!(fields, ["Colour", "Glow", "Opacity"]);
+        assert_eq!(fields, ["Colour", "Glow"]);
     }
 
     #[test]

@@ -129,6 +129,10 @@ Type errors are found as the expression is typed, not while it runs.
 - *Refactor slice 9, 2026-12-25 ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)):* `kinesis.<name>` is the number on the Kinesis of the Synapse:
   `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` or `PivotY`. The rules for `engram.<name>` hold for it. Without a Kinesis on the
   Synapse it is an error that says so. `engram.X`, `engram.Y` and `engram.Rotation` are gone.
+- *Refactor slice 15a, 2026-12-26 ([D70](DECISIONS.md#d70-glia-effects)):* `glia.<name>` is the number on the Glia of the Synapse,
+  read the same way: for now only `glia.Opacity`. Without a Glia it is an error, "`glia.Opacity` needs a Glia on this Synapse"
+  (`CompileErrorKind::NoGlia`), and a name a Glia does not have is "a Glia has no `…`" (`UnknownGliaField`). `glia` is a
+  reserved name. `engram.Opacity` is gone.
 - *Alan, 2026-12-15:* when `engram.<name>` differs from an Engram field only by capitals, it is still an error
   (names stay case-sensitive), and the message names the field meant: "no Engram on this Synapse has `colour`; did
   you mean `engram.Colour`?" (`CompileErrorKind::EngramFieldCase`).

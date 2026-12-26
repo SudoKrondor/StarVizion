@@ -24,13 +24,13 @@ use crate::colour_picker::{self, Alpha};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
 };
-use crate::kinesis_rows;
 use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins;
 use crate::synapse_check::{ErrorCache, FormulaErrors};
-use crate::synapse_rows::{self, ListRow, Picks, PropertyRow, SizeRow};
+use crate::synapse_rows::{self, ListRow, NodeOf, Picks, PropertyRow, SizeRow};
 use crate::theme;
+use crate::{glia_rows, kinesis_rows};
 
 /// The narrowest the draw piece in the title bar gets, its name cut short.
 const SMALLEST_PIECE: f32 = 56.0;
@@ -196,11 +196,11 @@ impl Viewer<'_> {
             return FormulaErrors::default();
         };
         let engrams = synapse_rows::engrams_reaching(self.graph, model, self.library);
-        let kinesis = synapse_rows::kinesis_on(self.graph, model, self.library);
+        let plugged = synapse_rows::plugged_on(self.graph, model, self.library);
         let read = plugins::inputs_of(self.graph, model, self.plugins);
         self.synapse_ui
             .errors
-            .errors(model, synapse, &engrams, (kinesis, &read))
+            .errors(model, synapse, &engrams, (plugged, &read))
             .clone()
     }
 
@@ -239,7 +239,9 @@ impl Viewer<'_> {
                 // WHY: room for the × of a notch, a small button after it.
                 let removable = match pin.role {
                     PinRole::Port(starvizion_model::Port::Pin(_)) => true,
-                    PinRole::Port(starvizion_model::Port::Kinesis) => !pin.socket,
+                    PinRole::Port(
+                        starvizion_model::Port::Kinesis | starvizion_model::Port::Glia,
+                    ) => !pin.socket,
                     PinRole::Plugin(_) => true,
                     _ => false,
                 };
@@ -670,33 +672,44 @@ impl Viewer<'_> {
         Id::unique((what, self.vizlet, model, field))
     }
 
-    /// What a row without a Signal shows: its formula's start, or the number of its Kinesis, which
-    /// is changed here or there, or the value its Engrams keep.
+    /// What a row without a Signal shows: its formula's start, or the number of its Kinesis or
+    /// Glia, which is changed here or there, or the value its Engrams keep.
     fn resting(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
-        let (Some(kinesis), None) = (&row.kinesis, &row.formula) else {
+        let (Some(on_node), None) = (&row.on_node, &row.formula) else {
             resting(ui, row);
             return;
         };
-        let mut value = kinesis.value;
+        let mut value = on_node.value;
         let id = self.row_id("row_number", model, &row.field);
-        let numbers = kinesis_rows::numbers(&row.field, row.units);
+        let numbers = match on_node.of {
+            NodeOf::Kinesis => kinesis_rows::numbers(&row.field, row.units),
+            NodeOf::Glia => glia_rows::numbers(&row.field),
+        };
         let (_, changed) = number_box::show(ui, id, &mut value, &numbers, None);
         if let Some(units) = row.units {
             kinesis_rows::unit_sign(ui, units);
         }
-        let on = RichText::new(format!("on {}", kinesis.name)).italics();
+        let on = RichText::new(format!("on {}", on_node.name)).italics();
         ui.add(egui::Label::new(on.small().weak()).truncate())
             .on_hover_text(format!(
                 "The same value as on {}: change it here or there. Drop a Signal or type a \
                  formula, and that counts instead, in this Synapse only.",
-                kinesis.name
+                on_node.name
             ));
-        if changed {
-            self.edit_kinesis_on(model, |kinesis| {
+        if !changed {
+            return;
+        }
+        match on_node.of {
+            NodeOf::Kinesis => self.edit_kinesis_on(model, |kinesis| {
                 if let Some(number) = kinesis.value_mut(&row.field) {
                     *number = value;
                 }
-            });
+            }),
+            NodeOf::Glia => self.edit_glia_on(model, |glia| {
+                if let Some(number) = glia.value_mut(&row.field) {
+                    *number = value;
+                }
+            }),
         }
     }
 

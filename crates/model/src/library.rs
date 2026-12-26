@@ -1,5 +1,5 @@
 //! What the user made, in memory, by id. Only the Vizlets in use are here in full, with the
-//! Synapses, Engrams, Kineses and NeuroNodes their graphs refer to; of the others there is only a
+//! Synapses, Engrams, Kineses, Glias and NeuroNodes their graphs refer to; of the others there is only a
 //! [`VizletSummary`] (D77).
 
 use std::collections::HashMap;
@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 
 use crate::{
-    Engram, EngramId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId, NodeKind, Part,
-    SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
+    Engram, EngramId, Glia, GliaId, Kinesis, KinesisId, NameError, NeuroNode, NeuroNodeId,
+    NodeKind, Part, SavedPlugin, Synapse, SynapseId, Vizlet, VizletId, checked_name, free_name,
 };
 
 /// Every Vizlet there is, and everything the graphs of the loaded ones can refer to. Nothing here
@@ -18,6 +18,7 @@ pub struct Library {
     synapses: HashMap<SynapseId, Synapse>,
     engrams: HashMap<EngramId, Engram>,
     kineses: HashMap<KinesisId, Kinesis>,
+    glias: HashMap<GliaId, Glia>,
     neuronodes: HashMap<NeuroNodeId, NeuroNode>,
     /// The loaded ones.
     vizlets: HashMap<VizletId, Vizlet>,
@@ -31,6 +32,7 @@ pub enum Item {
     Synapse(Synapse),
     Engram(Engram),
     Kinesis(Kinesis),
+    Glia(Glia),
     NeuroNode(NeuroNode),
     Vizlet(Vizlet),
 }
@@ -44,7 +46,7 @@ pub struct VizletSummary {
     pub open_at_start: bool,
 }
 
-/// A Vizlet with the Synapses, Engrams, Kineses and NeuroNodes of its graph: what is saved, and read back,
+/// A Vizlet with the Synapses, Engrams, Kineses, Glias and NeuroNodes of its graph: what is saved, and read back,
 /// as one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WholeVizlet {
@@ -52,6 +54,7 @@ pub struct WholeVizlet {
     pub synapses: Vec<Synapse>,
     pub engrams: Vec<Engram>,
     pub kineses: Vec<Kinesis>,
+    pub glias: Vec<Glia>,
     pub neuronodes: Vec<NeuroNode>,
 }
 
@@ -79,6 +82,11 @@ impl WholeVizlet {
             let old = NodeKind::Kinesis(kinesis.id);
             kinesis.id = KinesisId::generate();
             new_ids.insert(old, NodeKind::Kinesis(kinesis.id));
+        }
+        for glia in &mut copy.glias {
+            let old = NodeKind::Glia(glia.id);
+            glia.id = GliaId::generate();
+            new_ids.insert(old, NodeKind::Glia(glia.id));
         }
         for neuronode in &mut copy.neuronodes {
             let old = NodeKind::NeuroNode(neuronode.id);
@@ -121,6 +129,11 @@ impl Library {
         self.kineses.insert(kinesis.id(), kinesis);
     }
 
+    /// Adds a Glia, replacing one with the same id.
+    pub fn insert_glia(&mut self, glia: Glia) {
+        self.glias.insert(glia.id(), glia);
+    }
+
     /// Adds a NeuroNode, replacing one with the same id.
     pub fn insert_neuronode(&mut self, neuronode: NeuroNode) {
         self.neuronodes.insert(neuronode.id(), neuronode);
@@ -143,6 +156,9 @@ impl Library {
         for kinesis in whole.kineses {
             self.insert_kinesis(kinesis);
         }
+        for glia in whole.glias {
+            self.insert_glia(glia);
+        }
         for neuronode in whole.neuronodes {
             self.insert_neuronode(neuronode);
         }
@@ -164,7 +180,7 @@ impl Library {
         self.not_loaded.insert(id, summary);
     }
 
-    /// Deletes a Vizlet, with the Synapses, Engrams, Kineses and NeuroNodes of its graph. Returns whether
+    /// Deletes a Vizlet, with the Synapses, Engrams, Kineses, Glias and NeuroNodes of its graph. Returns whether
     /// it was here.
     pub fn remove_vizlet(&mut self, id: VizletId) -> bool {
         if self.not_loaded.remove(&id).is_some() {
@@ -190,6 +206,9 @@ impl Library {
                 NodeKind::Kinesis(id) => {
                     self.kineses.remove(id);
                 }
+                NodeKind::Glia(id) => {
+                    self.glias.remove(id);
+                }
                 NodeKind::NeuroNode(id) => {
                     self.neuronodes.remove(id);
                 }
@@ -209,6 +228,10 @@ impl Library {
         self.kineses.get(&id)
     }
 
+    pub fn glia(&self, id: GliaId) -> Option<&Glia> {
+        self.glias.get(&id)
+    }
+
     pub fn neuronode(&self, id: NeuroNodeId) -> Option<&NeuroNode> {
         self.neuronodes.get(&id)
     }
@@ -226,6 +249,7 @@ impl Library {
             synapses: Vec::new(),
             engrams: Vec::new(),
             kineses: Vec::new(),
+            glias: Vec::new(),
             neuronodes: Vec::new(),
         };
         for node in whole.vizlet.graph.nodes() {
@@ -234,6 +258,7 @@ impl Library {
                 NodeKind::Synapse(id) => whole.synapses.extend(self.synapse(*id).cloned()),
                 NodeKind::Engram(id) => whole.engrams.extend(self.engram(*id).cloned()),
                 NodeKind::Kinesis(id) => whole.kineses.extend(self.kinesis(*id).cloned()),
+                NodeKind::Glia(id) => whole.glias.extend(self.glia(*id).cloned()),
                 NodeKind::NeuroNode(id) => {
                     whole.neuronodes.extend(self.neuronode(*id).cloned());
                 }
@@ -262,7 +287,7 @@ impl Library {
         vizlet
     }
 
-    /// The Synapse, Engram, Kinesis, NeuroNode or plugin's node a node is, as it would be saved by
+    /// The Synapse, Engram, Kinesis, Glia, NeuroNode or plugin's node a node is, as it would be saved by
     /// itself; `None` for a device's.
     pub fn part(&self, node: &NodeKind) -> Option<Part> {
         match node {
@@ -273,6 +298,7 @@ impl Library {
             NodeKind::Synapse(id) => self.synapse(*id).cloned().map(Part::Synapse),
             NodeKind::Engram(id) => self.engram(*id).cloned().map(Part::Engram),
             NodeKind::Kinesis(id) => self.kinesis(*id).cloned().map(Part::Kinesis),
+            NodeKind::Glia(id) => self.glia(*id).cloned().map(Part::Glia),
             NodeKind::NeuroNode(id) => self.neuronode(*id).cloned().map(Part::NeuroNode),
         }
     }
@@ -285,6 +311,7 @@ impl Library {
             Item::Synapse(synapse) => NodeKind::Synapse(synapse.id()),
             Item::Engram(engram) => NodeKind::Engram(engram.id()),
             Item::Kinesis(kinesis) => NodeKind::Kinesis(kinesis.id()),
+            Item::Glia(glia) => NodeKind::Glia(glia.id()),
             Item::NeuroNode(neuronode) => NodeKind::NeuroNode(neuronode.id()),
         };
         self.vizlets

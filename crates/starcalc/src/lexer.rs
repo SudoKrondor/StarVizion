@@ -52,6 +52,7 @@ impl TokenKind {
             Self::Name(_) => "a name",
             Self::Field(FieldOwner::Engram, _) => "an Engram's value",
             Self::Field(FieldOwner::Kinesis, _) => "a Kinesis's value",
+            Self::Field(FieldOwner::Glia, _) => "a Glia's value",
             Self::Plus => "`+`",
             Self::Minus => "`-`",
             Self::Star => "`*`",
@@ -174,7 +175,8 @@ impl Lexer<'_> {
         })
     }
 
-    /// `engram.<name>` or `kinesis.<name>`, the only names a `.` may follow (D33, D69). The lexer
+    /// `engram.<name>`, `kinesis.<name>` or `glia.<name>`, the only names a `.` may follow (D33,
+    /// D69, D70). The lexer
     /// is at the `.`.
     fn field(&mut self, name: &str, start: usize) -> Result<TokenKind, ParseError> {
         self.pos += 1;
@@ -315,6 +317,8 @@ pub enum FieldOwner {
     Engram,
     /// The Kinesis plugged into the Synapse: `kinesis.PositionX`.
     Kinesis,
+    /// The Glia plugged into the Synapse: `glia.Opacity`.
+    Glia,
 }
 
 impl FieldOwner {
@@ -323,11 +327,12 @@ impl FieldOwner {
         match self {
             Self::Engram => "engram",
             Self::Kinesis => "kinesis",
+            Self::Glia => "glia",
         }
     }
 
     pub(crate) fn named(name: &str) -> Option<FieldOwner> {
-        [Self::Engram, Self::Kinesis]
+        [Self::Engram, Self::Kinesis, Self::Glia]
             .into_iter()
             .find(|owner| owner.name() == name)
     }
@@ -337,6 +342,7 @@ impl FieldOwner {
         match self {
             Self::Engram => "engram.Width",
             Self::Kinesis => "kinesis.PositionX",
+            Self::Glia => "glia.Opacity",
         }
     }
 }
@@ -601,12 +607,14 @@ mod tests {
     #[test]
     fn engram_and_kinesis_fields() {
         assert_eq!(
-            kinds("engram.Width*kinesis._x2 engram"),
+            kinds("engram.Width*kinesis._x2 engram-glia.Opacity"),
             [
                 TokenKind::Field(FieldOwner::Engram, "Width".to_owned()),
                 TokenKind::Star,
                 TokenKind::Field(FieldOwner::Kinesis, "_x2".to_owned()),
                 name("engram"),
+                TokenKind::Minus,
+                TokenKind::Field(FieldOwner::Glia, "Opacity".to_owned()),
             ]
         );
         let spans: Vec<Span> = tokenize("1 + engram.Length")
@@ -628,6 +636,7 @@ mod tests {
             ("engram.", missing(FieldOwner::Engram), 0, 7),
             ("engram. Width", missing(FieldOwner::Engram), 0, 7),
             ("kinesis.2", missing(FieldOwner::Kinesis), 0, 8),
+            ("glia.", missing(FieldOwner::Glia), 0, 5),
         ];
         for (source, kind, start, end) in cases {
             assert_eq!(lex_error(source), (kind, Span::new(start, end)), "{source}");

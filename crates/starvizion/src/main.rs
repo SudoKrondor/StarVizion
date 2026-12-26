@@ -22,6 +22,7 @@ mod engram_formulas;
 mod engram_rows;
 mod folders;
 mod fonts;
+mod glia_rows;
 mod graph_editor;
 mod graph_view;
 mod history;

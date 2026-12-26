@@ -2179,6 +2179,59 @@ mod tests {
     }
 
     #[test]
+    fn a_glias_opacity_and_its_switch_are_undone_and_redone() {
+        let mut bench = Bench::new("undo-glia");
+        let id = bench.vizlet();
+        bench.click("+ Glia");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let glia = |bench: &Bench| {
+            let whole = bench.app.library.whole_vizlet(id).unwrap();
+            whole.glias[0].clone()
+        };
+        let before = glia(&bench);
+        assert_eq!(before.name, "New Glia");
+        let mut after = before.clone();
+        after.set_in_synapse("Opacity", true);
+        after.opacity = 0.25;
+        bench.app.gestures.single();
+        bench.app.library.insert_glia(after.clone());
+        bench
+            .app
+            .library_changed(vec![Item::Glia(after.clone())], By::User);
+        bench.frame(Vec::new());
+        bench.app.go(Way::Undo);
+        assert_eq!(glia(&bench), before);
+        bench.app.go(Way::Redo);
+        assert_eq!(glia(&bench), after);
+    }
+
+    #[test]
+    fn a_glia_saved_to_the_library_is_there_after_a_restart() {
+        let mut bench = Bench::new("library-glia");
+        let id = bench.vizlet();
+        bench.click("+ Glia");
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.click("Library · Selected Node · Vizlet Window");
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let node = graph.nodes()[0].id;
+        bench.app.graph_editor.show_node(id, node);
+        bench.frame(Vec::new());
+        bench.click("Save to Library");
+
+        bench.restart();
+        let saved = bench.app.user_library.saved();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(
+            (saved[0].kind, saved[0].name.as_str()),
+            (SavedKind::Glia, "New Glia")
+        );
+        let card = saved[0].clone();
+        bench.app.panel_action(PanelAction::Use(card));
+        bench.until(Bench::is_idle);
+        assert_eq!(bench.nodes(id).len(), 2);
+    }
+
+    #[test]
     fn a_list_settings_switch_and_its_two_pickers_are_undone_and_redone() {
         let mut bench = Bench::new("undo-list");
         let id = bench.vizlet();

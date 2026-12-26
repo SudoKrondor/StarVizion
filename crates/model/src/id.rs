@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-// WHY: six ids with the same shape but different meanings; a macro keeps them identical without
+// WHY: seven ids with the same shape but different meanings; a macro keeps them identical without
 // letting one be passed where another is expected.
 macro_rules! item_id {
     ($(#[$doc:meta])* $name:ident) => {
@@ -42,6 +42,10 @@ item_id!(
 item_id!(
     /// A Kinesis's id.
     KinesisId
+);
+item_id!(
+    /// A Glia's id.
+    GliaId
 );
 item_id!(
     /// A NeuroNode's id.

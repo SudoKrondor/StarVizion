@@ -63,16 +63,16 @@ pub struct Local {
 
 /// What a Synapse changes on the Engrams wired into it: one StarCalc formula per slot, `None`
 /// (blank) keeping the Engram's own value (D33). An Engram's own property is changed only while
-/// its In Synapse switch is on ([`crate::Engram::in_synapse`]), and so is one of its Kinesis's.
+/// its In Synapse switch is on ([`crate::Engram::in_synapse`]), and so is one of its Kinesis's or
+/// its Glia's.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Slots {
     pub color: Option<String>,
     pub glow: Option<String>,
-    pub opacity: Option<String>,
     /// A Text box's words, such as `Chat` from a text Signal.
     pub text: Option<String>,
-    /// The Engram's other properties and the Kinesis's by name, such as `Width`, `Canvas` or
-    /// `PositionX`. Only filled ones are kept.
+    /// The Engram's other properties, the Kinesis's and the Glia's by name, such as `Width`,
+    /// `Canvas`, `PositionX` or `Opacity`. Only filled ones are kept.
     pub settings: Vec<SettingSlot>,
     /// The Signals and values plugged onto the rows of the Synapse properties box (D48). A row
     /// can have several, first the one that drives it while it has no formula of its own.
@@ -94,7 +94,6 @@ pub struct RowInput {
 /// shape setting goes by its own name.
 pub const FIELD_COLOUR: &str = "Colour";
 pub const FIELD_GLOW: &str = "Glow";
-pub const FIELD_OPACITY: &str = "Opacity";
 /// A Text box's words.
 pub const FIELD_TEXT: &str = "Text";
 /// A Text canvas's words, which only a formula gives.
@@ -144,7 +143,6 @@ impl Slots {
         match field {
             FIELD_COLOUR => self.color.as_deref(),
             FIELD_GLOW => self.glow.as_deref(),
-            FIELD_OPACITY => self.opacity.as_deref(),
             FIELD_TEXT => self.text.as_deref(),
             setting => self.setting(setting),
         }
@@ -156,7 +154,6 @@ impl Slots {
         let slot = match field {
             FIELD_COLOUR => &mut self.color,
             FIELD_GLOW => &mut self.glow,
-            FIELD_OPACITY => &mut self.opacity,
             FIELD_TEXT => &mut self.text,
             setting => return self.set_setting(setting, formula.unwrap_or_default()),
         };

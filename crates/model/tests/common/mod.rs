@@ -109,6 +109,7 @@ impl StickDot {
             synapses: vec![self.synapse.clone()],
             engrams: vec![self.engram.clone()],
             kineses: Vec::new(),
+            glias: Vec::new(),
             neuronodes: vec![self.neuronode.clone()],
         }
     }
@@ -119,7 +120,6 @@ impl StickDot {
 fn orange_bar() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x88, 0x00);
     let mut look = Look::solid(orange);
-    look.opacity = 0.9;
     look.glow = 0.1;
     look.edge_line = 1.5;
     look.fill_alpha = 0.75;

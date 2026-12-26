@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::point::{self, Coordinate, Point};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OPACITY,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, KINESIS_PROPERTIES, PRESETS,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
+    FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES, KINESIS_PROPERTIES, PRESETS,
     Preset, Rgba,
 };
 
@@ -315,8 +315,6 @@ pub struct Look {
     pub outline_color: Option<Rgba>,
     /// 0.0 (invisible) to 1.0.
     pub outline_alpha: f64,
-    /// 0.0 (invisible) to 1.0: the resting value a Synapse's Opacity slot changes.
-    pub opacity: f64,
     pub shown: bool,
     pub glow: f64,
     pub glow_color: Rgba,
@@ -812,7 +810,7 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
     if !starts || !letters.all(|letter| letter.is_ascii_alphanumeric() || letter == '_') {
         return Err(ValueNameError::NotAName(name.to_owned()));
     }
-    let common = [FIELD_GLOW, FIELD_OPACITY, FIELD_TEXT, FIELD_CANVAS];
+    let common = [FIELD_GLOW, FIELD_TEXT, FIELD_CANVAS];
     let in_the_formula = ["x", "y", "t"];
     let is_point = point::line_point(name).is_some() || point::path_point(name).is_some();
     // WHY: a Synapse has one row for all its Engrams' properties of a name, and a number cannot share
@@ -824,6 +822,7 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
     let taken = LOOK_PROPERTIES.contains(&name)
         || LIST_PROPERTIES.contains(&name)
         || KINESIS_PROPERTIES.contains(&name)
+        || GLIA_PROPERTIES.contains(&name)
         || common.contains(&name)
         || in_the_formula.contains(&name)
         || is_point
@@ -981,7 +980,6 @@ impl Look {
             dash_spacing: Look::DASH_SPACING,
             outline_color: None,
             outline_alpha: 1.0,
-            opacity: 1.0,
             shown: true,
             glow: 0.0,
             glow_color: color,
@@ -1289,7 +1287,7 @@ mod tests {
             Preset::named("Circle").unwrap(),
             Look::solid(Rgba::BLACK),
         );
-        engram.look.opacity = 0.5;
+        engram.look.fill_alpha = 0.5;
 
         engram.apply_preset(Preset::named("Bar").unwrap());
 
@@ -1297,7 +1295,7 @@ mod tests {
         assert_eq!(engram.preset(), "Bar");
         assert_eq!(engram.setting("Width"), Some(SettingValue::Number(100.0)));
         assert_eq!(engram.setting("Height"), Some(SettingValue::Number(10.0)));
-        assert_eq!(engram.look.opacity, 0.5);
+        assert_eq!(engram.look.fill_alpha, 0.5);
     }
 
     #[test]

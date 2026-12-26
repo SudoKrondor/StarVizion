@@ -47,6 +47,7 @@ impl Shelf {
             SavedKind::Synapse
             | SavedKind::Engram
             | SavedKind::Kinesis
+            | SavedKind::Glia
             | SavedKind::NeuroNode
             | SavedKind::Plugin => Shelf::Nodes,
         }
@@ -88,6 +89,7 @@ fn templates(plugins: &[&Description]) -> Vec<Part> {
     let nodes = [
         (NewNode::Synapse, "Synapse"),
         (NewNode::Kinesis, "Kinesis"),
+        (NewNode::Glia, "Glia"),
         (NewNode::NeuroNode, "NeuroNode"),
     ];
     let nodes = nodes.map(|(new, name)| new_part(new).copy(name));
@@ -355,6 +357,7 @@ fn word_of(kind: SavedKind) -> &'static str {
         SavedKind::Synapse => "Synapse",
         SavedKind::Engram => "Engram",
         SavedKind::Kinesis => "Kinesis",
+        SavedKind::Glia => "Glia",
         SavedKind::NeuroNode => "NeuroNode",
         SavedKind::Plugin => "Plugin",
     }
@@ -380,6 +383,7 @@ fn what_it_does(kind: SavedKind) -> Option<&'static str> {
         SavedKind::Vizlet | SavedKind::Engram => None,
         SavedKind::Synapse => Some("Signals change a drawing"),
         SavedKind::Kinesis => Some("Places, turns and scales a drawing"),
+        SavedKind::Glia => Some("Gives a drawing its effects"),
         SavedKind::NeuroNode => Some("Puts drawings into the Vizlet"),
         SavedKind::Plugin => Some("Data from a program, read by name in formulas"),
     }

@@ -13,11 +13,11 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
-    DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
-    Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
-    OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved,
-    SavedKind, SavedPlugin, Section, Shadow, SignalKind, SignalNaming, Slots, Synapse, Units,
-    ValueType, WholeVizlet, list_options,
+    DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize,
+    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId,
+    NodeKind, OutlineAlign, OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset,
+    Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, Shadow, SignalKind, SignalNaming,
+    Slots, Synapse, Units, ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -109,6 +109,7 @@ fn everything() -> WholeVizlet {
         whole.engrams.push(engram);
     }
     whole.kineses.push(with_a_kinesis(graph, &library));
+    whole.glias.push(with_a_glia(graph, &library));
     with_another_device(graph);
     whole
 }
@@ -141,6 +142,31 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
     graph.connect(from, socket, library).unwrap();
     assert_eq!(graph.kinesis_on(socket.node), Some(node));
     kinesis
+}
+
+/// Plugs a Glia with its opacity on and set into the first Synapse of `graph`.
+fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
+    let mut glia = Glia::new("Faint");
+    glia.opacity = 0.375;
+    glia.set_in_synapse("Opacity", true);
+    let at = GraphPosition { x: 3.0, y: 4.0 };
+    let node = graph
+        .add_node(NodeKind::Glia(glia.id()), at, library)
+        .unwrap();
+    graph.toggle_section(node, Section::Blending).unwrap();
+    let mut nodes = graph.nodes().iter();
+    let synapse = nodes.find(|node| matches!(node.kind, NodeKind::Synapse(_)));
+    let socket = Endpoint {
+        node: synapse.unwrap().id,
+        port: Port::Glia,
+    };
+    let from = Endpoint {
+        node,
+        port: Port::Fixed,
+    };
+    graph.connect(from, socket, library).unwrap();
+    assert_eq!(graph.glia_on(socket.node), Some(node));
+    glia
 }
 
 /// Puts another device in the place of the stick, its one line matched by hand and a Signal named.
@@ -380,9 +406,21 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// Takes back what the scripts for Kinesis effects and for Plugin nodes did to the tables; the
-/// Vizlets saved have neither.
+/// Takes back what the script for Glia did to the tables; the Vizlets saved have none.
+const BEFORE_GLIA: &str = "
+    DROP TABLE glia_in_synapse;
+    DROP TABLE glias;
+    ALTER TABLE engrams ADD COLUMN opacity REAL NOT NULL DEFAULT 1;
+    DELETE FROM upgrades WHERE name = '0016__glia';
+";
+
+/// Takes back what the scripts for Glia, Kinesis effects and Plugin nodes did to the tables; the
+/// Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    DROP TABLE glia_in_synapse;
+    DROP TABLE glias;
+    ALTER TABLE engrams ADD COLUMN opacity REAL NOT NULL DEFAULT 1;
+    DELETE FROM upgrades WHERE name = '0016__glia';
     ALTER TABLE kineses DROP COLUMN typewriter;
     ALTER TABLE kineses DROP COLUMN fade_in;
     ALTER TABLE kineses DROP COLUMN wave;
@@ -572,7 +610,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let second_object = size.add_object();
     let slots = &mut size.slots;
     slots.set_setting("Width", "Wide");
-    slots.opacity = Some("(Speed ? 1 : 0)".to_owned());
+    slots.set_formula("Opacity", Some("(Speed ? 1 : 0)"));
     slots.glow = Some("Turn * 90".to_owned());
     slots.rows = vec![
         on_row("Width", inputs[0]),
@@ -649,7 +687,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     assert_eq!(left, [inputs[0]]);
     assert_eq!(after.slots.rows, [on_row("Width", inputs[0])]);
     assert_eq!(after.slots.setting("Width"), Some("Wide"));
-    assert_eq!(after.slots.opacity, None, "StarVizion made it");
+    assert_eq!(after.slots.formula("Opacity"), None, "StarVizion made it");
     let typed = after.slots.glow.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
@@ -664,6 +702,7 @@ fn a_text_of_layout_14_loses_its_typewriter_and_still_loads() {
     whole.engrams[0].apply_preset(Preset::named("Text box").unwrap());
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GLIA).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE kineses DROP COLUMN typewriter;
@@ -955,7 +994,10 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     let slots = &mut synapse.slots;
     slots.set_formula("X", Some("X * VizletWidth"));
     slots.set_formula("Y", Some("quarter"));
-    slots.opacity = Some("VizletWidth_2 / VizletWidth_10 + VizletHeight".to_owned());
+    slots.set_formula(
+        "Opacity",
+        Some("VizletWidth_2 / VizletWidth_10 + VizletHeight"),
+    );
     slots.set_formula("Rotation", Some("engram.Rea + Read*2"));
     slots.rows = vec![
         on_row("X", on_a_row),
@@ -1006,7 +1048,7 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     let left: Vec<PinId> = after.inputs().iter().map(|input| input.id()).collect();
     assert_eq!(left, [on_a_row, read, through]);
     let slots = &mut expected.synapses[0].slots;
-    slots.opacity = Some("VizletWidth / VizletWidth + VizletHeight".to_owned());
+    slots.set_formula("Opacity", Some("VizletWidth / VizletWidth + VizletHeight"));
     slots.rows = vec![
         on_row("PositionX", on_a_row),
         on_row("Rotation", read),

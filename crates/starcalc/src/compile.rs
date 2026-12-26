@@ -339,7 +339,8 @@ impl Checker<'_> {
         Err(CompileError::new(kind, span))
     }
 
-    /// `engram.<name>` or `kinesis.<name>`: a value the slot's Engram or the Kinesis came in with.
+    /// `engram.<name>`, `kinesis.<name>` or `glia.<name>`: a value the slot's Engram, the Kinesis or
+    /// the Glia came in with.
     fn field(&self, owner: FieldOwner, field: String, span: Span) -> Checked {
         if !self.in_slot {
             return Err(CompileError::new(
@@ -374,6 +375,8 @@ impl Checker<'_> {
                 let meant = meant.take(2).map(str::to_owned).collect();
                 CompileErrorKind::UnknownKinesisField { found, meant }
             }
+            FieldOwner::Glia if names().next().is_none() => CompileErrorKind::NoGlia(found),
+            FieldOwner::Glia => CompileErrorKind::UnknownGliaField(found),
         }
     }
 
@@ -1084,6 +1087,30 @@ mod tests {
         assert_eq!(
             error_in("kinesis.Rotation", &context, Expect::Any).0,
             K::OutsideSlot(FieldOwner::Kinesis)
+        );
+    }
+
+    #[test]
+    fn a_glia_is_read_like_a_kinesis_and_says_when_it_is_not_there() {
+        let mut context = synapse_with_engram_fields();
+        let slot = Expect::Slot(Number);
+        let said = |source: &str, context: &Context| error_in(source, context, slot).0.to_string();
+        assert_eq!(
+            said("glia.Opacity", &context),
+            "`glia.Opacity` needs a Glia on this Synapse"
+        );
+        context
+            .add_field(FieldOwner::Glia, "Opacity", Number)
+            .unwrap();
+        assert!(compile("glia.Opacity / 2", &context, slot).is_ok());
+        assert_eq!(said("glia.Glow", &context), "a Glia has no `Glow`");
+        assert_eq!(
+            said("glia.opacity", &context),
+            "a Glia has no `opacity`; did you mean `glia.Opacity`?"
+        );
+        assert_eq!(
+            said("engram.Opacity", &context),
+            "no Engram on this Synapse has `Opacity`"
         );
     }
 

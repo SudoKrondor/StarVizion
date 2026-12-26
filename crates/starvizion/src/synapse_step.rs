@@ -6,7 +6,8 @@
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal, Synapse, Text,
+    Engram, FIELD_OPACITY, Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal,
+    Synapse, Text,
 };
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
@@ -19,7 +20,9 @@ use crate::engram_formulas::EngramFormulas;
 use crate::placement::Placement;
 use crate::plugins::{Plugins, ReadItem};
 use crate::signal_table::{OnPort, SignalTable};
-use crate::synapse_check::{self, EngramField, FieldKind, PluginInput, SynapseCheck, filled_slots};
+use crate::synapse_check::{
+    self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
+};
 use crate::vizlet_picture::DrawnEngram;
 
 /// What inputs read: the devices' Signals and the plugins, as they are now.
@@ -57,6 +60,8 @@ pub struct Step {
     synapse: Synapse,
     /// The one plugged into it.
     kinesis: Option<Kinesis>,
+    /// The one plugged into it.
+    glia: Option<Glia>,
     fields: Vec<EngramField>,
     /// The items of its plugins it reads, after its own inputs.
     plugins: Vec<PluginInput>,
@@ -111,12 +116,12 @@ impl EngramSource {
 }
 
 impl Step {
-    /// A step that has not run, of `synapse` with `kinesis` plugged in, reading the items `read`
-    /// of its plugins. `sources` gives one source per input of `synapse`, `done` the steps before
+    /// A step that has not run, of `synapse` with the Kinesis and Glia of `plugged` plugged in,
+    /// reading the items `read` of its plugins. `sources` gives one source per input of `synapse`, `done` the steps before
     /// it. `previous` is the same node's step before an edit: if nothing it runs changed, what its
     /// formulas remember is kept.
     pub fn new(
-        (synapse, kinesis, read): (&Synapse, Option<&Kinesis>, Vec<ReadItem>),
+        (synapse, plugged, read): (&Synapse, PluggedNodes, Vec<ReadItem>),
         sources: Vec<InputSource>,
         incoming: Vec<EngramSource>,
         done: &[Step],
@@ -127,7 +132,7 @@ impl Step {
             .map(|source| source.engram(done).clone())
             .collect();
         let engrams = outgoing.iter().map(|drawn| &drawn.engram);
-        let fields = synapse_check::engram_fields(engrams, kinesis);
+        let fields = synapse_check::engram_fields(engrams, plugged);
         let mut inputs: Vec<Input> = synapse
             .inputs()
             .iter()
@@ -182,9 +187,11 @@ impl Step {
             .collect();
         let formulas = outgoing.iter();
         let formulas = formulas.map(|drawn| EngramFormulas::new(&drawn.engram));
+        let (kinesis, glia) = plugged.owned();
         Step {
             synapse: synapse.clone(),
-            kinesis: kinesis.cloned(),
+            kinesis,
+            glia,
             fields,
             plugins,
             check,
@@ -260,7 +267,7 @@ impl Step {
             engrams.extend(
                 self.fields
                     .iter()
-                    .map(|field| incoming_value(field, drawn, self.kinesis.as_ref())),
+                    .map(|field| incoming_value(field, drawn, self.plugged())),
             );
         }
         let _span = tracing::warn_span!("Synapse", name = %self.synapse.name).entered();
@@ -275,11 +282,14 @@ impl Step {
         let formulas = self.outgoing.iter_mut().zip(&mut self.formulas);
         for (index, (source, (out, formulas))) in self.incoming.iter().zip(formulas).enumerate() {
             let incoming = source.engram(done);
-            let kinesis = self.kinesis.as_ref();
+            let plugged = PluggedNodes {
+                kinesis: self.kinesis.as_ref(),
+                glia: self.glia.as_ref(),
+            };
             let fields = self.fields.iter().zip(&self.slot_of_field);
             let values = fields.map(|(field, slot)| {
                 let takes =
-                    synapse_check::engram_takes(field.kind.name(), &incoming.engram, kinesis);
+                    synapse_check::engram_takes(field.kind.name(), &incoming.engram, plugged);
                 let slot = slot.filter(|_| takes);
                 (
                     &field.kind,
@@ -295,18 +305,20 @@ impl Step {
                 custom.trace(&out.engram, size);
             }
             changed |= rewritten;
-            let Some(kinesis) = kinesis else {
-                changed |= assign(&mut out.place, incoming.place);
-                changed |= assign(&mut out.moved, incoming.moved);
-                changed |= assign(&mut out.effects, incoming.effects);
-                continue;
-            };
             let driven = |name: &str| {
                 let mut values = values.clone();
                 match values.find(|(field, _)| field.name() == name)?.1 {
                     Some(Value::Number(number)) => Some(number),
                     _ => None,
                 }
+            };
+            let opacity = incoming.opacity * glia_opacity(plugged.glia, driven);
+            changed |= assign(&mut out.opacity, opacity);
+            let Some(kinesis) = plugged.kinesis else {
+                changed |= assign(&mut out.place, incoming.place);
+                changed |= assign(&mut out.moved, incoming.moved);
+                changed |= assign(&mut out.effects, incoming.effects);
+                continue;
             };
             let place = Placement::of(kinesis, size, driven);
             let effects = Effects::of(kinesis, driven);
@@ -369,13 +381,18 @@ impl Step {
         })
     }
 
-    /// Whether the Kinesis or Engrams here have the property called `name`, all with its In Synapse
-    /// switch off.
+    fn plugged(&self) -> PluggedNodes<'_> {
+        PluggedNodes {
+            kinesis: self.kinesis.as_ref(),
+            glia: self.glia.as_ref(),
+        }
+    }
+
+    /// Whether the Kinesis, the Glia or the Engrams here have the property called `name`, all with
+    /// its In Synapse switch off.
     fn is_switched_off(&self, name: &str) -> bool {
-        if let Some(kinesis) = &self.kinesis
-            && kinesis.value(name).is_some()
-        {
-            return !kinesis.in_synapse(name);
+        if let Some(on) = self.plugged().in_synapse(name) {
+            return !on;
         }
         let mut having = (self.outgoing.iter())
             .map(|drawn| &drawn.engram)
@@ -385,7 +402,7 @@ impl Step {
     }
 
     fn takes(&self, name: &str, engram: &Engram) -> bool {
-        synapse_check::engram_takes(name, engram, self.kinesis.as_ref())
+        synapse_check::engram_takes(name, engram, self.plugged())
     }
 
     fn slot_problems(&self) -> Vec<String> {
@@ -527,18 +544,30 @@ fn default_value(source: &str, value_type: ValueType) -> HeldValue {
     HeldValue::of(state.output(0))
 }
 
-/// The value `drawn` comes in with, as a formula reads it; for a field of the Kinesis, the number
-/// on the Kinesis itself, in its own units, so `PositionX = kinesis.PositionX` never moves
-/// anything.
+/// How solid `glia` makes a drawing: its Opacity while that is switched on, `driven` if a formula
+/// gives one, else the number on the Glia; solid without a Glia or with Opacity off.
+fn glia_opacity(glia: Option<&Glia>, driven: impl Fn(&str) -> Option<f64>) -> f64 {
+    match glia {
+        Some(glia) if glia.in_synapse(FIELD_OPACITY) => {
+            // WHY: an axis goes from -1 to 1; a drawing is no more solid than solid.
+            driven(FIELD_OPACITY).map_or(glia.opacity, |opacity| opacity.clamp(0.0, 1.0))
+        }
+        _ => 1.0,
+    }
+}
+
+/// The value `drawn` comes in with, as a formula reads it; for a field of the Kinesis or the Glia,
+/// the number on that node itself, in its own units, so `PositionX = kinesis.PositionX` never
+/// moves anything.
 fn incoming_value<'a>(
     field: &EngramField,
     drawn: &'a DrawnEngram,
-    kinesis: Option<&Kinesis>,
+    plugged: PluggedNodes,
 ) -> EngramValue<'a> {
     let engram = &drawn.engram;
     let look = &engram.look;
     let value = match &field.kind {
-        FieldKind::Kinesis(name) => match kinesis.and_then(|kinesis| kinesis.value(name)) {
+        FieldKind::Kinesis(name) | FieldKind::Glia(name) => match plugged.value(name) {
             Some(number) => Value::Number(number),
             None => return EngramValue::Missing,
         },
@@ -547,7 +576,6 @@ fn incoming_value<'a>(
             Paint::Gradient(_) => return EngramValue::Gradient,
         },
         FieldKind::Glow => Value::Number(look.glow),
-        FieldKind::Opacity => Value::Number(look.opacity),
         FieldKind::Text => match engram.shape() {
             Shape::TextBox(text) => Value::Text(&text.content),
             _ => return EngramValue::Missing,
@@ -612,10 +640,9 @@ fn write_field(
     };
     let (look, stored) = (&mut out.engram.look, &incoming.engram.look);
     match field {
-        // WHY: they place the Engram together, once all of them are known.
-        FieldKind::Kinesis(_) => false,
+        // WHY: they place and fade the drawing together, once all of them are known.
+        FieldKind::Kinesis(_) | FieldKind::Glia(_) => false,
         FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
-        FieldKind::Opacity => assign(&mut look.opacity, number.unwrap_or(stored.opacity)),
         FieldKind::Colour => match colour {
             Some(colour) => assign(&mut look.color, Paint::Solid(colour)),
             _ if look.color == stored.color => false,

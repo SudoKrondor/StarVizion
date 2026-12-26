@@ -4,7 +4,7 @@
 use std::num::NonZeroU16;
 
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Kinesis,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, GraphError, GraphPosition, Kinesis,
     Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType, PluginNode, Port,
     Preset, Rgba, Section, SignalKind, Synapse, ValueType, Wire, button_group,
 };
@@ -768,4 +768,61 @@ fn a_kinesis_plugs_into_synapses_only_one_into_each() {
 
     bench.graph.remove_node(first).unwrap();
     assert_eq!(bench.graph.kinesis_on(takes), None);
+}
+
+#[test]
+fn a_glia_plugs_into_synapses_only_one_into_each_and_not_where_a_kinesis_goes() {
+    let mut bench = Bench::new();
+    let neuronode = bench.neuronode("Layer");
+    let takes = bench.synapse(Synapse::new("Faint"));
+    let bare = bench.synapse(Synapse::new("Bare"));
+    let [first, second] = ["First", "Second"].map(|name| {
+        let glia = Glia::new(name);
+        let kind = NodeKind::Glia(glia.id());
+        bench.library.insert_glia(glia);
+        bench.add(kind)
+    });
+    let fixed = |node| Endpoint {
+        node,
+        port: Port::Fixed,
+    };
+    let socket = |node| Endpoint {
+        node,
+        port: Port::Glia,
+    };
+
+    bench.connect(fixed(first), socket(takes)).unwrap();
+    bench.connect(fixed(first), socket(bare)).unwrap();
+    assert_eq!(bench.graph.glia_on(takes), Some(first));
+    assert_eq!(bench.graph.kinesis_on(takes), None);
+    let fed: Vec<NodeId> = bench.graph.synapses_of_glia(first).collect();
+    assert_eq!(fed, [takes, bare]);
+    assert_eq!(
+        bench.connect(fixed(second), socket(takes)),
+        Err(GraphError::InputTaken {
+            node: "Faint".to_owned()
+        })
+    );
+    let kinesis_socket = Endpoint {
+        node: takes,
+        port: Port::Kinesis,
+    };
+    for (to, input) in [
+        (kinesis_socket, PinType::Kinesis),
+        (fixed(neuronode), PinType::Object),
+    ] {
+        let refused = bench.connect(fixed(second), to);
+        assert_eq!(
+            refused,
+            Err(GraphError::TypeMismatch {
+                from: "Second".to_owned(),
+                to: bench.graph.label(to.node, &bench.library),
+                output: PinType::Glia,
+                input,
+            })
+        );
+    }
+
+    bench.graph.remove_node(first).unwrap();
+    assert_eq!(bench.graph.glia_on(takes), None);
 }

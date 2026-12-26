@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use starvizion_model::{
-    Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Graph, Kinesis, Library, NodeId,
-    NodeKind, PinId, PluginNode, Port, Synapse, Vizlet, VizletId, WindowSize, Wire,
+    Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Glia, Graph, Kinesis, Library,
+    NodeId, NodeKind, PinId, PluginNode, Port, Synapse, Vizlet, VizletId, WindowSize, Wire,
 };
 use starvizion_starcalc::{Clock, VizletSize};
 
@@ -19,7 +19,7 @@ use crate::effects::Player;
 use crate::engram_formulas;
 use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
-use crate::synapse_rows::kinesis_on;
+use crate::synapse_rows::plugged_on;
 use crate::synapse_step::{EngramSource, InputSource, Readings, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
@@ -86,6 +86,7 @@ enum Item {
     Synapse(Option<Synapse>),
     Engram(Option<Engram>),
     Kinesis(Option<Kinesis>),
+    Glia(Option<Glia>),
     NeuroNode { shown: bool },
 }
 
@@ -268,7 +269,7 @@ impl Program {
                 .collect();
             let old = old_steps.remove(&node);
             let read = plugins::read_by(graph, node, plugins);
-            let on_synapse = (synapse, kinesis_on(graph, node, library), read);
+            let on_synapse = (synapse, plugged_on(graph, node, library), read);
             let step = Step::new(on_synapse, inputs, incoming, &self.steps, old);
             self.steps.push(step);
             self.nodes.push(node);
@@ -352,6 +353,7 @@ impl Sources {
             NodeKind::Synapse(id) => Item::Synapse(library.synapse(*id).cloned()),
             NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
             NodeKind::Kinesis(id) => Item::Kinesis(library.kinesis(*id).cloned()),
+            NodeKind::Glia(id) => Item::Glia(library.glia(*id).cloned()),
             NodeKind::NeuroNode(id) => Item::NeuroNode {
                 shown: library.neuronode(*id).is_some_and(|layer| layer.shown),
             },
@@ -398,6 +400,7 @@ fn input_source(
             NodeKind::Plugin(_)
             | NodeKind::Engram(_)
             | NodeKind::Kinesis(_)
+            | NodeKind::Glia(_)
             | NodeKind::Synapse(_)
             | NodeKind::NeuroNode(_),
         )
@@ -427,8 +430,8 @@ mod tests {
     use eframe::egui::{Color32, Pos2, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        DeviceNode, GraphPosition, KINESIS_PROPERTIES, Look, NeuroNode, Preset, Rgba, SettingValue,
-        Units, ValueType, WindowPosition, WindowSettings,
+        DeviceNode, GLIA_PROPERTIES, GraphPosition, KINESIS_PROPERTIES, Look, NeuroNode, Preset,
+        Rgba, SettingValue, Units, ValueType, WindowPosition, WindowSettings,
     };
     use starvizion_render::{Paint, Primitive};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -437,6 +440,7 @@ mod tests {
     use crate::plugins::tests::Weather;
     use crate::plugins::{Plugin, YouTube};
     use crate::signal_table::SignalTable;
+    use crate::synapse_rows::kinesis_on;
 
     fn device() -> DeviceIdentity {
         DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a")
@@ -536,7 +540,32 @@ mod tests {
                     }
                 });
             }
+            let driven: Vec<&str> = GLIA_PROPERTIES.into_iter().filter(drives).collect();
+            if !driven.is_empty() {
+                self.glia(node, |glia| {
+                    for name in driven {
+                        glia.set_in_synapse(name, true);
+                    }
+                });
+            }
             node
+        }
+
+        /// Plugs a new Glia, edited by `edit`, into the Synapse at `synapse`.
+        fn glia(&mut self, synapse: NodeId, edit: impl FnOnce(&mut Glia)) -> NodeId {
+            let mut glia = Glia::new("Look");
+            edit(&mut glia);
+            let kind = NodeKind::Glia(glia.id());
+            self.library.insert_glia(glia);
+            let node = self.add(kind);
+            self.wire((node, Port::Fixed), (synapse, Port::Glia));
+            node
+        }
+
+        /// How solid each drawing is, back to front.
+        fn opacities(&self) -> Vec<f32> {
+            let picture = self.runtime.picture(self.vizlet.id()).unwrap();
+            picture.layers.iter().map(|layer| layer.opacity).collect()
         }
 
         /// Plugs a new Kinesis, edited by `edit`, into the Synapse at `synapse`.
@@ -1354,7 +1383,9 @@ mod tests {
              : YouTubeChatAuthor + \": \" + YouTubeChatMessage"
                 .to_owned(),
         );
-        synapse.slots.opacity = Some("YouTubeSuperchatShowing ? 1 : 0.5".to_owned());
+        synapse
+            .slots
+            .set_formula("Opacity", Some("YouTubeSuperchatShowing ? 1 : 0.5"));
         let node = bench.synapse(&synapse);
         bench.youtube_into(&items, node);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
@@ -1523,9 +1554,7 @@ mod tests {
         let before = bench.dot().x;
         assert!(before > 150.0 && before < 300.0, "on its way: {before}");
 
-        bench.edit_synapse(nodes[1], |after| {
-            after.slots.opacity = Some("0.5".to_owned())
-        });
+        bench.edit_synapse(nodes[1], |after| after.slots.glow = Some("0.5".to_owned()));
         bench.frame();
         let after = bench.dot().x;
         assert!(after > before && after < 300.0, "{before} then {after}");
@@ -1661,7 +1690,9 @@ mod tests {
     fn slots_change_the_look_and_the_shapes_settings() {
         let mut synapse = xy_position();
         synapse.slots.color = Some("#FF0000".to_owned());
-        synapse.slots.opacity = Some("engram.Opacity / 2".to_owned());
+        synapse
+            .slots
+            .set_formula("Opacity", Some("glia.Opacity / 2"));
         synapse.slots.set_setting("Width", "engram.Width * 3");
         let mut bench = Bench::new();
         chain(&mut bench, &synapse, &[]);
@@ -1672,6 +1703,74 @@ mod tests {
         assert_eq!(layer.paint, Paint::Solid(Color32::RED));
         assert_eq!(layer.opacity, 0.5);
         assert_eq!(bench.circles()[0].1, 30.0);
+    }
+
+    #[test]
+    fn a_glias_opacity_switched_on_makes_the_drawing_see_through_with_no_signal() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("Faint"), &[]);
+        let glia = bench.glia(nodes[0], |glia| glia.opacity = 0.4);
+        bench.frame();
+        assert_eq!(bench.opacities(), [1.0], "off until its switch is on");
+
+        let NodeKind::Glia(id) = bench.vizlet.graph.node(glia).unwrap().kind else {
+            unreachable!()
+        };
+        let mut on = bench.library.glia(id).unwrap().clone();
+        on.set_in_synapse("Opacity", true);
+        bench.library.insert_glia(on);
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(bench.opacities(), [0.4]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn one_glia_makes_every_engram_on_its_synapse_see_through_alike() {
+        let mut bench = Bench::new();
+        let mut synapse = changer("Both");
+        synapse.add_object();
+        let node = bench.synapse(&synapse);
+        for object in synapse.objects() {
+            let dot = bench.circle(10.0);
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
+        }
+        bench.glia(node, |glia| {
+            glia.opacity = 0.5;
+            glia.set_in_synapse("Opacity", true);
+        });
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.opacities(), [0.5, 0.5]);
+    }
+
+    #[test]
+    fn a_signal_drives_the_opacity_never_past_solid_or_nothing() {
+        let mut synapse = xy_position();
+        synapse.slots.set_formula("Opacity", Some("Axis1"));
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        for (axis, opacity) in [(0.25, 0.25), (-1.0, 0.0), (1.0, 1.0)] {
+            bench.move_axis(1, axis);
+            bench.frame();
+            assert_eq!(bench.opacities(), [opacity], "{axis}");
+        }
+    }
+
+    #[test]
+    fn in_a_chain_the_opacities_of_each_synapses_glia_multiply() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+        for (node, opacity) in nodes.into_iter().zip([0.5, 0.4]) {
+            bench.glia(node, |glia| {
+                glia.opacity = opacity;
+                glia.set_in_synapse("Opacity", true);
+            });
+        }
+        bench.frame();
+        assert_eq!(bench.opacities(), [0.2]);
     }
 
     #[test]
@@ -2152,7 +2251,7 @@ mod tests {
         tall.add_input("Axis1", ValueType::Number);
         tall.slots.set_setting("Height", "Axis1 * 100");
         let mut wide = changer("Wide");
-        wide.slots.set_setting("Opacity", "0.5");
+        wide.slots.glow = Some("0.5".to_owned());
         let (first, second) = (bench.synapse(&tall), bench.synapse(&wide));
         bench.wire(axis, (first, Port::Pin(tall.inputs()[0].id())));
         let object = |synapse: &Synapse| Port::Pin(synapse.objects()[0]);

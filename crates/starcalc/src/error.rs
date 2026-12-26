@@ -81,9 +81,9 @@ pub enum ParseErrorKind {
     UnexpectedEnd { expected: &'static str },
     /// Nesting deeper than StarCalc allows, or a chain of too many operators.
     TooDeep,
-    /// A `.` after a name other than `engram` and `kinesis`, or after `engram.<name>`.
+    /// A `.` after a name other than `engram`, `kinesis` and `glia`, or after `engram.<name>`.
     DotAfterName,
-    /// `engram.` or `kinesis.` with no name after it.
+    /// `engram.`, `kinesis.` or `glia.` with no name after it.
     MissingField(FieldOwner),
 }
 
@@ -127,7 +127,7 @@ impl fmt::Display for ParseErrorKind {
             Self::DotAfterName => {
                 write!(
                     f,
-                    "only `engram` and `kinesis` take a `.`, as in `engram.Width`"
+                    "only `engram`, `kinesis` and `glia` take a `.`, as in `engram.Width`"
                 )
             }
             Self::MissingField(owner) => write!(
@@ -230,9 +230,9 @@ pub enum CompileErrorKind {
         expected: ValueType,
         found: ValueType,
     },
-    /// `engram` or `kinesis` on its own, without `.<name>`.
+    /// `engram`, `kinesis` or `glia` on its own, without `.<name>`.
     WithoutField(FieldOwner),
-    /// `engram.<name>` or `kinesis.<name>` outside a Synapse slot: locals and outputs run once per
+    /// `engram.<name>`, `kinesis.<name>` or `glia.<name>` outside a Synapse slot: locals and outputs run once per
     /// Synapse, not once per Engram.
     OutsideSlot(FieldOwner),
     /// `engram.<name>` naming something no Engram on the Synapse has.
@@ -241,6 +241,10 @@ pub enum CompileErrorKind {
     NoKinesis(String),
     /// `kinesis.<name>` naming something a Kinesis does not have, with what may have been meant.
     UnknownKinesisField { found: String, meant: Vec<String> },
+    /// `glia.<name>` on a Synapse with no Glia plugged in.
+    NoGlia(String),
+    /// `glia.<name>` naming something a Glia does not have.
+    UnknownGliaField(String),
     /// A field named with different capitals (`engram.colour` for `Colour`).
     FieldCase {
         owner: FieldOwner,
@@ -328,6 +332,8 @@ impl fmt::Display for CompileErrorKind {
             Self::NoKinesis(name) => {
                 write!(f, "`kinesis.{name}` needs a Kinesis on this Synapse")
             }
+            Self::NoGlia(name) => write!(f, "`glia.{name}` needs a Glia on this Synapse"),
+            Self::UnknownGliaField(name) => write!(f, "a Glia has no `{name}`"),
             Self::UnknownOption {
                 found,
                 field,
@@ -361,6 +367,7 @@ impl fmt::Display for CompileErrorKind {
                 match owner {
                     FieldOwner::Engram => write!(f, "no Engram on this Synapse has `{found}`")?,
                     FieldOwner::Kinesis => write!(f, "a Kinesis has no `{found}`")?,
+                    FieldOwner::Glia => write!(f, "a Glia has no `{found}`")?,
                 }
                 write!(f, "; did you mean `{}.{field}`?", owner.name())
             }
@@ -471,7 +478,7 @@ impl std::error::Error for LocalError {}
 /// does not compile. The slot then keeps each Engram's own value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotError {
-    /// The slot drives a field that neither an Engram on the Synapse nor its Kinesis has.
+    /// The slot drives a field that neither an Engram on the Synapse nor its Kinesis or Glia has.
     UnknownField(String),
     Compile(CompileError),
 }

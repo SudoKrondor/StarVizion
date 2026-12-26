@@ -86,6 +86,7 @@ fn colour_in(palette: &Palette, nib: Nib) -> Color32 {
         Nib::Value(ValueType::Color) => palette.colour,
         Nib::Engram => palette.engram,
         Nib::Kinesis => palette.kinesis,
+        Nib::Glia => palette.glia,
         Nib::Plugin => palette.plugin,
         Nib::Drawing => palette.drawing,
         Nib::Layer => palette.layer,
@@ -466,6 +467,7 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
         Nib::Value(_) => vec![jigsaw(NECK_WIDTH, round_head(NECK_WIDTH, 0.0, HEAD_RADIUS))],
         Nib::Engram => vec![jigsaw(NECK_WIDTH, square_head(NECK_WIDTH))],
         Nib::Kinesis => vec![cross()],
+        Nib::Glia => vec![jigsaw(NECK_WIDTH, diamond_head(NECK_WIDTH))],
         Nib::Plugin => [-0.2, 0.2].into_iter().map(prong).collect(),
         Nib::Drawing => vec![jigsaw(NECK_WIDTH, arrow_head(NECK_WIDTH))],
         Nib::Layer => [-0.26, 0.26]
@@ -568,6 +570,22 @@ fn square_head(neck_width: f32) -> Head {
     rounded(&corners, 0.16)
 }
 
+/// A diamond head, its left corner cut off flat where it meets the neck, as in the mockup.
+fn diamond_head(neck_width: f32) -> Head {
+    let (left, half, cut) = (NECK_LENGTH, 0.45, 0.18);
+    let middle = f32::midpoint(left, 1.0);
+    let corners = [
+        pos2(left, -neck_width / 2.0),
+        pos2(left, -cut),
+        pos2(middle, -half),
+        pos2(1.0, 0.0),
+        pos2(middle, half),
+        pos2(left, cut),
+        pos2(left, neck_width / 2.0),
+    ];
+    rounded(&corners, 0.1)
+}
+
 /// A rounded arrow head, pointing away from the node.
 fn arrow_head(neck_width: f32) -> Head {
     let (left, half) = (NECK_LENGTH, 0.44);
@@ -637,7 +655,7 @@ mod tests {
     use crate::theme::Theme;
     use crate::theme::tests::contrast;
 
-    fn all_nibs() -> [Nib; 9] {
+    fn all_nibs() -> [Nib; 10] {
         [
             Nib::Value(ValueType::Number),
             Nib::Value(ValueType::Boolean),
@@ -645,6 +663,7 @@ mod tests {
             Nib::Value(ValueType::Color),
             Nib::Engram,
             Nib::Kinesis,
+            Nib::Glia,
             Nib::Plugin,
             Nib::Drawing,
             Nib::Layer,
@@ -685,6 +704,7 @@ mod tests {
             Nib::Value(ValueType::Color),
             Nib::Engram,
             Nib::Kinesis,
+            Nib::Glia,
             Nib::Plugin,
             Nib::Drawing,
             Nib::Layer,

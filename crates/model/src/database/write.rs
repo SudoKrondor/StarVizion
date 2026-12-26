@@ -7,10 +7,10 @@ use rusqlite::{Transaction, params};
 use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
-    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_TEXT, GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node,
-    NodeKind, Paint, Part, PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape,
-    Synapse, Vizlet, VizletId, WholeVizlet,
+    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_TEXT, Glia,
+    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Paint,
+    Part, PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape, Synapse, Vizlet,
+    VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -337,6 +337,7 @@ enum PartRef<'a> {
     Synapse(&'a Synapse),
     Engram(&'a Engram),
     Kinesis(&'a Kinesis),
+    Glia(&'a Glia),
     NeuroNode(&'a NeuroNode),
     Plugin(&'a PluginNode),
 }
@@ -347,6 +348,7 @@ impl PartRef<'_> {
             Part::Synapse(synapse) => PartRef::Synapse(synapse),
             Part::Engram(engram) => PartRef::Engram(engram),
             Part::Kinesis(kinesis) => PartRef::Kinesis(kinesis),
+            Part::Glia(glia) => PartRef::Glia(glia),
             Part::NeuroNode(neuronode) => PartRef::NeuroNode(neuronode),
             Part::Plugin(plugin) => PartRef::Plugin(&plugin.node),
         }
@@ -388,6 +390,10 @@ fn node_rows(
             let mut all = whole.kineses.iter();
             all.find(|part| part.id() == *id).map(PartRef::Kinesis)
         }
+        NodeKind::Glia(id) => {
+            let mut all = whole.glias.iter();
+            all.find(|part| part.id() == *id).map(PartRef::Glia)
+        }
         NodeKind::NeuroNode(id) => {
             let mut all = whole.neuronodes.iter();
             all.find(|part| part.id() == *id).map(PartRef::NeuroNode)
@@ -405,7 +411,7 @@ impl Place<'_> {
         Ok(())
     }
 
-    /// A Synapse, Engram, Kinesis, NeuroNode or plugin's node, with everything in it.
+    /// A Synapse, Engram, Kinesis, Glia, NeuroNode or plugin's node, with everything in it.
     fn part(&self, node: &Node, at: InGraph, part: PartRef<'_>) -> Written {
         match part {
             PartRef::Plugin(plugin) => {
@@ -426,6 +432,11 @@ impl Place<'_> {
                 let id = Some(kinesis.id().to_string());
                 self.node(node, at, "kinesis", id, &kinesis.name)?;
                 self.kinesis(kinesis)
+            }
+            PartRef::Glia(glia) => {
+                let id = Some(glia.id().to_string());
+                self.node(node, at, "glia", id, &glia.name)?;
+                self.glia(glia)
             }
             PartRef::NeuroNode(neuronode) => {
                 let id = Some(neuronode.id().to_string());
@@ -592,7 +603,6 @@ impl Place<'_> {
         let fields = [
             (FIELD_COLOUR, &slots.color),
             (FIELD_GLOW, &slots.glow),
-            (FIELD_OPACITY, &slots.opacity),
             (FIELD_TEXT, &slots.text),
         ];
         let fields = fields
@@ -646,12 +656,12 @@ impl Place<'_> {
         self.execute(
             "INSERT INTO engrams \
              (item_id, node, shape, preset, fill, \
-              outline_thickness, colour, opacity, shown, glow, glow_colour, edge_fade, edge_line, \
+              outline_thickness, colour, shown, glow, glow_colour, edge_fade, edge_line, \
               edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
               grows, fill_alpha, outline, outline_colour, outline_alpha, formula, outline_align, \
               outline_style, dash_spacing) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
             params![
                 item,
                 node,
@@ -660,7 +670,6 @@ impl Place<'_> {
                 look.fill,
                 look.outline_thickness,
                 colour,
-                look.opacity,
                 look.shown,
                 look.glow,
                 look.glow_color.to_string(),
@@ -747,6 +756,20 @@ impl Place<'_> {
         Ok(())
     }
 
+    fn glia(&self, glia: &Glia) -> Written {
+        self.execute(
+            "INSERT INTO glias (item_id, node, opacity) VALUES (?1, ?2, ?3)",
+            params![self.item, self.node, glia.opacity],
+        )?;
+        for property in glia.properties_in_synapse() {
+            self.execute(
+                "INSERT INTO glia_in_synapse (item_id, node, property) VALUES (?1, ?2, ?3)",
+                params![self.item, self.node, property],
+            )?;
+        }
+        Ok(())
+    }
+
     /// The points of a Line or a Path, and the stops of a gradient.
     fn engram_lists(&self, engram: &Engram) -> Written {
         for (at, point) in engram.points().iter().enumerate() {
@@ -820,6 +843,8 @@ pub(super) const FIXED: &str = "fixed";
 pub(super) const PIN: &str = "pin";
 /// A Synapse's Kinesis input.
 pub(super) const KINESIS: &str = "kinesis";
+/// A Synapse's Glia input.
+pub(super) const GLIA: &str = "glia";
 /// A Synapse's plugins.
 pub(super) const PLUGIN: &str = "plugin";
 /// An old Signal, its id as the pin.
@@ -829,6 +854,7 @@ fn port(end: Endpoint) -> (&'static str, Option<u32>) {
     match end.port {
         Port::Fixed => (FIXED, None),
         Port::Kinesis => (KINESIS, None),
+        Port::Glia => (GLIA, None),
         Port::Plugin => (PLUGIN, None),
         Port::Pin(pin) => (PIN, Some(pin.0)),
         Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),

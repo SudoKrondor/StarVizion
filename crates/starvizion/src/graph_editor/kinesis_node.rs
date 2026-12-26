@@ -1,16 +1,17 @@
 //! A Kinesis's node (D69): its piece at the top right, then its sections TRANSFORM, PIVOT,
 //! TRANSITIONS and ANIMATIONS, which fold. The rows are the Selected Node panel's (`kinesis_rows.rs`), and a change goes into the
-//! library at once. Also what happens to a Kinesis dropped where it does not go, or on a Synapse
-//! that has one.
+//! library at once. Also what happens to a Kinesis dropped where it does not go; one dropped on a
+//! Synapse that has one asks [`SecondOne`](super::second_one::SecondOne).
 //!
 //! egui-snarl draws the node's one output; that draws all of this.
 
-use eframe::egui::{self, Align, Id, Layout, Rect, RichText, Ui, vec2};
+use eframe::egui::{self, Align, Layout, Rect, RichText, Ui, vec2};
 use egui_snarl::{OutPinId, Snarl};
 use starvizion_model::{
-    Endpoint, Graph, Item, Kinesis, Library, NodeId, NodeKind, PinType, Port, Section,
+    Endpoint, Graph, Item, Kinesis, Library, NodeId, NodeKind, PinType, Section,
 };
 
+use super::second_one::{OneEach, plug_one};
 use super::{DraggedPiece, Edits, Viewer};
 use crate::engram_rows::Place;
 use crate::graph_view::{GraphNode, Kind, Nib, Source};
@@ -21,13 +22,6 @@ use crate::synapse_rows;
 const SYNAPSES_ONLY: &str =
     "A Kinesis plugs into a Synapse only. The Synapse goes into the NeuroNode.";
 const NOT_AN_ENGRAM: &str = "An Engram does not plug into a Kinesis. Plug both into a Synapse.";
-
-/// A Kinesis dropped on a Synapse that has one: the user is asked what to do (D69).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct SecondKinesis {
-    pub synapse: NodeId,
-    pub dropped: NodeId,
-}
 
 impl Viewer<'_> {
     /// All of a Kinesis's node under its title. Returns its piece.
@@ -184,126 +178,25 @@ pub(super) fn plug(graph: &mut Graph, library: &Library, from: Endpoint, synapse
         Ok(PinType::Value(_)) => {
             return Edits::refused("a Signal or a value goes onto a row".to_owned());
         }
+        Ok(PinType::Glia) => {
+            return Edits::refused("a Glia goes into \"drop a Glia here\"".to_owned());
+        }
         Ok(PinType::Plugin) => {
             return Edits::refused("a plugin goes into \"drop a Plugin here\"".to_owned());
         }
         Err(error) => return Edits::refused(error.to_string()),
     }
-    match graph.kinesis_on(synapse) {
-        Some(first) if first == from.node => Edits::default(),
-        Some(_) => Edits {
-            second_kinesis: Some(SecondKinesis {
-                synapse,
-                dropped: from.node,
-            }),
-            ..Edits::default()
-        },
-        None => {
-            let to = Endpoint {
-                node: synapse,
-                port: Port::Kinesis,
-            };
-            Edits::from_result(graph.connect(from, to, library).map(|_| ()))
-        }
-    }
-}
-
-impl SecondKinesis {
-    /// What the question says: about the Kinesis there, where else it is plugged in, and what
-    /// becomes of the one dropped. `None` if either has gone.
-    fn words(self, graph: &Graph, library: &Library) -> Option<String> {
-        let first = graph.kinesis_on(self.synapse)?;
-        graph.node(self.dropped)?;
-        let name = |node| graph.label(node, library);
-        let others: Vec<String> = graph
-            .synapses_of_kinesis(first)
-            .filter(|&synapse| synapse != self.synapse)
-            .map(name)
-            .collect();
-        let mut words = format!(
-            "Yes puts the settings of {} back to how a new Kinesis starts. Its In Synapse \
-             switches and what is on their rows stay.",
-            name(first)
-        );
-        if !others.is_empty() {
-            words += &format!(" It is also plugged into {}.", others.join(", "));
-        }
-        words += " No leaves it as it is.";
-        if self.goes(graph) {
-            words += &format!(
-                " Either way, {}, the one you dropped, goes away.",
-                name(self.dropped)
-            );
-        }
-        Some(words)
-    }
-
-    /// Whether the one dropped leaves the graph: it is plugged in nowhere (ours, 2026-12-25).
-    fn goes(self, graph: &Graph) -> bool {
-        graph.synapses_of_kinesis(self.dropped).next().is_none()
-    }
-
-    /// Asks. `Some(true)` for Yes, `Some(false)` for No, Escape or a click outside, `None` while
-    /// it is still open.
-    pub(super) fn ask(self, ui: &Ui, graph: &Graph, library: &Library) -> Option<bool> {
-        let Some(words) = self.words(graph, library) else {
-            return Some(false);
-        };
-        let mut answer = None;
-        let modal = egui::Modal::new(question_id()).show(ui.ctx(), |ui| {
-            ui.set_max_width(400.0);
-            ui.heading("This Synapse already has a Kinesis. Reset it to defaults?");
-            ui.label(words);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Yes").clicked() {
-                    answer = Some(true);
-                }
-                if ui.button("No").clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if answer.is_none() && modal.should_close() {
-            answer = Some(false);
-        }
-        answer
-    }
-
-    /// Does what was answered: resets the Kinesis there on `yes`, and takes the one dropped off the
-    /// graph.
-    pub(super) fn answered(
-        self,
-        yes: bool,
-        graph: &mut Graph,
-        library: &mut Library,
-        size: starvizion_starcalc::VizletSize,
-    ) -> Edits {
-        let mut edits = Edits::default();
-        if yes && let Some(before) = synapse_rows::kinesis_on(graph, self.synapse, library).cloned()
-        {
-            let mut after = before.clone();
-            after.reset();
-            if after != before {
-                edits.items = save_kinesis(graph, library, &before, after, size);
-            }
-        }
-        if self.goes(graph) {
-            edits.graph_changed = graph.remove_node(self.dropped).is_ok();
-        }
-        edits
-    }
-}
-
-fn question_id() -> Id {
-    Id::unique("second_kinesis_modal")
+    plug_one(graph, library, (from, OneEach::Kinesis), synapse)
 }
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Key, LayerId, Order, Pos2};
+    use eframe::egui::{Id, Key, LayerId, Order, Pos2};
     use starvizion_model::{GraphPosition, Units};
 
+    use starvizion_model::Port;
+
+    use super::super::second_one::{SecondOne, question_id};
     use super::super::tests::{Bench, node_rect};
     use super::super::{NewNode, add_node};
     use super::*;
@@ -380,9 +273,9 @@ mod tests {
             };
             let library = &self.bench.library;
             let engrams = synapse_rows::engrams_reaching(self.graph(), self.synapse, library);
-            let kinesis = synapse_rows::kinesis_on(self.graph(), self.synapse, library);
+            let plugged = synapse_rows::plugged_on(self.graph(), self.synapse, library);
             let synapse = library.synapse(id).unwrap();
-            let mut rows = synapse_rows::property_rows(synapse, &engrams, kinesis).into_iter();
+            let mut rows = synapse_rows::property_rows(synapse, &engrams, plugged).into_iter();
             rows.find(|row| row.field == field).unwrap()
         }
 
@@ -404,13 +297,14 @@ mod tests {
             let (from, synapse) = (fixed(self.second), self.synapse);
             let graph = &mut self.bench.document.vizlet.graph;
             let edits = plug(graph, &self.bench.library, from, synapse);
-            let asked = SecondKinesis {
+            let asked = SecondOne {
                 synapse,
                 dropped: self.second,
+                of: OneEach::Kinesis,
             };
-            assert_eq!(edits.second_kinesis, Some(asked));
+            assert_eq!(edits.second_one, Some(asked));
             assert!(!edits.graph_changed && edits.refused.is_none());
-            self.bench.document.second_kinesis = Some(asked);
+            self.bench.document.second_one = Some(asked);
             for _ in 0..3 {
                 self.bench.frame(Vec::new());
             }
@@ -430,7 +324,7 @@ mod tests {
             let button = buttons[usize::from(!yes)];
             self.bench.click_screen(button.center());
             self.bench.frame(Vec::new());
-            assert_eq!(self.bench.document.second_kinesis, None);
+            assert_eq!(self.bench.document.second_one, None);
         }
 
         fn change_first(&mut self) -> Kinesis {
@@ -454,7 +348,7 @@ mod tests {
         plugged.click(ids::units(&first, Place::Node, "PositionX"));
         let row = plugged.row("PositionX");
         assert_eq!(row.units, Some(Units::Pixels));
-        assert_eq!(row.kinesis.unwrap().value, half / 2.0, "the same place");
+        assert_eq!(row.on_node.unwrap().value, half / 2.0, "the same place");
         assert_eq!(plugged.row("PositionY").units, Some(Units::Fit));
 
         let vizlet = plugged.bench.document.vizlet.id();
@@ -475,7 +369,7 @@ mod tests {
         assert_eq!((first.pivot_x, first.pivot_y), (-1.0, 1.0));
         let on: Vec<&str> = first.properties_in_synapse().collect();
         assert_eq!(on, ["PositionX", "Rotation"]);
-        assert_eq!(plugged.row("Rotation").kinesis.unwrap().value, 0.0);
+        assert_eq!(plugged.row("Rotation").on_node.unwrap().value, 0.0);
     }
 
     #[test]
@@ -534,7 +428,7 @@ mod tests {
         assert!(plugged.enabled("Typewriter") && !plugged.enabled("FadeIn"));
         assert!(plugged.enabled("Wave") && plugged.enabled("WaveSpeed"));
         assert_eq!(plugged.height(), before, "the same length");
-        assert_eq!(plugged.row("Wave").kinesis.unwrap().value, 4.0);
+        assert_eq!(plugged.row("Wave").on_node.unwrap().value, 4.0);
     }
 
     #[test]
@@ -547,7 +441,7 @@ mod tests {
         plugged.switch("Wave");
         plugged.switch("WaveSpeed");
         assert!(speed_on(&plugged));
-        assert_eq!(plugged.row("WaveSpeed").kinesis.unwrap().value, 1.0);
+        assert_eq!(plugged.row("WaveSpeed").on_node.unwrap().value, 1.0);
 
         plugged.switch("Wave");
         assert!(!speed_on(&plugged), "off with Wave");
@@ -578,7 +472,7 @@ mod tests {
             if escape {
                 plugged.bench.press(Key::Escape);
                 plugged.bench.frame(Vec::new());
-                assert_eq!(plugged.bench.document.second_kinesis, None);
+                assert_eq!(plugged.bench.document.second_one, None);
             } else {
                 plugged.answer(false);
             }

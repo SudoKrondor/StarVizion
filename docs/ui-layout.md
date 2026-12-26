@@ -306,8 +306,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Number boxes** are dragged left or right (2 points a step), stepped with the arrows at their end (held, they repeat) or the
   up and down keys, or clicked and typed in: Enter or a click elsewhere keeps the number, Escape the old one. A step is 1,
   or 0.05 for fractions; Shift makes it 10 times bigger, Alt 10 times finer.
-- **Selected Node shows the same rows.** It also has what is not on the node: overall opacity, the effects and the gradient's
-  stops.
+- **Selected Node shows the same rows.** It also has what is not on the node: the effects and the gradient's stops. Overall
+  opacity is on the Glia since Refactor slice 15a (2026-12-26).
 
 - **Formulas in the boxes** (*built 2026-12-25, Refactor slice 6,
   [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
@@ -338,10 +338,12 @@ The text below describes what slice 3 built; where it differs, the list above ho
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
-  Kinesis has its number box, the same number as on its node.
+  Kinesis or the Glia has its number box, the same number as on its node.
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
-- **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here".
+- **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here", then the Glia or
+  "drop a Glia here" (*slice 15a*), then the plugins or "drop a Plugin here". A Kinesis's and a Glia's notch have a × that
+  unplugs it.
 
 ### A Kinesis's Node
 
@@ -357,6 +359,21 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Typewriter's name says "Works on text only" when hovered. Each section has a line under it saying what it is for.
 - Each number has its In Synapse switch, and the sections fold, as on an Engram's node. Selected Node shows the same rows.
 - **A second Kinesis** let go on a Synapse asks "This Synapse already has a Kinesis. Reset it to defaults?", Yes or No. Escape is No.
+
+### A Glia's Node
+
+*Built 2026-12-26 (Refactor slice 15a, [D70](DECISIONS.md#d70-glia-effects)), with Opacity only.*
+
+- **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
+- **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
+  message that says where it goes; so is an Engram dropped on a Glia.
+- **OPACITY AND BLENDING:** Opacity, as a percentage, always showing, grey until its In Synapse switch is on, which turns it on
+  and gives the Synapse its row. A new Glia has nothing switched on. Blend mode and Edge fade come in slices 18 and 19. The group
+  folds, and says "(in Synapse)" while folded with its switch on.
+- **A second Glia** let go on a Synapse asks "This Synapse already has a Glia. Reset it to defaults?", Yes or No, as a second
+  Kinesis does. Yes puts its numbers back and keeps its switches. The one let go leaves the graph unless another Synapse has it.
+- It can be resized as every node can (D82), saved to the Library as a "Glia" card ("Gives a drawing its effects"), and every
+  change to it is undone with Undo. Selected Node shows the same rows and what it feeds.
 
 ### Right Panel: Selected Node
 

@@ -19,11 +19,13 @@ mod device_match;
 mod device_node;
 mod engram_node;
 mod find;
+mod glia_node;
 pub mod graph_place;
 mod kinesis_node;
 mod list_drag;
 mod node_resize;
 pub mod plugin_node;
+mod second_one;
 mod synapse_node;
 mod window_controls;
 mod wires;
@@ -45,7 +47,7 @@ use egui_snarl::ui::{
 };
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
-    CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, Graph, GraphError,
+    CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, Glia, Graph, GraphError,
     GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, Part, PinId, PinType,
     Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet, VizletId,
     WindowPosition, WindowSettings, WindowSize, free_name,
@@ -70,11 +72,11 @@ use crate::{devices, engram_formulas, node_panel, theme, window_panel};
 use device_match::DeviceUi;
 use find::Finding;
 use graph_place::{GraphView, Place};
-use kinesis_node::SecondKinesis;
 use list_drag::ListDrag;
 use node_resize::Resizing;
 #[cfg(test)]
 pub use node_resize::grip_id;
+use second_one::SecondOne;
 use synapse_node::{Side, SynapseUi};
 pub use synapse_node::{committed_text, units_button};
 use wires::{Flow, Signal, WireStart};
@@ -157,8 +159,8 @@ struct Document {
     list_drag: Option<ListDrag>,
     /// What its devices' nodes keep between frames.
     device_ui: DeviceUi,
-    /// A Kinesis dropped on a Synapse that has one, while the user is asked what to do.
-    second_kinesis: Option<SecondKinesis>,
+    /// A Kinesis or a Glia dropped on a Synapse that has one, while the user is asked what to do.
+    second_one: Option<SecondOne>,
     /// The dashes on the wires.
     flow: Flow,
 }
@@ -217,6 +219,7 @@ pub enum NewNode {
     Synapse,
     Engram,
     Kinesis,
+    Glia,
     NeuroNode,
 }
 
@@ -987,7 +990,7 @@ impl Document {
             titles: HashMap::new(),
             list_drag: None,
             device_ui: DeviceUi::default(),
-            second_kinesis: None,
+            second_one: None,
             flow: Flow::default(),
         }
     }
@@ -1147,7 +1150,7 @@ impl Document {
             edits.card = Some((card, self.to_graph(pos)));
         }
         let delete = focused
-            && self.second_kinesis.is_none()
+            && self.second_one.is_none()
             && ui
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
             && ui.memory(|memory| memory.focused().is_none());
@@ -1160,25 +1163,26 @@ impl Document {
         {
             self.selected = None;
         }
-        self.ask_about_second_kinesis(ui, library, &mut edits);
+        self.ask_about_second_one(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
             self.drop_rows_without_engram(library, &mut edits);
         }
         edits
     }
 
-    /// Asks what to do with a Kinesis dropped on a Synapse that has one, and does it once answered.
-    fn ask_about_second_kinesis(&mut self, ui: &Ui, library: &mut Library, edits: &mut Edits) {
-        if let Some(second) = edits.second_kinesis.take() {
-            self.second_kinesis = Some(second);
+    /// Asks what to do with a Kinesis or a Glia dropped on a Synapse that has one, and does it
+    /// once answered.
+    fn ask_about_second_one(&mut self, ui: &Ui, library: &mut Library, edits: &mut Edits) {
+        if let Some(second) = edits.second_one.take() {
+            self.second_one = Some(second);
         }
-        let Some(second) = self.second_kinesis else {
+        let Some(second) = self.second_one else {
             return;
         };
         let Some(yes) = second.ask(ui, &self.vizlet.graph, library) else {
             return;
         };
-        self.second_kinesis = None;
+        self.second_one = None;
         let size = engram_formulas::vizlet_size(self.vizlet.window.size);
         edits.merge(second.answered(yes, &mut self.vizlet.graph, library, size));
         // WHY: the graph was drawn before the answer.
@@ -1239,7 +1243,7 @@ impl Document {
 }
 
 /// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram,
-/// Kinesis or NeuroNode if it was edited, not yet in the library; for a plugin's node, the Vizlet
+/// Kinesis, Glia or NeuroNode if it was edited, not yet in the library; for a plugin's node, the Vizlet
 /// with its graph changed.
 fn edit_node(
     ui: &mut Ui,
@@ -1280,11 +1284,13 @@ fn edit_node(
             let mut synapse = before.clone();
             let kinesis_before = synapse_rows::kinesis_on(graph, node, library);
             let mut kinesis = kinesis_before.cloned();
+            let glia = synapse_rows::glia_on(graph, node, library);
             let fields = node_panel::fields_reaching(graph, node, library);
             let taken = node_panel::properties_taken(graph, node, library);
             let read = plugins::inputs_of(graph, node, plugins);
             let check = synapse_check.check(before, fields, read);
-            node_panel::synapse(ui, &mut synapse, kinesis.as_mut(), check, &taken, size);
+            let plugged = (kinesis.as_mut(), glia);
+            node_panel::synapse(ui, &mut synapse, plugged, check, &taken, size);
             // WHY: only a click on Fit / Pixels changes the Kinesis, and one click changes one
             // thing.
             if kinesis.as_ref() != kinesis_before {
@@ -1312,6 +1318,18 @@ fn edit_node(
                 .collect();
             node_panel::kinesis(ui, &mut kinesis, &used_by, size);
             (kinesis != *before).then_some(Item::Kinesis(kinesis))
+        }
+        NodeKind::Glia(item) => {
+            let Some(before) = library.glia(*item) else {
+                return missing_item(ui, graph, node, library);
+            };
+            let mut glia = before.clone();
+            let used_by: Vec<String> = graph
+                .synapses_of_glia(node)
+                .map(|synapse| graph.label(synapse, library))
+                .collect();
+            node_panel::glia(ui, &mut glia, &used_by);
+            (glia != *before).then_some(Item::Glia(glia))
         }
         NodeKind::NeuroNode(item) => {
             let Some(before) = library.neuronode(*item) else {
@@ -1345,6 +1363,7 @@ fn insert_item(library: &mut Library, item: Item) {
         Item::Synapse(synapse) => library.insert_synapse(synapse),
         Item::Engram(engram) => library.insert_engram(engram),
         Item::Kinesis(kinesis) => library.insert_kinesis(kinesis),
+        Item::Glia(glia) => library.insert_glia(glia),
         Item::NeuroNode(neuronode) => library.insert_neuronode(neuronode),
         Item::Vizlet(vizlet) => library.insert_vizlet(vizlet),
     }
@@ -1356,11 +1375,11 @@ struct Edits {
     graph_changed: bool,
     /// A control on the Vizlet node changed its window settings.
     window_changed: bool,
-    /// New Synapses, Engrams, Kineses and NeuroNodes, already in the library, to be saved.
+    /// New Synapses, Engrams, Kineses, Glias and NeuroNodes, already in the library, to be saved.
     items: Vec<Item>,
     refused: Option<String>,
-    /// A Kinesis was dropped on a Synapse that has one.
-    second_kinesis: Option<SecondKinesis>,
+    /// A Kinesis or a Glia was dropped on a Synapse that has one.
+    second_one: Option<SecondOne>,
     /// A card from the Library was dropped here.
     card: Option<(SavedSummary, GraphPosition)>,
     /// What to do next, about an edit that was not refused.
@@ -1381,8 +1400,8 @@ impl Edits {
         self.renamed.extend(other.renamed);
         self.icons.extend(other.icons);
         self.moved.extend(other.moved);
-        if other.second_kinesis.is_some() {
-            self.second_kinesis = other.second_kinesis;
+        if other.second_one.is_some() {
+            self.second_one = other.second_one;
         }
         if other.card.is_some() {
             self.card = other.card;
@@ -1422,6 +1441,7 @@ fn add_buttons(ui: &mut Ui, on_graph: bool) -> Option<NewNode> {
     for (new, label) in [
         (NewNode::Engram, "+ Engram"),
         (NewNode::Synapse, "+ Synapse"),
+        (NewNode::Glia, "+ Glia"),
         (NewNode::Kinesis, "+ Kinesis"),
         (NewNode::NeuroNode, "+ NeuroNode"),
     ] {
@@ -1479,7 +1499,7 @@ fn add_node(
     add_part(graph, &new_part(new), at, library)
 }
 
-/// An empty Synapse, Kinesis or NeuroNode, or an orange circle.
+/// An empty Synapse, Kinesis, Glia or NeuroNode, or an orange circle.
 pub fn new_part(new: NewNode) -> Part {
     match new {
         NewNode::Synapse => Part::Synapse(Synapse::new("New Synapse")),
@@ -1488,6 +1508,7 @@ pub fn new_part(new: NewNode) -> Part {
             Part::Engram(new_engram("New Circle", circle))
         }
         NewNode::Kinesis => Part::Kinesis(Kinesis::new("New Kinesis")),
+        NewNode::Glia => Part::Glia(Glia::new("New Glia")),
         NewNode::NeuroNode => Part::NeuroNode(NeuroNode::new("New NeuroNode")),
     }
 }
@@ -1592,6 +1613,11 @@ fn rename(
                     renamed(&mut kinesis.name)?;
                     Item::Kinesis(kinesis)
                 }
+                NodeKind::Glia(id) => {
+                    let mut glia = library.glia(*id)?.clone();
+                    renamed(&mut glia.name)?;
+                    Item::Glia(glia)
+                }
                 NodeKind::NeuroNode(id) => {
                     let mut neuronode = library.neuronode(*id)?.clone();
                     renamed(&mut neuronode.name)?;
@@ -1687,6 +1713,9 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
         Ok(PinType::Object) => {}
         Ok(PinType::Kinesis) => {
             return Edits::refused("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
+        }
+        Ok(PinType::Glia) => {
+            return Edits::refused("a Glia goes into \"drop a Glia here\"".to_owned());
         }
         Ok(PinType::Plugin) => {
             return Edits::refused(PLUGIN_SOCKET.to_owned());
@@ -1906,8 +1935,9 @@ impl Viewer<'_> {
     ) -> Edits {
         let edit = graph_view::drop_edit(snarl, piece, to);
         if let (Piece::Output(from), Source::Node(node)) = (piece, snarl[to.node].source)
-            && !matches!(edit, DropEdit::Kinesis { .. })
+            && !matches!(edit, DropEdit::Kinesis { .. } | DropEdit::Glia { .. })
             && let Some(reason) = kinesis_node::refusal(self.graph, from, node)
+                .or_else(|| glia_node::refusal(self.graph, from, node))
         {
             return Edits::refused(reason.to_owned());
         }
@@ -1930,6 +1960,7 @@ impl Viewer<'_> {
             DropEdit::Kinesis { from, node } => {
                 kinesis_node::plug(self.graph, self.library, from, node)
             }
+            DropEdit::Glia { from, node } => glia_node::plug(self.graph, self.library, from, node),
             DropEdit::Plug { from, to } => {
                 Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
             }
@@ -2214,13 +2245,14 @@ impl Viewer<'_> {
         {
             self.remove_slot(node, id);
         }
-        let is_kinesis = graph_pin.role == PinRole::Port(Port::Kinesis);
-        if is_kinesis
+        let unplug = match graph_pin.role {
+            PinRole::Port(Port::Kinesis) => Some("Unplug this Kinesis"),
+            PinRole::Port(Port::Glia) => Some("Unplug this Glia"),
+            _ => None,
+        };
+        if let Some(tip) = unplug
             && state == PinState::Plugged
-            && ui
-                .small_button("×")
-                .on_hover_text("Unplug this Kinesis")
-                .clicked()
+            && ui.small_button("×").on_hover_text(tip).clicked()
         {
             self.unwire(snarl, pin.id);
         }
@@ -2320,6 +2352,9 @@ impl Viewer<'_> {
         }
         if node.kind == Kind::Kinesis {
             return self.kinesis_body(ui, snarl, pin.id);
+        }
+        if node.kind == Kind::Glia {
+            return self.glia_body(ui, snarl, pin.id);
         }
         if node.kind == Kind::Plugin {
             return self.plugin_body(ui, snarl, pin.id);
@@ -2627,6 +2662,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         self.drag_line(ui, source, rect);
         self.refuse_off_row(ui, &snarl[node], rect);
         self.refuse_on_kinesis(ui, &snarl[node], rect);
+        self.refuse_on_glia(ui, &snarl[node], rect);
         self.take_device(ui, &snarl[node], rect);
         // WHY: `rect` is in graph space, the click in screen space.
         let click = self.click.map(|click| self.to_screen.inverse() * click);
@@ -2690,6 +2726,7 @@ fn tint_colour(tint: Tint) -> Color32 {
         Tint::Synapse => Color32::from_rgb(0x1C, 0x5E, 0x6B),
         Tint::Engram => Color32::from_rgb(0x6B, 0x5A, 0x12),
         Tint::Kinesis => Color32::from_rgb(0x4A, 0x2F, 0x6B),
+        Tint::Glia => Color32::from_rgb(0x14, 0x51, 0x4A),
         Tint::NeuroNode => Color32::from_rgb(0x1F, 0x5A, 0x33),
         Tint::Vizlet => Color32::from_rgb(0x7A, 0x2E, 0x1A),
     }
@@ -2708,6 +2745,7 @@ fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
         Kind::Device | Kind::Plugin => Color32::from_rgb(0xFF, 0xD9, 0xB0),
         Kind::Engram => Color32::from_rgb(0xF3, 0xE6, 0xA3),
         Kind::Kinesis => Color32::from_rgb(0xE2, 0xCC, 0xFF),
+        Kind::Glia => Color32::from_rgb(0xB8, 0xF2, 0xEA),
         Kind::Synapse => Color32::from_rgb(0x8F, 0xE3, 0xEF),
         Kind::NeuroNode | Kind::Vizlet => Color32::from_rgb(0xD6, 0xDC, 0xE4),
     };
@@ -2765,10 +2803,12 @@ mod tests {
             ];
             for (index, new) in kinds.into_iter().enumerate() {
                 let step = index as f32;
-                // WHY: a Synapse is wide and tall; one under another, they do not overlap.
+                // WHY: a Synapse is wide and tall; one under another, they do not overlap. The
+                // Engram goes a little lower, under the first Synapse's sockets.
+                let lower = if new == NewNode::Engram { 30.0 } else { 0.0 };
                 let at = GraphPosition {
                     x: -300.0 + 200.0 * step,
-                    y: -350.0 + 220.0 * step,
+                    y: -350.0 + 220.0 * step + lower,
                 };
                 let (_, node) = add_node(&mut vizlet.graph, new, at, &mut library);
                 if new == NewNode::Engram {
@@ -6025,7 +6065,7 @@ mod tests {
         drop_axis(&mut bench, 1, x_row);
         bench.frame(Vec::new());
         let shown = |bench: &Bench| {
-            ["PositionX", "PositionY", "Opacity"].map(|field| bench.row_shown(xy, field))
+            ["PositionX", "PositionY", "Glow"].map(|field| bench.row_shown(xy, field))
         };
         assert_eq!(shown(&bench), [true, true, true]);
 
