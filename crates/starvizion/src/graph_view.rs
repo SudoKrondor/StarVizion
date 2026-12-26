@@ -25,13 +25,13 @@ use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Analysis, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
     NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, Port, RowsView, Shape, SignalKind,
-    SourceSignal, ValueType, Vizlet, Wire,
+    ValueType, Vizlet, Wire,
 };
 use starvizion_starcalc::VizletSize;
 
 use crate::devices::{self, Devices, Presence};
 use crate::engram_formulas;
-use crate::pin_names;
+
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
 
 /// One node as the graph shows it.
@@ -101,6 +101,7 @@ pub enum Source {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tint {
     Signal,
+    Plugin,
     Synapse,
     Engram,
     Kinesis,
@@ -112,8 +113,8 @@ pub enum Tint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Device,
-    /// A data source's field (D53).
-    Signal,
+    /// A plugin, such as YouTube (D71).
+    Plugin,
     Engram,
     Kinesis,
     Synapse,
@@ -126,7 +127,7 @@ impl Kind {
     pub fn tag(self) -> &'static str {
         match self {
             Kind::Device => "DEVICE",
-            Kind::Signal => "SIGNAL",
+            Kind::Plugin => "PLUGIN",
             Kind::Engram => "ENGRAM",
             Kind::Kinesis => "KINESIS",
             Kind::Synapse => "SYNAPSE",
@@ -181,6 +182,8 @@ pub enum Nib {
     Engram,
     /// A Kinesis: a cross (ours, D69).
     Kinesis,
+    /// A plugin: a plug's two prongs (ours, D83).
+    Plugin,
     /// A Synapse's drawing, the Engrams it changed: a rounded arrow head.
     Drawing,
     /// A NeuroNode as one of the Vizlet's layers: a double bump.
@@ -205,6 +208,9 @@ pub enum PinRole {
     /// The drawing from this output, on a NeuroNode's list. The socket under the list is the
     /// NeuroNode's [`Port::Fixed`].
     Drawing(Endpoint),
+    /// The plugin from this output, plugged into a Synapse. The socket, there while none is, is
+    /// the Synapse's [`Port::Plugin`].
+    Plugin(Endpoint),
     /// A NeuroNode's way into the Vizlet node.
     LayerOutput,
     /// The Vizlet node's layer pin at this place, top first; one past the last layer is the
@@ -263,8 +269,8 @@ pub enum DropEdit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unwire {
     Input(Endpoint),
-    /// Take one drawing off a NeuroNode's list.
-    Drawing(Wire),
+    /// Take one wire off a list: a drawing off a NeuroNode's, or a plugin off a Synapse.
+    Wire(Wire),
     /// Take the Signal on `input` off its row of the Synapse at `node`; the row stays.
     Signal {
         node: NodeId,
@@ -272,23 +278,6 @@ pub enum Unwire {
     },
     /// Take the layer at this place off the Vizlet.
     Layer(usize),
-}
-
-/// The line under a data source field's title: how long a `showing` field stays true, how many
-/// lines a `history` holds, or that StarVizion has no such field.
-fn source_summary(signal: &SourceSignal) -> Option<String> {
-    if signal.value_type().is_none() {
-        Some("not a field StarVizion has".to_owned())
-    } else if signal.is_showing() {
-        Some(format!(
-            "true for {} s after each",
-            signal.showing_seconds()
-        ))
-    } else if signal.is_history() {
-        Some(format!("the latest {} lines", signal.history_lines()))
-    } else {
-        None
-    }
 }
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates
@@ -401,6 +390,13 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
                 port: Port::Fixed,
             },
         },
+        (Piece::Output(from), Source::Node(node), PinRole::Plugin(_)) => DropEdit::Plug {
+            from,
+            to: Endpoint {
+                node,
+                port: Port::Plugin,
+            },
+        },
         (Piece::Output(from), Source::Node(node), PinRole::Socket) => {
             DropEdit::AddPin { from, node }
         }
@@ -419,11 +415,18 @@ pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
             Some(Unwire::Signal { node, input })
         }
         (Source::Node(node), PinRole::Port(port)) => Some(Unwire::Input(Endpoint { node, port })),
-        (Source::Node(node), PinRole::Drawing(from)) => Some(Unwire::Drawing(Wire {
+        (Source::Node(node), PinRole::Drawing(from)) => Some(Unwire::Wire(Wire {
             from,
             to: Endpoint {
                 node,
                 port: Port::Fixed,
+            },
+        })),
+        (Source::Node(node), PinRole::Plugin(from)) => Some(Unwire::Wire(Wire {
+            from,
+            to: Endpoint {
+                node,
+                port: Port::Plugin,
             },
         })),
         (Source::Vizlet, PinRole::Layer(at)) => Some(Unwire::Layer(at)),
@@ -502,6 +505,7 @@ fn lay_wires(snarl: &mut Snarl<GraphNode>, graph: &Graph, shown: &HashMap<Source
                 match wire.to.port {
                     // WHY: a NeuroNode's list is the only fixed input.
                     Port::Fixed => PinRole::Drawing(wire.from),
+                    Port::Plugin => PinRole::Plugin(wire.from),
                     port => PinRole::Port(port),
                 },
             )
@@ -625,29 +629,22 @@ fn describe(
             synapse: None,
             size: node.size,
         },
-        NodeKind::Source(signal) => {
-            let outputs = signal.value_type().map(|value_type| GraphPin {
-                label: pin_names::source_piece_name(signal),
-                nib: Nib::Value(value_type),
-                role: PinRole::Port(Port::Fixed),
-                socket: false,
+        NodeKind::Plugin(plugin) => GraphNode {
+            source,
+            title: plugin.name.clone(),
+            tint: Tint::Plugin,
+            kind: Kind::Plugin,
+            badge: None,
+            summary: None,
+            inputs: Vec::new(),
+            outputs: vec![GraphPin {
                 name_of: None,
-                row: None,
-            });
-            GraphNode {
-                source,
-                title: signal.label(),
-                tint: Tint::Signal,
-                kind: Kind::Signal,
-                badge: None,
-                summary: source_summary(signal),
-                inputs: Vec::new(),
-                outputs: outputs.into_iter().collect(),
-                mark: None,
-                synapse: None,
-                size: node.size,
-            }
-        }
+                ..fixed(&plugin.name, Nib::Plugin, NameOf::Item(node.id))
+            }],
+            mark: None,
+            synapse: None,
+            size: node.size,
+        },
         NodeKind::Synapse(item) => {
             let Some(synapse) = library.synapse(*item) else {
                 return GraphNode {
@@ -901,6 +898,7 @@ fn synapse_pins(
         row: None,
     });
     inputs.push(kinesis_slot(graph, library, node));
+    inputs.extend(plugin_slots(graph, library, node));
     let mut outputs = Vec::new();
     if synapse.draws() {
         outputs.push(GraphPin {
@@ -937,6 +935,39 @@ fn kinesis_slot(graph: &Graph, library: &Library, synapse: NodeId) -> GraphPin {
         name_of: plugged.map(NameOf::Item),
         row: None,
     }
+}
+
+/// Where a Synapse takes its plugins: a notch for each one plugged in, or the socket while none is,
+/// as in the mockup. A plugin dropped on a notch is added beside it.
+fn plugin_slots(graph: &Graph, library: &Library, synapse: NodeId) -> Vec<GraphPin> {
+    let plugged: Vec<GraphPin> = graph
+        .plugins_on(synapse)
+        .map(|plugin| {
+            let from = Endpoint {
+                node: plugin,
+                port: Port::Fixed,
+            };
+            GraphPin {
+                label: graph.label(plugin, library),
+                nib: Nib::Plugin,
+                role: PinRole::Plugin(from),
+                socket: false,
+                name_of: None,
+                row: None,
+            }
+        })
+        .collect();
+    if !plugged.is_empty() {
+        return plugged;
+    }
+    vec![GraphPin {
+        label: "drop a Plugin here".to_owned(),
+        nib: Nib::Plugin,
+        role: PinRole::Port(Port::Plugin),
+        socket: true,
+        name_of: None,
+        row: None,
+    }]
 }
 
 /// A NeuroNode's list: a line for each drawing on it, the one in front first, and the socket for
@@ -993,10 +1024,10 @@ fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
         (NodeKind::Device(_), Port::Signal(kind, number)) => {
             Some(NameOf::Signal(from.node, kind, number))
         }
-        // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
-        (NodeKind::Source(_), _) => None,
+        // WHY: a plugin is named by its description; there is nothing to rename.
+        (NodeKind::Plugin(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
-        (_, Port::Kinesis | Port::Pin(_) | Port::Signal(..) | Port::Old(_)) => None,
+        (_, Port::Kinesis | Port::Plugin | Port::Pin(_) | Port::Signal(..) | Port::Old(_)) => None,
     }
 }
 
@@ -1008,6 +1039,7 @@ fn nib_of(graph: &Graph, from: Endpoint, library: &Library) -> Nib {
     match graph.output_type(from, library) {
         Ok(PinType::Value(value_type)) => Nib::Value(value_type),
         Ok(PinType::Kinesis) => Nib::Kinesis,
+        Ok(PinType::Plugin) => Nib::Plugin,
         Ok(PinType::Object) if is_engram => Nib::Engram,
         // WHY: a wire from an output the source no longer has is drawn as a drawing; it cannot
         // be laid anyway (`lay_wires`).
@@ -1202,7 +1234,15 @@ mod tests {
         );
         assert_eq!(xy.inputs[1].row, Some(0));
         let after_rows = &labels(&xy.inputs)[1 + rows.len()..];
-        assert_eq!(after_rows, ["Orange Circle", "drop an Engram here", "Move"]);
+        assert_eq!(
+            after_rows,
+            [
+                "Orange Circle",
+                "drop an Engram here",
+                "Move",
+                "drop a Plugin here"
+            ]
+        );
         assert_eq!(labels(&xy.outputs), ["XY Position"]);
         let axis = &snarl[snarl_id(&snarl, Source::Node(chain.axis))];
         assert_eq!(
@@ -1279,7 +1319,7 @@ mod tests {
             (&xy_names[..3], &xy_names[circle..]),
             (
                 &[None, signal(1), None][..],
-                &[item(chain.circle), None, item(chain.kinesis)][..]
+                &[item(chain.circle), None, item(chain.kinesis), None][..]
             ),
             "the X row is named after its Signal; empty rows and sockets rename nothing"
         );

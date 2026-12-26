@@ -3540,6 +3540,7 @@ dependencies = [
  "protoc-bin-vendored",
  "reqwest",
  "serde",
+ "starvizion-provider-api",
  "tokio",
  "tonic",
  "tonic-prost",

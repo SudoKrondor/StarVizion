@@ -1401,6 +1401,7 @@ written. They are not Alan's own decisions, and Alan can change any of them.*
 - **The visual reference** is the four linked mockups in [mockups/device-nodes](mockups/device-nodes). Where a mockup
   and the plan differ, the plan wins. Where the plan is silent, follow the mockup.
 - **After 0.5:** HoloFrames, Twitch, export and import, and backups. 0.5 does not wait for them.
+  *Amended (Krondor and Alan, 2026-12-26, [D84](#d84-everything-is-in-05-and-05-becomes-10)): all four are in 0.5.*
 
 **Chosen for the plan**
 
@@ -2102,7 +2103,8 @@ the User Library (D35). **Amends D9:** see there.
 
 ## D78. After 0.5: export, import and backups
 
-*Alan, 2026-12-23 (plan 1.6a).*
+*Alan, 2026-12-23 (plan 1.6a).* *Amended (Krondor and Alan, 2026-12-26, [D84](#d84-everything-is-in-05-and-05-becomes-10)): both are in 0.5,
+not after it.*
 
 **Decided:** a Vizlet or a part of one is exported to a file, and importing makes a separate copy. The file says a
 device's name, model, VID, PID, numbers and Signal names, and **leaves the serial number out**. StarVizion makes a backup
@@ -2181,3 +2183,75 @@ usual size.
 **Replaces:** that only a Synapse can be resized and every other node fits what it shows (Alan, 2026-12-18).
 
 Built in slice 9a of the [refactor brief](build-plan/refactor.md).
+
+## D83. The plugin's description, and its names in formulas
+
+*Alan, 2026-12-26, answering [Questions-for-Alan-13.md](decisions/Questions-for-Alan-13.md); Krondor, 2026-12-26. Both
+are in [Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md).*
+
+**Decided**
+
+- **The description is built as asked** (answer 1A): who the plugin is, its groups, and its items with their type, how they
+  behave over time, the number set on the node and a hint. It is in `starvizion-provider-api`, **as a draft**: it is not
+  final or public until Alan and Krondor have talked about how Elite Intel sends its data. Until then it is only added to,
+  so a later version breaks no plugin.
+- **How an item behaves over time** is a value, a count, an age, a Showing or a history (2A, for YouTube). Alan meant
+  something wider by "what kind of effect they have": what a plugin makes available to StarVizion and what StarVizion can
+  do with it. That is for the talk.
+- **Every plugin's names in formulas have its name in front,** YouTube's too (3C): `chat.author` of YouTube is
+  `YouTubeChatAuthor`, and Twitch's is `TwitchChatAuthor`.
+- **Several plugins plug into one Synapse,** such as YouTube and Twitch for one combined chat, **but not two nodes of one
+  plugin** (4A). The plugin says whether it can be used more than once; YouTube cannot, in 0.5. Several nodes of one
+  plugin in different Vizlets, or on different Synapses, always work.
+- **Items are typed into formulas until slice 14** (5): Alan is fine with that, and the order is Krondor's.
+- **Frameshift Command is left alone for now** (*Krondor*): Dominik, its developer, has his own VR overlays, and adding them
+  to StarVizion would bring users little.
+- **Twitch gets a plugin like YouTube's** (*Krondor*). Triggers for its events, such as raids, subs, follows and bits, are
+  talked about later. It is in 0.5 ([D84](#d84-everything-is-in-05-and-05-becomes-10)).
+
+**Chosen for the plan**
+
+- The description was checked against what Elite Intel and Frameshift Command send today. A list whose entries each have
+  their own details (a route), the game mode, and "not running" can each be added later as a new kind of item, a new
+  behaviour or a state of the whole plugin, without breaking a plugin. For Elite Intel, its Mobile HUD cards could come
+  as a ready-made drawing for a Vizlet, so a user does not have to arrange every item. Both are for the talk.
+- **A plugin's items are read by name, and are not wired onto a Synapse's rows.** The Plugin node has one piece, which goes
+  only into the Synapse's "drop a Plugin here". A plugin let go anywhere else is refused, saying where it goes.
+- **What the description says about a streaming plugin's connection** (its boxes, Try buttons and forms) **moves to
+  slice 13b**, which builds that part. The connection stays under the YouTube icon in Input sources until then.
+- A plugin's colour on the graph is the mockup's orange; its piece has the two prongs of a plug.
+- A plugin StarVizion does not have keeps its node and what was set on it, which says it is not installed.
+
+**Replaces:** that today's YouTube names stay (`ChatAuthor` is now `YouTubeChatAuthor`); D71's "every YouTube field stays
+available" for the field nodes, whose items are now on the Plugin node.
+
+Built in slice 13a of the [refactor brief](build-plan/refactor.md).
+
+## D84. Everything is in 0.5, and 0.5 becomes 1.0
+
+*Krondor, 2026-12-26; Alan agreed the same day.*
+
+**Decided**
+
+- **0.5 has all the functionality we can think of.** Twitch (slice 32, with its data like YouTube's, D83), HoloFrames
+  (31), export and import (36), and backups with putting things back (37) are in it. Nothing in the refactor brief is left
+  for after 0.5.
+- **We test it ourselves first:** Krondor on Linux and with OBS, Alan on Windows with OBS and in VR.
+- **Then 0.5 goes to selected testers in our Matrix community.** Their feedback probably brings bug fixes, improvements to
+  how it is used, and an extra feature here and there.
+- **Once that is stable, it becomes 1.0, the first public release** (D9). That is the scope of 1.0.
+- **The audience is wider than pilots.** StarVizion started as a way to see HOTAS controls in VR. Its goal is a studio
+  for gamers and streamers of all sorts, to animate things on their OBS, in their VR headsets and elsewhere.
+
+**Being talked about for after 1.0, not decided**
+
+- **For 2.0, maybe: controlling OBS,** with code from Krondor's private YouTubeVocalizer, whose Android app takes the place
+  of a Stream Deck, runs OBS and reads chat aloud.
+- **Animating V-tuber avatars,** some time in the future.
+
+**Chosen for the plan:** Twitch is built into StarVizion as YouTube is, which is how we read "the data thing for Twitch similar
+to that of YouTube". Its two templates, Twitch chat and combined streaming chat, are part of slice 32. HoloFrames still start
+with a talk with Alan about where their settings go, as slice 31 says. The new slices' places in the order are **(ours)**.
+
+**Replaces:** that 0.5 does not wait for HoloFrames, Twitch, export and import, or backups (Alan, 2026-12-22 and 2026-12-23;
+D58, D78, plan 1.8 and 2.8).

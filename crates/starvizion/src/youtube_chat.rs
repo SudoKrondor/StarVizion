@@ -1,11 +1,11 @@
-//! The YouTube chat data source (D31): its settings, its connection while one is open, and the
-//! fields it feeds. The YouTube plugin in Input sources shows and edits it.
+//! The YouTube chat plugin (D31, D83): its settings, its connection while one is open, and the
+//! items it feeds. The YouTube plugin in Input sources shows and edits it.
 
 use std::time::Instant;
 
 use crate::folders::Folders;
+use crate::plugins;
 use crate::settings_file::LatestSave;
-use crate::sources::SourceFeeds;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -217,11 +217,11 @@ impl YouTubeChat {
         self.started.elapsed().as_secs_f64()
     }
 
-    /// The data sources as running Vizlets read them.
-    pub fn sources(&self) -> SourceFeeds<'_> {
-        SourceFeeds {
-            youtube: &self.feed,
-            youtube_now: self.now(),
+    /// The plugin as the graph and running Vizlets read it, now.
+    pub fn plugin(&self) -> plugins::YouTube<'_> {
+        plugins::YouTube {
+            feed: &self.feed,
+            now: self.now(),
         }
     }
 

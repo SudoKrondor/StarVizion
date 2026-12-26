@@ -1,0 +1,457 @@
+//! The plugins StarVizion has, as the editor and a running Vizlet use them (D71, D83): each one's
+//! description, from which its node is built, and the values of its items now.
+//!
+//! Nothing here names a plugin's items: they all come from its description, so a plugin with
+//! other items gets its node with no change here. How StarVizion runs a plugin stays inside
+//! StarVizion, behind [`Plugin`], until the plugin trial in D8 settles it.
+
+use starvizion_model::{Graph, NodeId, NodeKind, PluginNode, ValueType};
+use starvizion_provider_api::{self as api, Behaviour, Description, Item};
+use starvizion_starcalc::Value;
+use starvizion_youtube::{ChatFeed, EventKind, FieldValue};
+
+use crate::synapse_check::{self, PluginInput};
+
+/// A plugin as it is now: what it says about itself, and what each of its items gives.
+pub trait Plugin {
+    fn description(&self) -> &Description;
+
+    /// What `item` gives now, with `number` the node's number for it (a Showing's seconds, a
+    /// history's lines); `None` while it has nothing to give.
+    fn value(&self, item: &Item, number: u16) -> Option<Value<'_>>;
+
+    /// Whether `item` is changing with time alone, such as an age still counting or a Showing
+    /// still on: what reads it is evaluated every frame until then.
+    fn is_changing(&self, item: &Item, number: u16) -> bool;
+}
+
+/// Every plugin StarVizion has, as it is this frame.
+#[derive(Clone, Copy)]
+pub struct Plugins<'a> {
+    list: &'a [&'a dyn Plugin],
+}
+
+impl std::fmt::Debug for Plugins<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ids = self.list.iter().map(|plugin| &plugin.description().id);
+        f.debug_list().entries(ids).finish()
+    }
+}
+
+impl<'a> Plugins<'a> {
+    /// The plugins in `list`. One whose description has a problem is left out.
+    pub fn new(list: &'a [&'a dyn Plugin]) -> Plugins<'a> {
+        Plugins { list }
+    }
+
+    /// No plugins at all.
+    #[cfg(test)]
+    pub fn none() -> Plugins<'static> {
+        Plugins { list: &[] }
+    }
+
+    /// Every plugin that can be used, in the order Input sources shows them.
+    pub fn iter(&self) -> impl Iterator<Item = &'a dyn Plugin> + 'a {
+        self.list
+            .iter()
+            .copied()
+            .filter(|plugin| plugin.description().problems().is_empty())
+    }
+
+    /// The plugin with the id `id`, if StarVizion has it.
+    pub fn get(&self, id: &str) -> Option<&'a dyn Plugin> {
+        self.iter().find(|plugin| plugin.description().id == id)
+    }
+
+    /// The description of the plugin of `node`, if StarVizion has it.
+    pub fn description(&self, node: &PluginNode) -> Option<&'a Description> {
+        Some(self.get(&node.plugin)?.description())
+    }
+
+    /// What the item `item` of the plugin at `node` gives now, with the node's own number for it.
+    pub fn value(&self, node: &PluginNode, item: &str) -> Option<Value<'a>> {
+        let plugin = self.get(&node.plugin)?;
+        let item = plugin.description().item(item)?;
+        plugin.value(item, number_of(node, item))
+    }
+
+    /// Whether the item `item` of the plugin at `node` is changing with time alone.
+    pub fn is_changing(&self, node: &PluginNode, item: &str) -> bool {
+        let Some(plugin) = self.get(&node.plugin) else {
+            return false;
+        };
+        let Some(item) = plugin.description().item(item) else {
+            return false;
+        };
+        plugin.is_changing(item, number_of(node, item))
+    }
+}
+
+/// The number `node` uses for `item`: the user's, or the plugin's first, inside its range. 0 for
+/// an item that has none.
+pub fn number_of(node: &PluginNode, item: &Item) -> u16 {
+    let Some(range) = item.number() else {
+        return 0;
+    };
+    range.clamp(node.number(&item.id).unwrap_or(range.first))
+}
+
+/// A new node of the plugin `description`: the items it starts with switched on, and the groups it
+/// starts with folded.
+pub fn new_node(description: &Description) -> PluginNode {
+    let mut node = PluginNode::new(&description.id, &description.name);
+    for item in description.items().filter(|item| item.starts_on) {
+        node.switch(&item.id, true);
+    }
+    for group in description.groups.iter().filter(|group| !group.starts_open) {
+        node.toggle_group(&group.id);
+    }
+    node
+}
+
+/// An item's name in formulas: the plugin's name, then the item's id, as one word (Alan,
+/// 2026-12-26). `chat.author` of YouTube is `YouTubeChatAuthor`.
+pub fn formula_name(description: &Description, item: &Item) -> String {
+    let plugin = synapse_check::formula_name(&description.name);
+    let item = synapse_check::formula_name(&item.id);
+    format!("{plugin}{item}")
+}
+
+/// The type an item gives, as the model has it; `None` for a type this StarVizion does not know,
+/// which a newer plugin may have.
+pub fn value_type(item: &Item) -> Option<ValueType> {
+    match item.value_type {
+        api::ValueType::Number => Some(ValueType::Number),
+        api::ValueType::OnOff => Some(ValueType::Boolean),
+        api::ValueType::Colour => Some(ValueType::Color),
+        api::ValueType::Text => Some(ValueType::Text),
+        _ => None,
+    }
+}
+
+/// One item a Synapse's formulas read: which node and item, and the name and type they read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadItem {
+    pub node: PluginNode,
+    pub item: String,
+    pub input: PluginInput,
+}
+
+/// The items of the plugin at `node` whose In Synapse switch is on, in its order, as a Synapse's
+/// formulas read them. None if StarVizion does not have the plugin.
+pub fn read_items(node: &PluginNode, plugins: Plugins) -> Vec<ReadItem> {
+    let Some(description) = plugins.description(node) else {
+        return Vec::new();
+    };
+    let items = description.items().filter(|item| node.is_on(&item.id));
+    items
+        .filter_map(|item| {
+            let value_type = synapse_check::starcalc_type(value_type(item)?);
+            Some(ReadItem {
+                node: node.clone(),
+                item: item.id.clone(),
+                input: PluginInput {
+                    name: formula_name(description, item),
+                    value_type,
+                },
+            })
+        })
+        .collect()
+}
+
+/// Every item the Synapse at `synapse` reads from the plugins plugged into it, in the order they
+/// are plugged in.
+pub fn read_by(graph: &Graph, synapse: NodeId, plugins: Plugins) -> Vec<ReadItem> {
+    graph
+        .plugins_on(synapse)
+        .filter_map(|node| match &graph.node(node)?.kind {
+            NodeKind::Plugin(plugin) => Some(read_items(plugin, plugins)),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// The names and types the Synapse at `synapse` reads from its plugins, for checking its formulas.
+pub fn inputs_of(graph: &Graph, synapse: NodeId, plugins: Plugins) -> Vec<PluginInput> {
+    let read = read_by(graph, synapse, plugins).into_iter();
+    read.map(|read| read.input).collect()
+}
+
+/// YouTube's live chat as a plugin: its feed on its own clock.
+pub struct YouTube<'a> {
+    pub feed: &'a ChatFeed,
+    pub now: f64,
+}
+
+impl Plugin for YouTube<'_> {
+    fn description(&self) -> &Description {
+        starvizion_youtube::description()
+    }
+
+    fn value(&self, item: &Item, number: u16) -> Option<Value<'_>> {
+        let (feed, now) = (self.feed, self.now);
+        match item.behaviour {
+            Behaviour::Showing(_) => {
+                let kind = EventKind::of_field(&item.id)?;
+                let seconds = f64::from(number);
+                Some(Value::Boolean(feed.showing(kind, now, seconds)))
+            }
+            Behaviour::History(_) => Some(Value::Text(feed.history(usize::from(number)))),
+            _ => Some(match feed.field(&item.id, now)? {
+                FieldValue::Boolean(value) => Value::Boolean(value),
+                FieldValue::Number(value) => Value::Number(value),
+                FieldValue::Text(value) => Value::Text(value),
+            }),
+        }
+    }
+
+    fn is_changing(&self, item: &Item, number: u16) -> bool {
+        let Some(kind) = EventKind::of_field(&item.id) else {
+            return false;
+        };
+        match item.behaviour {
+            Behaviour::Age => self.feed.is_counting(kind, self.now),
+            Behaviour::Showing(_) => self.feed.showing(kind, self.now, f64::from(number)),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use std::num::NonZeroU16;
+
+    use starvizion_provider_api::{Group, Icon, NodeNumber, Unit};
+    use starvizion_youtube::{ChatMessage, SuperChat};
+
+    use super::*;
+
+    /// A made-up plugin with items unlike YouTube's, to show StarVizion builds a node and reads
+    /// items from any description.
+    pub struct Weather {
+        pub description: Description,
+        pub wind: f64,
+    }
+
+    impl Weather {
+        pub fn new() -> Weather {
+            let gusts = NodeNumber::new(1, 9, 3, Unit::Lines);
+            let air = Group::new("air", "AIR", true)
+                .item(
+                    api::Item::new(
+                        "wind.speed",
+                        "Wind",
+                        api::ValueType::Number,
+                        Behaviour::Value,
+                        "Knots.",
+                    )
+                    .switched_on(),
+                )
+                .item(api::Item::new(
+                    "sky.colour",
+                    "Sky",
+                    api::ValueType::Colour,
+                    Behaviour::Value,
+                    "",
+                ))
+                .item(api::Item::new(
+                    "gust.log",
+                    "Gusts",
+                    api::ValueType::Text,
+                    Behaviour::History(gusts),
+                    "",
+                ));
+            let rain = Group::new("rain", "RAIN", false).item(
+                api::Item::new(
+                    "rain.on",
+                    "Raining",
+                    api::ValueType::OnOff,
+                    Behaviour::Value,
+                    "",
+                )
+                .switched_on(),
+            );
+            let icon = Icon::letters("WX", [0, 120, 200]);
+            let description = Description::new("weather", "Weather Station", "0.1.0", icon)
+                .group(air)
+                .group(rain);
+            Weather {
+                description,
+                wind: 12.5,
+            }
+        }
+    }
+
+    impl Plugin for Weather {
+        fn description(&self) -> &Description {
+            &self.description
+        }
+
+        fn value(&self, item: &Item, number: u16) -> Option<Value<'_>> {
+            Some(match item.id.as_str() {
+                "wind.speed" => Value::Number(self.wind),
+                "rain.on" => Value::Boolean(true),
+                "gust.log" => Value::Text(
+                    ["one", "one\ntwo", "one\ntwo\nthree"][usize::from(number.min(3)) - 1],
+                ),
+                _ => return None,
+            })
+        }
+
+        fn is_changing(&self, _: &Item, _: u16) -> bool {
+            false
+        }
+    }
+
+    fn youtube_at(feed: &ChatFeed, now: f64) -> YouTube<'_> {
+        YouTube { feed, now }
+    }
+
+    #[test]
+    fn a_new_node_has_the_switches_and_folds_its_description_starts_with() {
+        let weather = Weather::new();
+        let node = new_node(&weather.description);
+        assert_eq!(node.plugin, "weather");
+        assert_eq!(node.name, "Weather Station");
+        assert!(node.is_on("wind.speed") && node.is_on("rain.on"));
+        assert!(!node.is_on("sky.colour"));
+        assert!(node.is_folded("rain") && !node.is_folded("air"));
+    }
+
+    #[test]
+    fn the_items_a_synapse_reads_have_the_plugins_name_in_front() {
+        let weather = Weather::new();
+        let list: [&dyn Plugin; 1] = [&weather];
+        let plugins = Plugins::new(&list);
+        let mut node = new_node(&weather.description);
+        node.switch("sky.colour", true);
+        let names: Vec<String> = read_items(&node, plugins)
+            .into_iter()
+            .map(|read| read.input.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "WeatherStationWindSpeed",
+                "WeatherStationSkyColour",
+                "WeatherStationRainOn"
+            ]
+        );
+        let youtube = PluginNode::new("youtube", "YouTube");
+        assert!(
+            read_items(&youtube, plugins).is_empty(),
+            "not a plugin it has"
+        );
+    }
+
+    #[test]
+    fn a_number_is_the_nodes_own_or_the_plugins_first_inside_its_range() {
+        let weather = Weather::new();
+        let list: [&dyn Plugin; 1] = [&weather];
+        let plugins = Plugins::new(&list);
+        let mut node = new_node(&weather.description);
+        assert_eq!(
+            plugins.value(&node, "gust.log"),
+            Some(Value::Text("one\ntwo\nthree"))
+        );
+        node.set_number("gust.log", NonZeroU16::new(2).unwrap());
+        assert_eq!(
+            plugins.value(&node, "gust.log"),
+            Some(Value::Text("one\ntwo"))
+        );
+        node.set_number("gust.log", NonZeroU16::new(500).unwrap());
+        let item = weather.description.item("gust.log").unwrap();
+        assert_eq!(number_of(&node, item), 9);
+        assert_eq!(
+            plugins.value(&node, "wind.speed"),
+            Some(Value::Number(12.5))
+        );
+        assert_eq!(plugins.value(&node, "nothing"), None);
+    }
+
+    #[test]
+    fn a_plugin_whose_description_has_a_problem_is_left_out() {
+        let mut weather = Weather::new();
+        let again = Group::new("air", "AIR AGAIN", true);
+        weather.description = weather.description.clone().group(again);
+        let list: [&dyn Plugin; 1] = [&weather];
+        assert!(Plugins::new(&list).get("weather").is_none());
+    }
+
+    #[test]
+    fn youtube_gives_every_item_with_its_type() {
+        let feed = ChatFeed::default();
+        let youtube = youtube_at(&feed, 0.0);
+        for item in youtube.description().items() {
+            let value = youtube.value(item, number_of(&new_node(youtube.description()), item));
+            let same = matches!(
+                (value_type(item), value),
+                (Some(ValueType::Number), Some(Value::Number(_)))
+                    | (Some(ValueType::Boolean), Some(Value::Boolean(_)))
+                    | (Some(ValueType::Text), Some(Value::Text(_)))
+            );
+            assert!(same, "{} is a {:?}", item.id, item.value_type);
+        }
+    }
+
+    #[test]
+    fn a_youtube_showing_lasts_the_nodes_seconds_and_an_age_counts_until_the_limit() {
+        let mut feed = ChatFeed::default();
+        let super_chat = ChatMessage::SuperChat(SuperChat {
+            author: "Viewer".to_owned(),
+            comment: "o7".to_owned(),
+            amount: "$5.00".to_owned(),
+            tier: 2,
+        });
+        feed.receive(super_chat, 10.0);
+        let youtube = youtube_at(&feed, 16.0);
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let plugins = Plugins::new(&list);
+        let mut node = PluginNode::new("youtube", "YouTube");
+        assert_eq!(
+            plugins.value(&node, "superchat.showing"),
+            Some(Value::Boolean(false))
+        );
+        node.set_number("superchat.showing", NonZeroU16::new(8).unwrap());
+        assert_eq!(
+            plugins.value(&node, "superchat.showing"),
+            Some(Value::Boolean(true))
+        );
+        assert!(plugins.is_changing(&node, "superchat.showing"));
+        assert!(plugins.is_changing(&node, "superchat.age"));
+        assert!(!plugins.is_changing(&node, "superchat.author"));
+        let later = youtube_at(&feed, 611.0);
+        let list: [&dyn Plugin; 1] = [&later];
+        let plugins = Plugins::new(&list);
+        assert!(!plugins.is_changing(&node, "superchat.age"));
+        assert!(!plugins.is_changing(&node, "superchat.showing"));
+    }
+
+    #[test]
+    fn a_youtube_history_holds_the_nodes_own_line_count() {
+        let mut feed = ChatFeed::default();
+        for author in ["Ann", "Bo", "Cy"] {
+            let text = "hi".to_owned();
+            feed.receive(
+                ChatMessage::Chat {
+                    author: author.to_owned(),
+                    text,
+                },
+                1.0,
+            );
+        }
+        let youtube = youtube_at(&feed, 1.0);
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let plugins = Plugins::new(&list);
+        let mut node = PluginNode::new("youtube", "YouTube");
+        let all = Value::Text("Ann: hi\nBo: hi\nCy: hi");
+        assert_eq!(plugins.value(&node, "chat.history"), Some(all));
+        node.set_number("chat.history", NonZeroU16::new(1).unwrap());
+        assert_eq!(
+            plugins.value(&node, "chat.history"),
+            Some(Value::Text("Cy: hi"))
+        );
+        assert!(!plugins.is_changing(&node, "chat.history"));
+    }
+}

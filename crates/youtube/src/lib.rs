@@ -13,12 +13,14 @@
 #![forbid(unsafe_code)]
 
 mod connection;
+mod description;
 mod feed;
 mod message;
 mod stream;
 mod video_id;
 
 pub use connection::{ChatConnection, ChatError, ChatEvent, ChatStatus, EndReason, Settings};
+pub use description::{ID, description};
 pub use feed::{
     AGE_LIMIT, ChatFeed, EventKind, Field, FieldValue, HISTORY_LINES, MOST_HISTORY_LINES,
     SHOWING_SECONDS,

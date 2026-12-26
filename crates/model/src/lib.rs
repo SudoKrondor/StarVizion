@@ -3,6 +3,7 @@
 //! - A [`Synapse`] shapes Signals in StarCalc and, through its [`Slots`], moves and changes the
 //!   [`Engram`]s (stored drawings) wired into it (D26). An Engram's shape comes from a [`Preset`]
 //!   and has named settings (D33).
+//! - A [`PluginNode`] is a plugin's node, such as YouTube's: which of its items a Synapse reads.
 //! - A [`Kinesis`] places, turns and resizes the drawings of the Synapses it is plugged into (D69).
 //! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws its list of drawings.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
@@ -33,11 +34,11 @@ mod library;
 mod name;
 mod naming;
 mod neuronode;
+mod plugin_node;
 mod point;
 mod preset;
 mod replacement;
 mod signal;
-mod source;
 mod synapse;
 mod user_library;
 mod vizlet;
@@ -67,14 +68,11 @@ pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
+pub use plugin_node::PluginNode;
 pub use point::{Coordinate, Point, point_of_coordinate};
 pub use preset::{PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 pub use signal::{Signal, SignalKind};
-pub use source::{
-    DATA_SOURCES, DataSource, HISTORY_LINES, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
-    SHOWING_SECONDS, SourceField, SourceSignal, YOUTUBE, data_source,
-};
 pub use synapse::{
     FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OPACITY, FIELD_OUTLINE,

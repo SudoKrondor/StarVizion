@@ -2,13 +2,14 @@
 //! it.
 
 use std::collections::{BTreeSet, HashSet};
+use std::num::NonZeroU16;
 
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension as _, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, KINESIS, OLD_SIGNAL, PIN};
+use super::write::{FIXED, KINESIS, OLD_SIGNAL, PIN, PLUGIN};
 use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
@@ -18,8 +19,8 @@ use crate::{
     CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
     GameModeId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group, ItemId, Kinesis,
     KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Paint,
-    Part, Path, Point, Port, Rgba, RowInput, Saved, SavedKind, SavedSummary, Setting, SettingValue,
-    Shadow, Shape, SignalKind, SignalNaming, Slots, SourceSignal, Synapse, SynapseId, Text,
+    Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind, SavedSummary, Setting,
+    SettingValue, Shadow, Shape, SignalKind, SignalNaming, Slots, Synapse, SynapseId, Text,
     ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings,
     WindowSize, Wire,
 };
@@ -358,6 +359,7 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
     Ok(match port.as_str() {
         FIXED => Port::Fixed,
         KINESIS => Port::Kinesis,
+        PLUGIN => Port::Plugin,
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
         OLD_SIGNAL => Port::Old(OldSignalId(row.get(column + 1)?)),
         other => {
@@ -381,7 +383,7 @@ impl Place<'_> {
         let name = &row.name;
         let (kind, part) = match row.kind.as_str() {
             "device" => (NodeKind::Device(self.device(name)?), None),
-            "source_field" => (NodeKind::Source(self.source_field()?), None),
+            "plugin" => (NodeKind::Plugin(self.plugin(name)?), None),
             "synapse" => {
                 let id = SynapseId(part_id()?);
                 let synapse = self.synapse(id, name)?;
@@ -499,16 +501,39 @@ impl Place<'_> {
         })
     }
 
-    fn source_field(&self) -> Result<SourceSignal, RowError> {
-        let columns = "SELECT source, field, showing_seconds, history_lines FROM source_fields";
-        self.one(columns, "node", |row| {
-            Ok(SourceSignal {
-                source: row.get(0)?,
-                field: row.get(1)?,
-                showing_seconds: row.get(2)?,
-                history_lines: row.get(3)?,
-            })
-        })
+    fn plugin(&self, name: &str) -> Result<PluginNode, RowError> {
+        let of_node = "WHERE item_id = ?1 AND node = ?2";
+        let items = list(
+            self.connection,
+            &format!("SELECT item, in_synapse, number FROM plugin_node_items {of_node}"),
+            params![self.item, self.node],
+            |row| {
+                let item: String = row.get(0)?;
+                let on: bool = row.get(1)?;
+                let number: Option<NonZeroU16> = row.get(2)?;
+                Ok((item, on, number))
+            },
+        )?;
+        let folded = list(
+            self.connection,
+            &format!("SELECT plugin_group FROM folded_plugin_groups {of_node}"),
+            params![self.item, self.node],
+            |row| Ok(row.get::<_, String>(0)?),
+        )?;
+        let plugin = self.one("SELECT plugin FROM plugin_nodes", "node", |row| {
+            Ok(row.get::<_, String>(0)?)
+        })?;
+        let mut node = PluginNode::new(&plugin, name);
+        for (item, on, number) in items {
+            if on {
+                node.switch(&item, true);
+            }
+            if let Some(number) = number {
+                node.set_number(&item, number);
+            }
+        }
+        node.folded = folded.into_iter().collect();
+        Ok(node)
     }
 
     fn synapse(&self, id: SynapseId, name: &str) -> Result<Synapse, RowError> {

@@ -9,7 +9,7 @@ use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_OPACITY,
     FIELD_TEXT, GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node,
-    NodeKind, Paint, Part, Port, RowsView, Saved, SavedKind, SettingValue, Shape, SourceSignal,
+    NodeKind, Paint, Part, PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape,
     Synapse, Vizlet, VizletId, WholeVizlet,
 };
 
@@ -373,9 +373,9 @@ fn node_rows(
             place.node(node, at, "device", None, &device.name)?;
             return place.device(device);
         }
-        NodeKind::Source(field) => {
-            place.node(node, at, "source_field", None, "")?;
-            return place.source_field(field);
+        NodeKind::Plugin(plugin) => {
+            place.node(node, at, "plugin", None, &plugin.name)?;
+            return place.plugin(plugin);
         }
         NodeKind::Synapse(id) => {
             let mut all = whole.synapses.iter();
@@ -514,20 +514,34 @@ impl Place<'_> {
         Ok(())
     }
 
-    fn source_field(&self, field: &SourceSignal) -> Written {
+    fn plugin(&self, node: &PluginNode) -> Written {
         self.execute(
-            "INSERT INTO source_fields \
-             (item_id, node, source, field, showing_seconds, history_lines) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                self.item,
-                self.node,
-                field.source,
-                field.field,
-                field.showing_seconds,
-                field.history_lines,
-            ],
-        )
+            "INSERT INTO plugin_nodes (item_id, node, plugin) VALUES (?1, ?2, ?3)",
+            params![self.item, self.node, node.plugin],
+        )?;
+        let numbered = node.numbers.keys();
+        let items: std::collections::BTreeSet<&String> =
+            node.in_synapse.iter().chain(numbered).collect();
+        for item in items {
+            self.execute(
+                "INSERT INTO plugin_node_items (item_id, node, item, in_synapse, number) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    self.item,
+                    self.node,
+                    item,
+                    node.is_on(item),
+                    node.numbers.get(item).map(|number| number.get())
+                ],
+            )?;
+        }
+        for group in &node.folded {
+            self.execute(
+                "INSERT INTO folded_plugin_groups (item_id, node, plugin_group) VALUES (?1, ?2, ?3)",
+                params![self.item, self.node, group],
+            )?;
+        }
+        Ok(())
     }
 
     fn synapse(&self, synapse: &Synapse) -> Written {
@@ -799,6 +813,8 @@ pub(super) const FIXED: &str = "fixed";
 pub(super) const PIN: &str = "pin";
 /// A Synapse's Kinesis input.
 pub(super) const KINESIS: &str = "kinesis";
+/// A Synapse's plugins.
+pub(super) const PLUGIN: &str = "plugin";
 /// An old Signal, its id as the pin.
 pub(super) const OLD_SIGNAL: &str = "old_signal";
 
@@ -806,6 +822,7 @@ fn port(end: Endpoint) -> (&'static str, Option<u32>) {
     match end.port {
         Port::Fixed => (FIXED, None),
         Port::Kinesis => (KINESIS, None),
+        Port::Plugin => (PLUGIN, None),
         Port::Pin(pin) => (PIN, Some(pin.0)),
         Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),
         Port::Old(signal) => (OLD_SIGNAL, Some(signal.0)),

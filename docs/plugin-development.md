@@ -29,8 +29,12 @@ plugin:
 - **Fields:** named, typed values such as `shields`, `fuel_main`, `gear_down` or `target_name`. Each field is a
   [Signal](signals-and-synapses.md#plugin-signals). For 0.5 (slice 13, [D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)) a plugin has one node in the graph with
   its fields as items, and the plugin describes that node: its items, how they are grouped, their types and how to use
-  them. A pilot plugs the node into a Synapse and uses the switched-on items in StarCalc. How the description looks is
-  shown to Alan and Krondor before it is built.
+  them. A pilot plugs the node into a Synapse and uses the switched-on items in StarCalc. *Built 2026-12-26 (slice
+  13a, [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)):* the description is
+  `starvizion_provider_api::Description`, which YouTube fills in. It is **a draft**, not final or public until Alan and
+  Krondor have talked about how Elite Intel sends its data ([Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md)).
+  Until then it is only added to. In a formula an item's name is the plugin's name, then the item's id, as one word:
+  `YouTubeChatAuthor`.
 - **Game modes:** the modes the plugin can detect for its game (on foot, in a ship, docked) and the current one.
   They drive [Mode-Based Visibility](ui-layout.md#mode-based-visibility) and automatic
   [HoloFrame switching](holoframes-and-persistence.md#mode-based-holoframe-switching).
@@ -219,6 +223,11 @@ world plugin {
 ```
 
 ### Fields
+
+*Slice 13a (2026-12-26):* in the description, a field is an **item** in one of the plugin's **groups**, with its word,
+its type, how it behaves over time (a value, a count, an age, a Showing or a history), the number the user sets on the
+node where it has one (a Showing's seconds, a history's lines), a hint, and whether it starts switched on. The plugin
+also says whether it can be used more than once; YouTube cannot, in 0.5.
 
 - A field's type is one of StarCalc's four value types: **number, boolean, color, text**
   ([StarCalc — Language Rules](starcalc-expression-engine.md#language-rules)). StarCalc converts nothing implicitly, so a field announced as

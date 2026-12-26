@@ -86,6 +86,7 @@ fn colour_in(palette: &Palette, nib: Nib) -> Color32 {
         Nib::Value(ValueType::Color) => palette.colour,
         Nib::Engram => palette.engram,
         Nib::Kinesis => palette.kinesis,
+        Nib::Plugin => palette.plugin,
         Nib::Drawing => palette.drawing,
         Nib::Layer => palette.layer,
     }
@@ -465,6 +466,7 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
         Nib::Value(_) => vec![jigsaw(NECK_WIDTH, round_head(NECK_WIDTH, 0.0, HEAD_RADIUS))],
         Nib::Engram => vec![jigsaw(NECK_WIDTH, square_head(NECK_WIDTH))],
         Nib::Kinesis => vec![cross()],
+        Nib::Plugin => [-0.2, 0.2].into_iter().map(prong).collect(),
         Nib::Drawing => vec![jigsaw(NECK_WIDTH, arrow_head(NECK_WIDTH))],
         Nib::Layer => [-0.26, 0.26]
             .into_iter()
@@ -508,6 +510,18 @@ fn jigsaw(neck_width: f32, head: Head) -> (Vec<Vec<Pos2>>, Vec<Pos2>) {
     edge.extend(head.iter().copied());
     edge.push(pos2(0.0, head_y + half));
     (vec![neck, head], edge)
+}
+
+/// One of a plug's two prongs, a bar out from the root at `y` (ours, D83): to fill, and its edge.
+fn prong(y: f32) -> (Vec<Vec<Pos2>>, Vec<Pos2>) {
+    let (half, long) = (0.08, NECK_LENGTH + 0.48);
+    let bar = vec![
+        pos2(0.0, y - half),
+        pos2(long, y - half),
+        pos2(long, y + half),
+        pos2(0.0, y + half),
+    ];
+    (vec![bar.clone()], bar)
 }
 
 /// A cross, its left arm the neck: two bars to fill, and the edge round both.
@@ -623,7 +637,7 @@ mod tests {
     use crate::theme::Theme;
     use crate::theme::tests::contrast;
 
-    fn all_nibs() -> [Nib; 8] {
+    fn all_nibs() -> [Nib; 9] {
         [
             Nib::Value(ValueType::Number),
             Nib::Value(ValueType::Boolean),
@@ -631,6 +645,7 @@ mod tests {
             Nib::Value(ValueType::Color),
             Nib::Engram,
             Nib::Kinesis,
+            Nib::Plugin,
             Nib::Drawing,
             Nib::Layer,
         ]
@@ -670,6 +685,7 @@ mod tests {
             Nib::Value(ValueType::Color),
             Nib::Engram,
             Nib::Kinesis,
+            Nib::Plugin,
             Nib::Drawing,
             Nib::Layer,
         ]

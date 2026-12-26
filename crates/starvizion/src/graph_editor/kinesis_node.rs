@@ -176,6 +176,9 @@ pub(super) fn plug(graph: &mut Graph, library: &Library, from: Endpoint, synapse
         Ok(PinType::Value(_)) => {
             return Edits::refused("a Signal or a value goes onto a row".to_owned());
         }
+        Ok(PinType::Plugin) => {
+            return Edits::refused("a plugin goes into \"drop a Plugin here\"".to_owned());
+        }
         Err(error) => return Edits::refused(error.to_string()),
     }
     match graph.kinesis_on(synapse) {

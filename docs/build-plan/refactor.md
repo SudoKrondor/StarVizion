@@ -4,15 +4,18 @@
 
 Take StarVizion from what it is today to the four mockups in `docs/mockups/device-nodes`: one node per device, Kinesis,
 Glia and Plugin nodes, an editor each for Engrams and Synapses, a Library with templates, and one database for everything
-the user makes. When every slice is done except 31, 32, 36 and 37, that is **version 0.5, the version Alan can fly Elite
-Dangerous with, in VR**, without breaking any other way to play. The app works after every slice.
+the user makes. When every slice is done, that is **version 0.5, the version Alan can fly Elite Dangerous with, in VR**,
+without breaking any other way to play. The app works after every slice. *Krondor and Alan, 2026-12-26
+([D84](../DECISIONS.md#d84-everything-is-in-05-and-05-becomes-10)): every slice is in 0.5, HoloFrames (31), Twitch (32), export and import (36)
+and backups (37) too. Krondor tests it on Linux and with OBS, Alan on Windows with OBS and in VR; then it goes to selected
+testers in the Matrix community, and once their feedback is in and it is stable, it becomes 1.0, the first public release.*
 
 ## Sources
 
 - [The refactor plan](../StarVizion-Refactor-Plan.md): Part 1 is the design, Part 2 the build. **Section numbers in this
   brief, such as 1.4 or "section 2.2", are the plan's.** Before each slice, read 2.2 to 2.3a, the slice, and the parts of
   Part 1 it touches. Slice status is kept here, not in the plan.
-- `docs/DECISIONS.md`: D58 to D82, and every older decision not marked as replaced.
+- `docs/DECISIONS.md`: D58 to D84, and every older decision not marked as replaced.
 - The mockups in `docs/mockups/device-nodes`. Where they and the plan differ, the plan wins.
 - `docs/ui-layout.md`, `docs/signals-and-synapses.md`, `docs/vizlet-and-node-system.md`, `docs/holoframes-and-persistence.md`,
   `docs/starcalc-expression-engine.md`, `docs/vr-overlay.md`: each opens with the 0.5 design and marks what is older.
@@ -123,6 +126,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/synapse_node.rs` | `picks_line`: the pickers Off = and On = under a list row | 7b |
 | `crates/starvizion/src/colour_picker.rs` | The colour picker: `button` and `see_through_button` (`Alpha`: whether the colour has an alpha box of its own), the dialog, the wheel and the bar, and the palette, handed between the app and every colour box by `set_palette` and `changed_palette`. Replaces `engram_rows::colour_button` and `see_through_colour_button` | 7c |
 | `crates/starvizion/src/settings_dialog.rs` | `AppSettings::palette` and `SettingsDialog::set_palette`: the palette in `settings.json` | 7c |
+| `crates/provider-api/src/lib.rs` | `Description`, `Group`, `Item`, `ValueType`, `Behaviour`, `NodeNumber`, `Unit`, `Icon`, `Uses`: what a plugin says about itself, a draft (D83); `Description::problems` | 13a |
+| `crates/youtube/src/description.rs` | `description()` and `ID`: YouTube's description, from its feed's fields | 13a |
+| `crates/model/src/plugin_node.rs`, `database/upgrades/0014__plugin_nodes.sql` | `PluginNode`: which plugin, its switches, numbers and folded groups, kept in the graph; `NodeKind::Plugin`, `Port::Plugin`, `PinType::Plugin`, `Graph::plugins_on`, `plugin_mut`, `GraphError::PluginTwice`. Replaces `source.rs` and `source_fields` | 13a |
+| `crates/starvizion/src/plugins.rs` | `Plugin` and `Plugins`: the plugins StarVizion has this frame; `YouTube`, the feed as one; `new_node`, `formula_name`, `read_by`, `inputs_of`, `ReadItem`. A made-up `Weather` plugin in its tests. Replaces `sources.rs` | 13a |
+| `crates/starvizion/src/graph_editor/plugin_node.rs` | The Plugin node: its groups, which fold, and each item's row with its value live, its number and its switch | 13a |
+| `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `PluginInput`: an item a Synapse's formulas read, after its own inputs; `InputSource::Plugin` | 13a |
 
 ## Open questions
 
@@ -149,8 +158,9 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
 | 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
-| 14 | 34 Cortexes in the graph | 29 Templates | |
-| 15 | 35 Cortexes in the Library | 30 New from template | |
+| 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
+| 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
+| 16 | 31 HoloFrames | 36 Export and import | |
 
 **Only when running a row side by side:**
 
@@ -168,6 +178,56 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 13a built. Krondor approved the sources, with what the description says about a connection moved to 13b. All
+  tests pass. Nobody has looked at the Plugin node on a screen: what it shows was only tried by tests that click it.
+  - **Tell Alan before he starts this build:** the database is converted (`0014__plugin_nodes.sql`), after a copy of it is made,
+    and an older build does not open it any more. The YouTube field nodes go with their wires, as decided. A Synapse can keep
+    the inputs they fed, now with nothing plugged in, and its formulas still read them under the old names, so they quietly read
+    their defaults: take them off and use the YouTube node's names, such as `YouTubeChatAuthor`. The upgrade was tested on
+    databases made by tests, not on a copy of a real one.
+  - Decided: Alan's answers and Krondor's are [D83](../DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas), with
+    [Plugin-Answers-2026-12-26.md](../decisions/Plugin-Answers-2026-12-26.md), which also has the check of what Elite Intel and
+    Frameshift Command send and the points for Alan and Krondor's talk. **(ours), so Alan can change it:** the socket "drop a Plugin
+    here" under the Kinesis's, there only while no plugin is plugged in, and a notch with × for each one; the piece's two prongs
+    and the mockup's orange in each theme; YouTube's CONNECTION group, folded, with `connected` and `status`; a plugin let go on a
+    row, an Engram's socket or a NeuroNode refused, saying where it goes; what Selected Node shows for now (name, version, how many
+    items are on); a missing plugin's node saying it is not installed.
+  - "Must keep working", how each was checked: the connection, its messages, the Try buttons, Type your own and the key are not
+    touched (`youtube_tab.rs` keeps them, without its field rows); the seconds of a Showing and the lines of a history, on the node,
+    by the runtime tests, which now go through the Plugin node; that a quiet stream costs nothing and an age keeps redrawing, by
+    `a_super_chats_age_moves_a_dot_until_it_stops_counting`. The public plugin interface had nothing in it before, so nothing broke;
+    every new type is `#[non_exhaustive]`.
+  - "Done when", by tests: the made-up `Weather` plugin gets its node, its names and its numbers from its description
+    (`plugins.rs`), and moves a dot (`a_made_up_plugin_moves_a_dot_and_an_item_switched_off_is_no_name_any_more`); two YouTube
+    nodes keep their own seconds in one graph (`two_youtube_nodes_in_one_graph_each_keep_their_own_seconds`). Also: a second
+    YouTube on one Synapse is refused, and on another works; the icon dragged onto the graph, a switch and a fold, each undone and
+    redone in one step (`youtube_dragged_onto_the_graph_and_switched_on_its_node_goes_back_in_one_step_each`); an item named like
+    one of the Synapse's own inputs is listed in Problems; the plugin nodes read back from the database.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second
+    monitor, and OBS, and Linux. The Vizlet windows were not changed, but what a Synapse reads is.
+  - **Changed tests:** the runtime's YouTube tests plug a YouTube node in and use the new names; the graph view's expect the
+    plugin socket; the graph editor's bench puts its nodes 220 points apart, not 200, as the Synapse is a row taller, and one
+    NeuroNode test moves its second NeuroNode clear of the first. **Removed,** because no node gives out text onto a row any more:
+    `a_chat_line_and_its_author_on_the_text_row_make_one_text`, both `a_canvas_switched_off_…` tests, the text pieces in three other
+    row tests, and the drag of a field row (`a_field_row_is_dragged_away_offline_carrying_its_field`) and its name
+    (`a_youtube_field_names_its_input_after_the_field`). The tests of `source.rs` and `sources.rs` went with them, and are now in
+    `plugins.rs`, `plugin_node.rs` and `description.rs`.
+  - **Found:** a text now reaches a Synapse only by name in a formula. The code that plugs a text Signal onto the Text or Canvas
+    row is still there, by type, but nothing gives one, so it cannot be tried. Slice 14 should say whether it goes. The graph
+    refuses two nodes of one plugin on a Synapse whatever the plugin says (`Uses` has only `Once`); a plugin that may be used more
+    than once needs `Graph::plugin_fits` to know it. `cargo clippy` warns that `starvizion-plugin-elite-intel` and the Elite Intel
+    plugin's `starvizion-provider-api` are unused dependencies; both were so before this slice.
+  - **Known limits:** the seconds and lines are egui's drag boxes, not `number_box`, whose numbers are not whole. A colour item
+    shows as a small swatch; YouTube has none.
+  - **For slice 13b:** the connection is still in `youtube_tab.rs`, opened from `input_sources::plugin_tile`; the description has no
+    part for it yet. Selected Node is `node_panel::plugin`. The rows on the node are `Viewer::group_rows` in `plugin_node.rs`, which
+    Selected Node can share as the Engram's rows are (`Place`). `Plugins` is made in `app.rs` from `YouTubeChat::plugin`.
+  - **For slice 14:** a Synapse's plugin items are `plugins::inputs_of`; their names are `plugins::formula_name`.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): drag the YouTube icon onto the graph, and onto a Synapse's "drop a
+    Plugin here"; fold and open each group, and see "(n in Synapse)"; switch items, and set a Showing's seconds and the history's
+    lines; with Try chat line and Try Super Chat, the values change on the node and in a Text box whose Text row reads
+    `YouTubeChatAuthor + ": " + YouTubeChatMessage`; × on the notch; Undo of each; the node in each theme.
 
 - 2026-12-26, slice 7c built. Krondor approved the sources and the five choices below. All tests pass. The dialog was used only by
   tests that click it; nobody has looked at it on a screen.
@@ -988,20 +1048,26 @@ elsewhere in this brief means both.* **Removes or replaces** and **Must keep wor
 **Removes or replaces:** The nodes for single YouTube fields, the YouTube tab in the left pane, and the list of fields inside StarVizion.
 **Must keep working:** The connection, its messages and reconnecting; all of today's fields under the same names in formulas; the seconds of a Showing and the lines of a history, set on the node; the Try buttons and typing your own; the key, which is never logged. The public plugin interface is only added to, never changed in a way that breaks a plugin (`CLAUDE.md`).
 
+*Alan, 2026-12-26 (D83):* the names in formulas get YouTube's name in front, `YouTubeChatAuthor`, in place of "under the same
+names".
+
 **Vizlets made before are not converted** (Krondor, 2026-12-26): the upgrade drops the YouTube field nodes and their wires,
 because every Vizlet so far is test data, which Alan knows. The hand-off note says so, for Alan to know before he starts the build.
 
-#### 13a. Plugin node: the description, the node and the socket: **blocked** (waiting for Alan's answers to [Questions-for-Alan-13.md](../decisions/Questions-for-Alan-13.md))
+#### 13a. Plugin node: the description, the node and the socket: **built** 2026-12-26, to be checked by hand
 
-**Today:** each YouTube field is its own node (`NodeKind::Source`), from a list inside StarVizion (`crates/model/src/source.rs`). It feeds a Synapse input on a property row, whose formula StarVizion makes.
-**Produces:** the description a plugin fills in, in `starvizion-provider-api` (items, groups, types, how to use them, how each behaves over time, the number set on the node, and what its connection needs); YouTube filling it in; the Plugin node built from it, resizable like every node (D82); the Synapse's socket for plugins, with a notch and × for each; the switched-on items readable in that Synapse's formulas; the icon under Plugins in Input sources dragged onto the graph to make the node; the database's tables for it.
+*Alan answered [Questions-for-Alan-13.md](../decisions/Questions-for-Alan-13.md) on 2026-12-26 (D83). Krondor moved what the
+description says about a connection to 13b.*
+
+**Today:** each YouTube field is its own node (`NodeKind::Source`), from a list inside StarVizion (`crates/model/src/source.rs`). It feeds a Synapse input on a property row, whose formula StarVizion makes. *Both went in 13a.*
+**Produces:** the description a plugin fills in, in `starvizion-provider-api` (items, groups, types, how to use them, how each behaves over time, the number set on the node, and whether it can be used more than once); YouTube filling it in; the Plugin node built from it, resizable like every node (D82); the Synapse's socket for plugins, with a notch and × for each; the switched-on items readable in that Synapse's formulas; the icon under Plugins in Input sources dragged onto the graph to make the node; the database's tables for it.
 **Removes or replaces:** `NodeKind::Source`, `SourceSignal` and `DATA_SOURCES`, the `source_fields` table, and the field rows under the YouTube icon that are dragged one by one.
 **Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, and two YouTube nodes work in one graph.
 **Depends on:** 3a, 5, and Alan's answers.
 
-#### 13b. Plugin node: the connection, the Library and Selected Node: todo
+#### 13b. Plugin node: the connection, the Library and Selected Node: **next**
 
-**Produces:** the connection under a streaming plugin's icon built from its description (its boxes, Connect, the status, the Try buttons and Type your own) in place of the YouTube code of today; a Library card for each plugin, whose use adds its node (a `Part` of its own, and its word in `database/words.rs`); the Plugin node's rows in Selected Node.
+**Produces:** what the description says about a streaming plugin's connection (moved here from 13a by Krondor, 2026-12-26), and the connection under its icon built from it (its boxes, Connect, the status, the Try buttons and Type your own) in place of the YouTube code of today; a Library card for each plugin, whose use adds its node (a `Part` of its own, and its word in `database/words.rs`); the Plugin node's rows in Selected Node.
 **Done when:** YouTube can be connected and tried from its icon with no node on the graph, and the test plugin's connection is built from its description.
 **Depends on:** 13a.
 
@@ -1186,16 +1252,17 @@ because every Vizlet so far is test data, which Alan knows. The hand-off note sa
 **Done when:** picking a template opens the user's own copy in the editor.
 **Depends on:** 29.
 
-#### 31. HoloFrames: **blocked** (after 0.5, once there are Vizlets to build them from)
+#### 31. HoloFrames: todo (in 0.5 since 2026-12-26, D84; starts with the talk below)
 
 **Today:** not built (Model 3).
 **Produces:** making a HoloFrame, also by dragging its card from the Library onto the HoloFrames column, dragging Vizlets into it, turning it on and off, and one or two HoloFrame templates.
 **Removes or replaces:** Nothing.
 **Must keep working:** A Vizlet that is in no HoloFrame works as before.
 **Done when:** a Vizlet in two HoloFrames behaves as the HoloFrame doc says, and a template makes the HoloFrame and its Vizlets.
-**Depends on:** 27, 29, and that talk, which also settles where the settings go. No other slice waits for it.
+**Depends on:** 27, 29, and that talk, which also settles where the settings go. No other slice waits for it. *In 0.5 (Krondor
+and Alan, 2026-12-26, D84), in round 16 **(ours)**: the talk with Alan comes first.*
 
-#### 32. Twitch, and combined streaming chat: **blocked** (left for later, section 1.8)
+#### 32. Twitch, and combined streaming chat: todo (in 0.5 since 2026-12-26, D84; round 15)
 
 **Today:** there is no Twitch code in the app.
 **Produces:** Twitch as a plugin that describes itself, then the Twitch chat and streaming chat templates.
@@ -1203,6 +1270,11 @@ because every Vizlet so far is test data, which Alan knows. The hand-off note sa
 **Must keep working:** YouTube, alone and beside Twitch.
 **Done when:** a live Twitch line shows in the template, and the combined one shows both.
 **Depends on:** 13, 29, and a decision on whether Twitch is built in. It is Krondor's to build (Alan). It starts by checking what Twitch offers now, and Alan agrees the list. No other slice waits for it.
+
+*Krondor, 2026-12-26 (D83):* Twitch gets a plugin with its data like YouTube's, and Frameshift Command is left alone for now.
+Triggers for Twitch's events, such as raids, subs, follows and bits, are talked about later. The plugin says it can be used once,
+and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it is in 0.5, built in as YouTube is, which settles
+"whether Twitch is built in" above. It goes in round 15 **(ours)**, after slice 29 that it needs.
 
 #### 33. Undo and Redo: **built** 2026-12-25, to be checked by hand
 
@@ -1213,7 +1285,7 @@ because every Vizlet so far is test data, which Alan knows. The hand-off note sa
 **Done when:** Render 7's tests pass; a deleted Vizlet comes back; and after a change has been saved and the app left alone for a minute, Undo is still lit and still undoes it.
 **Depends on:** 3, 5, 8. It comes early, right after the new Engram, Synapse and NeuroNode boxes, so that Alan can test with it. The exact place is **(ours)**.
 
-#### 36. Export and import: **after 0.5** (Alan)
+#### 36. Export and import: todo (in 0.5 since 2026-12-26, D84; round 16, after 35)
 
 **Today:** not built (Model 4).
 **Produces:** saving a Vizlet, a Cortex, an Engram or a Synapse to a file without serial numbers, and bringing such a file in, by a button or by dropping it on the window. What comes in is always a new, separate copy, with fresh ids, and a name that is taken gets a number. A device arrives as a marked node (section 1.4).
@@ -1222,7 +1294,7 @@ because every Vizlet so far is test data, which Alan knows. The hand-off note sa
 **Done when:** a Vizlet exported on one computer opens on another with everything in it, and its marked device shows its name, model, numbers and Signal names; the file has no serial number in it; importing the same file twice gives two separate Vizlets; and a damaged file, or one from a newer version, is refused with a clear message and changes nothing.
 **Depends on:** 3, 3b, 28, 35.
 
-#### 37. Backups, and putting things back: **after 0.5** (Alan)
+#### 37. Backups, and putting things back: todo (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it needs only 3)
 
 **Today:** not built.
 **Produces:** what section 1.6a says about backups: one a day by itself, a limit the user sets, a button for the user's own, and putting back everything or single parts.

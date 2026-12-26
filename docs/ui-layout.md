@@ -20,7 +20,7 @@ Where a mockup and the plan differ, the plan wins. The files directly in `mockup
 redraws per second.
 
 **Start screen (LIBRARY).** Three columns: Vizlets as poster cards (a still picture, ON or OFF, a "···" menu, play, the
-name), HoloFrames (after 0.5), and the Library with its filters and search. A card's +, or dragging it out, makes the
+name), HoloFrames (in 0.5 since D84, 2026-12-26; slice 31), and the Library with its filters and search. A card's +, or dragging it out, makes the
 user's own copy.
 
 **Graph editor (EDITOR, a Vizlet's tab).**
@@ -141,7 +141,7 @@ Laid out like the Unreal Blueprint editor. *Alan, 2026-12-06 ([D34](DECISIONS.md
 - **DEVICES** shows every device seen since the start as an icon with its name under it, or its model while the user has not named it. A green dot says it is connected, a grey one that it is not. Dragged onto the graph, an icon makes that device's node. A click on it selects the device's node, if the graph has one. A device that comes back takes the place of the missing one its identity matches (the exact identity first, else the first with the same vendor, product and serial).
 - **The icons are temporary**: left stick, right stick, throttle, pedals, wheel, gamepad, button box and something else. StarVizion guesses one from the words in the model, and the user can pick another under Device Info on the node.
 - **The search box** finds devices by name and model, and Signals by name and number. The Signals found are listed with their device, at most eight.
-- **PLUGINS** has the YouTube icon until slice 13 of the [refactor brief](build-plan/refactor.md) makes it the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)). A click shows its fields and settings under it; each field is still dragged on its own. The Simulator comes after 0.5, as an icon here.
+- **PLUGINS** has the YouTube icon, made from its description. *Built 2026-12-26, Refactor slice 13a ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin), [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)):* dragged onto the graph, it makes the Plugin node; a click shows its connection and Try buttons under it, until slice 13b moves them. The search box finds a plugin's items by their word, their id or their name in formulas, listed as `Author (YouTubeSuperchatAuthor) · YouTube`. The Simulator comes after 0.5, as an icon here.
 
 What a device's Signals do now is on its node, and nowhere else.
 
@@ -169,7 +169,7 @@ What a device's Signals do now is on its node, and nowhere else.
 
 ### The YouTube Plugin in Input Sources
 
-*Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** icon under PLUGINS (a tab until 2026-12-25), its dot green while connected. Clicked, it shows the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. Below that, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) is listed live; the search box filters them by name. *2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)):* each field is dragged onto the graph, or onto a Synapse's row; a selected one shows its source and type, and a `showing` field's seconds, in the Selected Node panel. Under **Try without a stream**, **Try chat line**, **Try Super Chat** and **Try membership** each feed the next of a few made-up examples, and **Type your own** sends a chat line, Super Chat (amount and tier) or membership event with the text typed. Nothing is sent to YouTube. *Krondor, 2026-12-21: offline first.* A pilot builds and tries a Vizlet with no stream and no API quota spent, so nothing is greyed out while offline; it says so at the top, and lists the Try tools, then the fields, then **Go live** (the key, the stream and Connect, folded away until wanted).
+*Built 2026-12-05 (Krondor, [D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)):* a **YouTube** icon under PLUGINS (a tab until 2026-12-25), its dot green while connected. Clicked, it shows the YouTube Data API key (shown as dots, with an eye toggle) and the stream's address or video id; both are locked while connected and saved on Connect. Connect is enabled once both are filled in and the address names a video. A status line says where the connection is ("Looking up the stream's live chat…", "Reconnecting in 4 s: …", "The stream went offline."), and every problem, a wrong key included, shows there and in the Output Log. **Try Super Chat** and **Try membership** feed made-up events into the fields. *Until 2026-12-26 (slice 13a)*, every [YouTube field](signals-and-synapses.md#youtube-chat-signals) was listed below that, live, to drag on its own; the fields are now items on the Plugin node. *2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)):* each field is dragged onto the graph, or onto a Synapse's row; a selected one shows its source and type, and a `showing` field's seconds, in the Selected Node panel. Under **Try without a stream**, **Try chat line**, **Try Super Chat** and **Try membership** each feed the next of a few made-up examples, and **Type your own** sends a chat line, Super Chat (amount and tier) or membership event with the text typed. Nothing is sent to YouTube. *Krondor, 2026-12-21: offline first.* A pilot builds and tries a Vizlet with no stream and no API quota spent, so nothing is greyed out while offline; it says so at the top, and lists the Try tools, then the fields, then **Go live** (the key, the stream and Connect, folded away until wanted).
 
 ### Document Tabs and the Graph (centre)
 
@@ -204,17 +204,25 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **Lists** (*built 2026-12-25, Refactor slice 8, [D74](DECISIONS.md#d74-a-neuronode-takes-any-number-of-drawings)*)**.** A NeuroNode's drawings and the Vizlet node's
   NeuroNodes are lists, the top line in front. A line is dragged up or down on its node, outlined in orange, and the
   picture follows at once. Dragged off its node, it is pulled off. × unplugs it.
-- **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a YouTube field from Input sources, and
-  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held, except on a NeuroNode, whose list it joins (a field
-  arrives as a new Signal node left of the Synapse). One piece feeds any number of slots. A refused piece
+- **Plugging in.** Drag a wire from a nib, drag a piece by its name, or drag a plugin's icon from Input sources, and
+  let go on a slot or socket: a socket always adds a pin, a slot takes the piece in place of what it held, except on a NeuroNode, whose list it joins (a plugin
+  dropped on a Synapse's "drop a Plugin here" arrives as a new Plugin node left of the Synapse). One piece feeds any number of slots. A refused piece
   changes nothing; the reason shows above the graph.
+- **The Plugin node** (*built 2026-12-26, Refactor slice 13a, [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)*)**.** Orange, tagged PLUGIN,
+  its piece at the top right with a plug's two prongs. Under it are the plugin's groups, which fold; a folded one with items
+  switched on says so, "CHAT (2 in Synapse)". Each item has a row: its word (hovered, its hint and its name in formulas),
+  its value live, a box for a Showing's seconds or a history's lines, and its In Synapse switch. The piece goes only into a
+  Synapse's "drop a Plugin here", which shows while no plugin is plugged in; each plugin plugged in has a notch there,
+  with ×, and another plugin dropped on a notch joins it. A second node of the same plugin on one Synapse is refused.
+  The Synapse's formulas read the items switched on by name, such as `YouTubeChatAuthor`; they are not wired onto rows.
+  A node of a plugin StarVizion does not have says it is not installed and keeps its switches.
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a
   Synapse's slot removes the slot.
 - **One "+ Synapse" button** adds an empty Synapse: Vizlet Width, Vizlet Height and the socket.
 - *Render and editor slice 13d, 2026-12-17 ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)):*
   - **Kind tags.** After each node's title, in small spaced capitals as in Mockup E: DEVICE, SIGNAL (a YouTube
-    field), ENGRAM, SYNAPSE, NEURONODE,
+    field, until slice 13a made it PLUGIN), ENGRAM, SYNAPSE, NEURONODE,
     VIZLET. A NeuroNode keeps its LIVE or
     STATIC badge after the tag. They replace the PLAIN, MOTOR and SENSORY badges.
   - **Naming a new node.** + Synapse, + Engram and + NeuroNode open the new node's title for typing, its default

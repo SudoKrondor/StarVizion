@@ -271,7 +271,7 @@ DO NOT:
 - What the user makes is user data. It is in one database (D77 in `docs/DECISIONS.md`): a change to its layout is a new
   numbered script in `crates/model/src/database/upgrades`, which raises the layout number and converts the database,
   after a copy of it is made. Before the first release the database may instead be started over.
-- Exported files (`.svvizlet`, `.svengram`, `.svsynapse`, `.svcortex`; after 0.5, D78) carry the same layout number and
+- Exported files (`.svvizlet`, `.svengram`, `.svsynapse`, `.svcortex`; D78, in 0.5 since D84) carry the same layout number and
   are converted with the same steps. From 1.0 on, never break loading of a file or a database an earlier release wrote.
 - Work branches off `main` and merges back into it through a pull request.
 

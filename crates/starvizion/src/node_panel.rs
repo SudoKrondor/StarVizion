@@ -12,10 +12,10 @@ use std::num::NonZeroU16;
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_OPACITY, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,
-    NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint, Port, Rgba, Shadow, SignalKind, Slots,
-    SourceSignal, Synapse, ValueType, Vizlet,
+    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint,
+    PluginNode, Port, Rgba, Shadow, SignalKind, Slots, Synapse, Vizlet,
 };
+use starvizion_provider_api::Description;
 use starvizion_starcalc::VizletSize;
 
 use crate::colour_picker;
@@ -114,90 +114,34 @@ pub fn row_fed(graph: &Graph, library: &Library, to: Endpoint) -> String {
     }
 }
 
-/// What was changed on a data source field's node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceEdit {
-    /// How long a `showing` field stays true after each event.
-    ShowingSeconds(std::num::NonZeroU16),
-    /// How many chat lines a `history` field holds (D56).
-    HistoryLines(std::num::NonZeroU8),
-}
-
-/// A data source's field (D53): where it comes from, its type, for a `showing` field how many
-/// seconds it stays true after each event and for a `history` field how many lines it holds.
-/// Returns what was changed.
-pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
-    let source = signal
-        .data_source()
-        .map_or_else(|| signal.source.clone(), |source| source.name.to_owned());
-    let type_text = match signal.value_type() {
-        Some(ValueType::Number) => "number",
-        Some(ValueType::Boolean) => "on/off",
-        Some(ValueType::Color) => "colour",
-        Some(ValueType::Text) => "text",
-        None => "not a field StarVizion has",
+/// A Plugin node (D83): which plugin and version, and how many of its items its Synapses read.
+/// Its items are switched and numbered on the node itself. `description` is `None` while
+/// StarVizion does not have the plugin.
+pub fn plugin(ui: &mut Ui, node: &PluginNode, description: Option<&Description>) {
+    kind_card(ui, "PLUGIN", |ui| {
+        ui.label(RichText::new(&node.name).strong());
+    });
+    let Some(description) = description else {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!(
+                "The {} plugin is not installed. Its node keeps its switches until it is.",
+                node.name
+            ),
+        );
+        return;
     };
-    kind_card(ui, "SIGNAL", |ui| {
-        ui.label(RichText::new(&signal.field).monospace());
-    });
-    section(ui, "SOURCE", |ui| {
-        read_only_rows(
-            ui,
-            "source_signal",
-            &[
-                ("From", source),
-                ("Field", signal.field.clone()),
-                ("Type", type_text.to_owned()),
-            ],
-        );
-    });
-    let mut changed = None;
-    if signal.is_showing() {
-        section(ui, "SHOWING", |ui| {
-            ui.horizontal(|ui| {
-                ui.label("True for");
-                let mut seconds = signal.showing_seconds();
-                let range = 1..=MOST_SHOWING_SECONDS;
-                let edit = egui::DragValue::new(&mut seconds).range(range).suffix(" s");
-                if ui.add(edit).changed() {
-                    changed = std::num::NonZeroU16::new(seconds).map(SourceEdit::ShowingSeconds);
-                }
-                ui.label("after each event");
-            });
-            let seconds = signal.showing_seconds();
-            if seconds >= 60 {
-                ui.weak(format!("{}:{:02} minutes", seconds / 60, seconds % 60));
-            }
-        });
-        ui.weak(
-            "Like a button held down for that long, so a Synapse can show the event, then let it \
-             go. Up to 10 minutes, for a Super Chat that stays on screen.",
-        );
-    } else if signal.is_history() {
-        section(ui, "HISTORY", |ui| {
-            ui.horizontal(|ui| {
-                ui.label("The latest");
-                let mut lines = signal.history_lines();
-                let edit = egui::DragValue::new(&mut lines).range(1..=MOST_HISTORY_LINES);
-                if ui.add(edit).changed() {
-                    changed = std::num::NonZeroU8::new(lines).map(SourceEdit::HistoryLines);
-                }
-                ui.label("chat lines");
-            });
-        });
-        ui.weak(
-            "\"Author: message\", oldest first, one to a line. Wire it to a Synapse's Canvas with a \
-             Text canvas, and set the Engram's lines to grow up, for a chat box.",
-        );
-    } else if signal.is_age() {
-        ui.weak(
-            "Seconds since the latest event, counting up to 10 minutes (600), which it also reads \
-             before the first one. Good for fading or moving something after an event.",
-        );
-    } else {
-        ui.weak("Its live value is under YouTube in Input sources.");
-    }
-    changed
+    let on = description.items().filter(|item| node.is_on(&item.id));
+    let rows = [
+        ("Plugin", description.name.clone()),
+        ("Version", description.version.clone()),
+        ("In Synapse", format!("{} items", on.count())),
+    ];
+    section(ui, "PLUGIN", |ui| read_only_rows(ui, "plugin_node", &rows));
+    ui.weak(
+        "Switch an item on with its In Synapse switch on the node, then plug the node into a \
+         Synapse: its formulas read the item by the name shown when hovered.",
+    );
 }
 
 /// A Synapse: its name, its Variables and, when it takes an Engram, what it changes.
@@ -744,7 +688,7 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Pos2, RawInput, Rect, Vec2};
-    use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset, VizletId};
+    use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset, ValueType, VizletId};
 
     use super::*;
     use crate::editor_tab::EditorTab;
@@ -794,7 +738,7 @@ mod tests {
             name: "local".to_owned(),
             expression: "Axis1 * 2".to_owned(),
         });
-        let (_, check) = crate::synapse_check::build(&synapse, &[]);
+        let (_, check) = crate::synapse_check::build(&synapse, &[], &[]);
         let context = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
         let tab = Some(EditorTab::Vizlet(VizletId::generate()));

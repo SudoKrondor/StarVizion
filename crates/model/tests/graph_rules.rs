@@ -5,8 +5,8 @@ use std::num::NonZeroU16;
 
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, Kinesis,
-    Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType, Port, Preset, Rgba,
-    Section, SignalKind, SourceSignal, Synapse, ValueType, Wire, button_group,
+    Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType, PluginNode, Port,
+    Preset, Rgba, Section, SignalKind, Synapse, ValueType, Wire, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -560,92 +560,99 @@ fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
     assert!(!bench.graph.remove_pin_wires(tint_id, Port::Fixed));
 }
 
-#[test]
-fn a_youtube_field_wires_into_an_input_of_its_type_only() {
-    let mut bench = Bench::new();
-    let author = bench.add(NodeKind::Source(SourceSignal::new(
-        "youtube",
-        "superchat.author",
-    )));
-    let mut banner = Synapse::new("Banner");
-    let text = banner.add_input("Author", ValueType::Text);
-    let number = banner.add_input("Amount", ValueType::Number);
-    let node = bench.synapse(banner);
-
-    bench.connect(fixed(author), pin(node, text)).unwrap();
-    let refused = bench.connect(fixed(author), pin(node, number)).unwrap_err();
-    assert_eq!(
-        refused.to_string(),
-        "YouTube superchat.author gives text, but Banner takes a number"
-    );
+fn plugin_socket(node: NodeId) -> Endpoint {
+    Endpoint {
+        node,
+        port: Port::Plugin,
+    }
 }
 
 #[test]
-fn a_field_can_be_in_a_graph_twice_and_one_it_does_not_have_has_no_output() {
+fn a_plugin_goes_only_into_a_synapses_socket_for_plugins() {
     let mut bench = Bench::new();
-    let field = || NodeKind::Source(SourceSignal::new("youtube", "chat.message"));
-    bench.add(field());
-    bench.add(field());
-    let unknown = bench.add(NodeKind::Source(SourceSignal::new(
-        "twitch",
-        "raid.viewers",
-    )));
-    let mut synapse = Synapse::new("Raid");
-    let input = synapse.add_input("Viewers", ValueType::Number);
-    let node = bench.synapse(synapse);
+    let youtube = bench.add(NodeKind::Plugin(PluginNode::new("youtube", "YouTube")));
+    let mut banner = Synapse::new("Banner");
+    let text = banner.add_input("Author", ValueType::Text);
+    let node = bench.synapse(banner);
 
-    let refused = bench.connect(fixed(unknown), pin(node, input));
+    let refused = bench.connect(fixed(youtube), pin(node, text)).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "YouTube gives a plugin, but Banner takes text"
+    );
+    bench.connect(fixed(youtube), plugin_socket(node)).unwrap();
+    assert_eq!(bench.graph.plugins_on(node).collect::<Vec<_>>(), [youtube]);
+    let circle = bench.engram("Circle");
+    let refused = bench.connect(fixed(circle), plugin_socket(node));
     assert!(
-        matches!(refused, Err(GraphError::NoSuchOutput { .. })),
+        matches!(refused, Err(GraphError::TypeMismatch { .. })),
         "{refused:?}"
     );
 }
 
 #[test]
-fn only_a_showing_field_takes_seconds() {
+fn a_synapse_takes_several_plugins_but_not_two_of_one() {
     let mut bench = Bench::new();
-    let showing = bench.add(NodeKind::Source(SourceSignal::new(
-        "youtube",
-        "chat.showing",
-    )));
-    let age = bench.add(NodeKind::Source(SourceSignal::new("youtube", "chat.age")));
-    let seconds = std::num::NonZeroU16::new(8).unwrap();
+    let youtube = || NodeKind::Plugin(PluginNode::new("youtube", "YouTube"));
+    let (first, second) = (bench.add(youtube()), bench.add(youtube()));
+    let twitch = bench.add(NodeKind::Plugin(PluginNode::new("twitch", "Twitch")));
+    let chat = bench.synapse(Synapse::new("Chat"));
+    let other = bench.synapse(Synapse::new("Super Chats"));
 
-    assert!(bench.graph.set_showing_seconds(showing, seconds));
-    assert!(
-        !bench.graph.set_showing_seconds(showing, seconds),
-        "the same again"
+    bench.connect(fixed(first), plugin_socket(chat)).unwrap();
+    bench.connect(fixed(twitch), plugin_socket(chat)).unwrap();
+    let refused = bench
+        .connect(fixed(second), plugin_socket(chat))
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Chat already has YouTube. Use another Synapse for a second one"
     );
-    assert!(!bench.graph.set_showing_seconds(age, seconds));
-    let NodeKind::Source(signal) = &bench.graph.node(showing).unwrap().kind else {
-        panic!("a source field");
-    };
-    assert_eq!(signal.showing_seconds(), 8);
+    assert!(
+        bench.connect(fixed(first), plugin_socket(chat)).is_err(),
+        "the same node again"
+    );
+    let replaced = bench
+        .graph
+        .plug(fixed(second), plugin_socket(chat), &bench.library);
+    assert!(
+        replaced.is_err(),
+        "plugging never takes another plugin's place"
+    );
+    assert_eq!(
+        bench.graph.plugins_on(chat).collect::<Vec<_>>(),
+        [first, twitch]
+    );
+
+    bench.connect(fixed(second), plugin_socket(other)).unwrap();
+    bench
+        .connect(fixed(first), plugin_socket(other))
+        .unwrap_err();
+    let one_node_two_synapses = bench.synapse(Synapse::new("History"));
+    bench
+        .connect(fixed(first), plugin_socket(one_node_two_synapses))
+        .unwrap();
 }
 
 #[test]
-fn only_a_history_field_takes_a_line_count() {
+fn a_plugins_switches_are_changed_on_its_node_in_the_graph() {
     let mut bench = Bench::new();
-    let history = bench.add(NodeKind::Source(SourceSignal::new(
-        "youtube",
-        "chat.history",
-    )));
-    let message = bench.add(NodeKind::Source(SourceSignal::new(
-        "youtube",
-        "chat.message",
-    )));
-    let lines = std::num::NonZeroU8::new(12).unwrap();
+    let youtube = bench.add(NodeKind::Plugin(PluginNode::new("youtube", "YouTube")));
+    let circle = bench.engram("Circle");
 
-    assert!(bench.graph.set_history_lines(history, lines));
     assert!(
-        !bench.graph.set_history_lines(history, lines),
-        "the same again"
+        bench
+            .graph
+            .plugin_mut(youtube)
+            .unwrap()
+            .switch("chat.author", true)
     );
-    assert!(!bench.graph.set_history_lines(message, lines));
-    let NodeKind::Source(signal) = &bench.graph.node(history).unwrap().kind else {
-        panic!("a source field");
+    assert!(bench.graph.plugin_mut(circle).is_none());
+    let NodeKind::Plugin(plugin) = &bench.graph.node(youtube).unwrap().kind else {
+        panic!("a plugin");
     };
-    assert_eq!(signal.history_lines(), 12);
+    assert!(plugin.is_on("chat.author"));
+    assert_eq!(bench.graph.label(youtube, &bench.library), "YouTube");
 }
 
 #[test]

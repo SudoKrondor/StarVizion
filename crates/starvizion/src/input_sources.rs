@@ -9,12 +9,13 @@ use eframe::egui::{
     text::LayoutJob, vec2,
 };
 use starvizion_input::SignalKind;
-use starvizion_model::{DeviceIdentity, DeviceNode, NodeKind, SourceSignal, YOUTUBE};
+use starvizion_model::{DeviceIdentity, DeviceNode, NodeKind, PluginNode};
+use starvizion_provider_api::Description;
 
 use crate::device_names::numbered;
 use crate::devices::{self, Devices};
 use crate::youtube_chat::YouTubeChat;
-use crate::{device_icon, theme, youtube_tab};
+use crate::{device_icon, plugins, theme, youtube_tab};
 
 /// What is dragged out of the pane.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,8 +23,8 @@ pub enum DraggedInput {
     /// A device, as the node it makes. It is found again by its identity, so the graph still
     /// works after a replug or a restart.
     Device(DeviceNode),
-    /// A data source's field, such as YouTube's `superchat.author` (D53).
-    Source(SourceSignal),
+    /// A plugin, as the node it makes, with its description's switches and folds (D83).
+    Plugin(PluginNode),
 }
 
 impl DraggedInput {
@@ -31,7 +32,7 @@ impl DraggedInput {
     pub fn node_kind(&self) -> NodeKind {
         match self {
             DraggedInput::Device(device) => NodeKind::Device(device.clone()),
-            DraggedInput::Source(signal) => NodeKind::Source(signal.clone()),
+            DraggedInput::Plugin(plugin) => NodeKind::Plugin(plugin.clone()),
         }
     }
 }
@@ -40,7 +41,7 @@ impl DraggedInput {
 #[derive(Debug, Default)]
 pub struct InputSourcesState {
     search: String,
-    /// The YouTube plugin's fields and settings are shown.
+    /// The YouTube plugin's connection is shown.
     youtube_open: bool,
 }
 
@@ -68,25 +69,25 @@ pub fn show(
     let search = state.search.trim().to_lowercase();
     heading(ui, "DEVICES");
     let clicked = device_tiles(ui, devices, &search);
-    let fields = fields_found(youtube, &search);
+    let description = starvizion_youtube::description();
+    let items = items_found(description, &search);
     if !search.is_empty() {
         let mut found = signals_found(devices, &search);
-        found.extend(fields.iter().map(|field| format!("{field} · YouTube")));
+        found.extend(items.iter().cloned());
         found_list(ui, &found);
     }
     heading(ui, "PLUGINS");
-    let by_name = "youtube".contains(&search);
-    if !by_name && fields.is_empty() {
+    let by_name = description.name.to_lowercase().contains(&search);
+    if !by_name && items.is_empty() {
         ui.weak("None found.");
         return clicked;
     }
-    if youtube_tile(ui, youtube, state.youtube_open).clicked() {
+    if plugin_tile(ui, description, youtube, state.youtube_open).clicked() {
         state.youtube_open = !state.youtube_open;
     }
     if state.youtube_open {
         ui.separator();
-        let filter = if by_name { "" } else { &search };
-        youtube_tab::show(ui, youtube, filter);
+        youtube_tab::show(ui, youtube);
     }
     clicked
 }
@@ -136,28 +137,35 @@ fn device_tile(ui: &mut Ui, node: &DeviceNode, devices: Devices) -> Response {
     response.on_hover_text(&node.model)
 }
 
-/// The YouTube plugin: clicked, its fields and settings show under it.
-fn youtube_tile(ui: &mut Ui, youtube: &YouTubeChat, is_open: bool) -> Response {
+/// A plugin's icon, from its description. Dragged onto the graph, it makes the plugin's node;
+/// clicked, its connection shows under it.
+fn plugin_tile(
+    ui: &mut Ui,
+    description: &Description,
+    youtube: &YouTubeChat,
+    is_open: bool,
+) -> Response {
     let connected = youtube_tab::shown_connected(youtube);
-    let rect = ui
-        .scope(|ui| {
-            tile(ui, YOUTUBE.name, connected, |ui, rect| {
-                device_icon::paint_letters(ui.painter(), rect, "YT", YOUTUBE_RED);
-            });
-        })
-        .response
-        .rect;
+    let id = ui.make_persistent_id(("plugin", &description.id));
+    let payload = DraggedInput::Plugin(plugins::new_node(description));
+    let [red, green, blue] = description.icon.colour;
+    let colour = Color32::from_rgb(red, green, blue);
+    let response = draggable(ui, id, payload, |ui| {
+        tile(ui, &description.name, connected, |ui, rect| {
+            device_icon::paint_letters(ui.painter(), rect, &description.icon.letters, colour);
+        });
+    });
     if is_open {
         let stroke = ui.visuals().selection.stroke;
         let inside = egui::StrokeKind::Inside;
-        ui.painter().rect_stroke(rect, 4.0, stroke, inside);
+        ui.painter().rect_stroke(response.rect, 4.0, stroke, inside);
     }
-    ui.interact(rect, Id::unique("youtube_plugin"), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text("YouTube live chat")
+    let hint = format!(
+        "{}. Drag it onto the graph for its node; click it for its connection.",
+        description.name
+    );
+    response.on_hover_text(hint)
 }
-
-const YOUTUBE_RED: Color32 = Color32::from_rgb(0xC4, 0x1E, 0x1E);
 
 /// An icon with its name under it, and a dot if it says whether it is `connected`.
 fn tile(ui: &mut Ui, name: &str, connected: Option<bool>, paint: impl FnOnce(&Ui, Rect)) {
@@ -253,14 +261,24 @@ fn signals_found(devices: Devices, search: &str) -> Vec<String> {
     found
 }
 
-/// The YouTube fields with `search` in their name; every one for an empty search.
-fn fields_found(youtube: &YouTubeChat, search: &str) -> Vec<&'static str> {
-    let fields = youtube.feed().fields(youtube.now());
-    fields
-        .into_iter()
-        .map(|field| field.name)
-        .filter(|name| name.contains(search))
-        .collect()
+/// The plugin's items whose word, id or name in formulas has `search` in it, each as it is
+/// listed: `Author (YouTubeChatAuthor) · YouTube`. None for an empty search.
+fn items_found(description: &Description, search: &str) -> Vec<String> {
+    if search.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for item in description.items() {
+        let name = plugins::formula_name(description, item);
+        let texts = [&item.label, &item.id, &name];
+        if texts
+            .iter()
+            .any(|text| text.to_lowercase().contains(search))
+        {
+            found.push(format!("{} ({name}) · {}", item.label, description.name));
+        }
+    }
+    found
 }
 
 fn found_list(ui: &mut Ui, found: &[String]) {
@@ -429,6 +447,12 @@ mod tests {
             ["Gear (Button 12) · Gladiator"]
         );
         assert_eq!(signals_found(devices, "button 1").len(), 4);
-        assert_eq!(fields_found(&bench.youtube, "superchat.author").len(), 1);
+        let youtube = starvizion_youtube::description();
+        assert_eq!(
+            items_found(youtube, "superchatauthor"),
+            ["Author (YouTubeSuperchatAuthor) · YouTube"]
+        );
+        assert_eq!(items_found(youtube, "showing").len(), 3);
+        assert!(items_found(youtube, "").is_empty());
     }
 }

@@ -42,6 +42,7 @@ use crate::library_view::{LibraryAction, LibraryView};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
+use crate::plugins::{Plugin, Plugins};
 use crate::problems::{self, InGraph};
 use crate::runtime::{Problem, Runtime};
 use crate::settings_dialog::SettingsDialog;
@@ -721,9 +722,12 @@ impl StarVizionApp {
     fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
         let now = self.started.elapsed().as_secs_f64();
         let shown = self.windows.shown();
+        let youtube = self.youtube.plugin();
+        let list: [&dyn Plugin; 1] = [&youtube];
+        let plugins = Plugins::new(&list);
         let readings = Readings {
             signals: &self.signals,
-            sources: self.youtube.sources(),
+            plugins,
         };
         let evaluated = self
             .runtime
@@ -731,7 +735,7 @@ impl StarVizionApp {
         let redrawn = self.windows.update(context, &self.library, &self.runtime);
         self.evaluations.add(evaluated, now);
         self.redraws.add(redrawn, now);
-        if self.runtime.ticks(&self.youtube.sources()) {
+        if self.runtime.ticks(plugins) {
             context.request_repaint();
         } else if self.evaluations.is_settling() || self.redraws.is_settling() {
             // WHY: with nothing left to do no frame would come to show the counts fall to 0.
@@ -904,7 +908,10 @@ impl StarVizionApp {
             EditorPart::Centre => {
                 let (signals, names) = (&self.signals, &mut self.names);
                 let (library, fonts) = (&mut self.library, &self.fonts);
-                changed.extend(self.graph_editor.show(ui, library, signals, names, fonts));
+                let youtube = self.youtube.plugin();
+                let list: [&dyn Plugin; 1] = [&youtube];
+                let editor = (&**fonts, Plugins::new(&list));
+                changed.extend(self.graph_editor.show(ui, library, signals, names, editor));
             }
             EditorPart::Library => {
                 let autosave = self.autosave.as_ref().ok();
@@ -914,12 +921,14 @@ impl StarVizionApp {
             }
             EditorPart::SelectedNode => {
                 selected_node_shown = true;
+                let youtube = self.youtube.plugin();
+                let list: [&dyn Plugin; 1] = [&youtube];
                 let edits = self.graph_editor.selected_node(
                     ui,
                     &mut self.library,
                     &self.signals,
                     &mut self.names,
-                    &self.fonts,
+                    (&self.fonts, Plugins::new(&list)),
                 );
                 changed.extend(edits.items);
                 open_window_tab |= edits.open_window_tab;
@@ -1835,6 +1844,60 @@ mod tests {
                 assert_eq!(graph(&bench), after, "{source:?} {by:?}");
             }
         }
+    }
+
+    #[test]
+    fn youtube_dragged_onto_the_graph_and_switched_on_its_node_goes_back_in_one_step_each() {
+        let mut bench = Bench::new("undo-plugin");
+        let id = bench.vizlet();
+        let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
+        let empty = graph(&bench);
+        bench.drag("YouTube", pos2(600.0, 450.0));
+        let dropped = graph(&bench);
+        let plugin = dropped
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, NodeKind::Plugin(_)))
+            .expect("YouTube's node")
+            .id;
+        let plugin_node =
+            |bench: &Bench| match graph(bench).node(plugin).map(|node| node.kind.clone()) {
+                Some(NodeKind::Plugin(node)) => node,
+                other => panic!("not a Plugin node: {other:?}"),
+            };
+        assert!(plugin_node(&bench).is_folded("membership"));
+
+        // WHY: the graph settles on the node just dropped before its switches stay where drawn.
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        let switch = crate::graph_editor::plugin_node::switch_id(id, plugin, "chat", "chat.count");
+        let switch = bench
+            .context
+            .read_response(switch)
+            .expect("the switch is drawn");
+        let to_screen = bench.context.layer_transform_to_global(switch.layer_id);
+        let at = to_screen.unwrap_or_default() * switch.rect.center();
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.button(at, true);
+        bench.button(at, false);
+        bench.frame(Vec::new());
+        assert!(plugin_node(&bench).is_on("chat.count"));
+        bench.click("MEMBERSHIP");
+        assert!(!plugin_node(&bench).is_folded("membership"));
+        let opened = graph(&bench);
+
+        bench.undo();
+        assert!(plugin_node(&bench).is_folded("membership"), "folded again");
+        assert!(plugin_node(&bench).is_on("chat.count"));
+        bench.undo();
+        assert_eq!(graph(&bench), dropped);
+        bench.undo();
+        assert_eq!(graph(&bench), empty);
+        for _ in 0..3 {
+            bench.press(Modifiers::COMMAND, Key::Y);
+        }
+        assert_eq!(graph(&bench), opened);
     }
 
     #[test]

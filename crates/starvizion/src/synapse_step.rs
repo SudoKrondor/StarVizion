@@ -6,7 +6,7 @@
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, Kinesis, Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Text,
+    Engram, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal, Synapse, Text,
 };
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
@@ -16,16 +16,16 @@ use starvizion_starcalc::{
 use crate::custom_shape::CustomShape;
 use crate::engram_formulas::EngramFormulas;
 use crate::placement::Placement;
+use crate::plugins::{Plugins, ReadItem};
 use crate::signal_table::{OnPort, SignalTable};
-use crate::sources::SourceFeeds;
-use crate::synapse_check::{self, EngramField, FieldKind, SynapseCheck, filled_slots};
+use crate::synapse_check::{self, EngramField, FieldKind, PluginInput, SynapseCheck, filled_slots};
 use crate::vizlet_picture::DrawnEngram;
 
-/// What inputs read: the devices' Signals and the data sources, as they are now.
+/// What inputs read: the devices' Signals and the plugins, as they are now.
 #[derive(Debug, Clone, Copy)]
 pub struct Readings<'a> {
     pub signals: &'a SignalTable,
-    pub sources: SourceFeeds<'a>,
+    pub plugins: Plugins<'a>,
 }
 
 /// Where an Engram comes from.
@@ -47,8 +47,8 @@ pub enum InputSource {
     Signal(Signal, OnPort),
     /// An old Signal still to match: 0 or off (D65).
     AtRest,
-    /// A data source's field (D53).
-    Source(SourceSignal),
+    /// An item of the plugin at a node plugged into the Synapse (D83).
+    Plugin { node: PluginNode, item: String },
 }
 
 #[derive(Debug)]
@@ -57,6 +57,8 @@ pub struct Step {
     /// The one plugged into it.
     kinesis: Option<Kinesis>,
     fields: Vec<EngramField>,
+    /// The items of its plugins it reads, after its own inputs.
+    plugins: Vec<PluginInput>,
     check: SynapseCheck,
     compiled: CompiledSynapse,
     state: SynapseState,
@@ -108,11 +110,12 @@ impl EngramSource {
 }
 
 impl Step {
-    /// A step that has not run, of `synapse` with `kinesis` plugged in. `sources` gives one source per input of `synapse`, `done` the
-    /// steps before it. `previous` is the same node's step before an edit: if nothing it runs
-    /// changed, what its formulas remember is kept.
+    /// A step that has not run, of `synapse` with `kinesis` plugged in, reading the items `read`
+    /// of its plugins. `sources` gives one source per input of `synapse`, `done` the steps before
+    /// it. `previous` is the same node's step before an edit: if nothing it runs changed, what its
+    /// formulas remember is kept.
     pub fn new(
-        (synapse, kinesis): (&Synapse, Option<&Kinesis>),
+        (synapse, kinesis, read): (&Synapse, Option<&Kinesis>, Vec<ReadItem>),
         sources: Vec<InputSource>,
         incoming: Vec<EngramSource>,
         done: &[Step],
@@ -124,7 +127,7 @@ impl Step {
             .collect();
         let engrams = outgoing.iter().map(|drawn| &drawn.engram);
         let fields = synapse_check::engram_fields(engrams, kinesis);
-        let inputs = synapse
+        let mut inputs: Vec<Input> = synapse
             .inputs()
             .iter()
             .zip(sources)
@@ -141,15 +144,28 @@ impl Step {
                 }
             })
             .collect();
+        let plugins: Vec<PluginInput> = read.iter().map(|read| read.input.clone()).collect();
+        inputs.extend(read.into_iter().map(|read| {
+            let default = default_value("", read.input.value_type);
+            Input {
+                source: InputSource::Plugin {
+                    node: read.node,
+                    item: read.item,
+                },
+                current: default.clone(),
+                default,
+            }
+        }));
         let reusable = previous.filter(|previous| {
             previous.synapse == *synapse
                 && previous.fields == fields
+                && previous.plugins == plugins
                 && same_engrams(&previous.outgoing, &outgoing)
         });
         let (compiled, check, state) = match reusable {
             Some(step) => (step.compiled, step.check, step.state),
             None => {
-                let (compiled, check) = synapse_check::build(synapse, &fields);
+                let (compiled, check) = synapse_check::build(synapse, &fields, &plugins);
                 let state = compiled.state(outgoing.len());
                 (compiled, check, state)
             }
@@ -169,6 +185,7 @@ impl Step {
             synapse: synapse.clone(),
             kinesis: kinesis.cloned(),
             fields,
+            plugins,
             check,
             compiled,
             state,
@@ -194,11 +211,11 @@ impl Step {
         self.compiled.ticks()
     }
 
-    /// Whether an input reads a data source field that changes with time alone, such as an
-    /// `age` still counting (D53): the step needs a frame to see it change.
-    pub fn waits_on_time(&self, sources: &SourceFeeds) -> bool {
+    /// Whether an input reads a plugin's item that changes with time alone, such as an age still
+    /// counting: the step needs a frame to see it change.
+    pub fn waits_on_time(&self, plugins: Plugins) -> bool {
         self.inputs.iter().any(|input| match &input.source {
-            InputSource::Source(signal) => sources.is_changing(signal),
+            InputSource::Plugin { node, item } => plugins.is_changing(node, item),
             _ => false,
         })
     }
@@ -314,6 +331,11 @@ impl Step {
                 problems.push(format!("default of input {}: {error}", input.name));
             }
         }
+        for (item, error) in self.plugins.iter().zip(&self.check.plugins) {
+            if let Some(error) = error {
+                problems.push(format!("plugin item {}: {error}", item.name));
+            }
+        }
         for (index, (local, check)) in synapse.locals.iter().zip(&self.check.locals).enumerate() {
             if let Some(error) = check {
                 problems.push(format!("Variable {}: {error}", local.name));
@@ -402,7 +424,7 @@ impl Input {
     fn refresh(&mut self, readings: Readings) -> bool {
         let value = match &self.source {
             InputSource::Default | InputSource::AtRest => None,
-            InputSource::Source(signal) => readings.sources.value(signal),
+            InputSource::Plugin { node, item } => readings.plugins.value(node, item),
             InputSource::Signal(signal, port) => {
                 let device = (&signal.device, *port);
                 let signals = readings.signals;

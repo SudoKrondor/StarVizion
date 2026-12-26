@@ -588,6 +588,11 @@ pub fn plug_row(
         Ok(PinType::Kinesis) => {
             return Err("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
         }
+        Ok(PinType::Plugin) => {
+            return Err(
+                "a plugin goes into \"drop a Plugin here\"; its items are read by name".to_owned(),
+            );
+        }
         Err(error) => return Err(error.to_string()),
     };
     let end = |input| Endpoint {
@@ -1176,21 +1181,6 @@ mod tests {
         fn drop_rows(&mut self) -> Vec<Synapse> {
             drop_rows_without_engram(&mut self.graph, &mut self.library)
         }
-
-        /// A text to plug in: the latest chat message.
-        fn message(&mut self) -> Endpoint {
-            self.chat("chat.message")
-        }
-
-        fn chat(&mut self, field: &str) -> Endpoint {
-            let field = starvizion_model::SourceSignal::new("youtube", field);
-            let at = GraphPosition::default();
-            let kind = NodeKind::Source(field);
-            Endpoint {
-                node: self.graph.add_node(kind, at, &self.library).unwrap(),
-                port: Port::Fixed,
-            }
-        }
     }
 
     #[test]
@@ -1404,12 +1394,9 @@ mod tests {
         let list = row.list.unwrap();
         assert_eq!(list.options, ["Solid", "Dashed", "Dotted"]);
         assert_eq!((list.now, list.picks), ("Solid", None));
-        let message = bench.message();
         let before = (bench.synapse().clone(), bench.graph.clone());
-        for (piece, label) in [(bench.axis, "Axis1"), (message, "ChatMessage")] {
-            let refused = bench.plug("OutlineStyle", piece, label).unwrap_err();
-            assert!(refused.contains("takes a button"), "{refused}");
-        }
+        let refused = bench.plug("OutlineStyle", bench.axis, "Axis1").unwrap_err();
+        assert!(refused.contains("takes a button"), "{refused}");
         let mut synapse = bench.synapse().clone();
         assert!(drop_size(&mut synapse, &row, VIZLET_WIDTH).is_err());
         assert_eq!((bench.synapse().clone(), bench.graph.clone()), before);
@@ -1519,12 +1506,9 @@ mod tests {
     fn a_row_refuses_an_engram_and_a_first_signal_it_cannot_show() {
         let mut bench = bench(&[("New Circle", "Circle")]);
         let circle = bench.graph.wires()[0].from;
-        let message = bench.message();
         let before = (bench.synapse().clone(), bench.graph.clone());
 
         assert!(bench.plug("PositionX", circle, "New Circle").is_err());
-        assert!(bench.plug("PositionX", message, "ChatMessage").is_err());
-        assert!(bench.plug("Colour", message, "ChatMessage").is_err());
         assert!(
             bench.plug("Width", bench.axis, "Axis1").is_err(),
             "switched off"
@@ -1537,39 +1521,16 @@ mod tests {
     fn a_second_signal_of_any_type_is_listed_and_changes_nothing() {
         let mut bench = bench(&[("New Circle", "Circle")]);
         bench.plug("PositionX", bench.axis, "Axis1").unwrap();
-        bench.plug("PositionX", bench.button, "Button1").unwrap();
-        let message = bench.message();
-        let synapse = bench.plug("PositionX", message, "ChatMessage").unwrap();
+        let synapse = bench.plug("PositionX", bench.button, "Button1").unwrap();
 
         assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1"));
         let row = bench.row("PositionX");
         let names: Vec<&str> = row.signals.iter().map(|on| on.name.as_str()).collect();
-        assert_eq!(names, ["Axis1", "Button1", "ChatMessage"]);
+        assert_eq!(names, ["Axis1", "Button1"]);
         assert!(!row.typed);
-        assert_eq!(bench.graph.wires().len(), 5);
+        assert_eq!(bench.graph.wires().len(), 4);
         let again = bench.plug("PositionX", bench.button, "Button1");
         assert!(again.is_err(), "it is there already");
-    }
-
-    #[test]
-    fn a_chat_line_and_its_author_on_the_text_row_make_one_text() {
-        let mut bench = bench(&[("Chat", "Text box")]);
-        let (author, message) = (bench.chat("chat.author"), bench.chat("chat.message"));
-        bench.plug("Text", author, "ChatAuthor").unwrap();
-        bench.plug("Text", message, "ChatMessage").unwrap();
-        let mut synapse = bench.synapse().clone();
-        let typed = "ChatAuthor + \": \" + ChatMessage";
-
-        set_row_formula(&mut synapse, &bench.row("Text"), typed);
-
-        let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
-        let errors = crate::synapse_check::formula_errors(&synapse, &engrams, None);
-        assert!(errors.fields.is_empty(), "{errors:?}");
-        let rows = property_rows(&synapse, &engrams, None);
-        let text = rows.iter().find(|row| row.field == "Text").unwrap();
-        assert_eq!(text.formula.as_deref(), Some(typed));
-        let names = text.signals.iter().map(|signal| signal.name.as_str());
-        assert_eq!(names.collect::<Vec<_>>(), ["ChatAuthor", "ChatMessage"]);
     }
 
     #[test]
@@ -1604,7 +1565,8 @@ mod tests {
         let after = bench.unplug("Rotation", 0);
         assert_eq!(after.slots.formula("Rotation"), Some(both.as_str()));
         assert!(after.inputs().is_empty() && after.slots.rows.is_empty());
-        let errors = crate::synapse_check::formula_errors(&after, &[], Some(&bench.kinesis()));
+        let errors =
+            crate::synapse_check::formula_errors(&after, &[], (Some(&bench.kinesis()), &[]));
         assert!(errors.fields.contains("Rotation"), "the names are missing");
     }
 
@@ -1831,51 +1793,12 @@ mod tests {
 
     #[test]
     fn a_text_canvas_has_an_empty_canvas_row_and_no_text_row() {
-        let mut bench = bench(&[("Chat", "Text canvas"), ("Label", "Text box")]);
+        let bench = bench(&[("Chat", "Text canvas"), ("Label", "Text box")]);
         let row = bench.row("Canvas");
         assert!(!row.in_use());
         assert_eq!(row.own.as_deref(), Some("empty"));
         assert_eq!(row.only.as_deref(), Some("Chat only"));
         assert_eq!(bench.row("Text").only.as_deref(), Some("Label only"));
-
-        let message = bench.message();
-        let synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
-        assert_eq!(synapse.slots.formula("Canvas"), Some("ChatMessage"));
-        assert_eq!(synapse.slots.text, None);
-    }
-
-    #[test]
-    fn a_canvas_switched_off_keeps_a_typed_formula_that_works_again_with_its_signal() {
-        let mut bench = bench(&[("Chat", "Text canvas")]);
-        let message = bench.message();
-        let mut synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
-        let typed = "\"> \" + ChatMessage";
-        synapse.slots.set_formula("Canvas", Some(typed));
-        bench.library.insert_synapse(synapse);
-
-        bench.switch(0, "Canvas", false);
-        bench.drop_rows();
-        assert!(bench.synapse().inputs().is_empty());
-        assert_eq!(bench.graph.wires().len(), 2, "only the Engram's");
-        assert_eq!(bench.synapse().slots.formula("Canvas"), Some(typed));
-        assert!(bench.drop_rows().is_empty(), "it stays");
-
-        bench.switch(0, "Canvas", true);
-        let synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
-        assert_eq!(synapse.slots.formula("Canvas"), Some(typed));
-        let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
-        let errors = crate::synapse_check::formula_errors(&synapse, &engrams, None);
-        assert!(errors.fields.is_empty(), "{errors:?}");
-    }
-
-    #[test]
-    fn a_canvas_switched_off_loses_the_formula_made_for_its_signal() {
-        let mut bench = bench(&[("Chat", "Text canvas")]);
-        let message = bench.message();
-        bench.plug("Canvas", message, "ChatMessage").unwrap();
-        bench.switch(0, "Canvas", false);
-        bench.drop_rows();
-        assert_eq!(bench.synapse().slots, Default::default());
     }
 
     #[test]

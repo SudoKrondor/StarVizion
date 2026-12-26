@@ -10,14 +10,14 @@ use std::collections::HashMap;
 
 use starvizion_model::{
     Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Graph, Kinesis, Library, NodeId,
-    NodeKind, PinId, Port, SourceSignal, Synapse, Vizlet, VizletId, WindowSize, Wire,
+    NodeKind, PinId, PluginNode, Port, Synapse, Vizlet, VizletId, WindowSize, Wire,
 };
 use starvizion_starcalc::{Clock, VizletSize};
 
 use crate::devices;
 use crate::engram_formulas;
+use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
-use crate::sources::SourceFeeds;
 use crate::synapse_rows::kinesis_on;
 use crate::synapse_step::{EngramSource, InputSource, Readings, Step};
 use crate::typewriter::TypeWriters;
@@ -82,7 +82,7 @@ struct Sources {
 #[derive(Debug, PartialEq)]
 enum Item {
     Device(DeviceIdentity),
-    Source(SourceSignal),
+    Plugin(PluginNode),
     Synapse(Option<Synapse>),
     Engram(Option<Engram>),
     Kinesis(Option<Kinesis>),
@@ -114,7 +114,8 @@ impl Runtime {
                 continue;
             };
             if self.stale || !self.programs.contains_key(&id) {
-                let program = Program::rebuild(self.programs.remove(&id), vizlet, library, now);
+                let previous = self.programs.remove(&id);
+                let program = Program::rebuild(previous, vizlet, (library, readings.plugins), now);
                 self.programs.insert(id, program);
             }
             let program = self.programs.get_mut(&id).expect("built just above");
@@ -124,13 +125,13 @@ impl Runtime {
         evaluations
     }
 
-    /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a data
-    /// source field that is changing with time (an `age` counting, a `showing` still on), or a
-    /// type-writer Text is still typing.
-    pub fn ticks(&self, sources: &SourceFeeds) -> bool {
+    /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a plugin's
+    /// item that is changing with time (an age counting, a Showing still on), or a type-writer
+    /// Text is still typing.
+    pub fn ticks(&self, plugins: Plugins) -> bool {
         self.programs.values().any(|program| {
             let mut steps = program.steps.iter();
-            program.typing || steps.any(|step| step.ticks() || step.waits_on_time(sources))
+            program.typing || steps.any(|step| step.ticks() || step.waits_on_time(plugins))
         })
     }
 
@@ -186,7 +187,12 @@ impl Runtime {
 impl Program {
     /// The program for `vizlet` as it is now: `previous` if nothing it runs changed, else a new
     /// one that keeps its clock and what its unchanged Synapses remember.
-    fn rebuild(previous: Option<Program>, vizlet: &Vizlet, library: &Library, now: f64) -> Program {
+    fn rebuild(
+        previous: Option<Program>,
+        vizlet: &Vizlet,
+        (library, plugins): (&Library, Plugins),
+        now: f64,
+    ) -> Program {
         let sources = Sources::of(vizlet, library);
         let mut old_steps = HashMap::new();
         let (mut started, mut last_tick) = (now, None);
@@ -212,7 +218,7 @@ impl Program {
             broken: None,
         };
         match vizlet.graph.analyse(library) {
-            Ok(analysis) => program.build(vizlet, &analysis, library, old_steps),
+            Ok(analysis) => program.build(vizlet, &analysis, (library, plugins), old_steps),
             // WHY: wires are checked as they are added, so only a hand-edited file gets here; the
             // window stays open, empty, and Problems says why.
             Err(error) => {
@@ -227,7 +233,7 @@ impl Program {
         &mut self,
         vizlet: &Vizlet,
         analysis: &Analysis,
-        library: &Library,
+        (library, plugins): (&Library, Plugins),
         mut old_steps: HashMap<NodeId, Step>,
     ) {
         let graph = &vizlet.graph;
@@ -258,7 +264,8 @@ impl Program {
                 .flat_map(|from| self.engrams_from(graph, from, library))
                 .collect();
             let old = old_steps.remove(&node);
-            let on_synapse = (synapse, kinesis_on(graph, node, library));
+            let read = plugins::read_by(graph, node, plugins);
+            let on_synapse = (synapse, kinesis_on(graph, node, library), read);
             let step = Step::new(on_synapse, inputs, incoming, &self.steps, old);
             self.steps.push(step);
             self.nodes.push(node);
@@ -338,7 +345,7 @@ impl Sources {
         let item = |kind: &NodeKind| match kind {
             // WHY: only which device it is. What its node shows changes nothing drawn.
             NodeKind::Device(node) => Item::Device(node.device.clone()),
-            NodeKind::Source(signal) => Item::Source(signal.clone()),
+            NodeKind::Plugin(plugin) => Item::Plugin(plugin.clone()),
             NodeKind::Synapse(id) => Item::Synapse(library.synapse(*id).cloned()),
             NodeKind::Engram(id) => Item::Engram(library.engram(*id).cloned()),
             NodeKind::Kinesis(id) => Item::Kinesis(library.kinesis(*id).cloned()),
@@ -383,10 +390,10 @@ fn input_source(
             }
             None => InputSource::AtRest,
         },
-        Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
-        // WHY: only a drawing comes out of a Synapse.
+        // WHY: only a drawing comes out of a Synapse, and a plugin's items are read by name.
         Some(
-            NodeKind::Engram(_)
+            NodeKind::Plugin(_)
+            | NodeKind::Engram(_)
             | NodeKind::Kinesis(_)
             | NodeKind::Synapse(_)
             | NodeKind::NeuroNode(_),
@@ -424,6 +431,8 @@ mod tests {
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
 
     use super::*;
+    use crate::plugins::tests::Weather;
+    use crate::plugins::{Plugin, YouTube};
     use crate::signal_table::SignalTable;
 
     fn device() -> DeviceIdentity {
@@ -437,6 +446,8 @@ mod tests {
         signals: SignalTable,
         /// The YouTube chat, on the bench's clock.
         feed: ChatFeed,
+        /// A made-up plugin beside YouTube.
+        weather: Weather,
         runtime: Runtime,
         now: f64,
     }
@@ -467,6 +478,7 @@ mod tests {
                 library: Library::default(),
                 signals,
                 feed: ChatFeed::default(),
+                weather: Weather::new(),
                 runtime: Runtime::default(),
                 now: 10.0,
             }
@@ -595,26 +607,44 @@ mod tests {
         fn update(&mut self, tick: bool) -> u32 {
             self.library.insert_vizlet(self.vizlet.clone());
             let shown = [self.vizlet.id()];
+            let youtube = YouTube {
+                feed: &self.feed,
+                now: self.now,
+            };
+            let list: [&dyn Plugin; 2] = [&youtube, &self.weather];
             let readings = Readings {
                 signals: &self.signals,
-                sources: SourceFeeds {
-                    youtube: &self.feed,
-                    youtube_now: self.now,
-                },
+                plugins: Plugins::new(&list),
             };
             self.runtime
                 .update(&shown, &self.library, readings, self.now, tick)
         }
 
-        fn sources(&self) -> SourceFeeds<'_> {
-            SourceFeeds {
-                youtube: &self.feed,
-                youtube_now: self.now,
-            }
+        fn ticks(&self) -> bool {
+            let youtube = YouTube {
+                feed: &self.feed,
+                now: self.now,
+            };
+            let list: [&dyn Plugin; 2] = [&youtube, &self.weather];
+            self.runtime.ticks(Plugins::new(&list))
         }
 
-        fn ticks(&self) -> bool {
-            self.runtime.ticks(&self.sources())
+        /// A YouTube node with only `items` switched on, plugged into the Synapse at `synapse`.
+        fn youtube_into(&mut self, items: &[&str], synapse: NodeId) -> NodeId {
+            let mut plugin = PluginNode::new("youtube", "YouTube");
+            for item in items {
+                plugin.switch(item, true);
+            }
+            let node = self.add(NodeKind::Plugin(plugin));
+            self.wire((node, Port::Fixed), (synapse, Port::Plugin));
+            node
+        }
+
+        /// Sets the number of the item `item` on the plugin's node at `node`.
+        fn set_number(&mut self, node: NodeId, item: &str, number: u16) {
+            let plugin = self.vizlet.graph.plugin_mut(node).unwrap();
+            plugin.set_number(item, NonZeroU16::new(number).unwrap());
+            self.runtime.library_changed();
         }
 
         fn super_chat(&mut self) {
@@ -627,27 +657,20 @@ mod tests {
             self.feed.receive(message, self.now);
         }
 
-        /// A circle on a layer, moved in X by `formula` of the input `name` of type
-        /// `value_type`, which the YouTube field `field` feeds.
-        fn moved_by_youtube(
-            &mut self,
-            field: SourceSignal,
-            (name, value_type): (&str, ValueType),
-            formula: &str,
-        ) {
+        /// A circle on a layer, moved in X by `formula`, which reads YouTube's item `item`.
+        /// Returns the YouTube node.
+        fn moved_by_youtube(&mut self, item: &str, formula: &str) -> NodeId {
             let mut synapse = changer("Chat");
-            synapse.add_input(name, value_type);
             synapse.slots.set_formula("PositionX", Some(formula));
-            let source = self.add(NodeKind::Source(field));
             let dot = self.circle(10.0);
             let node = self.synapse(&synapse);
-            let input = synapse.inputs()[0].id();
-            self.wire((source, Port::Fixed), (node, Port::Pin(input)));
+            let youtube = self.youtube_into(&[item], node);
             self.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
             self.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
             let layer = self.neuronode(true);
             self.draw(node, layer);
             self.layers(vec![layer]);
+            youtube
         }
 
         /// The centre and radius of every circle drawn, back to front.
@@ -1101,8 +1124,7 @@ mod tests {
     #[test]
     fn a_super_chats_age_moves_a_dot_until_it_stops_counting() {
         let mut bench = Bench::new();
-        let age = SourceSignal::new("youtube", "superchat.age");
-        bench.moved_by_youtube(age, ("Age", ValueType::Number), "Age");
+        bench.moved_by_youtube("superchat.age", "YouTubeSuperchatAge");
         bench.frame();
         assert_eq!(
             bench.dot().x,
@@ -1133,13 +1155,10 @@ mod tests {
         bench.library.insert_engram(engram);
         let text = bench.add(NodeKind::Engram(text));
         let mut synapse = changer("Chat box");
-        let input = synapse.add_input("ChatHistory", ValueType::Text);
-        synapse.slots.text = Some("ChatHistory".to_owned());
+        synapse.slots.text = Some("YouTubeChatHistory".to_owned());
         let node = bench.synapse(&synapse);
-        let mut history = SourceSignal::new("youtube", "chat.history");
-        history.history_lines = std::num::NonZeroU8::new(2);
-        let source = bench.add(NodeKind::Source(history));
-        bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
+        let youtube = bench.youtube_into(&["chat.history"], node);
+        bench.set_number(youtube, "chat.history", 2);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
@@ -1177,13 +1196,12 @@ mod tests {
         bench.library.insert_engram(engram);
         let text = bench.add(NodeKind::Engram(text));
         let mut synapse = changer("Chat box");
-        let input = synapse.add_input("ChatHistory", ValueType::Text);
-        synapse.slots.set_formula("Canvas", Some("ChatHistory"));
+        synapse
+            .slots
+            .set_formula("Canvas", Some("YouTubeChatHistory"));
         let node = bench.synapse(&synapse);
-        let mut history = SourceSignal::new("youtube", "chat.history");
-        history.history_lines = std::num::NonZeroU8::new(2);
-        let source = bench.add(NodeKind::Source(history));
-        bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
+        let youtube = bench.youtube_into(&["chat.history"], node);
+        bench.set_number(youtube, "chat.history", 2);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
@@ -1319,31 +1337,23 @@ mod tests {
         bench.library.insert_engram(engram);
         let text = bench.add(NodeKind::Engram(text));
         let mut synapse = changer("Chat line");
-        let wired = [
-            ("chat.author", "ChatAuthor", ValueType::Text),
-            ("chat.message", "ChatMessage", ValueType::Text),
-            ("superchat.author", "SuperchatAuthor", ValueType::Text),
-            ("superchat.amount", "SuperchatAmount", ValueType::Text),
-            ("superchat.tier", "SuperchatTier", ValueType::Number),
-            ("superchat.showing", "SuperchatShowing", ValueType::Boolean),
+        let items = [
+            "chat.author",
+            "chat.message",
+            "superchat.author",
+            "superchat.amount",
+            "superchat.tier",
+            "superchat.showing",
         ];
-        let inputs: Vec<PinId> = wired
-            .iter()
-            .map(|&(_, name, value_type)| synapse.add_input(name, value_type))
-            .collect();
-        let fields = wired.map(|(field, ..)| field);
         synapse.slots.text = Some(
-            "SuperchatShowing \
-             ? SuperchatAuthor + \" sent \" + SuperchatAmount + \" (tier \" + format(SuperchatTier, 0) + \")\" \
-             : ChatAuthor + \": \" + ChatMessage"
+            "YouTubeSuperchatShowing \
+             ? YouTubeSuperchatAuthor + \" sent \" + YouTubeSuperchatAmount + \" (tier \" + format(YouTubeSuperchatTier, 0) + \")\" \
+             : YouTubeChatAuthor + \": \" + YouTubeChatMessage"
                 .to_owned(),
         );
-        synapse.slots.opacity = Some("SuperchatShowing ? 1 : 0.5".to_owned());
+        synapse.slots.opacity = Some("YouTubeSuperchatShowing ? 1 : 0.5".to_owned());
         let node = bench.synapse(&synapse);
-        for (field, input) in fields.into_iter().zip(inputs) {
-            let source = bench.add(NodeKind::Source(SourceSignal::new("youtube", field)));
-            bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
-        }
+        bench.youtube_into(&items, node);
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
@@ -1384,10 +1394,9 @@ mod tests {
     #[test]
     fn showing_holds_like_a_button_for_the_nodes_seconds() {
         let mut bench = Bench::new();
-        let mut showing = SourceSignal::new("youtube", "superchat.showing");
-        showing.showing_seconds = std::num::NonZeroU16::new(2);
-        let input = ("Showing", ValueType::Boolean);
-        bench.moved_by_youtube(showing, input, "Showing ? 100 : 0");
+        let youtube =
+            bench.moved_by_youtube("superchat.showing", "YouTubeSuperchatShowing ? 100 : 0");
+        bench.set_number(youtube, "superchat.showing", 2);
         bench.frame();
         assert_eq!(bench.dot().x, 150.0);
 
@@ -1401,6 +1410,100 @@ mod tests {
         bench.frame();
         assert_eq!(bench.dot().x, 150.0);
         assert!(!bench.ticks());
+    }
+
+    /// A dot moved 100 to the right while `formula` is on, by a Synapse with `plugin` plugged in.
+    /// Returns the plugin's node.
+    fn dot_moved_by(bench: &mut Bench, plugin: PluginNode, formula: &str) -> (NodeId, NodeId) {
+        let mut synapse = changer("Moved");
+        synapse.slots.set_formula("PositionX", Some(formula));
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        let plugin = bench.add(NodeKind::Plugin(plugin));
+        bench.wire((plugin, Port::Fixed), (node, Port::Plugin));
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        bench.edit_kinesis(node, |kinesis| kinesis.x_units = Units::Pixels);
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        (plugin, layer)
+    }
+
+    #[test]
+    fn two_youtube_nodes_in_one_graph_each_keep_their_own_seconds() {
+        let mut bench = Bench::new();
+        let mut showing = PluginNode::new("youtube", "YouTube");
+        showing.switch("superchat.showing", true);
+        let formula = "YouTubeSuperchatShowing ? 100 : 0";
+        let (short, top) = dot_moved_by(&mut bench, showing.clone(), formula);
+        let (long, bottom) = dot_moved_by(&mut bench, showing, formula);
+        bench.set_number(short, "superchat.showing", 2);
+        bench.set_number(long, "superchat.showing", 8);
+        bench.layers(vec![top, bottom]);
+        let xs = |bench: &Bench| -> Vec<f32> {
+            bench.circles().iter().map(|(centre, _)| centre.x).collect()
+        };
+
+        bench.super_chat();
+        bench.frame();
+        assert_eq!(xs(&bench), [250.0, 250.0]);
+        bench.now += 3.0;
+        bench.frame();
+        assert_eq!(
+            xs(&bench),
+            [250.0, 150.0],
+            "back to front: 8 seconds, then 2"
+        );
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_made_up_plugin_moves_a_dot_and_an_item_switched_off_is_no_name_any_more() {
+        let mut bench = Bench::new();
+        let node = crate::plugins::new_node(&bench.weather.description);
+        let formula = "WeatherStationRainOn ? WeatherStationWindSpeed * 4 : 0";
+        let (weather, layer) = dot_moved_by(&mut bench, node, formula);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.dot().x, 200.0);
+        assert_eq!(bench.problems(), []);
+        assert!(!bench.ticks());
+
+        let plugin = bench.vizlet.graph.plugin_mut(weather).unwrap();
+        plugin.switch("wind.speed", false);
+        bench.runtime.library_changed();
+        bench.frame();
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].message.contains("WeatherStationWindSpeed"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn a_plugin_item_named_like_an_input_is_listed_and_the_input_keeps_its_name() {
+        let mut bench = Bench::new();
+        let mut synapse = changer("Clash");
+        synapse.add_input("YouTubeChatCount", ValueType::Number);
+        synapse
+            .slots
+            .set_formula("PositionX", Some("YouTubeChatCount"));
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        bench.youtube_into(&["chat.count"], node);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0]
+                .message
+                .starts_with("plugin item YouTubeChatCount"),
+            "{problems:?}"
+        );
     }
 
     #[test]

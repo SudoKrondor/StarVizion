@@ -26,7 +26,7 @@
 
 **What is still needed from Alan.** Nothing before slice 1. During the build Alan answers questions, looks at the trial of glow and blur (slice 16), and does the checks in VR.
 
-**What waits on purpose.** HoloFrames, until there are enough Vizlets to build them from, and Twitch, which is Krondor's to build. Version 0.5 does not wait for either (Alan, 2026-12-22). Export and import, and backups, also come after 0.5 (Alan, 2026-12-23). Merging the line shapes into one Path is noted for after 0.5, in section 2.8.
+**What waits on purpose.** HoloFrames, until there are enough Vizlets to build them from, and Twitch, which is Krondor's to build. Version 0.5 does not wait for either (Alan, 2026-12-22). *Amended (Krondor and Alan, 2026-12-26, D84): HoloFrames, Twitch, export and import, and backups are all in 0.5. 0.5 is tested by Krondor (Linux, OBS) and Alan (Windows, OBS, VR), then by selected testers in the Matrix community, and once stable becomes 1.0, the first public release.* Export and import, and backups, also come after 0.5 (Alan, 2026-12-23). Merging the line shapes into one Path is noted for after 0.5, in section 2.8.
 
 ## How to read the marks
 
@@ -72,12 +72,12 @@ The files directly in `docs/mockups`, `StarVizion_Mockup_Graph_Krondor.html` inc
 - **HoloFrames** list each group with its member Vizlets.
 - **Library** has filter buttons Vizlets, Nodes, Cortexes and Template, User, plus a search box. Each card has its kind and a +. Using a card always makes the user's own copy.
 - **A card can be dragged out of the Library.** Dropping a Vizlet card on the Vizlets column makes that Vizlet there, as the user's own copy, and a double-click then opens it in the EDITOR (Alan, 2026-12-23, for 0.5). The + does the same.
-  - A HoloFrame card dropped on the HoloFrames column makes that HoloFrame (Alan, 2026-12-23). This comes with HoloFrames, after 0.5.
+  - A HoloFrame card dropped on the HoloFrames column makes that HoloFrame (Alan, 2026-12-23). This comes with HoloFrames, after 0.5. *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
   - A card dropped on a column where it does not belong, such as an Engram on Vizlets, is refused with a short message **(ours)**.
 - **Under Nodes** there are cards for Engrams, Synapse, Kinesis, Glia, Plugin and NeuroNode. There is one Synapse card, not a Sensory and a Motor one (Alan, 2026-12-23).
 - HoloFrame templates appear under the Vizlets filter with their own tag **(ours)**. Using one makes the HoloFrame and its member Vizlets **(ours)**.
 - **Bottom bar:** Output Log and Problems, both closed at start, and the evaluations and redraws per second. The Library button is gone from it.
-- **Templates that must ship** (the Twitch, combined and HoloFrame ones after 0.5): YouTube chat, Twitch chat, combined streaming chat, one or two template HoloFrames, and a **throttle gauge**. The gauge works out from the Vizlet's shape whether to stand up or lie down, to show what formulas can do (Alan, 2026-12-22). There is also a second, simpler throttle gauge that does not adapt to the Vizlet's shape **(ours)**. The other cards in the mockup are examples.
+- **Templates that must ship** (all in 0.5 since D84, Krondor and Alan, 2026-12-26): YouTube chat, Twitch chat, combined streaming chat, one or two template HoloFrames, and a **throttle gauge**. The gauge works out from the Vizlet's shape whether to stand up or lie down, to show what formulas can do (Alan, 2026-12-22). There is also a second, simpler throttle gauge that does not adapt to the Vizlet's shape **(ours)**. The other cards in the mockup are examples.
 - **Templates are there to teach.** Alan wants many of them, so the community has examples of simple ways to build things, without a graph full of lines (Alan, 2026-12-22).
 
 ## 1.2a Settings
@@ -252,6 +252,8 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - **The plugin tells StarVizion what its node looks like:** its features, how they are grouped, how to use them, and what kind of effect they have. A streaming plugin also says what its connection needs, such as a key and an address, and which Try buttons it has **(ours)**. StarVizion must not hard-code any plugin's list.
 - YouTube has Chat, Super Chat and Membership. Every YouTube field the app has today stays available as an item, also those the mockup leaves out: `connected`, `status` and the three `age` fields. How many lines a history keeps (1 to 50) and how long a Showing lasts (1 second to 10 minutes) are set on the node, as today (D53, D56). The Twitch list in the mockup is a guess **(ours)**.
 - **Showing**, on chat, Super Chat and membership, is how long each stays on the screen (Alan, 2026-12-23).
+- **Names in formulas** (Alan, 2026-12-26, D83): every plugin's items have its name in front, YouTube's too: `YouTubeChatAuthor`, `TwitchChatAuthor`. This replaces keeping today's YouTube names. Several plugins plug into one Synapse, but not two nodes of one plugin; the plugin says whether it can be used more than once.
+- **The description is a draft** (Alan, 2026-12-26, D83) until Alan and Krondor have talked about how Elite Intel sends its data ([Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md)). Frameshift Command is left alone for now, and Twitch gets a plugin like YouTube's (Krondor, 2026-12-26).
 - **Krondor decides how YouTube is shown** (Alan, 2026-12-23): how chat history looks, what happens when several Super Chats arrive together, and whether Super Chats and memberships get a special look like the one they have on YouTube. The words themselves are plain text.
 - A starting point for Krondor, from earlier talks and not binding: history as one block of text, and Super Chats that wait in line, each for its full time, with a count of how many are waiting.
 
@@ -492,6 +494,8 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 
 ### After 0.5: export, import and backups
 
+*In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
+
 Alan wants these, but not before 0.5 is built and tested (2026-12-23). They are slices 36 and 37.
 
 - **Export and import.** A Vizlet or a part of one is exported to a file for a friend, and importing it makes a separate copy. The file types `.svvizlet`, `.svengram`, `.svsynapse` and `.svcortex` are for that only **(ours)**.
@@ -725,13 +729,13 @@ Krondor's Claude Code asks these one at a time, each with what it recommends and
 
 ## 1.8 Left for later
 
-These wait on purpose. Version 0.5 does not wait for HoloFrames or Twitch, nor for the templates that need them: Twitch chat, combined streaming chat and the HoloFrame templates (Alan, 2026-12-22).
+These wait on purpose. Version 0.5 does not wait for HoloFrames or Twitch, nor for the templates that need them: Twitch chat, combined streaming chat and the HoloFrame templates (Alan, 2026-12-22). *Amended (Krondor and Alan, 2026-12-26, D84): everything in this table is in 0.5: HoloFrames (31), Twitch and its two templates (32), export and import (36), backups (37).*
 
 | | What | When it comes back |
 |---|---|---|
 | HoloFrames | The settings of a HoloFrame were in the start screen's Properties column, which is gone, so they need a new place. Its card also does not show yet whether it is on or off. The Vizlet Window tab also has to list the HoloFrames a Vizlet belongs to (Alan, 2026-12-23: later). | When there is a good set of Vizlets to build them from, and Alan wants to talk them through. Slice 31 |
 | Export and import, and backups | Section 1.6a | Slices 36 and 37, once 0.5 is built and tested (Alan, 2026-12-23) |
-| Twitch | There is no Twitch code in the app, nobody has checked what Twitch offers now, and it is not settled whether it is built in, as YouTube is, or a separate plugin. | Krondor's to build, as most plugins will be (Alan). Slice 32 |
+| Twitch | There is no Twitch code in the app, nobody has checked what Twitch offers now, and it is not settled whether it is built in, as YouTube is, or a separate plugin. | Krondor's to build, as most plugins will be (Alan). Slice 32. *In 0.5, built in like YouTube (Krondor and Alan, 2026-12-26, D84)* |
 
 **Older question files this answers.** `Proposal-for-Alan-Reusable-Pieces.md`: a fixed drawing of several lines is one Path (1); a group has a preview and no settings (3), is not turned itself (4), has a piece for every wire that crosses its edge (5) and is called a Cortex (6). The app gets a choice of themes, a Path can have breaks, and a property row can take several Signals. `Questions-for-Alan-Copies.md`: all of it was about an older design and no longer applies.
 
@@ -821,7 +825,7 @@ What is left for Krondor to decide is how the database is built (section 1.6a), 
 - StarVizion has no VR code of its own, and does not need any for this (D18). The limit with exclusive fullscreen is only about a monitor: in VR nothing has to lie over the game's window.
 - **What is known to work today:** Alan tested VR, borderless and OBS on Windows, on 2026-12-14 and 2026-12-15 (`vr-overlay.md`). The docs have no test of windowed or of exclusive fullscreen with a second monitor. Those two are checked before slice 3 changes anything, so that we know what works now **(ours)**. On Linux, VR is not part of 0.5, because nobody has been able to try it yet (D18). The rest stays there as it is today, until Krondor changes it.
 
-**What that takes:** the app looks and works like the four mockups, following Part 1. When every slice is done except HoloFrames (31), Twitch (32), export and import (36) and backups (37), that is 0.5. It does not wait for those four (Alan). Section 2.8 says what comes next. The slices go in an order that leaves the app working after every one.
+**What that takes:** the app looks and works like the four mockups, following Part 1. When every slice is done except HoloFrames (31), Twitch (32), export and import (36) and backups (37), that is 0.5. It does not wait for those four (Alan). *Amended (Krondor and Alan, 2026-12-26, D84): all four are in 0.5; 0.5 is every slice.* Section 2.8 says what comes next. The slices go in an order that leaves the app working after every one.
 
 **The last check before it is called 0.5 (ours).** Every way in the table is tried once with Elite Dangerous. Alan does the one in VR, because Alan is the one with a headset. The others can be done by Alan or Krondor. This check is on Windows. What is checked on Linux, and when it is good enough there, Krondor decides.
 
@@ -1073,7 +1077,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Today:** each YouTube field is its own node, from a list inside StarVizion.
 **Produces:** one description a plugin fills in (items, groups, types, how to use them, kind of effect, and what its connection needs); YouTube filling it in; the Plugin node built from it; the plugins as icons under Plugins in Input sources, and the node made by dragging one onto the graph; the connection opening under a streaming plugin's icon when it is clicked, in place of today's YouTube tab; the one-node-per-field nodes removed.
 **Removes or replaces:** The nodes for single YouTube fields, the YouTube tab in the left pane, and the list of fields inside StarVizion.
-**Must keep working:** The connection, its messages and reconnecting; all of today's fields under the same names in formulas; the seconds of a Showing and the lines of a history, set on the node; the Try buttons and typing your own; the key, which is never logged. The public plugin interface is only added to, never changed in a way that breaks a plugin (`CLAUDE.md`).
+**Must keep working:** The connection, its messages and reconnecting; all of today's fields, with YouTube's name in front in formulas (D83); the seconds of a Showing and the lines of a history, set on the node; the Try buttons and typing your own; the key, which is never logged. The public plugin interface is only added to, never changed in a way that breaks a plugin (`CLAUDE.md`).
 **Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, two YouTube nodes work in one graph, and YouTube can be connected and tried from its icon with no node on the graph.
 **Depends on:** 3a, 5. The description affects the public plugin interface, so the plan is shown to Alan and Krondor before it is built.
 
@@ -1246,7 +1250,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** picking a template opens the user's own copy in the editor.
 **Depends on:** 29.
 
-#### 31. HoloFrames: **blocked** (after 0.5, once there are Vizlets to build them from)
+#### 31. HoloFrames: **blocked** (after 0.5, once there are Vizlets to build them from) *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 
 **Today:** not built (Model 3).
 **Produces:** making a HoloFrame, also by dragging its card from the Library onto the HoloFrames column, dragging Vizlets into it, turning it on and off, and one or two HoloFrame templates.
@@ -1255,7 +1259,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a Vizlet in two HoloFrames behaves as the HoloFrame doc says, and a template makes the HoloFrame and its Vizlets.
 **Depends on:** 27, 29, and that talk, which also settles where the settings go. No other slice waits for it.
 
-#### 32. Twitch, and combined streaming chat: **blocked** (left for later, section 1.8)
+#### 32. Twitch, and combined streaming chat: **blocked** (left for later, section 1.8) *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 
 **Today:** there is no Twitch code in the app.
 **Produces:** Twitch as a plugin that describes itself, then the Twitch chat and streaming chat templates.
@@ -1273,7 +1277,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** Render 7's tests pass; a deleted Vizlet comes back; and after a change has been saved and the app left alone for a minute, Undo is still lit and still undoes it.
 **Depends on:** 3, 5, 8. It comes early, right after the new Engram, Synapse and NeuroNode boxes, so that Alan can test with it. The exact place is **(ours)**.
 
-#### 36. Export and import: **after 0.5** (Alan)
+#### 36. Export and import: **after 0.5** (Alan) *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 
 **Today:** not built (Model 4).
 **Produces:** saving a Vizlet, a Cortex, an Engram or a Synapse to a file without serial numbers, and bringing such a file in, by a button or by dropping it on the window. What comes in is always a new, separate copy, with fresh ids, and a name that is taken gets a number. A device arrives as a marked node (section 1.4).
@@ -1282,7 +1286,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a Vizlet exported on one computer opens on another with everything in it, and its marked device shows its name, model, numbers and Signal names; the file has no serial number in it; importing the same file twice gives two separate Vizlets; and a damaged file, or one from a newer version, is refused with a clear message and changes nothing.
 **Depends on:** 3, 3b, 28, 35.
 
-#### 37. Backups, and putting things back: **after 0.5** (Alan)
+#### 37. Backups, and putting things back: **after 0.5** (Alan) *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 
 **Today:** not built.
 **Produces:** what section 1.6a says about backups: one a day by itself, a limit the user sets, a button for the user's own, and putting back everything or single parts.
@@ -1395,6 +1399,13 @@ message. Do not commit.
 ```
 
 ## 2.8 After version 0.5
+
+*Amended (Krondor and Alan, 2026-12-26, D84):* HoloFrames, export and import, and backups below moved into 0.5. After our own
+tests, 0.5 goes to selected testers in the Matrix community; their bug fixes, improvements and a feature here and there make
+it 1.0, the first public release. Being talked about for later, not decided: for 2.0, maybe controlling OBS, with code from
+Krondor's YouTubeVocalizer (its Android app takes the place of a Stream Deck, runs OBS and reads chat aloud); and animating
+V-tuber avatars. StarVizion's goal is a studio for gamers and streamers of all sorts, to animate things on OBS, in VR and
+elsewhere.
 
 **First, make it work and test it.** Use it in all sorts of ways, in all the ways to play, and build a lot of Vizlets and Cortexes with it. Find out how many Vizlets can be on at once before it slows down StarVizion or the game (Alan, 2026-12-23). Then Alan sets the next goals (Alan, 2026-12-22).
 

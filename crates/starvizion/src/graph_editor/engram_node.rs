@@ -177,6 +177,7 @@ mod tests {
     use crate::device_names::DeviceNames;
     use crate::engram_rows;
     use crate::fonts::SystemFonts;
+    use crate::plugins::Plugins;
     use crate::signal_table::SignalTable;
     use crate::synapse_check::CheckCache;
 
@@ -386,7 +387,13 @@ mod tests {
             let panel = (&signals, &mut names, &*fonts);
             let vizlet = &bench.document.vizlet;
             let mut check = CheckCache::default();
-            changed = edit_node(ui, vizlet, node, &bench.library, panel, &mut check);
+            changed = edit_node(
+                ui,
+                (vizlet, node),
+                &bench.library,
+                panel,
+                (&mut check, Plugins::none()),
+            );
         });
         output.textures_delta.clear();
         if let Some(Item::Engram(engram)) = changed {

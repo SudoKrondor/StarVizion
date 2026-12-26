@@ -33,6 +33,8 @@ pub struct Palette {
     pub colour: Color32,
     pub engram: Color32,
     pub kinesis: Color32,
+    /// A plugin's piece and its wire (D83).
+    pub plugin: Color32,
     pub drawing: Color32,
     pub layer: Color32,
     /// How much of its colour a piece's body has, so a white name reads clearly on it.
@@ -103,6 +105,7 @@ const DARK: Palette = Palette {
     colour: rgb(0xFF7F6B),
     engram: rgb(0x4FC56B),
     kinesis: rgb(0xC77DFF),
+    plugin: rgb(0xFF8A3D),
     drawing: rgb(0xA86BFF),
     layer: rgb(0xF2C14E),
     body: 0.32,
@@ -129,6 +132,7 @@ const LIGHT: Palette = Palette {
     colour: rgb(0xC24A33),
     engram: rgb(0x23803D),
     kinesis: rgb(0x9238C4),
+    plugin: rgb(0xBB520A),
     drawing: rgb(0x7440D0),
     layer: rgb(0x8F6C00),
     // WHY: less than the mockup's 0.9, which hid the filled hole in the body.
@@ -156,6 +160,7 @@ const COLOUR_BLIND: Palette = Palette {
     colour: rgb(0xE8702A),
     engram: rgb(0x00B384),
     kinesis: rgb(0x9D8CFF),
+    plugin: rgb(0xC08A5A),
     drawing: rgb(0xF0E442),
     layer: rgb(0xFFFFFF),
     on: rgb(0x7CC8F5),
@@ -174,6 +179,7 @@ const HIGH_CONTRAST: Palette = Palette {
     colour: rgb(0xFF9A7A),
     engram: rgb(0x5CFF85),
     kinesis: rgb(0xE3B3FF),
+    plugin: rgb(0xFFAB66),
     drawing: rgb(0xC9A6FF),
     layer: rgb(0xFFE066),
     body: 0.2,

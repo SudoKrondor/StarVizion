@@ -4,7 +4,7 @@
 mod common;
 
 use std::collections::HashSet;
-use std::num::{NonZeroU8, NonZeroU16};
+use std::num::NonZeroU16;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -15,8 +15,8 @@ use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
     DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
     Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
-    OutlineStyle, PRESETS, Paint, Part, PinId, Port, Preset, Rgba, RowInput, Saved, SavedKind,
-    Section, Shadow, SignalKind, SignalNaming, Slots, SourceSignal, Synapse, Units, ValueType,
+    OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved,
+    SavedKind, Section, Shadow, SignalKind, SignalNaming, Slots, Synapse, Units, ValueType,
     WholeVizlet, list_options,
 };
 
@@ -47,7 +47,7 @@ fn read(path: &Path, vizlet: &WholeVizlet) -> WholeVizlet {
     read.vizlet
 }
 
-/// A Vizlet with everything a Vizlet can hold: every shape, a YouTube field, and each value that
+/// A Vizlet with everything a Vizlet can hold: every shape, two plugins, and each value that
 /// is usually left as it is.
 fn everything() -> WholeVizlet {
     let mut stick = StickDot::new();
@@ -89,23 +89,17 @@ fn everything() -> WholeVizlet {
     };
     let at = GraphPosition { x: -5.5, y: 3.25 };
     graph.vizlet_node_position = at;
-    let field = |name: &str| SourceSignal {
-        source: "youtube".to_owned(),
-        field: name.to_owned(),
-        showing_seconds: None,
-        history_lines: None,
-    };
-    let showing = SourceSignal {
-        showing_seconds: NonZeroU16::new(8),
-        ..field("superchat.showing")
-    };
-    let history = SourceSignal {
-        history_lines: NonZeroU8::new(12),
-        ..field("chat.history")
-    };
-    for source in [showing, history] {
-        let kind = NodeKind::Source(source);
-        graph.add_node(kind, at, &library).unwrap();
+    // A plugin with a switch on, a number set and a group folded, and one with nothing set.
+    let mut youtube = PluginNode::new("youtube", "YouTube");
+    youtube.switch("chat.author", true);
+    youtube.switch("superchat.showing", true);
+    youtube.set_number("superchat.showing", NonZeroU16::new(8).unwrap());
+    youtube.set_number("chat.history", NonZeroU16::new(12).unwrap());
+    youtube.toggle_group("membership");
+    for plugin in [youtube, PluginNode::new("twitch", "Twitch")] {
+        graph
+            .add_node(NodeKind::Plugin(plugin), at, &library)
+            .unwrap();
     }
     for preset in PRESETS {
         let mut look = Look::solid(Rgba::WHITE);
@@ -389,6 +383,20 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
+/// Takes back what the script for Plugin nodes did to the tables; the Vizlets saved have none.
+const BEFORE_PLUGINS: &str = "
+    DROP TABLE plugin_node_items;
+    DROP TABLE folded_plugin_groups;
+    DROP TABLE plugin_nodes;
+    CREATE TABLE source_fields (
+        item_id TEXT NOT NULL, node INTEGER NOT NULL, source TEXT NOT NULL,
+        field TEXT NOT NULL, showing_seconds INTEGER, history_lines INTEGER,
+        PRIMARY KEY (item_id, node),
+        FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
+    ) STRICT;
+    DELETE FROM upgrades WHERE name = '0014__plugin_nodes';
+";
+
 /// Takes back what the script for Kinesis did to the tables; the Vizlets saved have none.
 const BEFORE_KINESIS: &str = "
     ALTER TABLE engrams DROP COLUMN outline_align;
@@ -415,6 +423,7 @@ const BEFORE_KINESIS: &str = "
 fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
     save(path, &[whole]);
     let connection = Connection::open(path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch(
@@ -643,6 +652,39 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     assert_eq!(upgraded.synapses[1], shape);
 }
 
+/// Layout 13: a YouTube field was a node of its own, wired into an input of a Synapse.
+#[test]
+fn a_youtube_field_of_layout_13_goes_with_its_wire_and_nothing_else_does() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let stick = StickDot::new();
+    let whole = stick.whole();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
+    let xy = whole.vizlet.graph.nodes()[1].id;
+    let input = stick.synapse.inputs()[0].id();
+    connection
+        .execute_batch(
+            "INSERT INTO nodes (item_id, number, kind, name, x, y, rows_view)
+                 SELECT item_id, 90, 'source_field', '', 0, 0, 'all' FROM vizlets;
+             INSERT INTO source_fields SELECT item_id, 90, 'youtube', 'chat.count', 8, NULL
+                 FROM vizlets;",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO wires SELECT item_id, 90, 90, 'fixed', NULL, ?1, 'pin', ?2 FROM vizlets",
+            (number(xy), number(input)),
+        )
+        .unwrap();
+    drop(connection);
+
+    let upgraded = read(&path, &whole);
+
+    assert_eq!(upgraded, whole);
+}
+
 /// Layout 12: an outline had a thickness, a colour and an alpha, and was a whole line. An ellipse's
 /// lay outside its edge, as egui strokes one, and every other shape's on it.
 #[test]
@@ -655,6 +697,7 @@ fn an_outline_of_layout_12_is_a_whole_line_where_it_was_drawn_and_the_new_look_i
         whole.engrams[0].look.outline = true;
         save(&path, &[&whole]);
         let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(BEFORE_PLUGINS).unwrap();
         connection
             .execute_batch(
                 "ALTER TABLE engrams DROP COLUMN outline_align;
@@ -699,6 +742,7 @@ fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_
     let mut whole = StickDot::new().whole();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE engrams DROP COLUMN outline_align;
@@ -747,6 +791,7 @@ fn the_nodes_of_layout_10_keep_their_sizes_and_the_vizlet_node_fits_what_it_show
     graph.resize_node(node, size).unwrap();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE engrams DROP COLUMN outline_align;
@@ -775,6 +820,7 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     whole.engrams[0].set_number("P3X", 42.5);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
             "ALTER TABLE engrams DROP COLUMN outline_align;
@@ -821,6 +867,7 @@ fn a_text_of_layout_6_becomes_a_text_box_with_its_words_and_its_row() {
     whole.synapses[0].slots.text = Some("\"Low\"".to_owned());
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch(
@@ -887,6 +934,7 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     let mut expected = whole.clone();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch(
@@ -992,6 +1040,7 @@ fn a_synapse_of_layout_8_that_placed_something_gets_a_kinesis_that_does_it_now()
     whole.synapses.extend([pixels, idle]);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
         .execute_batch("UPDATE engrams SET anchor_x = -1, anchor_y = 0.5")
@@ -1057,8 +1106,8 @@ fn a_synapse_of_layout_8_that_placed_something_gets_a_kinesis_that_does_it_now()
     // A node added after the upgrade gets a number of its own, and it all saves again.
     library.load(upgraded.clone());
     let mut again = upgraded.clone();
-    let field = NodeKind::Source(SourceSignal::new("youtube", "chat.message"));
-    again.vizlet.graph.add_node(field, at, &library).unwrap();
+    let plugin = NodeKind::Plugin(PluginNode::new("youtube", "YouTube"));
+    again.vizlet.graph.add_node(plugin, at, &library).unwrap();
     save(&path, &[&again]);
     assert_eq!(read(&path, &again), again);
 }

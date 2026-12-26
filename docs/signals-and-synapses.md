@@ -147,7 +147,7 @@ colour row takes directly; Signals never carry text style or font.*
 
 ### Data Source Signals
 
-> **Replaced for 0.5** by the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin)), in slice 13 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it.
+> **Replaced** by the Plugin node ([D71](DECISIONS.md#d71-one-plugin-node-described-by-the-plugin), [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)), built in slice 13a of the [refactor brief](build-plan/refactor.md) (2026-12-26). The YouTube icon is dragged onto the graph for its node, which plugs into a Synapse's "drop a Plugin here"; the Synapse's formulas read the items switched on, by name. A field has no node of its own any more. Kept for its history.
 
 *Krondor, 2026-12-21 ([D53](DECISIONS.md#d53-data-source-fields-are-signals-on-the-graph-an-event-lasts-through-age-and-showing)).*
 A built-in data source's field is a Signal on the graph, with a node of its own: dragged from under YouTube in Input sources
@@ -158,7 +158,10 @@ fields, a `count`, an `age` and a `showing`, which make an event last as a held 
 ### YouTube Chat Signals
 
 *Krondor, 2026-12-05 ([D31](DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)).* The built-in
-YouTube chat source (`crates/youtube`) offers these fields. Each holds the latest of its kind, and keeps it after a
+YouTube chat source (`crates/youtube`) offers these fields, each an item of the YouTube plugin's node, in its groups
+CHAT, SUPER CHAT, MEMBERSHIP and CONNECTION (`crates/youtube/src/description.rs`). *Alan, 2026-12-26 (D83): in a
+formula, an item's name is the plugin's name, then the field's, as one word: `chat.author` is `YouTubeChatAuthor`,
+`superchat.showing` is `YouTubeSuperchatShowing`.* Each holds the latest of its kind, and keeps it after a
 disconnect, as a missing device keeps its last values. Text from YouTube is cut at 500 characters.
 
 | Field | Type | What it holds |

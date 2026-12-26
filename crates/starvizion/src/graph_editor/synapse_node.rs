@@ -27,6 +27,7 @@ use crate::graph_view::{
 use crate::kinesis_rows;
 use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
+use crate::plugins;
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, ListRow, Picks, PropertyRow, SizeRow};
 use crate::theme;
@@ -196,9 +197,10 @@ impl Viewer<'_> {
         };
         let engrams = synapse_rows::engrams_reaching(self.graph, model, self.library);
         let kinesis = synapse_rows::kinesis_on(self.graph, model, self.library);
+        let read = plugins::inputs_of(self.graph, model, self.plugins);
         self.synapse_ui
             .errors
-            .errors(model, synapse, &engrams, kinesis)
+            .errors(model, synapse, &engrams, (kinesis, &read))
             .clone()
     }
 
@@ -238,6 +240,7 @@ impl Viewer<'_> {
                 let removable = match pin.role {
                     PinRole::Port(starvizion_model::Port::Pin(_)) => true,
                     PinRole::Port(starvizion_model::Port::Kinesis) => !pin.socket,
+                    PinRole::Plugin(_) => true,
                     _ => false,
                 };
                 let width = self.body_width - if removable { remove_width(ui) } else { 0.0 };

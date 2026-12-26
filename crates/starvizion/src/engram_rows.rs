@@ -787,7 +787,23 @@ impl Switches {
         ui.end_row();
     }
 
+    /// The switch of `name` at the end of its row, saying `tip` when hovered.
+    pub fn end_row_saying(&mut self, ui: &mut Ui, name: &str, tip: &str) {
+        self.show_saying(ui, name, tip);
+        ui.end_row();
+    }
+
     fn show(&mut self, ui: &mut Ui, name: &str) {
+        let state = if self.on.contains(name) {
+            "a row"
+        } else {
+            "not a row"
+        };
+        let tip = format!("{name}: {state} in the Synapse (click to switch)");
+        self.show_saying(ui, name, &tip);
+    }
+
+    fn show_saying(&mut self, ui: &mut Ui, name: &str, tip: &str) {
         let on = self.on.contains(name);
         let (rect, _) = ui.allocate_exact_size(SWITCH, Sense::hover());
         let response = ui.interact(rect, self.id.with(name), Sense::click());
@@ -803,8 +819,6 @@ impl Switches {
         painter.rect(rect, radius, track, edge, StrokeKind::Inside);
         let knob = pos2(knob_x, rect.center().y);
         painter.circle_filled(knob, radius - 3.0, Color32::WHITE);
-        let state = if on { "a row" } else { "not a row" };
-        let tip = format!("{name}: {state} in the Synapse (click to switch)");
         if response.on_hover_text(tip).clicked() {
             self.flipped = Some(name.to_owned());
         }

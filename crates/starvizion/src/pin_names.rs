@@ -8,7 +8,7 @@ use std::num::NonZeroU16;
 
 use starvizion_model::{
     DeviceIdentity, DeviceNode, FormerDevice, Graph, Library, NodeId, NodeKind, OldSignal, PinId,
-    Port, SignalKind, Slots, SourceSignal, Synapse, Vizlet,
+    Port, SignalKind, Slots, Synapse, Vizlet,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
@@ -65,7 +65,6 @@ fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices
                 let old = graph.old_signal(wire.from);
                 old.map(|(device, signal)| old_names(device, signal))
             }
-            (NodeKind::Source(signal), _) => Some(source_names(signal)),
             _ => None,
         };
         if let Some((plain, prefixed)) = source {
@@ -115,25 +114,6 @@ fn device_id(device: &DeviceIdentity) -> String {
         Some(serial) if !serial.is_empty() => format!("D{:04X}_{serial}", device.vendor_id()),
         _ => format!("D{:04X}_{:04X}", device.vendor_id(), device.product_id()),
     }
-}
-
-/// A data source field's name for a pin, and with its source in front:
-/// `SuperchatAuthor`, `YouTube_SuperchatAuthor`.
-fn source_names(signal: &SourceSignal) -> (String, String) {
-    let plain = source_piece_name(signal);
-    let source = signal.data_source().map_or_else(
-        || formula_name(&signal.source),
-        |source| source.name.to_owned(),
-    );
-    let prefixed = format!("{source}_{plain}");
-    (plain, prefixed)
-}
-
-/// A data source field's piece name, the plain name an input it feeds gets: the field as a
-/// StarCalc name, `superchat.author` as `SuperchatAuthor`. Fields keep their own names: they
-/// are not renamed.
-pub fn source_piece_name(signal: &SourceSignal) -> String {
-    formula_name(&signal.field)
 }
 
 /// The letters, digits and `_` of a serial, which go into a name as they are.
@@ -490,25 +470,6 @@ mod tests {
         let now = bench.current(&synapse);
         assert_eq!(input_names(&now)[0], "Axis2");
         assert_eq!(now.slots.formula("PositionX"), Some("Axis2"));
-    }
-
-    #[test]
-    fn a_youtube_field_names_its_input_after_the_field() {
-        let mut bench = Bench::new();
-        let mut synapse = Synapse::new("Banner");
-        let author = synapse.add_input("In1", ValueType::Text);
-        let showing = synapse.add_input("In2", ValueType::Boolean);
-        let node = bench.synapse(&synapse);
-        let field = |name| NodeKind::Source(SourceSignal::new("youtube", name));
-        let from = bench.add(field("superchat.author"));
-        bench.wire((from, Port::Fixed), (node, author));
-        let from = bench.add(field("superchat.showing"));
-        bench.wire((from, Port::Fixed), (node, showing));
-
-        bench.sync();
-
-        let now = bench.current(&synapse);
-        assert_eq!(input_names(&now), ["SuperchatAuthor", "SuperchatShowing"]);
     }
 
     #[test]

@@ -5,8 +5,9 @@
 //! the toolbar and the right panel work on it.
 //!
 //! Every connection is a jigsaw piece (D43, `pieces.rs`). A piece is plugged in by dragging a wire
-//! from its nib, by dragging its name, or by dragging a YouTube field from Input sources: onto a
-//! slot, where it replaces what is there, or onto a socket, which adds a pin for it. Dragging a
+//! from its nib, by dragging its name, or by dragging a plugin's icon from Input sources onto a
+//! Synapse's plugin socket: onto a slot, where it replaces what is there, or onto a socket, which
+//! adds a pin for it. Dragging a
 //! plugged piece's name pulls it off and leaves the slot empty; × removes the slot. A NeuroNode's
 //! drawings and the Vizlet's NeuroNodes are lists, whose lines are dragged into order
 //! (`list_drag.rs`, D74).
@@ -22,6 +23,7 @@ pub mod graph_place;
 mod kinesis_node;
 mod list_drag;
 mod node_resize;
+pub mod plugin_node;
 mod synapse_node;
 mod window_controls;
 mod wires;
@@ -59,7 +61,7 @@ use crate::graph_view::{
 };
 use crate::input_sources::DraggedInput;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
-use crate::pin_names;
+use crate::plugins::{self, Plugins};
 use crate::signal_table::{OnPort, SignalTable};
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
@@ -325,7 +327,7 @@ impl GraphEditor {
         library: &mut Library,
         signals: &SignalTable,
         names: &mut DeviceNames,
-        fonts: &SystemFonts,
+        (fonts, plugins): (&SystemFonts, Plugins),
     ) -> Vec<Item> {
         self.find_key(ui);
         let (mut changed, add) = self.toolbar(ui, library);
@@ -355,7 +357,7 @@ impl GraphEditor {
             table: signals,
             on_graph: &[],
         };
-        edits.extend(self.dock_area(ui, library, (devices, fonts), focused));
+        edits.extend(self.dock_area(ui, library, (devices, fonts, plugins), focused));
         let open = self.close_with_their_graph();
         self.keep_one_docked();
         for document in &self.documents {
@@ -452,7 +454,7 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        (devices, fonts): (Devices, &SystemFonts),
+        (devices, fonts, plugins): (Devices, &SystemFonts, Plugins),
         focused: Option<VizletId>,
     ) -> Vec<(VizletId, Edits)> {
         for document in &mut self.documents {
@@ -463,6 +465,7 @@ impl GraphEditor {
             library,
             devices,
             fonts,
+            plugins,
             focused,
             edits: Vec::new(),
             rename: None,
@@ -522,7 +525,7 @@ impl GraphEditor {
         library: &mut Library,
         signals: &SignalTable,
         names: &mut DeviceNames,
-        fonts: &SystemFonts,
+        (fonts, plugins): (&SystemFonts, Plugins),
     ) -> PanelEdits {
         let mut edits = PanelEdits::default();
         let Some(id) = self.focused() else {
@@ -571,7 +574,7 @@ impl GraphEditor {
                         Source::Node(node) => {
                             let check = &mut self.synapse_check;
                             let panel = (signals, names, fonts);
-                            edit_node(ui, vizlet, node, library, panel, check)
+                            edit_node(ui, (vizlet, node), library, panel, (check, plugins))
                         }
                     })
                     .inner
@@ -891,6 +894,7 @@ struct Tabs<'a> {
     library: &'a mut Library,
     devices: Devices<'a>,
     fonts: &'a SystemFonts,
+    plugins: Plugins<'a>,
     /// The Vizlet in focus, which alone takes the Delete key.
     focused: Option<VizletId>,
     /// What each graph did this frame.
@@ -930,7 +934,12 @@ impl TabViewer for Tabs<'_> {
             return;
         };
         let focused = self.focused == Some(id);
-        let edits = document.show(ui, self.library, (self.devices, self.fonts), focused);
+        let edits = document.show(
+            ui,
+            self.library,
+            (self.devices, self.fonts, self.plugins),
+            focused,
+        );
         self.edits.push((id, edits));
     }
 
@@ -1038,7 +1047,7 @@ impl Document {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        (devices, fonts): (Devices, &SystemFonts),
+        (devices, fonts, plugins): (Devices, &SystemFonts, Plugins),
         focused: bool,
     ) -> Edits {
         let on_graph = self.vizlet.graph.device_identities();
@@ -1062,6 +1071,7 @@ impl Document {
             library,
             devices,
             fonts,
+            plugins,
             to_screen: self.view.to_screen(),
             view: &mut self.view,
             area: graph_area,
@@ -1226,11 +1236,10 @@ impl Document {
 /// Kinesis or NeuroNode if it was edited, not yet in the library.
 fn edit_node(
     ui: &mut Ui,
-    vizlet: &Vizlet,
-    node: NodeId,
+    (vizlet, node): (&Vizlet, NodeId),
     library: &Library,
     (signals, names, fonts): (&SignalTable, &mut DeviceNames, &SystemFonts),
-    synapse_check: &mut CheckCache,
+    (synapse_check, plugins): (&mut CheckCache, Plugins),
 ) -> Option<Item> {
     let graph = &vizlet.graph;
     let kind = &graph.node(node)?.kind;
@@ -1245,18 +1254,9 @@ fn edit_node(
             node_panel::device(ui, device, &feeds, waiting.count(), known);
             None
         }
-        NodeKind::Source(signal) => {
-            let edit = node_panel::source_signal(ui, signal)?;
-            let mut after = vizlet.clone();
-            let changed = match edit {
-                node_panel::SourceEdit::ShowingSeconds(seconds) => {
-                    after.graph.set_showing_seconds(node, seconds)
-                }
-                node_panel::SourceEdit::HistoryLines(lines) => {
-                    after.graph.set_history_lines(node, lines)
-                }
-            };
-            changed.then_some(Item::Vizlet(after))
+        NodeKind::Plugin(plugin) => {
+            node_panel::plugin(ui, plugin, plugins.description(plugin));
+            None
         }
         NodeKind::Synapse(item) => {
             let Some(before) = library.synapse(*item) else {
@@ -1267,7 +1267,8 @@ fn edit_node(
             let mut kinesis = kinesis_before.cloned();
             let fields = node_panel::fields_reaching(graph, node, library);
             let taken = node_panel::properties_taken(graph, node, library);
-            let check = synapse_check.check(before, fields);
+            let read = plugins::inputs_of(graph, node, plugins);
+            let check = synapse_check.check(before, fields, read);
             node_panel::synapse(ui, &mut synapse, kinesis.as_mut(), check, &taken, size);
             // WHY: only a click on Fit / Pixels changes the Kinesis, and one click changes one
             // thing.
@@ -1555,7 +1556,7 @@ fn rename(
             }
             let renamed = |old: &mut String| (old != name).then(|| name.clone_into(old));
             match &graph.node(*node)?.kind {
-                NodeKind::Device(_) | NodeKind::Source(_) => return None,
+                NodeKind::Device(_) | NodeKind::Plugin(_) => return None,
                 NodeKind::Synapse(id) => {
                     let mut synapse = library.synapse(*id)?.clone();
                     renamed(&mut synapse.name)?;
@@ -1667,6 +1668,9 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
         Ok(PinType::Kinesis) => {
             return Edits::refused("a Kinesis goes into \"drop a Kinesis here\"".to_owned());
         }
+        Ok(PinType::Plugin) => {
+            return Edits::refused(PLUGIN_SOCKET.to_owned());
+        }
         Ok(PinType::Value(_)) => {
             return Edits::refused(
                 "this takes an Engram or a Synapse's drawing; a Signal or a value goes onto a row"
@@ -1692,6 +1696,10 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
     }
 }
 
+/// Why a plugin let go anywhere but a Synapse's plugin socket is refused.
+const PLUGIN_SOCKET: &str = "a plugin goes into a Synapse's \"drop a Plugin here\", or beside \
+                             one plugged in";
+
 /// Draws the nodes and turns wiring gestures into model edits.
 struct Viewer<'a> {
     graph: &'a mut Graph,
@@ -1699,6 +1707,8 @@ struct Viewer<'a> {
     devices: Devices<'a>,
     /// The fonts a Text can be drawn in.
     fonts: &'a SystemFonts,
+    /// The plugins, whose nodes show their items live.
+    plugins: Plugins<'a>,
     to_screen: TSTransform,
     /// The view the graph is drawn in, and the area on screen it is drawn on.
     view: &'a mut GraphView,
@@ -1853,7 +1863,7 @@ impl Viewer<'_> {
                 self.graph.disconnect(end);
                 Ok(())
             }
-            Some(Unwire::Drawing(wire)) => {
+            Some(Unwire::Wire(wire)) => {
                 self.graph.unplug(wire);
                 Ok(())
             }
@@ -1880,6 +1890,21 @@ impl Viewer<'_> {
             && let Some(reason) = kinesis_node::refusal(self.graph, from, node)
         {
             return Edits::refused(reason.to_owned());
+        }
+        if let Piece::Output(from) = piece
+            && self.graph.output_type(from, self.library) == Ok(PinType::Plugin)
+            && !matches!(
+                edit,
+                DropEdit::Plug {
+                    to: Endpoint {
+                        port: Port::Plugin,
+                        ..
+                    },
+                    ..
+                }
+            )
+        {
+            return Edits::refused(PLUGIN_SOCKET.to_owned());
         }
         match edit {
             DropEdit::Kinesis { from, node } => {
@@ -1936,14 +1961,14 @@ impl Viewer<'_> {
         }
     }
 
-    /// Plugs a data source's field dragged from Input sources into `to`: its node goes left of
-    /// the node it feeds, and goes again if the drop is refused. A device is refused: it has many
-    /// Signals, and nothing says which one is meant.
+    /// Plugs a plugin dragged from Input sources into `to`: its node goes left of the node it
+    /// feeds, and goes again if the drop is refused. A device is refused: it has many Signals,
+    /// and nothing says which one is meant.
     fn drop_input(&mut self, snarl: &Snarl<GraphNode>, input: &DraggedInput, to: InPinId) -> Edits {
-        let DraggedInput::Source(signal) = input else {
+        let DraggedInput::Plugin(plugin) = input else {
             return Edits::refused(device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned());
         };
-        let label = pin_names::source_piece_name(signal);
+        let label = plugin.name.clone();
         let target = snarl
             .get_node_info(to.node)
             .expect("the pin dropped on is on a shown node")
@@ -1964,7 +1989,7 @@ impl Viewer<'_> {
         if edits.refused.is_some() {
             self.graph
                 .remove_node(node)
-                .expect("the field's node was just added");
+                .expect("the plugin's node was just added");
         }
         edits
     }
@@ -2003,6 +2028,10 @@ impl Viewer<'_> {
         if let Some(DraggedInput::Device(_)) = dropped.as_deref() {
             let reason = device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned();
             self.edits.merge(Edits::refused(reason));
+            return;
+        }
+        if let Some(DraggedInput::Plugin(_)) = dropped.as_deref() {
+            self.edits.merge(Edits::refused(PLUGIN_SOCKET.to_owned()));
             return;
         }
         if view.has_engram
@@ -2178,6 +2207,15 @@ impl Viewer<'_> {
         if is_line && ui.small_button("×").on_hover_text("Unplug").clicked() {
             self.unwire(snarl, pin.id);
         }
+        if matches!(graph_pin.role, PinRole::Plugin(_))
+            && state == PinState::Plugged
+            && ui
+                .small_button("×")
+                .on_hover_text("Unplug this plugin")
+                .clicked()
+        {
+            self.unwire(snarl, pin.id);
+        }
         look
     }
 }
@@ -2263,6 +2301,9 @@ impl Viewer<'_> {
         if node.kind == Kind::Kinesis {
             return self.kinesis_body(ui, snarl, pin.id);
         }
+        if node.kind == Kind::Plugin {
+            return self.plugin_body(ui, snarl, pin.id);
+        }
         let most = self.piece_width(ui, node, &node.outputs[pin.id.output].label);
         self.output_piece(ui, snarl, pin.id, most)
     }
@@ -2275,7 +2316,7 @@ impl Viewer<'_> {
         match self.graph.node(id).map(|node| &node.kind) {
             Some(NodeKind::Device(device)) if self.devices.is_connected(device) => Signal::Live,
             Some(NodeKind::Device(_)) => Signal::Quiet,
-            Some(NodeKind::Source(_)) => Signal::Live,
+            Some(NodeKind::Plugin(_)) => Signal::Live,
             _ => Signal::No,
         }
     }
@@ -2624,7 +2665,8 @@ fn graph_style(ui: &Ui) -> SnarlStyle {
 /// dark with light words in every theme, so these and the words on it do not change.
 fn tint_colour(tint: Tint) -> Color32 {
     match tint {
-        Tint::Signal => Color32::from_rgb(0x6B, 0x3A, 0x12),
+        // WHY: the mockup gives a plugin the colours of a Signal's source.
+        Tint::Signal | Tint::Plugin => Color32::from_rgb(0x6B, 0x3A, 0x12),
         Tint::Synapse => Color32::from_rgb(0x1C, 0x5E, 0x6B),
         Tint::Engram => Color32::from_rgb(0x6B, 0x5A, 0x12),
         Tint::Kinesis => Color32::from_rgb(0x4A, 0x2F, 0x6B),
@@ -2643,7 +2685,7 @@ const KIND_GAP: f32 = 2.0;
 /// colour (Mockup E).
 fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
     let colour = match kind {
-        Kind::Device | Kind::Signal => Color32::from_rgb(0xFF, 0xD9, 0xB0),
+        Kind::Device | Kind::Plugin => Color32::from_rgb(0xFF, 0xD9, 0xB0),
         Kind::Engram => Color32::from_rgb(0xF3, 0xE6, 0xA3),
         Kind::Kinesis => Color32::from_rgb(0xE2, 0xCC, 0xFF),
         Kind::Synapse => Color32::from_rgb(0x8F, 0xE3, 0xEF),
@@ -2686,6 +2728,8 @@ mod tests {
         pub(super) library: Library,
         pub(super) names: DeviceNames,
         pub(super) table: SignalTable,
+        /// YouTube's chat, the plugin the graph has.
+        pub(super) feed: starvizion_youtube::ChatFeed,
         time: f64,
     }
 
@@ -2701,10 +2745,10 @@ mod tests {
             ];
             for (index, new) in kinds.into_iter().enumerate() {
                 let step = index as f32;
-                // WHY: a Synapse is wide; one under another, they do not overlap.
+                // WHY: a Synapse is wide and tall; one under another, they do not overlap.
                 let at = GraphPosition {
                     x: -300.0 + 200.0 * step,
-                    y: -350.0 + 200.0 * step,
+                    y: -350.0 + 220.0 * step,
                 };
                 let (_, node) = add_node(&mut vizlet.graph, new, at, &mut library);
                 if new == NewNode::Engram {
@@ -2726,6 +2770,7 @@ mod tests {
                 library,
                 names: names_with_stick(),
                 table: SignalTable::default(),
+                feed: starvizion_youtube::ChatFeed::default(),
                 time: 0.0,
             };
             for _ in 0..3 {
@@ -2768,11 +2813,17 @@ mod tests {
                 table: &self.table,
                 on_graph: &[],
             };
+            let youtube = crate::plugins::YouTube {
+                feed: &self.feed,
+                now: self.time,
+            };
+            let list: [&dyn crate::plugins::Plugin; 1] = [&youtube];
+            let plugins = Plugins::new(&list);
             let mut output = self.context.run_ui(input, |ui| {
                 edits = self.document.show(
                     ui,
                     &mut self.library,
-                    (devices, &SystemFonts::none()),
+                    (devices, &SystemFonts::none(), plugins),
                     true,
                 );
             });
@@ -3206,7 +3257,13 @@ mod tests {
             editor.documents[0].selected = Some(source);
             let mut edits = PanelEdits::default();
             let mut output = context.run_ui(RawInput::default(), |ui| {
-                edits = editor.selected_node(ui, &mut bench.library, &signals, &mut names, &fonts);
+                edits = editor.selected_node(
+                    ui,
+                    &mut bench.library,
+                    &signals,
+                    &mut names,
+                    (&fonts, Plugins::none()),
+                );
             });
             output.textures_delta.clear();
             assert!(edits.items.is_empty(), "{source:?}: {:?}", edits.items);
@@ -3315,7 +3372,13 @@ mod tests {
         let mut names = DeviceNames::default();
         let signals = SignalTable::default();
         let mut output = context.run_ui(input, |ui| {
-            editor.show(ui, library, &signals, &mut names, &SystemFonts::none());
+            editor.show(
+                ui,
+                library,
+                &signals,
+                &mut names,
+                (&SystemFonts::none(), Plugins::none()),
+            );
         });
         output.textures_delta.clear();
     }
@@ -3697,9 +3760,13 @@ mod tests {
             let mut names = DeviceNames::default();
             let mut edits = PanelEdits::default();
             let mut output = self.context.run_ui(input, |ui| {
-                let pass =
-                    self.editor
-                        .selected_node(ui, &mut self.library, &signals, &mut names, &fonts);
+                let pass = self.editor.selected_node(
+                    ui,
+                    &mut self.library,
+                    &signals,
+                    &mut names,
+                    (&fonts, Plugins::none()),
+                );
                 edits.items.extend(pass.items);
             });
             output.textures_delta.clear();
@@ -3878,6 +3945,7 @@ mod tests {
                 on_graph: &[],
             },
             fonts: &SystemFonts::none(),
+            plugins: Plugins::none(),
             to_screen: TSTransform::IDENTITY,
             view: &mut bench.document.view,
             area: Rect::NOTHING,
@@ -4085,37 +4153,60 @@ mod tests {
             .count()
     }
 
-    fn drop_youtube(bench: &mut Bench, field: &str, on: InPinId) -> Edits {
-        let signal = DraggedInput::Source(starvizion_model::SourceSignal::new("youtube", field));
+    /// The YouTube icon dragged from Input sources and let go on `on`.
+    fn drop_youtube(bench: &mut Bench, on: InPinId) -> Edits {
+        let node = plugins::new_node(starvizion_youtube::description());
+        let dragged = DraggedInput::Plugin(node);
         with_viewer(bench, |viewer, snarl| {
-            viewer.edits = viewer.drop_input(snarl, &signal, on);
+            viewer.edits = viewer.drop_input(snarl, &dragged, on);
+        })
+    }
+
+    /// Where a Synapse takes a plugin: its socket, or the notch of the plugin plugged in first.
+    fn plugin_slot(bench: &Bench, node: NodeId) -> InPinId {
+        pin_where(bench, Source::Node(node), |pin| {
+            matches!(pin.role, PinRole::Port(Port::Plugin) | PinRole::Plugin(_))
         })
     }
 
     #[test]
-    fn a_youtube_number_or_on_off_field_goes_on_a_row_and_text_says_where_it_goes() {
+    fn youtube_goes_into_a_synapses_plugin_socket_once_and_is_refused_on_a_row() {
         let mut bench = Bench::new();
-        let [xy, _, _, _] = bench_nodes(&bench);
+        let [xy, _, _, second] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
+        let nodes = bench.document.vizlet.graph.nodes().len();
 
         let on = row(&bench, xy, "PositionX");
-        let edits = drop_youtube(&mut bench, "superchat.age", on);
-        assert_eq!(edits.refused, None);
+        let refused = drop_youtube(&mut bench, on).refused.expect("refused");
+        assert!(refused.contains("drop a Plugin here"), "{refused}");
         assert_eq!(
-            synapse(&bench, xy).slots.formula("PositionX"),
-            Some("SuperchatAge")
+            bench.document.vizlet.graph.nodes().len(),
+            nodes,
+            "no loose node"
         );
 
-        let on = row(&bench, xy, "Opacity");
-        let edits = drop_youtube(&mut bench, "superchat.showing", on);
-        assert_eq!(edits.refused, None);
+        let socket = plugin_slot(&bench, xy);
+        assert_eq!(drop_youtube(&mut bench, socket).refused, None);
+        bench.frame(Vec::new());
+        let graph = &bench.document.vizlet.graph;
+        assert_eq!(graph.plugins_on(xy).count(), 1);
+        let notch = plugin_slot(&bench, xy);
+        let refused = drop_youtube(&mut bench, notch).refused.expect("refused");
+        assert!(refused.contains("already has YouTube"), "{refused}");
 
-        let on = row(&bench, xy, "PositionY");
-        let edits = drop_youtube(&mut bench, "superchat.message", on);
+        let socket = plugin_slot(&bench, second);
+        assert_eq!(drop_youtube(&mut bench, socket).refused, None);
+        let graph = &bench.document.vizlet.graph;
         assert_eq!(
-            edits.refused.as_deref(),
-            Some("this row takes a number or on/off")
+            graph.nodes().len(),
+            nodes + 2,
+            "one YouTube node for each Synapse"
         );
+        let youtube = graph.plugins_on(second).next().unwrap();
+        let Some(NodeKind::Plugin(plugin)) = graph.node(youtube).map(|node| &node.kind) else {
+            panic!("a Plugin node");
+        };
+        assert!(plugin.is_on("chat.author") && plugin.is_folded("membership"));
     }
 
     #[test]
@@ -4341,7 +4432,7 @@ mod tests {
         let (neuronode, [a, b, c]) = bench.with_three_drawings();
         let other = bench.add(NewNode::NeuroNode);
         bench.press(Key::Escape);
-        let at = bench.document.view.to_screen().inverse() * pos2(700.0, 600.0);
+        let at = bench.document.view.to_screen().inverse() * pos2(820.0, 675.0);
         bench.move_node(other, GraphPosition { x: at.x, y: at.y });
         let socket = bench.line(Source::Node(other), 0).center();
 
@@ -4433,8 +4524,8 @@ mod tests {
             }),
             drop_axis(&mut bench, 1, object_socket),
             drop_axis(&mut bench, 1, draw_slot),
-            drop_youtube(&mut bench, "superchat.age", object_socket),
-            drop_youtube(&mut bench, "superchat.age", draw_slot),
+            drop_youtube(&mut bench, object_socket),
+            drop_youtube(&mut bench, draw_slot),
             with_viewer(&mut bench, |viewer, snarl| {
                 let piece = graph_view::piece(snarl, layer).unwrap();
                 viewer.edits = viewer.drop_piece(snarl, piece, "New NeuroNode", x_row);
@@ -4705,14 +4796,8 @@ mod tests {
             (heading, "rows, such as Position X"),
             (empty, "drop an Engram on it first"),
         ] {
-            let field = starvizion_model::SourceSignal::new("youtube", "superchat.age");
-            for edits in [
-                bench.drop_at(axis.clone(), at),
-                bench.drop_at(DraggedInput::Source(field), at),
-            ] {
-                let refused = edits.refused.expect("refused");
-                assert!(refused.contains(says), "{refused}");
-            }
+            let refused = bench.drop_at(axis.clone(), at).refused.expect("refused");
+            assert!(refused.contains(says), "{refused}");
         }
         for at in [heading, empty, x_row.center()] {
             let edits = bench.drop_at(DraggedInput::Device(stick()), at);
@@ -5539,7 +5624,7 @@ mod tests {
                     &mut library,
                     &signals,
                     &mut names,
-                    &SystemFonts::none(),
+                    (&SystemFonts::none(), Plugins::none()),
                 ));
             });
             output.textures_delta.clear();

@@ -276,14 +276,14 @@ layout converted once. Depends on slice 6. Must come before using a Library item
 Done when: tests for a round trip of a Vizlet with its pieces inside, two Vizlets each with their own "XY Position",
 and a Library item copied into a Vizlet without changing the Library's file.
 
-### 3. HoloFrames: **moved** to [Refactor 31](refactor.md), after 0.5
+### 3. HoloFrames: **moved** to [Refactor 31](refactor.md), in 0.5 since D84
 
 *Saved in the database, not as files.*
 
 Produces: HoloFrame data and `{Name}-{ID}.svholoframe` files, membership by Vizlet id (a Vizlet in several),
 mode assignment and window kind override as plain data. Not needed for 0.01.
 
-### 4. Export and import: **moved** to [Refactor 36](refactor.md), after 0.5
+### 4. Export and import: **moved** to [Refactor 36](refactor.md), in 0.5 since D84
 
 *A device stays as a marked node, not as placeholder Signals ([D65](../DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 

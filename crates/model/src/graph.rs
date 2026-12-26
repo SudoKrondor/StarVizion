@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     DeviceIdentity, DeviceNode, EngramId, KinesisId, Library, NeuroNodeId, OldSignalId, PinId,
-    Replacement, Signal, SignalKind, SourceSignal, SynapseId, SynapsePin, ValueType, replacement,
+    PluginNode, Replacement, Signal, SignalKind, SynapseId, SynapsePin, ValueType, replacement,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -126,15 +126,15 @@ impl RowsView {
     }
 }
 
-/// What a node is. Synapses, Engrams, Kineses and NeuroNodes are referred to by id; a device and a data
-/// source's field are stored in the graph itself.
+/// What a node is. Synapses, Engrams, Kineses and NeuroNodes are referred to by id; a device and a
+/// plugin are stored in the graph itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     /// A controller, its Signals the pull-offs on it (D64). It can be in a graph more than once.
     Device(DeviceNode),
-    /// A field of a built-in data source, such as YouTube chat (D53).
-    Source(SourceSignal),
+    /// A plugin, such as YouTube, its items the rows on it (D71). It can be in a graph more than once.
+    Plugin(PluginNode),
     Synapse(SynapseId),
     Engram(EngramId),
     Kinesis(KinesisId),
@@ -145,11 +145,14 @@ pub enum NodeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Port {
-    /// The node's one fixed pin: a data source field's value, an Engram's visual object, a
-    /// Kinesis, a Synapse's Draw output or a NeuroNode's Draw input.
+    /// The node's one fixed pin: a plugin, an Engram's visual object, a Kinesis, a Synapse's Draw
+    /// output or a NeuroNode's Draw input.
     Fixed,
     /// Where a Synapse takes its one Kinesis, an input. It is no [`PinId`]: every Synapse has it.
     Kinesis,
+    /// Where a Synapse takes its plugins, an input. It takes several, but not two of one plugin
+    /// (D83).
+    Plugin,
     /// One of a Synapse's own pins.
     Pin(PinId),
     /// One Signal of a device, an output.
@@ -189,6 +192,8 @@ pub enum PinType {
     Object,
     /// What places, turns and resizes the drawings of a Synapse (D69).
     Kinesis,
+    /// A plugin's items, for a Synapse's formulas (D83).
+    Plugin,
 }
 
 impl Graph {
@@ -223,7 +228,7 @@ impl Graph {
         position: GraphPosition,
         library: &Library,
     ) -> Result<NodeId, GraphError> {
-        let is_item = !matches!(kind, NodeKind::Device(_) | NodeKind::Source(_));
+        let is_item = !matches!(kind, NodeKind::Device(_) | NodeKind::Plugin(_));
         if let Some(existing) = self.nodes.iter().find(|node| is_item && node.kind == kind) {
             return Err(GraphError::AlreadyInGraph {
                 node: self.label(existing.id, library),
@@ -326,6 +331,9 @@ impl Graph {
                 input,
             });
         }
+        if to.port == Port::Plugin {
+            self.plugin_fits(from, to.node, library)?;
+        }
         let is_list = self.is_list(to);
         if is_list && self.drawings(to.node).any(|drawing| drawing == from) {
             return Err(GraphError::AlreadyDrawn {
@@ -355,12 +363,49 @@ impl Graph {
         Ok(())
     }
 
-    /// Whether `to` is a NeuroNode's Draw input, which takes a list of drawings.
+    /// Whether `to` takes a list: a NeuroNode's Draw input, or a Synapse's plugins.
     fn is_list(&self, to: Endpoint) -> bool {
-        to.port == Port::Fixed
-            && self
-                .node(to.node)
-                .is_some_and(|node| matches!(node.kind, NodeKind::NeuroNode(_)))
+        to.port == Port::Plugin
+            || to.port == Port::Fixed
+                && self
+                    .node(to.node)
+                    .is_some_and(|node| matches!(node.kind, NodeKind::NeuroNode(_)))
+    }
+
+    /// Refuses the plugin at `from` on the Synapse at `synapse` if one of the same plugin is
+    /// plugged in there already: their items would have the same names (Alan, 2026-12-26).
+    fn plugin_fits(
+        &self,
+        from: Endpoint,
+        synapse: NodeId,
+        library: &Library,
+    ) -> Result<(), GraphError> {
+        let plugin = |node| match self.node(node).map(|node| &node.kind) {
+            Some(NodeKind::Plugin(plugin)) => Some(plugin.plugin.as_str()),
+            _ => None,
+        };
+        let dropped = plugin(from.node);
+        let mut on = self.plugins_on(synapse);
+        if on.any(|node| plugin(node) == dropped) {
+            return Err(GraphError::PluginTwice {
+                plugin: self.label(from.node, library),
+                node: self.label(synapse, library),
+            });
+        }
+        Ok(())
+    }
+
+    /// The plugins plugged into the Synapse at `synapse`: their nodes, in the order they were
+    /// plugged in.
+    pub fn plugins_on(&self, synapse: NodeId) -> impl Iterator<Item = NodeId> {
+        let socket = Endpoint {
+            node: synapse,
+            port: Port::Plugin,
+        };
+        self.wires
+            .iter()
+            .filter(move |wire| wire.to == socket)
+            .map(|wire| wire.from.node)
     }
 
     fn is_engram(&self, node: NodeId) -> bool {
@@ -587,36 +632,11 @@ impl Graph {
         Ok(())
     }
 
-    /// Sets how long the `showing` data source field at `node` stays true after its event.
-    /// Returns whether anything changed: `false` for another kind of node, or the same seconds.
-    pub fn set_showing_seconds(&mut self, node: NodeId, seconds: std::num::NonZeroU16) -> bool {
-        let Some(signal) = self.source_mut(node) else {
-            return false;
-        };
-        if !signal.is_showing() || signal.showing_seconds == Some(seconds) {
-            return false;
-        }
-        signal.showing_seconds = Some(seconds);
-        true
-    }
-
-    /// Sets how many chat lines the `history` data source field at `node` holds (D56). Returns
-    /// whether anything changed: `false` for another kind of node, or the same count.
-    pub fn set_history_lines(&mut self, node: NodeId, lines: std::num::NonZeroU8) -> bool {
-        let Some(signal) = self.source_mut(node) else {
-            return false;
-        };
-        if !signal.is_history() || signal.history_lines == Some(lines) {
-            return false;
-        }
-        signal.history_lines = Some(lines);
-        true
-    }
-
-    fn source_mut(&mut self, node: NodeId) -> Option<&mut SourceSignal> {
+    /// The plugin at `node`, to be changed; `None` for another kind of node.
+    pub fn plugin_mut(&mut self, node: NodeId) -> Option<&mut PluginNode> {
         let found = self.nodes.iter_mut().find(|found| found.id == node)?;
         match &mut found.kind {
-            NodeKind::Source(signal) => Some(signal),
+            NodeKind::Plugin(plugin) => Some(plugin),
             _ => None,
         }
     }
@@ -696,7 +716,7 @@ impl Graph {
         match &node.kind {
             NodeKind::Device(device) if device.name.trim().is_empty() => device.model.clone(),
             NodeKind::Device(device) => device.name.clone(),
-            NodeKind::Source(signal) => signal.label(),
+            NodeKind::Plugin(plugin) => plugin.name.clone(),
             NodeKind::Synapse(item) => library
                 .synapse(*item)
                 .map_or_else(|| format!("missing Synapse {item}"), |s| s.name.clone()),
@@ -739,7 +759,7 @@ impl Graph {
             (NodeKind::Device(_), Port::Old(_)) => {
                 (self.old_signal(end)).map(|(_, signal)| value_of(signal.kind))
             }
-            (NodeKind::Source(signal), Port::Fixed) => signal.value_type().map(PinType::Value),
+            (NodeKind::Plugin(_), Port::Fixed) => Some(PinType::Plugin),
             (NodeKind::Engram(_), Port::Fixed) => Some(PinType::Object),
             (NodeKind::Kinesis(_), Port::Fixed) => Some(PinType::Kinesis),
             (NodeKind::Synapse(item), port) => {
@@ -748,7 +768,11 @@ impl Graph {
                     .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
                 match port {
                     Port::Fixed => synapse.draws().then_some(PinType::Object),
-                    Port::Kinesis | Port::Pin(_) | Port::Signal(..) | Port::Old(_) => None,
+                    Port::Kinesis
+                    | Port::Plugin
+                    | Port::Pin(_)
+                    | Port::Signal(..)
+                    | Port::Old(_) => None,
                 }
             }
             _ => None,
@@ -766,6 +790,7 @@ impl Graph {
         let found = match (&node.kind, end.port) {
             (NodeKind::NeuroNode(_), Port::Fixed) => Some(PinType::Object),
             (NodeKind::Synapse(_), Port::Kinesis) => Some(PinType::Kinesis),
+            (NodeKind::Synapse(_), Port::Plugin) => Some(PinType::Plugin),
             (NodeKind::Synapse(item), Port::Pin(pin)) => {
                 let synapse = library
                     .synapse(*item)
@@ -847,6 +872,11 @@ pub enum GraphError {
         drawing: String,
         node: String,
     },
+    /// The Synapse already has a node of this plugin.
+    PluginTwice {
+        plugin: String,
+        node: String,
+    },
     /// A loop: for a refused wire, the nodes it would close the loop through; for a stored graph,
     /// the nodes that cannot be ordered (the loop and whatever it feeds).
     Loop {
@@ -887,6 +917,12 @@ impl fmt::Display for GraphError {
             Self::AlreadyDrawn { drawing, node } => {
                 write!(f, "{drawing} is already plugged into {node}")
             }
+            Self::PluginTwice { plugin, node } => {
+                write!(
+                    f,
+                    "{node} already has {plugin}. Use another Synapse for a second one"
+                )
+            }
             Self::Loop { nodes } => write!(f, "a loop through {}", nodes.join(" → ")),
             Self::NotANeuroNode { node } => write!(f, "{node} is not a NeuroNode, so not a layer"),
             Self::RepeatedLayer { node } => write!(f, "{node} is listed as a layer twice"),
@@ -908,6 +944,7 @@ impl fmt::Display for PinType {
             PinType::Value(ValueType::Text) => "text",
             PinType::Object => "an Engram",
             PinType::Kinesis => "a Kinesis",
+            PinType::Plugin => "a plugin",
         })
     }
 }

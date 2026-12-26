@@ -1,17 +1,13 @@
-//! What Input sources shows for the YouTube plugin: the connection's settings, Connect, its status, made-up
-//! events to try a Vizlet without a stream, and every YouTube field live, each one dragged onto
-//! the graph like a device (`docs/ui-layout.md`, Input Sources; D31, D53).
+//! What Input sources shows for the YouTube plugin when its icon is clicked: the connection's
+//! settings, Connect, its status, and made-up events to try a Vizlet without a stream
+//! (`docs/ui-layout.md`, Input Sources; D31). Its items are on its node in the graph (D83); the
+//! connection moves there in Refactor 13b.
 
 use std::time::Duration;
 
 use eframe::egui::{self, RichText, Ui};
-use starvizion_model::{SourceSignal, YOUTUBE};
-use starvizion_youtube::{
-    ChatStatus, EndReason, EventKind, FieldValue, HISTORY_LINES, MembershipKind, SHOWING_SECONDS,
-    video_id,
-};
+use starvizion_youtube::{ChatStatus, EndReason, EventKind, MembershipKind, video_id};
 
-use crate::input_sources::{self, DraggedInput};
 use crate::theme;
 use crate::youtube_chat::{TestKind, YouTubeChat};
 
@@ -20,18 +16,16 @@ pub fn shown_connected(chat: &YouTubeChat) -> Option<bool> {
     chat.feed().is_connected().then_some(true)
 }
 
-/// `search` is already lower case; it filters the field rows by name.
-///
 /// Offline first: a Vizlet is built and tried here without a stream, and without spending the
-/// API key's quota, which only Connect uses. So the fields and the made-up events come first,
-/// and the connection last.
-pub fn show(ui: &mut Ui, chat: &mut YouTubeChat, search: &str) {
+/// API key's quota, which only Connect uses. So the made-up events come first, and the connection
+/// last.
+pub fn show(ui: &mut Ui, chat: &mut YouTubeChat) {
     ui.strong("YouTube live chat");
     status_line(ui, chat.feed().status());
     if !chat.is_running() {
         ui.label(
-            "Build a Vizlet offline: drag a field onto the graph, then try it with the buttons. \
-             Nothing reaches YouTube or uses your API quota until you Connect.",
+            "Build a Vizlet offline: drag the YouTube icon onto the graph, then try it with the \
+             buttons. Nothing reaches YouTube or uses your API quota until you Connect.",
         );
     }
     egui::ScrollArea::vertical()
@@ -41,9 +35,6 @@ pub fn show(ui: &mut Ui, chat: &mut YouTubeChat, search: &str) {
             ui.label(RichText::new("TRY WITHOUT A STREAM").small().weak());
             try_buttons(ui, chat);
             test_form(ui, chat);
-            ui.separator();
-            ui.label(RichText::new("FIELDS: DRAG ONTO THE GRAPH").small().weak());
-            field_rows(ui, chat, search);
             ui.separator();
             go_live(ui, chat);
         });
@@ -236,157 +227,4 @@ fn test_form(ui: &mut Ui, chat: &mut YouTubeChat) {
                 chat.send_test();
             }
         });
-}
-
-/// Every field, live. Each row is dragged onto the graph, or onto a Synapse's row, and makes a
-/// node of its own.
-fn field_rows(ui: &mut Ui, chat: &YouTubeChat, search: &str) {
-    for field in chat.feed().fields(chat.now()) {
-        if !field.name.contains(search) {
-            continue;
-        }
-        let dragged = DraggedInput::Source(SourceSignal::new(YOUTUBE.id, field.name));
-        let id = ui.make_persistent_id(("youtube_field", field.name));
-        let row = input_sources::draggable(ui, id, dragged, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [130.0, 16.0],
-                    egui::Label::new(RichText::new(field.name).monospace()).truncate(),
-                );
-                field_value(ui, field.name, field.value);
-            });
-        });
-        row.on_hover_text(hover_text(field.name, field.value));
-    }
-}
-
-/// What a field's row says when hovered: what it is, and that it can be dragged.
-fn hover_text(name: &str, value: FieldValue<'_>) -> String {
-    let what = if name.ends_with(".showing") {
-        format!(
-            "True for {SHOWING_SECONDS} s after each event, like a held button; its node on the \
-             graph sets its own seconds."
-        )
-    } else if name.ends_with(".age") {
-        "Seconds since the latest event, up to 10 minutes (600).".to_owned()
-    } else if name.ends_with(".history") {
-        format!(
-            "The latest {HISTORY_LINES} chat lines, oldest first; its node on the graph sets its \
-             own number of lines, up to 50."
-        )
-    } else if let FieldValue::Text(text) = value {
-        text.to_owned()
-    } else {
-        String::new()
-    };
-    let drag = "Drag it onto the graph.";
-    if what.is_empty() {
-        drag.to_owned()
-    } else {
-        format!("{what}\n\n{drag}")
-    }
-}
-
-fn field_value(ui: &mut Ui, name: &str, value: FieldValue<'_>) {
-    if let (true, FieldValue::Number(seconds)) = (name.ends_with(".age"), value) {
-        ui.monospace(format!("{seconds:.1} s"));
-        return;
-    }
-    match value {
-        FieldValue::Boolean(true) => {
-            ui.colored_label(theme::palette(ui.ctx()).on, RichText::new("true").strong());
-        }
-        FieldValue::Boolean(false) => {
-            ui.weak("false");
-        }
-        FieldValue::Number(number) => {
-            ui.monospace(number.to_string());
-        }
-        FieldValue::Text("") => {
-            ui.weak("(empty)");
-        }
-        FieldValue::Text(text) => {
-            // WHY: a row has room for one line; for a history, the newest is the one to see.
-            let lines = text.lines().count();
-            let shown = match text.lines().last() {
-                Some(last) if lines > 1 => format!("({lines} lines) {last}"),
-                _ => text.to_owned(),
-            };
-            ui.add(egui::Label::new(shown).truncate());
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
-
-    use super::*;
-
-    /// The whole tab in a 400 × 900 window, its rows filtered by `search`.
-    struct Bench {
-        context: egui::Context,
-        chat: YouTubeChat,
-        time: f64,
-    }
-
-    impl Bench {
-        fn frame(&mut self, events: Vec<Event>, search: &str) {
-            self.time += 0.05;
-            let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 900.0))),
-                time: Some(self.time),
-                events,
-                ..RawInput::default()
-            };
-            let chat = &mut self.chat;
-            let mut output = self.context.run_ui(input, |ui| show(ui, chat, search));
-            output.textures_delta.clear();
-        }
-
-        fn button(&mut self, pos: Pos2, pressed: bool, search: &str) {
-            let event = Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            };
-            self.frame(vec![event], search);
-        }
-    }
-
-    #[test]
-    fn a_field_row_is_dragged_away_offline_carrying_its_field() {
-        let mut bench = Bench {
-            context: egui::Context::default(),
-            chat: YouTubeChat::for_tests(),
-            time: 0.0,
-        };
-        let search = "superchat.author";
-        bench.frame(Vec::new(), search);
-        // WHY: where the one row shown lands depends on everything above it; this finds it as a
-        // pointer would, from the top.
-        let dragged = (0..900).step_by(6).find_map(|y| {
-            let from = Pos2::new(40.0, y as f32);
-            bench.frame(vec![Event::PointerMoved(from)], search);
-            bench.button(from, true, search);
-            for x in [60.0, 120.0, 200.0] {
-                let to = Pos2::new(x, from.y + 40.0);
-                bench.frame(vec![Event::PointerMoved(to)], search);
-            }
-            let payload = egui::DragAndDrop::payload::<DraggedInput>(&bench.context);
-            bench.button(Pos2::new(200.0, from.y + 40.0), false, search);
-            egui::DragAndDrop::clear_payload(&bench.context);
-            payload
-        });
-
-        assert!(!bench.chat.is_running());
-        assert_eq!(
-            dragged.as_deref(),
-            Some(&DraggedInput::Source(SourceSignal::new(
-                "youtube",
-                "superchat.author"
-            )))
-        );
-    }
 }

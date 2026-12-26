@@ -23,6 +23,8 @@ use starvizion_starcalc::{
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SynapseCheck {
     pub inputs: Vec<InputCheck>,
+    /// The plugin items it reads, in the order they were given: a name another input has.
+    pub plugins: Vec<Option<NameError>>,
     pub locals: Vec<Option<LocalError>>,
     /// The filled slots, in the order of [`filled_slots`].
     pub slots: Vec<Option<SlotError>>,
@@ -32,6 +34,13 @@ pub struct SynapseCheck {
 pub struct InputCheck {
     pub name: Option<NameError>,
     pub default: Option<CompileError>,
+}
+
+/// A plugin's item a Synapse's formulas read, after its own inputs (D83): `YouTubeChatAuthor`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginInput {
+    pub name: String,
+    pub value_type: starcalc::ValueType,
 }
 
 /// A value an Engram or the Kinesis comes into a Synapse with, which slots read as
@@ -75,18 +84,28 @@ pub enum FieldKind {
 /// nothing is compiled on a frame where nothing was typed.
 #[derive(Debug, Default)]
 pub struct CheckCache {
-    checked: Option<(Synapse, Vec<EngramField>, SynapseCheck)>,
+    checked: Option<(Synapse, Reaching, SynapseCheck)>,
 }
 
+/// What reaches a Synapse besides its own inputs: the fields of its Engrams and Kinesis, and its
+/// plugins' items.
+type Reaching = (Vec<EngramField>, Vec<PluginInput>);
+
 impl CheckCache {
-    pub fn check(&mut self, synapse: &Synapse, fields: Vec<EngramField>) -> &SynapseCheck {
+    pub fn check(
+        &mut self,
+        synapse: &Synapse,
+        fields: Vec<EngramField>,
+        plugins: Vec<PluginInput>,
+    ) -> &SynapseCheck {
+        let reaching = (fields, plugins);
         let stale = self
             .checked
             .as_ref()
-            .is_none_or(|(checked, with, _)| checked != synapse || *with != fields);
+            .is_none_or(|(checked, with, _)| checked != synapse || *with != reaching);
         if stale {
-            let (_, check) = build(synapse, &fields);
-            self.checked = Some((synapse.clone(), fields, check));
+            let (_, check) = build(synapse, &reaching.0, &reaching.1);
+            self.checked = Some((synapse.clone(), reaching, check));
         }
         &self.checked.as_ref().expect("filled just above").2
     }
@@ -217,23 +236,24 @@ pub struct FormulaErrors {
     pub fields: HashSet<String>,
 }
 
-/// Checks the formulas of `synapse` against its Kinesis and the Engrams reaching it, together and
-/// each alone.
+/// Checks the formulas of `synapse` against its Kinesis, its plugins' items and the Engrams
+/// reaching it, together and each alone.
 pub fn formula_errors(
     synapse: &Synapse,
     engrams: &[&Engram],
-    kinesis: Option<&Kinesis>,
+    (kinesis, plugins): (Option<&Kinesis>, &[PluginInput]),
 ) -> FormulaErrors {
     let mut errors = FormulaErrors::default();
     let slots = filled_slots(&synapse.slots);
-    let (_, check) = build(synapse, &engram_fields(engrams.iter().copied(), kinesis));
+    let fields = engram_fields(engrams.iter().copied(), kinesis);
+    let (_, check) = build(synapse, &fields, plugins);
     for ((field, _), error) in slots.iter().zip(&check.slots) {
         if error.is_some() {
             errors.fields.insert((*field).to_owned());
         }
     }
     for engram in engrams {
-        let (_, alone) = build(synapse, &engram_fields([*engram], kinesis));
+        let (_, alone) = build(synapse, &engram_fields([*engram], kinesis), plugins);
         for ((field, _), error) in slots.iter().zip(&alone.slots) {
             if error.is_some() && engram_takes(field, engram, kinesis) {
                 errors.fields.insert((*field).to_owned());
@@ -256,6 +276,7 @@ struct Checked {
     synapse: Synapse,
     engrams: Vec<Engram>,
     kinesis: Option<Kinesis>,
+    plugins: Vec<PluginInput>,
     errors: FormulaErrors,
 }
 
@@ -265,11 +286,12 @@ impl ErrorCache {
         node: NodeId,
         synapse: &Synapse,
         engrams: &[&Engram],
-        kinesis: Option<&Kinesis>,
+        (kinesis, plugins): (Option<&Kinesis>, &[PluginInput]),
     ) -> &FormulaErrors {
         let stale = self.checked.get(&node).is_none_or(|with| {
             with.synapse != *synapse
                 || with.kinesis.as_ref() != kinesis
+                || with.plugins != plugins
                 || with.engrams.len() != engrams.len()
                 || with.engrams.iter().zip(engrams).any(|(a, b)| a != *b)
         });
@@ -278,7 +300,8 @@ impl ErrorCache {
                 synapse: synapse.clone(),
                 engrams: engrams.iter().map(|engram| (*engram).clone()).collect(),
                 kinesis: kinesis.cloned(),
-                errors: formula_errors(synapse, engrams, kinesis),
+                plugins: plugins.to_vec(),
+                errors: formula_errors(synapse, engrams, (kinesis, plugins)),
             };
             self.checked.insert(node, checked);
         }
@@ -306,9 +329,14 @@ pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// Compiles a Synapse whose Object pins take Engrams with `fields`. A part that is refused is
-/// left out and its error reported; the rest still runs.
-pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, SynapseCheck) {
+/// Compiles a Synapse whose Object pins take Engrams with `fields`, and that reads the plugin items
+/// `plugins` after its own inputs. A part that is refused is left out and its error reported; the
+/// rest still runs.
+pub fn build(
+    synapse: &Synapse,
+    fields: &[EngramField],
+    plugins: &[PluginInput],
+) -> (CompiledSynapse, SynapseCheck) {
     let mut builder = SynapseBuilder::new();
     let inputs = synapse
         .inputs()
@@ -326,6 +354,10 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
                 .err(),
             }
         })
+        .collect();
+    let plugins = plugins
+        .iter()
+        .map(|item| builder.add_input(&item.name, item.value_type).err())
         .collect();
     let locals = synapse
         .locals
@@ -349,6 +381,7 @@ pub fn build(synapse: &Synapse, fields: &[EngramField]) -> (CompiledSynapse, Syn
         .collect();
     let check = SynapseCheck {
         inputs,
+        plugins,
         locals,
         slots,
     };
@@ -472,7 +505,7 @@ mod tests {
         });
         synapse.slots.glow = Some("outside ? x : 0".to_owned());
 
-        let (_, check) = build(&synapse, &engram_fields([], None));
+        let (_, check) = build(&synapse, &engram_fields([], None), &[]);
 
         assert_eq!(check.inputs, [InputCheck::default()]);
         assert_eq!(check.locals, [None]);
@@ -496,7 +529,7 @@ mod tests {
         synapse.slots.glow = Some("half".to_owned());
         synapse.slots.opacity = Some("y".to_owned());
 
-        let (_, check) = build(&synapse, &engram_fields([], None));
+        let (_, check) = build(&synapse, &engram_fields([], None), &[]);
 
         assert!(matches!(check.inputs[0].name, Some(NameError::NotAName(_))));
         assert!(check.inputs[0].default.is_some(), "a boolean default");
@@ -525,7 +558,7 @@ mod tests {
         synapse.slots.set_setting("Radius", "5");
 
         let fields = engram_fields([&circle], None);
-        let (_, check) = build(&synapse, &fields);
+        let (_, check) = build(&synapse, &fields, &[]);
 
         let names: Vec<&str> = filled_slots(&synapse.slots)
             .into_iter()
@@ -547,6 +580,7 @@ mod tests {
         build(
             &Synapse::new("Any"),
             &engram_fields(&engrams, Some(&Kinesis::new("Move"))),
+            &[],
         );
     }
 
@@ -569,7 +603,7 @@ mod tests {
         slots.set_formula("Rotation", Some("1 +"));
         let kinesis = Kinesis::new("Move");
 
-        let errors = formula_errors(&synapse, &[&bar, &star], Some(&kinesis));
+        let errors = formula_errors(&synapse, &[&bar, &star], (Some(&kinesis), &[]));
 
         assert!(!errors.fields.contains("Width"), "wiring a row never warns");
         assert!(
@@ -577,9 +611,9 @@ mod tests {
             "the Star has no Width to read"
         );
         assert!(errors.fields.contains("PositionY"));
-        let only_bars = formula_errors(&synapse, &[&bar], Some(&kinesis));
+        let only_bars = formula_errors(&synapse, &[&bar], (Some(&kinesis), &[]));
         assert!(!only_bars.fields.contains("PositionX"));
-        let without = formula_errors(&synapse, &[&bar], None);
+        let without = formula_errors(&synapse, &[&bar], (None, &[]));
         assert!(without.fields.contains("PositionX"), "no Kinesis to drive");
     }
 
@@ -620,7 +654,7 @@ mod tests {
             .slots
             .set_formula("EndCaps", Some("Fire ? Rund : Flat"));
 
-        let (_, check) = build(&synapse, &engram_fields([&line], None));
+        let (_, check) = build(&synapse, &engram_fields([&line], None), &[]);
 
         assert_eq!(check.slots[0], None);
         let error = check.slots[1].as_ref().unwrap().to_string();
@@ -638,10 +672,10 @@ mod tests {
             expression: "1".to_owned(),
         });
         let mut cache = CheckCache::default();
-        assert_eq!(cache.check(&synapse, Vec::new()).locals, [None]);
+        assert_eq!(cache.check(&synapse, Vec::new(), Vec::new()).locals, [None]);
 
         synapse.locals[0].expression = "1 +".to_owned();
 
-        assert!(cache.check(&synapse, Vec::new()).locals[0].is_some());
+        assert!(cache.check(&synapse, Vec::new(), Vec::new()).locals[0].is_some());
     }
 }

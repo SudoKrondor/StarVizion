@@ -2,7 +2,7 @@
 
 ## HoloFrames
 
-*HoloFrames come after 0.5 (slice 31), saved in the database and not as files. Alan wants to talk them through first; where their settings go is open.*
+*HoloFrames come after 0.5 (slice 31), saved in the database and not as files. Alan wants to talk them through first; where their settings go is open.* *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 
 *(Named VizLoadout in earlier design generations — renamed for clarity; same underlying concept.)*
 
@@ -51,7 +51,7 @@ This is deliberately whole-group, not per-member — a HoloFrame is the grouping
 - **Where it is:** `StarVizion/starvizion.db` in the per-user data folder (`~/.local/share` on Linux, `%APPDATA%` on
   Windows). The YouTube key (`youtube.json`), the settings (`settings.json`) and the window layout (`ui-layout.json`) are outside it, in `StarVizion` in
   the per-user config folder.
-- **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups.
+- **After 0.5:** export and import to files, without serial numbers, and automatic and manual backups. *In 0.5 since 2026-12-26 (Krondor and Alan, D84).*
 
 ## Vizlet Persistence
 
@@ -96,7 +96,7 @@ Malformed node entries are logged and skipped on load; other nodes in the same V
 
 ## Export and Import
 
-> **After 0.5** (slice 36, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and changed: a device arrives as a node marked as missing, not as placeholder Signals ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)). A name that is taken gets a number. The serial number is left out.
+> **After 0.5**, now in 0.5 (D84, 2026-12-26) (slice 36, [D78](DECISIONS.md#d78-after-05-export-import-and-backups)), and changed: a device arrives as a node marked as missing, not as placeholder Signals ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)). A name that is taken gets a number. The serial number is left out.
 
 ### Exporting a Vizlet
 

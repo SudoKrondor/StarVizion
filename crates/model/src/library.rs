@@ -180,7 +180,7 @@ impl Library {
     fn remove_parts(&mut self, vizlet: &Vizlet) {
         for node in vizlet.graph.nodes() {
             match &node.kind {
-                NodeKind::Device(_) | NodeKind::Source(_) => {}
+                NodeKind::Device(_) | NodeKind::Plugin(_) => {}
                 NodeKind::Synapse(id) => {
                     self.synapses.remove(id);
                 }
@@ -230,7 +230,7 @@ impl Library {
         };
         for node in whole.vizlet.graph.nodes() {
             match &node.kind {
-                NodeKind::Device(_) | NodeKind::Source(_) => {}
+                NodeKind::Device(_) | NodeKind::Plugin(_) => {}
                 NodeKind::Synapse(id) => whole.synapses.extend(self.synapse(*id).cloned()),
                 NodeKind::Engram(id) => whole.engrams.extend(self.engram(*id).cloned()),
                 NodeKind::Kinesis(id) => whole.kineses.extend(self.kinesis(*id).cloned()),
@@ -265,7 +265,7 @@ impl Library {
     /// The Synapse, Engram, Kinesis or NeuroNode a node is; `None` for any other node.
     pub fn part(&self, node: &NodeKind) -> Option<Part> {
         match node {
-            NodeKind::Device(_) | NodeKind::Source(_) => None,
+            NodeKind::Device(_) | NodeKind::Plugin(_) => None,
             NodeKind::Synapse(id) => self.synapse(*id).cloned().map(Part::Synapse),
             NodeKind::Engram(id) => self.engram(*id).cloned().map(Part::Engram),
             NodeKind::Kinesis(id) => self.kinesis(*id).cloned().map(Part::Kinesis),
