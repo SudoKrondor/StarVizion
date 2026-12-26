@@ -677,7 +677,8 @@ impl Place<'_> {
         })?;
         let columns = "SELECT fill, outline_thickness, colour, opacity, shown, glow, glow_colour, \
                        edge_fade, edge_line, edge_colour, shadow_x, shadow_y, shadow_colour, \
-                       fill_alpha, outline, outline_colour, outline_alpha \
+                       fill_alpha, outline, outline_colour, outline_alpha, outline_align, \
+                       outline_style, dash_spacing \
                        FROM engrams";
         self.one(columns, "node", |row| {
             let color = match optional_colour(row, 2)? {
@@ -698,6 +699,9 @@ impl Place<'_> {
                 fill_alpha: row.get(13)?,
                 outline: row.get(14)?,
                 outline_thickness: row.get(1)?,
+                outline_align: word(row, 17)?,
+                outline_style: word(row, 18)?,
+                dash_spacing: row.get(19)?,
                 outline_color: optional_colour(row, 15)?,
                 outline_alpha: row.get(16)?,
                 opacity: row.get(3)?,

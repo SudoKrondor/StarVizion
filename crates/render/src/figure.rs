@@ -81,13 +81,24 @@ impl Figure {
         shapes
     }
 
-    /// The egui shapes that draw the edge of its areas.
+    /// The edges of its areas, each moved `by` points outward, or inward when negative.
     // WHY: not of a closed Path's inside, whose edge is a line of its own.
-    pub(crate) fn edge(&self, stroke: Stroke) -> Vec<Shape> {
-        self.areas
-            .iter()
-            .flat_map(|area| &area.contours)
-            .map(|contour| Shape::closed_line(contour.clone(), stroke))
+    pub(crate) fn edge_contours(&self, by: f32) -> Vec<Vec<Pos2>> {
+        let contours = self.areas.iter().flat_map(|area| &area.contours);
+        contours
+            .map(|contour| {
+                if by == 0.0 {
+                    return contour.clone();
+                }
+                let count = contour.len();
+                (0..count)
+                    .map(|i| {
+                        let previous = contour[(i + count - 1) % count];
+                        let next = contour[(i + 1) % count];
+                        contour[i] + miter(previous, contour[i], next) * by
+                    })
+                    .collect()
+            })
             .collect()
     }
 
@@ -296,6 +307,73 @@ fn piece_shapes(mut points: Vec<Pos2>, caps: Caps, stroke: Stroke, shapes: &mut 
     shapes.push(Shape::line(points, stroke));
 }
 
+/// How the edge of an area is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum EdgeStyle {
+    Solid,
+    /// `dash` points drawn, then `gap` left out, with flat ends.
+    Dashed {
+        dash: f32,
+        gap: f32,
+    },
+    /// Round dots as wide as the line, `every` points from the middle of one to the next.
+    Dotted {
+        every: f32,
+    },
+}
+
+/// Adds the shapes that draw a closed line through `points` in `style` with `stroke`. Dashes and
+/// dots that are too small or too many are drawn as a whole line, as a Line's are.
+pub(crate) fn closed_edge(
+    points: Vec<Pos2>,
+    style: EdgeStyle,
+    stroke: Stroke,
+    shapes: &mut Vec<Shape>,
+) {
+    let dashes = match style {
+        EdgeStyle::Solid => {
+            shapes.push(Shape::closed_line(points, stroke));
+            return;
+        }
+        EdgeStyle::Dashed { dash, gap } => Dashes { dash, gap },
+        EdgeStyle::Dotted { every } => Dashes {
+            dash: 0.0,
+            gap: every,
+        },
+    };
+    let points = without_repeats(points);
+    if points.len() < 2 {
+        return;
+    }
+    let line = Polyline {
+        points,
+        closed: true,
+        thickness: stroke.width,
+        caps: Caps::Flat,
+        dashes: Some(dashes),
+    };
+    let EdgeStyle::Dotted { .. } = style else {
+        line.shapes(stroke.color, shapes);
+        return;
+    };
+    let Some(dashes) = line.drawable_dashes() else {
+        shapes.push(Shape::closed_line(line.points, stroke));
+        return;
+    };
+    let mut around = line.points.clone();
+    around.push(around[0]);
+    let dots: Vec<Pos2> = dash(&around, dashes).iter().map(|piece| piece[0]).collect();
+    let radius = stroke.width / 2.0;
+    for (i, dot) in dots.iter().enumerate() {
+        // WHY: a dot that ends the way round where the first began would be drawn twice.
+        let last = i + 1 == dots.len() && i > 0;
+        if last && dot.distance(dots[0]) < radius.max(0.5) {
+            break;
+        }
+        shapes.push(Shape::circle_filled(*dot, radius, stroke.color));
+    }
+}
+
 /// Cuts a line into dashes, starting with a dash. A dash of length 0 is a single point, which
 /// round caps draw as a dot.
 fn dash(points: &[Pos2], dashes: Dashes) -> Vec<Vec<Pos2>> {
@@ -374,6 +452,22 @@ fn vertex_normal(previous: Pos2, point: Pos2, next: Pos2) -> Vec2 {
     // WHY: a sharp corner (a star's point) would send the rim far out; half the width's
     // stretch is enough to hide the step.
     normal / normal.dot(before).max(0.5)
+}
+
+/// The outward direction at `point`, as long as an edge moved one point outward needs there, but
+/// at most four times as long, so a very sharp corner is cut off.
+fn miter(previous: Pos2, point: Pos2, next: Pos2) -> Vec2 {
+    let (before, after) = (outward(previous, point), outward(point, next));
+    let sum = before + after;
+    if !sum.is_finite() || sum.length() < 1e-3 {
+        return if before.is_finite() {
+            before
+        } else {
+            Vec2::ZERO
+        };
+    }
+    let normal = sum.normalized();
+    normal / normal.dot(before).max(0.25)
 }
 
 /// The side of the edge from `a` to `b` that lies outside a contour of positive area.

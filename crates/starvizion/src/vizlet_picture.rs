@@ -9,8 +9,8 @@
 
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, EndCaps, Engram, Look, Paint, Point, Rgba, SettingValue, Shape,
-    TextAlignment, TextGrowth, Vizlet, WindowSize,
+    CaptureBackground, EndCaps, Engram, Look, OutlineAlign, OutlineStyle, Paint, Point, Rgba,
+    SettingValue, Shape, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Layer, Outline, Primitive, Shadow, TextFont, Transform,
@@ -446,6 +446,17 @@ fn outline(look: &Look) -> Outline {
     Outline {
         thickness: to_f32(look.outline_thickness),
         paint,
+        align: match look.outline_align {
+            OutlineAlign::Inside => starvizion_render::OutlineAlign::Inside,
+            OutlineAlign::Centre => starvizion_render::OutlineAlign::Centre,
+            OutlineAlign::Outside => starvizion_render::OutlineAlign::Outside,
+        },
+        style: match look.outline_style {
+            OutlineStyle::Solid => starvizion_render::OutlineStyle::Solid,
+            OutlineStyle::Dashed => starvizion_render::OutlineStyle::Dashed,
+            OutlineStyle::Dotted => starvizion_render::OutlineStyle::Dotted,
+        },
+        spacing: to_f32(look.dash_spacing),
     }
 }
 
@@ -950,6 +961,36 @@ mod tests {
     }
 
     #[test]
+    fn the_outlines_place_style_and_spacing_reach_its_layer() {
+        let mut star = engram("Star", Rgba::opaque(0xFF, 0, 0));
+        star.look.outline = true;
+        let drawn = layer(&stored(star.clone()), CENTER)
+            .unwrap()
+            .outline
+            .unwrap();
+        assert_eq!(
+            (drawn.align, drawn.style, drawn.spacing),
+            (
+                starvizion_render::OutlineAlign::Centre,
+                starvizion_render::OutlineStyle::Solid,
+                4.0
+            )
+        );
+        star.look.outline_align = OutlineAlign::Outside;
+        star.look.outline_style = OutlineStyle::Dotted;
+        star.look.dash_spacing = 9.0;
+        let drawn = layer(&stored(star), CENTER).unwrap().outline.unwrap();
+        assert_eq!(
+            (drawn.align, drawn.style, drawn.spacing),
+            (
+                starvizion_render::OutlineAlign::Outside,
+                starvizion_render::OutlineStyle::Dotted,
+                9.0
+            )
+        );
+    }
+
+    #[test]
     fn every_preset_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
@@ -1014,6 +1055,11 @@ mod tests {
                 let mut engram = engram(preset.name(), Rgba::WHITE);
                 engram.look.outline = true;
                 engram.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
+                if *engram.shape() == Shape::Ellipse {
+                    // WHY: an ellipse's outline lay outside its edge then, which is Outside now
+                    // (Krondor, 2026-12-26, Refactor 7a).
+                    engram.look.outline_align = OutlineAlign::Outside;
+                }
                 let mut drawn = off_centre(engram, degrees);
                 if preset.name() == "Bar" {
                     // WHY: a Bar's anchor was its left end; the pivot of its Kinesis is now.

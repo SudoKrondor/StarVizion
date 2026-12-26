@@ -1569,6 +1569,37 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_drives_the_gap_between_an_outlines_dashes_never_below_nothing() {
+        let mut synapse = xy_position();
+        synapse
+            .slots
+            .set_setting("DashSpacing", "engram.DashSpacing * 2 + 1");
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &synapse, &[]);
+        let dot = bench.vizlet.graph.nodes()[2].id;
+        let NodeKind::Engram(id) = bench.vizlet.graph.node(dot).unwrap().kind else {
+            panic!("not an Engram");
+        };
+        let mut engram = bench.library.engram(id).unwrap().clone();
+        engram.look.outline = true;
+        engram.look.outline_style = starvizion_model::OutlineStyle::Dashed;
+        bench.library.insert_engram(engram);
+        bench.switch_on(dot, "DashSpacing");
+        bench.frame();
+        let spacing = |bench: &Bench| {
+            let layer = &bench.runtime.picture(bench.vizlet.id()).unwrap().layers[0];
+            layer.outline.as_ref().unwrap().spacing
+        };
+        assert_eq!(spacing(&bench), 9.0);
+
+        bench.edit_synapse(nodes[0], |synapse| {
+            synapse.slots.set_setting("DashSpacing", "-5");
+        });
+        bench.frame();
+        assert_eq!(spacing(&bench), 0.0);
+    }
+
+    #[test]
     fn an_engram_wired_straight_in_is_centred_and_layers_go_bottom_first() {
         let mut bench = Bench::new();
         let (small, large) = (bench.circle(5.0), bench.circle(50.0));

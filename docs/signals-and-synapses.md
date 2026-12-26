@@ -297,8 +297,8 @@ no input pins. A Synapse is where it is moved and changed:
   switch is on or not. `kinesis.<name>` is the number on the Kinesis of this Synapse. Examples: `PositionX = Axis1`;
   `PositionX = kinesis.PositionX + Axis1 / 10`; `Width = Throttle * 200`;
   `Colour = Throttle > 0.9 ? #FF0000 : engram.Colour`. Names are one word with capitals. For the look they are `Visible`,
-  `Fill`, `Colour`, `FillAlpha`, `OutlineOn`, `Outline` (its thickness), `OutlineColour` and `OutlineAlpha`. Angles are
-  degrees, clockwise from right (D33). `engram` and `kinesis` exist only in property rows: Variables run once per Synapse, not once
+  `Fill`, `Colour`, `FillAlpha`, `OutlineOn`, `Outline` (its thickness), `DashSpacing` (*since Refactor slice 7a*), `OutlineColour` and
+  `OutlineAlpha`. Angles are degrees, clockwise from right (D33). `engram` and `kinesis` exist only in property rows: Variables run once per Synapse, not once
   per Engram.
 - **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A formula runs once for every Engram it changes, and its
   `smooth()` and `rising()` calls remember separately for each. One that reads a setting an Engram does not

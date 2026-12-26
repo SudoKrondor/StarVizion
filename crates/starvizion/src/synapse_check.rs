@@ -7,9 +7,10 @@
 use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
-    FIELD_VISIBLE, KINESIS_PROPERTIES, Kinesis, NodeId, SettingValue, Slots, Synapse, ValueType,
+    Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
+    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, KINESIS_PROPERTIES, Kinesis, NodeId, SettingValue,
+    Slots, Synapse, ValueType,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -57,6 +58,8 @@ pub enum FieldKind {
     /// Whether there is an outline.
     OutlineOn,
     OutlineThickness,
+    /// The gap between the outline's dashes or dots.
+    DashSpacing,
     OutlineColour,
     OutlineAlpha,
     /// A shape's own setting, by name.
@@ -101,6 +104,7 @@ impl FieldKind {
             FieldKind::FillAlpha => FIELD_FILL_ALPHA,
             FieldKind::OutlineOn => FIELD_OUTLINE_ON,
             FieldKind::OutlineThickness => FIELD_OUTLINE,
+            FieldKind::DashSpacing => FIELD_DASH_SPACING,
             FieldKind::OutlineColour => FIELD_OUTLINE_COLOUR,
             FieldKind::OutlineAlpha => FIELD_OUTLINE_ALPHA,
             FieldKind::Setting(name) | FieldKind::Coordinate(name) => name,
@@ -136,6 +140,7 @@ pub fn engram_fields<'a>(
         (FieldKind::FillAlpha, Number),
         (FieldKind::OutlineOn, Boolean),
         (FieldKind::OutlineThickness, Number),
+        (FieldKind::DashSpacing, Number),
         (FieldKind::OutlineColour, Color),
         (FieldKind::OutlineAlpha, Number),
     ];

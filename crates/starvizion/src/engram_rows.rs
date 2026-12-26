@@ -6,13 +6,14 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Color32, Id, Key, Label, RichText, Sense, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
+    self, Color32, Id, Key, Label, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    pos2, vec2,
 };
 use starvizion_model::{
-    EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Look,
-    PRESETS, Paint, Rgba, Setting, SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth,
-    point_of_coordinate,
+    EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
+    FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Rgba, Setting, SettingValue,
+    Shape, ShapeKind, Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -188,6 +189,11 @@ impl EngramRows<'_> {
                 let value = &mut look.outline_thickness;
                 self.number_row(ui, "Outline thickness", value, &thickness);
                 switches.end_row(ui, FIELD_OUTLINE);
+                self.outline_align_row(ui, &mut look.outline_align);
+                self.outline_style_row(ui, &mut look.outline_style);
+                let spacing = Numbers::within(0.0..=LONGEST);
+                self.number_row(ui, "Dash spacing", &mut look.dash_spacing, &spacing);
+                switches.end_row(ui, FIELD_DASH_SPACING);
                 self.outline_colour(ui, look);
                 switches.end_row(ui, FIELD_OUTLINE_COLOUR);
                 self.number_row(ui, "Outline alpha", &mut look.outline_alpha, &whole);
@@ -618,6 +624,103 @@ impl EngramRows<'_> {
         ui.end_row();
     }
 
+    /// Where the outline lies: three dots over a line that stands for the edge, with the shape's
+    /// inside shaded on its left (plan 1.4, LOOK, as in the mockup).
+    fn outline_align_row(&self, ui: &mut Ui, align: &mut OutlineAlign) {
+        ui.label("Outline alignment");
+        let width = self.field_width(ui, ALIGN_PICKER.x).min(ALIGN_PICKER.x);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, ALIGN_PICKER.y), Sense::hover());
+        let visuals = ui.visuals().clone();
+        let painter = ui.painter();
+        let corner = 3.0;
+        let inside = Rect::from_min_max(rect.min, pos2(rect.center().x, rect.max.y));
+        painter.rect_filled(rect, corner, visuals.extreme_bg_color);
+        painter.rect_filled(
+            inside,
+            corner,
+            visuals.selection.bg_fill.gamma_multiply(0.35),
+        );
+        let border = visuals.widgets.inactive.bg_stroke;
+        painter.rect_stroke(rect, corner, border, StrokeKind::Inside);
+        let edge = [
+            pos2(rect.center().x, rect.top() - 2.0),
+            pos2(rect.center().x, rect.bottom() + 2.0),
+        ];
+        painter.line_segment(edge, Stroke::new(2.0, visuals.weak_text_color()));
+        for (i, (choice, name)) in OUTLINE_ALIGNMENTS.into_iter().enumerate() {
+            let at = pos2(rect.left() + width * (i + 1) as f32 / 4.0, rect.center().y);
+            let dot = Rect::from_center_size(at, Vec2::splat(ALIGN_DOT));
+            let response = ui.interact(dot, self.id.with(("outline_align", name)), Sense::click());
+            let response = response.on_hover_text(name);
+            if response.clicked() {
+                *align = choice;
+            }
+            let picked = *align == choice;
+            let fill = if picked {
+                visuals.selection.bg_fill
+            } else {
+                visuals.panel_fill
+            };
+            let ring = if picked || response.hovered() {
+                visuals.strong_text_color()
+            } else {
+                visuals.widgets.inactive.fg_stroke.color
+            };
+            let painter = ui.painter();
+            painter.circle(at, ALIGN_DOT / 2.0 - 1.0, fill, Stroke::new(1.5, ring));
+        }
+        ui.end_row();
+    }
+
+    /// The outline's style: three buttons, each with its line drawn on it.
+    fn outline_style_row(&self, ui: &mut Ui, style: &mut OutlineStyle) {
+        ui.label("Outline style");
+        let room = self.field_width(ui, f32::INFINITY);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            let gaps = 2.0 * ui.spacing().item_spacing.x;
+            let width = ((room - gaps) / 3.0).clamp(SMALLEST_STYLE_BUTTON, STYLE_BUTTON.x);
+            for (choice, name) in OUTLINE_STYLES {
+                let size = vec2(width, STYLE_BUTTON.y);
+                let id = self.id.with(("outline_style", name));
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let response = ui.interact(rect, id, Sense::click()).on_hover_text(name);
+                if response.clicked() {
+                    *style = choice;
+                }
+                let picked = *style == choice;
+                let look = ui.style().interact_selectable(&response, picked);
+                let painter = ui.painter();
+                painter.rect_filled(rect, 3.0, look.weak_bg_fill);
+                let color = look.fg_stroke.color;
+                let (from, to) = (rect.left() + 5.0, rect.right() - 5.0);
+                let y = rect.center().y;
+                match choice {
+                    OutlineStyle::Solid => {
+                        painter.line_segment([pos2(from, y), pos2(to, y)], Stroke::new(2.0, color));
+                    }
+                    OutlineStyle::Dashed => {
+                        let mut x = from;
+                        while x < to {
+                            let end = (x + 5.0).min(to);
+                            painter
+                                .line_segment([pos2(x, y), pos2(end, y)], Stroke::new(2.0, color));
+                            x += 8.0;
+                        }
+                    }
+                    OutlineStyle::Dotted => {
+                        let mut x = from + 1.0;
+                        while x <= to {
+                            painter.circle_filled(pos2(x, y), 1.2, color);
+                            x += 4.0;
+                        }
+                    }
+                }
+            }
+        });
+        ui.end_row();
+    }
+
     /// The fill's colour, or a gradient's stop colours, which only the panel has.
     fn fill_colour(&self, ui: &mut Ui, paint: &mut Paint, switches: &mut Switches) {
         match paint {
@@ -701,6 +804,25 @@ impl Switches {
 
 /// How wide the two boxes of a point get on a narrow node.
 const SMALLEST_BOX: f32 = 56.0;
+/// The outline's three alignments, with what each dot says on hover.
+const OUTLINE_ALIGNMENTS: [(OutlineAlign, &str); 3] = [
+    (OutlineAlign::Inside, "Inside"),
+    (OutlineAlign::Centre, "Centre"),
+    (OutlineAlign::Outside, "Outside"),
+];
+/// The outline's three styles, with what each button says on hover.
+const OUTLINE_STYLES: [(OutlineStyle, &str); 3] = [
+    (OutlineStyle::Solid, "Solid"),
+    (OutlineStyle::Dashed, "Dashed"),
+    (OutlineStyle::Dotted, "Dotted"),
+];
+/// The strip the alignment's dots lie on, as in the mockup.
+const ALIGN_PICKER: Vec2 = vec2(80.0, 20.0);
+/// How wide one of its dots is, and the place it takes a click in.
+const ALIGN_DOT: f32 = 13.0;
+/// A button of the outline's style, as in the mockup, and the narrowest it gets on a narrow node.
+const STYLE_BUTTON: Vec2 = vec2(32.0, 20.0);
+const SMALLEST_STYLE_BUTTON: f32 = 22.0;
 /// How big the formula of a shape is where it is only shown.
 const FORMULA_SIZE: f32 = 11.0;
 /// How wide the × beside a value the user added is, with the space before it.
@@ -726,6 +848,13 @@ const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as Wrap
 
 fn rows_id(engram: &Engram, place: Place) -> Id {
     Id::unique(("engram_rows", engram.id(), place))
+}
+
+/// The id of the dot or button called `name` ("Inside", "Dashed") on the outline's row `row`
+/// (`outline_align` or `outline_style`) of `engram` in `place`.
+#[cfg(test)]
+pub fn outline_choice_id(engram: &Engram, place: Place, row: &str, name: &str) -> Id {
+    rows_id(engram, place).with((row, name))
 }
 
 /// The id of the number box called `label` of `engram` in `place`.

@@ -113,6 +113,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/vizlet_picture.rs`, `card_pictures.rs` | `of_engram`: an Engram alone, as large as its card; `Shown`: a picture from the database, or a template's | 28 |
 | `crates/starvizion/src/synapse_rows.rs` | `without_what_is_plugged_in`: a Synapse as it is saved to the Library | 28 |
 | `crates/starvizion/src/history.rs` | `History::saved_changed`: a step can also change the Library | 28 |
+| `crates/model/src/engram.rs`, `database/upgrades/0013__outline.sql` | `OutlineAlign`, `OutlineStyle` and `Look::dash_spacing`: where the outline lies, how it is drawn and the gap; `FIELD_DASH_SPACING`. The ellipses saved before become Outside | 7a |
+| `crates/render/src/layer.rs`, `figure.rs` | `Outline` with its `align`, `style` and `spacing`; `edge` draws it inside, on or outside the edge, whole, dashed or dotted (`closed_edge`, `Figure::edge_contours`) | 7a |
+| `crates/starvizion/src/engram_rows.rs` | `outline_align_row` and `outline_style_row`: the dots over the edge and the three buttons, the same on the node and in Selected Node | 7a |
 
 ## Open questions
 
@@ -134,7 +137,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
 | 7 | 33 Undo and Redo, **alone** | | |
 | 8 | 9 Kinesis, then 9a Resizing every node | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
-| 9 | 13a, then 13b Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
+| 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
@@ -159,6 +162,36 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-26, slice 7a built. Krondor split slice 7 into 7a (the outline), 7b (settings picked from a list) and 7c (the colour
+  picker), above. All tests pass. The outlines were looked at as pictures drawn by a test: a circle, a star, a rounded rectangle and a
+  line, in each alignment and style. The node's new rows were not looked at on a screen.
+  - **Tell Alan before he starts this build:** the database is converted (`0013__outline.sql`), after a copy of it is made, and an
+    older build does not open it any more. The upgrade was tested on databases made by tests, not on a copy of a real one.
+  - **Found, and decided by Krondor:** egui draws an ellipse's outline wholly outside its edge, and every other shape's on it, so a
+    circle's outline was really Outside. Centre now lies on the edge for every shape, and the upgrade sets the ellipses saved before to
+    Outside, so they look as they did. A new circle's outline is half its thickness further in than before. Recorded in
+    [D67](../DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), "How the outline is built", with the rest of what was decided.
+  - **Decided by Krondor, approving the plan:** on a line nothing changes (D67), which is how "looks right on a line" was checked.
+  - "Must keep working", how each was checked: how an outline looks with nothing changed, by `every_preset_is_drawn_as_before_kinesis`,
+    which compares every preset, outline on, with numbers recorded before; thickness, by the same test and the new ones; a Line's and
+    a Path's own dashes, by a test that no outline style changes a Line and its own dashes stay.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second
+    monitor, and OBS, and Linux. The Vizlet windows were not changed, but what an outline draws is. Look for dashes and dots that are
+    blurred or not see-through.
+  - **Changed tests:** `every_preset_is_drawn_as_before_kinesis` sets an Ellipse's outline to Outside, which is how it was drawn then;
+    the tests that rebuild an older database also take out the three new columns; the app's test window is 100 points higher, as the
+    Engram's node has three more rows; the Engram node's test that every box is there also looks for Dash spacing. No test was removed.
+  - **Known limits:** an Inside outline thicker than its shape is not mended; on a very sharp point (more than four times half the
+    thickness) the line's middle is cut off.
+  - **For slice 7b:** the alignment and style rows end without a switch (`ui.end_row()` in `outline_align_row` and
+    `outline_style_row`); a switch goes there with `switches.end_row`. They need a `FieldKind` each, with what `synapse_step.rs` reads and
+    writes, and their names, `OutlineAlign` and `OutlineStyle`, in `LOOK_PROPERTIES`. End caps, Lines align and Lines grow are in
+    `EngramRows::what_it_draws` and `text_rows`. `auto_formula` in `synapse_rows.rs` is where a button's formula is made.
+  - **For slice 13a:** its script is now `0014__plugin_nodes.sql`.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the dots and the three buttons on the node and in Selected Node, in
+    each theme and at the Engram node's smallest width; Dash spacing with a Signal on it; a circle and a star in each alignment and
+    style, with Fill off and on; Undo of each; an Ellipse saved before, which should look as it did and say Outside.
+
 - 2026-12-26, slice 13 planned, not built. Krondor approved the sources and split it into 13a and 13b. 13a is **blocked** until Alan
   answers [Questions-for-Alan-13.md](../decisions/Questions-for-Alan-13.md) (also in Krondor's Downloads, to paste into Matrix): the
   plan asks for the description to be shown to him before it is built. Slice 7, the next in the same round, is marked next.
@@ -168,7 +201,7 @@ Hand-off notes, newest first:
     `#[non_exhaustive]`, so it can only be added to. What runs a plugin stays inside StarVizion (`crates/starvizion/src/plugins.rs`)
     until the D8 spike settles how a plugin is called. YouTube's description goes in `crates/youtube`, which then depends on
     `starvizion-provider-api`; no outside crate is added. The model gets `NodeKind::Plugin`, `Port::Plugin` (like `Port::Kinesis`) and
-    `PinType::Plugin`; the database gets `plugin_nodes` and `plugin_node_items` in `0013__plugin_nodes.sql`, which drops `source_fields`.
+    `PinType::Plugin`; the database gets `plugin_nodes` and `plugin_node_items` in `0014__plugin_nodes.sql` (0013 went to slice 7a), which drops `source_fields`.
     Formula names come from the item's id by today's rule (`chat.author` is `ChatAuthor`).
   - **Found, comparing the slice with the code:** the YouTube icon and its connection under it are there since slice 3a, so "the YouTube
     tab" is the panel in `youtube_tab.rs`. Today a field dropped on a row gets its formula from `auto_formula`; with no piece per item,
@@ -775,14 +808,47 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** an Engram set to the Vizlet's width follows the window as it is resized, with and without a Synapse, and a property row that compares the two switches as the window goes from tall to wide.
 **Depends on:** 5. Its property rows take several Signals, which is the way in once the socket is gone.
 
-#### 7. The new outline, and settings picked from a list: **next**
+#### 7. The new outline, and settings picked from a list: split into 7a, 7b and 7c
+
+*Split by Krondor, 2026-12-26, as too big for one session. Its "Removes or replaces" and "Must keep working" hold for all three
+parts. "Depends on 7" elsewhere in this brief means all three.*
 
 **Today:** an outline with a thickness only. StarCalc cannot name the options of a list.
 **Produces:** outline alignment, style and spacing. Takes over the outline part of Render 13f. An In Synapse switch on every setting picked from a list, except Shape, and option names in StarCalc. The colour picker Alan decided on earlier (D29, D48): saved swatches first, then any colour, with Add to palette. It is used wherever a colour is picked. That it comes in this slice is **(ours)**. Until then the colour button of today stays.
 **Removes or replaces:** Nothing. The outline of today becomes Centre, Solid.
 **Must keep working:** Thickness, and how an outline looks now with nothing changed. The Line's and the Path's own Dashed settings stay as they are, since merging the line shapes is for after 0.5. When a Line or a Path has both, its own Dashed setting is used **(ours)**.
-**Done when:** each alignment and style looks right on a circle, a star and a line; a button turns a solid outline dashed, with the two pickers and with a formula; a colour saved to the palette is there after a restart; and a mistyped option name gives a message that lists the real ones.
 **Depends on:** 5.
+
+#### 7a. The new outline: **built** 2026-12-26, to be checked by hand
+
+**Today:** the outline has a switch, a thickness, a colour and an alpha (slice 4), and is a whole line on the edge. An ellipse's is
+drawn wholly outside its edge, as egui strokes one.
+**Produces:** Outline alignment (Inside, Centre, Outside), style (Solid, Dashed, Dotted) and Dash spacing, saved, drawn, and on the
+Engram's node and in Selected Node. Dash spacing has its In Synapse switch.
+**Done when:** each alignment and style looks right on a circle and a star; on a line nothing changes (D67); an outline with nothing
+changed looks as before.
+
+#### 7b. Settings picked from a list, in a Synapse: **next**
+
+**Produces:** an In Synapse switch on Outline alignment, Outline style, End caps, Lines align and Lines grow; option names in StarCalc,
+written without quotation marks; on a list row, a button gets the two pickers Off = and On =, and an axis is refused; what a Synapse
+sets is drawn.
+**Done when:** a button turns a solid outline dashed, with the two pickers and with a formula; and a mistyped option name gives a
+message that lists the real ones.
+**Approved with the plan of 7** (Krondor, 2026-12-26; all **(ours)**, Alan can change them): the Font gets no switch, as font names
+have spaces and depend on the computer; `LinesGrow` (Up, Both, Down) is our name, the mockup has none; a Signal or a Variable called
+`Solid` comes before the option of that name; an option name is known only in a list row's formula, not in a Variable; the two pickers
+are kept in the row's formula, as the picked colour is.
+
+#### 7c. The colour picker: todo
+
+**Produces:** the dialog of D29: the saved colours first, then a wheel with a brightness bar and RGB, HSL and hex fields, Add to
+palette, OK and Cancel, in place of every colour button: fill, outline, a gradient's stops, the colour picked on a Synapse's colour
+row, and a capture window's background.
+**Done when:** a colour saved to the palette is there after a restart.
+**Approved with the plan of 7** (Krondor, 2026-12-26; all **(ours)**): the palette is kept in `settings.json`, beside the theme, not in
+the database; a gradient's stops keep their alpha in the picker until slice 17; egui has no colour wheel, so it is drawn by our own
+code.
 
 #### 8. A NeuroNode's list of drawings: **built** 2026-12-25, to be checked by hand
 

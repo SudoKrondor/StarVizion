@@ -106,6 +106,8 @@ pub const FIELD_FILL_ALPHA: &str = "FillAlpha";
 pub const FIELD_OUTLINE_ON: &str = "OutlineOn";
 /// The outline's thickness, as the mockup names it.
 pub const FIELD_OUTLINE: &str = "Outline";
+/// The gap between the outline's dashes or dots.
+pub const FIELD_DASH_SPACING: &str = "DashSpacing";
 pub const FIELD_OUTLINE_COLOUR: &str = "OutlineColour";
 pub const FIELD_OUTLINE_ALPHA: &str = "OutlineAlpha";
 

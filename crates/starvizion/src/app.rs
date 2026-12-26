@@ -1413,8 +1413,9 @@ mod tests {
 
         fn frame(&mut self, events: Vec<Event>) {
             self.time += 0.05;
+            // WHY: tall enough for a new Engram's node with its sections open, corners included.
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1100.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1200.0))),
                 time: Some(self.time),
                 events,
                 ..RawInput::default()
@@ -1976,6 +1977,33 @@ mod tests {
                 .library_changed(vec![Item::Engram(edited)], By::User);
             bench.frame(Vec::new());
         }
+        bench.app.go(Way::Undo);
+        assert_eq!(engram(&bench), before);
+        bench.app.go(Way::Redo);
+        assert_eq!(engram(&bench), after);
+    }
+
+    #[test]
+    fn the_outlines_alignment_style_and_spacing_are_undone_and_redone() {
+        let mut bench = Bench::new("undo-outline");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let engram = |bench: &Bench| {
+            let whole = bench.app.library.whole_vizlet(id).unwrap();
+            whole.engrams[0].clone()
+        };
+        let before = engram(&bench);
+        let mut after = before.clone();
+        after.look.outline_align = starvizion_model::OutlineAlign::Inside;
+        after.look.outline_style = starvizion_model::OutlineStyle::Dotted;
+        after.look.dash_spacing = 12.0;
+        bench.app.gestures.single();
+        bench.app.library.insert_engram(after.clone());
+        bench
+            .app
+            .library_changed(vec![Item::Engram(after.clone())], By::User);
+        bench.frame(Vec::new());
         bench.app.go(Way::Undo);
         assert_eq!(engram(&bench), before);
         bench.app.go(Way::Redo);

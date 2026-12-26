@@ -3,8 +3,8 @@
 //! existing database means.
 
 use crate::{
-    DeviceIcon, EndCaps, RowsView, SavedKind, Section, Shape, SignalKind, TextAlignment,
-    TextGrowth, Units, ValueType,
+    DeviceIcon, EndCaps, OutlineAlign, OutlineStyle, RowsView, SavedKind, Section, Shape,
+    SignalKind, TextAlignment, TextGrowth, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -105,6 +105,18 @@ words!(TextGrowth {
     TextGrowth::Up => "up",
     TextGrowth::Both => "both",
     TextGrowth::Down => "down",
+});
+
+words!(OutlineAlign {
+    OutlineAlign::Inside => "inside",
+    OutlineAlign::Centre => "centre",
+    OutlineAlign::Outside => "outside",
+});
+
+words!(OutlineStyle {
+    OutlineStyle::Solid => "solid",
+    OutlineStyle::Dashed => "dashed",
+    OutlineStyle::Dotted => "dotted",
 });
 
 pub(super) const LINE: &str = "line";

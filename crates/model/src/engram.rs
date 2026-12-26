@@ -12,20 +12,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::point::{self, Coordinate, Point};
 use crate::{
-    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT,
-    FIELD_VISIBLE, KINESIS_PROPERTIES, PRESETS, Preset, Rgba,
+    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
+    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, KINESIS_PROPERTIES, PRESETS, Preset, Rgba,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
 /// read them by, in the order its node shows them.
-pub const LOOK_PROPERTIES: [&str; 8] = [
+pub const LOOK_PROPERTIES: [&str; 9] = [
     FIELD_VISIBLE,
     FIELD_FILL,
     FIELD_COLOUR,
     FIELD_FILL_ALPHA,
     FIELD_OUTLINE_ON,
     FIELD_OUTLINE,
+    FIELD_DASH_SPACING,
     FIELD_OUTLINE_COLOUR,
     FIELD_OUTLINE_ALPHA,
 ];
@@ -220,6 +221,15 @@ pub struct Look {
     pub outline: bool,
     /// In logical pixels.
     pub outline_thickness: f64,
+    /// Where the outline lies on the edge: inside it, on it or outside it.
+    #[serde(default)]
+    pub outline_align: OutlineAlign,
+    /// A whole line, dashes or dots.
+    #[serde(default)]
+    pub outline_style: OutlineStyle,
+    /// The gap between two dashes or two dots of the outline, in logical pixels.
+    #[serde(default = "Look::default_dash_spacing")]
+    pub dash_spacing: f64,
     /// `None` while the outline has the fill's colour, whatever changes that.
     pub outline_color: Option<Rgba>,
     /// 0.0 (invisible) to 1.0.
@@ -235,6 +245,30 @@ pub struct Look {
     /// A copy of the drawing behind it, offset and in one colour; `None` for no shadow (D55).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<Shadow>,
+}
+
+/// Where an outline lies on the edge of a shape (plan 1.4, LOOK). The outline of every Engram made
+/// before Refactor 7 lies on it, in the middle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineAlign {
+    /// Wholly inside the edge, so the shape is no bigger than without an outline.
+    Inside,
+    #[default]
+    Centre,
+    /// Wholly outside the edge, so the outline covers none of the fill.
+    Outside,
+}
+
+/// How an outline is drawn: a whole line, dashes three times as long as it is thick, or round dots
+/// as wide as it is thick, each [`Look::dash_spacing`] apart (the mockup's drawing).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineStyle {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
 }
 
 /// A drop shadow: the drawing again, behind it, in `color` (its alpha how dark it is), moved
@@ -792,6 +826,13 @@ impl SettingValue {
 }
 
 impl Look {
+    /// The gap a new outline's dashes and dots start with, as in the mockup.
+    pub const DASH_SPACING: f64 = 4.0;
+
+    fn default_dash_spacing() -> f64 {
+        Look::DASH_SPACING
+    }
+
     /// A filled, fully opaque shape of one colour, shown, with no outline and no effects.
     pub fn solid(color: Rgba) -> Look {
         Look {
@@ -800,6 +841,9 @@ impl Look {
             fill_alpha: 1.0,
             outline: false,
             outline_thickness: 2.0,
+            outline_align: OutlineAlign::Centre,
+            outline_style: OutlineStyle::Solid,
+            dash_spacing: Look::DASH_SPACING,
             outline_color: None,
             outline_alpha: 1.0,
             opacity: 1.0,

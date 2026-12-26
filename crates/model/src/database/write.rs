@@ -631,9 +631,10 @@ impl Place<'_> {
              (item_id, node, shape, preset, fill, \
               outline_thickness, colour, opacity, shown, glow, glow_colour, edge_fade, edge_line, \
               edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
-              grows, fill_alpha, outline, outline_colour, outline_alpha, formula) \
+              grows, fill_alpha, outline, outline_colour, outline_alpha, formula, outline_align, \
+              outline_style, dash_spacing) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
             params![
                 item,
                 node,
@@ -662,6 +663,9 @@ impl Place<'_> {
                 look.outline_color.map(|colour| colour.to_string()),
                 look.outline_alpha,
                 engram.custom_formula(),
+                look.outline_align.word(),
+                look.outline_style.word(),
+                look.dash_spacing,
             ],
         )?;
         for (position, setting) in engram.settings().iter().enumerate() {

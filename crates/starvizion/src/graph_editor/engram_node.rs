@@ -167,7 +167,8 @@ pub fn section_id(vizlet: starvizion_model::VizletId, node: NodeId, section: Sec
 mod tests {
     use eframe::egui::{Event, Id, Key, Pos2, Rect};
     use starvizion_model::{
-        Endpoint, FIELD_CANVAS, FIELD_TEXT, LOOK_PROPERTIES, PRESETS, Port, Preset, Shape, Synapse,
+        Endpoint, FIELD_CANVAS, FIELD_TEXT, LOOK_PROPERTIES, Look, OutlineAlign, OutlineStyle,
+        PRESETS, Port, Preset, Shape, Synapse,
     };
 
     use super::super::tests::Bench;
@@ -480,10 +481,60 @@ mod tests {
                     assert!(shown.is_some(), "{} {}", preset.name(), setting.name());
                 }
             }
-            for label in ["Fill alpha", "Outline thickness", "Outline alpha"] {
+            for label in [
+                "Fill alpha",
+                "Outline thickness",
+                "Dash spacing",
+                "Outline alpha",
+            ] {
                 assert!(box_rect(&bench, node, label).is_some(), "{label}");
             }
         }
+    }
+
+    #[test]
+    fn the_outlines_alignment_and_style_are_picked_on_the_node() {
+        let (mut bench, node) = bench("Star");
+        let look = engram(&bench, node).look;
+        assert_eq!(
+            (look.outline_align, look.outline_style, look.dash_spacing),
+            (
+                OutlineAlign::Centre,
+                OutlineStyle::Solid,
+                Look::DASH_SPACING
+            ),
+            "a new Engram's outline lies on the edge, whole"
+        );
+        let choice = |bench: &Bench, row: &str, name: &str| {
+            let id = engram_rows::outline_choice_id(&engram(bench, node), Place::Node, row, name);
+            rect_of(bench, id)
+                .unwrap_or_else(|| panic!("no {name}"))
+                .center()
+        };
+        for (align, name) in [
+            (OutlineAlign::Outside, "Outside"),
+            (OutlineAlign::Inside, "Inside"),
+            (OutlineAlign::Centre, "Centre"),
+        ] {
+            let at = choice(&bench, "outline_align", name);
+            bench.click_screen(at);
+            assert_eq!(engram(&bench, node).look.outline_align, align, "{name}");
+        }
+        for (style, name) in [
+            (OutlineStyle::Dashed, "Dashed"),
+            (OutlineStyle::Dotted, "Dotted"),
+            (OutlineStyle::Solid, "Solid"),
+        ] {
+            let at = choice(&bench, "outline_style", name);
+            bench.click_screen(at);
+            assert_eq!(engram(&bench, node).look.outline_style, style, "{name}");
+        }
+        let up = box_rect(&bench, node, "Dash spacing").unwrap().right_top() + vec2(-3.0, 3.0);
+        bench.click_screen(up);
+        assert_eq!(
+            engram(&bench, node).look.dash_spacing,
+            Look::DASH_SPACING + 1.0
+        );
     }
 
     /// Where `words` is drawn, on screen.

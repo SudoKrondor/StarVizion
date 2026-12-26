@@ -123,6 +123,9 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 *Built 2026-12-24 (Refactor slice 4, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)):* the fill and the outline each have a switch, a colour and an alpha, and both can be on. The outline has the fill's colour until another is picked. Lines and words take the fill's colour and alpha and have no outline. Shown is called Visible.
 
+*Since Refactor slice 7a (2026-12-26) the outline also lies inside, on or outside the edge, and is whole, dashed or dotted, with
+the gap between ([D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), "How the outline is built").*
+
 **Base look:** fill (on/off), outline thickness, colour, opacity (its resting value; a Synapse's Opacity slot changes it live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
 
 **Changed by Synapse slots** (*before slice 9; X, Y and Rotation are now the Kinesis's*)**:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name, and `Fill`, which reaches every Engram ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*

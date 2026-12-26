@@ -279,8 +279,12 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Under the title:** Visible on the left, the Engram's piece on the right.
 - **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Lines align, Lines grow and
   font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps.
-- **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline colour (with "same as fill" once it has its own),
-  Outline alpha.
+- **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline alignment, Outline style, Dash spacing, Outline colour
+  (with "same as fill" once it has its own), Outline alpha.
+- **Outline alignment and style** (*built 2026-12-26, Refactor slice 7a, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.**
+  Alignment is three dots over a short upright line that stands for the edge, with the shape's inside shaded on its left: Inside,
+  Centre and Outside, each named on hover. Style is three buttons, each with its line drawn on it: Solid, Dashed and Dotted. Dash
+  spacing is a number box with its In Synapse switch. Alignment and style get theirs in slice 7b.
 - **A click on a section's title folds it.** That is saved with the Vizlet. These two start open. With WHAT IT DRAWS folded, the
   shape's name and size are left.
 - **STARCALC** (*built 2026-12-26, Refactor slice 22b, [D76](DECISIONS.md#d76-starcalc-in-both-editors)*)**:** the formula of the shape,

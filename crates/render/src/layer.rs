@@ -13,6 +13,7 @@ use eframe::egui::{
     text::LayoutJob,
 };
 
+use crate::figure::{EdgeStyle, closed_edge};
 use crate::{Figure, GradientStop, Transform, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
@@ -35,11 +36,40 @@ pub struct Layer {
     pub shadow: Option<Shadow>,
 }
 
-/// A line `thickness` points wide, centred on the edge of a shape.
+/// A line `thickness` points wide along the edge of a shape: on it, inside it or outside it, whole,
+/// dashed or dotted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
     pub thickness: f32,
     pub paint: Paint,
+    pub align: OutlineAlign,
+    pub style: OutlineStyle,
+    /// The gap between two dashes or two dots, in points.
+    pub spacing: f32,
+}
+
+/// Where an outline lies on the edge of a shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OutlineAlign {
+    /// Wholly inside the edge.
+    Inside,
+    /// Half inside and half outside.
+    #[default]
+    Centre,
+    /// Wholly outside the edge.
+    Outside,
+}
+
+/// How an outline is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OutlineStyle {
+    /// One whole line.
+    #[default]
+    Solid,
+    /// Dashes three times as long as the line is thick, as in the mockup.
+    Dashed,
+    /// Round dots as wide as the line is thick.
+    Dotted,
 }
 
 /// A drop shadow: the layer again, in one colour, moved by `offset` in window coordinates
@@ -131,7 +161,7 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
         let color = faded(shadow.color, layer.opacity);
         let mut shapes = body(&layer.primitive, layer.filled, color, detail);
         if let Some(outline) = &layer.outline {
-            shapes.extend(edge(&layer.primitive, outline.thickness, color));
+            shapes.extend(edge(&layer.primitive, outline, color, detail));
         }
         let mut behind = tessellate(painter, shapes, detail);
         if let Some(transform) = layer.transform {
@@ -146,7 +176,7 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
     });
     if let Some(outline) = &layer.outline {
         paint_shapes(painter, layer, &outline.paint, |color| {
-            edge(&layer.primitive, outline.thickness, color)
+            edge(&layer.primitive, outline, color, detail)
         });
     }
 }
@@ -410,27 +440,170 @@ fn body(primitive: &Primitive, filled: bool, color: Color32, detail: f32) -> Vec
     }
 }
 
-/// The shapes that draw the edge of `primitive`'s areas.
-fn edge(primitive: &Primitive, thickness: f32, color: Color32) -> Vec<Shape> {
-    let stroke = Stroke::new(thickness.max(0.0), color);
+/// The shapes that draw the edge of `primitive`'s areas in `outline`'s place and style, `detail`
+/// times as big as it is here.
+fn edge(primitive: &Primitive, outline: &Outline, color: Color32, detail: f32) -> Vec<Shape> {
+    let stroke = Stroke::new(outline.thickness.max(0.0), color);
+    let (out, style) = (outline.outward(), outline.edge_style());
+    let mut shapes = Vec::new();
     match primitive {
-        Primitive::Ellipse { center, radius } => vec![Shape::ellipse_stroke(
-            *center,
-            radius.max(Vec2::ZERO),
-            stroke,
-        )],
+        Primitive::Ellipse { center, radius } => {
+            let middle = *radius + Vec2::splat(out);
+            match style {
+                EdgeStyle::Solid => {
+                    // WHY: egui strokes an ellipse wholly outside the radius it is given, so it
+                    // is given the inner edge of the line.
+                    let inner = (middle - Vec2::splat(stroke.width / 2.0)).max(Vec2::ZERO);
+                    shapes.push(Shape::ellipse_stroke(*center, inner, stroke));
+                }
+                _ => {
+                    let points = ellipse_points(*center, middle.max(Vec2::ZERO), detail);
+                    closed_edge(points, style, stroke, &mut shapes);
+                }
+            }
+        }
         Primitive::Rectangle {
             rect,
             corner_radius,
-        } => vec![Shape::rect_stroke(
-            *rect,
-            corners(*rect, *corner_radius),
-            stroke,
-            StrokeKind::Middle,
-        )],
-        Primitive::Figure { figure } => figure.edge(stroke),
-        Primitive::Text { .. } => Vec::new(),
+        } => {
+            // WHY: the edge's middle stays on the rectangle as it always was, so an outline
+            // made before is drawn exactly as before.
+            if out == 0.0 && style == EdgeStyle::Solid {
+                let corners = corners(*rect, *corner_radius);
+                shapes.push(Shape::rect_stroke(
+                    *rect,
+                    corners,
+                    stroke,
+                    StrokeKind::Middle,
+                ));
+                return shapes;
+            }
+            let (rect, radius) = moved_rectangle(*rect, *corner_radius, out);
+            match style {
+                EdgeStyle::Solid => {
+                    let corners = CornerRadius::from(radius);
+                    shapes.push(Shape::rect_stroke(
+                        rect,
+                        corners,
+                        stroke,
+                        StrokeKind::Middle,
+                    ));
+                }
+                _ => closed_edge(
+                    rectangle_points(rect, radius, detail),
+                    style,
+                    stroke,
+                    &mut shapes,
+                ),
+            }
+        }
+        Primitive::Figure { figure } => {
+            for contour in figure.edge_contours(out) {
+                closed_edge(contour, style, stroke, &mut shapes);
+            }
+        }
+        Primitive::Text { .. } => {}
     }
+    shapes
+}
+
+impl Outline {
+    /// How far the middle of the line lies outside the edge; inside it when negative.
+    fn outward(&self) -> f32 {
+        let half = self.thickness.max(0.0) / 2.0;
+        match self.align {
+            OutlineAlign::Inside => -half,
+            OutlineAlign::Centre => 0.0,
+            OutlineAlign::Outside => half,
+        }
+    }
+
+    fn edge_style(&self) -> EdgeStyle {
+        let (thickness, gap) = (self.thickness.max(0.0), self.spacing.max(0.0));
+        match self.style {
+            OutlineStyle::Solid => EdgeStyle::Solid,
+            OutlineStyle::Dashed => EdgeStyle::Dashed {
+                dash: 3.0 * thickness,
+                gap,
+            },
+            OutlineStyle::Dotted => EdgeStyle::Dotted {
+                // WHY: from the middle of one dot to the next, so `gap` is left between them.
+                every: gap + thickness,
+            },
+        }
+    }
+}
+
+/// The most points an ellipse's or a rounded corner's edge is cut into.
+const MOST_CURVE_POINTS: f32 = 1024.0;
+
+/// The edge of an ellipse as points, clockwise from its right, about 2 points apart as drawn.
+fn ellipse_points(center: Pos2, radius: Vec2, detail: f32) -> Vec<Pos2> {
+    let (a, b) = (radius.x, radius.y);
+    // WHY: Ramanujan's length of an ellipse, close enough to space the points.
+    let length = std::f32::consts::PI * (3.0 * (a + b) - ((3.0 * a + b) * (a + 3.0 * b)).sqrt());
+    let count = (length * detail / 2.0).ceil();
+    let count = if count.is_finite() {
+        count.clamp(16.0, MOST_CURVE_POINTS)
+    } else {
+        16.0
+    };
+    // WHY: the cast cannot lose anything: a whole number from 16 to 1024.
+    let count = count as usize;
+    (0..count)
+        .map(|i| {
+            let angle = std::f32::consts::TAU * i as f32 / count as f32;
+            center + Vec2::new(a * angle.cos(), b * angle.sin())
+        })
+        .collect()
+}
+
+/// `rect` and its corners' radius with its edge moved `out` points outward, or inward when
+/// negative. A sharp corner stays sharp. One moved inward past its middle is a line or a point.
+fn moved_rectangle(rect: Rect, corner_radius: f32, out: f32) -> (Rect, f32) {
+    let shortest = rect.size().min_elem().max(0.0);
+    let radius = corner_radius.clamp(0.0, shortest / 2.0);
+    let moved = rect.expand(out);
+    let moved = Rect::from_center_size(moved.center(), moved.size().max(Vec2::ZERO));
+    let radius = if radius > 0.0 { radius + out } else { 0.0 };
+    let radius = radius.clamp(0.0, moved.size().min_elem() / 2.0);
+    (moved, radius)
+}
+
+/// The edge of `rect` with corners `radius` round as points, clockwise from the top left.
+fn rectangle_points(rect: Rect, radius: f32, detail: f32) -> Vec<Pos2> {
+    use std::f32::consts::FRAC_PI_2;
+    let steps = (radius * detail).ceil();
+    let steps = if steps.is_finite() {
+        steps.clamp(1.0, MOST_CURVE_POINTS / 4.0)
+    } else {
+        1.0
+    };
+    // WHY: the cast cannot lose anything: a whole number from 1 to 256.
+    let steps = steps as usize;
+    let centers = [
+        (
+            Pos2::new(rect.max.x - radius, rect.min.y + radius),
+            -FRAC_PI_2,
+        ),
+        (Pos2::new(rect.max.x - radius, rect.max.y - radius), 0.0),
+        (
+            Pos2::new(rect.min.x + radius, rect.max.y - radius),
+            FRAC_PI_2,
+        ),
+        (
+            Pos2::new(rect.min.x + radius, rect.min.y + radius),
+            2.0 * FRAC_PI_2,
+        ),
+    ];
+    let mut points = vec![Pos2::new(rect.min.x + radius, rect.min.y)];
+    for (center, from) in centers {
+        for step in 0..=steps {
+            let angle = from + FRAC_PI_2 * step as f32 / steps as f32;
+            points.push(center + radius * Vec2::new(angle.cos(), angle.sin()));
+        }
+    }
+    points
 }
 
 fn corners(rect: Rect, radius: f32) -> CornerRadius {
@@ -515,6 +688,9 @@ mod tests {
         disc.outline = Some(Outline {
             thickness: 2.0,
             paint: Paint::Solid(red),
+            align: OutlineAlign::Centre,
+            style: OutlineStyle::Solid,
+            spacing: 4.0,
         });
         let ellipses = |layer: &Layer| -> Vec<(Color32, Stroke)> {
             let shapes = painted(layer);
@@ -532,6 +708,245 @@ mod tests {
         assert_eq!(ellipses(&disc), [edge]);
         disc.outline = None;
         assert!(painted(&disc).is_empty());
+    }
+
+    fn outline(align: OutlineAlign, style: OutlineStyle) -> Outline {
+        Outline {
+            thickness: 4.0,
+            paint: Paint::Solid(Color32::RED),
+            align,
+            style,
+            spacing: 6.0,
+        }
+    }
+
+    fn disc(radius: f32) -> Primitive {
+        Primitive::Ellipse {
+            center: Pos2::ZERO,
+            radius: Vec2::splat(radius),
+        }
+    }
+
+    fn star() -> Primitive {
+        let form = crate::Form::Star {
+            points: 5,
+            outer_radius: 40.0,
+            inner_radius: 16.0,
+            start_angle: 270.0,
+        };
+        Primitive::Figure {
+            figure: form.figure(Pos2::ZERO),
+        }
+    }
+
+    /// How far the middle of each line the shapes draw lies from the centre, nearest and farthest.
+    fn reach(shapes: &[Shape]) -> (f32, f32) {
+        let points: Vec<Pos2> = shapes
+            .iter()
+            .flat_map(|shape| match shape {
+                Shape::Path(path) => path.points.clone(),
+                Shape::LineSegment { points, .. } => points.to_vec(),
+                Shape::Circle(circle) => vec![circle.center],
+                other => panic!("not a line or a dot: {other:?}"),
+            })
+            .collect();
+        let distances = points.iter().map(|point| point.to_vec2().length());
+        distances.fold((f32::INFINITY, 0.0), |(near, far), d| {
+            (near.min(d), far.max(d))
+        })
+    }
+
+    #[test]
+    fn an_outline_lies_on_inside_or_outside_the_edge_of_a_circle() {
+        // WHY: egui strokes outside the radius it is given: Inside covers 16 to 20, Centre 18 to
+        // 22 and Outside 20 to 24, which is how every circle's outline was drawn before Refactor 7a.
+        for (align, expected) in [
+            (OutlineAlign::Inside, 16.0),
+            (OutlineAlign::Centre, 18.0),
+            (OutlineAlign::Outside, 20.0),
+        ] {
+            let shapes = edge(
+                &disc(20.0),
+                &outline(align, OutlineStyle::Solid),
+                GREEN,
+                1.0,
+            );
+            let [Shape::Ellipse(ellipse)] = shapes.as_slice() else {
+                panic!("not one ellipse: {shapes:?}");
+            };
+            assert_eq!(ellipse.radius, Vec2::splat(expected), "{align:?}");
+            assert_eq!(ellipse.stroke, Stroke::new(4.0, GREEN));
+        }
+        let gone = edge(
+            &disc(1.0),
+            &outline(OutlineAlign::Inside, OutlineStyle::Solid),
+            GREEN,
+            1.0,
+        );
+        let [Shape::Ellipse(ellipse)] = gone.as_slice() else {
+            panic!("not one ellipse: {gone:?}");
+        };
+        assert_eq!(
+            ellipse.radius,
+            Vec2::ZERO,
+            "a circle smaller than its outline"
+        );
+    }
+
+    #[test]
+    fn a_rectangles_outline_inside_or_outside_keeps_its_corners_round_or_sharp() {
+        let square = |corner_radius| Primitive::Rectangle {
+            rect: Rect::from_center_size(Pos2::ZERO, Vec2::splat(40.0)),
+            corner_radius,
+        };
+        let drawn = |corner_radius, align| {
+            let shapes = edge(
+                &square(corner_radius),
+                &outline(align, OutlineStyle::Solid),
+                GREEN,
+                1.0,
+            );
+            let [Shape::Rect(rect)] = shapes.as_slice() else {
+                panic!("not one rectangle: {shapes:?}");
+            };
+            (rect.rect.width(), rect.corner_radius, rect.stroke_kind)
+        };
+        assert_eq!(
+            drawn(6.0, OutlineAlign::Centre),
+            (40.0, CornerRadius::same(6), StrokeKind::Middle)
+        );
+        assert_eq!(
+            drawn(6.0, OutlineAlign::Inside),
+            (36.0, CornerRadius::same(4), StrokeKind::Middle)
+        );
+        assert_eq!(
+            drawn(6.0, OutlineAlign::Outside),
+            (44.0, CornerRadius::same(8), StrokeKind::Middle)
+        );
+        assert_eq!(
+            drawn(0.0, OutlineAlign::Outside),
+            (44.0, CornerRadius::ZERO, StrokeKind::Middle)
+        );
+    }
+
+    #[test]
+    fn a_stars_outline_moves_inside_or_outside_its_edge_and_its_points() {
+        let points = |align| {
+            reach(&edge(
+                &star(),
+                &outline(align, OutlineStyle::Solid),
+                GREEN,
+                1.0,
+            ))
+        };
+        let (inner, outer) = points(OutlineAlign::Centre);
+        assert!((inner - 16.0).abs() < 0.01 && (outer - 40.0).abs() < 0.01);
+        let (inside_inner, inside_outer) = points(OutlineAlign::Inside);
+        let (outside_inner, outside_outer) = points(OutlineAlign::Outside);
+        assert!(inside_outer < outer && outside_outer > outer, "the points");
+        assert!(
+            inside_inner < inner && outside_inner > inner,
+            "the corners between them"
+        );
+        // WHY: a point of this star is sharp, so the line's middle moves well over half the
+        // thickness there to keep the line its width, but never more than four times that.
+        let moved = outer - inside_outer;
+        assert!(moved > 2.0 * 2.5 && moved <= 2.0 * 4.0, "{moved}");
+    }
+
+    /// The lines a dashed outline is drawn with, and the dots of a dotted one.
+    fn pieces(primitive: &Primitive, style: OutlineStyle) -> (usize, usize) {
+        let shapes = edge(primitive, &outline(OutlineAlign::Centre, style), GREEN, 1.0);
+        let lines = shapes
+            .iter()
+            .filter(|shape| matches!(shape, Shape::Path(_) | Shape::LineSegment { .. }))
+            .count();
+        let dots = shapes
+            .iter()
+            .filter(|shape| matches!(shape, Shape::Circle(circle) if circle.radius == 2.0))
+            .count();
+        assert_eq!(lines + dots, shapes.len(), "{shapes:?}");
+        (lines, dots)
+    }
+
+    #[test]
+    fn a_dashed_outline_has_dashes_three_times_as_long_as_it_is_thick_and_spacing_between() {
+        // WHY: around a circle of radius 20 there is room for 125.7 / (12 + 6) dashes.
+        let (dashes, dots) = pieces(&disc(20.0), OutlineStyle::Dashed);
+        assert_eq!((dashes, dots), (7, 0));
+        let (dashes, _) = pieces(&star(), OutlineStyle::Dashed);
+        let around: f32 = {
+            let contour = &edge_points(&star())[0];
+            let count = contour.len();
+            (0..count)
+                .map(|i| contour[i].distance(contour[(i + 1) % count]))
+                .sum()
+        };
+        assert_eq!(dashes, (around / 18.0).ceil() as usize);
+    }
+
+    fn edge_points(primitive: &Primitive) -> Vec<Vec<Pos2>> {
+        let Primitive::Figure { figure } = primitive else {
+            panic!("not a figure");
+        };
+        figure.edge_contours(0.0)
+    }
+
+    #[test]
+    fn a_dotted_outline_has_round_dots_as_wide_as_it_is_thick_and_spacing_between() {
+        // WHY: from the middle of one dot to the next is 4 + 6, so 125.7 takes 13, the last one
+        // closer to the first; round a square of 160 they meet exactly, and the first is not drawn twice.
+        let (lines, dots) = pieces(&disc(20.0), OutlineStyle::Dotted);
+        assert_eq!((lines, dots), (0, 13));
+        let square = Primitive::Rectangle {
+            rect: Rect::from_center_size(Pos2::ZERO, Vec2::splat(40.0)),
+            corner_radius: 0.0,
+        };
+        assert_eq!(pieces(&square, OutlineStyle::Dotted), (0, 16));
+    }
+
+    #[test]
+    fn a_line_has_no_outline_whatever_its_style_and_keeps_its_own_dashes() {
+        let line = crate::Form::Line {
+            start: Pos2::new(-30.0, 0.0),
+            end: Pos2::new(30.0, 0.0),
+            thickness: 2.0,
+            bend: 0.0,
+            caps: crate::Caps::Round,
+            dashes: Some(crate::Dashes {
+                dash: 6.0,
+                gap: 4.0,
+            }),
+        };
+        let line = Primitive::Figure {
+            figure: line.figure(Pos2::ZERO),
+        };
+        for align in [
+            OutlineAlign::Inside,
+            OutlineAlign::Centre,
+            OutlineAlign::Outside,
+        ] {
+            for style in [
+                OutlineStyle::Solid,
+                OutlineStyle::Dashed,
+                OutlineStyle::Dotted,
+            ] {
+                assert!(edge(&line, &outline(align, style), GREEN, 1.0).is_empty());
+            }
+        }
+        let dashes = body(&line, true, GREEN, 1.0);
+        assert!(dashes.len() > 1, "its own dashes: {dashes:?}");
+    }
+
+    #[test]
+    fn dashes_too_small_to_see_are_drawn_as_a_whole_line() {
+        let mut fine = outline(OutlineAlign::Centre, OutlineStyle::Dotted);
+        (fine.thickness, fine.spacing) = (0.2, 0.2);
+        let shapes = edge(&star(), &fine, GREEN, 1.0);
+        let [Shape::Path(path)] = shapes.as_slice() else {
+            panic!("not one line: {shapes:?}");
+        };
+        assert!(path.closed);
     }
 
     #[test]

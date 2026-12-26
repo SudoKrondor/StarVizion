@@ -14,12 +14,12 @@
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, Paint, PinId, PinType, Port,
-    Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput, ValueType,
-    point_of_coordinate,
+    Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
+    FIELD_VISIBLE, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, Paint,
+    PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units,
+    ValueInput, ValueType, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -247,6 +247,7 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
         FIELD_FILL_ALPHA => number(look.fill_alpha),
         FIELD_OUTLINE_ON => on_off(look.outline),
         FIELD_OUTLINE => number(look.outline_thickness),
+        FIELD_DASH_SPACING => number(look.dash_spacing),
         FIELD_OUTLINE_COLOUR => match look.outline_color {
             Some(colour) => colour.to_string(),
             None => paint(&look.color),

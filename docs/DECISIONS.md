@@ -1733,6 +1733,22 @@ formulas, as in the mockup.
 - **Lines and words have the fill's colour and alpha,** and are drawn with Fill off too: Line, Path, Crosshair, Tick marks,
   Bracket corners and Text. The outline settings do nothing on them.
 
+**How the outline is built** (*2026-12-26, Refactor slice 7a; Krondor split slice 7 into 7a, 7b and 7c and approved the plan*)
+
+- **Alignment, style and spacing** are `OutlineAlign` (Inside, Centre, Outside), `OutlineStyle` (Solid, Dashed, Dotted) and
+  `DashSpacing`, as in the mockup. A new outline is Centre, Solid, 4 apart. A dash is three times as long as the outline is
+  thick, a dot is as wide as it is thick, and Dash spacing is the gap between two of them, as the mockup draws them.
+- **Centre lies on the edge for every shape, the ellipse too** (Krondor, 2026-12-26). egui draws an ellipse's outline wholly
+  outside its edge and every other shape's on it, so before 7a a circle's outline was really Outside. The upgrade sets the
+  ellipses saved before to Outside, so they look as they did; a new circle starts at Centre.
+- **Lines and words still have no outline** (Krondor, 2026-12-26, reading the slice's "on a line"): the three do nothing on a
+  Line, a Path, a Crosshair, Tick marks, Bracket corners and Text, and a Line's and a Path's own Dashed setting is what dashes
+  them. Checking "on a line" means checking that it draws as before.
+- Dashes and dots too small to see, or too many, are drawn as a whole line, as a Line's are. An inside outline thicker than its
+  shape is not mended. Dash spacing is never below 0, also when a Synapse drives it.
+- **Our picks, for Alan to change:** the dots and buttons on the node, named on hover; on a sharp corner the line's middle moves
+  at most four times half its thickness, so a very sharp point is cut off.
+
 **How reading the size is built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for Alan to change*)
 
 - The boxes of the shape's own numbers (Width, Radius) take a formula. Fill alpha and the outline's numbers stay plain.

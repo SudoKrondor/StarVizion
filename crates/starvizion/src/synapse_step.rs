@@ -531,6 +531,7 @@ fn incoming_value<'a>(
         FieldKind::FillAlpha => Value::Number(look.fill_alpha),
         FieldKind::OutlineOn => Value::Boolean(look.outline),
         FieldKind::OutlineThickness => Value::Number(look.outline_thickness),
+        FieldKind::DashSpacing => Value::Number(look.dash_spacing),
         // WHY: an outline without a colour of its own is drawn in the fill's.
         FieldKind::OutlineColour => match (look.outline_color, &look.color) {
             (Some(color), _) => Value::Color(starcalc_colour(color)),
@@ -594,6 +595,11 @@ fn write_field(
         FieldKind::OutlineThickness => assign(
             &mut look.outline_thickness,
             number.map_or(stored.outline_thickness, |thickness| thickness.max(0.0)),
+        ),
+        // WHY: a gap cannot be shorter than nothing, and an axis goes below 0.
+        FieldKind::DashSpacing => assign(
+            &mut look.dash_spacing,
+            number.map_or(stored.dash_spacing, |spacing| spacing.max(0.0)),
         ),
         FieldKind::OutlineColour => {
             assign(&mut look.outline_color, colour.or(stored.outline_color))

@@ -14,9 +14,9 @@ use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
     DeviceNode, Endpoint, Engram, GameModeId, Graph, GraphPosition, GraphSize, KINESIS_PROPERTIES,
-    Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, PRESETS, Paint, Part, PinId,
-    Port, Preset, Rgba, RowInput, Saved, SavedKind, Section, Shadow, SignalKind, SignalNaming,
-    Slots, SourceSignal, Synapse, Units, ValueType, WholeVizlet,
+    Kinesis, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign, OutlineStyle,
+    PRESETS, Paint, Part, PinId, Port, Preset, Rgba, RowInput, Saved, SavedKind, Section, Shadow,
+    SignalKind, SignalNaming, Slots, SourceSignal, Synapse, Units, ValueType, WholeVizlet,
 };
 
 /// Saved only when the Autosave stops.
@@ -382,6 +382,9 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for Kinesis did to the tables; the Vizlets saved have none.
 const BEFORE_KINESIS: &str = "
+    ALTER TABLE engrams DROP COLUMN outline_align;
+    ALTER TABLE engrams DROP COLUMN outline_style;
+    ALTER TABLE engrams DROP COLUMN dash_spacing;
     ALTER TABLE engrams DROP COLUMN formula;
     ALTER TABLE engram_settings DROP COLUMN position;
     ALTER TABLE vizlets DROP COLUMN node_width;
@@ -631,6 +634,54 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     assert_eq!(upgraded.synapses[1], shape);
 }
 
+/// Layout 12: an outline had a thickness, a colour and an alpha, and was a whole line. An ellipse's
+/// lay outside its edge, as egui strokes one, and every other shape's on it.
+#[test]
+fn an_outline_of_layout_12_is_a_whole_line_where_it_was_drawn_and_the_new_look_is_kept() {
+    let in_layout_12 = |preset: &str| {
+        let folder = TempFolder::new();
+        let path = folder.database();
+        let mut whole = StickDot::new().whole();
+        whole.engrams[0].apply_preset(Preset::named(preset).unwrap());
+        whole.engrams[0].look.outline = true;
+        save(&path, &[&whole]);
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "ALTER TABLE engrams DROP COLUMN outline_align;
+                 ALTER TABLE engrams DROP COLUMN outline_style;
+                 ALTER TABLE engrams DROP COLUMN dash_spacing;
+                 DELETE FROM upgrades WHERE name > '0013';",
+            )
+            .unwrap();
+        drop(connection);
+        let look = read(&path, &whole).engrams[0].look.clone();
+        (look.outline_align, look.outline_style, look.dash_spacing)
+    };
+    let solid = (OutlineStyle::Solid, Look::DASH_SPACING);
+    assert_eq!(
+        in_layout_12("Bar"),
+        (OutlineAlign::Centre, solid.0, solid.1)
+    );
+    assert_eq!(
+        in_layout_12("Circle"),
+        (OutlineAlign::Outside, solid.0, solid.1)
+    );
+
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    for (align, style) in [
+        (OutlineAlign::Inside, OutlineStyle::Dashed),
+        (OutlineAlign::Outside, OutlineStyle::Dotted),
+    ] {
+        let look = &mut whole.engrams[0].look;
+        (look.outline_align, look.outline_style, look.dash_spacing) = (align, style, 7.5);
+        save(&path, &[&whole]);
+        assert_eq!(read(&path, &whole), whole);
+    }
+}
+
 /// Layout 11: there was no custom shape, and an Engram's node had no STARCALC section.
 #[test]
 fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_order() {
@@ -641,7 +692,10 @@ fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_
     let connection = Connection::open(&path).unwrap();
     connection
         .execute_batch(
-            "ALTER TABLE engrams DROP COLUMN formula;
+            "ALTER TABLE engrams DROP COLUMN outline_align;
+             ALTER TABLE engrams DROP COLUMN outline_style;
+             ALTER TABLE engrams DROP COLUMN dash_spacing;
+             ALTER TABLE engrams DROP COLUMN formula;
              ALTER TABLE engram_settings DROP COLUMN position;
              DELETE FROM folded_sections WHERE section = 'starcalc';
              DELETE FROM upgrades WHERE name > '0012';",
@@ -686,7 +740,10 @@ fn the_nodes_of_layout_10_keep_their_sizes_and_the_vizlet_node_fits_what_it_show
     let connection = Connection::open(&path).unwrap();
     connection
         .execute_batch(
-            "ALTER TABLE engrams DROP COLUMN formula;
+            "ALTER TABLE engrams DROP COLUMN outline_align;
+             ALTER TABLE engrams DROP COLUMN outline_style;
+             ALTER TABLE engrams DROP COLUMN dash_spacing;
+             ALTER TABLE engrams DROP COLUMN formula;
              ALTER TABLE engram_settings DROP COLUMN position;
              ALTER TABLE vizlets DROP COLUMN node_width;
              ALTER TABLE vizlets DROP COLUMN node_height;
@@ -711,7 +768,10 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     let connection = Connection::open(&path).unwrap();
     connection
         .execute_batch(
-            "ALTER TABLE engrams DROP COLUMN formula;
+            "ALTER TABLE engrams DROP COLUMN outline_align;
+             ALTER TABLE engrams DROP COLUMN outline_style;
+             ALTER TABLE engrams DROP COLUMN dash_spacing;
+             ALTER TABLE engrams DROP COLUMN formula;
              ALTER TABLE engram_settings DROP COLUMN position;
              ALTER TABLE engram_points DROP COLUMN x_formula;
              ALTER TABLE engram_points DROP COLUMN y_formula;
