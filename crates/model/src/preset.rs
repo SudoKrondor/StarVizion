@@ -1,4 +1,4 @@
-//! The shape picker's library of presets: the 15 shapes, Text, and the familiar names that set a
+//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, and the familiar names that set a
 //! shape's values, such as Circle (an Ellipse with equal sides) and Hexagon (a Polygon with 6
 //! sides) (`docs/vizlet-and-node-system.md`, Shape Presets; D33).
 //!
@@ -39,7 +39,8 @@ pub const PRESETS: &[Preset] = &[
     shape("Tick marks", || Shape::TickMarks),
     shape("Bracket corners", || Shape::BracketCorners),
     shape("Heart", || Shape::Heart),
-    shape("Text", text),
+    shape("Text box", || Shape::TextBox(text("Text"))),
+    shape("Text canvas", || Shape::TextCanvas(text(""))),
     familiar("Circle", || Shape::Ellipse, &[]),
     familiar("Square", || Shape::Rectangle, &[]),
     familiar(
@@ -214,7 +215,7 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
         Shape::Heart => &[("Size", Number(30.0)), ("WidthToHeightRatio", Number(1.0))],
         // WHY: the type-writer speed is in characters a second; a WrapWidth of 0 wraps at the
         // window's edge (D57).
-        Shape::Text(_) => &[
+        Shape::TextBox(_) | Shape::TextCanvas(_) => &[
             ("FontSize", Number(16.0)),
             ("Bold", OnOff(false)),
             ("Italic", OnOff(false)),
@@ -260,13 +261,13 @@ fn path() -> Shape {
     })
 }
 
-fn text() -> Shape {
-    Shape::Text(Text {
-        content: "Text".to_owned(),
+fn text(words: &str) -> Text {
+    Text {
+        content: words.to_owned(),
         font_family: None,
         alignment: TextAlignment::Center,
         grows: TextGrowth::Both,
-    })
+    }
 }
 
 impl Preset {
@@ -332,12 +333,12 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_has_the_15_shapes_and_text() {
+    fn the_picker_has_the_15_shapes_and_the_two_for_text() {
         let shapes: HashSet<_> = PRESETS
             .iter()
             .map(|preset| std::mem::discriminant(&preset.shape()))
             .collect();
-        assert_eq!(shapes.len(), 16);
+        assert_eq!(shapes.len(), 17);
     }
 
     #[test]

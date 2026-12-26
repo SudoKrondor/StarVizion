@@ -226,7 +226,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Going to a node, from here or with "Show in graph" in Problems, selects it. The zoom stays. The graph moves only if a part of
   the node is out of view: the node then comes to the middle, or, if it is larger than the view, its top left corner shows.
 - Each Synapse shows its filled slots underneath (`colour = …`, then its setting slots, `Width = …`), an Engram the
-  preset its shape was picked as (a Text its words), a hidden NeuroNode "hidden".
+  preset its shape was picked as (a Text box also its words), a hidden NeuroNode "hidden".
 
 **Every Vizlet has a live window.** There is no separate preview in the app: the Vizlet's own window on the desktop updates live as the user edits ("every change is reflected immediately; no OK, no Apply"). The mockup's "Vizlet Preview" view only simulates those windows, because a browser has no desktop.
 
@@ -235,8 +235,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 *Built 2026-12-24 (Refactor slice 4, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)).*
 
 - **Under the title:** Visible on the left, the Engram's piece on the right.
-- **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: a Text's style (B, I), words, Lines align, Lines grow
-  and font; a Line's end caps.
+- **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Lines align, Lines grow and
+  font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps.
 - **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline colour (with "same as fill" once it has its own),
   Outline alpha.
 - **A click on a section's title folds it.** That is saved with the Vizlet. Both start open. With WHAT IT DRAWS folded, the
@@ -318,7 +318,7 @@ are the Synapse's own five and the properties switched on:*
   Synapses' Draw outputs), each name once, plus any setting slot that holds a formula, so a stored formula never
   disappears.
 - **An Engram's What it draws:** a list of every preset; picking one switches the shape. Below it, one row per
-  setting by its formula name (a number or an on/off box), a Text's words, font and alignment, a Line's end caps.
+  setting by its formula name (a number or an on/off box), a Text box's words, the font and alignment of text, a Line's end caps.
   Each number field has a range (*code-integrity review, 2026-12-12*): counts 3 to 100 (Tick marks 0 to 100),
   angles −360 to 360, Top point position −1 to 1, Width-to-height ratio 0.05 to 20, Top offset and Bend amount
   −10,000 to 10,000, every other length 0 to 10,000; a value that is not finite is refused. **Look:** the rows of [the Engram's node](#an-engrams-node) (or a gradient's stop colours, whose

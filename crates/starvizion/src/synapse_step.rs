@@ -5,7 +5,9 @@
 //! The same Synapse in two Vizlets is two steps, as each Vizlet wires it differently.
 
 use starvizion_input::SignalValue;
-use starvizion_model::{Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Units};
+use starvizion_model::{
+    Paint, Rgba, SettingValue, Shape, Signal, SourceSignal, Synapse, Text, Units,
+};
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
     ValueType, VizletSize,
@@ -275,10 +277,23 @@ impl Step {
         problems
     }
 
+    /// Whether Engrams here have the property called `name`, all with its In Synapse switch off.
+    fn is_switched_off(&self, name: &str) -> bool {
+        let mut having = (self.outgoing.iter())
+            .map(|drawn| &drawn.engram)
+            .filter(|engram| engram.has_property(name))
+            .peekable();
+        having.peek().is_some() && having.all(|engram| !synapse_check::engram_takes(name, engram))
+    }
+
     fn slot_problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         let slots = filled_slots(&self.synapse.slots);
         for (slot, ((name, _), check)) in slots.into_iter().zip(&self.check.slots).enumerate() {
+            // WHY: a Text canvas switched off keeps its formula, whose Signals are gone (D68).
+            if self.is_switched_off(name) {
+                continue;
+            }
             if let Some(error) = check {
                 problems.push(format!("{name}: {error}"));
                 continue;
@@ -442,7 +457,11 @@ fn incoming_value<'a>(
         FieldKind::Glow => Value::Number(look.glow),
         FieldKind::Opacity => Value::Number(look.opacity),
         FieldKind::Text => match engram.shape() {
-            Shape::Text(text) => Value::Text(&text.content),
+            Shape::TextBox(text) => Value::Text(&text.content),
+            _ => return EngramValue::Missing,
+        },
+        FieldKind::Canvas => match engram.shape() {
+            Shape::TextCanvas(text) => Value::Text(&text.content),
             _ => return EngramValue::Missing,
         },
         FieldKind::Visible => Value::Boolean(look.shown),
@@ -527,15 +546,23 @@ fn write_field(
             &mut look.outline_alpha,
             number.unwrap_or(stored.outline_alpha),
         ),
-        FieldKind::Text => write_text(value, incoming, out),
+        FieldKind::Text => match incoming.engram.shape() {
+            Shape::TextBox(stored) => write_words(value, stored, out),
+            _ => false,
+        },
+        FieldKind::Canvas => match incoming.engram.shape() {
+            Shape::TextCanvas(stored) => write_words(value, stored, out),
+            _ => false,
+        },
         FieldKind::Setting(name) => write_setting(name, value, incoming, out),
     }
 }
 
-fn write_text(value: Option<Value<'_>>, incoming: &DrawnEngram, out: &mut DrawnEngram) -> bool {
-    let (Some(text), Shape::Text(stored)) = (out.engram.text_mut(), incoming.engram.shape()) else {
-        return false;
-    };
+fn write_words(value: Option<Value<'_>>, stored: &Text, out: &mut DrawnEngram) -> bool {
+    let text = out
+        .engram
+        .text_mut()
+        .expect("an outgoing Engram has the incoming one's shape");
     let words = match value {
         Some(Value::Text(words)) => words,
         _ => &stored.content,

@@ -98,9 +98,10 @@ words!(TextGrowth {
 
 pub(super) const LINE: &str = "line";
 pub(super) const PATH: &str = "path";
-pub(super) const TEXT: &str = "text";
+pub(super) const TEXT_BOX: &str = "text_box";
+pub(super) const TEXT_CANVAS: &str = "text_canvas";
 
-/// The shape's word. A Line, a Path and a Text have more to them, in columns and tables of their
+/// The shape's word. A Line, a Path and the two for text have more to them, in columns and tables of their
 /// own.
 pub(super) fn of_shape(shape: &Shape) -> &'static str {
     match shape {
@@ -119,7 +120,8 @@ pub(super) fn of_shape(shape: &Shape) -> &'static str {
         Shape::TickMarks => "tick_marks",
         Shape::BracketCorners => "bracket_corners",
         Shape::Heart => "heart",
-        Shape::Text(_) => TEXT,
+        Shape::TextBox(_) => TEXT_BOX,
+        Shape::TextCanvas(_) => TEXT_CANVAS,
     }
 }
 

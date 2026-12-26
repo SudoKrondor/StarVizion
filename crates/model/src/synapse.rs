@@ -77,9 +77,9 @@ pub struct Slots {
     pub color: Option<String>,
     pub glow: Option<String>,
     pub opacity: Option<String>,
-    /// A Text Engram's words, such as `Chat` from a text Signal.
+    /// A Text box's words, such as `Chat` from a text Signal.
     pub text: Option<String>,
-    /// The Engram's other properties by name, such as `Width` or `FillAlpha`. Only filled ones
+    /// The Engram's other properties by name, such as `Width`, `FillAlpha` or `Canvas`. Only filled ones
     /// are kept.
     pub settings: Vec<SettingSlot>,
     /// The Signals and values plugged onto the rows of the Synapse properties box (D48). A row
@@ -106,7 +106,10 @@ pub const FIELD_ROTATION: &str = "Rotation";
 pub const FIELD_COLOUR: &str = "Colour";
 pub const FIELD_GLOW: &str = "Glow";
 pub const FIELD_OPACITY: &str = "Opacity";
+/// A Text box's words.
 pub const FIELD_TEXT: &str = "Text";
+/// A Text canvas's words, which only a formula gives.
+pub const FIELD_CANVAS: &str = "Canvas";
 pub const FIELD_VISIBLE: &str = "Visible";
 pub const FIELD_FILL: &str = "Fill";
 pub const FIELD_FILL_ALPHA: &str = "FillAlpha";

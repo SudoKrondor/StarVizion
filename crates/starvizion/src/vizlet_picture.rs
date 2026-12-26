@@ -99,7 +99,7 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
 
 /// The type-writer speed of a Text whose type-writer is on.
 fn typewriter_speed(engram: &Engram) -> Option<f64> {
-    let typing = matches!(engram.shape(), Shape::Text(_)) && on_off(engram, "TypeWriter");
+    let typing = engram.shape().text().is_some() && on_off(engram, "TypeWriter");
     typing.then(|| f64::from(number(engram, "TypeWriterSpeed")))
 }
 
@@ -155,7 +155,7 @@ fn pivot_at(engram: &Engram, anchor_at: Pos2) -> Pos2 {
     let bounds = match engram.shape() {
         Shape::Ellipse | Shape::Rectangle => Rect::from_center_size(Pos2::ZERO, box_size(engram)),
         // WHY: a text's box is known only once egui lays it out, so it turns where it is placed.
-        Shape::Text(_) => return anchor_at,
+        Shape::TextBox(_) | Shape::TextCanvas(_) => return anchor_at,
         shape => form(engram, shape).bounds(),
     };
     let (size, pivot) = (engram.anchors.size, engram.anchors.pivot());
@@ -191,7 +191,7 @@ fn layer(engram: &Engram, center: Pos2) -> Option<Layer> {
         }
         // WHY: a text's box is known only once egui lays it out, so its alignment places it at
         // the centre instead of its anchor (Krondor, 2026-12-11).
-        Shape::Text(text) => Primitive::Text {
+        Shape::TextBox(text) | Shape::TextCanvas(text) => Primitive::Text {
             anchor: center,
             alignment: text_alignment(text.alignment, text.grows),
             content: text.content.clone(),
@@ -310,7 +310,7 @@ fn form(engram: &Engram, shape: &Shape) -> Form {
             size: n("Size"),
             width_to_height: n("WidthToHeightRatio"),
         },
-        Shape::Ellipse | Shape::Rectangle | Shape::Text(_) => {
+        Shape::Ellipse | Shape::Rectangle | Shape::TextBox(_) | Shape::TextCanvas(_) => {
             unreachable!("Ellipse, Rectangle and Text are drawn as egui's own shapes")
         }
     }
@@ -604,7 +604,7 @@ mod tests {
 
     #[test]
     fn a_text_is_placed_at_the_centre_at_its_font_size() {
-        let label = engram("Text", Rgba::WHITE);
+        let label = engram("Text box", Rgba::WHITE);
         let layer = layer(&label, CENTER).unwrap();
         assert_eq!(
             layer.primitive,
@@ -622,99 +622,105 @@ mod tests {
 
     #[test]
     fn a_texts_box_is_the_window_or_its_wrap_width_placed_by_its_size_anchor() {
-        let mut label = engram("Text", Rgba::WHITE);
-        assert_eq!(
-            text_box(&label, 150.0, 16.0, 300.0),
-            (0.0, 300.0),
-            "the window"
-        );
-        assert_eq!(
-            text_box(&label, 250.0, 16.0, 300.0),
-            (100.0, 300.0),
-            "stopped at the window's edge"
-        );
-        for setting in label.settings_mut() {
-            if setting.name() == "WrapWidth" {
-                setting.set(SettingValue::Number(100.0)).unwrap();
+        for preset in ["Text box", "Text canvas"] {
+            let mut label = engram(preset, Rgba::WHITE);
+            assert_eq!(
+                text_box(&label, 150.0, 16.0, 300.0),
+                (0.0, 300.0),
+                "the window"
+            );
+            assert_eq!(
+                text_box(&label, 250.0, 16.0, 300.0),
+                (100.0, 300.0),
+                "stopped at the window's edge"
+            );
+            for setting in label.settings_mut() {
+                if setting.name() == "WrapWidth" {
+                    setting.set(SettingValue::Number(100.0)).unwrap();
+                }
             }
+            assert_eq!(text_box(&label, 150.0, 16.0, 300.0), (100.0, 200.0));
+            label.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
+            assert_eq!(
+                text_box(&label, 150.0, 16.0, 300.0),
+                (150.0, 250.0),
+                "its left edge on X"
+            );
+            assert_eq!(
+                text_box(&label, 299.0, 16.0, 300.0),
+                (284.0, 300.0),
+                "a letter still fits"
+            );
         }
-        assert_eq!(text_box(&label, 150.0, 16.0, 300.0), (100.0, 200.0));
-        label.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
-        assert_eq!(
-            text_box(&label, 150.0, 16.0, 300.0),
-            (150.0, 250.0),
-            "its left edge on X"
-        );
-        assert_eq!(
-            text_box(&label, 299.0, 16.0, 300.0),
-            (284.0, 300.0),
-            "a letter still fits"
-        );
     }
 
     #[test]
     fn left_centre_and_right_align_a_texts_lines_inside_its_box() {
-        let mut label = engram("Text", Rgba::WHITE);
-        for setting in label.settings_mut() {
-            if setting.name() == "WrapWidth" {
-                setting.set(SettingValue::Number(200.0)).unwrap();
+        for preset in ["Text box", "Text canvas"] {
+            let mut label = engram(preset, Rgba::WHITE);
+            for setting in label.settings_mut() {
+                if setting.name() == "WrapWidth" {
+                    setting.set(SettingValue::Number(200.0)).unwrap();
+                }
             }
-        }
-        let placed = |label: &Engram| {
-            let drawn = DrawnEngram {
-                engram: label.clone(),
-                x: 0.0,
-                y: 0.0,
-                rotation: 0.0,
+            let placed = |label: &Engram| {
+                let drawn = DrawnEngram {
+                    engram: label.clone(),
+                    x: 0.0,
+                    y: 0.0,
+                    rotation: 0.0,
+                };
+                let layer = drawn_layer(&drawn, Vec2::new(150.0, 100.0)).unwrap();
+                let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
+                    panic!("{:?}", layer.primitive);
+                };
+                (anchor.x, wrap)
             };
-            let layer = drawn_layer(&drawn, Vec2::new(150.0, 100.0)).unwrap();
-            let Primitive::Text { anchor, wrap, .. } = layer.primitive else {
-                panic!("{:?}", layer.primitive);
-            };
-            (anchor.x, wrap)
-        };
-        for (alignment, x) in [
-            (TextAlignment::Left, 50.0),
-            (TextAlignment::Center, 150.0),
-            (TextAlignment::Right, 250.0),
-        ] {
-            label.text_mut().unwrap().alignment = alignment;
-            assert_eq!(placed(&label), (x, 200.0), "{alignment:?}");
+            for (alignment, x) in [
+                (TextAlignment::Left, 50.0),
+                (TextAlignment::Center, 150.0),
+                (TextAlignment::Right, 250.0),
+            ] {
+                label.text_mut().unwrap().alignment = alignment;
+                assert_eq!(placed(&label), (x, 200.0), "{alignment:?}");
+            }
         }
     }
 
     #[test]
     fn a_texts_font_bold_italic_shadow_and_type_writer_reach_its_layer() {
-        let mut label = engram("Text", Rgba::WHITE);
-        label.text_mut().unwrap().font_family = Some("DejaVu Sans".to_owned());
-        for setting in label.settings_mut() {
-            let value = match setting.name() {
-                "Bold" | "Italic" | "TypeWriter" => SettingValue::OnOff(true),
-                "TypeWriterSpeed" => SettingValue::Number(30.0),
-                _ => continue,
+        for preset in ["Text box", "Text canvas"] {
+            let mut label = engram(preset, Rgba::WHITE);
+            label.text_mut().unwrap().font_family = Some("DejaVu Sans".to_owned());
+            for setting in label.settings_mut() {
+                let value = match setting.name() {
+                    "Bold" | "Italic" | "TypeWriter" => SettingValue::OnOff(true),
+                    "TypeWriterSpeed" => SettingValue::Number(30.0),
+                    _ => continue,
+                };
+                setting.set(value).unwrap();
+            }
+            label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
+            let layer = layer(&label, CENTER).unwrap();
+            let Primitive::Text { font, .. } = &layer.primitive else {
+                panic!("{:?}", layer.primitive);
             };
-            setting.set(value).unwrap();
+            let expected = TextFont {
+                family: Some("DejaVu Sans".to_owned()),
+                bold: true,
+                italic: true,
+            };
+            assert_eq!(*font, expected);
+            assert_eq!(
+                layer.shadow,
+                Some(Shadow {
+                    offset: Vec2::new(2.0, 2.0),
+                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 153),
+                })
+            );
+            assert_eq!(typewriter_speed(&label), Some(30.0));
+            assert_eq!(typewriter_speed(&engram("Rectangle", Rgba::WHITE)), None);
         }
-        label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
-        let layer = layer(&label, CENTER).unwrap();
-        let Primitive::Text { font, .. } = &layer.primitive else {
-            panic!("{:?}", layer.primitive);
-        };
-        let expected = TextFont {
-            family: Some("DejaVu Sans".to_owned()),
-            bold: true,
-            italic: true,
-        };
-        assert_eq!(*font, expected);
-        assert_eq!(
-            layer.shadow,
-            Some(Shadow {
-                offset: Vec2::new(2.0, 2.0),
-                color: Color32::from_rgba_unmultiplied(0, 0, 0, 153),
-            })
-        );
-        assert_eq!(typewriter_speed(&label), Some(30.0));
-        assert_eq!(typewriter_speed(&engram("Rectangle", Rgba::WHITE)), None);
     }
 
     #[test]

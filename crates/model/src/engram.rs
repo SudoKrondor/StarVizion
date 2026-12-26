@@ -11,8 +11,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    EngramId, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA,
-    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Preset, Rgba,
+    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Preset,
+    Rgba,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -48,7 +49,7 @@ pub struct Engram {
 }
 
 /// What an Engram draws, with the values a shape has that are not settings: points and text.
-/// The 15 shapes of D33 and the Text kind; Bitmap comes later.
+/// The 15 shapes of D33 and the two of the Text kind (D68); Bitmap comes later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
@@ -67,7 +68,11 @@ pub enum Shape {
     TickMarks,
     BracketCorners,
     Heart,
-    Text(Text),
+    /// A label: its words are typed on it, or driven.
+    TextBox(Text),
+    /// Text from a plugin: its words come only from a Synapse's Canvas formula, so its own are
+    /// always empty.
+    TextCanvas(Text),
 }
 
 /// The three kinds of shape (D33). Bitmap comes later.
@@ -110,10 +115,11 @@ pub struct Path {
     pub points: Vec<Point>,
 }
 
-/// A Text Engram is the text's formatting; its words are fixed here or filled by a Synapse's Text
-/// slot (D33). Its font size, bold, italic and type-writer effect are settings.
+/// What a Text box and a Text canvas have besides their settings, which are the same: the font size,
+/// bold, italic, the type-writer effect and the wrap width.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Text {
+    /// The words of a Text box. On a Text canvas they are empty, but in the copy a Synapse changes.
     pub content: String,
     /// `None` uses the bundled font.
     pub font_family: Option<String>,
@@ -294,7 +300,7 @@ pub struct AnchorError {
 
 impl Engram {
     /// A new Engram drawing `preset`'s shape with its starting settings and anchor. A Synapse can
-    /// change its Fill colour, and a Text's words; every other In Synapse switch is off.
+    /// change its Fill colour, and the words of a Text box or a Text canvas; every other In Synapse switch is off.
     pub fn new(name: &str, preset: &Preset, look: Look) -> Engram {
         let mut engram = Engram {
             id: EngramId::generate(),
@@ -340,11 +346,11 @@ impl Engram {
     }
 
     /// Whether it has a property called `name` that a Synapse can change: one of its look, a
-    /// setting of its shape, or a Text's words.
+    /// setting of its shape, or the words of a Text box (`Text`) or a Text canvas (`Canvas`).
     pub fn has_property(&self, name: &str) -> bool {
         LOOK_PROPERTIES.contains(&name)
             || self.setting(name).is_some()
-            || (name == FIELD_TEXT && self.is_text())
+            || self.words_property() == Some(name)
     }
 
     /// Whether the In Synapse switch of the property called `name` is on: the Synapses this
@@ -368,35 +374,51 @@ impl Engram {
         }
     }
 
-    fn is_text(&self) -> bool {
-        matches!(self.shape, Shape::Text(_))
+    /// The property a Synapse changes its words by; `None` for a shape without words.
+    fn words_property(&self) -> Option<&'static str> {
+        match self.shape {
+            Shape::TextBox(_) => Some(FIELD_TEXT),
+            Shape::TextCanvas(_) => Some(FIELD_CANVAS),
+            _ => None,
+        }
     }
 
     /// Switches to `preset`'s shape, settings and size anchor. The look stays (*Krondor,
     /// 2026-12-05*); the pivot follows the new size anchor again. The In Synapse switches of the
-    /// properties the new shape has too stay as they are, and a shape turned into a Text has
-    /// Text on.
+    /// properties the new shape has too stay as they are, and a shape turned into a Text box or a
+    /// Text canvas has its words on. Between those two everything stays but the words (D68).
     pub fn apply_preset(&mut self, preset: &Preset) {
-        let was_text = self.is_text();
+        let words_before = self.words_property();
+        let text_before = self.shape.text().cloned();
         self.shape = preset.shape();
         self.preset = preset.name().to_owned();
-        self.settings = preset.settings();
-        self.anchors = Anchors {
-            size: preset.size_anchor(),
-            pivot: None,
-        };
+        match (text_before, self.text_mut()) {
+            (Some(before), Some(text)) => {
+                let content = std::mem::take(&mut text.content);
+                *text = Text { content, ..before };
+            }
+            _ => {
+                self.settings = preset.settings();
+                self.anchors = Anchors {
+                    size: preset.size_anchor(),
+                    pivot: None,
+                };
+            }
+        }
         let mut kept = std::mem::take(&mut self.in_synapse);
         kept.retain(|name| self.has_property(name));
         self.in_synapse = kept;
-        if !was_text {
-            self.set_in_synapse(FIELD_TEXT, true);
+        if let Some(words) = self.words_property()
+            && words_before != Some(words)
+        {
+            self.set_in_synapse(words, true);
         }
     }
 
-    /// A Text Engram's words and formatting.
+    /// The words and formatting of a Text box or a Text canvas.
     pub fn text_mut(&mut self) -> Option<&mut Text> {
         match &mut self.shape {
-            Shape::Text(text) => Some(text),
+            Shape::TextBox(text) | Shape::TextCanvas(text) => Some(text),
             _ => None,
         }
     }
@@ -414,7 +436,7 @@ impl Shape {
     pub fn kind(&self) -> ShapeKind {
         match self {
             Shape::Line(_) | Shape::Path(_) => ShapeKind::Points,
-            Shape::Text(_) => ShapeKind::Text,
+            Shape::TextBox(_) | Shape::TextCanvas(_) => ShapeKind::Text,
             Shape::Ellipse
             | Shape::Rectangle
             | Shape::Triangle
@@ -428,6 +450,14 @@ impl Shape {
             | Shape::TickMarks
             | Shape::BracketCorners
             | Shape::Heart => ShapeKind::Formula,
+        }
+    }
+
+    /// The words and formatting of a Text box or a Text canvas.
+    pub fn text(&self) -> Option<&Text> {
+        match self {
+            Shape::TextBox(text) | Shape::TextCanvas(text) => Some(text),
+            _ => None,
         }
     }
 }
@@ -856,7 +886,8 @@ mod tests {
             engram.properties_in_synapse().map(str::to_owned).collect()
         };
         assert_eq!(on("Star"), ["Colour"]);
-        assert_eq!(on("Text"), ["Colour", "Text"]);
+        assert_eq!(on("Text box"), ["Colour", "Text"]);
+        assert_eq!(on("Text canvas"), ["Canvas", "Colour"]);
     }
 
     #[test]
@@ -877,11 +908,55 @@ mod tests {
         engram.apply_preset(Preset::named("Circle").unwrap());
         assert_eq!(on(&engram), ["Colour", "FillAlpha", "Width"]);
         engram.set_in_synapse("Colour", false);
-        engram.apply_preset(Preset::named("Text").unwrap());
+        engram.apply_preset(Preset::named("Text box").unwrap());
         assert_eq!(on(&engram), ["FillAlpha", "Text"]);
         engram.set_in_synapse("Text", false);
-        engram.apply_preset(Preset::named("Text").unwrap());
-        assert_eq!(on(&engram), ["FillAlpha"], "it was a Text already");
+        engram.apply_preset(Preset::named("Text box").unwrap());
+        assert_eq!(on(&engram), ["FillAlpha"], "it was a Text box already");
+    }
+
+    #[test]
+    fn a_text_box_turned_into_a_canvas_keeps_everything_but_its_words() {
+        let look = Look::solid(Rgba::WHITE);
+        let mut engram = Engram::new("Label", Preset::named("Text box").unwrap(), look);
+        let text = engram.text_mut().unwrap();
+        text.content = "Hello".to_owned();
+        text.font_family = Some("DejaVu Sans".to_owned());
+        text.alignment = TextAlignment::Left;
+        text.grows = TextGrowth::Up;
+        for setting in engram.settings_mut() {
+            match setting.name() {
+                "FontSize" => setting.set(SettingValue::Number(30.0)).unwrap(),
+                "Bold" => setting.set(SettingValue::OnOff(true)).unwrap(),
+                "WrapWidth" => setting.set_formula("VizletWidth / 2").unwrap(),
+                _ => {}
+            }
+        }
+        engram.anchors.size = Anchor::new(-1.0, 0.0).unwrap();
+        engram.set_in_synapse("FontSize", true);
+        let label = engram.clone();
+
+        engram.apply_preset(Preset::named("Text canvas").unwrap());
+
+        let on: Vec<&str> = engram.properties_in_synapse().collect();
+        assert_eq!(on, ["Canvas", "Colour", "FontSize"]);
+        assert!(!engram.has_property("Text"));
+        assert_eq!(engram.settings, label.settings);
+        assert_eq!(engram.anchors, label.anchors);
+        let expected = Text {
+            content: String::new(),
+            ..label.shape.text().unwrap().clone()
+        };
+        assert_eq!(engram.shape(), &Shape::TextCanvas(expected.clone()));
+
+        engram.apply_preset(Preset::named("Text box").unwrap());
+        let content = "Text".to_owned();
+        let back = Text {
+            content,
+            ..expected
+        };
+        assert_eq!(engram.shape(), &Shape::TextBox(back));
+        assert_eq!(engram.settings, label.settings);
     }
 
     #[test]
@@ -1012,7 +1087,7 @@ mod tests {
     fn a_shadow_is_saved_only_when_there_is_one_and_old_files_load_without() {
         let mut engram = Engram::new(
             "Chat",
-            Preset::named("Text").unwrap(),
+            Preset::named("Text box").unwrap(),
             Look::solid(Rgba::WHITE),
         );
         let plain = serde_json::to_value(&engram).unwrap();

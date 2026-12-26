@@ -183,8 +183,8 @@ pub fn source_signal(ui: &mut Ui, signal: &SourceSignal) -> Option<SourceEdit> {
             });
         });
         ui.weak(
-            "\"Author: message\", oldest first, one to a line. Wire it to a Synapse's Text with a \
-             Text Engram, and set the Engram's lines to grow up, for a chat box.",
+            "\"Author: message\", oldest first, one to a line. Wire it to a Synapse's Canvas with a \
+             Text canvas, and set the Engram's lines to grow up, for a chat box.",
         );
     } else if signal.is_age() {
         ui.weak(

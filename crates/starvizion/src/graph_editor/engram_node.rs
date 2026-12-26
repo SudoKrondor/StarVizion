@@ -13,6 +13,7 @@ use super::{Edits, Viewer};
 use crate::engram_rows::{EngramRows, Place};
 use crate::graph_view::{GraphNode, Source};
 use crate::pieces::PieceLook;
+use crate::synapse_rows;
 
 /// How wide what the node holds is (the mockup's).
 const WIDTH: f32 = 360.0;
@@ -52,6 +53,11 @@ impl Viewer<'_> {
         if engram != before {
             self.library.insert_engram(engram.clone());
             self.edits.items.push(Item::Engram(engram));
+            let cleared =
+                synapse_rows::clear_canvas_on_shape_change(self.graph, self.library, &before);
+            self.edits
+                .items
+                .extend(cleared.into_iter().map(Item::Synapse));
         }
         look
     }
@@ -155,7 +161,9 @@ pub fn section_id(vizlet: starvizion_model::VizletId, node: NodeId, section: Sec
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Event, Id, Key, Pos2, Rect};
-    use starvizion_model::{LOOK_PROPERTIES, PRESETS, Preset};
+    use starvizion_model::{
+        Endpoint, FIELD_CANVAS, FIELD_TEXT, LOOK_PROPERTIES, PRESETS, Port, Preset, Shape, Synapse,
+    };
 
     use super::super::tests::Bench;
     use super::super::{NewNode, edit_node};
@@ -373,6 +381,7 @@ mod tests {
             let settings = engram.settings().iter().map(|setting| setting.name());
             for property in look
                 .chain(settings)
+                .chain([FIELD_TEXT, FIELD_CANVAS])
                 .filter(|name| engram.has_property(name) && !name.starts_with("TypeWriter"))
             {
                 let id = engram_rows::switch_id(&engram, Place::Node, property);
@@ -407,5 +416,55 @@ mod tests {
                 assert!(box_rect(&bench, node, label).is_some(), "{label}");
             }
         }
+    }
+
+    /// Where `words` is drawn, on screen.
+    fn drawn_at(bench: &mut Bench, words: &str) -> Pos2 {
+        let (_, output) = bench.frame_as(Vec::new(), |_| {});
+        let found = output
+            .shapes
+            .iter()
+            .rev()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == words => {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            });
+        found.unwrap_or_else(|| panic!("{words} is not drawn"))
+    }
+
+    #[test]
+    fn picking_text_box_for_a_canvas_on_its_node_clears_the_canvas_formula() {
+        let (mut bench, node) = bench("Text canvas");
+        let mut synapse = Synapse::new("Chat");
+        let object = synapse.add_object();
+        synapse.slots.set_formula(FIELD_CANVAS, Some("\"o7\""));
+        let id = synapse.id();
+        bench.library.insert_synapse(synapse);
+        let graph = &mut bench.document.vizlet.graph;
+        let far = starvizion_model::GraphPosition { x: 900.0, y: 0.0 };
+        let kind = NodeKind::Synapse(id);
+        let to = graph.add_node(kind, far, &bench.library).unwrap();
+        let from = Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let to = Endpoint {
+            node: to,
+            port: Port::Pin(object),
+        };
+        graph.connect(from, to, &bench.library).unwrap();
+        bench.frame(Vec::new());
+
+        let list = drawn_at(&mut bench, "Text canvas");
+        bench.click_screen(list);
+        bench.frame(Vec::new());
+        let entry = drawn_at(&mut bench, "Text box");
+        bench.click_screen(entry);
+
+        assert!(matches!(engram(&bench, node).shape(), Shape::TextBox(_)));
+        let synapse = bench.library.synapse(id).unwrap();
+        assert_eq!(synapse.slots.formula(FIELD_CANVAS), None);
     }
 }

@@ -553,8 +553,17 @@ impl GraphEditor {
                 edits.items.push(Item::Vizlet(document.vizlet.clone()));
             }
         }
+        let engram_before = match &item {
+            Item::Engram(after) => library.engram(after.id()).cloned(),
+            _ => None,
+        };
         insert_item(library, item.clone());
         edits.items.push(item);
+        if let Some(before) = engram_before {
+            let graph = &document.vizlet.graph;
+            let cleared = synapse_rows::clear_canvas_on_shape_change(graph, library, &before);
+            edits.items.extend(cleared.into_iter().map(Item::Synapse));
+        }
         // WHY: an Engram input removed here takes its rows with it, as × on its notch does.
         let mut rows = Edits::default();
         document.drop_rows_without_engram(library, &mut rows);

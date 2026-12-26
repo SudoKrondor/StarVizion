@@ -113,7 +113,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 **A shape is a formula with settings.** The shape is a path its formula draws, and the formula reads the shape's named **settings**: an Ellipse's Width and Height, a Polygon's number of Sides, a Text's font and type-writer effect. There is no generic size, width or height: an Engram is not a box, and its settings say how big it is. Settings are in logical pixels (they follow the OS display scaling). A Synapse drives a setting by name (`Width = Throttle * 200`), so a horizontal bar, a Rectangle 10 high and 0 wide anchored at its left end, grows as the axis moves. *Alan, 2026-12-06.*
 
-**Shape kinds:** Points/Line (Line is strictly two points, Start and End; Path is a line through any number of points, closed or not), Formula (StarCalc, see [Parametric Primitive](#parametric-primitive)), Text and, later, Bitmap. A **Text Engram is the text's formatting** (font, colour, effects, alignment); a fixed label is a Text Engram with fixed words, and live text reaches it through a Synapse's Text slot from a text Signal.
+**Shape kinds:** Points/Line (Line is strictly two points, Start and End; Path is a line through any number of points, closed or not), Formula (StarCalc, see [Parametric Primitive](#parametric-primitive)), Text and, later, Bitmap. Text has two shapes (*since 2026-12-25, Refactor slice 10*): a **Text box** is a label, its words typed on it or driven by a Synapse's Text row; a **Text canvas** has only the formatting (font, colour, effects, alignment), and its words come from a Synapse's Canvas row.
 
 **The shape picker is a library of presets.** It lists the shapes and the familiar names as presets that set a shape's values: Circle is an Ellipse with equal sides, Hexagon a Polygon with 6 sides, Chevron an Arrow with no shaft, Ring an Arc (*Alan, 2026-12-06*). Picking one puts the formula that draws it, and its settings, into the Engram. Users see that every shape is a formula without having to write one; an advanced user can change the formula, as with After Effects expressions. The shapes and their settings are listed in [Shape Presets](#shape-presets). A bar is a Rectangle: there is no Bar type. Moving single points of a shape from a Synapse comes later.
 
@@ -172,7 +172,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 | Tick marks | `Count` 9, `Radius` 40, `TickLength` 6, `Thickness` 2, `StartAngle` 135, `Sweep` 270 (a gauge) |
 | Bracket corners | `Width` 60, `Height` 40, `CornerArmLength` 10, `Thickness` 2 |
 | Heart | `Size` 30, `WidthToHeightRatio` 1 |
-| Text | `FontSize` 16, `Bold` off, `Italic` off, `TypeWriter` off, `TypeWriterSpeed` 20 (characters a second); its words, font family and alignment are set on the Engram |
+| Text box, Text canvas | `FontSize` 16, `Bold` off, `Italic` off, `TypeWriter` off, `TypeWriterSpeed` 20 (characters a second); the font family and alignment, and a Text box's words, are set on the Engram |
 
 The familiar names change only what differs: **Circle** (an Ellipse), **Square** (a Rectangle), **Rounded rectangle** (60 × 30, corner radius 8), **Capsule** (60 × 20, corner radius 10), **Bar** (a Rectangle 100 × 10, its size anchor at the middle of its left edge, so it grows to the right), **Equal-sided triangle** (height 35), **Right triangle** (top point position −1), **Diamond** (4 sides, 30 wide), **Hexagon** (a Polygon), **Parallelogram** (both widths 50, top offset 15), **Curve** (bend 20), **Dashed line**, **Polyline** (a Path), **Closed outline**, **Half circle** (start 180, sweep 180), **Ring** (sweep 360), **Pie wedge** (start 270, sweep 90, thickness 20), **Arc band** (sweep 120, thickness 10), **X** (a Cross at 45) and **Chevron** (an Arrow with no shaft). Every other preset starts with its size anchor at the centre. Counts (`Sides`, `PointCount`, `Count`) are stored as numbers and rounded when drawn, at least 3 sides or points. A new Engram's look is filled, fully opaque, shown, with an outline thickness of 2 and no effects.
 
@@ -238,7 +238,7 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
 
 ### Text Properties
 
-*For 0.5: Text becomes **Text box** and **Text canvas** (slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)), the type-writer goes to Kinesis (slice 11) and the drop shadow to Glia (slice 15). Fonts, wrapping, alignment and Lines grow stand for both.*
+*Since 2026-12-25 (Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)) there are two shapes for text, **Text box** and **Text canvas**. What follows says "a Text" for both; only a Text box has words of its own. For 0.5 the type-writer goes to Kinesis (slice 11) and the drop shadow to Glia (slice 15). Fonts, wrapping, alignment and Lines grow stand for both.*
 
 *D33, 2026-12-06:* a Text Engram is the text's formatting; its words are fixed, or filled by a Synapse's Text slot from a text Signal. Alan adds a **type-writer effect** (on/off, with a speed).
 

@@ -7,9 +7,9 @@
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Engram, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_TEXT,
-    FIELD_VISIBLE, FIELD_X, FIELD_Y, SettingValue, Slots, Synapse, ValueType,
+    Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION,
+    FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, SettingValue, Slots, Synapse, ValueType,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, LocalError, NameError,
@@ -47,8 +47,10 @@ pub enum FieldKind {
     Colour,
     Glow,
     Opacity,
-    /// A Text Engram's words; no other shape has it.
+    /// A Text box's words; no other shape has it.
     Text,
+    /// A Text canvas's words; no other shape has it.
+    Canvas,
     Visible,
     Fill,
     FillAlpha,
@@ -93,6 +95,7 @@ impl FieldKind {
             FieldKind::Glow => FIELD_GLOW,
             FieldKind::Opacity => FIELD_OPACITY,
             FieldKind::Text => FIELD_TEXT,
+            FieldKind::Canvas => FIELD_CANVAS,
             FieldKind::Visible => FIELD_VISIBLE,
             FieldKind::Fill => FIELD_FILL,
             FieldKind::FillAlpha => FIELD_FILL_ALPHA,
@@ -117,6 +120,7 @@ pub fn engram_fields<'a>(engrams: impl IntoIterator<Item = &'a Engram>) -> Vec<E
         (FieldKind::Glow, Number),
         (FieldKind::Opacity, Number),
         (FieldKind::Text, Text),
+        (FieldKind::Canvas, Text),
         (FieldKind::Visible, Boolean),
         (FieldKind::Fill, Boolean),
         (FieldKind::FillAlpha, Number),

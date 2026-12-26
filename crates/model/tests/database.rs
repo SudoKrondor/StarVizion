@@ -355,6 +355,7 @@ fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
                  FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
              ) STRICT;
              UPDATE nodes SET rows_view = 'usual';
+             UPDATE engrams SET shape = 'text', preset = 'Text' WHERE shape = 'text_box';
              DROP TABLE replaced_signals;
              DROP TABLE replaced_devices;
              ALTER TABLE device_nodes DROP COLUMN replacement;
@@ -480,7 +481,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
         let look = Look::solid(Rgba::WHITE);
         Engram::new(name, Preset::named(name).unwrap(), look)
     };
-    let (bar, text, loose) = (engram("Bar"), engram("Text"), engram("Star"));
+    let (bar, text, loose) = (engram("Bar"), engram("Text box"), engram("Star"));
     let (mut size, inputs, size_object) = synapse_with("Size", &["Wide", "Speed", "Turn"]);
     let second_object = size.add_object();
     let slots = &mut size.slots;
@@ -554,7 +555,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let on =
         |engram: usize| -> Vec<&str> { upgraded.engrams[engram].properties_in_synapse().collect() };
     assert_eq!(on(0), ["Colour", "Fill", "Height", "Width"]);
-    assert_eq!(on(1), ["Colour", "Fill", "Text"], "a Text has no Width");
+    assert_eq!(on(1), ["Colour", "Fill", "Text"], "a Text box has no Width");
     assert_eq!(on(2), ["Colour"], "it reaches no Synapse");
     assert_eq!(upgraded.vizlet.graph, kept, "the outputs' wires went");
     let after = &upgraded.synapses[0];
@@ -566,6 +567,42 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let typed = after.slots.rotation.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
+}
+
+/// Layout 6: there was one Text shape, which a Synapse's Text row drives.
+#[test]
+fn a_text_of_layout_6_becomes_a_text_box_with_its_words_and_its_row() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    let mut label = whole.engrams[0].clone();
+    label.apply_preset(Preset::named("Text box").unwrap());
+    label.text_mut().unwrap().content = "Fuel".to_owned();
+    whole.engrams[0] = label;
+    whole.synapses[0].slots.text = Some("\"Low\"".to_owned());
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "UPDATE engrams SET shape = 'text', preset = 'Text';
+             DELETE FROM upgrades WHERE name > '0007';",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
+}
+
+#[test]
+fn a_text_canvas_is_saved_without_words() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    whole.engrams[0].apply_preset(Preset::named("Text canvas").unwrap());
+    let blank = whole.clone();
+    whole.engrams[0].text_mut().unwrap().content = "stray".to_owned();
+    save(&path, &[&whole]);
+    assert_eq!(read(&path, &whole), blank);
 }
 
 /// Layout 5: the size fed inputs of its own on three rows, and Signals sat on no row.

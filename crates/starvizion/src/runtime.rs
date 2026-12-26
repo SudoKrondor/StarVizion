@@ -961,7 +961,7 @@ mod tests {
     #[test]
     fn a_chat_history_fills_a_text_with_the_nodes_latest_lines() {
         let mut bench = Bench::new();
-        let preset = Preset::named("Text").unwrap();
+        let preset = Preset::named("Text box").unwrap();
         let engram = Engram::new("Chat box", preset, Look::solid(Rgba::WHITE));
         let text = engram.id();
         bench.library.insert_engram(engram);
@@ -1003,9 +1003,151 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_history_fills_a_canvas_with_the_nodes_latest_lines() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text canvas").unwrap();
+        let engram = Engram::new("Chat box", preset, Look::solid(Rgba::WHITE));
+        let text = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(text));
+        let mut synapse = changer("Chat box");
+        let input = synapse.add_input("ChatHistory", ValueType::Text);
+        synapse.slots.set_formula("Canvas", Some("ChatHistory"));
+        let node = bench.synapse(&synapse);
+        let mut history = SourceSignal::new("youtube", "chat.history");
+        history.history_lines = std::num::NonZeroU8::new(2);
+        let source = bench.add(NodeKind::Source(history));
+        bench.wire((source, Port::Fixed), (node, Port::Pin(input)));
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let drawn = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
+                panic!("not text: {:?}", picture.layers[0].primitive);
+            };
+            content.clone()
+        };
+
+        for (author, words) in [("Ann", "hi"), ("Bo", "o7"), ("Cy", "gg")] {
+            let message = ChatMessage::Chat {
+                author: author.to_owned(),
+                text: words.to_owned(),
+            };
+            bench.feed.receive(message, bench.now);
+            bench.frame();
+        }
+        assert_eq!(
+            drawn(&bench),
+            "Bo: o7\nCy: gg",
+            "the node's two latest lines"
+        );
+        assert!(!bench.ticks(), "a history changes only when a line comes");
+    }
+
+    #[test]
+    fn typed_words_never_reach_a_canvas_and_a_canvas_without_a_formula_is_blank() {
+        let mut bench = Bench::new();
+        let mut text = |preset: &str| {
+            let look = Look::solid(Rgba::WHITE);
+            let engram = Engram::new(preset, Preset::named(preset).unwrap(), look);
+            let id = engram.id();
+            bench.library.insert_engram(engram);
+            bench.add(NodeKind::Engram(id))
+        };
+        let (label, canvas) = (text("Text box"), text("Text canvas"));
+        let mut synapse = changer("Both");
+        synapse.add_object();
+        synapse.slots.text = Some("engram.Text + \"!\"".to_owned());
+        let node = bench.synapse(&synapse);
+        for (from, &object) in [label, canvas].into_iter().zip(synapse.objects()) {
+            bench.wire((from, Port::Fixed), (node, Port::Pin(object)));
+        }
+        let changed = bench.neuronode(true);
+        bench.draw(node, changed);
+        let straight = bench.neuronode(true);
+        for from in [label, canvas] {
+            bench.draw(from, straight);
+        }
+        bench.layers(vec![changed, straight]);
+        let words = |bench: &Bench| -> Vec<String> {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let mut words: Vec<String> = (picture.layers.iter())
+                .map(|layer| match &layer.primitive {
+                    Primitive::Text { content, .. } => content.clone(),
+                    other => panic!("not text: {other:?}"),
+                })
+                .collect();
+            words.sort();
+            words
+        };
+
+        bench.frame();
+        assert_eq!(words(&bench), ["", "", "Text", "Text!"]);
+
+        bench.edit_synapse(node, |synapse| {
+            synapse.slots.set_formula("Canvas", Some("\"o7\""));
+        });
+        bench.frame();
+        assert_eq!(words(&bench), ["", "Text", "Text!", "o7"]);
+    }
+
+    #[test]
+    fn a_later_synapse_builds_on_the_canvas_of_an_earlier_one() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text canvas").unwrap();
+        let engram = Engram::new("Chat", preset, Look::solid(Rgba::WHITE));
+        let canvas = NodeKind::Engram(engram.id());
+        bench.library.insert_engram(engram);
+        let mut from = bench.add(canvas);
+        for formula in ["\"o7\"", "engram.Canvas + \"!\""] {
+            let mut synapse = changer("Words");
+            synapse.slots.set_formula("Canvas", Some(formula));
+            let node = bench.synapse(&synapse);
+            let object = Port::Pin(synapse.objects()[0]);
+            bench.wire((from, Port::Fixed), (node, object));
+            from = node;
+        }
+        let layer = bench.neuronode(true);
+        bench.draw(from, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let Primitive::Text { content, .. } = &picture.layers[0].primitive else {
+            panic!("not text: {:?}", picture.layers[0].primitive);
+        };
+        assert_eq!(content, "o7!");
+    }
+
+    #[test]
+    fn a_canvas_switched_off_is_blank_and_its_kept_formula_is_no_problem() {
+        for on in [true, false] {
+            let mut bench = Bench::new();
+            let preset = Preset::named("Text canvas").unwrap();
+            let mut engram = Engram::new("Chat", preset, Look::solid(Rgba::WHITE));
+            engram.set_in_synapse("Canvas", on);
+            let canvas = NodeKind::Engram(engram.id());
+            bench.library.insert_engram(engram);
+            let canvas = bench.add(canvas);
+            let mut synapse = changer("Chat");
+            let typed = "ChatMessage + \"!\"";
+            synapse.slots.set_formula("Canvas", Some(typed));
+            let node = bench.synapse(&synapse);
+            let object = Port::Pin(synapse.objects()[0]);
+            bench.wire((canvas, Port::Fixed), (node, object));
+            let layer = bench.neuronode(true);
+            bench.draw(node, layer);
+            bench.layers(vec![layer]);
+            bench.frame();
+            assert_eq!(bench.problems().len(), usize::from(on));
+        }
+    }
+
+    #[test]
     fn a_chat_line_is_drawn_as_text_and_a_super_chat_takes_its_place_and_stands_out() {
         let mut bench = Bench::new();
-        let preset = Preset::named("Text").unwrap();
+        let preset = Preset::named("Text box").unwrap();
         let engram = Engram::new("Chat", preset, Look::solid(Rgba::WHITE));
         let text = engram.id();
         bench.library.insert_engram(engram);
@@ -1331,7 +1473,7 @@ mod tests {
     #[test]
     fn a_type_writer_text_types_its_words_drawing_every_frame_until_done() {
         let mut bench = Bench::new();
-        let preset = Preset::named("Text").unwrap();
+        let preset = Preset::named("Text box").unwrap();
         let mut engram = Engram::new("Typed", preset, Look::solid(Rgba::WHITE));
         engram.text_mut().unwrap().content = "o7 Cmdr".to_owned();
         for setting in engram.settings_mut() {

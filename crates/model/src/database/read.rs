@@ -558,12 +558,8 @@ impl Place<'_> {
                     })
                 }
                 words::PATH => Shape::Path(Path { points }),
-                words::TEXT => Shape::Text(Text {
-                    content: row.get(2)?,
-                    font_family: row.get(3)?,
-                    alignment: word(row, 4)?,
-                    grows: word(row, 5)?,
-                }),
+                words::TEXT_BOX => Shape::TextBox(text(row, row.get(2)?)?),
+                words::TEXT_CANVAS => Shape::TextCanvas(text(row, String::new())?),
                 plain => words::plain_shape(plain).ok_or_else(|| unknown_word(plain))?,
             })
         })
@@ -612,6 +608,17 @@ impl Place<'_> {
             })
         })
     }
+}
+
+/// The formatting of a Text box or a Text canvas in a `row` of the shape's columns, with the words
+/// `content`.
+fn text(row: &Row<'_>, content: String) -> Result<Text, RowError> {
+    Ok(Text {
+        content,
+        font_family: row.get(3)?,
+        alignment: word(row, 4)?,
+        grows: word(row, 5)?,
+    })
 }
 
 pub(super) fn one<T>(

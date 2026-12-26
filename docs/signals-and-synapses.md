@@ -286,8 +286,10 @@ no input pins. A Synapse is where it is moved and changed:
 | Number | the value | 0 or 1 | refused | refused |
 | On/off | on above 0 | on while pressed | refused | refused |
 | Colour | from the Engram's colour (−1) to the picked one (1) | the picked colour while pressed | refused | the colour |
-| Text | the number with two decimals | "on" or "off" | the text | refused |
+| Text, Canvas | the number with two decimals | "on" or "off" | the text | refused |
 
+- **Text and Canvas** (*Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)*). A Text box has a Text row, a Text canvas a Canvas
+  row. The Canvas row starts empty, and without a formula the canvas draws nothing. Switched off, it keeps a typed formula.
 - **Formula names.** Inside a formula, the Synapse's inputs and Variables are plain names (`Axis1`).
   `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`, `engram.Width`), whether its
   switch is on or not. Examples: `X = Axis1`; `Width = Throttle * 200`;

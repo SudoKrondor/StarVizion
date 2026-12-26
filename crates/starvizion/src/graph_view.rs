@@ -971,10 +971,10 @@ fn nib_of(graph: &Graph, from: Endpoint, library: &Library) -> Nib {
     }
 }
 
-/// The preset the Engram's shape was picked as, and a Text's words.
+/// The preset the Engram's shape was picked as, and a Text box's words.
 fn engram_summary(engram: &Engram) -> String {
     match engram.shape() {
-        Shape::Text(text) => format!("Text \"{}\"", text.content),
+        Shape::TextBox(text) => format!("{} \"{}\"", engram.preset(), text.content),
         _ => engram.preset().to_owned(),
     }
 }

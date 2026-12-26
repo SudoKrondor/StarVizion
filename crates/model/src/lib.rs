@@ -65,10 +65,10 @@ pub use source::{
     SHOWING_SECONDS, SourceField, SourceSignal, YOUTUBE, data_source,
 };
 pub use synapse::{
-    FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_TEXT,
-    FIELD_VISIBLE, FIELD_X, FIELD_Y, Local, PinId, RowInput, SettingSlot, Slots, Synapse,
-    SynapsePin, Units, ValueInput, ValueType,
+    FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION,
+    FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, Local, PinId, RowInput, SettingSlot, Slots,
+    Synapse, SynapsePin, Units, ValueInput, ValueType,
 };
 pub use vizlet::{
     CaptureBackground, GameModeId, ModeVisibility, Vizlet, WindowPosition, WindowSettings,

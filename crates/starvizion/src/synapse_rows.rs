@@ -14,11 +14,11 @@
 use std::collections::HashSet;
 
 use starvizion_model::{
-    Endpoint, Engram, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OPACITY,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_ROTATION,
-    FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, Graph, Library, NodeId, NodeKind, Paint, PinId,
-    PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput,
-    ValueType,
+    Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA,
+    FIELD_GLOW, FIELD_OPACITY, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_TEXT, FIELD_VISIBLE, FIELD_X, FIELD_Y, Graph, Library,
+    NodeId, NodeKind, Paint, PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape,
+    Synapse, Units, ValueInput, ValueType,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -118,7 +118,7 @@ impl PropertyRow {
     }
 }
 
-/// The rows for the Engrams reaching a Synapse: the place, the fill's colour and a Text's words
+/// The rows for the Engrams reaching a Synapse: the place, the fill's colour and the words
 /// first, then the rest in the order formulas list them, each a property at least one of the
 /// Engrams takes ([`engram_takes`]). None without an Engram (D48, answer 6b).
 pub fn property_rows(synapse: &Synapse, engrams: &[&Engram]) -> Vec<PropertyRow> {
@@ -126,7 +126,7 @@ pub fn property_rows(synapse: &Synapse, engrams: &[&Engram]) -> Vec<PropertyRow>
         FIELD_X => 0,
         FIELD_Y => 1,
         FIELD_COLOUR => 2,
-        FIELD_TEXT => 3,
+        FIELD_TEXT | FIELD_CANVAS => 3,
         FIELD_GLOW => 4,
         FIELD_OPACITY => 5,
         FIELD_ROTATION => 6,
@@ -237,9 +237,11 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
         },
         FIELD_OUTLINE_ALPHA => number(look.outline_alpha),
         FIELD_TEXT => match engram.shape() {
-            Shape::Text(text) => format!("\"{}\"", text.content),
+            Shape::TextBox(text) => format!("\"{}\"", text.content),
             _ => return None,
         },
+        // WHY: a Text canvas has no words of its own; without a formula it draws nothing (D68).
+        FIELD_CANVAS => "empty".to_owned(),
         setting => match engram.setting(setting)? {
             SettingValue::Number(value) => number(value),
             SettingValue::OnOff(on) => on_off(on),
@@ -590,7 +592,8 @@ fn row_reading(synapse: &Synapse, input: &ValueInput, rows: &[String]) -> Option
 /// what is plugged onto it and its wires (D48, D66): when an Engram leaves a Synapse or switches a
 /// property off, nothing stays wired to a row that is no longer shown. A row another Engram still
 /// takes stays. A formula typed on a row goes only when a switch took the row away: without its
-/// Engram it waits for the next one. Returns every Synapse changed, already in the library.
+/// Engram it waits for the next one. One typed for a Text canvas also stays while its switch is
+/// off (D68). Returns every Synapse changed, already in the library.
 pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec<Synapse> {
     let synapses: Vec<NodeId> = graph
         .nodes()
@@ -615,7 +618,7 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
                 formulas
                     .into_iter()
                     .map(|(field, _)| field)
-                    .filter(|field| switched_off(field)),
+                    .filter(|&field| field != FIELD_CANVAS && switched_off(field)),
             )
             .map(str::to_owned)
             .collect();
@@ -623,13 +626,73 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
             continue;
         }
         let shown = shown_fields(&synapse, &engrams);
+        let canvas = (gone.contains(FIELD_CANVAS) && switched_off(FIELD_CANVAS))
+            .then(|| typed_formula(&synapse, FIELD_CANVAS))
+            .flatten();
         for field in gone {
             clear_row(graph, &mut synapse, node, &field, &shown);
+        }
+        if let Some(formula) = canvas {
+            synapse.slots.set_formula(FIELD_CANVAS, Some(&formula));
         }
         library.insert_synapse(synapse.clone());
         changed.push(synapse);
     }
     changed
+}
+
+/// The formula of the row driving `field` if it was typed by hand, not made for its first Signal.
+fn typed_formula(synapse: &Synapse, field: &str) -> Option<String> {
+    let formula = synapse.slots.formula(field)?;
+    let made = synapse.slots.row(field).next().and_then(|row| {
+        let input = input_of(synapse, row.input)?;
+        made_from(field, input, row.inverted, formula)
+    });
+    made.is_none().then(|| formula.to_owned())
+}
+
+/// Empties the Canvas formula of every Synapse that `before`, an Engram just edited, reaches, if
+/// its shape went from a Text box to a Text canvas or back (D68). A Synapse another Text canvas
+/// reaches keeps it. Returns every Synapse changed, already in the library.
+pub fn clear_canvas_on_shape_change(
+    graph: &Graph,
+    library: &mut Library,
+    before: &Engram,
+) -> Vec<Synapse> {
+    let id = before.id();
+    let Some(after) = library.engram(id) else {
+        return Vec::new();
+    };
+    let switched = matches!(
+        (before.shape(), after.shape()),
+        (Shape::TextBox(_), Shape::TextCanvas(_)) | (Shape::TextCanvas(_), Shape::TextBox(_))
+    );
+    if !switched {
+        return Vec::new();
+    }
+    let mut changed = Vec::new();
+    for node in graph.nodes() {
+        let Ok(mut synapse) = synapse_at(graph, library, node.id) else {
+            continue;
+        };
+        if synapse.slots.formula(FIELD_CANVAS).is_none()
+            || !loses_its_canvas(&engrams_reaching(graph, node.id, library), id)
+        {
+            continue;
+        }
+        synapse.slots.set_formula(FIELD_CANVAS, None);
+        library.insert_synapse(synapse.clone());
+        changed.push(synapse);
+    }
+    changed
+}
+
+/// Whether the Engram `switched` is among `engrams` and no other one is a Text canvas.
+fn loses_its_canvas(engrams: &[&Engram], switched: EngramId) -> bool {
+    engrams.iter().any(|engram| engram.id() == switched)
+        && !engrams
+            .iter()
+            .any(|engram| engram.id() != switched && engram.has_property(FIELD_CANVAS))
 }
 
 /// Whether `formula` reads `name`.
@@ -888,7 +951,7 @@ mod tests {
 
     #[test]
     fn a_text_engrams_text_row_comes_after_colour() {
-        let bench = bench(&[("Chat", "Text"), ("Box", "Rectangle")]);
+        let bench = bench(&[("Chat", "Text box"), ("Box", "Rectangle")]);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
         assert_eq!(&fields[..4], ["X", "Y", "Colour", "Text"]);
@@ -988,7 +1051,7 @@ mod tests {
 
     #[test]
     fn a_text_row_takes_a_number_and_a_button_as_words() {
-        let mut bench = bench(&[("Chat", "Text")]);
+        let mut bench = bench(&[("Chat", "Text box")]);
         let synapse = bench.plug("Text", bench.axis, "Axis1").unwrap();
         assert_eq!(synapse.slots.text.as_deref(), Some("format(Axis1, 2)"));
         bench.unplug("Text", 0);
@@ -1066,7 +1129,7 @@ mod tests {
 
     #[test]
     fn a_chat_line_and_its_author_on_the_text_row_make_one_text() {
-        let mut bench = bench(&[("Chat", "Text")]);
+        let mut bench = bench(&[("Chat", "Text box")]);
         let (author, message) = (bench.chat("chat.author"), bench.chat("chat.message"));
         bench.plug("Text", author, "ChatAuthor").unwrap();
         bench.plug("Text", message, "ChatMessage").unwrap();
@@ -1182,7 +1245,7 @@ mod tests {
 
     #[test]
     fn the_vizlets_size_dropped_on_an_empty_row_is_its_formula_and_is_used_by_it() {
-        let mut bench = bench(&[("Chat", "Text")]);
+        let mut bench = bench(&[("Chat", "Text box")]);
         let mut synapse = bench.plug("X", bench.axis, "Axis1").unwrap();
         for (field, formula) in [("Y", "VizletWidth"), ("Text", "format(VizletWidth, 2)")] {
             let row = bench.row(field);
@@ -1260,5 +1323,81 @@ mod tests {
 
         set_row_formula(&mut synapse, &row, "");
         assert_eq!(synapse.slots.rotation, None);
+    }
+
+    fn reshape(bench: &mut Bench, at: usize, preset: &str) -> Vec<Synapse> {
+        let mut before = None;
+        bench.edit(at, |engram| {
+            before = Some(engram.clone());
+            engram.apply_preset(Preset::named(preset).unwrap());
+        });
+        let before = before.unwrap();
+        clear_canvas_on_shape_change(&bench.graph, &mut bench.library, &before)
+    }
+
+    #[test]
+    fn a_text_canvas_has_an_empty_canvas_row_and_no_text_row() {
+        let mut bench = bench(&[("Chat", "Text canvas"), ("Label", "Text box")]);
+        let row = bench.row("Canvas");
+        assert!(!row.in_use());
+        assert_eq!(row.own.as_deref(), Some("empty"));
+        assert_eq!(row.only.as_deref(), Some("Chat only"));
+        assert_eq!(bench.row("Text").only.as_deref(), Some("Label only"));
+
+        let message = bench.message();
+        let synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
+        assert_eq!(synapse.slots.formula("Canvas"), Some("ChatMessage"));
+        assert_eq!(synapse.slots.text, None);
+    }
+
+    #[test]
+    fn a_canvas_switched_off_keeps_a_typed_formula_that_works_again_with_its_signal() {
+        let mut bench = bench(&[("Chat", "Text canvas")]);
+        let message = bench.message();
+        let mut synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
+        let typed = "\"> \" + ChatMessage";
+        synapse.slots.set_formula("Canvas", Some(typed));
+        bench.library.insert_synapse(synapse);
+
+        bench.switch(0, "Canvas", false);
+        bench.drop_rows();
+        assert!(bench.synapse().inputs().is_empty());
+        assert_eq!(bench.graph.wires().len(), 1, "only the Engram's");
+        assert_eq!(bench.synapse().slots.formula("Canvas"), Some(typed));
+        assert!(bench.drop_rows().is_empty(), "it stays");
+
+        bench.switch(0, "Canvas", true);
+        let synapse = bench.plug("Canvas", message, "ChatMessage").unwrap();
+        assert_eq!(synapse.slots.formula("Canvas"), Some(typed));
+        let engrams = engrams_reaching(&bench.graph, bench.synapse, &bench.library);
+        let errors = crate::synapse_check::formula_errors(&synapse, &engrams);
+        assert!(errors.fields.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn a_canvas_switched_off_loses_the_formula_made_for_its_signal() {
+        let mut bench = bench(&[("Chat", "Text canvas")]);
+        let message = bench.message();
+        bench.plug("Canvas", message, "ChatMessage").unwrap();
+        bench.switch(0, "Canvas", false);
+        bench.drop_rows();
+        assert_eq!(bench.synapse().slots, Default::default());
+    }
+
+    #[test]
+    fn a_canvas_turned_into_a_text_box_clears_its_formula_unless_another_canvas_has_it() {
+        let typed = "\"o7\"";
+        for (other, kept) in [("Text canvas", Some(typed)), ("Circle", None)] {
+            let mut bench = bench(&[("Chat", "Text canvas"), ("Other", other)]);
+            let mut synapse = bench.synapse().clone();
+            synapse.slots.set_formula("Canvas", Some(typed));
+            bench.library.insert_synapse(synapse);
+
+            let cleared = reshape(&mut bench, 0, "Text box");
+            bench.drop_rows();
+
+            assert_eq!(cleared.len(), usize::from(kept.is_none()), "{other}");
+            assert_eq!(bench.synapse().slots.formula("Canvas"), kept, "{other}");
+        }
     }
 }

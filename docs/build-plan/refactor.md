@@ -73,6 +73,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/database/upgrades/0006__vizlet_size.sql` | Those formulas; the size's wires turned into names, and every Signal put on a row or unplugged | 6 |
 | `crates/starvizion/src/engram_formulas.rs` | An Engram's formulas worked out for one window size, for what is drawn and what the nodes show | 6 |
 | `crates/starvizion/src/number_box.rs` | `show_with_formula`: the number box that also takes a formula | 6 |
+| `crates/model/src/engram.rs`, `database/upgrades/0007__text_box_and_canvas.sql` | `Shape::TextBox` and `Shape::TextCanvas`, both with a `Text`; `Shape::text`; a Text made before is a Text box | 10 |
+| `crates/starvizion/src/synapse_rows.rs` | The Canvas row; `clear_canvas_on_shape_change` | 10 |
 | `crates/starvizion/src/synapse_rows.rs` | `SizeRow`, `size_rows`, `drop_size`: the two rows every Synapse starts with; `move_or_unplug`: every Signal is on a row | 6 |
 
 ## Open questions
@@ -119,6 +121,33 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 10 built. All tests pass. Not started on a screen yet. **To be checked by hand** on Linux (Krondor) and on Windows
+  (Alan): picking Text box and Text canvas on a node and in Selected Node; a chat line on the Canvas row; the Canvas switch off and
+  on again; and how both look. On Windows also the ways to play, listed below.
+  - Decided (Krondor, approving the plan): "How it is built" in [D68](../DECISIONS.md#d68-text-box-and-text-canvas), and the exception for a
+    canvas in [D66](../DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box). **All of it is (ours), so Alan can change it.**
+  - **Tell Alan before he starts this build:** the database is converted, and copied first; an older build does not open it. Every
+    Text is a Text box afterwards and keeps its words, its Text row and its wires.
+  - The upgrade was tested on a made-up Vizlet only: Krondor's own database has no Text in it.
+  - Setting names stay `FontSize` and `WrapWidth`, as in the plan. The graph mockup says Size and Width.
+  - "Must keep working", how each was checked: fonts, bold, italic, Font Size, Wrap Width and alignment, by the tests of `vizlet_picture.rs`,
+    now for both shapes; Lines grow, by the test that switching shape keeps it, and its drawing code is the same; several lines, by the
+    chat history test, on both shapes; `format()`, by the Super Chat test.
+  - The ways to play, **not checked yet** in any: on Windows VR, borderless, windowed, a second monitor and OBS, and Linux. Look for a
+    Text box and a Text canvas drawing as Text did, see-through, and new chat lines showing while the game has focus. What is drawn for
+    a text is the same code.
+  - Changed tests: "Text" is "Text box" in those that pick the shape; 17 shapes instead of 16 (`preset.rs`); the older layouts in
+    `tests/database.rs` have the old word for the shape. No test was removed.
+  - Clearing the formula when the shape is picked in Selected Node is the same function as on the node, but only the node's way has a
+    test through the screen.
+  - Known limit: with the Canvas switch off, the kept formula is still in Selected Node of the Synapse, with its error under it if its
+    Signal is gone.
+  - **For slice 11:** the typewriter is on both shapes; `Shape::text` says whether an Engram is one of them.
+  - **For slice 14:** the Canvas row is `FIELD_CANVAS`. For now a second Signal on it is listed and changes nothing, as on any row.
+  - **For slice 23:** both shapes are in `PRESETS`, so each gets a tile.
+  - **For slice 33:** picking the other text shape changes the Engram and the Synapses whose Canvas formula goes; one Undo should take
+    both back.
 
 - 2026-12-25, slice 6 built. All tests pass. The upgrade ran on a copy of Krondor's database, and that Vizlet was seen on a screen on
   Linux, without using the mouse. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): dragging a number onto an empty
@@ -535,7 +564,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** dropping a second Kinesis asks whether to reset the first, and No changes nothing, and the second one is gone from the graph; pressing Fit / Pixels on the Kinesis changes it on the Synapse, and the other way round, and the drawing does not move; 100% in Fit is the edge in a window of any size; a stick alone on Position X goes edge to edge in Fit, half as far with `/ 2`, and 1 pixel each way in Pixels; a dot follows a stick, and is half visible when the stick pushes it to the edge; an Engram sits off-centre through a Synapse with a Kinesis and no Signal; two Engrams on one Synapse each turn around their own pivot; the same two turn as one picture through a second Synapse, and **Alan has tried that and said whether it is too clumsy**; a bar fills from its left end; a needle turns around a point outside itself; Scale grows a drawing around its pivot; and dropping an Engram on a Kinesis, or a Kinesis on a NeuroNode, is refused with a message.
 **Depends on:** 5.
 
-#### 10. Text box and Text canvas: **next**
+#### 10. Text box and Text canvas: **built** 2026-12-25, to be checked by hand
 
 **Today:** one Text shape.
 **Produces:** the two shapes as in 1.4, with the same setting names on screen and in formulas.
@@ -705,7 +734,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ### Stage D. Library and start screen
 
-#### 27. Start screen: todo
+#### 27. Start screen: **next**
 
 **Today:** three panes with a plain list of Vizlets.
 **Produces:** the layout in 1.2 with poster cards. The HoloFrames and Library columns are empty until slices 28 and 31.

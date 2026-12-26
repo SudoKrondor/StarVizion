@@ -9,7 +9,7 @@ use eframe::egui::{
     self, Color32, Id, RichText, Sense, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
 };
 use starvizion_model::{
-    EndCaps, Engram, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
+    EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Look,
     PRESETS, Paint, Rgba, Setting, SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth,
 };
@@ -66,11 +66,13 @@ impl EngramRows<'_> {
                 for setting in engram.settings_mut() {
                     self.setting_row(ui, setting, switches);
                 }
-                if matches!(engram.shape(), Shape::Text(_)) {
+                if engram.shape().text().is_some() {
                     style_row(ui, engram, switches);
                 }
+                let is_canvas = matches!(engram.shape(), Shape::TextCanvas(_));
                 if let Some(text) = engram.text_mut() {
-                    self.text_rows(ui, text, switches);
+                    words_row(ui, text, is_canvas, switches);
+                    self.text_rows(ui, text);
                 }
                 if let Some(line) = engram.line_mut() {
                     let caps = [
@@ -87,6 +89,9 @@ impl EngramRows<'_> {
         }
         if engram.shape().kind() == ShapeKind::Points {
             ui.weak("Its points are placed in the Engram editor, which comes later.");
+        }
+        if matches!(engram.shape(), Shape::TextCanvas(_)) {
+            ui.weak("Its words come only from the Canvas formula in a Synapse.");
         }
         ui.weak("Settings are in logical pixels and degrees (0 right, 90 down).");
     }
@@ -220,10 +225,7 @@ impl EngramRows<'_> {
         }
     }
 
-    fn text_rows(&self, ui: &mut Ui, text: &mut Text, switches: &mut Switches) {
-        ui.label("Text");
-        ui.add(TextEdit::singleline(&mut text.content).desired_width(TEXT_WIDTH));
-        switches.end_row(ui, FIELD_TEXT);
+    fn text_rows(&self, ui: &mut Ui, text: &mut Text) {
         let alignments = [
             (TextAlignment::Left, "left", ALIGN_HELP),
             (TextAlignment::Center, "centre", ALIGN_HELP),
@@ -317,7 +319,7 @@ const SWITCH: Vec2 = vec2(28.0, 15.0);
 
 /// The longest a setting or an outline can be set to.
 const LONGEST: f64 = 10_000.0;
-/// How wide the field for a Text's words and its font list are.
+/// How wide the field for a Text box's words and its font list are.
 const TEXT_WIDTH: f32 = 200.0;
 
 const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or the \
@@ -357,6 +359,19 @@ fn shape_choice(ui: &mut Ui, engram: &mut Engram) {
     if let Some(preset) = picked {
         engram.apply_preset(preset);
     }
+}
+
+/// The words: typed here on a Text box, and only a switch on a Text canvas (D68).
+fn words_row(ui: &mut Ui, text: &mut Text, is_canvas: bool, switches: &mut Switches) {
+    if is_canvas {
+        ui.label("Canvas");
+        ui.label("");
+        switches.end_row(ui, FIELD_CANVAS);
+        return;
+    }
+    ui.label("Text");
+    ui.add(TextEdit::singleline(&mut text.content).desired_width(TEXT_WIDTH));
+    switches.end_row(ui, FIELD_TEXT);
 }
 
 /// Bold and italic, as buttons that stay down, each with its In Synapse switch after it.

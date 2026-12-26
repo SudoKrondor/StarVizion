@@ -498,10 +498,15 @@ impl Place<'_> {
             Paint::Solid(colour) => Some(colour.to_string()),
             Paint::Gradient(_) => None,
         };
-        let (line, text) = match engram.shape() {
-            Shape::Line(line) => (Some(line), None),
-            Shape::Text(text) => (None, Some(text)),
-            _ => (None, None),
+        let line = match engram.shape() {
+            Shape::Line(line) => Some(line),
+            _ => None,
+        };
+        let text = engram.shape().text();
+        // WHY: a Text canvas has no words of its own (D68).
+        let words = match engram.shape() {
+            Shape::TextBox(text) => Some(&text.content),
+            _ => None,
         };
         let pivot = engram.anchors.pivot;
         self.execute(
@@ -535,7 +540,7 @@ impl Place<'_> {
                 look.shadow.map(|shadow| shadow.y),
                 look.shadow.map(|shadow| shadow.color.to_string()),
                 line.map(|line| line.end_caps.word()),
-                text.map(|text| &text.content),
+                words,
                 text.and_then(|text| text.font_family.as_ref()),
                 text.map(|text| text.alignment.word()),
                 text.map(|text| text.grows.word()),

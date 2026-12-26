@@ -1636,7 +1636,7 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 - The switches are kept with the Engram. A new Engram has its Fill colour on, and a Text also its words. The Synapse's own
   X, Y, Rotation, Glow and Opacity are always rows until their slices.
 - On a Vizlet saved before, every property a Synapse changed gets its switch on. A Signal plugged onto a row whose switch
-  goes off is unplugged, and the row's formula goes too.
+  goes off is unplugged, and the row's formula goes too. A Text canvas keeps a typed one ([D68](#d68-text-box-and-text-canvas)).
 - StarVizion writes the row's formula for the first Signal. On a colour row it goes from `engram.Colour` to the colour picked
   beside it. A gradient cannot be blended, so with an axis it stays as it is (D41), and with a button it gives way to the
   picked colour.
@@ -1708,6 +1708,18 @@ setting has the same name on screen and in formulas (`FontSize`, `WrapWidth`). T
 
 **Chosen for the plan:** switching between them keeps the size and width and clears the canvas formula. A Text made before
 becomes a Text box.
+
+**How it is built** (*2026-12-25, Refactor slice 10, Krondor approving the plan; our picks, for Alan to change*)
+
+- The words of a Text canvas are the property `Canvas`: a row of its own, "empty" until something is on it. Its In Synapse
+  switch is on at first. A Signal dropped on the row gives it a formula as on a Text row. `engram.Canvas` is what an earlier
+  Synapse made.
+- **Switched off,** a canvas is blank. Its Signals are unplugged as on any row, and a formula StarVizion made goes with them. A
+  typed formula is kept (plan 1.4), and is not listed in Problems while the switch is off. Switched on again, it works once
+  the same Signal is dropped on the row.
+- **Between the two shapes** every setting stays, with its formula and its switch, and so do font, alignment, Lines grow and
+  the anchors. Typed words do not: a Text box made from a canvas says "Text".
+- **The canvas formula is cleared** then in every Synapse the Engram reaches, unless another Text canvas reaches it too.
 
 **Replaces:** the one Text shape (D55 to D57). What D55 to D57 say about fonts, wrapping, alignment and Lines grow
 holds for both.
