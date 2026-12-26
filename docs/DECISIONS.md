@@ -1869,7 +1869,11 @@ what passed.
 
 **Chosen for the plan:** a streaming plugin also says what its connection needs and which Try buttons it has.
 
-The description affects the public plugin interface, so it is shown to Alan and Krondor before it is built.
+The description affects the public plugin interface, so it is shown to Alan and Krondor before it is built
+([Questions-for-Alan-13.md](decisions/Questions-for-Alan-13.md), 2026-12-26).
+
+**Vizlets made before are not converted** (*Krondor, 2026-12-26*): the upgrade that brings the Plugin node drops the YouTube
+field nodes and their wires. Every Vizlet so far is test data, which Alan knows.
 
 **Replaces:** one node per field and StarVizion's own list of fields (D53), the YouTube tab (D31), the time and line count
 set in the panel only (D53, D56).

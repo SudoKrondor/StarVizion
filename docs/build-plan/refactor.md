@@ -134,7 +134,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 6 | 6 Vizlet Width and Height | 10 Text box and canvas | 27 Start screen |
 | 7 | 33 Undo and Redo, **alone** | | |
 | 8 | 9 Kinesis, then 9a Resizing every node | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
-| 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
+| 9 | 13a, then 13b Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
@@ -158,6 +158,25 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 13 planned, not built. Krondor approved the sources and split it into 13a and 13b. 13a is **blocked** until Alan
+  answers [Questions-for-Alan-13.md](../decisions/Questions-for-Alan-13.md) (also in Krondor's Downloads, to paste into Matrix): the
+  plan asks for the description to be shown to him before it is built. Slice 7, the next in the same round, is marked next.
+  - **Decided by Krondor:** the split; Vizlets made before lose their YouTube field nodes and wires, and nothing is converted (above,
+    under slice 13).
+  - **The plan that was approved,** to build once Alan has answered: the description is plain data in `crates/provider-api`, each type
+    `#[non_exhaustive]`, so it can only be added to. What runs a plugin stays inside StarVizion (`crates/starvizion/src/plugins.rs`)
+    until the D8 spike settles how a plugin is called. YouTube's description goes in `crates/youtube`, which then depends on
+    `starvizion-provider-api`; no outside crate is added. The model gets `NodeKind::Plugin`, `Port::Plugin` (like `Port::Kinesis`) and
+    `PinType::Plugin`; the database gets `plugin_nodes` and `plugin_node_items` in `0013__plugin_nodes.sql`, which drops `source_fields`.
+    Formula names come from the item's id by today's rule (`chat.author` is `ChatAuthor`).
+  - **Found, comparing the slice with the code:** the YouTube icon and its connection under it are there since slice 3a, so "the YouTube
+    tab" is the panel in `youtube_tab.rs`. Today a field dropped on a row gets its formula from `auto_formula`; with no piece per item,
+    an item is typed into a formula until slice 14 (question 5). Showing's seconds and the history's lines are set in Selected Node
+    today (`node_panel::source_signal`). The mockup lets several plugins plug into one Synapse (question 4).
+  - **When Alan has answered:** record the description as D83 with his answers, update `plugin-development.md` (Fields),
+    `signals-and-synapses.md` (Data Source Signals, YouTube Chat Signals) and `ui-layout.md` (Input Sources, the YouTube plugin), mark
+    13a next, and move slice 14 if he picks 5B.
 
 - 2026-12-26, slice 28 built. All tests pass. Nobody has used it in the running app yet; both places of the Library were only looked at as
   pictures drawn by a test, which leaves out the pictures on the cards.
@@ -756,7 +775,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** an Engram set to the Vizlet's width follows the window as it is resized, with and without a Synapse, and a property row that compares the two switches as the window goes from tall to wide.
 **Depends on:** 5. Its property rows take several Signals, which is the way in once the socket is gone.
 
-#### 7. The new outline, and settings picked from a list: todo
+#### 7. The new outline, and settings picked from a list: **next**
 
 **Today:** an outline with a thickness only. StarCalc cannot name the options of a list.
 **Produces:** outline alignment, style and spacing. Takes over the outline part of Render 13f. An In Synapse switch on every setting picked from a list, except Shape, and option names in StarCalc. The colour picker Alan decided on earlier (D29, D48): saved swatches first, then any colour, with Add to palette. It is used wherever a colour is picked. That it comes in this slice is **(ours)**. Until then the colour button of today stays.
@@ -822,14 +841,30 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** each works alone and with the others, on a shape and on text; a drawing leaves when Visible goes off or its plugin item ends, and stays up until it has finished leaving; and Slide in starts outside the window.
 **Depends on:** 11, 13. The list of effects is as in 1.4.
 
-#### 13. Plugin node, with YouTube describing itself: **next**
+#### 13. Plugin node, with YouTube describing itself: split into 13a and 13b
 
-**Today:** each YouTube field is its own node, from a list inside StarVizion.
-**Produces:** one description a plugin fills in (items, groups, types, how to use them, kind of effect, and what its connection needs); YouTube filling it in; the Plugin node built from it; the plugins as icons under Plugins in Input sources, and the node made by dragging one onto the graph, which can be resized like every node (D82); the connection opening under a streaming plugin's icon when it is clicked, in place of today's YouTube tab; the one-node-per-field nodes removed.
+*Split by Krondor, 2026-12-26, as too big for one session. Its "Must keep working" holds for both halves. "Depends on 13"
+elsewhere in this brief means both.* **Removes or replaces** and **Must keep working** are as planned:
+
 **Removes or replaces:** The nodes for single YouTube fields, the YouTube tab in the left pane, and the list of fields inside StarVizion.
 **Must keep working:** The connection, its messages and reconnecting; all of today's fields under the same names in formulas; the seconds of a Showing and the lines of a history, set on the node; the Try buttons and typing your own; the key, which is never logged. The public plugin interface is only added to, never changed in a way that breaks a plugin (`CLAUDE.md`).
-**Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, two YouTube nodes work in one graph, and YouTube can be connected and tried from its icon with no node on the graph.
-**Depends on:** 3a, 5. The description affects the public plugin interface, so the plan is shown to Alan and Krondor before it is built.
+
+**Vizlets made before are not converted** (Krondor, 2026-12-26): the upgrade drops the YouTube field nodes and their wires,
+because every Vizlet so far is test data, which Alan knows. The hand-off note says so, for Alan to know before he starts the build.
+
+#### 13a. Plugin node: the description, the node and the socket: **blocked** (waiting for Alan's answers to [Questions-for-Alan-13.md](../decisions/Questions-for-Alan-13.md))
+
+**Today:** each YouTube field is its own node (`NodeKind::Source`), from a list inside StarVizion (`crates/model/src/source.rs`). It feeds a Synapse input on a property row, whose formula StarVizion makes.
+**Produces:** the description a plugin fills in, in `starvizion-provider-api` (items, groups, types, how to use them, how each behaves over time, the number set on the node, and what its connection needs); YouTube filling it in; the Plugin node built from it, resizable like every node (D82); the Synapse's socket for plugins, with a notch and × for each; the switched-on items readable in that Synapse's formulas; the icon under Plugins in Input sources dragged onto the graph to make the node; the database's tables for it.
+**Removes or replaces:** `NodeKind::Source`, `SourceSignal` and `DATA_SOURCES`, the `source_fields` table, and the field rows under the YouTube icon that are dragged one by one.
+**Done when:** a made-up test plugin with different items gets a correct node with no change to StarVizion's own code, and two YouTube nodes work in one graph.
+**Depends on:** 3a, 5, and Alan's answers.
+
+#### 13b. Plugin node: the connection, the Library and Selected Node: todo
+
+**Produces:** the connection under a streaming plugin's icon built from its description (its boxes, Connect, the status, the Try buttons and Type your own) in place of the YouTube code of today; a Library card for each plugin, whose use adds its node (a `Part` of its own, and its word in `database/words.rs`); the Plugin node's rows in Selected Node.
+**Done when:** YouTube can be connected and tried from its icon with no node on the graph, and the test plugin's connection is built from its description.
+**Depends on:** 13a.
 
 #### 14. Plugin items in the Synapse: todo
 
