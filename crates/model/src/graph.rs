@@ -18,8 +18,8 @@ use std::num::NonZeroU16;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DeviceIdentity, DeviceNode, EngramId, Library, NeuroNodeId, PinId, Signal, SignalKind,
-    SourceSignal, SynapseId, SynapsePin, ValueType,
+    DeviceIdentity, DeviceNode, EngramId, Library, NeuroNodeId, OldSignalId, PinId, Replacement,
+    Signal, SignalKind, SourceSignal, SynapseId, SynapsePin, ValueType, replacement,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -31,6 +31,9 @@ pub struct Graph {
     /// NeuroNode nodes, first = top (frontmost) layer.
     pub(crate) layers: Vec<NodeId>,
     pub(crate) groups: Vec<Group>,
+    /// The devices others took the place of, once for all the nodes they were on (D65).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) replacements: Vec<Replacement>,
     pub vizlet_node_position: GraphPosition,
     pub(crate) next_node: u32,
 }
@@ -93,6 +96,8 @@ pub enum Section {
     Buttons,
     /// A device's DEVICE INFO, folded at the start.
     DeviceInfo,
+    /// The MATCH SIGNALS of a device that took another's place (D65).
+    MatchSignals,
 }
 
 /// Which Synapse property rows a Synapse node shows (Alan, 2026-12-18).
@@ -137,6 +142,8 @@ pub enum Port {
     Pin(PinId),
     /// One Signal of a device, an output.
     Signal(SignalKind, NonZeroU16),
+    /// A Signal of a device another one took the place of, an output (D65).
+    Old(OldSignalId),
     /// The Vizlet's window width in pixels, an output of the Vizlet node ([`NodeId::VIZLET`]).
     VizletWidth,
     /// The Vizlet's window height in pixels, an output of the Vizlet node.
@@ -401,12 +408,17 @@ impl Graph {
             .iter()
             .position(|node| node.id == id)
             .ok_or(GraphError::UnknownNode(id))?;
-        self.nodes.remove(index);
+        let removed = self.nodes.remove(index);
         self.wires
             .retain(|wire| wire.from.node != id && wire.to.node != id);
         self.layers.retain(|&layer| layer != id);
         for group in &mut self.groups {
             group.members.retain(|&member| member != id);
+        }
+        if let NodeKind::Device(device) = removed.kind
+            && let Some(replacement) = device.replacement
+        {
+            self.drop_unused_replacement(replacement);
         }
         Ok(())
     }
@@ -571,8 +583,10 @@ impl Graph {
         }
     }
 
-    /// The device's Signal the output `end` sends; `None` for any other output.
+    /// The device's Signal the output `end` sends; `None` for any other output, and for an old
+    /// Signal still to match.
     pub fn signal_at(&self, end: Endpoint) -> Option<Signal> {
+        let end = self.current(end);
         let (NodeKind::Device(node), Port::Signal(kind, number)) =
             (&self.node(end.node)?.kind, end.port)
         else {
@@ -588,18 +602,16 @@ impl Graph {
     /// The Signals of the device at `node` that have a wire: the axes, then the buttons, by
     /// number.
     pub fn signals_in_use(&self, node: NodeId) -> Vec<(SignalKind, NonZeroU16)> {
-        let mut signals: Vec<(SignalKind, NonZeroU16)> = self
+        let signals = self
             .wires
             .iter()
             .filter(|wire| wire.from.node == node)
-            .filter_map(|wire| match wire.from.port {
+            .filter_map(|wire| match self.current(wire.from).port {
                 Port::Signal(kind, number) => Some((kind, number)),
                 _ => None,
             })
             .collect();
-        signals.sort_unstable_by_key(|&(kind, number)| (kind == SignalKind::Button, number));
-        signals.dedup();
-        signals
+        replacement::in_order(signals)
     }
 
     /// This graph with the serials of `devices` saved in the device nodes stored without one
@@ -657,7 +669,7 @@ impl Graph {
     /// as its node.
     fn output_label(&self, end: Endpoint, library: &Library) -> String {
         let node = self.label(end.node, library);
-        match end.port {
+        match self.current(end).port {
             Port::Signal(SignalKind::Axis, number) => format!("Axis {number} of {node}"),
             Port::Signal(SignalKind::Button, number) => format!("Button {number} of {node}"),
             _ => node,
@@ -684,10 +696,10 @@ impl Graph {
         let found = match (&node.kind, end.port) {
             // WHY: any number is taken. A wire stays when the device turns out to have fewer
             // Signals than it had, and reads nothing.
-            (NodeKind::Device(_), Port::Signal(kind, _)) => Some(PinType::Value(match kind {
-                SignalKind::Axis => ValueType::Number,
-                SignalKind::Button => ValueType::Boolean,
-            })),
+            (NodeKind::Device(_), Port::Signal(kind, _)) => Some(value_of(kind)),
+            (NodeKind::Device(_), Port::Old(_)) => {
+                (self.old_signal(end)).map(|(_, signal)| value_of(signal.kind))
+            }
             (NodeKind::Source(signal), Port::Fixed) => signal.value_type().map(PinType::Value),
             (NodeKind::Engram(_), Port::Fixed) => Some(PinType::Object),
             (NodeKind::Synapse(item), port) => {
@@ -696,9 +708,11 @@ impl Graph {
                     .ok_or(GraphError::MissingItem(self.label(end.node, library)))?;
                 match port {
                     Port::Fixed => synapse.draws().then_some(PinType::Object),
-                    Port::Pin(_) | Port::Signal(..) | Port::VizletWidth | Port::VizletHeight => {
-                        None
-                    }
+                    Port::Pin(_)
+                    | Port::Signal(..)
+                    | Port::Old(_)
+                    | Port::VizletWidth
+                    | Port::VizletHeight => None,
                 }
             }
             _ => None,
@@ -758,6 +772,14 @@ impl Graph {
         }
         None
     }
+}
+
+/// What a Signal of this kind carries.
+fn value_of(kind: SignalKind) -> PinType {
+    PinType::Value(match kind {
+        SignalKind::Axis => ValueType::Number,
+        SignalKind::Button => ValueType::Boolean,
+    })
 }
 
 /// Why a change to a graph was refused, or why a stored graph cannot be used. Nodes are named as

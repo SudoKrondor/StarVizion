@@ -8,10 +8,11 @@ use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
 
 use super::words::{self, Word};
-use super::write::{FIXED, PIN, VIZLET_HEIGHT, VIZLET_WIDTH};
+use super::write::{FIXED, OLD_SIGNAL, PIN, VIZLET_HEIGHT, VIZLET_WIDTH};
 use super::{DatabaseError, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
+use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::PinId;
 use crate::{
     Anchor, Anchors, CaptureBackground, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
@@ -103,6 +104,7 @@ pub(super) fn vizlet(
     let graph = &mut whole.vizlet.graph;
     graph.layers = layers.into_iter().map(|(_, node)| node).collect();
     graph.groups = groups.into_iter().map(|(_, group)| group).collect();
+    graph.replacements = replacements(connection, item)?;
     graph.wires = wires(connection, item)?;
     // WHY: a wire of a node that was left out has nothing to hold on to. The database keeps it.
     graph
@@ -216,6 +218,50 @@ fn groups(connection: &Connection, item: &str) -> Result<Vec<(u32, Group)>, RowE
     })
 }
 
+/// The devices others took the place of, each with its Signals.
+fn replacements(connection: &Connection, item: &str) -> Result<Vec<Replacement>, RowError> {
+    let mut replacements: Vec<Replacement> = Vec::new();
+    let query = "SELECT replacement, position, vendor_id, product_id, serial, path, model, name, \
+                 axes, buttons FROM replaced_devices WHERE item_id = ?1 \
+                 ORDER BY replacement, position";
+    let devices = list(connection, query, [item], |row| {
+        let (replacement, position): (u32, u32) = (row.get(0)?, row.get(1)?);
+        let serial: Option<String> = row.get(4)?;
+        let path: String = row.get(5)?;
+        let device = FormerDevice {
+            device: DeviceIdentity::new(row.get(2)?, row.get(3)?, serial.as_deref(), &path),
+            model: row.get(6)?,
+            name: row.get(7)?,
+            axes: row.get(8)?,
+            buttons: row.get(9)?,
+            signals: Vec::new(),
+        };
+        Ok((replacement, position, device))
+    })?;
+    let query = "SELECT signal, kind, number, name, now FROM replaced_signals \
+                 WHERE item_id = ?1 AND replacement = ?2 AND position = ?3 ORDER BY signal";
+    for (id, position, mut device) in devices {
+        device.signals = list(connection, query, params![item, id, position], |row| {
+            Ok(OldSignal {
+                id: OldSignalId(row.get(0)?),
+                kind: word(row, 1)?,
+                number: row.get(2)?,
+                name: row.get(3)?,
+                now: row.get(4)?,
+            })
+        })?;
+        let id = ReplacementId(id);
+        match replacements.last_mut().filter(|last| last.id == id) {
+            Some(last) => last.devices.push(device),
+            None => replacements.push(Replacement {
+                id,
+                devices: vec![device],
+            }),
+        }
+    }
+    Ok(replacements)
+}
+
 fn wires(connection: &Connection, item: &str) -> Result<Vec<Wire>, RowError> {
     let query = "SELECT from_node, from_port, from_pin, to_node, to_port, to_pin FROM wires \
                  WHERE item_id = ?1 ORDER BY position";
@@ -240,6 +286,7 @@ fn port(row: &Row<'_>, column: usize) -> Result<Port, RowError> {
     Ok(match port.as_str() {
         FIXED => Port::Fixed,
         PIN => Port::Pin(PinId(row.get(column + 1)?)),
+        OLD_SIGNAL => Port::Old(OldSignalId(row.get(column + 1)?)),
         VIZLET_WIDTH => Port::VizletWidth,
         VIZLET_HEIGHT => Port::VizletHeight,
         other => {
@@ -358,7 +405,7 @@ impl Place<'_> {
             |row| Ok(row.get(0)?),
         )?;
         let columns = "SELECT vendor_id, product_id, serial, path, model, axes, buttons, \
-                       in_use_only FROM device_nodes";
+                       in_use_only, replacement FROM device_nodes";
         self.one(columns, "node", |row| {
             let serial: Option<String> = row.get(2)?;
             let path: String = row.get(3)?;
@@ -371,6 +418,7 @@ impl Place<'_> {
                 signals,
                 in_use_only: row.get(7)?,
                 open_groups: open_groups.into_iter().collect(),
+                replacement: row.get::<_, Option<u32>>(8)?.map(ReplacementId),
             })
         })
     }

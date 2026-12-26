@@ -14,6 +14,8 @@ pub struct DeviceEntry {
     pub name: String,
     /// The device while it is connected; `None` while it is missing.
     key: Option<DeviceKey>,
+    /// The ports it was on before, this session.
+    earlier_ports: Vec<String>,
     pub axes: Vec<f64>,
     pub buttons: Vec<bool>,
 }
@@ -22,6 +24,15 @@ impl DeviceEntry {
     pub fn is_connected(&self) -> bool {
         self.key.is_some()
     }
+}
+
+/// Which port a device must be on to be the one a Vizlet or a name was stored for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnPort {
+    /// Any: there is no other device it could be mistaken for.
+    Any,
+    /// Its own: only the port tells it from another one alike.
+    Own,
 }
 
 /// The devices in tab order: the order they first appeared this session.
@@ -43,26 +54,33 @@ impl SignalTable {
     }
 
     /// The tab of the device a Signal was taken from: of the devices this identity matches (same
-    /// vendor, product and serial), the one on the same path, else the first.
-    pub fn tab_of(&self, identity: &DeviceIdentity) -> Option<usize> {
-        let matches = |device: &&DeviceEntry| identity.matches(&device.identity);
-        let on_path = |device: &&DeviceEntry| device.identity.path() == identity.path();
-        let same_path = self
-            .devices
-            .iter()
-            .position(|device| matches(&device) && on_path(&device));
-        same_path.or_else(|| self.devices.iter().position(|device| matches(&device)))
+    /// vendor, product and serial), the one on the same port. On any port, else the one that was
+    /// on it this session, else the first.
+    pub fn tab_of(&self, identity: &DeviceIdentity, port: OnPort) -> Option<usize> {
+        let find = |is_it: &dyn Fn(&DeviceEntry) -> bool| {
+            let mut devices = self.devices.iter();
+            devices.position(|device| identity.matches(&device.identity) && is_it(device))
+        };
+        let own = find(&|device| device.identity.path() == identity.path());
+        if port == OnPort::Own {
+            return own;
+        }
+        let was_on = |device: &DeviceEntry| {
+            let mut ports = device.earlier_ports.iter();
+            ports.any(|port| port == identity.path())
+        };
+        own.or_else(|| find(&was_on)).or_else(|| find(&|_| true))
     }
 
     /// A Signal's current value: the last one known while its device is missing, `None` if the
     /// device was never seen this session or has no such Signal.
     pub fn value(
         &self,
-        identity: &DeviceIdentity,
+        (identity, port): (&DeviceIdentity, OnPort),
         kind: SignalKind,
         number: NonZeroU16,
     ) -> Option<SignalValue> {
-        let device = &self.devices[self.tab_of(identity)?];
+        let device = &self.devices[self.tab_of(identity, port)?];
         let index = usize::from(number.get()) - 1;
         match kind {
             SignalKind::Axis => device.axes.get(index).copied().map(SignalValue::Axis),
@@ -92,15 +110,23 @@ impl SignalTable {
 
     /// A device that matches a missing tab takes that tab back; otherwise it gets a new one.
     fn add(&mut self, info: DeviceInfo) {
-        let entry = DeviceEntry {
+        let mut entry = DeviceEntry {
             key: Some(info.key),
+            earlier_ports: Vec::new(),
             identity: info.identity,
             name: info.name,
             axes: info.axes,
             buttons: info.buttons,
         };
         match self.missing_tab_for(&entry.identity) {
-            Some(index) => self.devices[index] = entry,
+            Some(index) => {
+                let before = &mut self.devices[index];
+                entry.earlier_ports = std::mem::take(&mut before.earlier_ports);
+                if before.identity.path() != entry.identity.path() {
+                    entry.earlier_ports.push(before.identity.path().to_owned());
+                }
+                *before = entry;
+            }
             None => self.devices.push(entry),
         }
     }
@@ -268,19 +294,20 @@ mod tests {
         ]);
         let taken_before = identity("/dev/input/event5");
         assert_eq!(
-            table.value(&taken_before, SignalKind::Axis, number(2)),
+            table.value((&taken_before, OnPort::Any), SignalKind::Axis, number(2)),
             Some(SignalValue::Axis(-0.5))
         );
         assert_eq!(
-            table.value(&taken_before, SignalKind::Button, number(3)),
+            table.value((&taken_before, OnPort::Any), SignalKind::Button, number(3)),
             Some(SignalValue::Button(true))
         );
         assert_eq!(
-            table.value(&taken_before, SignalKind::Axis, number(9)),
+            table.value((&taken_before, OnPort::Any), SignalKind::Axis, number(9)),
             None
         );
         let unknown = DeviceIdentity::new(0x044f, 0xb10a, None, "/dev/input/event5");
-        assert_eq!(table.value(&unknown, SignalKind::Axis, number(1)), None);
+        let unknown = (&unknown, OnPort::Any);
+        assert_eq!(table.value(unknown, SignalKind::Axis, number(1)), None);
     }
 
     #[test]
@@ -296,8 +323,43 @@ mod tests {
                 buttons: Vec::new(),
             }));
         }
-        assert_eq!(table.tab_of(&identity("left")), Some(1));
-        assert_eq!(table.tab_of(&identity("right")), Some(0));
+        assert_eq!(table.tab_of(&identity("left"), OnPort::Any), Some(1));
+        assert_eq!(table.tab_of(&identity("right"), OnPort::Any), Some(0));
+    }
+
+    #[test]
+    fn a_stick_told_by_its_port_is_never_found_on_another_one() {
+        let (a, b, c) = keys();
+        let mut table = table_with([added(b, "right")]);
+        assert_eq!(table.tab_of(&identity("right"), OnPort::Own), Some(0));
+        assert_eq!(table.tab_of(&identity("left"), OnPort::Own), None);
+        assert_eq!(table.tab_of(&identity("left"), OnPort::Any), Some(0));
+
+        // The left one comes, goes, and is back on a third port: only a lone one follows it.
+        table.apply(added(a, "left"));
+        table.apply(InputEvent::DeviceRemoved(a));
+        assert_eq!(table.tab_of(&identity("left"), OnPort::Any), Some(1));
+        table.apply(added(c, "third"));
+        assert_eq!(table.tab_of(&identity("left"), OnPort::Any), Some(1));
+        assert_eq!(table.tab_of(&identity("left"), OnPort::Own), None);
+    }
+
+    #[test]
+    fn sticks_with_serials_never_swap_whatever_port_they_are_on() {
+        let stick = |serial, path| DeviceIdentity::new(0x231d, 0x0200, Some(serial), path);
+        let mut table = SignalTable::default();
+        for (key, identity) in [(1, stick("B2", "left")), (2, stick("A1", "right"))] {
+            table.apply(InputEvent::DeviceAdded(DeviceInfo {
+                key: DeviceKey::new(key),
+                name: "Stick".to_owned(),
+                identity,
+                axes: vec![0.0],
+                buttons: Vec::new(),
+            }));
+        }
+        assert_eq!(table.tab_of(&stick("A1", "left"), OnPort::Any), Some(1));
+        assert_eq!(table.tab_of(&stick("B2", "right"), OnPort::Any), Some(0));
+        assert_eq!(table.tab_of(&stick("C3", "left"), OnPort::Any), None);
     }
 
     #[test]

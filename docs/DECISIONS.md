@@ -1558,9 +1558,32 @@ D43, which always used the id. Built in slice 3a.
 - The **Match Signals** list has one line for each old Signal with a wire: the Signal, what it drives, and a picker.
   Same number and type are filled in as a first guess. A line can also be set by moving the axis or pressing the
   button. Two lines never share a Signal; they trade places. What the new device lacks says "to match".
-- The change is for that node only. The list can be opened again, and picking the first device puts every wire back.
+- ~~The change is for that node only.~~ *Changed by Alan, 2026-12-25: for the whole Vizlet, see below.* The list can be opened
+  again, and picking the first device puts every wire back.
 - One Signal can be dropped on one line of a marked node. Signals still waiting count as 0 or off.
-- An unplugged device gets one quiet line in Problems and no question mark. Effects that run on time go on.
+- An unplugged device gets one quiet line in Problems ~~and no question mark~~ *(Alan, 2026-12-25: its node has one too, see
+  below)*. Effects that run on time go on.
+
+**How it is built** (*Alan, 2026-12-25, approving slice 3b; Krondor the same day for Linux*)
+
+- **For the whole Vizlet.** Another device, or another match, on one node changes every node of that device in the same
+  Vizlet. Other Vizlets are not touched.
+- **Marks.** "? unplugged" is the user's own device, "? missing" one they never had, "? 2 to match" what is still to do. An
+  unplugged device can still be renamed. A missing one has no new name and no other icon until the user picks their own.
+- **The picker** is near the top of every device node, and has the device in use too. A device that is not plugged in says so.
+- **Move it / Press it:** an axis counts from a move of 0.5 on the scale of -1 to 1; a button held from before has to be pressed
+  again.
+- **What a Signal without a device reads.** One that is still to match, and one whose device was not there since StarVizion
+  started, read 0 or off, never the input's own default. A device pulled out while StarVizion runs leaves its last values.
+- **Alike sticks without a serial.** One device drives one device node, and the USB port says which; each socket of a hub is a
+  port. On a port that is neither node's, nothing is guessed: the node without a device asks "This looks like the device
+  that was here. Is it the same one?" Yes connects it and takes its names along, No leaves it to the picker **(ours:** until
+  StarVizion closes**)**. A Vizlet with one node for that kind of stick works on any port. Sticks with serials never swap.
+- **On Linux the port is read from `/sys`** (Krondor), because `/dev/input/event8` is another device after a restart. The path of a
+  device's identity is then `usb-0000:2f:00.3-3.3.4/input0`. A Vizlet made before, with two alike sticks, asks once for each. On
+  Windows SDL's path names the port already.
+- **What is saved.** A wire of a device that was replaced keeps its old Signal, and which Signal does that job now is saved once
+  for the device in the Vizlet (`Replacement`, tables `replaced_devices` and `replaced_signals`).
 
 **Replaces:** closing the windows of an unplugged device (`vizlet-and-node-system.md`; Render 5b, never built);
 placeholder Signals (`signals-and-synapses.md`).

@@ -11,10 +11,10 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION, FIELD_X, FIELD_Y,
-    Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS, NeuroNode, NeuroNodeMode,
-    NodeId, NodeKind, Paint, PinId, Port, Rgba, Shadow, SignalKind, Slots, SourceSignal, Synapse,
-    Units, ValueType, Vizlet,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_OPACITY, FIELD_ROTATION,
+    FIELD_X, FIELD_Y, Graph, Library, Local, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS, NeuroNode,
+    NeuroNodeMode, NodeId, NodeKind, Paint, PinId, Port, Rgba, Shadow, SignalKind, Slots,
+    SourceSignal, Synapse, Units, ValueType, Vizlet,
 };
 
 use crate::device_names::DeviceNames;
@@ -29,40 +29,45 @@ use crate::synapse_check::{
 use crate::synapse_rows;
 
 /// A device (D64): its name, which is the user's to give, which device it is, and what its Signals
-/// feed.
+/// feed. `waiting` of its old Signals are still to match, which is done on its node (D65).
 pub fn device(
     ui: &mut Ui,
     node: &DeviceNode,
     feeds: &[(SignalKind, NonZeroU16, String)],
-    signals: &SignalTable,
-    names: &mut DeviceNames,
+    waiting: usize,
+    (signals, names, on_graph): (&SignalTable, &mut DeviceNames, &[DeviceIdentity]),
 ) {
     let devices = Devices {
         names,
         table: signals,
+        on_graph,
     };
+    let title = devices.title(node);
     let mut name = devices.name(node).unwrap_or_default().to_owned();
-    let status = if devices.is_connected(node) {
-        "connected"
-    } else {
-        "not connected"
-    };
+    let known_as = devices.known_as(node).cloned();
+    let status = devices.presence(node).word().unwrap_or("connected");
     let fed: Vec<(String, String)> = feeds
         .iter()
         .map(|(kind, number, to)| (devices.piece_name(node, *kind, *number), to.clone()))
         .collect();
     kind_card(ui, "DEVICE", |ui| {
+        let Some(device) = known_as else {
+            ui.label(RichText::new(title).strong());
+            return;
+        };
         let field = TextEdit::singleline(&mut name)
             .hint_text(&node.model)
             .desired_width(f32::INFINITY);
         if ui.add(field).changed() {
-            names.adopt(node, signals);
-            names.set_device_name(&node.device, signals, name);
+            names.set_device_name(&device, signals, name);
         }
     });
     section(ui, "SOURCE", |ui| {
         let mut rows = devices::info(node).to_vec();
         rows.push(("Status", status.to_owned()));
+        if waiting > 0 {
+            rows.push(("Signals", format!("{waiting} to match")));
+        }
         read_only_rows(ui, "device_source", &rows);
     });
     if !fed.is_empty() {
@@ -85,22 +90,27 @@ pub fn fed_by_signals(
             node,
             port: Port::Signal(kind, number),
         };
-        for wire in graph.wires().iter().filter(|wire| wire.from == from) {
-            let synapse = graph.label(wire.to.node, library);
-            let row = match (
-                graph.node(wire.to.node).map(|node| &node.kind),
-                wire.to.port,
-            ) {
-                (Some(NodeKind::Synapse(id)), Port::Pin(pin)) => library
-                    .synapse(*id)
-                    .and_then(|synapse| synapse_rows::input_label(synapse, pin)),
-                _ => None,
-            };
-            let to = row.map_or(synapse.clone(), |row| format!("{row} on {synapse}"));
-            feeds.push((kind, number, to));
+        let wires = graph.wires().iter();
+        for wire in wires.filter(|wire| graph.current(wire.from) == from) {
+            feeds.push((kind, number, row_fed(graph, library, wire.to)));
         }
     }
     feeds
+}
+
+/// The input `to` by what it is for: the row it is on and the Synapse.
+pub fn row_fed(graph: &Graph, library: &Library, to: Endpoint) -> String {
+    let synapse = graph.label(to.node, library);
+    let row = match (graph.node(to.node).map(|node| &node.kind), to.port) {
+        (Some(NodeKind::Synapse(id)), Port::Pin(pin)) => library
+            .synapse(*id)
+            .and_then(|synapse| synapse_rows::input_label(synapse, pin)),
+        _ => None,
+    };
+    match row {
+        Some(row) => format!("{row} on {synapse}"),
+        None => synapse,
+    }
 }
 
 /// What was changed on a data source field's node.

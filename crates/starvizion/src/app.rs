@@ -39,6 +39,7 @@ use crate::signal_table::SignalTable;
 use crate::storage::{self, Opened};
 use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
+use crate::unplugged::{self, UnpluggedDevice};
 use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
 use crate::{editor_view, library_view, pin_names, theme, ui_layout};
@@ -489,14 +490,15 @@ impl StarVizionApp {
         }
         let loaded: Vec<VizletId> = self.loaded_vizlets().collect();
         self.refresh_device_nodes(&loaded);
-        let devices = Devices {
-            names: &self.names,
-            table: &self.signals,
-        };
         let mut changed = Vec::new();
         for &id in &loaded {
             let Some(vizlet) = self.library.vizlet(id) else {
                 continue;
+            };
+            let devices = Devices {
+                names: &self.names,
+                table: &self.signals,
+                on_graph: &vizlet.graph.device_identities(),
             };
             for synapse in pin_names::sync(vizlet, &self.library, devices) {
                 tracing::info!(synapse = %synapse.name, "inputs renamed after their sources");
@@ -519,12 +521,14 @@ impl StarVizionApp {
 
     fn refresh_device_nodes(&mut self, loaded: &[VizletId]) {
         for &id in loaded {
+            let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
+                continue;
+            };
+            let on_graph = vizlet.graph.device_identities();
             let devices = Devices {
                 names: &self.names,
                 table: &self.signals,
-            };
-            let Some(mut vizlet) = self.library.vizlet(id).cloned() else {
-                continue;
+                on_graph: &on_graph,
             };
             if let Some(graph) = devices.refreshed(&vizlet.graph) {
                 vizlet.graph = graph;
@@ -555,6 +559,7 @@ impl StarVizionApp {
                 let devices = Devices {
                     names: &self.names,
                     table: &self.signals,
+                    on_graph: &[],
                 };
                 let (state, youtube) = (&mut self.input_sources, &mut self.youtube);
                 let clicked = input_sources::show(ui, state, devices, input_error, youtube);
@@ -745,12 +750,16 @@ impl eframe::App for StarVizionApp {
         let mut problems = self.runtime.problems(&self.library);
         problems.extend(self.load_problems.values().flatten().cloned());
         problems.extend(self.name_problems.iter().cloned());
+        let on = self.windows.shown().iter();
+        let on = on.filter_map(|&id| self.library.vizlet(id));
+        let unplugged = unplugged::devices_of(on, &self.names, &self.signals);
         let rates = (self.evaluations.rate(), self.redraws.rate());
         egui::Panel::bottom("bottom_bar").show(ui, |ui| {
-            bottom_bar(ui, &mut self.shell, problems.len(), rates)
+            bottom_bar(ui, &mut self.shell, problems.len() + unplugged.len(), rates)
         });
         if let Some(drawer) = self.shell.drawer() {
-            let rect = drawer_panel(ui, drawer, self.drawer_height, &self.output_log, &problems);
+            let problems = (problems.as_slice(), unplugged.as_slice());
+            let rect = drawer_panel(ui, drawer, self.drawer_height, &self.output_log, problems);
             self.drawer_height = Some(rect.height());
         }
         match self.shell.view {
@@ -861,7 +870,7 @@ fn drawer_panel(
     drawer: Drawer,
     height: Option<f32>,
     output_log: &OutputLog,
-    problems: &[Problem],
+    problems: (&[Problem], &[UnpluggedDevice]),
 ) -> egui::Rect {
     egui::Panel::bottom("drawer")
         .resizable(true)
@@ -877,7 +886,12 @@ fn drawer_panel(
         .rect
 }
 
-fn drawer_contents(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog, problems: &[Problem]) {
+fn drawer_contents(
+    ui: &mut Ui,
+    drawer: Drawer,
+    output_log: &OutputLog,
+    problems: (&[Problem], &[UnpluggedDevice]),
+) {
     match drawer {
         Drawer::Library => {
             ui.heading("Library");
@@ -894,9 +908,9 @@ fn drawer_contents(ui: &mut Ui, drawer: Drawer, output_log: &OutputLog, problems
     }
 }
 
-/// What needs fixing in the Vizlets switched on.
-fn problem_lines(ui: &mut Ui, problems: &[Problem]) {
-    if problems.is_empty() {
+/// What needs fixing in the Vizlets switched on, and quietly which of their devices are unplugged.
+fn problem_lines(ui: &mut Ui, (problems, unplugged): (&[Problem], &[UnpluggedDevice])) {
+    if problems.is_empty() && unplugged.is_empty() {
         ui.weak("Nothing needs fixing in the Vizlets that are on.");
         return;
     }
@@ -911,6 +925,12 @@ fn problem_lines(ui: &mut Ui, problems: &[Problem]) {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(place);
                     ui.colored_label(ui.visuals().error_fg_color, &problem.message);
+                });
+            }
+            for UnpluggedDevice { device, vizlets } in unplugged {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(device);
+                    ui.weak(format!("unplugged, used by {}", vizlets.join(", ")));
                 });
             }
         });
@@ -978,7 +998,7 @@ mod tests {
             let mut output = context.run_ui(RawInput::default(), |ui| {
                 heights.push((
                     drawer,
-                    drawer_panel(ui, drawer, None, &output_log, &[]).height(),
+                    drawer_panel(ui, drawer, None, &output_log, (&[], &[])).height(),
                 ));
             });
             output.textures_delta.clear();

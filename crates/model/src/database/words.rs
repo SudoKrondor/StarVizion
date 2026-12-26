@@ -75,6 +75,7 @@ words!(Section {
     Section::Axes => "axes",
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",
+    Section::MatchSignals => "match_signals",
 });
 
 words!(EndCaps {

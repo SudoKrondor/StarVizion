@@ -77,6 +77,27 @@ impl DeviceIdentity {
             && (self.serial.is_none() || device.serial == self.serial)
     }
 
+    /// Whether `other` is surely this very device: the same serial, or the same port where one of
+    /// them has none.
+    pub fn is_same_device(&self, other: &DeviceIdentity) -> bool {
+        let same_model = other.vendor_id == self.vendor_id && other.product_id == self.product_id;
+        same_model
+            && match (&self.serial, &other.serial) {
+                (Some(serial), Some(other)) => serial == other,
+                _ => other.path == self.path,
+            }
+    }
+
+    /// Whether this device and one of `others` can only be told apart by the port each is on:
+    /// the same model, and no serial here (Alan, 2026-12-25). Then a device on another port is
+    /// never taken for this one.
+    pub fn needs_its_port(&self, others: &[DeviceIdentity]) -> bool {
+        self.serial.is_none()
+            && others
+                .iter()
+                .any(|other| self.matches(other) && other.path != self.path)
+    }
+
     /// Whether this identity was stored without the serial `device` has, and is surely that very
     /// device: it also sits on the same path. On another path it may be a second stick of the
     /// same model, so nothing is taken over for good.

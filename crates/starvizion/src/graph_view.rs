@@ -28,7 +28,7 @@ use starvizion_model::{
     SourceSignal, ValueType, Vizlet, Wire,
 };
 
-use crate::devices::{self, Devices};
+use crate::devices::{self, Devices, Presence};
 use crate::pin_names;
 use crate::synapse_rows::{self, PropertyRow};
 
@@ -46,6 +46,8 @@ pub struct GraphNode {
     pub summary: Option<String>,
     pub inputs: Vec<GraphPin>,
     pub outputs: Vec<GraphPin>,
+    /// On a device's node, what the question mark on its title is about (D65).
+    pub mark: Option<String>,
     /// What a Synapse's box shows.
     pub synapse: Option<SynapseView>,
     /// The size a Synapse was dragged to, inside its frame; `None` for its usual size, and for
@@ -480,7 +482,7 @@ fn lay_wires(snarl: &mut Snarl<GraphNode>, graph: &Graph, shown: &HashMap<Source
     }
     for wire in graph.wires() {
         let from = find_pin(snarl, shown, wire.from.node, |pins| {
-            pin_index(pins, PinRole::Port(wire.from.port))
+            pin_index(pins, PinRole::Port(graph.current(wire.from).port))
         });
         let to = find_pin(snarl, shown, wire.to.node, |pins| {
             pin_index(
@@ -596,6 +598,7 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
                 }
             })
             .collect(),
+        mark: None,
         synapse: None,
         size: None,
     }
@@ -628,6 +631,7 @@ fn describe(
             summary: None,
             inputs: Vec::new(),
             outputs: device_pins(node, device, graph, devices),
+            mark: device_mark(node.id, device, graph, devices),
             synapse: None,
             size: None,
         },
@@ -649,6 +653,7 @@ fn describe(
                 summary: source_summary(signal),
                 inputs: Vec::new(),
                 outputs: outputs.into_iter().collect(),
+                mark: None,
                 synapse: None,
                 size: None,
             }
@@ -664,6 +669,7 @@ fn describe(
                     summary: Some("not in the User Library".to_owned()),
                     inputs: Vec::new(),
                     outputs: Vec::new(),
+                    mark: None,
                     synapse: None,
                     size: None,
                 };
@@ -678,6 +684,7 @@ fn describe(
                 summary: None,
                 inputs,
                 outputs,
+                mark: None,
                 synapse: Some(view),
                 size: None,
             }
@@ -691,6 +698,7 @@ fn describe(
             inputs: Vec::new(),
             outputs: vec![fixed(&title, Nib::Engram, NameOf::Item(node.id))],
             title,
+            mark: None,
             synapse: None,
             size: None,
         },
@@ -718,6 +726,7 @@ fn describe(
                 row: None,
             }],
             title,
+            mark: None,
             synapse: None,
             size: None,
         },
@@ -727,23 +736,61 @@ fn describe(
 /// A device's pins: the hidden one drawing its node, then a piece for each Signal it shows.
 fn device_pins(node: &Node, device: &DeviceNode, graph: &Graph, devices: Devices) -> Vec<GraphPin> {
     let in_use = graph.signals_in_use(node.id);
-    let pieces = devices::shown_signals(node, device, &in_use)
+    let is_missing = devices.presence(device) == Presence::Missing;
+    let in_use_only = device.in_use_only || is_missing;
+    let pieces = devices::shown_signals(node, device, &in_use, in_use_only)
         .into_iter()
         .map(|(kind, number)| GraphPin {
             label: devices.piece_name(device, kind, number),
-            nib: Nib::Value(match kind {
-                SignalKind::Axis => ValueType::Number,
-                SignalKind::Button => ValueType::Boolean,
-            }),
+            nib: signal_nib(kind),
             role: PinRole::Port(Port::Signal(kind, number)),
             socket: false,
             name_of: Some(NameOf::Signal(node.id, kind, number)),
             row: None,
         });
+    let is_wired = |port| {
+        let mut wires = graph.wires().iter();
+        wires.any(|wire| wire.from.node == node.id && wire.from.port == port)
+    };
+    let waiting = (graph.lines_to_match(node.id).into_iter())
+        .filter(|(_, line)| line.now.is_none() && is_wired(Port::Old(line.id)))
+        .map(|(_, line)| GraphPin {
+            label: devices::piece_name(Some(&line.name), line.kind, line.number),
+            nib: signal_nib(line.kind),
+            role: PinRole::Port(Port::Old(line.id)),
+            socket: false,
+            name_of: None,
+            row: None,
+        });
     [body(Nib::Value(ValueType::Number))]
         .into_iter()
         .chain(pieces)
+        .chain(waiting)
         .collect()
+}
+
+fn signal_nib(kind: SignalKind) -> Nib {
+    Nib::Value(match kind {
+        SignalKind::Axis => ValueType::Number,
+        SignalKind::Button => ValueType::Boolean,
+    })
+}
+
+/// "unplugged", "missing", "2 to match": what a device's node needs, or that it is not there.
+fn device_mark(
+    node: NodeId,
+    device: &DeviceNode,
+    graph: &Graph,
+    devices: Devices,
+) -> Option<String> {
+    let lines = graph.lines_to_match(node);
+    let waiting = lines.iter().filter(|(_, line)| line.now.is_none()).count();
+    let words = [
+        devices.presence(device).word().map(str::to_owned),
+        (waiting > 0).then(|| format!("{waiting} to match")),
+    ];
+    let words: Vec<String> = words.into_iter().flatten().collect();
+    (!words.is_empty()).then(|| words.join(" · "))
 }
 
 /// The hidden pin that draws a Synapse's or a device's node.
@@ -939,14 +986,17 @@ fn plugged_drawing(graph: &Graph, library: &Library, from: Endpoint, role: PinRo
 
 /// What the name of the piece at `from` is the name of.
 fn name_of_output(graph: &Graph, from: Endpoint) -> Option<NameOf> {
-    match (&graph.node(from.node)?.kind, from.port) {
+    match (&graph.node(from.node)?.kind, graph.current(from).port) {
         (NodeKind::Device(_), Port::Signal(kind, number)) => {
             Some(NameOf::Signal(from.node, kind, number))
         }
         // WHY: a data source's field keeps the field's name (D53); there is nothing to rename.
         (NodeKind::Source(_), _) => None,
         (_, Port::Fixed) => Some(NameOf::Item(from.node)),
-        (_, Port::Pin(_) | Port::Signal(..) | Port::VizletWidth | Port::VizletHeight) => None,
+        (
+            _,
+            Port::Pin(_) | Port::Signal(..) | Port::Old(_) | Port::VizletWidth | Port::VizletHeight,
+        ) => None,
     }
 }
 
@@ -1094,6 +1144,7 @@ mod tests {
         let devices = Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         };
         sync(snarl, vizlet, library, devices);
     }

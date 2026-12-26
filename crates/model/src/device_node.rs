@@ -5,7 +5,7 @@ use std::num::NonZeroU16;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{DeviceIdentity, SignalKind, SignalNaming};
+use crate::{DeviceIdentity, ReplacementId, SignalKind, SignalNaming};
 
 /// How many buttons fold together on a device's node (D64).
 pub const BUTTONS_IN_A_GROUP: u16 = 8;
@@ -28,6 +28,9 @@ pub struct DeviceNode {
     pub in_use_only: bool,
     /// The groups of buttons that are open; group 0 is buttons 1 to 8.
     pub open_groups: BTreeSet<u16>,
+    /// The devices it had before ([`crate::Graph::replacement`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<ReplacementId>,
 }
 
 impl DeviceNode {
@@ -42,6 +45,7 @@ impl DeviceNode {
             signals: Vec::new(),
             in_use_only: false,
             open_groups: BTreeSet::from([0]),
+            replacement: None,
         }
     }
 

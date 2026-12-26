@@ -31,6 +31,7 @@ mod name;
 mod naming;
 mod neuronode;
 mod preset;
+mod replacement;
 mod signal;
 mod source;
 mod synapse;
@@ -57,6 +58,7 @@ pub use name::{NameError, checked_name, free_name};
 pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
 pub use preset::{PRESETS, Preset};
+pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 pub use signal::{Signal, SignalKind};
 pub use source::{
     DATA_SOURCES, DataSource, HISTORY_LINES, MOST_HISTORY_LINES, MOST_SHOWING_SECONDS,

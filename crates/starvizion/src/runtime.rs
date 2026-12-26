@@ -14,6 +14,7 @@ use starvizion_model::{
 };
 use starvizion_starcalc::Clock;
 
+use crate::devices;
 use crate::sources::SourceFeeds;
 use crate::synapse_step::{EngramSource, HalfWindow, InputSource, Readings, Step};
 use crate::typewriter::TypeWriters;
@@ -63,6 +64,7 @@ struct Program {
 #[derive(Debug, PartialEq)]
 struct Sources {
     nodes: Vec<(NodeId, Item)>,
+    /// Those of a device from the Signal that does the job now, so a changed match is seen.
     wires: Vec<Wire>,
     layers: Vec<NodeId>,
     size: WindowSize,
@@ -210,6 +212,7 @@ impl Program {
     ) {
         let graph = &vizlet.graph;
         let size = vizlet.window.size;
+        let on_graph = graph.device_identities();
         for &node in analysis.evaluation_order() {
             let Some(NodeKind::Synapse(id)) = graph.node(node).map(|node| &node.kind) else {
                 continue;
@@ -220,7 +223,7 @@ impl Program {
             let inputs = synapse
                 .inputs()
                 .iter()
-                .map(|input| input_source(graph, node, input.id(), size))
+                .map(|input| input_source(graph, &on_graph, (node, input.id()), size))
                 .collect();
             let incoming = synapse
                 .objects()
@@ -319,7 +322,12 @@ impl Sources {
                 .iter()
                 .map(|node| (node.id, item(&node.kind)))
                 .collect(),
-            wires: graph.wires().to_vec(),
+            wires: (graph.wires().iter())
+                .map(|wire| Wire {
+                    from: graph.current(wire.from),
+                    ..*wire
+                })
+                .collect(),
             layers: graph.layers().to_vec(),
             size: window.size,
             capture: (window.capture_window, window.capture_background),
@@ -328,7 +336,12 @@ impl Sources {
 }
 
 /// What is wired into the value input `pin` of `node`; the Vizlet node's outputs read `size`.
-fn input_source(graph: &Graph, node: NodeId, pin: PinId, size: WindowSize) -> InputSource {
+fn input_source(
+    graph: &Graph,
+    on_graph: &[DeviceIdentity],
+    (node, pin): (NodeId, PinId),
+    size: WindowSize,
+) -> InputSource {
     let Some(from) = wired_into(graph, node, Port::Pin(pin)) else {
         return InputSource::Default;
     };
@@ -340,9 +353,13 @@ fn input_source(graph: &Graph, node: NodeId, pin: PinId, size: WindowSize) -> In
         };
     }
     match graph.node(from.node).map(|node| &node.kind) {
-        Some(NodeKind::Device(_)) => graph
-            .signal_at(from)
-            .map_or(InputSource::Default, InputSource::Signal),
+        Some(NodeKind::Device(_)) => match graph.signal_at(from) {
+            Some(signal) => {
+                let port = devices::port_of(&signal.device, on_graph);
+                InputSource::Signal(signal, port)
+            }
+            None => InputSource::AtRest,
+        },
         Some(NodeKind::Source(signal)) => InputSource::Source(signal.clone()),
         // WHY: only a drawing comes out of a Synapse.
         Some(NodeKind::Engram(_) | NodeKind::Synapse(_) | NodeKind::NeuroNode(_)) | None => {
@@ -1100,7 +1117,7 @@ mod tests {
     }
 
     #[test]
-    fn an_input_whose_device_was_never_seen_reads_its_default() {
+    fn an_input_whose_device_was_never_seen_reads_0_and_not_its_default() {
         let mut synapse = xy_position();
         let pins: Vec<PinId> = synapse.inputs().iter().map(|input| input.id()).collect();
         synapse.input_mut(pins[0]).unwrap().default = "0.5".to_owned();
@@ -1109,7 +1126,69 @@ mod tests {
         bench.signals = SignalTable::default();
         chain(&mut bench, &synapse, &[]);
         bench.frame();
-        assert_eq!(bench.dot(), Pos2::new(225.0, 0.0));
+        assert_eq!(bench.dot(), Pos2::new(150.0, 100.0));
+    }
+
+    #[test]
+    fn a_pulled_stick_keeps_its_last_values_and_carries_on_when_it_is_back() {
+        let mut bench = Bench::new();
+        chain(&mut bench, &xy_position(), &[]);
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        let before = bench.dot();
+        assert_ne!(before, Pos2::new(150.0, 100.0));
+
+        let removed = InputEvent::DeviceRemoved(DeviceKey::new(1));
+        bench.signals.apply(removed);
+        assert_eq!(bench.frame(), 0, "nothing changed");
+        assert_eq!(bench.dot(), before);
+
+        bench.signals.apply(InputEvent::DeviceAdded(DeviceInfo {
+            key: DeviceKey::new(1),
+            name: "Stick".to_owned(),
+            identity: device(),
+            axes: vec![0.0, 0.0],
+            buttons: vec![false],
+        }));
+        bench.move_axis(1, -0.5);
+        bench.frame();
+        assert_ne!(bench.dot(), before);
+    }
+
+    #[test]
+    fn a_changed_match_drives_the_drawing_from_the_new_signal_and_none_is_at_rest() {
+        let mut synapse = xy_position();
+        for pin in synapse.inputs().iter().map(|i| i.id()).collect::<Vec<_>>() {
+            synapse.input_mut(pin).unwrap().default = "1".to_owned();
+        }
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        let mine = DeviceIdentity::new(0x3344, 0x0194, Some("M1"), "mine");
+        bench.signals.apply(InputEvent::DeviceAdded(DeviceInfo {
+            key: DeviceKey::new(2),
+            name: "Mine".to_owned(),
+            identity: mine.clone(),
+            axes: vec![0.0, 0.0, 0.0, 1.0],
+            buttons: Vec::new(),
+        }));
+        let node = bench.vizlet.graph.nodes()[0].id;
+        let mine = DeviceNode::new(mine, "Mine", 4, 0);
+        bench.vizlet.graph.change_device(node, &mine);
+        bench.runtime.library_changed();
+        bench.frame();
+        let at_rest = bench.dot();
+
+        let line = bench.vizlet.graph.lines_to_match(node)[0].1.id;
+        let graph = &mut bench.vizlet.graph;
+        assert!(graph.set_match(node, line, NonZeroU16::new(4)));
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_ne!(bench.dot(), at_rest);
+
+        assert!(bench.vizlet.graph.set_match(node, line, None));
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(bench.dot(), at_rest, "0, and not the input's default");
     }
 
     #[test]

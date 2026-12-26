@@ -60,6 +60,7 @@ pub(super) fn vizlet(
     window_row(transaction, item, vizlet)?;
     let kept = unread.map_or_else(Vec::new, |unread| unread.iter().copied().collect());
     let kept_wires = remove_nodes(transaction, item, &kept)?;
+    replacements(transaction, item, vizlet)?;
     for (number, group) in vizlet.graph.groups().iter().enumerate() {
         transaction
             .prepare_cached(
@@ -79,6 +80,55 @@ pub(super) fn vizlet(
         node_rows(transaction, item, whole, node)?;
     }
     wires(transaction, item, vizlet, &kept_wires)
+}
+
+/// The devices others took the place of, each with its Signals and what does their job now.
+fn replacements(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
+    transaction.execute("DELETE FROM replaced_devices WHERE item_id = ?1", [item])?;
+    for replacement in &vizlet.graph.replacements {
+        for (position, former) in replacement.devices().iter().enumerate() {
+            let device = &former.device;
+            transaction
+                .prepare_cached(
+                    "INSERT INTO replaced_devices \
+                     (item_id, replacement, position, vendor_id, product_id, serial, path, model, \
+                      name, axes, buttons) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                )?
+                .execute(params![
+                    item,
+                    replacement.id.0,
+                    position,
+                    device.vendor_id(),
+                    device.product_id(),
+                    device.serial(),
+                    device.path(),
+                    former.model,
+                    former.name,
+                    former.axes,
+                    former.buttons,
+                ])?;
+            for signal in &former.signals {
+                transaction
+                    .prepare_cached(
+                        "INSERT INTO replaced_signals \
+                         (item_id, replacement, position, signal, kind, number, name, now) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    )?
+                    .execute(params![
+                        item,
+                        replacement.id.0,
+                        position,
+                        signal.id.0,
+                        signal.kind.word(),
+                        signal.number,
+                        signal.name,
+                        signal.now,
+                    ])?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn item_row(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Written {
@@ -298,8 +348,8 @@ impl Place<'_> {
         self.execute(
             "INSERT INTO device_nodes \
              (item_id, node, vendor_id, product_id, serial, path, model, axes, buttons, \
-              in_use_only) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+              in_use_only, replacement) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 self.item,
                 self.node,
@@ -311,6 +361,7 @@ impl Place<'_> {
                 node.axes,
                 node.buttons,
                 node.in_use_only,
+                node.replacement.map(|replacement| replacement.0),
             ],
         )?;
         for signal in &node.signals {
@@ -583,6 +634,8 @@ fn wires(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet, kept: &[Wir
 
 pub(super) const FIXED: &str = "fixed";
 pub(super) const PIN: &str = "pin";
+/// An old Signal, its id as the pin.
+pub(super) const OLD_SIGNAL: &str = "old_signal";
 pub(super) const VIZLET_WIDTH: &str = "vizlet_width";
 pub(super) const VIZLET_HEIGHT: &str = "vizlet_height";
 
@@ -591,6 +644,7 @@ fn port(end: Endpoint) -> (&'static str, Option<u32>) {
         Port::Fixed => (FIXED, None),
         Port::Pin(pin) => (PIN, Some(pin.0)),
         Port::Signal(kind, number) => (kind.word(), Some(number.get().into())),
+        Port::Old(signal) => (OLD_SIGNAL, Some(signal.0)),
         Port::VizletWidth => (VIZLET_WIDTH, None),
         Port::VizletHeight => (VIZLET_HEIGHT, None),
     }

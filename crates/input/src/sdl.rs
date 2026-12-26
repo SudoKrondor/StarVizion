@@ -29,7 +29,7 @@ use tracing::{debug, info, warn};
 
 use crate::device_state::{DeviceState, RawState};
 use crate::signal::{DeviceInfo, DeviceKey, InputEvent};
-use crate::{InputError, hid_serial};
+use crate::{InputError, hid_serial, usb_port};
 
 /// How long the thread waits for an SDL event before checking whether it was asked to stop.
 const WAIT_TIMEOUT_MS: i32 = 100;
@@ -329,6 +329,7 @@ impl Joystick {
         };
         let path = path.unwrap_or_default();
         let serial = serial.or_else(|| hid_serial::serial(vendor, product, &path));
+        let path = usb_port::path_of(path);
         DeviceIdentity::new(vendor, product, serial.as_deref(), &path)
     }
 

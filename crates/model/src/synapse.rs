@@ -49,8 +49,8 @@ pub struct ValueInput {
     /// A wired input is named by what feeds it (`crates/starvizion/src/pin_names.rs`).
     pub name: String,
     pub value_type: ValueType,
-    /// What the input reads when nothing is wired into it, or a placeholder Signal feeds it: a
-    /// StarCalc literal of the input's type, such as `0.5` or `#FF0000FF` (D28).
+    /// What the input reads when nothing is wired into it: a StarCalc literal of its type, such as
+    /// `0.5` or `#FF0000FF` (D28). A device's Signal that is not there reads 0 or off (D65).
     pub default: String,
 }
 

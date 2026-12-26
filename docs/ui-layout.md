@@ -114,6 +114,15 @@ What a device's Signals do now is on its node, and nowhere else.
 - **DEVICE INFO,** folded at first: device, VID, PID, serial, how many axes and buttons it has, and its icon.
 - A Signal with a wire always shows, whatever is folded, and the line then says how many are in use.
 - A device that is not connected shows its last values, greyed.
+- *Refactor slice 3b, 2026-12-25 ([D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)):*
+  - **The picker** at the top puts another device on the node: those seen since the start, the same model first, and those the node
+    had before. A device dropped on the node from Input sources does the same.
+  - **The question mark** on the title says "unplugged", "missing" or "2 to match".
+  - **MATCH SIGNALS** has a line for each Signal of the device before that has a wire: its old name, what it drives, a list to
+    choose from, and **Move it** or **Press it**, which takes the next axis moved or button pressed (Escape stops). Folded, it shows
+    only the lines still to match. A Signal's piece dropped on a line takes that line over.
+  - **A missing device** shows only its Signals with a wire, each with "? axis" or "? button", and a Signal can be dropped on one.
+  - A stick that may be the one that was here is asked about, with its axes as small bars and **Yes** and **No**.
 - A device let go on a Synapse is refused with a message: it goes on the graph, and one of its Signals goes on the row.
 
 ### The YouTube Plugin in Input Sources
@@ -334,7 +343,7 @@ The window itself (the same panel as in the Library):
 
 - **Library drawer.** Two sources: the **Template Library** (ships with StarVizion, read-only) and the **User Library** (the user's own), filtered **All, Synapses, Engrams, Groups, Vizlets**. Dragging a template onto the graph copies it into the User Library and uses the copy. A Synapse lands as a node, a NeuroNode as a layer node, a Vizlet opens as a new document tab with its window. See [Libraries and templates](signals-and-synapses.md#libraries-and-templates).
 - **Output Log.** A time-stamped record: devices found or lost, plugins loaded, HoloFrames switching on game mode, saves, errors. It shows what StarVizion logs through `tracing` (D19). *Built 2026-12-04:* every `tracing` event at INFO or above, the same lines the console shows, with the time of day in UTC; the last 1000 lines are kept, errors and warnings coloured.
-- **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged, a plugin failed to load, a [placeholder Signal](signals-and-synapses.md#placeholder-signals) needs one of the user's Signals, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count. *Built 2026-12-12 (Render and editor slice 5a, Alan):* a plain list of the StarCalc errors in the Vizlets that are on, each with its Vizlet, Synapse and field, and the count; "Show in graph" and the other kinds come with slice 11.
+- **Problems.** Only what needs fixing now, each with "Show in graph": a device a Vizlet uses is unplugged *(built 2026-12-25, Refactor slice 3b: one quiet line for each device, naming the Vizlets that are on and use it)*, a plugin failed to load, a StarCalc script has an error (the Synapse keeps its last good output until fixed). The button shows a count. *Built 2026-12-12 (Render and editor slice 5a, Alan):* a plain list of the StarCalc errors in the Vizlets that are on, each with its Vizlet, Synapse and field, and the count; "Show in graph" and the other kinds come with slice 11.
 - **Readout.** On the right: Synapse evaluations and window redraws in the last second.
 
 ### Live Vizlet Context Menu

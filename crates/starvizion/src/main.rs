@@ -41,6 +41,7 @@ mod synapse_step;
 mod theme;
 mod typewriter;
 mod ui_layout;
+mod unplugged;
 mod vizlet_picture;
 mod vizlet_windows;
 mod window_panel;

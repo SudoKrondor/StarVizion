@@ -4,11 +4,9 @@
 
 use std::num::NonZeroU16;
 
-use starvizion_model::{
-    DeviceIcon, DeviceIdentity, DeviceNaming, DeviceNode, SignalKind, SignalNaming,
-};
+use starvizion_model::{DeviceIcon, DeviceIdentity, DeviceNaming, SignalKind, SignalNaming};
 
-use crate::signal_table::SignalTable;
+use crate::signal_table::{OnPort, SignalTable};
 
 #[derive(Default)]
 pub struct DeviceNames {
@@ -64,19 +62,20 @@ impl DeviceNames {
         }
     }
 
-    /// Takes in a device that is not known here with the names its node was saved with, so that
-    /// giving it one new name does not lose the others.
-    pub fn adopt(&mut self, node: &DeviceNode, table: &SignalTable) {
-        if self.knows(&node.device, table) {
+    /// Gives the names and the icon of the device `from` to the one known as `to`: the user said
+    /// they are the same one. Nothing is lost that was given to `to`.
+    pub fn moved(&mut self, from: &DeviceIdentity, to: &DeviceIdentity) {
+        let place = |of: &DeviceIdentity| self.devices.iter().position(|e| e.device == *of);
+        let Some(old) = place(from) else {
             return;
+        };
+        if let Some(new) = place(to) {
+            if !is_plain(&self.devices[new]) {
+                return;
+            }
+            self.devices[new].device.clone_from(from);
         }
-        self.devices.push(DeviceNaming {
-            device: node.device.clone(),
-            model: node.model.clone(),
-            icon: None,
-            name: node.name.clone(),
-            signals: node.signals.clone(),
-        });
+        self.devices[old].device.clone_from(to);
         self.changed();
     }
 
@@ -84,14 +83,16 @@ impl DeviceNames {
     /// session has.
     fn unused_entry(&self, device: &DeviceIdentity, table: &SignalTable) -> Option<usize> {
         self.devices.iter().position(|entry| {
-            let is_plain = given(&entry.name).is_none()
-                && entry.icon.is_none()
-                && entry.signals.iter().all(|s| given(&s.name).is_none());
             let mut seen = table.devices().iter();
-            is_plain
+            is_plain(entry)
                 && entry.device.matches(device)
                 && !seen.any(|seen| seen.identity == entry.device)
         })
+    }
+
+    /// Whether the user has had this very device, on this port.
+    pub fn has(&self, device: &DeviceIdentity) -> bool {
+        self.devices.iter().any(|entry| entry.device == *device)
     }
 
     /// Whether the user has had this device.
@@ -164,19 +165,21 @@ impl DeviceNames {
 
     /// The place of a device's names. A device seen this session is looked up as it is now, so
     /// an identity stored before its serial was read finds the same names. Two alike devices
-    /// without a serial are told apart by their path, as Vizlets do.
+    /// without a serial are told apart by their port, as Vizlets do: one on a port that is not
+    /// known has the names of neither.
     fn entry_of(&self, device: &DeviceIdentity, table: &SignalTable) -> Option<usize> {
-        let tab = table.tab_of(device);
-        let device = tab.map_or(device, |tab| &table.devices()[tab].identity);
-        let exact = self
-            .devices
-            .iter()
-            .position(|entry| entry.device == *device);
-        exact.or_else(|| {
-            self.devices.iter().position(|entry| {
-                entry.device.matches(device)
-                    && (tab.is_none() || table.tab_of(&entry.device) == tab)
-            })
+        let exact = |device: &DeviceIdentity| {
+            let mut devices = self.devices.iter();
+            devices.position(|entry| entry.device == *device)
+        };
+        let tab = table.tab_of(device, OnPort::Any);
+        let now = tab.map_or(device, |tab| &table.devices()[tab].identity);
+        exact(device).or_else(|| exact(now)).or_else(|| {
+            let devices = self.devices.iter().enumerate();
+            let mut alike = devices.filter(|(_, entry)| entry.device.matches(now));
+            let (index, entry) = alike.next()?;
+            let is_it = tab.is_none() || table.tab_of(&entry.device, OnPort::Any) == tab;
+            (is_it && alike.next().is_none()).then_some(index)
         })
     }
 
@@ -184,8 +187,11 @@ impl DeviceNames {
     /// it has now.
     fn entry_mut(&mut self, device: &DeviceIdentity, table: &SignalTable) -> &mut DeviceNaming {
         let entry = self.entry_of(device, table);
+        if let Some(index) = entry.filter(|&index| self.devices[index].device == *device) {
+            return &mut self.devices[index];
+        }
         let identity = table
-            .tab_of(device)
+            .tab_of(device, OnPort::Any)
             .map_or(device, |tab| &table.devices()[tab].identity);
         let index = entry.unwrap_or_else(|| {
             self.devices.push(DeviceNaming {
@@ -209,6 +215,14 @@ pub fn numbered(kind: SignalKind, number: NonZeroU16) -> String {
         SignalKind::Axis => format!("Axis {number}"),
         SignalKind::Button => format!("Button {number}"),
     }
+}
+
+/// Whether the user gave a device neither a name nor an icon.
+fn is_plain(entry: &DeviceNaming) -> bool {
+    let mut signals = entry.signals.iter();
+    given(&entry.name).is_none()
+        && entry.icon.is_none()
+        && signals.all(|signal| given(&signal.name).is_none())
 }
 
 fn given(name: &str) -> Option<&str> {
@@ -333,6 +347,36 @@ mod tests {
             let kept = names.devices.iter().find(|entry| entry.device == stick);
             assert_eq!(kept.map(|entry| entry.name.as_str()), Some(name));
         }
+    }
+
+    #[test]
+    fn a_stick_on_an_unknown_port_has_the_names_of_neither_until_the_user_says_so() {
+        let (a, b, c) = (stick(None, "a"), stick(None, "b"), stick(None, "c"));
+        let mut names = DeviceNames::default();
+        let table = table_of(&[&a, &b]);
+        names.set_device_name(&a, &table, "Left".to_owned());
+        names.set_device_name(&b, &table, "Right".to_owned());
+
+        let table = table_of(&[&c]);
+        names.devices_seen(&table);
+        assert_eq!(names.device_name(&c, &table), None);
+        assert_eq!(names.device_name(&a, &table), Some("Left"));
+        names.set_device_name(&b, &table, "Other".to_owned());
+        assert_eq!(
+            names.device_name(&b, &table),
+            Some("Other"),
+            "and is still b"
+        );
+
+        names.moved(&a, &c);
+        assert_eq!(names.device_name(&c, &table), Some("Left"));
+        names.set_device_name(&b, &table, "Right".to_owned());
+        names.moved(&b, &c);
+        assert_eq!(
+            names.device_name(&c, &table),
+            Some("Left"),
+            "not written over"
+        );
     }
 
     #[test]

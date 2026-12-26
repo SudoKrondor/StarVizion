@@ -99,7 +99,25 @@ fn everything() -> WholeVizlet {
         graph.add_node(kind, at, &library).unwrap();
         whole.engrams.push(engram);
     }
+    with_another_device(graph);
     whole
+}
+
+/// Puts another device in the place of the stick, its one line matched by hand and a Signal named.
+fn with_another_device(graph: &mut Graph) {
+    let mut nodes = graph.nodes().iter();
+    let stick = nodes.find(|node| matches!(node.kind, NodeKind::Device(_)));
+    let stick = stick.unwrap().id;
+    let other = DeviceIdentity::new(0x3344, 0x0194, None, "my port");
+    graph.change_device(stick, &DeviceNode::new(other, "Panel", 0, 2));
+    let axis = graph.lines_to_match(stick)[0].1.clone();
+    assert_eq!((axis.name.as_str(), axis.now), ("Roll", None));
+    assert!(graph.set_match(stick, axis.id, NonZeroU16::new(2)));
+    graph.device_mut(stick).unwrap().signals = vec![SignalNaming {
+        kind: SignalKind::Button,
+        number: NonZeroU16::MIN,
+        name: "Gear".to_owned(),
+    }];
 }
 
 #[test]
@@ -336,7 +354,10 @@ fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
                  FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
              ) STRICT;
              UPDATE nodes SET rows_view = 'usual';
-             DELETE FROM upgrades WHERE name = '0004__in_synapse';",
+             DROP TABLE replaced_signals;
+             DROP TABLE replaced_devices;
+             ALTER TABLE device_nodes DROP COLUMN replacement;
+             DELETE FROM upgrades WHERE name > '0004';",
         )
         .unwrap();
 }

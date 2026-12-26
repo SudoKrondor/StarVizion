@@ -14,6 +14,7 @@
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
+mod device_match;
 mod device_node;
 mod engram_node;
 pub mod graph_place;
@@ -53,11 +54,12 @@ use crate::graph_view::{
 use crate::input_sources::DraggedInput;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::pin_names;
-use crate::signal_table::SignalTable;
+use crate::signal_table::{OnPort, SignalTable};
 use crate::synapse_check::{CheckCache, suggest_name};
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
-use crate::{node_panel, window_panel};
+use crate::{devices, node_panel, window_panel};
+use device_match::DeviceUi;
 use graph_place::{GraphView, Place};
 use list_drag::ListDrag;
 use node_resize::Resizing;
@@ -119,6 +121,8 @@ struct Document {
     resizing: Option<Resizing>,
     /// A line of a list being dragged into its place.
     list_drag: Option<ListDrag>,
+    /// What its devices' nodes keep between frames.
+    device_ui: DeviceUi,
 }
 
 /// A name being typed in place: a new node's title, or a piece's name after a click on it (D43).
@@ -296,6 +300,7 @@ impl GraphEditor {
         let devices = Devices {
             names,
             table: signals,
+            on_graph: &[],
         };
         edits.extend(self.dock_area(ui, library, (devices, fonts), focused));
         let open = self.close_with_their_graph();
@@ -312,15 +317,17 @@ impl GraphEditor {
         for (id, mut edits) in edits {
             let renamed = std::mem::take(&mut edits.renamed);
             let icons = std::mem::take(&mut edits.icons);
+            for (from, to) in std::mem::take(&mut edits.moved) {
+                names.moved(&from, &to);
+            }
             changed.extend(self.take_edits(id, edits, library));
             let Some(index) = self.document_index(id) else {
                 continue;
             };
             for (node, icon) in icons {
                 let graph = &self.documents[index].vizlet.graph;
-                if let Some(NodeKind::Device(device)) = graph.node(node).map(|node| &node.kind) {
-                    names.adopt(device, signals);
-                    names.set_icon(&device.device, signals, icon);
+                if let Some(device) = named_device(graph, node, signals, names) {
+                    names.set_icon(&device, signals, icon);
                 }
             }
             for (of, typed) in renamed {
@@ -610,10 +617,14 @@ impl GraphEditor {
             return;
         };
         let document = &mut self.documents[index];
-        let wanted = table.tab_of(device);
-        let mut nodes = document.vizlet.graph.nodes().iter();
-        let found = nodes.find(|node| match &node.kind {
-            NodeKind::Device(node) => table.tab_of(&node.device) == wanted,
+        let graph = &document.vizlet.graph;
+        let on_graph = graph.device_identities();
+        let wanted = table.tab_of(device, OnPort::Any);
+        let found = graph.nodes().iter().find(|node| match &node.kind {
+            NodeKind::Device(node) => {
+                let port = devices::port_of(&node.device, &on_graph);
+                table.tab_of(&node.device, port) == wanted
+            }
             _ => false,
         });
         if let Some(node) = found {
@@ -818,6 +829,7 @@ impl Document {
             synapse_ui: SynapseUi::default(),
             resizing: None,
             list_drag: None,
+            device_ui: DeviceUi::default(),
         }
     }
 
@@ -854,6 +866,11 @@ impl Document {
         (devices, fonts): (Devices, &SystemFonts),
         focused: bool,
     ) -> Edits {
+        let on_graph = self.vizlet.graph.device_identities();
+        let devices = Devices {
+            on_graph: &on_graph,
+            ..devices
+        };
         graph_view::sync(&mut self.snarl, &self.vizlet, library, devices);
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
         ui.style_mut().interaction.selectable_labels = false;
@@ -884,6 +901,7 @@ impl Document {
             synapse_ui: &mut self.synapse_ui,
             resizing: &mut self.resizing,
             list_drag: &mut self.list_drag,
+            device_ui: &mut self.device_ui,
             lines: Vec::new(),
             body_width: synapse_node::WIDTH,
             window: &mut self.vizlet.window,
@@ -1008,7 +1026,11 @@ fn edit_node(
     match kind {
         NodeKind::Device(device) => {
             let feeds = node_panel::fed_by_signals(graph, node, library);
-            node_panel::device(ui, device, &feeds, signals, names);
+            let lines = graph.lines_to_match(node);
+            let waiting = lines.iter().filter(|(_, line)| line.now.is_none());
+            let on_graph = graph.device_identities();
+            let known = (signals, names, on_graph.as_slice());
+            node_panel::device(ui, device, &feeds, waiting.count(), known);
             None
         }
         NodeKind::Source(signal) => {
@@ -1095,6 +1117,8 @@ struct Edits {
     renamed: Vec<(NameOf, String)>,
     /// Icons picked on the nodes of devices.
     icons: Vec<(NodeId, DeviceIcon)>,
+    /// Devices the user said are the same one on another port, as they were and as they are.
+    moved: Vec<(DeviceIdentity, DeviceIdentity)>,
 }
 
 impl Edits {
@@ -1104,6 +1128,7 @@ impl Edits {
         self.items.extend(other.items);
         self.renamed.extend(other.renamed);
         self.icons.extend(other.icons);
+        self.moved.extend(other.moved);
         if other.refused.is_some() {
             self.refused = other.refused;
         }
@@ -1254,19 +1279,16 @@ fn rename(
     let name = typed.trim();
     let item = match of {
         NameOf::Signal(node, kind, number) => {
-            let NodeKind::Device(node) = &graph.node(*node)?.kind else {
-                return None;
-            };
+            let device = named_device(graph, *node, signals, names)?;
             tracing::info!(to = %name, "Signal renamed on its piece");
-            names.adopt(node, signals);
-            names.set_signal_name(&node.device, *kind, *number, signals, name.to_owned());
+            names.set_signal_name(&device, *kind, *number, signals, name.to_owned());
             return None;
         }
         NameOf::Item(node) => {
-            if let NodeKind::Device(node) = &graph.node(*node)?.kind {
+            if graph.device(*node).is_some() {
+                let device = named_device(graph, *node, signals, names)?;
                 tracing::info!(to = %name, "device renamed on its node");
-                names.adopt(node, signals);
-                names.set_device_name(&node.device, signals, name.to_owned());
+                names.set_device_name(&device, signals, name.to_owned());
                 return None;
             }
             if name.is_empty() {
@@ -1307,6 +1329,22 @@ fn rename(
     tracing::info!(to = %name, "renamed on its piece");
     insert_item(library, item.clone());
     Some(item)
+}
+
+/// The device at `node` as the user's names have it; `None` for one that is not theirs to name.
+fn named_device(
+    graph: &Graph,
+    node: NodeId,
+    signals: &SignalTable,
+    names: &DeviceNames,
+) -> Option<DeviceIdentity> {
+    let on_graph = graph.device_identities();
+    let devices = Devices {
+        names,
+        table: signals,
+        on_graph: &on_graph,
+    };
+    devices.known_as(graph.device(node)?).cloned()
 }
 
 /// The Synapse of the node `node`.
@@ -1459,6 +1497,8 @@ struct Viewer<'a> {
     resizing: &'a mut Option<Resizing>,
     /// A line of a list being dragged into its place.
     list_drag: &'a mut Option<ListDrag>,
+    /// What the devices' nodes keep between frames.
+    device_ui: &'a mut DeviceUi,
     /// The lines of that list drawn this frame, top first, in graph space.
     lines: Vec<(Piece, Rect)>,
     /// How wide what the Synapse node being drawn holds is.
@@ -1486,6 +1526,12 @@ impl Viewer<'_> {
     fn start_naming(&mut self, field: NameField, of: NameOf) {
         if let Some(naming) = self.naming.take() {
             self.keep(naming);
+        }
+        if let NameOf::Item(node) | NameOf::Signal(node, ..) = of
+            && self.is_missing(node)
+        {
+            self.edits.hint = Some(device_match::NOT_YOURS_TO_NAME.to_owned());
+            return;
         }
         let name = self.current_name(&of);
         *self.naming = Some(Naming {
@@ -1955,10 +2001,14 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             let of = title_name_of(shown);
             let text = RichText::new(&shown.title).strong().color(Color32::WHITE);
             let label = egui::Label::new(text).sense(egui::Sense::click());
+            let mark_width = shown
+                .mark
+                .as_deref()
+                .map(|mark| device_match::mark_width(ui, mark));
             let title = if kind == Kind::Device {
                 // WHY: what a device calls itself can be long, and must not widen its node.
                 ui.scope(|ui| {
-                    ui.set_max_width(device_node::TITLE_WIDTH);
+                    ui.set_max_width(device_node::TITLE_WIDTH - mark_width.unwrap_or(0.0));
                     ui.add(label.truncate())
                 })
                 .inner
@@ -1977,6 +2027,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             ui.label(RichText::new(text).small().strong().color(colour));
         }
         if kind == Kind::Device {
+            if let Some(mark) = &shown.mark {
+                device_match::mark(ui, mark);
+            }
             self.remove_device(ui, shown);
         }
         if snarl[node].synapse.is_some() {
@@ -2169,6 +2222,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         let source = snarl[node].source;
         self.drag_line(ui, source, rect);
         self.refuse_off_row(ui, &snarl[node], rect);
+        self.take_device(ui, &snarl[node], rect);
         // WHY: `rect` is in graph space, the click in screen space.
         let click = self.click.map(|click| self.to_screen.inverse() * click);
         if click.is_some_and(|click| rect.contains(click)) {
@@ -2318,7 +2372,7 @@ mod tests {
                 context: egui::Context::default(),
                 document: Document::new(vizlet, Some(Place::full_size(vec2(525.0, 440.0)))),
                 library,
-                names: DeviceNames::default(),
+                names: names_with_stick(),
                 table: SignalTable::default(),
                 time: 0.0,
             };
@@ -2350,6 +2404,7 @@ mod tests {
             let devices = Devices {
                 names: &self.names,
                 table: &self.table,
+                on_graph: &[],
             };
             let mut output = self.context.run_ui(input, |ui| {
                 edits = self.document.show(
@@ -2658,6 +2713,14 @@ mod tests {
     }
 
     /// A stick with six axes and twelve buttons.
+    /// [`stick`] as one the user had before, with no names given.
+    pub(super) fn names_with_stick() -> DeviceNames {
+        let mut names = DeviceNames::default();
+        let table = SignalTable::default();
+        names.set_device_name(&stick().device, &table, String::new());
+        names
+    }
+
     pub(super) fn stick() -> DeviceNode {
         let device = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/a");
         DeviceNode::new(device, "Gladiator", 6, 12)
@@ -3411,7 +3474,10 @@ mod tests {
 
     /// Runs `act` on a viewer of the bench's graph as the last frame drew it, then draws a frame
     /// so the graph shows the result.
-    fn with_viewer(bench: &mut Bench, act: impl FnOnce(&mut Viewer, &Snarl<GraphNode>)) -> Edits {
+    pub(super) fn with_viewer(
+        bench: &mut Bench,
+        act: impl FnOnce(&mut Viewer, &Snarl<GraphNode>),
+    ) -> Edits {
         let snarl = bench.document.snarl.clone();
         let vizlet_id = bench.document.vizlet.id();
         let mut viewer = Viewer {
@@ -3420,6 +3486,7 @@ mod tests {
             devices: Devices {
                 names: &bench.names,
                 table: &bench.table,
+                on_graph: &[],
             },
             fonts: &SystemFonts::none(),
             to_screen: TSTransform::IDENTITY,
@@ -3436,6 +3503,7 @@ mod tests {
             synapse_ui: &mut bench.document.synapse_ui,
             resizing: &mut bench.document.resizing,
             list_drag: &mut bench.document.list_drag,
+            device_ui: &mut bench.document.device_ui,
             lines: Vec::new(),
             body_width: synapse_node::WIDTH,
             window: &mut bench.document.vizlet.window,
@@ -4132,7 +4200,11 @@ mod tests {
 
         /// Drags `payload` in from outside the graph, as from Input sources, and lets go at
         /// `at`, on screen.
-        fn drop_at<T: std::any::Any + Send + Sync>(&mut self, payload: T, at: Pos2) -> Edits {
+        pub(super) fn drop_at<T: std::any::Any + Send + Sync>(
+            &mut self,
+            payload: T,
+            at: Pos2,
+        ) -> Edits {
             egui::DragAndDrop::set_payload(&self.context, payload);
             self.frame(vec![Event::PointerMoved(at)]);
             self.frame(vec![Event::PointerMoved(at)]);
@@ -4788,7 +4860,7 @@ mod tests {
     #[test]
     fn renaming_a_signals_piece_names_the_signal_on_its_device() {
         let mut bench = Bench::new();
-        let mut names = DeviceNames::default();
+        let mut names = names_with_stick();
         let signals = SignalTable::default();
         let (device, node) = (stick().device, bench.stick_node());
         let (kind, number) = (SignalKind::Axis, NonZeroU16::MIN);

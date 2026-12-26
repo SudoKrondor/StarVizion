@@ -112,6 +112,11 @@ again after a restart or a replug. Details: [Multi-Device Identity](vizlet-and-n
   (`SignalKind`, axis or button) lives there too, for the same reason (*Model slice 1, 2026-12-05*).
 - **Matching.** Vendor, product and serial must all match. Only when that leaves more than one device does the path
   decide; two identical devices without a serial that both moved to new ports are not guessed at.
+- **Alike sticks without a serial** (*Alan, 2026-12-25, [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)*). With
+  two of them in one Vizlet, each node is driven only by the stick on its own port. A stick on another port is asked about on
+  the node, never guessed. A Vizlet with one of them works on any port.
+- **The path on Linux** (*Krondor, 2026-12-25*) is the USB port, read from `/sys` (`crates/input/src/usb_port.rs`), and not
+  `/dev/input/event8`, whose number changes. A device that is not on USB keeps the latter.
 - **Serials are often missing.** None of the three test devices (Thrustmaster T.16000M, VKB Gladiator EVO R, VKB
   S-TECS) reports a serial through SDL3 on Linux (*2026-12-04*), so for them identity comes down to the device path.
   On Windows `SDL_GetJoystickSerial` finds none either, but SDL's own HID list has the serial of both VIRPIL sticks
@@ -186,7 +191,7 @@ replaces Krondor's Input Simulation Panel.
 
 ### Placeholder Signals
 
-> **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md): the device's node stays with everything it had, marked as missing, and the user picks a device on it and matches its Signals. Placeholders were never built. Do not build them.
+> **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md) (built 2026-12-25): the device's node stays with everything it had, marked as missing, and the user picks a device on it and matches its Signals. Placeholders were never built. Do not build them.
 
 *Alan, 2026-12-04.* A Synapse, NeuroNode or Vizlet built on one person's devices must work for someone with different
 ones: a Vizlet Krondor builds on a VKB stick, used by Alan with a Virpil stick, whose axis and button numbers differ.

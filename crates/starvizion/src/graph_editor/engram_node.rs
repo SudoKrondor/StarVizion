@@ -142,6 +142,7 @@ fn title(section: Section) -> &'static str {
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",
+        Section::MatchSignals => "MATCH SIGNALS",
     }
 }
 

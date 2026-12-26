@@ -7,26 +7,60 @@ use std::ops::RangeInclusive;
 
 use starvizion_input::{SignalKind, SignalValue};
 use starvizion_model::{
-    DeviceIcon, DeviceNode, Graph, Node, NodeKind, Section, SignalNaming, button_group,
+    DeviceIcon, DeviceIdentity, DeviceNode, Graph, Node, NodeKind, Section, SignalNaming,
+    button_group,
 };
 
 use crate::device_icon;
 use crate::device_names::{DeviceNames, numbered};
-use crate::signal_table::{DeviceEntry, SignalTable};
+use crate::signal_table::{DeviceEntry, OnPort, SignalTable};
 use crate::synapse_check::formula_name;
 
-/// The devices and what the user calls them.
+/// The devices and what the user calls them, for one graph.
 #[derive(Clone, Copy)]
 pub struct Devices<'a> {
     pub names: &'a DeviceNames,
     pub table: &'a SignalTable,
+    /// The different devices on the graph ([`Graph::device_identities`]); empty away from one.
+    pub on_graph: &'a [DeviceIdentity],
 }
 
-impl Devices<'_> {
+/// Whether a node's device is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    Connected,
+    /// The user's own, and not there now.
+    Unplugged,
+    /// One the user never had (D65).
+    Missing,
+}
+
+impl Presence {
+    /// Said beside the question mark; `None` while there is nothing to say.
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Presence::Connected => None,
+            Presence::Unplugged => Some("unplugged"),
+            Presence::Missing => Some("missing"),
+        }
+    }
+}
+
+/// Which port `device` must be on, on a graph with the devices `on_graph`: one device never
+/// drives the nodes of two (Alan, 2026-12-25).
+pub fn port_of(device: &DeviceIdentity, on_graph: &[DeviceIdentity]) -> OnPort {
+    if device.needs_its_port(on_graph) {
+        OnPort::Own
+    } else {
+        OnPort::Any
+    }
+}
+
+impl<'a> Devices<'a> {
     /// The user's name for a device.
     pub fn name<'b>(&'b self, node: &'b DeviceNode) -> Option<&'b str> {
-        if self.names.knows(&node.device, self.table) {
-            return self.names.device_name(&node.device, self.table);
+        if let Some(device) = self.known_as(node) {
+            return self.names.device_name(device, self.table);
         }
         Some(node.name.as_str()).filter(|name| !name.trim().is_empty())
     }
@@ -50,10 +84,8 @@ impl Devices<'_> {
         kind: SignalKind,
         number: NonZeroU16,
     ) -> Option<&'b str> {
-        if self.names.knows(&node.device, self.table) {
-            return self
-                .names
-                .signal_name(&node.device, kind, number, self.table);
+        if let Some(device) = self.known_as(node) {
+            return self.names.signal_name(device, kind, number, self.table);
         }
         node.signal_name(kind, number)
             .filter(|name| !name.trim().is_empty())
@@ -62,16 +94,13 @@ impl Devices<'_> {
     /// A Signal's piece name, the plain name an input it feeds gets: the user's name for it as a
     /// StarCalc name, else `Axis1`, `Button3`.
     pub fn piece_name(&self, node: &DeviceNode, kind: SignalKind, number: NonZeroU16) -> String {
-        self.signal_name(node, kind, number)
-            .map(formula_name)
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| formula_name(&numbered(kind, number)))
+        piece_name(self.signal_name(node, kind, number), kind, number)
     }
 
     /// The icon the user picked for a device, else the one guessed from its model.
     pub fn icon(&self, node: &DeviceNode) -> DeviceIcon {
-        self.names
-            .icon(&node.device, self.table)
+        self.known_as(node)
+            .and_then(|device| self.names.icon(device, self.table))
             .unwrap_or_else(|| device_icon::guess(&node.model))
     }
 
@@ -79,10 +108,64 @@ impl Devices<'_> {
         self.entry(node).is_some_and(DeviceEntry::is_connected)
     }
 
+    pub fn presence(&self, node: &DeviceNode) -> Presence {
+        if self.is_connected(node) {
+            Presence::Connected
+        } else if self.known_as(node).is_some() {
+            Presence::Unplugged
+        } else {
+            Presence::Missing
+        }
+    }
+
+    /// The device as the user's names have it, to look them up and change them; `None` for one
+    /// the user never had, whose names are not theirs to change.
+    pub fn known_as<'b>(&'b self, node: &'b DeviceNode) -> Option<&'b DeviceIdentity> {
+        let entry = self.entry(node);
+        let device = entry.map_or(&node.device, |entry| &entry.identity);
+        let is_known = if entry.is_none() && self.port(node) == OnPort::Own {
+            // WHY: one on another port may be the other one, whose names are not this one's.
+            self.names.has(device)
+        } else {
+            self.names.knows(device, self.table)
+        };
+        is_known.then_some(device)
+    }
+
+    /// The connected devices that may be the one of `node`, on another port than it was, and
+    /// that no other node has. Nothing is guessed: the node asks (Alan, 2026-12-25).
+    pub fn maybe(&self, node: &DeviceNode) -> Vec<&'a DeviceEntry> {
+        if self.port(node) == OnPort::Any || self.is_connected(node) {
+            return Vec::new();
+        }
+        let table = self.table;
+        let others = self.on_graph.iter().filter(|other| **other != node.device);
+        let taken: Vec<usize> = others
+            .filter_map(|other| table.tab_of(other, port_of(other, self.on_graph)))
+            .collect();
+        let entries = table.devices().iter().enumerate();
+        entries
+            .filter(|(tab, entry)| {
+                entry.is_connected() && node.device.matches(&entry.identity) && !taken.contains(tab)
+            })
+            .map(|(_, entry)| entry)
+            .collect()
+    }
+
+    /// The device's place in the table, if it was there since StarVizion started.
+    pub fn tab(&self, node: &DeviceNode) -> Option<usize> {
+        self.table.tab_of(&node.device, self.port(node))
+    }
+
+    fn port(&self, node: &DeviceNode) -> OnPort {
+        port_of(&node.device, self.on_graph)
+    }
+
     /// What a Signal does now, or did last; at rest if its device was not there since StarVizion
     /// started.
     pub fn axis(&self, node: &DeviceNode, number: NonZeroU16) -> f64 {
-        match self.table.value(&node.device, SignalKind::Axis, number) {
+        let device = (&node.device, self.port(node));
+        match self.table.value(device, SignalKind::Axis, number) {
             Some(SignalValue::Axis(value)) => value,
             _ => 0.0,
         }
@@ -90,7 +173,8 @@ impl Devices<'_> {
 
     /// As [`Devices::axis`], for a button.
     pub fn is_pressed(&self, node: &DeviceNode, number: NonZeroU16) -> bool {
-        let value = self.table.value(&node.device, SignalKind::Button, number);
+        let device = (&node.device, self.port(node));
+        let value = self.table.value(device, SignalKind::Button, number);
         value == Some(SignalValue::Button(true))
     }
 
@@ -148,9 +232,17 @@ impl Devices<'_> {
         node.name = name;
     }
 
-    fn entry(&self, node: &DeviceNode) -> Option<&DeviceEntry> {
-        Some(&self.table.devices()[self.table.tab_of(&node.device)?])
+    /// The device as it is now, or was when it was last there.
+    pub fn entry(&self, node: &DeviceNode) -> Option<&'a DeviceEntry> {
+        Some(&self.table.devices()[self.tab(node)?])
     }
+}
+
+/// `name` as a StarCalc name, else the Signal's number as one: `Axis1`, `Button3`.
+pub fn piece_name(name: Option<&str>, kind: SignalKind, number: NonZeroU16) -> String {
+    name.map(formula_name)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| formula_name(&numbered(kind, number)))
 }
 
 /// Which device it is, as its node and the Selected Node tab list it.
@@ -193,11 +285,12 @@ pub fn numbers(
 }
 
 /// The Signals a device's node shows, the axes first. One with a wire always shows, so no wire
-/// ends in nothing (D64).
+/// ends in nothing (D64). With `in_use_only`, no other one does.
 pub fn shown_signals(
     node: &Node,
     device: &DeviceNode,
     in_use: &[(SignalKind, NonZeroU16)],
+    in_use_only: bool,
 ) -> Vec<(SignalKind, NonZeroU16)> {
     let is_open = |kind, number| {
         let (section, group_open) = match kind {
@@ -207,7 +300,7 @@ pub fn shown_signals(
                 (Section::Buttons, device.open_groups.contains(&group))
             }
         };
-        !device.in_use_only && group_open && !node.folded.contains(&section)
+        !in_use_only && group_open && !node.folded.contains(&section)
     };
     [SignalKind::Axis, SignalKind::Button]
         .into_iter()
@@ -222,7 +315,7 @@ pub fn shown_signals(
 #[cfg(test)]
 mod tests {
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId};
-    use starvizion_model::{DeviceIdentity, GraphPosition, Library};
+    use starvizion_model::{GraphPosition, Library};
 
     use super::*;
 
@@ -265,7 +358,7 @@ mod tests {
         let NodeKind::Device(device) = &node.kind else {
             panic!("the one node is the device");
         };
-        shown_signals(node, device, in_use)
+        shown_signals(node, device, in_use, device.in_use_only)
     }
 
     #[test]
@@ -274,6 +367,7 @@ mod tests {
         let (graph, _) = graph(Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         });
         let shown = shown(&graph, &[]);
         let count = |kind| shown.iter().filter(|signal| signal.0 == kind).count();
@@ -286,6 +380,7 @@ mod tests {
         let (mut graph, id) = graph(Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         });
         // Button 40 is one the device no longer has.
         let in_use = [
@@ -324,6 +419,7 @@ mod tests {
         let devices = Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         };
         let node = devices.new_node(&table.devices()[0]);
         let groups = [1..=8, 9..=16, 17..=20];
@@ -340,6 +436,7 @@ mod tests {
         let devices = Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         };
         let (graph, id) = graph(devices);
         assert_eq!(graph.label(id, &Library::default()), "Left");
@@ -349,6 +446,7 @@ mod tests {
         let devices = Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         };
         let mut graph = devices.refreshed(&graph).unwrap();
         graph.device_mut(id).unwrap().signals.push(SignalNaming {
@@ -362,6 +460,7 @@ mod tests {
         let away = Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         };
         let NodeKind::Device(node) = &graph.nodes()[0].kind else {
             panic!("the one node is the device");
@@ -378,6 +477,7 @@ mod tests {
         let devices = Devices {
             names: &names,
             table: &table,
+            on_graph: &[],
         };
         let node = devices.new_node(&table.devices()[0]);
         assert_eq!(devices.title(&node), "Gladiator");

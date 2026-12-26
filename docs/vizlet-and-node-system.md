@@ -24,7 +24,7 @@ Vizlets are not dockable and do not snap to other Vizlets, monitors, or desktop 
 
 ### Device Disconnect Behaviour
 
-> **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md). When a device is
+> **Replaced for 0.5** by [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device), in slice 3b of the [refactor brief](build-plan/refactor.md), built 2026-12-25. When a device is
 > unplugged, the drawing **freezes where it was and carries on when the device is back**. The windows stay open, and
 > Problems gets one quiet line. A device the user does not have is something else: its node stays, marked with a question
 > mark, and the user picks another device on it. Closing the windows, described below, was never built. Do not build it.
@@ -306,9 +306,9 @@ When the user has two physically identical controllers (e.g., dual identical HOT
 
 ### Hot-Plug
 
-*For 0.5: the windows do not close, and the drawing carries on by itself when the device is back (slice 3b, [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
+*Since 2026-12-25 the windows do not close, and the drawing carries on by itself when the device is back (Refactor slice 3b, [D65](DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device)).*
 
-Connect and disconnect events come from SDL3's device-added and device-removed events and are surfaced by StarVizion's input layer, so replug is event-driven, not polled. When a bound device disconnects, the affected Vizlets soft-save and close (see [Device Disconnect Behaviour](#device-disconnect-behaviour) above). When the device reconnects, the user re-activates the affected Vizlets manually. There is no automatic resumption.
+Connect and disconnect events come from SDL3's device-added and device-removed events and are surfaced by StarVizion's input layer, so replug is event-driven, not polled. What a Vizlet does then is in [Device Disconnect Behaviour](#device-disconnect-behaviour) above.
 
 ### Keyboard Capture — Global, Opt-In, v1
 

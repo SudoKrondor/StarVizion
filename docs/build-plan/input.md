@@ -26,6 +26,7 @@ StarVizion only reads: it never opens a device exclusively and never sends anyth
 | `crates/input/src/signal.rs` | `DeviceKey`, `SignalId`, `SignalValue`, `DeviceInfo`, `InputEvent`; `SignalKind` moved to `model` in Model slice 1 and is re-exported from `input` | 1, Model 1 |
 | `crates/input/src/device_state.rs` | Axis normalization, hat expansion, change-only publishing (plain data, tested) | 1 |
 | `crates/input/src/sdl.rs` | The SDL3 backend; the input thread's loop. With `hid_serial.rs`, the only `unsafe` | 1 |
+| `crates/input/src/usb_port.rs` | On Linux, the USB port a device is on, read from `/sys`; it is the path of its identity | Refactor 3b |
 | `crates/input/src/hid_serial.rs` | On Windows, a device's serial from SDL's HID list, matched by path | Render 13a |
 | `crates/input/examples/signals.rs` | Prints every device and change, for checking real hardware | 1 |
 | `crates/model/src/device.rs` | `DeviceIdentity` and its matching rule (D25) | 1 |

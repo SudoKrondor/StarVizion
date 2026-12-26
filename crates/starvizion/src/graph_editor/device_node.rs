@@ -15,11 +15,12 @@ use starvizion_model::{
     BUTTONS_IN_A_GROUP, DeviceNode, NodeId, NodeKind, Port, Section, SignalKind, button_group,
 };
 
+use super::device_match::Target;
 use super::engram_node::fold_line;
 use super::synapse_node::Side;
 use super::{Edits, Viewer};
 use crate::device_icon::{self, ICONS};
-use crate::devices;
+use crate::devices::{self, Presence};
 use crate::graph_view::{GraphNode, Kind, PinRole, Source};
 use crate::input_sources::{CONNECTED, MISSING};
 
@@ -43,10 +44,10 @@ struct Row {
 }
 
 /// The node being drawn.
-struct Shown<'a> {
-    id: NodeId,
-    device: &'a DeviceNode,
-    connected: bool,
+pub(super) struct Shown<'a> {
+    pub id: NodeId,
+    pub device: &'a DeviceNode,
+    pub presence: Presence,
 }
 
 impl Viewer<'_> {
@@ -62,7 +63,7 @@ impl Viewer<'_> {
         };
         let shown = Shown {
             id,
-            connected: self.devices.is_connected(&device),
+            presence: self.devices.presence(&device),
             device: &device,
         };
         let rows = rows(snarl, node);
@@ -70,21 +71,30 @@ impl Viewer<'_> {
             ui.set_width(WIDTH);
             ui.spacing_mut().item_spacing = SPACING;
             self.device_line(ui, &shown);
+            self.maybe_the_same(ui, &shown);
+            self.match_signals(ui, snarl, node, &shown);
             self.axes(ui, snarl, &shown, &rows);
             self.buttons(ui, snarl, &shown, &rows);
+            if shown.presence == Presence::Missing {
+                ui.weak(RichText::new("or drop your own device here").small());
+            }
             self.device_info(ui, &shown);
         });
     }
 
-    /// Whether it is connected, what it calls itself, and In use only.
+    /// Whether it is connected, the picker for another device, and In use only.
     fn device_line(&mut self, ui: &mut Ui, shown: &Shown) {
         ui.horizontal(|ui| {
-            let (colour, status) = if shown.connected {
-                (CONNECTED, "Connected")
-            } else {
-                (MISSING, "Not connected")
+            let (colour, status) = match shown.presence {
+                Presence::Connected => (CONNECTED, "Connected"),
+                Presence::Unplugged => (MISSING, "Not connected"),
+                Presence::Missing => (MISSING, "Not on this computer"),
             };
             dot(ui, Some(colour)).on_hover_text(status);
+            self.device_picker(ui, shown);
+            if shown.presence == Presence::Missing {
+                return;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let mut in_use_only = shown.device.in_use_only;
                 let ticked = ui
@@ -92,12 +102,8 @@ impl Viewer<'_> {
                     .on_hover_text("Show only the Signals that have a wire")
                     .changed();
                 if ticked {
-                    self.change_device(ui, shown.id, |device| device.in_use_only = in_use_only);
+                    self.change_view(ui, shown.id, |device| device.in_use_only = in_use_only);
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let model = RichText::new(&shown.device.model).small().weak();
-                    ui.add(egui::Label::new(model).truncate());
-                });
             });
         });
     }
@@ -106,7 +112,7 @@ impl Viewer<'_> {
     fn axes(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
         let count = shown.device.axes;
         let rows = of_kind(rows, SignalKind::Axis);
-        if count == 0 && rows.is_empty() {
+        if rows.is_empty() && (count == 0 || shown.presence == Presence::Missing) {
             return;
         }
         let note = self.count_note(shown, SignalKind::Axis, count);
@@ -124,7 +130,7 @@ impl Viewer<'_> {
     fn buttons(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, rows: &[Row]) {
         let count = shown.device.buttons;
         let rows = of_kind(rows, SignalKind::Button);
-        if count == 0 && rows.is_empty() {
+        if rows.is_empty() && (count == 0 || shown.presence == Presence::Missing) {
             return;
         }
         let note = self.count_note(shown, SignalKind::Button, count);
@@ -132,7 +138,7 @@ impl Viewer<'_> {
         if !fold.open {
             self.line_lamp(ui, fold.line, shown, 1..=count);
         }
-        if !fold.open || shown.device.in_use_only {
+        if !fold.open || in_use_only(shown) {
             for row in rows {
                 self.signal_row(ui, snarl, shown, row);
             }
@@ -173,35 +179,45 @@ impl Viewer<'_> {
             self.line_lamp(ui, line.rect, shown, first..=last);
         }
         if line.clicked() {
-            self.change_device(ui, shown.id, |device| device.toggle_group(group));
+            self.change_view(ui, shown.id, |device| device.toggle_group(group));
         }
     }
 
     /// A Signal: its number, what it does now, and its piece.
     fn signal_row(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, shown: &Shown, row: Row) {
-        let look = ui
-            .horizontal(|ui| {
-                ui.scope(|ui| {
-                    if !shown.connected {
-                        // WHY: the last values of a device that is gone, and not its values now.
-                        ui.multiply_opacity(0.5);
-                    }
-                    self.value(ui, shown, row);
-                });
-                let most = ui.available_width();
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    self.output_piece(ui, snarl, row.pin, most)
-                })
-                .inner
+        let line = ui.horizontal(|ui| {
+            ui.scope(|ui| {
+                if shown.presence == Presence::Unplugged {
+                    // WHY: the last values of a device that is gone, and not its values now.
+                    ui.multiply_opacity(0.5);
+                }
+                self.value(ui, shown, row);
+            });
+            let most = ui.available_width();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.output_piece(ui, snarl, row.pin, most)
             })
-            .inner;
+            .inner
+        });
         let pin = (row.pin.node, Side::Out, row.pin.output);
-        self.anchors.insert(pin, look.anchor);
+        self.anchors.insert(pin, line.inner.anchor);
+        if shown.presence == Presence::Missing {
+            let target = Target {
+                node: shown.id,
+                port: Port::Signal(row.kind, row.number),
+                kind: row.kind,
+            };
+            self.take_signal(ui, line.response.rect, target);
+        }
     }
 
     fn value(&self, ui: &mut Ui, shown: &Shown, row: Row) {
         let number = RichText::new(row.number.to_string()).small().weak();
         ui.add_sized([20.0, 16.0], egui::Label::new(number));
+        if shown.presence == Presence::Missing {
+            question(ui, row.kind);
+            return;
+        }
         match row.kind {
             SignalKind::Axis => {
                 let value = self.devices.axis(shown.device, row.number);
@@ -229,6 +245,9 @@ impl Viewer<'_> {
                 ui.add_sized([50.0, 16.0], egui::Label::new(RichText::new(label).weak()));
                 ui.add(egui::Label::new(value).truncate());
             });
+        }
+        if shown.presence == Presence::Missing {
+            return;
         }
         ui.label(RichText::new("Icon").weak());
         let picked = self.devices.icon(shown.device);
@@ -270,7 +289,7 @@ impl Viewer<'_> {
         };
         let folded = (self.graph.node(shown.id)).is_some_and(|n| n.folded.contains(&section));
         let mut note = format!(" ({count})");
-        if folded || shown.device.in_use_only {
+        if folded || in_use_only(shown) {
             let in_use = self.graph.signals_in_use(shown.id);
             note += &in_use_note(in_use.iter().filter(|(used, _)| *used == kind).count());
         }
@@ -285,7 +304,7 @@ impl Viewer<'_> {
     }
 
     /// Changes what the node keeps of how it is shown.
-    fn change_device(&mut self, ui: &Ui, node: NodeId, change: impl FnOnce(&mut DeviceNode)) {
+    fn change_view(&mut self, ui: &Ui, node: NodeId, change: impl FnOnce(&mut DeviceNode)) {
         if let Some(device) = self.graph.device_mut(node) {
             change(device);
             self.edits.graph_changed = true;
@@ -293,6 +312,20 @@ impl Viewer<'_> {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// Only the Signals with a wire are shown, as on every node of a missing device.
+fn in_use_only(shown: &Shown) -> bool {
+    shown.device.in_use_only || shown.presence == Presence::Missing
+}
+
+/// "? axis": in the place of what a Signal does now, where no device does it.
+pub(super) fn question(ui: &mut Ui, kind: SignalKind) {
+    ui.label(RichText::new("?").strong().color(super::device_match::MARK));
+    ui.weak(match kind {
+        SignalKind::Axis => "axis",
+        SignalKind::Button => "button",
+    });
 }
 
 /// The Signals the node shows, from its pieces.
@@ -355,7 +388,7 @@ fn bar(ui: &mut Ui, value: f64) {
 }
 
 /// Every axis as a small upright bar, at the right end of a folded line.
-fn small_bars(ui: &Ui, line: Rect, values: impl Iterator<Item = f64>) {
+pub(super) fn small_bars(ui: &Ui, line: Rect, values: impl Iterator<Item = f64>) {
     let mut values: Vec<f64> = values.take(MOST_SMALL_BARS).collect();
     values.reverse();
     let mut right = line.right() - 2.0;

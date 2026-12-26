@@ -11,7 +11,7 @@ use starvizion_starcalc::{
     ValueType,
 };
 
-use crate::signal_table::SignalTable;
+use crate::signal_table::{OnPort, SignalTable};
 use crate::sources::SourceFeeds;
 use crate::synapse_check::{self, EngramField, FieldKind, SynapseCheck, filled_slots};
 use crate::vizlet_picture::DrawnEngram;
@@ -44,7 +44,11 @@ pub enum EngramSource {
 pub enum InputSource {
     /// Nothing is wired in.
     Default,
-    Signal(Signal),
+    /// A device's Signal: 0 or off until its device was there, and its last value once it is
+    /// gone (D65).
+    Signal(Signal, OnPort),
+    /// An old Signal still to match: 0 or off (D65).
+    AtRest,
     /// A data source's field (D53).
     Source(SourceSignal),
     /// The Vizlet window's width or height (D50): read only, the same until the window is
@@ -124,10 +128,11 @@ impl Step {
             .iter()
             .zip(sources)
             .map(|(input, source)| {
-                let default = default_value(
-                    &input.default,
-                    synapse_check::starcalc_type(input.value_type),
-                );
+                let value_type = synapse_check::starcalc_type(input.value_type);
+                let default = match source {
+                    InputSource::Signal(..) | InputSource::AtRest => at_rest(value_type),
+                    _ => default_value(&input.default, value_type),
+                };
                 Input {
                     source,
                     current: default.clone(),
@@ -319,19 +324,23 @@ impl Input {
     /// Reads the source again. Returns whether the value changed.
     fn refresh(&mut self, readings: Readings) -> bool {
         let value = match &self.source {
-            InputSource::Default => None,
+            InputSource::Default | InputSource::AtRest => None,
             InputSource::Source(signal) => readings.sources.value(signal),
-            InputSource::Signal(signal) => readings
-                .signals
-                .value(&signal.device, signal.kind, signal.number)
-                .map(|value| match value {
-                    SignalValue::Axis(value) => Value::Number(value),
-                    SignalValue::Button(pressed) => Value::Boolean(pressed),
-                }),
+            InputSource::Signal(signal, port) => {
+                let device = (&signal.device, *port);
+                let signals = readings.signals;
+                match signals.value(device, signal.kind, signal.number) {
+                    Some(SignalValue::Axis(value)) => Some(Value::Number(value)),
+                    Some(SignalValue::Button(pressed)) => Some(Value::Boolean(pressed)),
+                    // WHY: a stick back on another port may not be this one. Until the user
+                    // says so, the drawing stays as it is.
+                    None => return false,
+                }
+            }
             InputSource::Number(number) => Some(Value::Number(*number)),
         };
         // WHY: the graph refuses a wire of the wrong type, but a hand-edited file may hold one;
-        // that input reads its default, as does one whose device was never seen.
+        // that input reads its default.
         match value.filter(|value| self.default.same_type(*value)) {
             Some(value) => self.current.store(value),
             None => {
@@ -380,6 +389,14 @@ impl HeldValue {
         }
         *self = HeldValue::of(value);
         true
+    }
+}
+
+/// What a Signal reads without its device: 0 or off.
+fn at_rest(value_type: ValueType) -> HeldValue {
+    match value_type {
+        ValueType::Boolean => HeldValue::Boolean(false),
+        _ => HeldValue::Number(0.0),
     }
 }
 

@@ -7,12 +7,12 @@ use std::collections::HashSet;
 use std::num::NonZeroU16;
 
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Graph, Library, NodeId, NodeKind, PinId, Port,
-    SignalKind, Slots, SourceSignal, Synapse, Vizlet,
+    DeviceIdentity, DeviceNode, Endpoint, FormerDevice, Graph, Library, NodeId, NodeKind,
+    OldSignal, PinId, Port, SignalKind, Slots, SourceSignal, Synapse, Vizlet,
 };
 use starvizion_starcalc::{self as starcalc, Context};
 
-use crate::devices::Devices;
+use crate::devices::{Devices, piece_name};
 use crate::synapse_check::{formula_name, numbered_name};
 
 /// The name a source gives an input, plainly and with something in front for a clash.
@@ -64,9 +64,14 @@ fn wanted_names(graph: &Graph, node: NodeId, synapse: &Synapse, devices: Devices
         let Some(from) = graph.node(wire.from.node) else {
             continue;
         };
-        let source = match (&from.kind, wire.from.port) {
+        let source = match (&from.kind, graph.current(wire.from).port) {
             (NodeKind::Device(node), Port::Signal(kind, number)) => {
                 Some(signal_names(node, (kind, number), devices))
+            }
+            (NodeKind::Device(_), Port::Old(_)) => {
+                // WHY: formulas keep the old name until the Signal is matched (D65).
+                let old = graph.old_signal(wire.from);
+                old.map(|(device, signal)| old_names(device, signal))
             }
             (NodeKind::Source(signal), _) => Some(source_names(signal)),
             _ => None,
@@ -103,14 +108,25 @@ fn signal_names(
     devices: Devices,
 ) -> (String, String) {
     let plain = devices.piece_name(node, kind, number);
-    let name = devices.name(node).map(formula_name).unwrap_or_default();
-    let device = if name.is_empty() {
-        device_id(&node.device)
-    } else {
-        name
-    };
+    let device = device_prefix(devices.name(node), &node.device);
     let prefixed = format!("{device}_{plain}");
     (plain, prefixed)
+}
+
+/// As [`signal_names`], for an old Signal still to match, from the names it had.
+fn old_names(device: &FormerDevice, signal: &OldSignal) -> (String, String) {
+    let plain = piece_name(Some(&signal.name), signal.kind, signal.number);
+    let prefix = device_prefix(Some(&device.name), &device.device);
+    let prefixed = format!("{prefix}_{plain}");
+    (plain, prefixed)
+}
+
+fn device_prefix(name: Option<&str>, device: &DeviceIdentity) -> String {
+    let name = name.map(formula_name).unwrap_or_default();
+    if name.is_empty() {
+        return device_id(device);
+    }
+    name
 }
 
 /// A device's ID as part of a name: `D3344_080E2000`.
@@ -374,6 +390,7 @@ mod tests {
                 Devices {
                     names: &self.names,
                     table: &self.table,
+                    on_graph: &self.vizlet.graph.device_identities(),
                 },
             );
             let count = changed.len();
@@ -427,6 +444,37 @@ mod tests {
         assert_eq!(now.slots.y.as_deref(), Some("Axis2 * 2"));
         assert_eq!(now.locals[0].expression, "Axis1 + Axis2 + engram.X");
         assert_eq!(bench.sync(), 0, "names already right change nothing");
+    }
+
+    #[test]
+    fn two_signals_that_trade_places_trade_names_in_the_formulas_at_once() {
+        let mut bench = Bench::new();
+        let (synapse, one, two) = xy();
+        let node = bench.synapse(&synapse);
+        let old = DeviceIdentity::new(0x044f, 0x0404, None, "theirs");
+        let stick = bench.add(NodeKind::Device(DeviceNode::new(old, "Warthog", 4, 8)));
+        let numbers = [1, 2].map(|number| NonZeroU16::new(number).unwrap());
+        for (number, pin) in numbers.into_iter().zip([one, two]) {
+            bench.wire((stick, Port::Signal(SignalKind::Axis, number)), (node, pin));
+        }
+        let mine = DeviceNode::new(left(), "Stick", 2, 0);
+        bench.vizlet.graph.change_device(stick, &mine);
+        bench.sync();
+
+        let line = bench.vizlet.graph.lines_to_match(stick)[0].1.id;
+        assert!(bench.vizlet.graph.set_match(stick, line, Some(numbers[1])));
+        bench.sync();
+
+        let now = bench.current(&synapse);
+        assert_eq!(input_names(&now), ["Axis2", "Axis1"]);
+        assert_eq!(now.slots.x.as_deref(), Some("Axis2"));
+        assert_eq!(now.slots.y.as_deref(), Some("Axis1 * 2"));
+
+        bench.vizlet.graph.set_match(stick, line, None);
+        bench.sync();
+        let names = input_names(&bench.current(&synapse)).join(" ");
+        assert!(names.contains("Axis1"), "the old name again: {names}");
+        assert_eq!(bench.sync(), 0);
     }
 
     #[test]

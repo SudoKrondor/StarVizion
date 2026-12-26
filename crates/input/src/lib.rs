@@ -13,6 +13,7 @@ mod hid_serial;
 #[expect(unsafe_code, reason = "the SDL3 FFI calls live here and in hid_serial")]
 mod sdl;
 mod signal;
+mod usb_port;
 
 use std::fmt;
 use std::sync::Arc;

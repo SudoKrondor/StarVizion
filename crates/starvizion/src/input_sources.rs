@@ -332,6 +332,7 @@ mod tests {
             Devices {
                 names: &self.names,
                 table: &self.table,
+                on_graph: &[],
             }
         }
 
@@ -346,6 +347,7 @@ mod tests {
             let devices = Devices {
                 names: &self.names,
                 table: &self.table,
+                on_graph: &[],
             };
             let (state, youtube) = (&mut self.state, &mut self.youtube);
             let mut clicked = None;

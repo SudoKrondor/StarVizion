@@ -56,6 +56,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_check.rs` | `engram_takes`: which properties of an Engram a Synapse may change; `FieldKind`, every property a formula reads | 5 |
 | `crates/model/src/graph.rs` | `Graph::drawings`, `move_drawing`, `unplug`: a NeuroNode's list, kept as the order of its wires; `connect` puts a new drawing in its place | 8 |
 | `crates/starvizion/src/graph_editor/list_drag.rs` | `ListDrag`: dragging a line into order, or off its node, on a NeuroNode and on the Vizlet node | 8 |
+| `crates/model/src/replacement.rs`, `database/upgrades/0005__replaced_devices.sql` | `Replacement`, `FormerDevice`, `OldSignal`: another device in the place of one, and which Signal does an old one's job; `Graph::change_device`, `set_match`, `take_over`, `device_moved`, `current` | 3b |
+| `crates/input/src/usb_port.rs` | On Linux, the USB port as the path of a device's identity | 3b |
+| `crates/starvizion/src/signal_table.rs`, `devices.rs` | `OnPort`: whether only a device's own port will do; `Presence`: connected, unplugged or missing; `Devices::maybe`: the sticks a node asks about | 3b |
+| `crates/starvizion/src/graph_editor/device_match.rs` | The picker, the question, MATCH SIGNALS and what is dropped on them | 3b |
+| `crates/starvizion/src/unplugged.rs` | The lines of unplugged devices in Problems | 3b |
 
 ## Open questions
 
@@ -101,6 +106,38 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 3b built. All tests pass. Seen on a screen on Linux with a made-up Vizlet, without using the mouse; the
+  upgrade ran on a copy of Krondor's database. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): pulling a stick with
+  its Vizlet on and plugging it back in; the picker and a device dropped on a node; Move it and Press it; a Signal dropped on a line;
+  two alike sticks, on their own ports, one alone, and one on a third port or a hub.
+  - Decided (Alan, and Krondor for Linux): "How it is built" in
+    [D65](../DECISIONS.md#d65-another-device-a-missing-device-an-unplugged-device). Two lines of "Done when" are changed by it.
+  - **A reading for Alan to confirm:** "always 0 or off" is taken for a Signal still to match and for a device not there since the
+    start. A device pulled out while its Vizlet is on keeps its last values, as the plan says.
+  - **(ours), so Alan can change them:** "No" is remembered until StarVizion closes; other Vizlets ask for themselves; "Yes" moves the
+    names and the icon along; a missing device's node that gets the user's device shows In use only; a missing device's
+    node goes when its last line is taken over; a node that was the user's own stays.
+  - **Tell Alan before he starts this build:** the database gets two tables, and is copied first. An older build does not open it.
+    On Linux a Vizlet made with two alike sticks asks once for each, and their names come back with "Yes".
+  - "Must keep working", how each was checked: last values stay and go on, by a test; alike sticks and serials, by tests; reading for a match only
+    looks at the values StarVizion has already, and opens or sends nothing; no code closes a Vizlet's window for a device.
+  - Vizlet windows and how they are drawn are not touched, so the ways to play were **not checked yet**.
+  - Changed tests: in `runtime.rs` an input whose device was never seen reads 0 and not its default (1); the bench of
+    `graph_editor.rs` and one test there have the stick as one the user knows, since a missing one is not theirs to name;
+    `tests/database.rs` has a replaced device in its round trips. No test was removed.
+  - Known limits: somebody else's stick of a model the user has, without a serial, cannot be told from the user's own. One Yes or
+    No is for one stick; with two on new ports the node asks about the next after No.
+  - **Found, not part of this slice:** the orange "Unaligned" warning still shows on the left side of a Synapse node. Alan sends
+    Krondor a video.
+  - **Alan's ideas for Selected Node:** a device's icon there fits 26b, a small addition; tags to search by fit 26b too, with Ctrl+F, and need
+    a decision on what is searched. Everything on a node also in the pane is the rule since slice 4 for each slice that changes a
+    node; what is missing today for the kinds already built is best its own small slice after 26b.
+  - **For slice 26a:** the orange of the question mark is `device_match::MARK`, beside the colours in `device_node.rs`; the mark has a word
+    beside it, so it does not depend on the colour.
+  - **For slice 26b:** Problems has two lists now, errors and unplugged devices; "Show in graph" on the second goes to the device's node.
+  - **For slice 33:** a change of device or match is one edit of the graph; "Yes" changes the device names as well.
+  - **For slice 36:** serial numbers are also in `replaced_devices`.
 
 - 2026-12-25, slice 8 built. All tests pass. **To be checked by hand** on Linux (Krondor) and on Windows (Alan): dragging lines up and
   down on a NeuroNode and on the Vizlet node with the window open, dragging one off onto another NeuroNode, ×, a restart,
@@ -348,13 +385,13 @@ A later slice that has to change the layout of the tables also converts the data
 **Done when:** a stick dragged from its icon gives a node with the right number of axes and buttons; moving the stick moves the bars, and pressing a button in a folded group lights that group; one axis drives property rows on three Synapses at once, and ten Signals of one device are in use together; In use only and folding never hide a wire's Signal; a name given to a Signal shows in the formulas that use it and after a restart; an icon changed in Device Info shows in the pane and after a restart; the same device works from two nodes, and taking one off removes its wires and leaves the other's alone; and with the stick still, the app does not redraw.
 **Depends on:** 3.
 
-#### 3b. Choosing another device, missing and unplugged devices: **next**
+#### 3b. Choosing another device, missing and unplugged devices: **built** 2026-12-25, to be checked by hand
 
 **Today:** not planned before. Start by checking what the app does now with a device it has never seen.
 **Produces:** the marked node of a missing device; the device picker and the matching list on every device node, with setting a match by moving an axis or pressing a button, and what is saved for them; and dropping a single Signal on one line of a marked node. All of it as in 1.4. Also what 1.4 says about a device that is unplugged, which takes the place of Render 5b.
 **Removes or replaces:** Render 5b's plan to close the windows, which was never built.
 **Must keep working:** Today a device that is unplugged leaves its last values in place (Render 5a). That is what Alan wants, so check it and keep it. One alike stick must never quietly take the place of another. Reading the devices for a match changes nothing for the Vizlets that are on, and nothing is sent to a game. The window of a Vizlet stays open when a stick is unplugged, so Desktop+ and OBS do not lose it.
-**Done when:** a Vizlet made with another device opens with that node marked and still draws; picking a device on it, and dropping one on it, both open the list with the same numbers filled in, and what that device lacks says "to match"; changing a line moves all wires of that Signal and the names in the formulas, and nothing else; picking a Signal that another line has makes the two trade places; moving an axis or pressing a button sets a line, an axis is refused for a button's line, and a stick that only trembles sets nothing; the list opens again after a restart with the old names in it; after two changes, picking the first device puts every wire back; another node of the old device stays as it was; it works in the same way for a device the user owns; a single axis dropped on one line takes over that one, and a button is refused there with a short message; a known device that is only unplugged is not marked; and pulling a stick's cable while its Vizlet is on freezes the drawing, leaves the window open and puts one line in Problems, and plugging it back in makes the drawing carry on by itself.
+**Done when:** a Vizlet made with another device opens with that node marked and still draws; picking a device on it, and dropping one on it, both open the list with the same numbers filled in, and what that device lacks says "to match"; changing a line moves all wires of that Signal and the names in the formulas, and nothing else; picking a Signal that another line has makes the two trade places; moving an axis or pressing a button sets a line, an axis is refused for a button's line, and a stick that only trembles sets nothing; the list opens again after a restart with the old names in it; after two changes, picking the first device puts every wire back; ~~another node of the old device stays as it was~~ (Alan, 2026-12-25: it changes too); it works in the same way for a device the user owns; a single axis dropped on one line takes over that one, and a button is refused there with a short message; ~~a known device that is only unplugged is not marked~~ (Alan, 2026-12-25: it says "? unplugged"); and pulling a stick's cable while its Vizlet is on freezes the drawing, leaves the window open and puts one line in Problems, and plugging it back in makes the drawing carry on by itself.
 **Depends on:** 3a, 5.
 
 #### 4. Properties on the Engram node: **done** 2026-12-24
@@ -562,7 +599,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** the right pane starts folded, both panes fold and remember it, no open Vizlet gives a blank graph, and a test tab with its own left pane can be opened beside a Vizlet's, closed, and closes with it; the right pane is hidden on that tab and comes back as it was on the Vizlet's; clicking, dragging nodes and folding a tall node leave the zoom and the place as they were, also with a node far outside the view; Fit all brings every node into view; scroll bars show when something is outside it; two Vizlets each keep their own zoom, also after a restart. Vizlet Window has what Render 11 lists, with two exceptions: the list of HoloFrames waits for slice 31, and "When to show" waits until a plugin reports game modes **(ours)**.
 **Depends on:** 3. Later node slices add their own toolbar buttons.
 
-#### 26a. Settings dialog and themes: todo
+#### 26a. Settings dialog and themes: **next**
 
 **Today:** the gear does nothing, and the app has one dark theme.
 **Produces:** the Settings dialog in 1.2a, with the four themes: dark, light, colour-blind friendly and high contrast. The other items that `ui-layout.md` lists under Global Settings are not part of this slice. The moving dashes on Signal wires, with their switch. Report what the dashes cost.
@@ -704,6 +741,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `wires` | One wire, with its place in the list |
 | `cortexes` | One Cortex, which the program still calls a group |
 | `device_nodes`, `device_node_signals`, `open_button_groups` | A device's node: which device, its counts and In use only; the name of one Signal in use; one open group of eight buttons |
+| `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
 | `source_fields`, `neuronodes` | What a node of that kind has |
 | `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists. `synapse_rows` has the Signals on its property rows |
 | `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others |
@@ -716,7 +754,7 @@ the first release the database may also be thrown away, and the hand-off note th
 - **A new kind of node** gets its own table, a word in `nodes.kind`, and a branch in `database/read.rs` and
   `database/write.rs`. A new setting is a new column. A new section that folds is a word. The compiler points out an enum value without a word
   (`database/words.rs`).
-- **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins; the old Signal of a wire (3b);
+- **Not there yet,** each added by the slice that needs it: Kinesis, Glia and plugins;
   descriptions, pictures and the Library's and templates' items (27 to 30); HoloFrames (31).
 
 #### How export uses this later (slice 36)
