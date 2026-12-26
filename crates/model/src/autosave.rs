@@ -123,7 +123,8 @@ impl Autosave {
         })
     }
 
-    /// Hands over a Vizlet as it is now, to be written after the delay. Never blocks.
+    /// Hands over a Vizlet as it is now, to be written after the delay. One deleted before is
+    /// there again. Never blocks.
     pub fn vizlet_changed(&self, vizlet: WholeVizlet) {
         self.send(Message::Changed(Box::new(vizlet)));
     }
@@ -229,6 +230,9 @@ impl<R: Fn(&SaveStatus)> Saver<R> {
     fn keep(&mut self, change: Message) {
         match change {
             Message::Changed(vizlet) => {
+                // WHY: a deleted Vizlet that comes back (Undo) must not go with a delete still
+                // waiting, or tried again after it failed.
+                self.pending.deleted.remove(&vizlet.vizlet.id());
                 self.pending.vizlets.insert(vizlet.vizlet.id(), *vizlet);
             }
             Message::Deleted(id) => {

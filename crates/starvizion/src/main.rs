@@ -20,6 +20,7 @@ mod folders;
 mod fonts;
 mod graph_editor;
 mod graph_view;
+mod history;
 mod input_sources;
 mod library_view;
 mod node_panel;

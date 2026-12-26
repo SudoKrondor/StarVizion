@@ -14,10 +14,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, ViewportCommand, ViewportId};
+use eframe::egui::{
+    self, Align, Color32, Key, Layout, Modifiers, RichText, Ui, ViewportCommand, ViewportId,
+};
 use starvizion_input::InputThread;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Item, Library, Loaded, SaveStatus, Vizlet, VizletId,
+    WholeVizlet,
 };
 use tracing::Level;
 
@@ -29,6 +32,7 @@ use crate::editor_view::{EditorPart, PanelWidths};
 use crate::folders::Folders;
 use crate::fonts::SystemFonts;
 use crate::graph_editor::GraphEditor;
+use crate::history::{Doing, Gestures, History, Way};
 use crate::input_sources::{self, InputSourcesState};
 use crate::library_view::{LibraryAction, LibraryView};
 use crate::output_log::OutputLog;
@@ -72,6 +76,14 @@ pub struct StarVizionApp {
     to_rename: HashMap<VizletId, String>,
     /// To be duplicated once they are loaded.
     to_duplicate: HashSet<VizletId>,
+    /// To be deleted once they are loaded, so that Undo has all of them.
+    to_delete: HashSet<VizletId>,
+    history: History,
+    gestures: Gestures,
+    /// The revision of the names the history has.
+    names_in_history: u64,
+    /// The deleted Vizlets that were on: one brought back is on again.
+    on_when_deleted: HashSet<VizletId>,
     /// What could not be read of the Vizlets in use.
     load_problems: HashMap<VizletId, Vec<Problem>>,
     name_problems: Vec<Problem>,
@@ -119,6 +131,15 @@ struct PinNameSources {
     loaded: Vec<VizletId>,
 }
 
+/// Who made a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    /// The user, so Undo takes it back.
+    User,
+    /// StarVizion, to follow something else; or a window that says where it is.
+    Itself,
+}
+
 impl StarVizionApp {
     /// Starts reading controllers; each batch of input events asks `context` for a repaint.
     pub fn new(
@@ -128,9 +149,6 @@ impl StarVizionApp {
         (layout_file, layout): (LayoutFile, UiLayout),
         (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
     ) -> StarVizionApp {
-        theme::shared_look(context);
-        let settings = SettingsDialog::load(&folders);
-        settings.settings().theme.apply(context);
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
             // WHY: without controllers the editor still works; the error shows in the Signals
@@ -138,6 +156,22 @@ impl StarVizionApp {
             tracing::error!(%error, "controller input is off");
             error.to_string()
         });
+        let layout = (layout_file, layout);
+        let links = (own_windows, monitors);
+        StarVizionApp::with_input(context, input, output_log, folders, layout, links)
+    }
+
+    fn with_input(
+        context: &egui::Context,
+        input: Result<InputThread, String>,
+        output_log: OutputLog,
+        folders: Folders,
+        (layout_file, layout): (LayoutFile, UiLayout),
+        (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
+    ) -> StarVizionApp {
+        theme::shared_look(context);
+        let settings = SettingsDialog::load(&folders);
+        settings.settings().theme.apply(context);
         let tabs: Vec<VizletId> = layout
             .tabs
             .iter()
@@ -160,6 +194,11 @@ impl StarVizionApp {
             to_open: None,
             to_rename: HashMap::new(),
             to_duplicate: HashSet::new(),
+            to_delete: HashSet::new(),
+            history: History::default(),
+            gestures: Gestures::default(),
+            names_in_history: 0,
+            on_when_deleted: HashSet::new(),
             load_problems: HashMap::new(),
             name_problems: Vec::new(),
             graph_editor: GraphEditor::default(),
@@ -214,6 +253,14 @@ impl StarVizionApp {
                 self.names = DeviceNames::new(names);
                 self.load_problems = problems;
                 self.name_problems = name_problems;
+                self.history = History::default();
+                for id in self.library.loaded_vizlets() {
+                    if let Some(whole) = self.library.whole_vizlet(id) {
+                        self.history.seen(whole);
+                    }
+                }
+                self.history.names_seen(self.names.all().to_vec());
+                self.names_in_history = self.names.revision();
                 self.library_revision += 1;
                 self.runtime.library_changed();
             }
@@ -270,6 +317,7 @@ impl StarVizionApp {
             .chain(self.to_open)
             .chain(self.to_rename.keys().copied())
             .chain(self.to_duplicate.iter().copied())
+            .chain(self.to_delete.iter().copied())
             .collect();
         self.asked.retain(|id| in_use.contains(id));
         self.load_problems.retain(|id, _| in_use.contains(id));
@@ -313,16 +361,26 @@ impl StarVizionApp {
             self.load_problems.insert(id, problems);
         }
         self.asked.remove(&id);
+        if let Some(whole) = self.library.whole_vizlet(id) {
+            self.history.seen(whole);
+        }
         self.library_revision += 1;
         self.runtime.library_changed();
         if self.to_open.take_if(|open| *open == id).is_some() {
             self.graph_editor.open(id, &self.library);
         }
+        // WHY: asked for a while ago, so not part of what the user is doing now.
         if let Some(name) = self.to_rename.remove(&id) {
+            self.gestures.single();
             self.rename_vizlet(id, name);
         }
         if self.to_duplicate.remove(&id) {
+            self.gestures.single();
             self.duplicate_vizlet(id);
+        }
+        if self.to_delete.remove(&id) {
+            self.gestures.single();
+            self.delete_vizlet(id);
         }
     }
 
@@ -369,51 +427,160 @@ impl StarVizionApp {
             self.signals.apply(event);
         }
         self.names.devices_seen(&self.signals);
+        self.names_changed(By::Itself);
     }
 
-    /// Takes in items changed in the library: the runtime picks them up, and autosave writes the
-    /// Vizlets they are in. Without a database nothing is saved; the top bar says so.
-    fn library_changed(&mut self, changed: Vec<Item>) {
+    /// Takes the names of devices into the history, if they changed.
+    fn names_changed(&mut self, by: By) {
+        if self.names_in_history == self.names.revision() {
+            return;
+        }
+        self.names_in_history = self.names.revision();
+        let names = self.names.all().to_vec();
+        match by {
+            By::User => self.history.names_changed(names, self.gestures.now()),
+            By::Itself => self.history.names_seen(names),
+        }
+    }
+
+    /// Takes in items changed in the library: the runtime picks them up, the history keeps what
+    /// the user did, and autosave writes the Vizlets they are in. Without a database nothing is
+    /// saved; the top bar says so.
+    fn library_changed(&mut self, changed: Vec<Item>, by: By) {
         if changed.is_empty() {
             return;
         }
         self.library_revision += 1;
         self.runtime.library_changed();
-        let Ok(autosave) = &self.autosave else {
-            return;
-        };
         let vizlets: HashSet<VizletId> = changed
             .iter()
             .filter_map(|item| self.library.vizlet_of(item))
             .collect();
         for id in vizlets {
-            if let Some(vizlet) = self.library.whole_vizlet(id) {
-                autosave.vizlet_changed(vizlet);
+            let Some(whole) = self.library.whole_vizlet(id) else {
+                continue;
+            };
+            if let Ok(autosave) = &self.autosave {
+                autosave.vizlet_changed(whole.clone());
+            }
+            match by {
+                By::User => {
+                    let gesture = self.gestures.now();
+                    self.history.changed(id, Some(whole), gesture);
+                }
+                By::Itself => self.history.seen(whole),
             }
         }
     }
 
-    /// Deletes a Vizlet for good: its window closes, its tab closes, and it goes from the
-    /// database with everything in it.
+    /// Deletes a Vizlet, now or as soon as it is loaded. One that cannot be read is deleted too,
+    /// and Undo cannot bring that one back.
     fn delete_vizlet(&mut self, id: VizletId) {
-        self.windows.set_shown(id, false);
-        self.card_pictures.forget(id);
+        let loaded = self.library.vizlet(id).is_some();
+        let can_load = self.autosave.is_ok()
+            && self.library.has_vizlet(id)
+            && !self.load_problems.contains_key(&id);
+        if !loaded && can_load {
+            self.to_delete.insert(id);
+            return;
+        }
+        self.remove_vizlet(id);
+        tracing::info!("Vizlet deleted");
+        if loaded {
+            self.history.changed(id, None, self.gestures.now());
+        }
+    }
+
+    /// Takes a Vizlet away: its window closes, its tab closes, and it goes from the database with
+    /// everything in it.
+    fn remove_vizlet(&mut self, id: VizletId) {
+        if self.windows.is_shown(id) {
+            self.on_when_deleted.insert(id);
+        }
+        self.switch(id, false);
+        let autosave = self.autosave.as_ref().ok();
+        self.card_pictures.deleted(id, autosave);
         self.graph_editor.close(id);
         if !self.library.remove_vizlet(id) {
             return;
         }
-        tracing::info!("Vizlet deleted");
         self.library_revision += 1;
         self.runtime.library_changed();
-        if let Ok(autosave) = &self.autosave {
+        if let Some(autosave) = autosave {
             autosave.delete(id);
         }
+    }
+
+    /// Undo or Redo: what the step changed is as it was before it, or after it, and is saved like
+    /// any other change.
+    fn go(&mut self, way: Way) {
+        let Some(restored) = self.history.go(way) else {
+            return;
+        };
+        tracing::info!("{}", if way == Way::Undo { "undone" } else { "redone" });
+        if let Some(names) = restored.names {
+            self.names.put_back(names);
+            self.names_changed(By::Itself);
+        }
+        for (id, vizlet) in restored.vizlets {
+            match vizlet {
+                Some(vizlet) => self.put_back(vizlet),
+                None => self.remove_vizlet(id),
+            }
+        }
+    }
+
+    /// Puts a Vizlet back as it was, or brings back a deleted one: on, if it was on. Its tab comes
+    /// forward if it is open, so the change is seen.
+    fn put_back(&mut self, whole: WholeVizlet) {
+        let id = whole.vizlet.id();
+        let was_deleted = !self.library.has_vizlet(id);
+        self.library.remove_vizlet(id);
+        self.library.load(whole.clone());
+        self.library_revision += 1;
+        self.runtime.library_changed();
+        self.graph_editor.vizlet_changed(&whole.vizlet);
+        self.graph_editor.bring_forward(id);
+        if let Ok(autosave) = &self.autosave {
+            autosave.vizlet_changed(whole);
+        }
+        if was_deleted {
+            self.card_pictures.restored(id, self.autosave.as_ref().ok());
+            self.library_view.select(id);
+            if self.on_when_deleted.remove(&id) {
+                self.windows.set_shown(id, true);
+            }
+        }
+    }
+
+    /// Which way the keys pressed go: Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z.
+    fn undo_keys(&self, context: &egui::Context) -> Option<Way> {
+        // WHY: in a text field they undo the typing there. During a drag, or while a question is
+        // open, what they would change is not what the user is looking at.
+        let busy = context.text_edit_focused()
+            || context.memory(|memory| memory.top_modal_layer().is_some())
+            || context.input(|input| input.pointer.any_down());
+        if busy {
+            return None;
+        }
+        context.input_mut(|input| {
+            // WHY: the one with Shift first, or Ctrl+Z would take it.
+            if input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                || input.consume_key(Modifiers::COMMAND, Key::Y)
+            {
+                Some(Way::Redo)
+            } else if input.consume_key(Modifiers::COMMAND, Key::Z) {
+                Some(Way::Undo)
+            } else {
+                None
+            }
+        })
     }
 
     /// Makes a new Vizlet and opens it in the Editor, its window on.
     fn create_vizlet(&mut self) {
         let created = self.graph_editor.create_vizlet(&mut self.library);
-        self.library_changed(vec![created]);
+        self.library_changed(vec![created], By::User);
         self.shell.view = View::Editor;
         self.show_created();
     }
@@ -434,7 +601,7 @@ impl StarVizionApp {
         };
         tracing::info!(name = %copy.name, "Vizlet duplicated");
         let (new, window) = (copy.id(), copy.window.size);
-        self.library_changed(vec![Item::Vizlet(copy)]);
+        self.library_changed(vec![Item::Vizlet(copy)], By::User);
         self.library_view.select(new);
         if let Some(picture) = self.runtime.picture(id) {
             self.card_pictures.take(new, picture, window);
@@ -512,7 +679,7 @@ impl StarVizionApp {
         };
         tracing::info!(from = %vizlet.name, to = %name, "Vizlet renamed");
         vizlet.name = name;
-        self.vizlet_changed(vizlet);
+        self.vizlet_changed(vizlet, By::User);
     }
 
     /// Evaluates what changed in the shown Vizlets and hands their windows what to draw. `tick`
@@ -561,22 +728,29 @@ impl StarVizionApp {
             return;
         };
         let window = &mut vizlet.window;
-        match action {
-            WindowAction::ToggleLock => window.locked = !window.locked,
+        let by = match action {
+            WindowAction::ToggleLock => {
+                window.locked = !window.locked;
+                self.gestures.single();
+                By::User
+            }
+            // WHY: a window also says where it is when Undo moved it, or the system did. As a
+            // step, that would leave nothing to redo.
             WindowAction::Moved(position) if position != window.position => {
                 window.position = position;
+                By::Itself
             }
             WindowAction::Moved(_) | WindowAction::Edit | WindowAction::Close => return,
-        }
-        self.vizlet_changed(vizlet);
+        };
+        self.vizlet_changed(vizlet, by);
     }
 
     /// A Vizlet was changed outside the editor: the library, the open document and the database take
     /// the change.
-    fn vizlet_changed(&mut self, vizlet: Vizlet) {
+    fn vizlet_changed(&mut self, vizlet: Vizlet, by: By) {
         self.graph_editor.vizlet_changed(&vizlet);
         self.library.insert_vizlet(vizlet.clone());
-        self.library_changed(vec![Item::Vizlet(vizlet)]);
+        self.library_changed(vec![Item::Vizlet(vizlet)], by);
     }
 
     /// Saves the serials of connected devices in the loaded Vizlets (a window or a tab) that were
@@ -595,7 +769,7 @@ impl StarVizionApp {
             .collect();
         for vizlet in changed {
             tracing::info!(name = %vizlet.name, "device serials saved in the Vizlet");
-            self.vizlet_changed(vizlet);
+            self.vizlet_changed(vizlet, By::Itself);
         }
     }
 
@@ -632,7 +806,7 @@ impl StarVizionApp {
             }
         }
         if !changed.is_empty() {
-            self.library_changed(changed);
+            self.library_changed(changed, By::Itself);
         }
         // WHY: after `library_changed`, so the renames just made do not trigger another sync;
         // a second sync would find every name as it should be.
@@ -657,7 +831,7 @@ impl StarVizionApp {
             };
             if let Some(graph) = devices.refreshed(&vizlet.graph) {
                 vizlet.graph = graph;
-                self.vizlet_changed(vizlet);
+                self.vizlet_changed(vizlet, By::Itself);
             }
         }
     }
@@ -719,7 +893,8 @@ impl StarVizionApp {
         if !selected_node_shown {
             changed.extend(self.graph_editor.keep_typed_name(&mut self.library));
         }
-        self.library_changed(changed);
+        self.library_changed(changed, By::User);
+        self.names_changed(By::User);
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
         }
@@ -869,12 +1044,25 @@ impl eframe::App for StarVizionApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        // WHY: egui may run the pass again; one press would then count as two.
+        if ui.ctx().current_pass_index() == 0 {
+            self.gestures.frame(doing(ui.ctx()));
+        }
         let before = self.shell.view;
-        egui::Panel::top("top_bar").show(ui, |ui| {
-            if top_bar(ui, &mut self.shell, &self.autosave) {
-                self.settings.open();
-            }
-        });
+        let keys = self.undo_keys(ui.ctx());
+        let clicked = egui::Panel::top("top_bar")
+            .show(ui, |ui| {
+                top_bar(ui, &mut self.shell, &self.autosave, &self.history)
+            })
+            .inner;
+        match clicked {
+            Some(TopBarAction::Settings) => self.settings.open(),
+            Some(TopBarAction::Go(way)) => self.go(way),
+            None => {}
+        }
+        if let Some(way) = keys {
+            self.go(way);
+        }
         self.view_picked(before);
         if self.shell.view == View::Library && !self.library_showed {
             self.take_pictures();
@@ -934,23 +1122,71 @@ impl eframe::App for StarVizionApp {
     }
 }
 
+/// What the user is doing, for the history to tell one step from the next.
+///
+/// WHY: asked as a frame starts, when the cursor is still in the field it is about to leave. What
+/// was typed there and is kept by the click that leaves it is a step of its own.
+fn doing(context: &egui::Context) -> Doing {
+    if context.text_edit_focused()
+        && let Some(field) = context.memory(|memory| memory.focused())
+    {
+        return Doing::Typing(field);
+    }
+    context.input(|input| {
+        let pointer = &input.pointer;
+        if pointer.any_down() || pointer.any_released() {
+            Doing::Pressing {
+                new: pointer.any_pressed(),
+            }
+        } else {
+            Doing::Nothing
+        }
+    })
+}
+
+/// A button clicked in the top bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TopBarAction {
+    Settings,
+    Go(Way),
+}
+
 /// View switch on the left; save state, Undo/Redo and settings on the right. No menus, no Save
-/// button: everything is saved as it changes (D24). Returns whether Settings was clicked.
-fn top_bar(ui: &mut Ui, shell: &mut Shell, autosave: &Result<Autosave, DatabaseError>) -> bool {
-    let mut settings = false;
+/// button: everything is saved as it changes (D24). The arrows are lit while there is something to
+/// undo or redo, saved or not.
+fn top_bar(
+    ui: &mut Ui,
+    shell: &mut Shell,
+    autosave: &Result<Autosave, DatabaseError>,
+    history: &History,
+) -> Option<TopBarAction> {
+    let mut clicked = None;
     ui.horizontal(|ui| {
         ui.selectable_value(&mut shell.view, View::Library, "LIBRARY");
         ui.selectable_value(&mut shell.view, View::Editor, "EDITOR");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            settings = ui.button("⚙").on_hover_text("Settings").clicked();
-            ui.add_enabled(false, egui::Button::new("↻"))
-                .on_disabled_hover_text("Redo (Ctrl+Y)");
-            ui.add_enabled(false, egui::Button::new("↺"))
-                .on_disabled_hover_text("Undo (Ctrl+Z)");
+            if ui.button("⚙").on_hover_text("Settings").clicked() {
+                clicked = Some(TopBarAction::Settings);
+            }
+            for (way, arrow, name, keys) in [
+                (Way::Redo, "↻", "Redo", "Ctrl+Y"),
+                (Way::Undo, "↺", "Undo", "Ctrl+Z"),
+            ] {
+                let next = history.next(way);
+                let button = ui.add_enabled(next.is_some(), egui::Button::new(arrow));
+                let what = next.map_or(String::new(), |what| format!(": a change to {what}"));
+                if button
+                    .on_hover_text(format!("{name}{what} ({keys})"))
+                    .on_disabled_hover_text(format!("{name} ({keys})"))
+                    .clicked()
+                {
+                    clicked = Some(TopBarAction::Go(way));
+                }
+            }
             save_status(ui, autosave);
         });
     });
-    settings
+    clicked
 }
 
 fn save_status(ui: &mut Ui, autosave: &Result<Autosave, DatabaseError>) {
@@ -1072,9 +1308,301 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{RawInput, Rect, pos2};
+    use eframe::App as _;
+    use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
+    use starvizion_model::GraphPosition;
 
     use super::*;
+    use crate::settings_file::tests::Folder;
+
+    /// The whole app without controllers, its database in a folder of its own.
+    struct Bench {
+        // WHY: before the folder, so what is unsaved is written before the folder goes.
+        app: StarVizionApp,
+        context: egui::Context,
+        folder: Folder,
+        time: f64,
+        /// The texts on screen after the last frame, and where each is.
+        texts: Vec<(String, Pos2)>,
+    }
+
+    fn started(context: &egui::Context, folder: &Folder) -> StarVizionApp {
+        let arguments = ["--data-folder".into(), folder.file().into_os_string()];
+        let folders = Folders::from_arguments(arguments.into_iter()).unwrap();
+        let layout = LayoutFile::load(&folders);
+        let input = Err("no controllers in a test".to_owned());
+        let links = (OwnWindowsLink::default(), MonitorsLink::default());
+        StarVizionApp::with_input(context, input, OutputLog::default(), folders, layout, links)
+    }
+
+    impl Bench {
+        fn new(name: &str) -> Bench {
+            let context = egui::Context::default();
+            let folder = Folder::new(name);
+            let mut bench = Bench {
+                app: started(&context, &folder),
+                context,
+                folder,
+                time: 0.0,
+                texts: Vec::new(),
+            };
+            bench.frame(Vec::new());
+            bench
+        }
+
+        /// StarVizion is closed and started again.
+        fn restart(&mut self) {
+            // WHY: the database is closed first, so everything is saved in it.
+            self.app.autosave = Err(DatabaseError::Failed("closed".to_owned()));
+            self.app = started(&self.context, &self.folder);
+            self.frame(Vec::new());
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.05;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0))),
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let (app, context) = (&mut self.app, self.context.clone());
+            let mut output = context.run_ui(input, |ui| {
+                let mut frame = eframe::Frame::_new_kittest();
+                app.logic(&ui.ctx().clone(), &mut frame);
+                app.ui(ui, &mut frame);
+            });
+            output.textures_delta.clear();
+            let texts = output.shapes.iter().filter_map(|clipped| {
+                let Shape::Text(text) = &clipped.shape else {
+                    return None;
+                };
+                let middle = clipped.shape.visual_bounding_rect().center();
+                Some((text.galley.text().to_owned(), middle))
+            });
+            self.texts = texts.collect();
+        }
+
+        /// Frames until `done`, for 10 seconds at most.
+        fn until(&mut self, done: impl Fn(&StarVizionApp) -> bool) {
+            for _ in 0..1000 {
+                self.frame(Vec::new());
+                if done(&self.app) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("it did not happen in 10 seconds");
+        }
+
+        fn place_of(&self, text: &str) -> Pos2 {
+            let found = self.texts.iter().find(|(shown, _)| shown == text);
+            found
+                .unwrap_or_else(|| panic!("no {text} in {:?}", self.texts))
+                .1
+        }
+
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+
+        fn click(&mut self, text: &str) {
+            let pos = self.place_of(text);
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.button(pos, true);
+            self.button(pos, false);
+            self.frame(Vec::new());
+        }
+
+        fn press(&mut self, modifiers: Modifiers, key: Key) {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]);
+            self.frame(Vec::new());
+        }
+
+        fn undo(&mut self) {
+            self.press(Modifiers::COMMAND, Key::Z);
+        }
+
+        /// Makes a Vizlet with "+ New Vizlet" and returns it.
+        fn vizlet(&mut self) -> VizletId {
+            self.click("+ New Vizlet");
+            self.app.windows.shown().last().copied().unwrap()
+        }
+
+        fn rename(&mut self, id: VizletId, name: &str) {
+            self.app.gestures.single();
+            self.app.rename_vizlet(id, name.to_owned());
+            self.frame(Vec::new());
+        }
+
+        fn name(&self, id: VizletId) -> Option<String> {
+            let mut names = self.app.library.vizlet_names();
+            let found = names.find(|&(other, _)| other == id)?;
+            Some(found.1.to_owned())
+        }
+
+        /// Where each node of the Vizlet is.
+        fn nodes(&self, id: VizletId) -> Vec<GraphPosition> {
+            let graph = &self.app.library.vizlet(id).unwrap().graph;
+            graph.nodes().iter().map(|node| node.position).collect()
+        }
+
+        fn lit(&self, way: Way) -> bool {
+            self.app.history.next(way).is_some()
+        }
+    }
+
+    #[test]
+    fn a_node_added_and_dragged_goes_back_in_two_steps() {
+        let mut bench = Bench::new("undo-drag");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let placed = bench.nodes(id);
+        assert_eq!(placed.len(), 1);
+
+        // WHY: by its kind tag, since its piece has its name too.
+        let title = bench.place_of("ENGRAM");
+        bench.frame(vec![Event::PointerMoved(title)]);
+        bench.button(title, true);
+        for step in 1..6 {
+            let at = title + vec2(0.0, 12.0 * step as f32);
+            bench.frame(vec![Event::PointerMoved(at)]);
+        }
+        bench.button(title + vec2(0.0, 60.0), false);
+        bench.frame(Vec::new());
+        let dragged = bench.nodes(id);
+        assert_ne!(dragged, placed);
+
+        bench.undo();
+        assert_eq!(bench.nodes(id), placed);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(bench.nodes(id), dragged);
+        bench.click("↺");
+        assert_eq!(bench.nodes(id), placed);
+        bench.undo();
+        assert_eq!(bench.nodes(id), []);
+        bench.press(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+        assert_eq!(bench.nodes(id), placed);
+        let whole = bench.app.library.whole_vizlet(id).unwrap();
+        assert_eq!(whole.engrams.len(), 1, "with what it draws");
+    }
+
+    #[test]
+    fn undo_stays_lit_after_a_save_and_what_it_undid_is_saved() {
+        let mut bench = Bench::new("undo-saved");
+        let id = bench.vizlet();
+        bench.rename(id, "Before");
+        bench.rename(id, "After");
+        let saved = |app: &StarVizionApp| {
+            let status = app.autosave.as_ref().unwrap().status();
+            status == SaveStatus::Saved
+        };
+        bench.until(saved);
+        bench.time += 60.0;
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+
+        assert!(bench.lit(Way::Undo));
+        bench.undo();
+        assert_eq!(bench.name(id).as_deref(), Some("Before"));
+
+        bench.restart();
+        assert_eq!(bench.name(id).as_deref(), Some("Before"));
+        assert!(!bench.lit(Way::Undo), "only until StarVizion closes");
+    }
+
+    #[test]
+    fn a_deleted_vizlet_that_was_not_loaded_comes_back_with_everything_in_it() {
+        let mut bench = Bench::new("undo-delete");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let whole = bench.app.library.whole_vizlet(id).unwrap();
+        bench.app.switch(id, false);
+        bench.app.graph_editor.close(id);
+        bench.frame(Vec::new());
+        bench.restart();
+        assert!(bench.app.library.vizlet(id).is_none(), "not loaded");
+
+        bench.app.delete_vizlet(id);
+        bench.until(|app| !app.library.has_vizlet(id));
+        bench.app.go(Way::Undo);
+        assert_eq!(bench.app.library.whole_vizlet(id), Some(whole.clone()));
+        assert!(!bench.app.windows.is_shown(id), "it was off");
+
+        bench.app.go(Way::Redo);
+        assert!(!bench.app.library.has_vizlet(id));
+        bench.app.go(Way::Undo);
+        bench.restart();
+        assert!(bench.app.library.has_vizlet(id));
+        bench.app.open_in_editor(id);
+        bench.until(|app| app.library.vizlet(id).is_some());
+        assert_eq!(bench.app.library.whole_vizlet(id), Some(whole));
+    }
+
+    #[test]
+    fn a_vizlet_that_was_on_is_on_again_and_a_new_one_goes_with_undo() {
+        let mut bench = Bench::new("undo-new");
+        let id = bench.vizlet();
+        bench.app.gestures.single();
+        bench.app.delete_vizlet(id);
+        bench.frame(Vec::new());
+        assert!(!bench.app.windows.is_shown(id));
+        bench.undo();
+        assert!(bench.app.windows.is_shown(id));
+
+        bench.undo();
+        assert_eq!(bench.name(id), None);
+        assert!(bench.app.graph_editor.open_vizlets().next().is_none());
+        assert!(!bench.lit(Way::Undo) && bench.lit(Way::Redo));
+    }
+
+    #[test]
+    fn keys_in_a_text_field_undo_the_typing_there() {
+        let mut bench = Bench::new("undo-typing");
+        let id = bench.vizlet();
+        bench.rename(id, "Named");
+        bench.press(Modifiers::COMMAND, Key::F);
+        bench.frame(vec![Event::Text("abc".to_owned())]);
+        assert!(bench.context.text_edit_focused());
+
+        bench.undo();
+
+        assert_eq!(bench.name(id).as_deref(), Some("Named"));
+        assert!(!bench.lit(Way::Redo));
+    }
+
+    #[test]
+    fn a_dragged_window_leaves_what_can_be_redone() {
+        let mut bench = Bench::new("undo-window");
+        let id = bench.vizlet();
+        bench.rename(id, "Named");
+        bench.undo();
+        let at = starvizion_model::WindowPosition { x: 7.0, y: 8.0 };
+
+        bench.app.change_window(id, WindowAction::Moved(at));
+
+        assert!(bench.lit(Way::Redo));
+        bench.press(Modifiers::COMMAND, Key::Y);
+        let vizlet = bench.app.library.vizlet(id).unwrap();
+        assert_eq!(
+            (vizlet.name.as_str(), vizlet.window.position),
+            ("Named", at)
+        );
+    }
 
     #[test]
     fn a_maximised_main_window_keeps_the_place_it_had_before() {

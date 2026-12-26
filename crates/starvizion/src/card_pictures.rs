@@ -29,6 +29,9 @@ pub struct CardPictures {
     taken: HashMap<VizletId, (Picture, WindowSize)>,
     /// Duplicates that wait for the picture of what they are a copy of: from, to.
     copies: Vec<(VizletId, VizletId)>,
+    /// The pictures of deleted Vizlets, as PNGs, for when Undo brings one back; `None` for one
+    /// without, or whose picture is not read yet.
+    deleted: HashMap<VizletId, Option<Vec<u8>>>,
     artist: Option<Artist>,
 }
 
@@ -73,6 +76,7 @@ impl CardPictures {
             in_view: HashSet::new(),
             taken: HashMap::new(),
             copies: Vec::new(),
+            deleted: HashMap::new(),
             artist,
         }
     }
@@ -120,10 +124,29 @@ impl CardPictures {
         autosave.load_picture(from);
     }
 
-    /// Forgets a deleted Vizlet.
-    pub fn forget(&mut self, id: VizletId) {
+    /// A Vizlet is about to be deleted from the database: its picture is kept apart, in case it
+    /// comes back.
+    pub fn deleted(&mut self, id: VizletId, autosave: Option<&Autosave>) {
         self.cards.remove(&id);
         self.taken.remove(&id);
+        self.deleted.insert(id, None);
+        if let Some(autosave) = autosave {
+            autosave.load_picture(id);
+        }
+    }
+
+    /// A deleted Vizlet is there again, already handed over to be saved: so is its picture.
+    pub fn restored(&mut self, id: VizletId, autosave: Option<&Autosave>) {
+        // WHY: with none here, the database is asked once the card is in view. It still has the
+        // picture if the Vizlet came back before the delete was saved.
+        let Some(Some(png)) = self.deleted.remove(&id) else {
+            return;
+        };
+        if let Some(autosave) = autosave {
+            autosave.picture_changed(id, png.clone());
+        }
+        self.cards.insert(id, Card::Asked);
+        self.read(id, Some(png));
     }
 
     /// Takes in what was read and drawn since the last call, and hands what was drawn over to be
@@ -171,6 +194,11 @@ impl CardPictures {
             }
             self.read(to, png.clone());
         }
+        if let Some(kept) = self.deleted.get_mut(&id) {
+            // WHY: one drawn since it was asked for is newer.
+            *kept = kept.take().or(png);
+            return;
+        }
         self.read(id, png);
     }
 
@@ -193,9 +221,13 @@ impl CardPictures {
 
     fn done(&mut self, done: Done, autosave: Option<&Autosave>) {
         let Done { id, image, png } = done;
+        if let Some(kept) = self.deleted.get_mut(&id) {
+            *kept = png.or(kept.take());
+            return;
+        }
         let drawn = png.is_some();
         if drawn && !self.taken.contains_key(&id) {
-            // WHY: deleted while it was drawn.
+            // WHY: deleted while it was drawn, and back since.
             return;
         }
         if let (Some(png), Some(autosave)) = (png, autosave) {
@@ -445,6 +477,28 @@ mod tests {
     }
 
     #[test]
+    fn a_vizlet_deleted_and_brought_back_has_its_picture() {
+        let mut bench = Bench::new();
+        let id = bench.vizlet;
+        let whole = bench.library.whole_vizlet(id).unwrap();
+        bench.take(id, Color32::RED);
+        assert!(bench.drawn(id));
+
+        bench.pictures.deleted(id, bench.autosave.as_ref());
+        bench.autosave().delete(id);
+        assert!(!is_drawn(&bench.pictures, id));
+        let kept = |pictures: &CardPictures| pictures.deleted[&id].is_some();
+        assert!(bench.until(kept, &[]));
+        bench.autosave().vizlet_changed(whole);
+        bench.pictures.restored(id, bench.autosave.as_ref());
+        assert!(bench.drawn(id));
+
+        bench.close();
+        bench.open();
+        assert!(bench.drawn(id));
+    }
+
+    #[test]
     fn the_same_is_not_drawn_twice_and_a_deleted_vizlet_gets_no_picture() {
         let mut bench = Bench::new();
         let id = bench.vizlet;
@@ -463,13 +517,13 @@ mod tests {
         assert!(bench.until(another, &[id]));
 
         bench.take(id, Color32::BLUE);
-        bench.pictures.forget(id);
+        bench.pictures.deleted(id, None);
         let artist = bench.pictures.artist.as_ref().unwrap();
         while artist.done.try_recv().is_err() {
             thread::sleep(Duration::from_millis(1));
         }
         bench.take(id, Color32::WHITE);
-        bench.pictures.forget(id);
+        bench.pictures.deleted(id, None);
         thread::sleep(Duration::from_millis(200));
         bench.pictures.update(bench.autosave.as_ref());
         assert!(!is_drawn(&bench.pictures, id));

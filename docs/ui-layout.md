@@ -57,9 +57,26 @@ The main window has two views, switched at the top left: **Library** (the landin
 ## Top Bar
 
 - **No menus and no Save button.** Every change is saved the moment it is made: Vizlets, NeuroNodes, Synapses, HoloFrames and window positions ([Vizlet Persistence](holoframes-and-persistence.md#vizlet-persistence)). The top bar shows "All changes saved", "Saving…" while a change waits to be written, or "Not saved" with the reason on hover when a write failed ([how files are written](holoframes-and-persistence.md#vizlet-persistence), *2026-12-05*).
-- **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session.
+- **Undo / Redo** (Ctrl+Z / Ctrl+Y), history kept for the session: [below](#undo-and-redo).
 - **Settings gear:** the [global settings](#global-settings) below.
 - **Find** is Ctrl+F inside the graph, not a button: see [Finding a node](#document-tabs-and-the-graph-centre).
+
+### Undo and Redo
+
+*Built 2026-12-25 (Refactor slice 33, [D24](DECISIONS.md#d24-the-editor-library-and-graph-editor-autosave-no-menus)). That the arrows stay lit is Alan's; the rest is ours, so Alan can change it.*
+
+- **The arrows are lit while there is something to undo or redo,** also after a save. Pointing at one says which Vizlet it
+  changes. Ctrl+Z undoes; Ctrl+Y and Ctrl+Shift+Z redo. A new edit clears Redo.
+- **One history for all Vizlets,** in the LIBRARY and the EDITOR. If the Vizlet's tab is open, it comes forward. The history
+  has the last 500 steps and goes when StarVizion closes.
+- **What it takes back:** every change to a Vizlet, its graph and its window settings; the names and icons of devices; and
+  making, duplicating and deleting a Vizlet. A deleted one comes back with its picture, on if it was on, its tab closed.
+- **One step** is one press of the mouse until it is let go, such as a whole drag, or one stay of the cursor in a text field.
+- **In a text field** the keys undo the typing there. They do nothing during a drag or while a question is open.
+- **Not in it:** folding, In use only and Filled only; where a window is dragged to on the desktop, though X and Y typed in
+  StarVizion are; on and off, tabs, zoom, the selection, Settings and YouTube. Undo leaves all of these as they are.
+- **What it cannot bring back:** a deleted Vizlet that could not be read, and a node that could not be read of one that was
+  deleted.
 
 ## Library View
 
@@ -222,7 +239,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Shift+click or a Shift+drag box selects several.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
   NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
-  *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final; the
+  *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final once StarVizion closes ([Undo](#undo-and-redo) brings a Vizlet back until then); the
   Template Library can never be deleted or changed.
 - **Zoom and place** (*built 2026-12-25, Refactor 26, [D61](DECISIONS.md#d61-the-graph-editor-input-sources-one-toolbar-row-a-folded-right-pane)*)**.** The zoom goes from 20% to 150%. Under the graph
   at the right are −, a picker that shows the zoom and sets it, + and **Fit all**. The mouse wheel moves the graph and Ctrl+wheel

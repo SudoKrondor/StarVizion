@@ -474,6 +474,24 @@ impl Graph {
         Ok(())
     }
 
+    /// Folds and shows the parts of each node as `other` does, for the nodes both have. Nothing
+    /// that is drawn depends on it.
+    pub fn keep_folds_of(&mut self, other: &Graph) {
+        for node in &mut self.nodes {
+            let Some(theirs) = other.node(node.id) else {
+                continue;
+            };
+            node.folded.clone_from(&theirs.folded);
+            node.rows_view = theirs.rows_view;
+            if let (NodeKind::Device(device), NodeKind::Device(theirs)) =
+                (&mut node.kind, &theirs.kind)
+            {
+                device.in_use_only = theirs.in_use_only;
+                device.open_groups.clone_from(&theirs.open_groups);
+            }
+        }
+    }
+
     /// Sets the layer order, first = top.
     ///
     /// # Errors

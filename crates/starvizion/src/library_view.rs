@@ -35,7 +35,7 @@ pub enum LibraryAction {
     Show(VizletId, bool),
     /// Make another one like it.
     Duplicate(VizletId),
-    /// Delete it for good; the user has confirmed.
+    /// Delete it; the user has confirmed.
     Delete(VizletId),
     /// Give it this name, already checked and not its name now.
     Rename(VizletId, String),
@@ -415,8 +415,8 @@ fn confirm_delete(ui: &mut Ui, name: &str) -> Option<bool> {
         ui.set_max_width(360.0);
         ui.heading("Delete this Vizlet?");
         ui.label(format!(
-            "Are you sure? \"{name}\" is deleted for good, with everything in it. Its window \
-             closes."
+            "Are you sure? \"{name}\" is deleted, with everything in it, and its window closes. \
+             Undo brings it back until StarVizion closes."
         ));
         ui.add_space(8.0);
         ui.horizontal(|ui| {

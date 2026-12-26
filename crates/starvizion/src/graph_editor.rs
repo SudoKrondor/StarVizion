@@ -650,6 +650,11 @@ impl GraphEditor {
         }
     }
 
+    /// Brings a Vizlet's tab forward and into focus, if it is open.
+    pub fn bring_forward(&mut self, id: VizletId) {
+        self.dock_touched |= self.focus(EditorTab::Vizlet(id));
+    }
+
     /// Selects a device's node on the graph in focus, if it has one.
     pub fn select_device(&mut self, device: &DeviceIdentity, table: &SignalTable) {
         let Some(index) = self.focused().and_then(|id| self.document_index(id)) else {

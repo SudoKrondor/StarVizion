@@ -82,6 +82,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/theme.rs` | `POSTER`: the colours over a card's picture, the same in every theme | 27 |
 | `crates/model/src/library.rs` | `WholeVizlet::copy`, `Library::duplicate_vizlet`: a separate Vizlet whose parts have ids of their own | 27 |
 | `crates/model/src/autosave.rs`, `database/upgrades/0008__pictures.sql` | `picture_changed`, `load_picture`, `pictures`: the pictures, in a table of their own | 27 |
+| `crates/starvizion/src/history.rs` | `History`: the steps of Undo and Redo, as plain data; `Gestures`: which changes are one step | 33 |
+| `crates/starvizion/src/app.rs` | `By`: whether the user or StarVizion made a change; `go`, `put_back`, `remove_vizlet`: carrying out Undo and Redo | 33 |
+| `crates/model/src/graph.rs` | `Graph::keep_folds_of`: a graph folded as another is | 33 |
 
 ## Open questions
 
@@ -127,6 +130,32 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-25, slice 33 built. All tests pass. Not started on a screen yet. **To be checked by hand** on Linux (Krondor) and on Windows
+  (Alan): Undo and Redo, with the arrows and the keys, after dragging a node, a number and a line of a NeuroNode; after typing a
+  formula on a node and in Selected Node; after renaming a Signal; after deleting a Vizlet that is on, and one that is off; and
+  that the arrow is still lit a minute after the last save.
+  - Decided (Krondor, approving the plan): "How Undo is built" in
+    [D24](../DECISIONS.md#d24-the-editor-library-and-graph-editor-autosave-no-menus), and what the user sees in `ui-layout.md`, "Undo and Redo". **All of it
+    is (ours), so Alan can change it.**
+  - The database is not converted, so an older build still opens it.
+  - Changed for the user: the question before a delete says that Undo brings the Vizlet back until StarVizion closes. A Vizlet that is
+    not loaded is read first, so its card goes a moment later.
+  - **Mended on the way:** a Vizlet handed to `Autosave` after its delete cancels that delete. A delete that had failed was tried again
+    and would have taken the Vizlet that came back.
+  - "Must keep working", how each was checked: a change saves itself, by the tests that were there; the older state is saved, by a
+    test that starts StarVizion again; Ctrl+Z in a text field, by a test in the field of Ctrl+F.
+  - Vizlet windows and how they are drawn are not touched, so the ways to play were not looked at again.
+  - Changed tests: the picture of a deleted Vizlet, in `card_pictures.rs`, uses `deleted` in place of `forget`. No test was removed.
+  - **For every later slice:** a change made through `GraphEditor` or `library_changed(.., By::User)` can be undone without more work.
+    One that StarVizion makes by itself has to say `By::Itself`, or it clears Redo. A new thing that only folds goes in
+    `Graph::keep_folds_of`. The tests in `app.rs` have a `Bench` that runs the whole app with clicks and keys; use it to check.
+  - **For slices 23 and 25:** Undo brings the Vizlet's own tab forward, also when the change was made in an Engram's or a Synapse's
+    tab. It should then stay on that tab.
+  - **For slice 28:** what is saved to the Library is not in the history yet.
+  - **Found by Krondor, for slice 11:** the typewriter effect cannot be found. It is still there: `TypeWriter` and `TypeWriterSpeed`
+    are under WHAT IT DRAWS in the Selected Node pane, for a Text box and a Text canvas, but not on the node, and that pane starts folded.
+    Slice 11 moves it to the Kinesis node, with its own switch.
 
 - 2026-12-25, slice 27 built. All tests pass. It was started on Linux with a copy of Krondor's database: the upgrade ran, the card showed
   its Vizlet's picture on and off, the picture was saved as StarVizion closed, and a window layout with the old Library drawer loaded.
@@ -585,7 +614,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ### Stage B. New nodes
 
-#### 9. Kinesis with Transform: todo
+#### 9. Kinesis with Transform: **next**
 
 **Today:** Position and Rotation are the Synapse's own property rows. There is no scale. The Engram has two anchors.
 **Produces:** the Kinesis node with its piece, plugging into a Synapse only, one per Synapse, with no socket for an Engram; Position, Rotation, Scale and one Pivot (9 dots and typed numbers, may lie outside the box) with switches; the Engram's two anchors gone; the Synapse's own X, Y and Rotation property rows gone. The Fit / Pixels button on the Kinesis and on the Synapse's property rows, always in step, with a percentage in the number box while in Fit. The names `kinesis.PositionX` and so on in formulas. Invert stays on the position property rows. The stop at the Vizlet's edge now applies to the new pivot.
@@ -816,9 +845,9 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a live Twitch line shows in the template, and the combined one shows both.
 **Depends on:** 13, 29, and a decision on whether Twitch is built in. It is Krondor's to build (Alan). It starts by checking what Twitch offers now, and Alan agrees the list. No other slice waits for it.
 
-#### 33. Undo and Redo: **next**
+#### 33. Undo and Redo: **built** 2026-12-25, to be checked by hand
 
-**Today:** not built (Render 7). The two arrows in the top bar are always off and do nothing. Alan expected them to work.
+**Before:** not built (Render 7). The two arrows in the top bar were always off and did nothing. Alan expected them to work.
 **Produces:** what Render 7 describes, covering everything built so far. The arrows stay lit for as long as there is something to undo or redo, also after the change has been saved.
 **Removes or replaces:** Nothing.
 **Must keep working:** A change is still saved by itself. Undo saves the older state again like any other change. Keys such as Ctrl+Z in a text field undo the typing there.

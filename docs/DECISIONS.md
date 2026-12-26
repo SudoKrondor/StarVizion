@@ -407,6 +407,16 @@ Everything is saved the moment it changes, with Undo/Redo; there is no Save butt
 menus. Layout and behaviour are in [UI Layout](ui-layout.md); the definitive mockup is
 [mockups/StarVizion_Mockup_v2_Graph.html](mockups/StarVizion_Mockup_v2_Graph.html).
 
+**How Undo is built** (*2026-12-25, Refactor slice 33, Krondor approving the plan; our picks, for Alan to change*)
+
+- **One history for the whole app,** in memory until StarVizion closes (D77), and the last 500 steps of it. What it does for
+  the user is in [UI Layout, Undo and Redo](ui-layout.md#undo-and-redo).
+- **A step holds each Vizlet it changed whole,** before and after, so one Undo takes back everything one action did. The names
+  and icons of devices are in it too.
+- **What StarVizion changes by itself is no step:** a serial saved, an input renamed after its Signal, a device's details
+  brought up to date. It happens again by itself after an Undo, and it does not clear Redo.
+- **Undo saves like any other change.** A deleted Vizlet goes from the database at once, as before, and Undo writes it again.
+
 **What it supersedes:** the two-tab Vizlet Editor, Node Stack Panel, Device Input Monitor and Signal Inspector.
 
 
@@ -703,7 +713,7 @@ SDL bindings (Pick 1) in D20, the OpenGL renderer in D32.*
   Synapses; an Engram can now also go straight into a NeuroNode, for a static drawing.
 - **Deleting (Pick 5).** Deleting a node removes it from that graph only; the User Library copy, saved chains and
   groups included, stays. Items are deleted for good only in the Library view, and that is final (a backup system may
-  come later). The shipped Template Library can never be deleted or changed by the user.
+  come later). *Since 2026-12-25 Undo brings a deleted Vizlet back until StarVizion closes ([D24](#d24-the-editor-library-and-graph-editor-autosave-no-menus)).* The shipped Template Library can never be deleted or changed by the user.
 - **Refused wires (Pick 6)** show briefly above the graph and in the Output Log, never in Problems, which holds issues
   in saved work. *As Render slice 3 built.*
 - **Graph zoom (Pick 7)** runs from 20% to 150%, and up to 200% on 4K-class screens if that is easy. egui already

@@ -26,6 +26,23 @@ impl DeviceNames {
         }
     }
 
+    /// Every device with its names.
+    pub fn all(&self) -> &[DeviceNaming] {
+        &self.devices
+    }
+
+    /// Puts older names back (Undo). A device first seen since then stays known, without names.
+    pub fn put_back(&mut self, devices: Vec<DeviceNaming>) {
+        let now = std::mem::replace(&mut self.devices, devices);
+        for entry in now {
+            let known = self.has(&entry.device);
+            if !known && is_plain(&entry) {
+                self.devices.push(entry);
+            }
+        }
+        self.changed();
+    }
+
     /// Every name, if one changed since the last call: to be saved.
     pub fn take_changed(&mut self) -> Option<Vec<DeviceNaming>> {
         std::mem::take(&mut self.changed).then(|| self.devices.clone())
@@ -310,6 +327,25 @@ mod tests {
         names.set_device_name(&before, &table_of(&[&before]), "Left".to_owned());
         let name = names.device_name(&after, &table_of(&[&after]));
         assert_eq!(name, Some("Left"));
+    }
+
+    #[test]
+    fn older_names_put_back_keep_a_device_seen_since() {
+        let (left, right) = (stick(Some("A1"), "a"), stick(Some("B2"), "b"));
+        let table = table_of(&[&left]);
+        let mut names = DeviceNames::default();
+        names.set_device_name(&left, &table, "Left".to_owned());
+        let before = names.all().to_vec();
+        names.set_device_name(&left, &table, "Other".to_owned());
+        let table = table_of(&[&left, &right]);
+        names.devices_seen(&table);
+        names.take_changed();
+
+        names.put_back(before);
+
+        assert_eq!(names.device_name(&left, &table), Some("Left"));
+        assert!(names.has(&right));
+        assert!(names.take_changed().is_some(), "to be saved");
     }
 
     #[test]

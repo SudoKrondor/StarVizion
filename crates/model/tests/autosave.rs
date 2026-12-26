@@ -69,6 +69,42 @@ fn a_vizlet_read_back_has_the_changes_that_are_not_saved_yet() {
 }
 
 #[test]
+fn a_deleted_vizlet_handed_over_again_is_saved_also_when_its_delete_had_failed() {
+    let folder = TempFolder::new();
+    let stick = StickDot::new();
+    let id = stick.vizlet.id();
+    let database = Database::open(&folder.database()).unwrap();
+    let autosave = Autosave::start(database, NEVER, |_| {}).unwrap();
+    autosave.vizlet_changed(stick.whole());
+    autosave.picture_changed(id, vec![7]);
+    drop(autosave);
+    let other = Connection::open(folder.database()).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE DELETE ON items \
+             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+        )
+        .unwrap();
+    let database = Database::open(&folder.database()).unwrap();
+    let (reported, statuses) = mpsc::channel();
+    let report = move |status: &SaveStatus| reported.send(status.clone()).unwrap_or_default();
+    let autosave = Autosave::start(database, SOON, report).unwrap();
+    autosave.delete(id);
+    while !matches!(
+        statuses.recv_timeout(PATIENCE).unwrap(),
+        SaveStatus::Failed(_)
+    ) {}
+
+    autosave.vizlet_changed(stick.whole());
+    other.execute_batch("DROP TRIGGER refuse").unwrap();
+    drop(autosave);
+
+    let mut reopened = Database::open(&folder.database()).unwrap();
+    assert_eq!(reopened.read_vizlet(id).unwrap().vizlet, stick.whole());
+    assert_eq!(reopened.picture(id).unwrap(), Some(vec![7]));
+}
+
+#[test]
 fn a_failed_save_is_reported_and_tried_again_until_it_is_done() {
     let folder = TempFolder::new();
     let stick = StickDot::new();
