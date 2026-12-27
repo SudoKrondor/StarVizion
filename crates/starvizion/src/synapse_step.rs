@@ -6,8 +6,9 @@
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal, Synapse, Text,
+    Engram, FIELD_CANVAS, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X,
+    FIELD_SHADOW_Y, Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal, Synapse,
+    Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -54,6 +55,14 @@ pub enum InputSource {
     AtRest,
     /// An item of the plugin at a node plugged into the Synapse (D83).
     Plugin { node: PluginNode, item: String },
+}
+
+/// What a Synapse's Canvas row gives as it last ran: the words its Text canvas shows, and why
+/// its formula gave nothing, when it did not (D72).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasNow {
+    pub text: String,
+    pub failure: Option<String>,
 }
 
 #[derive(Debug)]
@@ -377,6 +386,26 @@ impl Step {
         }
         problems.extend(self.slot_problems());
         problems
+    }
+
+    /// What the Canvas row gives the first Text canvas it changes, as this last ran; `None` when
+    /// no Text canvas here takes it.
+    pub fn canvas(&self) -> Option<CanvasNow> {
+        let (engram, drawn) = self.outgoing.iter().enumerate().find(|(_, drawn)| {
+            matches!(drawn.engram.shape(), Shape::TextCanvas(_))
+                && self.takes(FIELD_CANVAS, &drawn.engram)
+        })?;
+        let text = drawn.engram.shape().text().map(|text| text.content.clone());
+        let slots = filled_slots(&self.synapse.slots);
+        let slot = slots.iter().position(|(name, _)| *name == FIELD_CANVAS);
+        let failure = slot.and_then(|slot| match &self.check.slots[slot] {
+            Some(error) => Some(error.to_string()),
+            None => own_failure(self.state.slot_failure(engram, slot)).map(|e| e.to_string()),
+        });
+        Some(CanvasNow {
+            text: text.unwrap_or_default(),
+            failure,
+        })
     }
 
     /// The formulas of the Engrams, on their own numbers and of a custom shape, that gave nothing when

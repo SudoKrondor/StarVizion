@@ -15,6 +15,7 @@
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
+mod canvas_row;
 mod device_match;
 mod device_node;
 mod engram_node;
@@ -64,11 +65,13 @@ use crate::graph_view::{
 use crate::input_sources::DraggedInput;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins::{self, Plugins};
+use crate::runtime::Runtime;
 use crate::signal_table::{OnPort, SignalTable};
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
 use crate::{devices, engram_formulas, node_panel, theme, window_panel};
+use canvas_row::{DraggedItem, ITEM_GOES};
 use device_match::DeviceUi;
 use find::Finding;
 use graph_place::{GraphView, Place};
@@ -330,7 +333,7 @@ impl GraphEditor {
         library: &mut Library,
         signals: &SignalTable,
         names: &mut DeviceNames,
-        (fonts, plugins): (&SystemFonts, Plugins),
+        (fonts, plugins, runtime): (&SystemFonts, Plugins, &Runtime),
     ) -> Vec<Item> {
         self.find_key(ui);
         let (mut changed, add) = self.toolbar(ui, library);
@@ -360,7 +363,8 @@ impl GraphEditor {
             table: signals,
             on_graph: &[],
         };
-        edits.extend(self.dock_area(ui, library, (devices, fonts, plugins), focused));
+        let parts = (devices, fonts, plugins, runtime);
+        edits.extend(self.dock_area(ui, library, parts, focused));
         let open = self.close_with_their_graph();
         self.keep_one_docked();
         for document in &self.documents {
@@ -457,7 +461,7 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        (devices, fonts, plugins): (Devices, &SystemFonts, Plugins),
+        (devices, fonts, plugins, runtime): (Devices, &SystemFonts, Plugins, &Runtime),
         focused: Option<VizletId>,
     ) -> Vec<(VizletId, Edits)> {
         for document in &mut self.documents {
@@ -469,6 +473,7 @@ impl GraphEditor {
             devices,
             fonts,
             plugins,
+            runtime,
             focused,
             edits: Vec::new(),
             rename: None,
@@ -904,6 +909,7 @@ struct Tabs<'a> {
     devices: Devices<'a>,
     fonts: &'a SystemFonts,
     plugins: Plugins<'a>,
+    runtime: &'a Runtime,
     /// The Vizlet in focus, which alone takes the Delete key.
     focused: Option<VizletId>,
     /// What each graph did this frame.
@@ -946,7 +952,7 @@ impl TabViewer for Tabs<'_> {
         let edits = document.show(
             ui,
             self.library,
-            (self.devices, self.fonts, self.plugins),
+            (self.devices, self.fonts, self.plugins, self.runtime),
             focused,
         );
         self.edits.push((id, edits));
@@ -1056,7 +1062,7 @@ impl Document {
         &mut self,
         ui: &mut Ui,
         library: &mut Library,
-        (devices, fonts, plugins): (Devices, &SystemFonts, Plugins),
+        (devices, fonts, plugins, runtime): (Devices, &SystemFonts, Plugins, &Runtime),
         focused: bool,
     ) -> Edits {
         let on_graph = self.vizlet.graph.device_identities();
@@ -1081,6 +1087,7 @@ impl Document {
             devices,
             fonts,
             plugins,
+            runtime,
             to_screen: self.view.to_screen(),
             view: &mut self.view,
             area: graph_area,
@@ -1132,6 +1139,10 @@ impl Document {
         let hover = ui.input(|input| input.pointer.hover_pos());
         if let (Some(dragged), Some(at)) =
             (egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx()), hover)
+        {
+            pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
+        } else if let (Some(dragged), Some(at)) =
+            (egui::DragAndDrop::payload::<DraggedItem>(ui.ctx()), hover)
         {
             pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
         }
@@ -1669,10 +1680,12 @@ pub fn new_engram(name: &str, preset: &Preset) -> Engram {
 enum Dropped {
     Piece(Arc<DraggedPiece>),
     Input(Arc<DraggedInput>),
+    /// A button of a plugin's item, which goes into the Canvas formula (D72).
+    Item(Arc<DraggedItem>),
 }
 
-/// Takes what is being dragged, if it is a piece or a Signal; anything else is left being
-/// dragged.
+/// Takes what is being dragged, if it is a piece, a Signal or a plugin's item; anything else is
+/// left being dragged.
 ///
 /// WHY: egui's `take_payload` clears the payload even when it is of another type, so asking for
 /// a piece first threw away a dragged Signal, and no Signal plugged in by drag and drop.
@@ -1681,6 +1694,8 @@ fn take_dropped(context: &egui::Context) -> Option<Dropped> {
         egui::DragAndDrop::take_payload::<DraggedPiece>(context).map(Dropped::Piece)
     } else if egui::DragAndDrop::has_payload_of_type::<DraggedInput>(context) {
         egui::DragAndDrop::take_payload::<DraggedInput>(context).map(Dropped::Input)
+    } else if egui::DragAndDrop::has_payload_of_type::<DraggedItem>(context) {
+        egui::DragAndDrop::take_payload::<DraggedItem>(context).map(Dropped::Item)
     } else {
         None
     }
@@ -1758,6 +1773,8 @@ struct Viewer<'a> {
     fonts: &'a SystemFonts,
     /// The plugins, whose nodes show their items live.
     plugins: Plugins<'a>,
+    /// The shown Vizlets as they last ran, for what a Canvas row gives now.
+    runtime: &'a Runtime,
     to_screen: TSTransform,
     /// The view the graph is drawn in, and the area on screen it is drawn on.
     view: &'a mut GraphView,
@@ -2068,6 +2085,11 @@ impl Viewer<'_> {
         let pointer = ui.input(|input| input.pointer.interact_pos());
         // WHY: `rect` is in graph space, the pointer in screen space.
         let over = pointer.is_some_and(|pos| rect.contains(self.to_screen.inverse() * pos));
+        if released && over && egui::DragAndDrop::has_payload_of_type::<DraggedItem>(ui.ctx()) {
+            egui::DragAndDrop::clear_payload(ui.ctx());
+            self.edits.merge(Edits::refused(ITEM_GOES.to_owned()));
+            return;
+        }
         let value = egui::DragAndDrop::has_payload_of_type::<DraggedInput>(ui.ctx())
             || egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
                 .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)));
@@ -2123,6 +2145,10 @@ impl Viewer<'_> {
         let edits = match dropped {
             Dropped::Piece(dragged) => self.drop_piece(snarl, dragged.piece, &dragged.label, to),
             Dropped::Input(input) => self.drop_input(snarl, &input, to),
+            Dropped::Item(item) => {
+                self.drop_item(snarl, &item, to);
+                return;
+            }
         };
         self.edits.merge(edits);
     }
@@ -2788,6 +2814,8 @@ mod tests {
         pub(super) table: SignalTable,
         /// YouTube's chat, the plugin the graph has.
         pub(super) feed: starvizion_youtube::ChatFeed,
+        /// What the Canvas rows read; a test runs it for the Vizlet when it needs to.
+        pub(super) runtime: Runtime,
         time: f64,
     }
 
@@ -2831,6 +2859,7 @@ mod tests {
                 names: names_with_stick(),
                 table: SignalTable::default(),
                 feed: starvizion_youtube::ChatFeed::default(),
+                runtime: Runtime::default(),
                 time: 0.0,
             };
             for _ in 0..3 {
@@ -2883,7 +2912,7 @@ mod tests {
                 edits = self.document.show(
                     ui,
                     &mut self.library,
-                    (devices, &SystemFonts::none(), plugins),
+                    (devices, &SystemFonts::none(), plugins, &self.runtime),
                     true,
                 );
             });
@@ -3437,7 +3466,7 @@ mod tests {
                 library,
                 &signals,
                 &mut names,
-                (&SystemFonts::none(), Plugins::none()),
+                (&SystemFonts::none(), Plugins::none(), &Runtime::default()),
             );
         });
         output.textures_delta.clear();
@@ -4006,6 +4035,7 @@ mod tests {
             },
             fonts: &SystemFonts::none(),
             plugins: Plugins::none(),
+            runtime: &bench.runtime,
             to_screen: TSTransform::IDENTITY,
             view: &mut bench.document.view,
             area: Rect::NOTHING,
@@ -4066,7 +4096,7 @@ mod tests {
     }
 
     /// The row of a Synapse's Synapse properties box that drives `field`.
-    fn row(bench: &Bench, node: NodeId, field: &str) -> InPinId {
+    pub(super) fn row(bench: &Bench, node: NodeId, field: &str) -> InPinId {
         let (_, shown) = bench
             .document
             .snarl
@@ -4709,7 +4739,7 @@ mod tests {
         }
 
         /// Where the row `pin` was last drawn, on screen.
-        fn row_rect(&self, pin: InPinId) -> Rect {
+        pub(super) fn row_rect(&self, pin: InPinId) -> Rect {
             let id = Id::unique(("row", self.document.vizlet.id(), NameField::Slot(pin)));
             let rect = self
                 .context
@@ -5684,7 +5714,7 @@ mod tests {
                     &mut library,
                     &signals,
                     &mut names,
-                    (&SystemFonts::none(), Plugins::none()),
+                    (&SystemFonts::none(), Plugins::none(), &Runtime::default()),
                 ));
             });
             output.textures_delta.clear();

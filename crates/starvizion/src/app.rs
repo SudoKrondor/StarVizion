@@ -913,7 +913,7 @@ impl StarVizionApp {
                 let (library, fonts) = (&mut self.library, &self.fonts);
                 let youtube = self.youtube.plugin();
                 let list: [&dyn Plugin; 1] = [&youtube];
-                let editor = (&**fonts, Plugins::new(&list));
+                let editor = (&**fonts, Plugins::new(&list), &self.runtime);
                 changed.extend(self.graph_editor.show(ui, library, signals, names, editor));
             }
             EditorPart::Library => {
@@ -1905,6 +1905,67 @@ mod tests {
             bench.press(Modifiers::COMMAND, Key::Y);
         }
         assert_eq!(graph(&bench), opened);
+    }
+
+    #[test]
+    fn an_item_double_clicked_into_the_canvas_formula_goes_back_in_one_step() {
+        use starvizion_model::{Endpoint, FIELD_CANVAS, Look, Port, Synapse};
+
+        let mut bench = Bench::new("undo-canvas-item");
+        let id = bench.vizlet();
+        let canvas = Engram::new(
+            "Chat",
+            Preset::named("Text canvas").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut synapse = Synapse::new("Chat line");
+        let object = synapse.add_object();
+        let library = &mut bench.app.library;
+        library.insert_engram(canvas.clone());
+        library.insert_synapse(synapse.clone());
+        let mut vizlet = library.vizlet(id).unwrap().clone();
+        let graph = &mut vizlet.graph;
+        let mut add = |kind, x| {
+            let at = GraphPosition { x, y: -200.0 };
+            graph.add_node(kind, at, library).unwrap()
+        };
+        let engram = add(NodeKind::Engram(canvas.id()), -900.0);
+        let node = add(NodeKind::Synapse(synapse.id()), -300.0);
+        let youtube = crate::plugins::new_node(starvizion_youtube::description());
+        let youtube = add(NodeKind::Plugin(youtube), -1300.0);
+        let fixed = |node| Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let pin = Endpoint {
+            node,
+            port: Port::Pin(object),
+        };
+        graph.connect(fixed(engram), pin, library).unwrap();
+        let socket = Endpoint {
+            node,
+            port: Port::Plugin,
+        };
+        graph.plug(fixed(youtube), socket, library).unwrap();
+        bench.app.gestures.single();
+        let parts = vec![Item::Engram(canvas), Item::Synapse(synapse.clone())];
+        bench.app.library_changed(parts, By::User);
+        bench.app.vizlet_changed(vizlet, By::User);
+        bench.app.graph_editor.show_node(id, node);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        let formula = |bench: &Bench| {
+            let synapse = bench.app.library.synapse(synapse.id()).unwrap();
+            synapse.slots.formula(FIELD_CANVAS).map(str::to_owned)
+        };
+
+        bench.double_click("YouTubeChatAuthor");
+        assert_eq!(formula(&bench).as_deref(), Some("YouTubeChatAuthor"));
+        bench.undo();
+        assert_eq!(formula(&bench), None);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(formula(&bench).as_deref(), Some("YouTubeChatAuthor"));
     }
 
     #[test]

@@ -16,7 +16,8 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    FIELD_POSITION_X, FIELD_POSITION_Y, Item, NodeId, PinId, Rgba, RowsView, Units, ValueType,
+    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, Item, NodeId, PinId, Rgba, RowsView, Units,
+    ValueType,
 };
 
 use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
@@ -59,10 +60,33 @@ const FACE: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF7);
 /// What the Synapse nodes of one graph keep between frames: which ƒ lines are open, where each draw piece sits, and the formula errors.
 #[derive(Debug, Default)]
 pub struct SynapseUi {
-    formulas: HashSet<(NodeId, String)>,
+    /// The ƒ lines opened or closed since they were first drawn, by Synapse and field.
+    toggled: HashSet<(NodeId, String)>,
     /// Where each draw piece's nib tip was, from the node's corner.
     draw_pieces: HashMap<NodeId, Vec2>,
     errors: ErrorCache,
+}
+
+impl SynapseUi {
+    /// Whether the ƒ line of `field` on the Synapse at `model` is open. The Canvas one starts
+    /// open, so it says what to drop there (D72); every other starts closed.
+    pub(super) fn is_open(&self, model: NodeId, field: &str) -> bool {
+        let toggled = self.toggled.contains(&(model, field.to_owned()));
+        toggled != (field == FIELD_CANVAS)
+    }
+
+    pub(super) fn toggle(&mut self, model: NodeId, field: &str) {
+        let key = (model, field.to_owned());
+        if !self.toggled.remove(&key) {
+            self.toggled.insert(key);
+        }
+    }
+
+    pub(super) fn open(&mut self, model: NodeId, field: &str) {
+        if !self.is_open(model, field) {
+            self.toggle(model, field);
+        }
+    }
 }
 
 /// Which side of a node a pin is on.
@@ -279,9 +303,14 @@ impl Viewer<'_> {
             }
             let wrong = errors.fields.contains(&row.row.field);
             self.property_row(ui, snarl, (node, model), (at, row), wrong);
-            let open = (model, row.row.field.clone());
-            if self.synapse_ui.formulas.contains(&open) {
-                self.formula_line(ui, model, row, wrong);
+            let canvas = row.row.field == FIELD_CANVAS;
+            if canvas {
+                self.canvas_buttons(ui, model, &row.row);
+            }
+            match (self.synapse_ui.is_open(model, &row.row.field), canvas) {
+                (true, true) => self.canvas_formula(ui, model, &row.row, wrong),
+                (true, false) => self.formula_line(ui, model, row, wrong),
+                (false, _) => {}
             }
         }
         if view.has_engram
@@ -540,9 +569,8 @@ impl Viewer<'_> {
         wrong: bool,
     ) {
         let row = &view.row;
-        let open = (model, row.field.clone());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let formula_open = self.synapse_ui.formulas.contains(&open);
+            let formula_open = self.synapse_ui.is_open(model, &row.field);
             let mut sign = RichText::new("ƒ");
             let mut tip = "Show or change the formula";
             if wrong {
@@ -555,8 +583,8 @@ impl Viewer<'_> {
             let fx = ui
                 .add(egui::Button::new(sign.italics()).selected(formula_open))
                 .on_hover_text(tip);
-            if fx.clicked() && !self.synapse_ui.formulas.remove(&open) {
-                self.synapse_ui.formulas.insert(open.clone());
+            if fx.clicked() {
+                self.synapse_ui.toggle(model, &row.field);
             }
             if let Some(units) = row.units {
                 ui.add_space(6.0);
@@ -668,7 +696,7 @@ impl Viewer<'_> {
     }
 
     /// The id of `what` on the row driving `field` of the Synapse at `model`.
-    fn row_id(&self, what: &str, model: NodeId, field: &str) -> Id {
+    pub(super) fn row_id(&self, what: &str, model: NodeId, field: &str) -> Id {
         Id::unique((what, self.vizlet, model, field))
     }
 
@@ -787,7 +815,11 @@ impl Viewer<'_> {
     }
 
     /// Edits the Synapse at `model` with `edit` and hands it back to be saved, if it changed.
-    fn edit_synapse(&mut self, model: NodeId, edit: impl FnOnce(&mut starvizion_model::Synapse)) {
+    pub(super) fn edit_synapse(
+        &mut self,
+        model: NodeId,
+        edit: impl FnOnce(&mut starvizion_model::Synapse),
+    ) {
         let Some(before) = synapse_at(self.graph, self.library, model) else {
             return;
         };

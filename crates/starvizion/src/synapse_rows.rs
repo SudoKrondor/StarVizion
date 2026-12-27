@@ -23,7 +23,9 @@ use starvizion_model::{
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
-use crate::synapse_check::{PluggedNodes, engram_fields, engram_takes, filled_slots, suggest_name};
+use crate::synapse_check::{
+    PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
+};
 use crate::{glia_rows, kinesis_rows};
 
 /// The colour a Signal on a colour row goes to until another is picked.
@@ -1046,6 +1048,63 @@ pub fn set_row_formula(synapse: &mut Synapse, row: &PropertyRow, text: &str) {
     }
 }
 
+/// What a plugin's item writes into a Canvas formula (D72): its name for a text, and what a Signal
+/// of its type gives on a text row otherwise, in brackets where `+` would split it. `None` for a
+/// colour, which a text row refuses.
+pub fn item_formula(item: &PluginInput) -> Option<String> {
+    let piece = (model_type(item.value_type), item.name.as_str());
+    let formula = auto_formula(
+        (FIELD_CANVAS, ValueType::Text),
+        piece,
+        false,
+        Picked::colour(FIRST_PICKED),
+    )?;
+    Some(match piece.0 {
+        ValueType::Boolean => format!("({formula})"),
+        _ => formula,
+    })
+}
+
+/// Puts `piece`, what a plugin's item writes, into the formula of `row` at the character `at`, or
+/// at its end (D72).
+pub fn put_in_formula(synapse: &mut Synapse, row: &PropertyRow, piece: &str, at: Option<usize>) {
+    let formula = synapse.slots.formula(&row.field).unwrap_or_default();
+    let joined = joined(formula, at, piece);
+    set_row_formula(synapse, row, &joined);
+}
+
+/// `formula` with `piece` put in at the character `at`, or at its end, with ` + ` between it and a
+/// name, words or a bracket beside it. It never goes inside "words" or a name: after them.
+fn joined(formula: &str, at: Option<usize>, piece: &str) -> String {
+    let chars: Vec<char> = formula.chars().collect();
+    let mut at = at.unwrap_or(chars.len()).min(chars.len());
+    let quotes = chars[..at].iter().filter(|&&c| c == '"').count();
+    if quotes % 2 == 1 {
+        let closing = chars[at..].iter().position(|&c| c == '"');
+        at = closing.map_or(chars.len(), |closing| at + closing + 1);
+    }
+    let in_name = |c: char| c.is_alphanumeric() || c == '_';
+    while at > 0 && at < chars.len() && in_name(chars[at - 1]) && in_name(chars[at]) {
+        at += 1;
+    }
+    let before: String = chars[..at].iter().collect();
+    let after: String = chars[at..].iter().collect();
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let ends_a_value = |c: char| in_name(c) || c == '"' || c == ')';
+    let starts_a_value = |c: char| in_name(c) || c == '"' || c == '(';
+    let before = match before.chars().last() {
+        None => String::new(),
+        Some(last) if ends_a_value(last) => format!("{before} + "),
+        Some(_) => format!("{before} "),
+    };
+    let after = match after.chars().next() {
+        None => String::new(),
+        Some(first) if starts_a_value(first) => format!(" + {after}"),
+        Some(_) => format!(" {after}"),
+    };
+    format!("{before}{piece}{after}")
+}
+
 /// Gives `row` the formula made for its first Signal, going to `picked` on a colour row. Without
 /// a Signal it is emptied.
 pub fn set_picked(synapse: &mut Synapse, row: &PropertyRow, picked: Rgba) {
@@ -1089,7 +1148,7 @@ pub fn literal_colour(formula: &str) -> Option<Rgba> {
 }
 
 /// The model's type for a StarCalc type: the two have the same four.
-fn model_type(value_type: starcalc::ValueType) -> ValueType {
+pub fn model_type(value_type: starcalc::ValueType) -> ValueType {
     match value_type {
         starcalc::ValueType::Number => ValueType::Number,
         starcalc::ValueType::Boolean => ValueType::Boolean,
@@ -1942,5 +2001,56 @@ mod tests {
         assert_eq!(alone.slots.formula(FIELD_COLOUR), None);
         assert_eq!(alone.slots.formula("Rotation"), Some("Axis1 * 45"));
         assert_eq!(alone.name, synapse.name);
+    }
+
+    #[test]
+    fn a_plugin_item_writes_its_name_or_what_a_signal_of_its_type_gives_a_text_row() {
+        let item = |name: &str, value_type| PluginInput {
+            name: name.to_owned(),
+            value_type,
+        };
+        let written = [
+            item("YouTubeChatAuthor", starcalc::ValueType::Text),
+            item("YouTubeChatCount", starcalc::ValueType::Number),
+            item("YouTubeChatShowing", starcalc::ValueType::Boolean),
+            item("WeatherSky", starcalc::ValueType::Color),
+        ]
+        .map(|item| item_formula(&item));
+        assert_eq!(
+            written,
+            [
+                Some("YouTubeChatAuthor".to_owned()),
+                Some("format(YouTubeChatCount, 2)".to_owned()),
+                Some("(YouTubeChatShowing ? \"on\" : \"off\")".to_owned()),
+                None,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_piece_is_joined_with_a_plus_and_never_goes_inside_words_or_a_name() {
+        let cases = [
+            ("", None, "Message"),
+            ("Author", None, "Author + Message"),
+            ("Author + \": \"", None, "Author + \": \" + Message"),
+            ("Author + ", None, "Author + Message"),
+            ("format(Count, 0)", None, "format(Count, 0) + Message"),
+            ("\": \" + Author", Some(0), "Message + \": \" + Author"),
+            ("\": \" + Author", Some(2), "\": \" + Message + Author"),
+            ("Author", Some(3), "Author + Message"),
+            (
+                "Showing ? Author : \"\"",
+                Some(10),
+                "Showing ? Message + Author : \"\"",
+            ),
+            ("é", Some(9), "é + Message"),
+        ];
+        for (formula, at, wanted) in cases {
+            assert_eq!(
+                joined(formula, at, "Message"),
+                wanted,
+                "{formula:?} at {at:?}"
+            );
+        }
     }
 }

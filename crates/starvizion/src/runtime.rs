@@ -20,7 +20,7 @@ use crate::engram_formulas;
 use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
 use crate::synapse_rows::plugged_on;
-use crate::synapse_step::{EngramSource, InputSource, Readings, Step};
+use crate::synapse_step::{CanvasNow, EngramSource, InputSource, Readings, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
 #[derive(Debug, Default)]
@@ -139,6 +139,14 @@ impl Runtime {
     /// What a shown Vizlet's window draws, as of the last update.
     pub fn picture(&self, id: VizletId) -> Option<&Picture> {
         self.programs.get(&id)?.picture.as_ref()
+    }
+
+    /// What the Canvas row of the Synapse at `node` in the Vizlet `id` gives, as of the last
+    /// update; `None` while the Vizlet is not shown, or that Synapse changes no Text canvas.
+    pub fn canvas(&self, id: VizletId, node: NodeId) -> Option<CanvasNow> {
+        let program = self.programs.get(&id)?;
+        let step = program.nodes.iter().position(|&at| at == node)?;
+        program.steps[step].canvas()
     }
 
     /// What needs fixing in the shown Vizlets, by Vizlet name.
@@ -1340,6 +1348,51 @@ mod tests {
             panic!("not text: {:?}", picture.layers[0].primitive);
         };
         assert_eq!(content, "o7!");
+    }
+
+    #[test]
+    fn a_canvas_row_says_what_it_gives_and_why_its_formula_gave_nothing() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text canvas").unwrap();
+        let engram = Engram::new("Chat", preset, Look::solid(Rgba::WHITE));
+        let canvas = NodeKind::Engram(engram.id());
+        bench.library.insert_engram(engram);
+        let canvas = bench.add(canvas);
+        let mut synapse = changer("Chat");
+        synapse
+            .slots
+            .set_formula("Canvas", Some("\"o7 \" + format(3, 0)"));
+        let node = bench.synapse(&synapse);
+        bench.wire(
+            (canvas, Port::Fixed),
+            (node, Port::Pin(synapse.objects()[0])),
+        );
+        let id = bench.vizlet.id();
+        assert_eq!(bench.runtime.canvas(id, node), None, "not shown yet");
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        let now = |text: &str, failure: Option<&str>| CanvasNow {
+            text: text.to_owned(),
+            failure: failure.map(str::to_owned),
+        };
+        assert_eq!(bench.runtime.canvas(id, node), Some(now("o7 3", None)));
+
+        bench.edit_synapse(node, |synapse| {
+            synapse.slots.set_formula("Canvas", Some("\"o7 \" + 3"));
+        });
+        bench.frame();
+        let failed = bench.runtime.canvas(id, node).unwrap();
+        assert_eq!(
+            failed.text, "",
+            "a formula that does not compile gives nothing"
+        );
+        assert!(failed.failure.is_some(), "a number is not text");
+
+        bench.edit_synapse(node, |synapse| synapse.slots.set_formula("Canvas", None));
+        bench.frame();
+        assert_eq!(bench.runtime.canvas(id, node), Some(now("", None)));
     }
 
     #[test]

@@ -308,6 +308,9 @@ no input pins. A Synapse is where it is moved and changed:
 
 - **Text and Canvas** (*Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)*). A Text box has a Text row, a Text canvas a Canvas
   row. The Canvas row starts empty, and without a formula the canvas draws nothing. Switched off, it keeps a typed formula.
+  *Since Refactor slice 14 (2026-12-26, D72):* the items switched on in the plugins plugged in are buttons under the Canvas row.
+  Dragged into its formula or double-clicked, a button writes what a Signal of its type gives a text row, as in the table above
+  (`format(YouTubeChatCount, 2)`), joined with ` + `.
 - **Formula names.** Inside a formula, the Synapse's inputs and Variables are plain names (`Axis1`).
   `engram.<name>` is the value that came in on the Engram being changed (`engram.Colour`, `engram.Width`), whether its
   switch is on or not. `kinesis.<name>` is the number on the Kinesis of this Synapse. Examples: `PositionX = Axis1`;

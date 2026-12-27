@@ -156,6 +156,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs`, `node_panel.rs` | `GliaRows::shadow`: DROP SHADOW on the node and in Selected Node; `row_label`: a Glia row's name on a Synapse. The Engram's `shadow_rows` went | 15b |
 | `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `NodeValue`: a row's value on its Kinesis or Glia, a number or a colour, with the Glia's colour box on the row; StarVizion's formula on a Glia colour row reads `glia.` | 15b |
 | `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `PluggedNodes::colour`; `glia_shadow`, `DrawnEngram::shadow`, `vizlet_picture::shadow`: the nearest Glia's shadow, with what its Synapse drives | 15b |
+| `crates/starvizion/src/graph_editor/canvas_row.rs` | `Viewer::canvas_buttons`, `canvas_formula`, `drop_item`; `DraggedItem`, `ITEM_GOES`: the buttons of a Synapse's plugin items under its Canvas row, the formula's box that takes one where it is let go, and the live result under it | 14 |
+| `crates/starvizion/src/synapse_rows.rs` | `item_formula`, `put_in_formula`: what an item's button writes, put into a formula with ` + `; `model_type` is public | 14 |
+| `crates/starvizion/src/synapse_step.rs`, `runtime.rs` | `CanvasNow`, `Step::canvas`, `Runtime::canvas`: what a Synapse's Canvas row gives in the running Vizlet, which `GraphEditor::show` now gets | 14 |
+| `crates/starvizion/src/graph_editor/synapse_node.rs` | `SynapseUi::is_open`, `toggle`, `open`: which ƒ lines are open, the Canvas one from the start | 14 |
 
 ## Open questions
 
@@ -202,6 +206,46 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 14 built, taken before slice 23 at Krondor's request (his chat Vizlet showed nothing, as nothing told him
+  the items' names). Krondor approved the sources and eight picks. fmt, clippy and all tests pass. Nobody has looked at the
+  buttons or the formula's box on a screen: they were tried only by tests that click and drag them. **Slice 23 stays next.**
+  - **Tell Alan before he starts this build:** nothing to redo. The database is not changed, and a Canvas formula typed before
+    stays as it was.
+  - Decided while building: "How the plugin items' buttons are built" under
+    [D72](../DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out); also `ui-layout.md` (A Synapse's Node) and
+    `signals-and-synapses.md` (Text and Canvas). **All (ours), so Alan can change it:** a button named as formulas name the item
+    and coloured by its type, none for a colour item; a number writes `format(Name, 2)` and an on/off item `(Name ? "on" :
+    "off")`, as a Signal does on a text row; ` + ` added beside a name, words or a bracket, never inside either; let go in the
+    box where it is let go, on the row or double-clicked at the end, refused on any other row; the Canvas formula open from the
+    start, a box of a few lines, Enter keeps it; the line under it from the running Vizlet, lines joined with " · " (the font has
+    no "↵"), and "Switch the Vizlet on to see what this gives" while it is off; the line "Switch items on in the YouTube node to
+    get their buttons here".
+  - "Done when", by tests: "author: message" built with two double-clicks and `": "` typed, then a chat line drawn in the Vizlet
+    and shown under the formula (`author_and_message_are_built_without_typing_a_name_and_show_a_live_chat_line`).
+  - "Must keep working", how each was checked: typing a formula by hand on the Canvas row, with `format()` and `+`, by
+    `a_formula_typed_by_hand_on_the_canvas_row_is_kept`, written first on the code as it was, and passing on both; the runtime's
+    canvas tests, unchanged. Also: a button let go at the start of the formula, on the row and on another row
+    (`a_button_let_go_in_the_formula_goes_where_it_was_let_go_and_on_another_row_is_refused`); the hint; where a piece is joined;
+    what each type writes; the line under the box in each case; what the runtime says a Canvas row gives, with its error; Undo
+    and Redo of a double-click (`an_item_double_clicked_into_the_canvas_formula_goes_back_in_one_step`).
+  - The ways to play: the Vizlet windows and how they are drawn were not changed. Nothing to check there.
+  - **Changed tests:** none in what they check. The graph editor's `row` and `Bench::row_rect` are `pub(super)` for the new tests,
+    its bench has a `Runtime`, and the two tests that call `GraphEditor::show` give it an empty one. No test was removed.
+  - **Found:** 13a asked whether the code that puts a text Signal on a Text or Canvas row goes. It stays: it is the rule that a
+    Signal of the row's type goes on as it is, for every type, and the rules for a number or a button on a text row are in use.
+    `a_colour_saved_to_the_palette_is_there_after_a_restart` failed once in a full run and passed in the next two and alone; it
+    was not touched.
+  - **Known limits:** no buttons in Selected Node, at a Text box's Text row, or while Filled only hides an empty Canvas row. The
+    line under the box shows the last update of the running Vizlet, a frame behind a change.
+  - **For slice 21 (chat history):** the history's button writes `YouTubeChatHistory`; a Super Chat queue's items get theirs
+    from the description with no change here.
+  - **For slice 25 (Synapse editor):** its pane of pieces can use `synapse_rows::item_formula` and `put_in_formula`, and the live
+    result `Runtime::canvas`; Selected Node's Canvas field could too.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the buttons under the Canvas row in each theme and at the
+    Synapse's smallest width, where they wrap; a button's hint with its value; a button dragged into the middle of the formula,
+    onto the row and onto another row; a double-click; Enter and Escape in the box, and a long formula wrapping; Try chat line
+    with the Vizlet on, and the line under the box; the same with it off; the hint with nothing switched on; Undo of each.
 
 - 2026-12-26, slice 15b built. Krondor approved the sources and seven picks, with DROP SHADOW starting open. fmt, clippy and all
   tests pass. Nobody has looked at DROP SHADOW, its colour boxes or a shadow on a screen: the node was tried only by tests that
@@ -1285,7 +1329,7 @@ description says about a connection to 13b.*
 **Done when:** YouTube can be connected and tried from its icon with no node on the graph, and the test plugin's connection is built from its description.
 **Depends on:** 13a.
 
-#### 14. Plugin items in the Synapse: todo
+#### 14. Plugin items in the Synapse: **built** 2026-12-26, to be checked by hand
 
 **Produces:** the switched-on items as buttons at the Canvas property row, dragged or double-clicked into the formula, with the live result under it.
 **Removes or replaces:** Nothing.

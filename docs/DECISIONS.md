@@ -2003,6 +2003,22 @@ set in the panel only (D53, D56).
 
 **Chosen for the plan:** in a chain, a later Kinesis moves the picture from where the earlier Synapse put it.
 
+**How the plugin items' buttons are built** (*2026-12-26, Refactor slice 14, Krondor approving the plan; our picks, for Alan
+to change*)
+
+- The buttons are under the Canvas row, one for each item switched on in the plugins plugged in, named as formulas name
+  them (`YouTubeChatAuthor`) and in the colour of their type. A colour item has none, as a text row refuses a colour. With a
+  plugin plugged in and nothing switched on, the row says "Switch items on in the YouTube node to get their buttons here".
+- A button writes what a Signal of its type gives a text row: a text its name, a number `format(Name, 2)`, an on/off item
+  `(Name ? "on" : "off")`. ` + ` joins it to a name, words or a bracket beside it, and it never goes inside "words" or a name.
+- Let go in the formula's box, it goes where it was let go; on the Canvas row, or double-clicked, at the end. Let go on any
+  other row, it is refused, saying where it goes.
+- The Canvas formula is open from the start, a box of a few lines that wrap, and Enter keeps it, as in the mockup.
+- **The live result is the running Vizlet's:** "= " and what its canvas shows, the lines joined with " · ", or the formula's
+  error in red. While the Vizlet is off it says "Switch the Vizlet on to see what this gives", so StarVizion has one way of
+  working out a formula, not a second one in the editor.
+- Selected Node, a Text box's Text row and a Canvas row hidden by Filled only have no buttons yet.
+
 A NeuroNode is still LIVE when a Signal or a plugin drives something in it, and STATIC otherwise.
 
 **Replaces:** Sensory, Motor and plain Synapses (D22, D26, D43, D48), the Outputs side (D43, D48), constants Synapses

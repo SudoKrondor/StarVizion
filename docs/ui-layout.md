@@ -339,6 +339,12 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
   Kinesis or the Glia has its number box, the same number as on its node; the Glia's Shadow colour has its colour box (*slice 15b*).
+- **The Canvas row** (*built 2026-12-26, Refactor slice 14,
+  [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)*): under it, a button for each item switched on in
+  the plugins plugged in, by its name in formulas and in its type's colour, or "Switch items on in the YouTube node to get their
+  buttons here". Then "Canvas =" and its formula, open from the start, in a box of a few lines: a button let go there goes where it
+  was let go, one let go on the row or double-clicked at the end. Under the box, what the running Vizlet shows now, or its error in
+  red, or "Switch the Vizlet on to see what this gives".
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
 - **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here", then the Glia or
