@@ -19,6 +19,17 @@ pub struct Coordinate {
     pub(crate) formula: Option<String>,
 }
 
+/// How a point of a Path is joined to the one before it (Refactor 23d).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Join {
+    /// How far the middle of the stretch that comes into the point is moved to the left of its
+    /// direction, as a Line's `BendAmount`; 0 is straight. The first point of a part has that of the
+    /// stretch that closes the part.
+    pub bend: f64,
+    /// Whether the point starts a part of its own: no stretch comes from the point before it.
+    pub after_break: bool,
+}
+
 /// What renumbering a Path's points did to their names (Refactor 23c), for the Synapses that
 /// name them: `P5` and `P6`, not their coordinates.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

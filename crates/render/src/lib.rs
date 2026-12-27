@@ -13,7 +13,7 @@ mod layer;
 mod transform;
 
 pub use figure::{Caps, Dashes, Figure};
-pub use form::Form;
+pub use form::{Form, PathPoint, curve};
 pub use gradient::GradientStop;
 pub use layer::{
     Arriving, Face, Layer, LetterWave, Letters, Motion, Outline, OutlineAlign, OutlineStyle, Paint,

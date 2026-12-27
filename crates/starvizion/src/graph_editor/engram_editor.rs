@@ -2,7 +2,7 @@
 //! Engram's node in the middle and its preview on the right, and the shapes in the left pane. A
 //! change goes into the library at once, so the graph, Selected Node and the Vizlet's window show it
 //! too. Under the preview is the StarCalc area, with the Engram's pieces (Refactor 23b). The points
-//! of a Line or a Path are placed in the preview (Refactor 23c). Seeing it through a Synapse comes in
+//! of a Line or a Path are placed in the preview (Refactor 23c), and its stretches bent (Refactor 23d). Seeing it through a Synapse comes in
 //! 23e.
 
 use std::collections::BTreeSet;
@@ -19,7 +19,7 @@ use starvizion_model::{
 use starvizion_starcalc::VizletSize;
 
 use super::engram_node::{fold_line, title};
-use super::point_handles::{self, Handles};
+use super::point_handles::{self, Dragged, Handles};
 use crate::engram_rows::{EngramRows, Place};
 use crate::engram_starcalc::PointsTyped;
 use crate::fonts::{self, SystemFonts};
@@ -38,9 +38,9 @@ pub struct EngramEditor {
     /// The sections of the node here that are folded, apart from those of its node on the graph.
     folded: BTreeSet<Section>,
     starcalc: StarCalc,
-    /// The point being dragged in the preview, and where the preview was then: it holds still
-    /// while the point moves (ours, as in the mockup).
-    dragging: Option<(usize, Fitted)>,
+    /// The point or the bend being dragged in the preview, and where the preview was then: it holds
+    /// still while that moves (ours, as in the mockup).
+    dragging: Option<(Dragged, Fitted)>,
 }
 
 /// The StarCalc area's text between frames.
@@ -231,9 +231,9 @@ impl EngramEditor {
         }
         let handles = Handles::new(engram, worked_out, (centre, fitted.scale));
         handles.paint(ui, preview_id(id));
-        let mut dragging = self.dragging.map(|(point, _)| point);
+        let mut dragging = self.dragging.map(|(dragged, _)| dragged);
         let renumbered = point_handles::place(ui, response, &handles, &mut dragging, engram);
-        self.dragging = dragging.map(|point| (point, fitted));
+        self.dragging = dragging.map(|dragged| (dragged, fitted));
         renumbered
     }
 

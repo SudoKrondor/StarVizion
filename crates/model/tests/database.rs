@@ -13,7 +13,7 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
-    DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize,
+    DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize, Join,
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId,
     NodeKind, OutlineAlign, OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset,
     Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Slots,
@@ -439,8 +439,8 @@ const BEFORE_GLIA: &str = "
     DELETE FROM upgrades WHERE name = '0016__glia';
 ";
 
-/// Takes back what the scripts for Glia and its shadow, Kinesis effects and Plugin nodes did to the
-/// tables; the Vizlets saved have none of them.
+/// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
+/// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
     ALTER TABLE engrams ADD COLUMN shadow_x REAL;
     ALTER TABLE engrams ADD COLUMN shadow_y REAL;
@@ -465,6 +465,9 @@ const BEFORE_PLUGINS: &str = "
         FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
     ) STRICT;
     DELETE FROM upgrades WHERE name = '0014__plugin_nodes';
+    ALTER TABLE engram_points DROP COLUMN bend;
+    ALTER TABLE engram_points DROP COLUMN after_break;
+    DELETE FROM upgrades WHERE name = '0018__path_bends_and_breaks';
 ";
 
 /// Takes back what the script for Kinesis did to the tables; the Vizlets saved have none.
@@ -986,6 +989,15 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     engram.set_in_synapse("P2", true);
     save(&path, &[&whole]);
     assert_eq!(read(&path, &whole), whole);
+
+    let join = |bend, after_break| Join { bend, after_break };
+    whole.engrams[0].set_join(1, join(-12.5, false));
+    whole.engrams[0].set_join(2, join(8.0, true));
+    save(&path, &[&whole]);
+    let back = read(&path, &whole);
+    assert_eq!(back.engrams[0].joins()[1], join(-12.5, false));
+    assert_eq!(back.engrams[0].parts(), [0..2, 2..3]);
+    assert_eq!(back, whole);
 
     let engram = &mut whole.engrams[0];
     engram.apply_preset(Preset::named("Line").unwrap());

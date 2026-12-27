@@ -7,10 +7,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::point::{self, Coordinate, Point, Renumbered};
+use crate::point::{self, Coordinate, Join, Point, Renumbered};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
@@ -188,10 +189,37 @@ pub enum EndCaps {
     Square,
 }
 
-/// A Path: a line through any number of points, closed or not (its Closed setting).
+/// A Path: a line through any number of points, closed or not (its Closed setting), in one part or,
+/// with breaks, in several.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Path {
-    pub points: Vec<Point>,
+    points: Vec<Point>,
+    /// One for each point.
+    joins: Vec<Join>,
+}
+
+impl Path {
+    /// A Path through `points`, each with how it is joined to the one before it. The first starts the
+    /// first part, so a break before it is left out.
+    pub fn new(points: Vec<(Point, Join)>) -> Path {
+        let (points, mut joins): (Vec<Point>, Vec<Join>) = points.into_iter().unzip();
+        if let Some(first) = joins.first_mut() {
+            first.after_break = false;
+        }
+        Path { points, joins }
+    }
+
+    /// The join of the point at `was` once only the points in `kept` are left: it starts its part if
+    /// the points that did are gone.
+    fn join_among(&self, was: usize, kept: &BTreeSet<usize>) -> Join {
+        let join = self.joins[was];
+        let mut gone_before = (0..was).rev().take_while(|before| !kept.contains(before));
+        Join {
+            after_break: join.after_break
+                || gone_before.any(|before| self.joins[before].after_break),
+            ..join
+        }
+    }
 }
 
 /// What a custom shape has besides its settings: three every one has, then the values the user
@@ -444,6 +472,45 @@ impl Engram {
             Shape::Path(path) => &path.points,
             _ => &[],
         }
+    }
+
+    /// How each of a Path's points is joined to the one before it, in the order of
+    /// [`Engram::points`]; none for another shape.
+    pub fn joins(&self) -> &[Join] {
+        match &self.shape {
+            Shape::Path(path) => &path.joins,
+            _ => &[],
+        }
+    }
+
+    /// The parts a Path's breaks make of it, each as places in [`Engram::points`]; none for another
+    /// shape.
+    pub fn parts(&self) -> Vec<Range<usize>> {
+        let mut parts: Vec<Range<usize>> = Vec::new();
+        for (index, join) in self.joins().iter().enumerate() {
+            match parts.last_mut() {
+                Some(part) if !join.after_break => part.end = index + 1,
+                _ => parts.push(index..index + 1),
+            }
+        }
+        parts
+    }
+
+    /// Joins the Path's point at `index` to the one before it as `join` says. A break before the first
+    /// point is left out. Nothing happens on another shape, without such a point, or for a bend that
+    /// is not finite.
+    pub fn set_join(&mut self, index: usize, join: Join) {
+        let Shape::Path(path) = &mut self.shape else {
+            return;
+        };
+        let Some(there) = path.joins.get_mut(index).filter(|_| join.bend.is_finite()) else {
+            return;
+        };
+        *there = Join {
+            // WHY: -0 becomes 0, which would otherwise be written as `-0`.
+            bend: join.bend + 0.0,
+            after_break: join.after_break && index > 0,
+        };
     }
 
     /// The name of the point at `index` in [`Engram::points`], which its In Synapse switch has too:
@@ -811,8 +878,9 @@ impl Engram {
 
     /// Gives a Path the points `points`, each with the place in [`Engram::points`] of the point it
     /// was before, or `None` for a new one (Refactor 23c). A point that was one keeps its In Synapse
-    /// switch under its new name; the switches of the points that went go with them. Returns what that
-    /// did to their names. Nothing happens on another shape.
+    /// switch under its new name, and how it is joined; the switches and bends of the points that went
+    /// go with them, and a break before them stays. A new point is joined by a straight stretch.
+    /// Returns what that did to their names. Nothing happens on another shape.
     pub fn set_path_points(&mut self, points: Vec<(Option<usize>, Point)>) -> Renumbered {
         let Shape::Path(path) = &mut self.shape else {
             return Renumbered::default();
@@ -840,7 +908,12 @@ impl Engram {
             .filter(|was| !kept.contains(was))
             .map(point::path_point_name)
             .collect();
-        path.points = points.into_iter().map(|(_, point)| point).collect();
+        let joined = points.into_iter().map(|(was, point)| {
+            let was = was.filter(|was| *was < before);
+            let join = was.map(|was| path.join_among(was, &kept));
+            (point, join.unwrap_or_default())
+        });
+        *path = Path::new(joined.collect());
         self.in_synapse = switches;
         renumbered
     }
@@ -1149,6 +1222,14 @@ impl TryFrom<StoredEngram> for Engram {
         let finite = |point: &Point| point.x.value.is_finite() && point.y.value.is_finite();
         if !points.iter().all(finite) {
             return Err("a point's coordinates must be finite numbers".to_owned());
+        }
+        if let Shape::Path(path) = &stored.shape {
+            if path.joins.len() != path.points.len() {
+                return Err("each point of a Path says how it is joined".to_owned());
+            }
+            if !path.joins.iter().all(|join| join.bend.is_finite()) {
+                return Err("a Path's bends must be finite numbers".to_owned());
+            }
         }
         let expected = Preset::shape_settings(&stored.shape);
         let its_own = stored.settings.iter().enumerate().all(|(at, setting)| {
@@ -1692,6 +1773,61 @@ mod tests {
             "a Line keeps its two"
         );
         assert_eq!(line.points().len(), 2);
+    }
+
+    #[test]
+    fn a_paths_bends_and_breaks_go_with_their_points() {
+        let look = Look::solid(Rgba::WHITE);
+        let mut path = Engram::new("Gauge", Preset::named("Path").unwrap(), look);
+        let six = (0..6).map(|at| (None, Point::new(f64::from(at), 0.0)));
+        path.set_path_points(six.collect());
+        assert_eq!(path.parts().len(), 1);
+        let bent = |bend| Join {
+            bend,
+            after_break: false,
+        };
+        let broken = |bend| Join {
+            bend,
+            after_break: true,
+        };
+        path.set_join(0, broken(1.0));
+        path.set_join(2, broken(3.0));
+        path.set_join(3, bent(4.0));
+        path.set_join(4, broken(-0.0));
+        path.set_join(5, bent(f64::NAN));
+        path.set_join(9, bent(1.0));
+        let joins = [1.0, 0.0, 3.0, 4.0, 0.0, 0.0].map(bent);
+        assert_eq!(path.joins()[0], joins[0], "the first starts the first part");
+        assert_eq!(path.parts(), [0..2, 2..4, 4..6]);
+
+        let without = |path: &Engram, gone: &[usize]| {
+            let mut path = path.clone();
+            let points = path.points().to_vec().into_iter().enumerate();
+            let kept = points.filter(|(was, _)| !gone.contains(was));
+            let kept = kept.map(|(was, point)| (Some(was), point)).collect();
+            path.set_path_points(kept);
+            path
+        };
+        let shorter = without(&path, &[2]);
+        assert_eq!(shorter.parts(), [0..2, 2..3, 3..5], "the break stays");
+        assert_eq!(shorter.joins()[2], broken(4.0), "P4 starts the part now");
+        assert_eq!(without(&path, &[2, 3]).parts(), [0..2, 2..4]);
+        assert_eq!(without(&path, &[0, 1]).parts(), [0..2, 2..4]);
+
+        let mut longer = path.clone();
+        let points = path.points().to_vec().into_iter().enumerate();
+        let mut points: Vec<_> = points.map(|(was, point)| (Some(was), point)).collect();
+        points.insert(2, (None, Point::new(9.0, 9.0)));
+        longer.set_path_points(points);
+        assert_eq!(longer.parts(), [0..3, 3..5, 5..7], "last of the first part");
+
+        let mut line = Engram::new(
+            "Rule",
+            Preset::named("Line").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        line.set_join(1, bent(5.0));
+        assert!(line.joins().is_empty() && line.parts().is_empty());
     }
 
     #[test]

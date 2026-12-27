@@ -2188,6 +2188,26 @@ ours, for Alan to change*)
 - **A change made in the Engram's tab takes off the Synapse rows that nothing takes any more,** as a change on the graph
   does. Before, a switch turned off there left its row and formula until the graph next changed.
 
+**How bends and breaks in a Path are built** (*2026-12-26, Refactor slice 23d; Krondor approved the plan and these seven
+picks; ours, for Alan to change*)
+
+- **A Path's bend is a plain number:** no formula, no In Synapse switch and no box on the node. A Line's `BendAmount` has
+  all three. It works as `BendAmount` does: the middle of the stretch moves that many pixels to the left of its direction.
+- **A break is the line `Break`** between two points in the text, typed or put in from the pane's BENDS AND BREAKS. Anywhere
+  else it is an error and does nothing. There is no mouse gesture for it.
+- **Closed joins each part by itself.** The bend of a part's first point (`Bend1`, or `Bend4` where P4 follows a break) is
+  that of the stretch that closes the part; it is kept, and not drawn, while Closed is off.
+- **Each closed part is filled by itself,** so a part inside another is not a hole. A part of one point draws nothing. If
+  the first point of a part goes, the next one starts the part.
+- **A point put on a bent stretch leaves the line about where it was:** in the middle, each half gets about a quarter of
+  the bend. The mockup gives each half, which makes the line bulge.
+- **A Line has the diamond too,** for its `BendAmount`, which is not dragged while it is a formula.
+- **The diamond, from the mockup:** whole pixels, less than 2 is straight, a right-click makes it straight, Ctrl+click puts
+  a point there. Where a point's handle covers a diamond, the point is taken; the bend can still be typed.
+- **A closed Path's bent stretches have about 800 points together at most,** at least 4 each, so that filling stays under 1 ms:
+  100 bent stretches took 9 ms with 32 each.
+- In the database, `engram_points` has the columns `bend` and `after_break`.
+
 **Replaces:** `engram.X` and `engram.Glow` (D33, D48), shape formulas that read inputs and time
 (`starcalc-expression-engine.md`), and "editable shape formulas are not needed yet" (D36).
 

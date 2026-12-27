@@ -2382,6 +2382,82 @@ mod tests {
         assert_eq!(points_now(&bench).len(), 4, "the typing is one Undo step");
     }
 
+    /// A drag of the left button from `from` to `to`.
+    fn drag_along(bench: &mut Bench, from: Pos2, to: Pos2) {
+        // WHY: a press just after a click would be the second of a double-click.
+        bench.time += 1.0;
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.button(from, true);
+        for step in [0.3, 0.7, 1.0] {
+            bench.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+        }
+        bench.button(to, false);
+        bench.frame(Vec::new());
+    }
+
+    #[test]
+    fn one_path_with_breaks_is_an_i_bar_and_its_ticks_and_one_stretch_of_it_is_bent() {
+        use crate::graph_editor::point_handles;
+        use starvizion_render::Primitive;
+        let mut bench = Bench::new("engram-breaks");
+        let (id, engram) = a_path_in_its_tab(&mut bench);
+        let gauge = "P1 = (-10, -50)\nP2 = (10, -50)\nBreak\nP3 = (0, -50)\nP4 = (0, 50)\nBreak\nP5 = (-10, 50)\nP6 = (10, 50)\nBreak\nP7 = (5, 0)\nP8 = (15, 0)";
+        paste_into_starcalc(&mut bench, engram, gauge);
+        let lines = |bench: &Bench| -> Vec<Vec<usize>> {
+            let picture = bench.app.runtime.picture(id).unwrap();
+            let layers = picture.layers.iter().map(|layer| {
+                let Primitive::Figure { figure } = &layer.primitive else {
+                    panic!("a Path is a figure");
+                };
+                figure
+                    .strokes
+                    .iter()
+                    .map(|line| line.points.len())
+                    .collect()
+            });
+            layers.collect()
+        };
+        let drawn = lines(&bench);
+        assert!(!drawn.is_empty());
+        for layer in &drawn {
+            assert_eq!(layer, &[2, 2, 2, 2], "four lines, in the Vizlet's window");
+        }
+
+        bench.press(Modifiers::NONE, Key::Escape);
+        bench.frame(Vec::new());
+        let preview = engram_editor::preview_id(engram_editor::editor_id(engram));
+        // WHY: the tick's, as the bar's ends lie on the middles of the top and the bottom.
+        let diamond = on_screen(&bench, point_handles::bend_id(preview, 7));
+        let joins = |bench: &Bench| bench.app.library.engram(engram).unwrap().joins().to_vec();
+        let straight = joins(&bench);
+        drag_along(&mut bench, diamond, diamond + vec2(0.0, -40.0));
+        let bent = joins(&bench);
+        assert!(bent[7].bend >= 2.0, "{:?}", bent[7]);
+        for index in 0..7 {
+            assert_eq!(bent[index], straight[index], "the others stay");
+        }
+        for layer in lines(&bench) {
+            assert_eq!(layer[..3], [2, 2, 2]);
+            assert!(layer[3] > 2, "the bent one is a curve");
+        }
+        assert!(bench.has_text(&format!("Bend8 = {}", bent[7].bend)));
+
+        let diamond = on_screen(&bench, point_handles::bend_id(preview, 7));
+        click_with(&mut bench, diamond, PointerButton::Primary, Modifiers::NONE);
+        assert_eq!(joins(&bench), bent, "a click on it adds no point");
+        click_with(
+            &mut bench,
+            diamond,
+            PointerButton::Secondary,
+            Modifiers::NONE,
+        );
+        assert_eq!(joins(&bench), straight, "a right-click makes it straight");
+        bench.undo();
+        assert_eq!(joins(&bench), bent, "one Undo step");
+        bench.undo();
+        assert_eq!(joins(&bench), straight, "the drag is one too");
+    }
+
     #[test]
     fn a_mistyped_point_says_how_to_write_one_and_a_flower_is_a_filled_closed_outline() {
         use starvizion_render::Primitive;
@@ -2413,7 +2489,7 @@ mod tests {
                 panic!("a Path is a figure");
             };
             assert!(
-                layer.filled && figure.inside.is_some(),
+                layer.filled && figure.inside.len() == 1,
                 "filled inside its outline"
             );
         }

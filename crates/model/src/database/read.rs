@@ -18,11 +18,11 @@ use crate::synapse::PinId;
 use crate::{
     CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint,
     Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition,
-    GraphSize, Group, ItemId, Kinesis, KinesisId, Line, Local, Look, ModeVisibility, NeuroNode,
-    NeuroNodeId, Node, NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved,
-    SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming,
-    Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
-    WindowPosition, WindowSettings, WindowSize, Wire,
+    GraphSize, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look, ModeVisibility,
+    NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba,
+    RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
+    SignalKind, SignalNaming, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId,
+    VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -711,7 +711,7 @@ impl Place<'_> {
     }
 
     fn shape(&self) -> Result<Shape, RowError> {
-        let columns = "SELECT x, x_formula, y, y_formula FROM engram_points";
+        let columns = "SELECT x, x_formula, y, y_formula, bend, after_break FROM engram_points";
         let points = self.list(columns, |row| {
             let coordinate = |column| -> Result<Coordinate, RowError> {
                 Ok(Coordinate {
@@ -719,16 +719,23 @@ impl Place<'_> {
                     formula: row.get(column + 1)?,
                 })
             };
-            Ok(Point {
+            let point = Point {
                 x: coordinate(0)?,
                 y: coordinate(2)?,
-            })
+            };
+            let join = Join {
+                bend: row.get(4)?,
+                after_break: row.get(5)?,
+            };
+            Ok((point, join))
         })?;
         let columns = "SELECT shape, end_caps, text, font, alignment, grows, formula FROM engrams";
         self.one(columns, "node", |row| {
             let shape: String = row.get(0)?;
             Ok(match shape.as_str() {
                 words::LINE => {
+                    let points = points.into_iter().map(|(point, _)| point);
+                    let points: Vec<Point> = points.collect();
                     let points = points.try_into().map_err(|points: Vec<Point>| {
                         let found = points.len();
                         RowError::Invalid(format!("a Line has 2 points, not {found}"))
@@ -738,7 +745,7 @@ impl Place<'_> {
                         end_caps: word(row, 1)?,
                     })
                 }
-                words::PATH => Shape::Path(Path { points }),
+                words::PATH => Shape::Path(Path::new(points)),
                 words::TEXT_BOX => Shape::TextBox(text(row, row.get(2)?)?),
                 words::TEXT_CANVAS => Shape::TextCanvas(text(row, String::new())?),
                 words::CUSTOM => Shape::Custom(Custom {

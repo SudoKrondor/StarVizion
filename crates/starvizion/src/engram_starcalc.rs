@@ -2,11 +2,12 @@
 //! properties as a line, `Name = value`, a typed line put back into its property, and the text of
 //! the whole area. For a custom shape that text is its formula, which is saved; for any other shape
 //! it is the lines dropped in, which belong to the open tab, over the preset's formula or the points
-//! of a Line or a Path. A Path's point lines are its points, in their order (Refactor 23c).
+//! of a Line or a Path. A Path's point lines are its points, in their order (Refactor 23c), with a
+//! line for each bend, `Bend3 = 10`, and for each break, `Break` (Refactor 23d).
 
 use starvizion_model::{
     Engram, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Join,
     LIST_PROPERTIES, LOOK_PROPERTIES, Paint, Point, Renumbered, Rgba, Setting, SettingValue, Shape,
     ValueType, list_options, path_point,
 };
@@ -27,6 +28,8 @@ pub const STEPS_FROM_A_PRESET: f64 = 840.0;
 const FONT: &str = "Font";
 /// The setting a Line's bend is, whose line its text always has.
 const BEND: &str = "BendAmount";
+/// The line between two points of a Path that no stretch joins (ours, Refactor 23d).
+const BREAK: &str = "Break";
 
 /// What a property holds, which says how its line is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -453,9 +456,7 @@ pub fn text(engram: &Engram, pins: &[String]) -> String {
     let below = match body {
         Body::Formula(formula) => formula.to_owned(),
         Body::Points => {
-            let points = (0..engram.points().len()).map(|index| engram.point_name(index));
-            let lines =
-                points.filter_map(|name| Some(format!("{name} = {}", written(engram, &name)?)));
+            let lines = (0..engram.points().len()).flat_map(|index| point_lines(engram, index));
             lines.collect::<Vec<_>>().join("\n")
         }
         Body::Native | Body::Custom => String::new(),
@@ -465,6 +466,31 @@ pub fn text(engram: &Engram, pins: &[String]) -> String {
         (true, false) => below,
         (false, false) => format!("{}\n\n{below}", head.join("\n")),
     }
+}
+
+/// The lines of the point at `index`: on a Path a break before it, the point, and the bend into it
+/// if it has one.
+fn point_lines(engram: &Engram, index: usize) -> impl Iterator<Item = String> {
+    let name = engram.point_name(index);
+    let point = written(engram, &name).map(|value| format!("{name} = {value}"));
+    let join = engram.joins().get(index).copied().unwrap_or_default();
+    let before = join.after_break.then(|| BREAK.to_owned());
+    let bend = (join.bend != 0.0).then(|| bend_line(index, join.bend));
+    before.into_iter().chain(point).chain(bend)
+}
+
+/// `Bend3 = 10`, the bend of the stretch into the point at `index`.
+fn bend_line(index: usize, bend: f64) -> String {
+    format!("{} = {bend}", bend_name(index))
+}
+
+fn bend_name(index: usize) -> String {
+    format!("Bend{}", index + 1)
+}
+
+/// The point the bend called `name` goes into, counted from 0: `Bend3` is the third's.
+fn bent_point(name: &str) -> Option<usize> {
+    path_point(&format!("P{}", name.strip_prefix("Bend")?))
 }
 
 /// The properties `pins` names that `engram` has, the points left out, with a Line's bend first if it
@@ -528,7 +554,7 @@ pub struct Typed {
     pub renumbered: Renumbered,
 }
 
-/// A line of a Path's text that names a point: `P5 = (x, y)`.
+/// A line of a Path's text that names a point, `P5 = (x, y)`, or the bend into it.
 struct PointLine<'a> {
     /// Which line of the text it is, counted from 0.
     line: usize,
@@ -538,11 +564,45 @@ struct PointLine<'a> {
     value: &'a str,
 }
 
+/// The lines of a Path's text that are its drawing, each kind in the order they are written.
+#[derive(Default)]
+struct PathLines<'a> {
+    points: Vec<PointLine<'a>>,
+    /// `Bend3 = 10`, each with the point it names.
+    bends: Vec<PointLine<'a>>,
+    /// Which lines of the text are a `Break`.
+    breaks: Vec<usize>,
+}
+
+impl<'a> PathLines<'a> {
+    /// Takes the line `line`, the one at `index`, if it is a point, a bend or a break.
+    fn take(&mut self, index: usize, line: &str, halves: Option<(&'a str, &'a str)>) -> bool {
+        let Some((name, value)) = halves else {
+            if line == BREAK {
+                self.breaks.push(index);
+            }
+            return line == BREAK;
+        };
+        let (lines, point) = match (path_point(name), bent_point(name)) {
+            (Some(point), _) => (&mut self.points, point),
+            (None, Some(point)) => (&mut self.bends, point),
+            (None, None) => return false,
+        };
+        lines.push(PointLine {
+            line: index,
+            name,
+            point,
+            value,
+        });
+        true
+    }
+}
+
 /// Puts the text `typed` into `engram`: each line that names a property sets it, and `pins` become
 /// those lines, for a shape that is not custom. A custom shape's formula becomes `typed`. A preset's
 /// formula changed in it, and not only taken away, makes the Engram a custom shape made from that
 /// preset, drawn by `typed`. A Path's point lines are its points, in their order, each line the
-/// point of `points` it names.
+/// point of `points` it names, with the bends and breaks written among them.
 pub fn type_text(
     engram: &mut Engram,
     (pins, points): (&mut Vec<String>, &mut PointsTyped),
@@ -554,17 +614,9 @@ pub fn type_text(
     let mut wrong = None;
     let mut named: Vec<&str> = Vec::new();
     let mut others: Vec<(usize, &str)> = Vec::new();
-    let mut point_lines: Vec<PointLine> = Vec::new();
+    let mut path_lines = PathLines::default();
     for (index, line, halves) in said(typed) {
-        if let Some((name, value)) = halves.filter(|_| is_path)
-            && let Some(point) = path_point(name)
-        {
-            point_lines.push(PointLine {
-                line: index,
-                name,
-                point,
-                value,
-            });
+        if is_path && path_lines.take(index, line, halves) {
             continue;
         }
         let Some((name, value)) = halves.filter(|(name, _)| kind_of(engram, name).is_some()) else {
@@ -603,10 +655,12 @@ pub fn type_text(
             None
         }
         Body::Points if is_path => others.first().map(|(index, _)| {
-            let next = engram.point_name(point_lines.len());
+            let next = path_lines.points.len();
             format!(
-                "line {}: a Path is its points: write `{next} = (x, y)`",
-                index + 1
+                "line {}: a Path is its points: write `{} = (x, y)`, a bend as `{} = 10`, or `{BREAK}` between two points",
+                index + 1,
+                engram.point_name(next),
+                bend_name(next.max(1)),
             )
         }),
         Body::Points => others.first().map(|(index, _)| {
@@ -624,7 +678,7 @@ pub fn type_text(
         }),
     };
     let (wrong_point, renumbered) = match is_path {
-        true => type_points(engram, points, &point_lines, size),
+        true => type_points(engram, points, &path_lines, size),
         false => (None, Renumbered::default()),
     };
     Typed {
@@ -636,17 +690,17 @@ pub fn type_text(
 /// Gives a Path the points of `lines`, in their order. A line keeps the point it names, the first
 /// line that names it; any other line that reads as a point is a new one, which stays the same one
 /// while typing goes on. A point whose line does not read stays as it is. With fewer than two points
-/// nothing changes (ours, Refactor 23c).
+/// nothing changes (ours, Refactor 23c). Its bends and breaks are those of `lines`.
 fn type_points(
     engram: &mut Engram,
     typing: &mut PointsTyped,
-    lines: &[PointLine],
+    lines: &PathLines,
     size: VizletSize,
 ) -> (Option<String>, Renumbered) {
     let mut wrong = None;
     let mut taken = vec![false; typing.before.len()];
     let mut points: Vec<(Option<usize>, &PointLine)> = Vec::new();
-    for line in lines {
+    for line in &lines.points {
         let was = taken
             .get_mut(line.point)
             .filter(|taken| !**taken)
@@ -698,7 +752,57 @@ fn type_points(
             wrong.get_or_insert(format!("line {}: {error}", line.line + 1));
         }
     }
-    (wrong, renumbered)
+    let placed: Vec<&PointLine> = points.iter().map(|(_, line)| *line).collect();
+    let wrong_join = type_joins(engram, &placed, lines);
+    (wrong.or(wrong_join), renumbered)
+}
+
+/// Bends and breaks a Path as `lines` says, whose points are now those of the lines `placed`. A bend
+/// with no line is straight, and one whose line does not read stays as it is. Returns the first thing
+/// wrong with them (ours, Refactor 23d).
+fn type_joins(engram: &mut Engram, placed: &[&PointLine], lines: &PathLines) -> Option<String> {
+    let mut wrong: Vec<(usize, String)> = Vec::new();
+    let mut bends: Vec<Option<f64>> = vec![Some(0.0); placed.len()];
+    let mut named: Vec<usize> = Vec::new();
+    for bend in &lines.bends {
+        if named.contains(&bend.point) {
+            wrong.push((bend.line, format!("`{}` is written twice", bend.name)));
+            continue;
+        }
+        named.push(bend.point);
+        let Some(into) = placed.iter().position(|line| line.point == bend.point) else {
+            let point = bend.point + 1;
+            let says = format!("there is no P{point}, so there is no {}", bend.name);
+            wrong.push((bend.line, says));
+            continue;
+        };
+        let number = bend.value.parse::<f64>().ok();
+        bends[into] = number.filter(|number| number.is_finite());
+        // WHY: while a line is being typed there is nothing after its `=` yet.
+        if bends[into].is_none() && !bend.value.is_empty() {
+            let says = format!("a bend is a number: write `{} = 10`", bend.name);
+            wrong.push((bend.line, says));
+        }
+    }
+    let between = |line: &usize| {
+        let after = placed.iter().position(|point| point.line > *line);
+        after.filter(|after| *after > 0)
+    };
+    let after_breaks: Vec<Option<usize>> = lines.breaks.iter().map(between).collect();
+    for (line, after) in lines.breaks.iter().zip(&after_breaks) {
+        if after.is_none() {
+            wrong.push((*line, format!("a `{BREAK}` goes between two points")));
+        }
+    }
+    for (index, bend) in bends.into_iter().enumerate() {
+        let join = Join {
+            bend: bend.unwrap_or(engram.joins()[index].bend),
+            after_break: after_breaks.contains(&Some(index)),
+        };
+        engram.set_join(index, join);
+    }
+    let first = wrong.into_iter().min_by_key(|(line, _)| *line);
+    first.map(|(line, says)| format!("line {}: {says}", line + 1))
 }
 
 /// Whether `lines` are those of `formula`, blank ones and spaces at their ends left out.
@@ -810,6 +914,10 @@ pub fn pieces(engram: &Engram, size: VizletSize) -> Vec<Group> {
             pieces: draws,
         },
         Group {
+            title: "BENDS AND BREAKS",
+            pieces: bends(engram),
+        },
+        Group {
             title: look_title,
             pieces: look.into_iter().map(property).collect(),
         },
@@ -826,6 +934,33 @@ pub fn pieces(engram: &Engram, size: VizletSize) -> Vec<Group> {
             pieces: signs(),
         },
     ]
+}
+
+/// The bend of each stretch of a Path, and the break between two points; none for another shape.
+fn bends(engram: &Engram) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    for part in engram.parts() {
+        let (first, last) = (part.start, part.end - 1);
+        for into in part {
+            let (from, when) = match into == first {
+                true => (last, " while Closed is on"),
+                false => (into - 1, ""),
+            };
+            let line = bend_line(into, engram.joins()[into].bend);
+            pieces.push(Piece {
+                label: bend_name(into),
+                hint: format!("{line}: from P{} to P{}{when}", from + 1, into + 1),
+                value_type: Some(ValueType::Number),
+                inside: bend_name(into),
+                alone: Some(line),
+            });
+        }
+    }
+    if !pieces.is_empty() {
+        let hint = "Break: on a line between two points, no stretch joins them";
+        pieces.push(plain(BREAK, hint, BREAK));
+    }
+    pieces
 }
 
 fn value_type(kind: Kind) -> ValueType {
@@ -1144,6 +1279,89 @@ mod tests {
             kept, before,
             "a point whose line does not read stays as it is"
         );
+    }
+
+    #[test]
+    fn a_path_with_breaks_and_a_bend_is_typed_and_reads_back() {
+        let mut path = engram("Path");
+        let mut pins = Vec::new();
+        let gauge = "P1 = (0, -50)\nP2 = (0, 50)\nBend2 = 10\nBreak\nP3 = (-5, 0)\nP4 = (5, 0)\nBreak\nP5 = (-5, 25)\nP6 = (5, 25)\nBend6 = -2.5";
+        assert_eq!(typed(&mut path, &mut pins, gauge), None);
+        assert_eq!(path.parts(), [0..2, 2..4, 4..6]);
+        let bends = |path: &Engram| -> Vec<f64> { path.joins().iter().map(|j| j.bend).collect() };
+        assert_eq!(bends(&path), [0.0, 10.0, 0.0, 0.0, 0.0, -2.5]);
+        assert_eq!(text(&path, &pins), gauge);
+
+        let before = path.clone();
+        for (wrong, says) in [
+            (
+                gauge.replace("= 10", "= Thickness"),
+                "line 3: a bend is a number: write `Bend2 = 10`",
+            ),
+            (
+                gauge.replace("Bend6", "Bend9"),
+                "line 10: there is no P9, so there is no Bend9",
+            ),
+            (
+                gauge.replace("Bend6", "Bend2"),
+                "line 10: `Bend2` is written twice",
+            ),
+            (
+                format!("{gauge}\nBreak"),
+                "line 11: a `Break` goes between two points",
+            ),
+            (
+                format!("Break\n{gauge}"),
+                "line 1: a `Break` goes between two points",
+            ),
+        ] {
+            let mut path = before.clone();
+            let error = typed(&mut path, &mut pins, &wrong);
+            assert_eq!(error.as_deref(), Some(says));
+            assert_eq!(path.parts(), before.parts());
+            assert_eq!(bends(&path)[1], 10.0, "{says}");
+        }
+
+        let joined = gauge.replace("\nBreak", "").replace("Bend2 = 10\n", "");
+        assert_eq!(typed(&mut path, &mut pins, &joined), None);
+        assert_eq!(
+            path.parts().len(),
+            1,
+            "a line taken away joins and straightens"
+        );
+        assert_eq!(bends(&path)[1], 0.0);
+    }
+
+    #[test]
+    fn a_bend_belongs_to_the_point_it_named_when_typing_began() {
+        let mut path = engram("Path");
+        let mut pins = Vec::new();
+        let without_p2 = "P1 = (-30, 10)\nP3 = (30, 10)\nBend3 = 7";
+        assert_eq!(typed(&mut path, &mut pins, without_p2), None);
+        assert_eq!(
+            text(&path, &pins),
+            "P1 = (-30, 10)\nP2 = (30, 10)\nBend2 = 7"
+        );
+    }
+
+    #[test]
+    fn a_path_has_a_piece_for_each_bend_and_one_for_a_break() {
+        let mut path = engram("Path");
+        let mut pins = Vec::new();
+        let lines = "P1 = (0, 0)\nP2 = (9, 0)\nBend2 = 4\nBreak\nP3 = (0, 9)\nP4 = (9, 9)";
+        typed(&mut path, &mut pins, lines);
+        let hints: Vec<String> = bends(&path).into_iter().map(|piece| piece.hint).collect();
+        assert_eq!(
+            hints[..4],
+            [
+                "Bend1 = 0: from P2 to P1 while Closed is on",
+                "Bend2 = 4: from P1 to P2",
+                "Bend3 = 0: from P4 to P3 while Closed is on",
+                "Bend4 = 0: from P3 to P4",
+            ]
+        );
+        assert_eq!(hints.len(), 5);
+        assert!(bends(&engram("Line")).is_empty());
     }
 
     #[test]

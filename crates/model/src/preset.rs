@@ -8,7 +8,7 @@
 use crate::engram::{
     Custom, EndCaps, Line, Path, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
 };
-use crate::point::Point;
+use crate::point::{Join, Point};
 
 use SettingValue::{Number, OnOff};
 
@@ -255,13 +255,9 @@ fn line() -> Shape {
 }
 
 fn path() -> Shape {
-    Shape::Path(Path {
-        points: vec![
-            Point::new(-30.0, 10.0),
-            Point::new(0.0, -10.0),
-            Point::new(30.0, 10.0),
-        ],
-    })
+    let points = [(-30.0, 10.0), (0.0, -10.0), (30.0, 10.0)];
+    let straight = points.map(|(x, y)| (Point::new(x, y), Join::default()));
+    Shape::Path(Path::new(straight.into()))
 }
 
 /// The formula a custom shape starts with: a flower, which reads [`CUSTOM_VALUES`].

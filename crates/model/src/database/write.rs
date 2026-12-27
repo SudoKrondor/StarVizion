@@ -781,10 +781,12 @@ impl Place<'_> {
     /// The points of a Line or a Path, and the stops of a gradient.
     fn engram_lists(&self, engram: &Engram) -> Written {
         for (at, point) in engram.points().iter().enumerate() {
+            // WHY: a Line's points have none.
+            let join = engram.joins().get(at).copied().unwrap_or_default();
             self.execute(
                 "INSERT INTO engram_points \
-                 (item_id, node, position, x, y, x_formula, y_formula) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 (item_id, node, position, x, y, x_formula, y_formula, bend, after_break) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     self.item,
                     self.node,
@@ -793,6 +795,8 @@ impl Place<'_> {
                     point.y.value(),
                     point.x.formula(),
                     point.y.formula(),
+                    join.bend,
+                    join.after_break,
                 ],
             )?;
         }

@@ -13,8 +13,8 @@ use starvizion_model::{
     Rgba, SettingValue, Shape, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Layer, Letters, Motion, Outline, Primitive, Shadow, TextFont,
-    Transform,
+    Caps, Dashes, Form, GradientStop, Layer, Letters, Motion, Outline, PathPoint, Primitive,
+    Shadow, TextFont, Transform,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -339,8 +339,8 @@ fn form(drawn: &DrawnEngram, shape: &Shape) -> Form {
             caps: caps(line.end_caps),
             dashes: dashes(engram),
         },
-        Shape::Path(path) => Form::Path {
-            points: path.points.iter().map(pos).collect(),
+        Shape::Path(_) => Form::Path {
+            parts: parts(engram),
             thickness: n("Thickness"),
             closed: on_off(engram, "Closed"),
             dashes: dashes(engram),
@@ -388,12 +388,15 @@ fn form(drawn: &DrawnEngram, shape: &Shape) -> Form {
         },
         Shape::Custom(_) => {
             let points = drawn.custom.as_ref().map_or(&[][..], CustomShape::points);
-            let points = points.iter().map(|&[x, y]| within_reach(x, y)).collect();
+            let points = points.iter().map(|&[x, y]| within_reach(x, y));
             if custom_shape::is_closed(engram) {
-                Form::Outline { points }
+                Form::Outline {
+                    points: points.collect(),
+                }
             } else {
+                let straight = points.map(|at| PathPoint { at, bend: 0.0 });
                 Form::Path {
-                    points,
+                    parts: vec![straight.collect()],
                     thickness: n("Thickness"),
                     closed: false,
                     dashes: None,
@@ -419,6 +422,19 @@ fn caps(caps: EndCaps) -> Caps {
         EndCaps::Round => Caps::Round,
         EndCaps::Square => Caps::Square,
     }
+}
+
+/// The parts of a Path, each point with the bend of the stretch into it.
+fn parts(engram: &Engram) -> Vec<Vec<PathPoint>> {
+    let (points, joins) = (engram.points(), engram.joins());
+    let parts = engram.parts().into_iter().map(|part| {
+        let points = part.map(|index| PathPoint {
+            at: pos(&points[index]),
+            bend: to_f32(joins[index].bend.clamp(-LONGEST, LONGEST)),
+        });
+        points.collect()
+    });
+    parts.collect()
 }
 
 fn pos(point: &Point) -> Pos2 {

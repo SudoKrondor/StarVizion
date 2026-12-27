@@ -16,8 +16,14 @@ const CORNER_SEGMENTS: u32 = 8;
 const HEART_SEGMENTS: u32 = 64;
 /// At most this many degrees between two points of an arc or a bent Line.
 const ARC_STEP_DEGREES: f32 = 4.0;
-/// Points along a bent Line.
+/// Points along a bent Line, or a bent stretch of a Path.
 const CURVE_SEGMENTS: u32 = 32;
+/// The most points the bent stretches of a closed Path are drawn with together.
+// WHY: filling takes four times as long for twice the points. 100 bent stretches of 32 took 9 ms
+// (release build, 2026-12-26), which would slow a window down while a Signal moves a point.
+const CLOSED_CURVES: u32 = 800;
+/// The fewest points along each of them, however many there are.
+const FEWEST_SEGMENTS: u32 = 4;
 
 /// A native shape and its settings. Counts below 3 sides or points are drawn as 3.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,8 +64,10 @@ pub enum Form {
         caps: Caps,
         dashes: Option<Dashes>,
     },
+    /// Each part is a line of its own, which `closed` closes; one of fewer than two points draws
+    /// nothing.
     Path {
-        points: Vec<Pos2>,
+        parts: Vec<Vec<PathPoint>>,
         thickness: f32,
         closed: bool,
         dashes: Option<Dashes>,
@@ -113,6 +121,15 @@ pub enum Form {
     Heart { size: f32, width_to_height: f32 },
     /// The inside of an outline through `points`, which may cross itself.
     Outline { points: Vec<Pos2> },
+}
+
+/// A point of a part of a [`Form::Path`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathPoint {
+    pub at: Pos2,
+    /// How the stretch into it bends, as a Line's `bend`: the first point's is that of the stretch
+    /// that closes the part.
+    pub bend: f32,
 }
 
 impl Form {
@@ -221,11 +238,11 @@ impl Form {
                 dashes: *dashes,
             }),
             Form::Path {
-                points,
+                parts,
                 thickness,
                 closed,
                 dashes,
-            } => path(points, *thickness, *closed, *dashes),
+            } => path(parts, *thickness, *closed, *dashes),
             Form::Arc {
                 radius,
                 start_angle,
@@ -385,9 +402,14 @@ fn angle_between(a: Vec2, b: Vec2) -> f32 {
     (a.normalized().dot(b.normalized())).clamp(-1.0, 1.0).acos()
 }
 
-/// The points of a Line from `start` to `end`, bent into a quadratic curve whose middle moves
-/// `bend` to the left of the direction of travel.
-fn curve(start: Pos2, end: Pos2, bend: f32) -> Vec<Pos2> {
+/// The points of a Line or of a stretch of a Path from `start` to `end`, bent into a quadratic curve whose middle moves
+/// `bend` to the left of the direction of travel, evenly along it from 0 to 1.
+pub fn curve(start: Pos2, end: Pos2, bend: f32) -> Vec<Pos2> {
+    curve_of(CURVE_SEGMENTS, [start, end], bend)
+}
+
+/// [`curve`] in `segments` pieces, if it is bent.
+fn curve_of(segments: u32, [start, end]: [Pos2; 2], bend: f32) -> Vec<Pos2> {
     let along = end - start;
     if bend == 0.0 || along.length() == 0.0 {
         return vec![start, end];
@@ -395,31 +417,53 @@ fn curve(start: Pos2, end: Pos2, bend: f32) -> Vec<Pos2> {
     let left = Vec2::new(along.y, -along.x).normalized();
     // WHY: a quadratic curve's middle lies halfway to its control point.
     let control = start + along / 2.0 + left * (2.0 * bend);
-    (0..=CURVE_SEGMENTS)
+    (0..=segments)
         .map(|step| {
-            let t = fraction(step, CURVE_SEGMENTS);
+            let t = fraction(step, segments);
             let (a, b) = (start.lerp(control, t), control.lerp(end, t));
             a.lerp(b, t)
         })
         .collect()
 }
 
-fn path(points: &[Pos2], thickness: f32, closed: bool, dashes: Option<Dashes>) -> Figure {
-    if points.len() < 2 {
-        return Figure::default();
-    }
-    let inside = (closed && points.len() >= 3).then(|| Area::polygon(points.to_vec()));
-    Figure {
-        inside,
-        strokes: vec![Polyline {
-            points: points.to_vec(),
+fn path(parts: &[Vec<PathPoint>], thickness: f32, closed: bool, dashes: Option<Dashes>) -> Figure {
+    let bent = parts.iter().flatten().filter(|point| point.bend != 0.0);
+    let bent = u32::try_from(bent.count()).unwrap_or(u32::MAX);
+    let segments = match (closed, bent) {
+        (false, _) | (_, 0) => CURVE_SEGMENTS,
+        _ => (CLOSED_CURVES / bent).clamp(FEWEST_SEGMENTS, CURVE_SEGMENTS),
+    };
+    let mut figure = Figure::default();
+    for part in parts.iter().filter(|part| part.len() >= 2) {
+        let points = traced(part, closed, segments);
+        if closed && points.len() >= 3 {
+            figure.inside.push(Area::polygon(points.clone()));
+        }
+        figure.strokes.push(Polyline {
+            points,
             closed,
             thickness,
             caps: Caps::Flat,
             dashes,
-        }],
-        ..Figure::default()
+        });
     }
+    figure
+}
+
+/// The points one part of a Path runs through, its bent stretches as curves of `segments` pieces. A closed one ends just
+/// before its first point.
+fn traced(part: &[PathPoint], closed: bool, segments: u32) -> Vec<Pos2> {
+    let mut points = vec![part[0].at];
+    for stretch in part.windows(2) {
+        let bent = curve_of(segments, [stretch[0].at, stretch[1].at], stretch[1].bend);
+        points.extend(&bent[1..]);
+    }
+    if closed {
+        let ends = [part[part.len() - 1].at, part[0].at];
+        let closing = curve_of(segments, ends, part[0].bend);
+        points.extend(&closing[1..closing.len() - 1]);
+    }
+    points
 }
 
 fn arc(radius: f32, start: f32, sweep: f32, thickness: f32) -> Figure {
@@ -782,24 +826,114 @@ mod tests {
         );
     }
 
+    /// A part of a Path with no bends.
+    fn straight(points: &[(f32, f32)]) -> Vec<PathPoint> {
+        let points = points.iter().map(|&(x, y)| PathPoint {
+            at: pos2(x, y),
+            bend: 0.0,
+        });
+        points.collect()
+    }
+
+    #[test]
+    fn a_path_without_bends_or_breaks_is_one_line_through_its_points_alone() {
+        let corners = [(-30.0, 10.0), (0.0, -10.0), (30.0, 10.0)];
+        for closed in [false, true] {
+            let path = Form::Path {
+                parts: vec![straight(&corners)],
+                thickness: 2.0,
+                closed,
+                dashes: None,
+            };
+            let points = corners.map(|(x, y)| pos2(x, y)).to_vec();
+            let line = Polyline {
+                closed,
+                ..plain(points.clone(), 2.0)
+            };
+            let figure = path.figure(Pos2::ZERO);
+            assert_eq!(figure.strokes, [line]);
+            let inside: Vec<Area> = closed.then(|| Area::polygon(points)).into_iter().collect();
+            assert_eq!(figure.inside, inside);
+        }
+    }
+
+    #[test]
+    fn one_stretch_of_a_path_bends_and_the_others_stay_straight() {
+        let mut part = straight(&[(-30.0, 0.0), (0.0, 0.0), (30.0, 0.0), (0.0, 50.0)]);
+        part[1].bend = 10.0;
+        part[0].bend = -5.0;
+        let path = |closed| Form::Path {
+            parts: vec![part.clone()],
+            thickness: 2.0,
+            closed,
+            dashes: None,
+        };
+        let bent = CURVE_SEGMENTS as usize;
+        let [open] = strokes(&path(false)).try_into().unwrap();
+        assert_eq!(open.len(), bent + 3, "the closing bend waits for Closed");
+        assert_near(open[bent / 2], pos2(-15.0, -10.0));
+        assert_eq!(
+            open[bent..],
+            [pos2(0.0, 0.0), pos2(30.0, 0.0), pos2(0.0, 50.0)]
+        );
+        let [closed] = strokes(&path(true)).try_into().unwrap();
+        assert_eq!(closed.len(), 2 * bent + 2, "it ends before its first point");
+
+        let many = ring(100, 400.0, 400.0, |_| 1.0, 0.0);
+        let many = many.into_iter().map(|at| PathPoint { at, bend: 5.0 });
+        let many = Form::Path {
+            parts: vec![many.collect()],
+            thickness: 2.0,
+            closed: true,
+            dashes: None,
+        };
+        assert_eq!(strokes(&many)[0].len(), CLOSED_CURVES as usize);
+    }
+
+    #[test]
+    fn the_parts_of_a_path_are_lines_apart_each_closed_and_filled_by_itself() {
+        let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+        let beside = square.map(|(x, y)| (x + 20.0, y));
+        let path = |closed| Form::Path {
+            parts: vec![
+                straight(&square),
+                straight(&[(5.0, 90.0)]),
+                straight(&beside),
+            ],
+            thickness: 1.0,
+            closed,
+            dashes: None,
+        };
+        let open = path(false).figure(Pos2::ZERO);
+        assert_eq!(open.strokes.len(), 2, "one point draws nothing");
+        assert!(open.inside.is_empty());
+        let closed = path(true).figure(Pos2::ZERO);
+        assert!(closed.strokes.iter().all(|line| line.closed));
+        let filled = closed.inside.iter().map(|area| {
+            let triangles = area.triangles().iter();
+            triangles.map(|t| signed_area(t)).sum::<f32>()
+        });
+        assert_eq!(filled.collect::<Vec<_>>(), [100.0, 100.0]);
+    }
+
     #[test]
     fn only_a_closed_path_has_an_inside() {
-        let points = vec![pos2(-30.0, 10.0), pos2(0.0, -10.0), pos2(30.0, 10.0)];
+        let parts = vec![straight(&[(-30.0, 10.0), (0.0, -10.0), (30.0, 10.0)])];
         let open = Form::Path {
-            points: points.clone(),
+            parts: parts.clone(),
             thickness: 2.0,
             closed: false,
             dashes: None,
         };
-        assert!(open.figure(Pos2::ZERO).inside.is_none());
+        assert!(open.figure(Pos2::ZERO).inside.is_empty());
         let closed = Form::Path {
-            points,
+            parts,
             thickness: 2.0,
             closed: true,
             dashes: None,
         };
         let figure = closed.figure(Pos2::ZERO);
-        assert!(figure.inside.is_some() && figure.strokes[0].closed);
+        assert!(figure.inside.len() == 1 && figure.strokes[0].closed);
         assert_eq!(
             closed.bounds(),
             Rect::from_min_max(pos2(-30.0, -10.0), pos2(30.0, 10.0))

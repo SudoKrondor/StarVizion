@@ -178,6 +178,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/engram_starcalc.rs` | A Path's points as lines and pieces; `PointsTyped`, `Typed`: a line keeps the point it named when typing began | 23c |
 | `crates/starvizion/src/synapse_rows.rs`, `pin_names.rs` | `renumber_points`: rows, slots and `engram.P5X` follow a Path's renumbered points; `rename_engram_fields` | 23c |
 | `crates/starvizion/src/graph_editor.rs` | `Tabs::engram` renumbers the Synapses and takes off rows nothing takes, as the graph does | 23c |
+| `crates/model/src/point.rs`, `engram.rs`, `database/upgrades/0018__path_bends_and_breaks.sql` | `Join`, `Path::new`, `Engram::joins`, `parts`, `set_join`: how each of a Path's points is joined to the one before it, a bend and a break; `set_path_points` moves them along | 23d |
+| `crates/render/src/form.rs`, `figure.rs` | `PathPoint`, `curve`: a Path of parts with bent stretches; `Figure::inside` has an area for each closed part | 23d |
+| `crates/starvizion/src/graph_editor/point_handles.rs` | `Dragged`, `bend_id`: the diamond of each stretch, dragged to bend it; a point put on a stretch follows its curve | 23d |
+| `crates/starvizion/src/engram_starcalc.rs` | `Bend3 = 10` and `Break` lines of a Path, and the BENDS AND BREAKS pieces | 23d |
 
 ## Open questions
 
@@ -224,6 +228,41 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 23d built. Krondor approved the sources and the seven picks. fmt, clippy and all tests pass. Nobody has looked at
+  the diamonds or a bent Path on a screen: they were tried by tests that drag, click and type.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0018__path_bends_and_breaks.sql`), after a copy of it is
+    made, and an older build cannot open it afterwards. Vizlets stay as they are; nothing to redo.
+  - Decided while building: "How bends and breaks in a Path are built" in [D76](../DECISIONS.md#d76-starcalc-in-both-editors);
+    `ui-layout.md` (The Engram editor: Bending, Bends and breaks in the StarCalc area), `vizlet-and-node-system.md` (Shape
+    Presets) and `starcalc-expression-engine.md`. **All (ours), so Alan can change it:** the seven picks. One differs from his
+    mockup: a point put on a bent stretch leaves the line about where it was, where the mockup halves the bend. Beyond the
+    picks: a closed Path's many bent stretches get fewer points each, so filling stays under 1 ms.
+  - "Done when", by tests: an I-bar and its tick as one Path with three breaks, typed, drawn as four lines in the Vizlet's window,
+    then one stretch bent by its diamond while the others stay, straightened by a right-click, each one Undo step
+    (`one_path_with_breaks_is_an_i_bar_and_its_ticks_and_one_stretch_of_it_is_bent`). The text both ways and its messages
+    (`a_path_with_breaks_and_a_bend_is_typed_and_reads_back`), bends and breaks kept with their points
+    (`a_paths_bends_and_breaks_go_with_their_points`), saved and read back (the layout 9 test in `tests/database.rs`), drawn
+    (`form.rs`) and the diamonds, the closing stretches and a Line's bend (`point_handles.rs`).
+  - "Must keep working" (the parts of slice 23's list this touches), how each was checked: a Path without bends or breaks drawn as
+    before, by `a_path_without_bends_or_breaks_is_one_line_through_its_points_alone`, whose checks also passed on the code before
+    this slice; placing, typing and renumbering points, by the 23c tests; an open custom shape, by its old tests; the Vizlet's
+    window following each change, by the app test above.
+  - **The ways to play:** how a Path is drawn changed; the windows did not. A bent Path with breaks, closed and filled too, has to be
+    looked at: on Linux, on the desktop, over a game and in OBS (Krondor), not checked yet; on Windows, the same (Alan), not
+    checked yet; in VR (Alan; Krondor asks), not checked yet.
+  - **Changed tests:** `form.rs`'s `only_a_closed_path_has_an_inside` and `app.rs`'s flower test read a Path's parts and its list of
+    insides; `point_handles.rs`'s `a_stretch_is_found_near_it_and_the_closing_one_only_when_closed` reads the place from the
+    stretch, with the same values; `tests/database.rs`'s `BEFORE_PLUGINS` also takes back 0018. No test was removed.
+  - **Known limits:** a point's handle can cover a diamond, as where an I-bar's upright ends on the middle of its top; that
+    stretch is bent by typing. A plain click adds its point to the last part, and a new part starts only by typing `Break`. A
+    bend stays with its point when the point before it goes, so it then bends the longer stretch.
+  - **For slice 23e:** ask Alan first (`docs/decisions/Questions-for-Alan-23e.md` is not written yet). A Path's bends have no switch, so
+    they have no demo driver.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): drag a diamond on a Path and a Line, up, down and back to straight;
+    right-click it; Ctrl+click on a bent stretch and see that the line stays; a Closed Path of two parts, filled, with the closing
+    stretch of each bent; dashes on a bent Path; type and drop `Break` and `Bend3`; Undo and Redo of each; restart and see the same
+    Path; each theme.
 
 - 2026-12-26, slice 23c built. Krondor approved the sources and the five picks. fmt, clippy and all tests pass. Nobody has looked at
   the handles on a screen: they were tried by tests that click, Ctrl+click, right-click and drag them.
@@ -1626,13 +1665,13 @@ says which of it is its own.*
 **Done when:** an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made as a filled Closed outline.
 **Depends on:** 23b.
 
-#### 23d. Engram editor: bends and breaks in a Path: **next**
+#### 23d. Engram editor: bends and breaks in a Path: **built** 2026-12-26, to be checked by hand
 
 **Produces:** a bend for each stretch of a Path, dragged at its middle or typed as `Bend3 = 10`, and breaks, a line of their own between two points in the text; both saved (a database upgrade) and drawn.
 **Done when:** one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks.
 **Depends on:** 23c.
 
-#### 23e. Engram editor: through a Synapse: todo
+#### 23e. Engram editor: through a Synapse: **next**
 
 **Produces:** "Through a Synapse" in the preview, and the small tabs Into a Synapse (the mockup's demo drivers for each property switched on) and Into a NeuroNode. The mockup's Into a NeuroNode tab is only explanation and grid recipes, which rule 2 of D80 leaves out, so Alan is asked what it holds first (`docs/decisions/Questions-for-Alan-23e.md`).
 **Done when:** a property switched on In Synapse can be given a demo driver and the preview shows it move.
@@ -1815,7 +1854,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
 | `source_fields`, `neuronodes` | What a node of that kind has |
 | `synapses`, `synapse_inputs`, `synapse_objects`, `synapse_locals`, `synapse_formulas`, `synapse_rows` | A Synapse, and its lists. `synapse_rows` has the Signals on its property rows |
-| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others. It has its formula, if it has one, and so has each point's X and Y |
+| `engrams`, `engram_settings`, `engram_points`, `engram_gradient_stops` | An Engram, and its lists. A shape's own setting, such as Width, is a row, because every shape has others. It has its formula, if it has one, and so has each point's X and Y. A Path's point has its bend and whether it follows a break |
 | `engram_in_synapse` | One property of an Engram whose In Synapse switch is on |
 | `devices`, `signal_names` | A device the user has had, with its model, name and icon; one Signal's name |
 

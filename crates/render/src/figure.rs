@@ -22,8 +22,8 @@ const MAX_DASHES: f32 = 10_000.0;
 pub struct Figure {
     /// Filled, outlined or both, as the layer says.
     pub areas: Vec<Area>,
-    /// A closed Path's inside: filled while Fill is on, not drawn when it is off.
-    pub inside: Option<Area>,
+    /// The inside of each part of a closed Path: filled while Fill is on, not drawn when it is off.
+    pub inside: Vec<Area>,
     /// Drawn at their own thickness, filled or not.
     pub strokes: Vec<Polyline>,
 }
@@ -111,7 +111,11 @@ impl Figure {
                 .into_iter()
                 .map(|area| area.translated(by))
                 .collect(),
-            inside: self.inside.map(|area| area.translated(by)),
+            inside: self
+                .inside
+                .into_iter()
+                .map(|area| area.translated(by))
+                .collect(),
             strokes: self
                 .strokes
                 .into_iter()

@@ -70,6 +70,12 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   the stretch that closes a Closed Path, last), and a right-click takes a point away while there are more than two. The
   points after one put in or taken away are renumbered, with their In Synapse switches, their Synapse rows and what
   formulas read of them (`engram.P5X`).
+- **Bending** (*built 2026-12-26, Refactor slice 23d, [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan
+  to change*)**.** In Engram alone, each stretch of a Line or a Path has a diamond at its middle, filled where the stretch is
+  bent. Dragging it bends that stretch only, by whole pixels, and less than 2 is straight; a right-click makes it straight.
+  A Line's is its BendAmount, which is not dragged while it is a formula. Ctrl+click on a bent stretch follows its curve,
+  and the point put there leaves the line about where it was. No diamond is shown across a break, and the stretch that
+  closes a part has one while Closed is on and the part has three points or more.
 - **Under PREVIEW is the StarCalc area** (*built 2026-12-26, Refactor slice 23b,
   [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*), under a row of small tabs with only
   STARCALC until slice 23e. Its height is dragged at its top edge. On the left is the text, with what each line's formula
@@ -86,6 +92,10 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   away, with its rows. A point whose line does not read stays as it was, and the error line says how to write one
   (`write a point as P2 = (x, y), each a number or a formula`). Text with fewer than two points changes nothing. The
   names are put in order again once the text loses the cursor.
+- **Bends and breaks in the StarCalc area** (*Refactor slice 23d*)**:** `Bend3 = 10` under a Path's point bends the stretch
+  into P3, and `Break` on a line between two points parts them. `Bend1`, or that of the first point after a break, bends
+  the stretch that closes its part. A line taken away makes the stretch straight, or joins the two points. Only a bend
+  that is not 0 is shown. A bend is a number and no formula. The pane has a group BENDS AND BREAKS for a Path.
 
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast) and the
 switch for the moving dashes.
