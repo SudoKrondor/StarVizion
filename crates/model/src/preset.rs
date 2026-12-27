@@ -295,6 +295,12 @@ impl Preset {
         self.name
     }
 
+    /// Whether a new one has its Width and Height locked together (D87): one that is no longer what its
+    /// name says once they differ.
+    pub(crate) fn starts_locked(&self) -> bool {
+        matches!(self.name, "Circle" | "Square")
+    }
+
     pub(crate) fn shape(&self) -> Shape {
         (self.shape)()
     }

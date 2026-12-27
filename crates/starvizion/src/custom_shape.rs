@@ -7,7 +7,8 @@ use std::sync::Arc;
 use starvizion_model::{Engram, SettingValue, Shape};
 use starvizion_starcalc::{Outline, ShapeFailure, ShapeFormula, ShapeLine, Value, shape_lines};
 
-use crate::{engram_formulas, engram_starcalc};
+use crate::engram_starcalc::{self, SizeLine};
+use crate::{engram_formulas, size_lock};
 
 /// The most steps an outline is drawn in.
 // WHY: filling takes four times as long for twice the points. 1000 cost 1 to 2 ms on Krondor's computer and
@@ -129,8 +130,12 @@ pub fn is_closed(engram: &Engram) -> bool {
 }
 
 /// Changes the formula of a custom shape to `typed`. A line in it that names a setting, such as
-/// `Size = 40`, sets that setting, to a number or to a formula, as typing in its box does.
+/// `Size = 40`, sets that setting, to a number or to a formula, as typing in its box does. While Width
+/// and Height are locked, only the line that was changed sets a size, and the other's line follows it; one
+/// of a size that follows the other's formula goes back to what it is (D87).
 pub fn type_formula(engram: &mut Engram, typed: &str) {
+    let before = engram.clone();
+    let mut refused = Vec::new();
     for line in shape_lines(typed).flatten() {
         let mut settings = engram.settings().iter();
         let Some(setting) = settings.find(|setting| setting.name() == line.name) else {
@@ -142,9 +147,32 @@ pub fn type_formula(engram: &mut Engram, typed: &str) {
         {
             continue;
         }
-        set_from_line(engram, line);
+        match engram_starcalc::size_line(&before, line.name, line.expression) {
+            SizeLine::Untouched => {}
+            SizeLine::Refused(_) => refused.push(line.name),
+            SizeLine::Sets => set_from_line(engram, line),
+        }
     }
-    engram.set_custom_formula(typed);
+    size_lock::settle(engram);
+    let mut formula = engram_starcalc::with_sizes(engram, &before, typed);
+    for name in refused {
+        formula = with_line_of(engram, name, &formula);
+    }
+    engram.set_custom_formula(&formula);
+}
+
+/// `formula` with the lines that set the property called `name` saying what it is.
+fn with_line_of(engram: &Engram, name: &str, formula: &str) -> String {
+    let lines = formula.split('\n').map(|line| {
+        let names = line
+            .split_once('=')
+            .is_some_and(|(on, _)| on.trim() == name);
+        match engram_starcalc::written(engram, name).filter(|_| names) {
+            Some(now) => format!("{name} = {now}"),
+            None => line.to_owned(),
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 fn set_from_line(engram: &mut Engram, line: ShapeLine) {
@@ -152,9 +180,9 @@ fn set_from_line(engram: &mut Engram, line: ShapeLine) {
         let shown = number.value;
         match line.expression.parse::<f64>() {
             Ok(number) if number.is_finite() => {
-                engram.set_number(line.name, number);
+                size_lock::set_number(engram, line.name, number);
             }
-            _ => engram_formulas::set_formula(engram, (line.name, line.expression), shown),
+            _ => size_lock::set_formula(engram, (line.name, line.expression), shown),
         }
         return;
     }

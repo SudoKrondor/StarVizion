@@ -2516,7 +2516,7 @@ and a Grid's cells by count or by size (D76).
 
 ## D87. A lock between Width and Height on an Engram
 
-*Alan, 2026-12-27, in [Questions-for-Alan-23f.md](decisions/Questions-for-Alan-23f.md). Not built yet: Refactor slice 23f.*
+*Alan, 2026-12-27, in [Questions-for-Alan-23f.md](decisions/Questions-for-Alan-23f.md). Built the same day, Refactor slice 23f.*
 
 A user resizing a circle should be able to keep it a circle without entering the same thing twice.
 
@@ -2549,3 +2549,23 @@ A user resizing a circle should be able to keep it a circle without entering the
 - A line in the StarCalc text follows the lock as its box does. A line for a box that follows a formula is refused, with a
   message that says to unlock first.
 - Selected Node has the chain too.
+
+**How it is built** (*2026-12-27, Refactor slice 23f; Krondor approved the sources and the first six; ours, for Alan to change*)
+
+- **Engrams made before stay unlocked,** Circles too.
+- **A grey chain only pauses a lock that is on.** When the formula that greyed it is replaced by a number, the lock goes on with the
+  proportion it had: `Height * 2` in a Circle's Width, then 30, gives 30 x 30.
+- **Locked while a size is 0,** each size changes alone until the two are unlocked and locked again, and the tooltip says so.
+- **The edited box stops where the other would pass 10000,** the longest a box takes. The StarCalc text has no such stop, as before.
+- **The line of a size that follows** says its number in the StarCalc text, not the mockup's `Width * 0.5`.
+- **A custom shape of the user's own** has the chain once it has a value called `Width` and one called `Height`. Taking one of them
+  away takes the lock off.
+- **The size that follows has a formula of its own,** the other's in proportion: `(CornerRadius * 4) * 20 / 40`. It never reads the
+  other size, which is what keeps a Synapse's change of one from reaching the other, and the two from a loop.
+- **"Reads the other" counts through other settings too:** with `CornerRadius * 5` in Width, `Height / 10` in CornerRadius greys the
+  chain.
+- **A formula that cannot be worked out is not followed.** The other size stays as it is until the formula is right.
+- **In the StarCalc text only the line that was changed sets a size;** the other's line is rewritten at once, and the cursor stays
+  where it was. If both are changed in one go, the lower one counts.
+- **Picking another shape** starts its lock over: on for Circle and Square, off for every other.
+- A size worked out in proportion has four decimals at most, as a box holds. The proportion is kept apart, so it does not drift.

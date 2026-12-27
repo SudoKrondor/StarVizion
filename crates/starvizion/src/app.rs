@@ -2992,4 +2992,32 @@ mod tests {
             "{heights:?}"
         );
     }
+
+    #[test]
+    fn one_undo_takes_back_both_locked_sizes_and_the_lock_itself() {
+        let mut bench = Bench::new("size-lock");
+        let (_, id) = an_engram_through_two_synapses(&mut bench);
+        bench.click("Edit");
+        let mut circle = bench.app.library.engram(id).unwrap().clone();
+        circle.apply_preset(starvizion_model::Preset::named("Circle").unwrap());
+        bench.app.library.insert_engram(circle);
+        bench.frame(Vec::new());
+        let now = |bench: &Bench| bench.app.library.engram(id).unwrap().clone();
+        let boxed = engram_rows::number_id(&now(&bench), Place::Editor, "Width");
+        let at = on_screen(&bench, boxed);
+        click_at(&mut bench, at);
+        bench.press(Modifiers::COMMAND, Key::A);
+        bench.frame(vec![Event::Text("50".to_owned())]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        assert_eq!(now(&bench).sizes(), Some([50.0, 50.0]));
+        let chain = engram_rows::chain_id(&now(&bench), Place::Editor);
+        let at = on_screen(&bench, chain);
+        click_at(&mut bench, at);
+        assert!(now(&bench).size_lock().is_none());
+        bench.undo();
+        assert!(now(&bench).size_lock().is_some());
+        assert_eq!(now(&bench).sizes(), Some([50.0, 50.0]));
+        bench.undo();
+        assert_eq!(now(&bench).sizes(), Some([20.0, 20.0]));
+    }
 }

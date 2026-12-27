@@ -9,7 +9,7 @@ use starvizion_model::{
     Engram, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Join,
     LIST_PROPERTIES, LOOK_PROPERTIES, Paint, Point, Renumbered, Rgba, Setting, SettingValue, Shape,
-    ValueType, list_options, path_point,
+    Size, ValueType, list_options, path_point,
 };
 use starvizion_starcalc::{Arity, number_functions};
 
@@ -17,6 +17,7 @@ use crate::custom_shape;
 use crate::engram_formulas;
 use crate::engram_rows::{BUNDLED_FONT, LONGEST};
 use crate::fonts::SystemFonts;
+use crate::size_lock;
 use crate::starcalc_area::{Group, Piece};
 
 /// How many steps a preset made custom is drawn in.
@@ -116,7 +117,12 @@ fn look_kind(name: &str) -> Kind {
 /// The value of the property called `name` as its line writes it, after `=`: a number or its
 /// formula, `true` or `false`, an option's name, `#4FB3FF`, words in quotes or `(x, y)`. `None` for
 /// a property it does not have.
+///
+/// A size that follows the other's formula while the two are locked is written as the number it is.
 pub fn written(engram: &Engram, name: &str) -> Option<String> {
+    if engram.follower().is_some_and(|size| size.name() == name) {
+        return Some(size_lock::size_now(engram, name)?.to_string());
+    }
     if let Some(setting) = engram.settings().iter().find(|s| s.name() == name) {
         return Some(setting_written(setting));
     }
@@ -235,11 +241,11 @@ fn set_number_said_as(
     if let Ok(number) = typed.parse::<f64>()
         && number.is_finite()
     {
-        engram.set_number(name, number);
+        size_lock::set_number(engram, name, number);
         return Ok(());
     }
     let shown = engram.number(name).map_or(0.0, |number| number.value);
-    engram_formulas::set_formula(engram, (name, typed), shown);
+    size_lock::set_formula(engram, (name, typed), shown);
     match engram_formulas::worked_out(engram).error(name) {
         Some(error) => Err(format!("`{said_as}`: {error}")),
         None => Ok(()),
@@ -545,6 +551,8 @@ pub struct Typed {
     pub wrong: Option<String>,
     /// What renumbering a Path's points did to their names, for the Synapses that name them.
     pub renumbered: Renumbered,
+    /// The text with the line of a size that changed with the other one, if that is not what was typed.
+    pub text: Option<String>,
 }
 
 /// A line of a Path's text that names a point, `P5 = (x, y)`, or the bend into it.
@@ -596,6 +604,9 @@ impl<'a> PathLines<'a> {
 /// formula changed in it, and not only taken away, makes the Engram a custom shape made from that
 /// preset, drawn by `typed`. A Path's point lines are its points, in their order, each line the
 /// point of `points` it names, with the bends and breaks written among them.
+///
+/// While Width and Height are locked, only the line that was changed sets a size, and the other's line
+/// follows it (D87).
 pub fn type_text(
     engram: &mut Engram,
     (pins, points): (&mut Vec<String>, &mut PointsTyped),
@@ -604,6 +615,7 @@ pub fn type_text(
 ) -> Typed {
     let body = body(engram);
     let is_path = matches!(engram.shape(), Shape::Path(_));
+    let before = engram.clone();
     let mut wrong = None;
     let mut named: Vec<&str> = Vec::new();
     let mut others: Vec<(usize, &str)> = Vec::new();
@@ -624,7 +636,18 @@ pub fn type_text(
         // WHY: while a line is being typed there is nothing after its `=` yet. A custom shape's
         // formula sets its settings itself (Refactor 22b).
         let by_formula = body == Body::Custom && engram.setting(name).is_some();
-        if value.is_empty() || by_formula {
+        if value.is_empty() {
+            continue;
+        }
+        match size_line(&before, name, value) {
+            SizeLine::Untouched => continue,
+            SizeLine::Refused(error) => {
+                wrong.get_or_insert(format!("line {}: {error}", index + 1));
+                continue;
+            }
+            SizeLine::Sets => {}
+        }
+        if by_formula {
             continue;
         }
         if let Err(error) = set(engram, (name, value), fonts) {
@@ -632,17 +655,19 @@ pub fn type_text(
         }
     }
     *pins = named.iter().map(|name| (*name).to_owned()).collect();
+    size_lock::settle(engram);
+    if body == Body::Custom {
+        custom_shape::type_formula(engram, typed);
+    }
+    let text = with_sizes(engram, &before, typed);
     let other = match body {
-        Body::Custom => {
-            custom_shape::type_formula(engram, typed);
-            None
-        }
+        Body::Custom => None,
         // WHY: with no line of the formula left, there is nothing to draw a custom shape by; the
         // preset's drawing stays, and its formula is shown again (ours).
         Body::Formula(formula) => {
             let edited = !same_lines(others.iter().map(|(_, line)| *line), formula);
             if edited && !others.is_empty() {
-                make_custom(engram, typed);
+                make_custom(engram, &text);
                 pins.clear();
             }
             None
@@ -677,7 +702,64 @@ pub fn type_text(
     Typed {
         wrong: wrong.or(wrong_point).or(other),
         renumbered,
+        text: (text != typed).then_some(text),
     }
+}
+
+/// What a line of the text that names a size does to an Engram whose Width and Height are locked.
+pub enum SizeLine {
+    /// It sets the size, as any line of a property does.
+    Sets,
+    /// It says what the size was before the text changed, so another line was changed.
+    Untouched,
+    /// It would change a size that follows the other's formula. Why it does not.
+    Refused(String),
+}
+
+/// What the line `name = value` does, with the Engram as it was in `before`, when the text changed.
+pub fn size_line(before: &Engram, name: &str, value: &str) -> SizeLine {
+    let locked = Size::named(name).filter(|_| before.size_lock().is_some());
+    let Some(size) = locked else {
+        return SizeLine::Sets;
+    };
+    if says_as_it_is(before, name, value) {
+        return SizeLine::Untouched;
+    }
+    if before.follower() == Some(size) {
+        let follows = size_lock::follows(size);
+        let unlock = "Unlock the two to type it here.";
+        return SizeLine::Refused(format!("{follows} {unlock}"));
+    }
+    SizeLine::Sets
+}
+
+/// Whether `value` is what the property called `name` has, also if a number is typed another way, such
+/// as `50.`.
+fn says_as_it_is(engram: &Engram, name: &str, value: &str) -> bool {
+    let Some(written) = written(engram, name) else {
+        return false;
+    };
+    let number = |text: &str| text.parse::<f64>().ok();
+    written == value || number(&written).is_some_and(|written| number(value) == Some(written))
+}
+
+/// `text` with each line of a size that said what it was in `before` saying what it is in `engram`: it
+/// changed with the other size, not by being typed.
+pub fn with_sizes(engram: &Engram, before: &Engram, text: &str) -> String {
+    if before.size_lock().is_none() {
+        return text.to_owned();
+    }
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    for (index, _, halves) in said(text) {
+        let Some((name, value)) = halves.filter(|(name, _)| Size::named(name).is_some()) else {
+            continue;
+        };
+        let changed = says_as_it_is(before, name, value) && !says_as_it_is(engram, name, value);
+        if let Some(now) = written(engram, name).filter(|_| changed) {
+            lines[index] = format!("{name} = {now}");
+        }
+    }
+    lines.join("\n")
 }
 
 /// Gives a Path the points of `lines`, in their order. A line keeps the point it names, the first
@@ -835,6 +917,9 @@ pub fn check(engram: &Engram, text: &str) -> Check {
             Some(Kind::Point) => vec![format!("{name}X"), format!("{name}Y")],
             _ => continue,
         };
+        if engram.follower().is_some_and(|size| size.name() == name) {
+            continue;
+        }
         if !numbers
             .iter()
             .any(|number| engram.number(number).is_some_and(|n| n.formula.is_some()))
@@ -1432,5 +1517,62 @@ mod tests {
             error.starts_with("line 1: ") && error.contains("Missing"),
             "{error}"
         );
+    }
+
+    /// `circle` as after typing `now` in its text over what it shows, and the text then.
+    fn over(engram: &mut Engram, now: &str) -> (String, Option<String>) {
+        let mut points = PointsTyped::new(engram);
+        let mut pins = Vec::new();
+        let done = type_text(engram, (&mut pins, &mut points), now, &SystemFonts::none());
+        (done.text.unwrap_or_else(|| now.to_owned()), done.wrong)
+    }
+
+    #[test]
+    fn with_both_locked_sizes_in_the_text_the_line_that_is_not_typed_follows() {
+        let mut circle = engram("Circle");
+        let formula = custom_shape::preset_formula(circle.shape()).unwrap();
+        let of =
+            |width: &str, height: &str| format!("Width = {width}\nHeight = {height}\n\n{formula}");
+        // Key by key, through 0 and through a number that is not written as it is typed.
+        for (typed, width, height) in [
+            (of("2", "20"), "2", "2"),
+            (of("0", "2"), "0", "0"),
+            (of("0.", "0"), "0.", "0"),
+            (of("0.5", "0"), "0.5", "0.5"),
+            (of("50.", "0.5"), "50.", "50"),
+            (of("50.", "3"), "3", "3"),
+            (of("CornerRadius +", "3"), "CornerRadius +", "3"),
+            (of("5 * 6", "3"), "5 * 6", "30"),
+        ] {
+            let (shown, _) = over(&mut circle, &typed);
+            assert_eq!(shown, of(width, height), "typed {typed}");
+        }
+        let (_, wrong) = over(&mut circle, &of("5 * 6", "40"));
+        let wrong = wrong.unwrap();
+        assert!(wrong.starts_with("line 2: Height follows Width"), "{wrong}");
+        assert_eq!(circle.number("Width").unwrap().formula, Some("5 * 6"));
+        let pins = ["Width".to_owned(), "Height".to_owned()];
+        assert_eq!(text(&circle, &pins), of("5 * 6", "30"));
+        assert_eq!(circle.custom_formula(), None, "still the preset");
+    }
+
+    #[test]
+    fn a_custom_shape_made_from_a_circle_keeps_its_lock_in_its_formula_too() {
+        let mut circle = engram("Circle");
+        let formula = custom_shape::preset_formula(circle.shape()).unwrap();
+        let of = |width: &str, height: &str| {
+            format!("Width = {width}\nHeight = {height}\n{formula}\nr = 1")
+        };
+        over(&mut circle, &of("50", "20"));
+        assert_eq!(circle.custom_formula(), Some(of("50", "50").as_str()));
+        over(&mut circle, &of("50", "10"));
+        assert_eq!(circle.custom_formula(), Some(of("10", "10").as_str()));
+        over(&mut circle, &of("Steps / 84", "10"));
+        assert_eq!(circle.follower(), Some(Size::Height));
+        let (shown, wrong) = over(&mut circle, &of("Steps / 84", "30"));
+        assert!(wrong.is_some());
+        assert_eq!(shown, of("Steps / 84", "30"), "left as it is typed");
+        let kept = of("Steps / 84", "10");
+        assert_eq!(circle.custom_formula(), Some(kept.as_str()));
     }
 }

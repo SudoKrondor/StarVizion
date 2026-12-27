@@ -197,6 +197,35 @@ fn put_and_focus(ui: &Ui, id: Id, text: &mut String, at: Option<usize>, piece: &
     context.memory_mut(|memory| memory.request_focus(field));
 }
 
+/// Keeps the cursor of the field `field` where it is among the same words, when its text `before` is
+/// changed to `now` somewhere else.
+pub fn keep_cursor(context: &egui::Context, field: Id, before: &str, now: &str) {
+    let Some(mut state) = egui::TextEdit::load_state(context, field) else {
+        return;
+    };
+    let Some(range) = state.cursor.char_range() else {
+        return;
+    };
+    let moved = |cursor: CCursor| CCursor::new(moved_cursor(cursor.index.0, before, now));
+    let range = CCursorRange::two(moved(range.secondary), moved(range.primary));
+    state.cursor.set_char_range(Some(range));
+    state.store(context, field);
+}
+
+/// Where the character `at` of `before` is in `now`: what comes after the part that differs moves with
+/// its end.
+fn moved_cursor(at: usize, before: &str, now: &str) -> usize {
+    let (before, now): (Vec<char>, Vec<char>) = (before.chars().collect(), now.chars().collect());
+    let same = |(a, b): &(&char, &char)| a == b;
+    let head = before.iter().zip(&now).take_while(same).count();
+    let tails = before[head..].iter().rev().zip(now[head..].iter().rev());
+    let tail = tails.take_while(same).count();
+    if at >= before.len() - tail && at > head {
+        return at + now.len() - before.len();
+    }
+    at.min(now.len())
+}
+
 /// Where the cursor of the field `field` is, if it has one.
 fn cursor(context: &egui::Context, field: Id) -> Option<usize> {
     let state = egui::TextEdit::load_state(context, field)?;
@@ -359,5 +388,16 @@ mod tests {
             ..width()
         };
         assert_eq!(put("x = 1\n", None, &sin).0, "x = 1\nsin(");
+    }
+
+    #[test]
+    fn the_cursor_stays_among_its_words_when_another_line_changes() {
+        let before = "Height = 20\nWidth = 100";
+        let now = "Height = 100\nWidth = 100";
+        let end = before.chars().count();
+        assert_eq!(moved_cursor(end, before, now), end + 1);
+        assert_eq!(moved_cursor(3, before, now), 3);
+        let below = "Width = 100\nHeight = 5";
+        assert_eq!(moved_cursor(11, "Width = 100\nHeight = 20", below), 11);
     }
 }

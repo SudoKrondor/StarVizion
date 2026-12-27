@@ -226,6 +226,11 @@ impl EngramEditor {
             let (typed, kept) = (&starcalc.text, (&mut starcalc.pins, &mut starcalc.points));
             let done = engram_starcalc::type_text(engram, kept, typed, fonts);
             starcalc.wrong = done.wrong;
+            if let Some(text) = done.text {
+                let field = starcalc_area::field_id(area_id);
+                starcalc_area::keep_cursor(ui.ctx(), field, &starcalc.text, &text);
+                starcalc.text = text;
+            }
             renumbered = done.renumbered;
         }
         if back {

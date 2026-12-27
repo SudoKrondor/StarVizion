@@ -92,6 +92,10 @@ const UPGRADES: &[Upgrade] = &[
         name: "0019__kinesis_effects_second",
         sql: include_str!("upgrades/0019__kinesis_effects_second.sql"),
     },
+    Upgrade {
+        name: "0020__size_lock",
+        sql: include_str!("upgrades/0020__size_lock.sql"),
+    },
 ];
 
 /// What the name of every copy starts with.

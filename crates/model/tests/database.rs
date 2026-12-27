@@ -16,7 +16,7 @@ use starvizion_model::{
     DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize, Join,
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId,
     NodeKind, OutlineAlign, OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset,
-    Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Slots,
+    Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots,
     Synapse, Units, ValueType, WholeVizlet, list_options,
 };
 
@@ -423,6 +423,15 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
+/// Takes back what the script for the lock between Width and Height did to the tables.
+const BEFORE_LOCK: &str = "
+    ALTER TABLE engrams DROP COLUMN sizes_locked;
+    ALTER TABLE engrams DROP COLUMN locked_width;
+    ALTER TABLE engrams DROP COLUMN locked_height;
+    ALTER TABLE engrams DROP COLUMN following_size;
+    DELETE FROM upgrades WHERE name = '0020__size_lock';
+";
+
 /// Takes back what the script for the Glia's shadow did to the tables; the Engrams saved have no
 /// shadow.
 const BEFORE_SHADOW: &str = "
@@ -452,6 +461,11 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE engrams DROP COLUMN sizes_locked;
+    ALTER TABLE engrams DROP COLUMN locked_width;
+    ALTER TABLE engrams DROP COLUMN locked_height;
+    ALTER TABLE engrams DROP COLUMN following_size;
+    DELETE FROM upgrades WHERE name = '0020__size_lock';
     ALTER TABLE kineses DROP COLUMN slide_in;
     ALTER TABLE kineses DROP COLUMN slide_from;
     ALTER TABLE kineses DROP COLUMN shake;
@@ -937,6 +951,36 @@ fn a_custom_shape_made_from_a_preset_reads_back_with_its_preset_and_values() {
     let read = read(&path, &whole);
     assert_eq!(read, whole);
     assert_eq!(read.engrams[0].made_from(), Some("Chevron"));
+}
+
+/// Layout 19: a Width and a Height could not be locked together.
+#[test]
+fn a_lock_and_what_follows_read_back_and_an_engram_of_layout_19_stays_unlocked() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    let engram = &mut whole.engrams[0];
+    engram.apply_preset(Preset::named("Capsule").unwrap());
+    engram.lock_sizes([60.0, 20.0]);
+    engram.set_formula("Width", "CornerRadius * 6");
+    engram.follow(Size::Height, "(CornerRadius * 6) * 20 / 60");
+    save(&path, &[&whole]);
+    let locked = read(&path, &whole);
+    assert_eq!(locked, whole);
+    assert_eq!(locked.engrams[0].follower(), Some(Size::Height));
+
+    let engram = &mut whole.engrams[0];
+    engram.apply_preset(Preset::named("Circle").unwrap());
+    engram.set_number("Width", 0.0);
+    engram.lock_sizes([0.0, 20.0]);
+    save(&path, &[&whole]);
+    assert_eq!(read(&path, &whole), whole, "locked with a size of 0");
+
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_LOCK).unwrap();
+    drop(connection);
+    whole.engrams[0].unlock_sizes();
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 10: the Vizlet node had no size of its own.

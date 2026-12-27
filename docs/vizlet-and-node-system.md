@@ -65,6 +65,8 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
   **Closed outline**.
 - **An Engram reads only its own settings:** its shape's numbers take a formula on them (*built 2026-12-25, Refactor slice
   22a*). It does not know the Vizlet's size; a Synapse does (*Alan, 2026-12-27, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)*).
+- **Its Width and Height can be locked together,** on a shape that has both (*built 2026-12-27, Refactor slice 23f, [D87](DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)*). A new
+  Circle and a new Square start locked, every other shape unlocked. A Synapse still changes only the one its row names.
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
 - **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): its switch turns it on, and every Engram on its Synapse is then
   that see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built

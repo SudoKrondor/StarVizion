@@ -9,8 +9,8 @@ use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_TEXT, Glia,
     GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Paint,
-    Part, PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape, Synapse, Vizlet,
-    VizletId, WholeVizlet,
+    Part, PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock,
+    Synapse, Vizlet, VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -648,6 +648,8 @@ impl Place<'_> {
             _ => None,
         };
         let text = engram.shape().text();
+        let lock = engram.size_lock();
+        let proportion = lock.and_then(SizeLock::proportion);
         // WHY: a Text canvas has no words of its own (D68).
         let words = match engram.shape() {
             Shape::TextBox(text) => Some(&text.content),
@@ -658,9 +660,10 @@ impl Place<'_> {
              (item_id, node, shape, preset, fill, \
               outline_thickness, colour, shown, glow, glow_colour, edge_fade, edge_line, \
               edge_colour, end_caps, text, font, alignment, grows, fill_alpha, outline, \
-              outline_colour, outline_alpha, formula, outline_align, outline_style, dash_spacing) \
+              outline_colour, outline_alpha, formula, outline_align, outline_style, dash_spacing, \
+              sizes_locked, locked_width, locked_height, following_size) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
             params![
                 item,
                 node,
@@ -690,6 +693,10 @@ impl Place<'_> {
                 look.outline_align.word(),
                 look.outline_style.word(),
                 look.dash_spacing,
+                lock.is_some(),
+                proportion.map(|[width, _]| width),
+                proportion.map(|[_, height]| height),
+                engram.follower().map(Size::name),
             ],
         )?;
         for (position, setting) in engram.settings().iter().enumerate() {

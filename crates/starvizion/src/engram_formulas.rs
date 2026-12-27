@@ -1,6 +1,6 @@
 //! An Engram's numbers that are formulas on its own settings (D67, D76), worked out. What is drawn and what the nodes show both come from here, so they agree.
 
-use starvizion_model::{Engram, SettingValue};
+use starvizion_model::{Engram, SettingValue, Size};
 use starvizion_starcalc::{EngramFormula, EngramSettings, EvalError, NameError, Value, ValueType};
 
 use crate::custom_shape;
@@ -49,6 +49,9 @@ pub struct EngramFormulas {
     wrong: Vec<(String, String)>,
     /// The settings' values while the formulas are worked out, kept so nothing is allocated.
     values: Vec<Value<'static>>,
+    /// The size that follows the other's formula (D87). Whatever is wrong with that is said once, on the
+    /// one it was typed on.
+    follower: Option<Size>,
 }
 
 #[derive(Debug)]
@@ -75,6 +78,7 @@ impl EngramFormulas {
                 let sources = sources.into_iter();
                 return EngramFormulas {
                     wrong: sources.map(|(name, _)| (name, error.to_string())).collect(),
+                    follower: engram.follower(),
                     ..EngramFormulas::default()
                 };
             }
@@ -97,7 +101,36 @@ impl EngramFormulas {
             formulas,
             wrong,
             values: Vec::new(),
+            follower: engram.follower(),
         }
+    }
+
+    /// Whether the formula of the number called `name` cannot be worked out, whatever the settings are.
+    pub fn is_wrong(&self, name: &str) -> bool {
+        self.wrong.iter().any(|(on, _)| on == name)
+    }
+
+    /// Whether the formula on the setting called `name` of `engram`, whose formulas these are, reads the
+    /// setting called `other`, itself or through others.
+    pub fn reads(&self, engram: &Engram, name: &str, other: &str) -> bool {
+        let mut settings = engram.settings().iter();
+        let Some(other) = settings.position(|setting| setting.name() == other) else {
+            return false;
+        };
+        // WHY: each comes after those it reads, so going back from `name` meets every one of them.
+        let mut read = vec![name];
+        for compiled in self.formulas.iter().rev() {
+            if !read.contains(&compiled.name.as_str()) {
+                continue;
+            }
+            if compiled.formula.reads(other) {
+                return true;
+            }
+            let settings = engram.settings().iter().enumerate();
+            let its = settings.filter(|(index, _)| compiled.formula.reads(*index));
+            read.extend(its.map(|(_, setting)| setting.name()));
+        }
+        false
     }
 
     /// Works out the numbers of `engram` that still have their formula, from its settings as they
@@ -137,7 +170,9 @@ impl EngramFormulas {
     pub fn errors(&self) -> impl Iterator<Item = (&str, String)> {
         let wrong = self.wrong.iter();
         let wrong = wrong.map(|(name, error)| (name.as_str(), error.clone()));
-        wrong.chain(self.failures())
+        wrong
+            .filter(|(name, _)| !self.follows(name))
+            .chain(self.failures())
     }
 
     /// The formulas that had no number the last time, by the number each is on.
@@ -145,6 +180,11 @@ impl EngramFormulas {
         let formulas = self.formulas.iter();
         formulas
             .filter_map(|compiled| Some((compiled.name.as_str(), compiled.failure?.to_string())))
+            .filter(|(name, _)| !self.follows(name))
+    }
+
+    fn follows(&self, name: &str) -> bool {
+        self.follower.is_some_and(|size| size.name() == name)
     }
 }
 

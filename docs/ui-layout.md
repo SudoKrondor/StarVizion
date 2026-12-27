@@ -371,6 +371,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
   [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
   the Engram's other settings (`Radius * 2`, since slice 22a), and since slice 23e not on the Vizlet's size. The box then shows ƒ and the
   number it gives, red when the formula is wrong.
+- **The chain between Width and Height** (*built 2026-12-27, Refactor slice 23f, [D87](DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)*)**.** It sits on a line that joins the two
+  boxes, on every shape that has both, and a click locks or unlocks them. Locked, a number typed in one changes the other in
+  proportion, and a formula in one is followed by the other, whose box is then paler and cannot be typed in. It is grey while each box
+  has a formula of its own, or one reads the other. Hovering it says which. The lines of the two in the StarCalc text do the same.
 - **Points** (*built 2026-12-25, Refactor slice 22a, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** A Line
   and a Path have a row for each point under their settings: Start and End, or P1, P2 and on, with a box for X, a box for Y and one
   In Synapse switch. Both boxes take formulas.

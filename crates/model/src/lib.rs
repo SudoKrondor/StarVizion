@@ -41,6 +41,7 @@ mod point;
 mod preset;
 mod replacement;
 mod signal;
+mod size_lock;
 mod synapse;
 mod user_library;
 mod vizlet;
@@ -80,6 +81,7 @@ pub use point::{Coordinate, Join, Point, Renumbered, path_point, point_of_coordi
 pub use preset::{CUSTOM_PRESET, PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 pub use signal::{Signal, SignalKind};
+pub use size_lock::{Size, SizeLock};
 pub use synapse::{
     FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,

@@ -1,5 +1,5 @@
 //! An Engram: one stored drawing, a shape with its named settings, and its base look,
-//! with no pins. It reads nothing but the Vizlet's size; a Synapse moves and changes it (`docs/vizlet-and-node-system.md`,
+//! with no pins. It reads nothing but its own settings; a Synapse moves and changes it (`docs/vizlet-and-node-system.md`,
 //! Engrams and Shape Presets; D26, D33).
 //!
 //! An Engram has no size and no position of its own: its shape's settings say how big it is, and
@@ -12,6 +12,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use crate::point::{self, Coordinate, Join, Point, Renumbered};
+use crate::size_lock::{Size, SizeLock};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
@@ -133,6 +134,8 @@ pub struct Engram {
     /// The In Synapse switches that are on, each one the Engram has: a property's name, or a
     /// point's for both its coordinates (`P5`).
     in_synapse: BTreeSet<String>,
+    /// While its Width and Height are locked together.
+    size_lock: Option<SizeLock>,
 }
 
 /// What an Engram draws, with the values a shape has that are not settings: points and text.
@@ -429,6 +432,7 @@ impl Engram {
             settings: Vec::new(),
             look,
             in_synapse: BTreeSet::from([FIELD_COLOUR.to_owned()]),
+            size_lock: None,
         };
         engram.apply_preset(preset);
         engram
@@ -743,7 +747,8 @@ impl Engram {
     /// 2026-12-05*). The In Synapse switches of the
     /// properties the new shape has too stay as they are, and a shape turned into a Text box or a
     /// Text canvas has its words on. Between those two everything stays but the words (D68). A custom shape
-    /// stays as it is when it is picked again, so its formula is not lost.
+    /// stays as it is when it is picked again, so its formula is not lost. Width and Height are locked
+    /// together for a preset that starts so, and for no other (D87).
     pub fn apply_preset(&mut self, preset: &Preset) {
         if matches!(
             (&self.shape, preset.shape()),
@@ -762,6 +767,10 @@ impl Engram {
             }
             _ => self.settings = preset.settings(),
         }
+        self.size_lock = None;
+        if let Some(sizes) = self.sizes().filter(|_| preset.starts_locked()) {
+            self.lock_sizes(sizes);
+        }
         let mut kept = std::mem::take(&mut self.in_synapse);
         kept.retain(|name| self.has_switch(name));
         self.in_synapse = kept;
@@ -769,6 +778,60 @@ impl Engram {
             && words_before != Some(words)
         {
             self.set_in_synapse(words, true);
+        }
+    }
+
+    /// Its Width and its Height, for a shape that has both.
+    pub fn sizes(&self) -> Option<[f64; 2]> {
+        let [width, height] = Size::BOTH.map(|size| self.number(size.name()));
+        Some([width?.value, height?.value])
+    }
+
+    /// The lock on its Width and Height, while it is on.
+    pub fn size_lock(&self) -> Option<&SizeLock> {
+        self.size_lock.as_ref()
+    }
+
+    /// The size that follows the other's formula while the two are locked.
+    pub fn follower(&self) -> Option<Size> {
+        self.size_lock.as_ref()?.follower()
+    }
+
+    /// Locks its Width and Height in the proportion of `sizes`, what the two are now. Nothing happens on
+    /// a shape that does not have both.
+    pub fn lock_sizes(&mut self, sizes: [f64; 2]) {
+        self.stop_following();
+        self.size_lock = self.sizes().map(|_| SizeLock::new(sizes));
+    }
+
+    /// Takes the lock off. A size that followed the other's formula is a plain number again.
+    pub fn unlock_sizes(&mut self) {
+        self.stop_following();
+        self.size_lock = None;
+    }
+
+    /// Makes `size` follow the other by `formula`, that one's formula in proportion. Nothing happens
+    /// without a lock that has a proportion.
+    pub fn follow(&mut self, size: Size, formula: &str) {
+        self.stop_following();
+        let Some(lock) = self.size_lock.as_mut().filter(|l| l.proportion.is_some()) else {
+            return;
+        };
+        lock.follower = Some(size);
+        self.set_formula(size.name(), formula);
+    }
+
+    /// Makes the size that follows the other's formula a plain number, the one it has.
+    pub fn stop_following(&mut self) {
+        let Some(size) = self
+            .size_lock
+            .as_mut()
+            .and_then(|lock| lock.follower.take())
+        else {
+            return;
+        };
+        if let Some(EngramNumber { value, .. }) = self.number(size.name()) {
+            self.set_number(size.name(), value);
         }
     }
 
@@ -807,7 +870,7 @@ impl Engram {
     /// Makes this a custom shape drawn by `formula`, made from the preset it has now (Refactor 23b,
     /// D76). Its settings become the custom shape's: one of the same name and type as a setting every
     /// custom shape has (an Arc's `Thickness`) is that setting, and the others are its values, the
-    /// on/off ones too. Each keeps its formula and its In Synapse switch. Nothing happens on a Line, a
+    /// on/off ones too. Each keeps its formula and its In Synapse switch, and Width and Height their lock. Nothing happens on a Line, a
     /// Path, a Text or a custom shape.
     pub fn make_custom(&mut self, formula: &str) {
         if self.shape.kind() != ShapeKind::Formula || matches!(self.shape, Shape::Custom(_)) {
@@ -868,11 +931,15 @@ impl Engram {
         Ok(())
     }
 
-    /// Takes away the value called `name` that was added to a custom shape, with its In Synapse switch.
+    /// Takes away the value called `name` that was added to a custom shape, with its In Synapse switch, and
+    /// the lock if it was Width or Height.
     /// Returns whether there was one.
     pub fn remove_value(&mut self, name: &str) -> bool {
         if !self.is_added_value(name) {
             return false;
+        }
+        if Size::named(name).is_some() {
+            self.unlock_sizes();
         }
         self.settings.retain(|setting| setting.name != name);
         self.in_synapse.remove(name);
@@ -1188,6 +1255,8 @@ pub(crate) struct StoredEngram {
     pub look: Look,
     #[serde(default)]
     pub in_synapse: BTreeSet<String>,
+    #[serde(default)]
+    pub size_lock: Option<SizeLock>,
 }
 
 impl TryFrom<StoredEngram> for Engram {
@@ -1279,7 +1348,18 @@ impl TryFrom<StoredEngram> for Engram {
             settings,
             look: stored.look,
             in_synapse: BTreeSet::new(),
+            size_lock: stored.size_lock,
         };
+        if let Some(lock) = &engram.size_lock {
+            let follows = |size: Size| {
+                let number = engram.number(size.name());
+                number.is_some_and(|number| number.formula.is_some())
+            };
+            let is_whole = lock.is_whole() && lock.follower().is_none_or(follows);
+            if engram.sizes().is_none() || !is_whole {
+                return Err("the lock on a Width and a Height does not fit them".to_owned());
+            }
+        }
         for name in &stored.in_synapse {
             engram.set_in_synapse(name, true);
         }
@@ -1470,6 +1550,7 @@ mod tests {
             settings: engram.settings().to_vec(),
             look: engram.look.clone(),
             in_synapse: engram.in_synapse.clone(),
+            size_lock: engram.size_lock,
         };
         assert_eq!(Engram::try_from(stored), Ok(engram.clone()));
         assert!(engram.back_to_preset());
@@ -1902,6 +1983,7 @@ mod tests {
             settings: engram.settings.clone(),
             look: engram.look.clone(),
             in_synapse: engram.in_synapse.clone(),
+            size_lock: engram.size_lock,
         };
         stored.settings[0].value = SettingValue::Number(f64::INFINITY);
         let error = Engram::try_from(stored).unwrap_err();
@@ -1952,5 +2034,58 @@ mod tests {
         let loaded: Engram = serde_json::from_value(value).unwrap();
         assert_eq!(loaded.settings, engram.settings, "in the shape's order");
         assert_eq!(loaded.setting("Width"), Some(SettingValue::Number(7.0)));
+    }
+
+    #[test]
+    fn a_new_circle_or_square_is_locked_and_picking_a_shape_starts_its_lock_over() {
+        for preset in PRESETS {
+            let engram = Engram::new("Any", preset, Look::solid(Rgba::WHITE));
+            let locked = ["Circle", "Square"].contains(&preset.name());
+            assert_eq!(engram.size_lock().is_some(), locked, "{}", preset.name());
+        }
+        let mut engram = Engram::new(
+            "Any",
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        engram.apply_preset(Preset::named("Ellipse").unwrap());
+        assert_eq!(engram.size_lock(), None);
+        engram.lock_sizes([20.0, 20.0]);
+        engram.apply_preset(Preset::named("Trapezoid").unwrap());
+        assert_eq!(engram.size_lock(), None);
+        engram.lock_sizes([20.0, 20.0]);
+        assert_eq!(engram.size_lock(), None, "it has no plain Width");
+    }
+
+    #[test]
+    fn a_custom_shape_keeps_the_lock_until_a_size_is_taken_away() {
+        let circle = Preset::named("Circle").unwrap();
+        let mut engram = Engram::new("Any", circle, Look::solid(Rgba::WHITE));
+        engram.set_formula("Width", "4 * 5");
+        engram.follow(Size::Height, "4 * 5");
+        engram.make_custom("x = t\ny = t");
+        assert_eq!(engram.follower(), Some(Size::Height));
+        assert!(engram.remove_value("Width"));
+        assert_eq!(engram.size_lock(), None);
+        let height = engram.number("Height").unwrap();
+        assert_eq!((height.value, height.formula), (20.0, None));
+    }
+
+    #[test]
+    fn a_lock_that_does_not_fit_the_sizes_is_refused() {
+        let circle = Preset::named("Circle").unwrap();
+        let engram = Engram::new("Any", circle, Look::solid(Rgba::WHITE));
+        let mut stored = serde_json::to_value(&engram).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Engram>(stored.clone()).unwrap(),
+            engram
+        );
+        stored["size_lock"]["follower"] = "height".into();
+        assert!(
+            serde_json::from_value::<Engram>(stored.clone()).is_err(),
+            "nothing to follow"
+        );
+        stored["size_lock"] = serde_json::json!({ "proportion": [0.0, 20.0], "follower": null });
+        assert!(serde_json::from_value::<Engram>(stored).is_err());
     }
 }

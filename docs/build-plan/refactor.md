@@ -188,6 +188,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/effects.rs` | `SlideIn`, `Effects::leaves`, `shake`, `scroll`; `Stage`: a drawing there, leaving or gone; `Playing::here`; `Player::lines_go_by` | 12 |
 | `crates/starvizion/src/vizlet_windows.rs`, `runtime.rs` | `VizletWindows::lines_go_by`, `Runtime::lines_go_by`: the window says a line is too long, and the main window is woken only when that changes | 12 |
 | `crates/starvizion/src/kinesis_rows.rs`, `synapse_rows.rs` | `side_buttons`: L, R, T and B on the node and the row; `NodeValue::Option` | 12 |
+| `crates/model/src/size_lock.rs`, `engram.rs`, `database/upgrades/0020__size_lock.sql` | `SizeLock`: the proportion kept and which `Size` follows; `Engram::sizes`, `lock_sizes`, `unlock_sizes`, `follow`, `stop_following`; `Preset::starts_locked` | 23f |
+| `crates/starvizion/src/size_lock.rs` | `Chain`: what the chain shows and says; `click`, `set_number`, `set_formula`, `settle`, `largest`: what the lock does. The boxes and the StarCalc text set an Engram's numbers through it; a Synapse does not | 23f |
+| `crates/starvizion/src/engram_formulas.rs` | `EngramFormulas::reads`, through other formulas too, and `is_wrong` | 23f |
+| `crates/starvizion/src/engram_rows.rs`, `number_box.rs` | `EngramRows::chain`, `paint_chain`; `show_following`: a box that is only shown | 23f |
+| `crates/starvizion/src/engram_starcalc.rs`, `starcalc_area.rs` | `size_line`, `with_sizes`, `Typed::text`: only the changed line of a locked size counts, and the other follows; `keep_cursor` | 23f |
 
 ## Open questions
 
@@ -236,6 +241,30 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 23f built, before 20, as Krondor chose. Krondor approved the sources and six picks. fmt, clippy and all tests pass.
+  Nobody has looked at the chain on a screen.
+  - **Tell Alan before he starts this build:** the database is upgraded (0020, four new columns), and an older build cannot open it
+    afterwards. Engrams made before stay unlocked.
+  - Decided: [D87](../DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram), with "How it is built", all **(ours)** for Alan to
+    change. `ui-layout.md` and `vizlet-and-node-system.md` follow it.
+  - "Done when", by tests: numbers, 0, formulas either way, the grey chain and the loop (`size_lock.rs`); from the text
+    (`engram_starcalc.rs`: `with_both_locked_sizes_in_the_text_…`, `a_custom_shape_made_from_a_circle_…`); on the node
+    (`engram_node.rs`: `the_chain_locks_and_unlocks_…`); Undo (`app.rs`: `one_undo_takes_back_both_locked_sizes_…`); reopened
+    (`tests/database.rs`: `a_lock_and_what_follows_read_back_…`); only Width driven (`runtime.rs`:
+    `a_synapse_that_drives_one_locked_size_…`).
+  - "Must keep working", how each was checked: unlocked boxes, formulas on settings, circles, and a box and its line as one value, by
+    the tests there were, unchanged; the presets, whose numbers did not change; every shape still fits its node at its narrowest, by the
+    test of slice 9a.
+  - **The ways to play:** how a window is drawn did not change. Nothing to check there.
+  - **Changed tests:** `tests/database.rs`'s `BEFORE_PLUGINS` also takes 0020 back, and two in `model`'s `engram.rs` name the new field.
+    None was removed.
+  - **Known limit:** in Selected Node's plain field for a custom formula, a line of a size that follows goes back to its number without
+    a message. The Engram's editor says why.
+  - **For slice 24 (Grids):** a Pixels grid with settings called `Width` and `Height` gets the chain by itself.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the look of the chain in each theme, locked, unlocked and grey, on the
+    node, in the Engram's editor and in Selected Node; its tooltips; dragging a locked size to 0 and back; typing with both lines in the
+    StarCalc text.
 
 - 2026-12-27, slice 12 built. Krondor approved the sources and nine picks. fmt, clippy and all tests pass. Nobody has looked at the
   effects on a screen: they were only tried by tests.
@@ -1765,7 +1794,7 @@ says which of it is its own.*
 **Done when:** the preview shows what is set on the node and typed in StarCalc as soon as it changes; a Text canvas is not blank there; an Engram's formula on the Vizlet's size is refused with a message that says to use a Synapse, and the same formula in a Synapse follows the window.
 **Depends on:** 23b.
 
-#### 23f. A lock between Width and Height: todo
+#### 23f. A lock between Width and Height: **built** 2026-12-27, to be checked by hand
 
 *Added by Alan, 2026-12-27 ([D87](../DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)).*
 

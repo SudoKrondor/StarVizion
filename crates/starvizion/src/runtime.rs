@@ -2951,4 +2951,42 @@ mod tests {
         bench.runtime.library_changed();
         assert_eq!(bench.frame(), 0);
     }
+
+    #[test]
+    fn a_synapse_that_drives_one_locked_size_leaves_the_other_alone() {
+        for (formula, height) in [(None, 20.0), (Some("CornerRadius * 5"), 30.0)] {
+            let mut bench = Bench::new();
+            let frame = bench.sized_rectangle("40", "20");
+            let NodeKind::Engram(id) = bench.vizlet.graph.node(frame).unwrap().kind else {
+                panic!("an Engram");
+            };
+            let mut engram = bench.library.engram(id).unwrap().clone();
+            engram.apply_preset(Preset::named("Square").unwrap());
+            crate::size_lock::set_number(&mut engram, "Width", 20.0);
+            if let Some(formula) = formula {
+                crate::size_lock::set_formula(&mut engram, ("Width", formula), 20.0);
+            }
+            engram.set_in_synapse("Width", true);
+            bench.library.insert_engram(engram);
+            let mut synapse = changer("Wide");
+            synapse.add_input("Axis1", ValueType::Number);
+            synapse.slots.set_setting("Width", "100 + Axis1 * 100");
+            let node = bench.synapse(&synapse);
+            let axis = bench.axis(1);
+            bench.wire(axis, (node, Port::Pin(synapse.inputs()[0].id())));
+            bench.wire(
+                (frame, Port::Fixed),
+                (node, Port::Pin(synapse.objects()[0])),
+            );
+            let layer = bench.neuronode(true);
+            bench.draw(node, layer);
+            bench.layers(vec![layer]);
+            bench.frame();
+            assert_eq!(bench.rectangle(), (100.0, height));
+            bench.move_axis(1, 0.5);
+            bench.frame();
+            assert_eq!(bench.rectangle(), (150.0, height));
+            assert!(bench.problems().is_empty());
+        }
+    }
 }

@@ -19,6 +19,8 @@ use crate::theme;
 pub const WIDTH: f32 = 72.0;
 /// How wide it is while a formula is typed in it, where it has all the room it wants.
 pub const FORMULA_WIDTH: f32 = 160.0;
+/// How solid the box of a number that follows another is, as in the mockup.
+const FOLLOWING: f32 = 0.75;
 /// How wide its arrows are, at its right end.
 const ARROWS: f32 = 14.0;
 /// How far the pointer moves, in points on screen, before a press is a drag and not a click.
@@ -209,6 +211,21 @@ pub fn show_with_formula(
         Entered::Formula(text) => formula.is_none_or(|formula| formula.text != text),
     };
     (response, entered.filter(changed))
+}
+
+/// The box of a number that is only shown: what follows another number's formula gives, `width` wide,
+/// saying `tip` when hovered.
+pub fn show_following(ui: &mut Ui, id: Id, value: f64, width: f32, tip: &str) {
+    // WHY: what was being typed or dragged here when it began to follow would be entered later.
+    ui.data_mut(|data| data.remove::<Doing>(id));
+    let size = vec2(width, ui.spacing().interact_size.y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::hover());
+    ui.scope(|ui| {
+        ui.multiply_opacity(FOLLOWING);
+        paint_formula(ui, rect, &response, value, false);
+    });
+    response.on_hover_text(tip);
 }
 
 /// One frame of the box, keeping what it is in the middle of.

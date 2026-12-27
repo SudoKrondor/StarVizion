@@ -49,6 +49,7 @@ mod settings_dialog;
 mod settings_file;
 mod shell;
 mod signal_table;
+mod size_lock;
 mod starcalc_area;
 mod still;
 mod storage;

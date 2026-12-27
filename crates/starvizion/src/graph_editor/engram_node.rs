@@ -801,4 +801,32 @@ mod tests {
         );
         assert!(!formula(&bench).contains("Size = 25"));
     }
+
+    #[test]
+    fn the_chain_locks_and_unlocks_and_a_size_that_follows_cannot_be_typed_in() {
+        let (mut bench, node) = bench("Rectangle");
+        let click_chain = |bench: &mut Bench| {
+            let id = engram_rows::chain_id(&engram(bench, node), Place::Node);
+            let middle = rect_of(bench, id).unwrap().center();
+            bench.click_screen(middle);
+            bench.frame(Vec::new());
+        };
+        enter(&mut bench, node, "Height", "20");
+        assert_eq!(number(&bench, node, "Width"), 40.0, "not locked yet");
+        click_chain(&mut bench);
+        enter(&mut bench, node, "Width", "80");
+        assert_eq!(number(&bench, node, "Height"), 40.0);
+        enter(&mut bench, node, "Width", "CornerRadius * 10");
+        assert_eq!(number(&bench, node, "Height"), 30.0);
+        enter(&mut bench, node, "Height", "7");
+        assert_eq!(number(&bench, node, "Height"), 30.0, "it follows");
+        assert_eq!(number(&bench, node, "Width"), 60.0);
+        enter(&mut bench, node, "CornerRadius", "2");
+        let drawn = crate::engram_formulas::resolved(&engram(&bench, node));
+        assert_eq!(drawn.sizes(), Some([20.0, 10.0]));
+        click_chain(&mut bench);
+        enter(&mut bench, node, "Height", "7");
+        assert_eq!(number(&bench, node, "Height"), 7.0, "a plain number again");
+        assert!(engram(&bench, node).size_lock().is_none());
+    }
 }

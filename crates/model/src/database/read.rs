@@ -21,8 +21,9 @@ use crate::{
     GraphSize, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look, ModeVisibility,
     NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba,
     RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
-    SignalKind, SignalNaming, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId,
-    VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire, effect_of_second,
+    SignalKind, SignalNaming, Size, SizeLock, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet,
+    VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    effect_of_second,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -642,6 +643,7 @@ impl Place<'_> {
             settings,
             look: self.look()?,
             in_synapse: in_synapse.into_iter().collect(),
+            size_lock: self.size_lock()?,
         };
         Engram::try_from(stored).map_err(RowError::Invalid)
     }
@@ -762,6 +764,24 @@ impl Place<'_> {
                 }),
                 plain => words::plain_shape(plain).ok_or_else(|| unknown_word(plain))?,
             })
+        })
+    }
+
+    fn size_lock(&self) -> Result<Option<SizeLock>, RowError> {
+        let columns =
+            "SELECT sizes_locked, locked_width, locked_height, following_size FROM engrams";
+        self.one(columns, "node", |row| {
+            let follower: Option<String> = row.get(3)?;
+            let follower = follower
+                .map(|name| Size::named(&name).ok_or_else(|| unknown_word(&name)))
+                .transpose()?;
+            let sizes: (Option<f64>, Option<f64>) = (row.get(1)?, row.get(2)?);
+            let lock = SizeLock {
+                proportion: sizes.0.zip(sizes.1).map(<[f64; 2]>::from),
+                follower,
+            };
+            let is_locked: bool = row.get(0)?;
+            Ok(is_locked.then_some(lock))
         })
     }
 

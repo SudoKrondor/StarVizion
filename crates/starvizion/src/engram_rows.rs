@@ -6,15 +6,15 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Color32, Id, Key, Label, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
-    pos2, vec2,
+    self, Color32, CursorIcon, Id, Key, Label, Rect, RichText, Role, Sense, Stroke, StrokeKind,
+    TextEdit, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use starvizion_model::{
     EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
     FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Setting, SettingValue, Shape,
-    ShapeKind, Text, TextAlignment, TextGrowth, point_of_coordinate,
+    ShapeKind, Size, Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -23,6 +23,8 @@ use crate::engram_formulas::{self, WorkedOut};
 use crate::fonts::SystemFonts;
 use crate::number_box::{self, Entered, FORMULA_WIDTH, Formula, Numbers};
 use crate::pieces;
+use crate::size_lock;
+use crate::starcalc_area;
 use crate::theme;
 
 /// Where the rows are drawn.
@@ -69,16 +71,21 @@ impl EngramRows<'_> {
     /// The shape picked, its settings and the values only that shape has.
     pub fn what_it_draws(&self, ui: &mut Ui, engram: &mut Engram) {
         let before = with_formula(engram);
+        let locked = engram.size_lock().is_some().then(|| engram.clone());
         let mut removed = None;
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
                 self.shape_choice(ui, engram);
                 let now = engram_formulas::worked_out(engram);
+                let mut sizes = Vec::new();
                 for index in 0..engram.settings().len() {
-                    if self.setting_row(ui, engram, index, &now, switches) {
+                    let row = self.setting_row(ui, engram, index, &now, switches);
+                    if row.removed {
                         removed = Some(engram.settings()[index].name().to_owned());
                     }
+                    sizes.extend(row.size);
                 }
+                self.chain(ui, engram, &sizes);
                 if engram.custom_formula().is_some() {
                     self.your_value_row(ui, engram);
                 }
@@ -103,7 +110,10 @@ impl EngramRows<'_> {
             });
         });
         if let Some(name) = removed {
-            engram.remove_value(&name);
+            size_lock::remove_value(engram, &name);
+        }
+        if locked.is_some_and(|locked| locked != *engram) {
+            size_lock::settle(engram);
         }
         if let Some(before) = before {
             custom_shape::follow_boxes(engram, &before);
@@ -136,6 +146,10 @@ impl EngramRows<'_> {
                 .desired_width(f32::INFINITY);
             if ui.add(field).changed() {
                 custom_shape::type_formula(engram, &typed);
+                let now = engram.custom_formula().unwrap_or_default();
+                if now != typed {
+                    starcalc_area::keep_cursor(ui.ctx(), self.id.with("starcalc"), &typed, now);
+                }
             }
         } else if let Some(formula) = custom_shape::formula(engram.shape()) {
             // WHY: a node is dragged by its empty space, and text that can be selected takes the drag.
@@ -287,8 +301,7 @@ impl EngramRows<'_> {
     }
 
     /// The row of the setting at `index`, by the name formulas read it by. The Style row has Bold
-    /// and Italic. `now` is the Engram with its formulas worked out. Returns whether the × of a value the
-    /// user added was clicked.
+    /// and Italic. `now` is the Engram with its formulas worked out.
     fn setting_row(
         &self,
         ui: &mut Ui,
@@ -296,11 +309,14 @@ impl EngramRows<'_> {
         index: usize,
         now: &WorkedOut,
         switches: &mut Switches,
-    ) -> bool {
+    ) -> SettingRow {
+        let mut row = SettingRow::default();
         let name = engram.settings()[index].name().to_owned();
         if STYLES.iter().any(|(style, _)| *style == name) {
-            return false;
+            return row;
         }
+        let is_size = Size::named(&name).is_some() && engram.sizes().is_some();
+        let beside = if is_size { CHAIN } else { 0.0 };
         let is_added = engram.is_added_value(&name);
         if is_added && self.place == Place::Node {
             // WHY: the user picks this name, and a long one must not push the box off the node.
@@ -311,22 +327,32 @@ impl EngramRows<'_> {
         } else {
             ui.monospace(&name);
         }
-        let mut removed = false;
         let setting = &mut engram.settings_mut()[index];
         match setting.value() {
             SettingValue::Number(_) if is_added => {
-                let room = self.field_width(ui, FORMULA_WIDTH + REMOVE);
+                let room = self.field_width(ui, FORMULA_WIDTH + REMOVE + beside);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    let widths = (number_box::WIDTH, room - REMOVE);
+                    let widths = (number_box::WIDTH, room - REMOVE - beside);
                     self.number_or_formula(ui, engram, &name, now, widths);
-                    removed = self.remove_button(ui, &name);
+                    row.removed = self.remove_button(ui, &name);
+                    if is_size {
+                        row.size = Some(ui.min_rect());
+                        ui.add_space(beside);
+                    }
                 });
             }
             SettingValue::Number(_) => {
-                let width = self.field_width(ui, FORMULA_WIDTH);
-                let widths = (number_box::WIDTH, width);
-                self.number_or_formula(ui, engram, &name, now, widths);
+                let width = self.field_width(ui, FORMULA_WIDTH + beside);
+                let widths = (number_box::WIDTH, width - beside);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    self.number_or_formula(ui, engram, &name, now, widths);
+                    if is_size {
+                        row.size = Some(ui.min_rect());
+                        ui.add_space(beside);
+                    }
+                });
             }
             SettingValue::OnOff(mut on) => {
                 ui.checkbox(&mut on, "");
@@ -334,7 +360,43 @@ impl EngramRows<'_> {
             }
         }
         switches.end_row(ui, &name);
-        removed
+        row
+    }
+
+    /// The chain between the boxes of Width and Height, at `boxes`, and the line that joins them, which
+    /// locks and unlocks the two (D87).
+    fn chain(&self, ui: &Ui, engram: &mut Engram, boxes: &[Rect]) {
+        let (Some(chain), [first, last]) = (size_lock::chain(engram), boxes) else {
+            return;
+        };
+        let left = first.right().max(last.right()) + 3.0;
+        let top = first.center().y;
+        let rect = Rect::from_min_max(pos2(left, top), pos2(left + LINK, last.center().y));
+        let response = ui.interact(
+            rect.expand2(vec2(1.0, 4.0)),
+            self.id.with("chain"),
+            Sense::click(),
+        );
+        let is_locked = chain.is_locked();
+        response.widget_info(|| {
+            let says = "Lock Width and Height together";
+            WidgetInfo::selected(Role::CheckBox, chain.is_live(), is_locked, says)
+        });
+        let colour = match (chain.is_live(), is_locked) {
+            (false, _) => ui.visuals().weak_text_color().gamma_multiply(0.45),
+            (true, _) if response.hovered() => ui.visuals().strong_text_color(),
+            (true, true) => theme::palette(ui.ctx()).selected,
+            (true, false) => ui.visuals().weak_text_color(),
+        };
+        paint_chain(ui, rect, is_locked, colour);
+        // WHY: the hand is only for what a click does something to.
+        let response = match chain.is_live() {
+            true => response.on_hover_cursor(CursorIcon::PointingHand),
+            false => response,
+        };
+        if response.on_hover_text(chain.tip()).clicked() {
+            size_lock::click(engram);
+        }
     }
 
     /// The × that takes the value called `name` off the shape. Returns whether it was clicked.
@@ -449,19 +511,30 @@ impl EngramRows<'_> {
             return;
         };
         let value = shown.value;
+        let id = self.id.with(name);
+        if let Some(size) = engram.follower().filter(|size| size.name() == name) {
+            let tip = format!(
+                "{} Unlock the chain to type here.",
+                size_lock::follows(size)
+            );
+            return number_box::show_following(ui, id, value, widths.0, &tip);
+        }
         let error = stored.formula.and_then(|_| now.error(name));
         let formula = stored.formula.map(|text| Formula {
             text,
             error: error.as_deref(),
         });
         let words = (name == "WrapWidth" && value <= 0.0).then_some("window edge");
-        let numbers = if engram.is_added_value(name) {
+        let mut numbers = if engram.is_added_value(name) {
             added_numbers(value)
         } else {
             setting_numbers(name)
         };
+        if Size::named(name).is_some() {
+            let largest = size_lock::largest(engram, name);
+            numbers.range = numbers.range.start().max(-largest)..=largest;
+        }
         let help = setting_help(name);
-        let id = self.id.with(name);
         let (response, entered) =
             number_box::show_with_formula(ui, id, value, &numbers, words, (formula, widths));
         if let Some(help) = help {
@@ -469,10 +542,10 @@ impl EngramRows<'_> {
         }
         match entered {
             Some(Entered::Number(number)) => {
-                engram.set_number(name, number);
+                size_lock::set_number(engram, name, number);
             }
             Some(Entered::Formula(text)) => {
-                engram_formulas::set_formula(engram, (name, &text), value);
+                size_lock::set_formula(engram, (name, &text), value);
             }
             None => {}
         }
@@ -766,6 +839,43 @@ impl EngramRows<'_> {
     }
 }
 
+/// What a row of a setting was, for the rows around it.
+#[derive(Default)]
+struct SettingRow {
+    /// The × of a value the user added was clicked.
+    removed: bool,
+    /// Where the box is, for a size the chain joins to the other.
+    size: Option<Rect>,
+}
+
+/// The line that joins two boxes, at `rect`, and the chain on it, as in the mockup: two links joined,
+/// or apart.
+fn paint_chain(ui: &Ui, rect: Rect, is_locked: bool, colour: Color32) {
+    let painter = ui.painter();
+    let line = Stroke::new(1.3, colour);
+    let middle = pos2(rect.left() + LINK / 2.0, rect.center().y);
+    for (end, beside) in [(rect.top(), -LINK / 2.0), (rect.bottom(), LINK / 2.0)] {
+        let corner = pos2(middle.x, end);
+        let half = [pos2(rect.left(), end), corner, middle + vec2(0.0, beside)];
+        painter.add(egui::Shape::line(half.to_vec(), line));
+    }
+    let link = Stroke::new(1.5, colour);
+    let (away, height) = if is_locked { (3.0, 5.0) } else { (4.0, 4.0) };
+    for up in [-1.0, 1.0] {
+        let at = middle + vec2(0.0, up * away);
+        let ring = Rect::from_center_size(at, vec2(6.0, height));
+        painter.rect_stroke(ring, height / 2.0, link, StrokeKind::Middle);
+    }
+    if is_locked {
+        painter.line_segment([middle - vec2(0.0, 2.4), middle + vec2(0.0, 2.4)], link);
+    } else {
+        for side in [-1.0, 1.0] {
+            let from = middle + vec2(side * 2.5, 0.0);
+            painter.line_segment([from, from + vec2(side * 2.0, 0.0)], link);
+        }
+    }
+}
+
 /// The In Synapse switches of an Engram or a Kinesis while its rows are drawn (D66): each says whether a
 /// Synapse has a row for that property, and may change it.
 pub struct Switches {
@@ -868,6 +978,9 @@ const SMALLEST_STYLE_BUTTON: f32 = 22.0;
 const FORMULA_SIZE: f32 = 11.0;
 /// How wide the × beside a value the user added is, with the space before it.
 const REMOVE: f32 = 18.0;
+/// How wide the chain between Width and Height is, and the room it has beside their boxes.
+const LINK: f32 = 14.0;
+const CHAIN: f32 = LINK + 4.0;
 /// The widest the name of such a value gets on a node.
 const LONGEST_NAME: f32 = 90.0;
 /// The most letters such a name has.
@@ -908,6 +1021,12 @@ pub fn outline_choice_id(engram: &Engram, place: Place, row: &str, name: &str) -
 #[cfg(test)]
 pub fn number_id(engram: &Engram, place: Place, label: &str) -> Id {
     rows_id(engram, place).with(label)
+}
+
+/// The id of the chain between Width and Height of `engram` in `place`.
+#[cfg(test)]
+pub fn chain_id(engram: &Engram, place: Place) -> Id {
+    rows_id(engram, place).with("chain")
 }
 
 /// The id of the field for the name of a value of the user's own.
