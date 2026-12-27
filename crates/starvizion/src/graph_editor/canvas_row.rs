@@ -94,27 +94,9 @@ impl Viewer<'_> {
     ) {
         let name = &read.input.name;
         let nib = Nib::Value(synapse_rows::model_type(read.input.value_type));
-        let galley = pieces::elided(ui, name, self.body_width - 2.0 * NIB_SIZE);
-        let size = vec2(galley.size().x + 12.0, BUTTON_HEIGHT);
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let response = ui.interact(
-            rect,
-            button_id(self.vizlet, model, name),
-            Sense::click_and_drag(),
-        );
-        let colour = pieces::colour(ui.ctx(), nib);
-        let fill = pieces::body_fill(theme::palette(ui.ctx()), colour);
-        let edge = if response.hovered() { 2.0 } else { 1.5 };
-        let painter = ui.painter();
-        painter.rect(
-            rect,
-            4.0,
-            fill,
-            Stroke::new(edge, colour),
-            StrokeKind::Inside,
-        );
-        let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
-        painter.galley(text_at, galley, Color32::WHITE);
+        let id = button_id(self.vizlet, model, name);
+        let widest = self.body_width - 2.0 * NIB_SIZE;
+        let response = piece_button(ui, id, (name, nib), widest);
         let value = shown(self.plugins.value(&read.node, &read.item));
         let response = response.on_hover_text(format!(
             "{name}: {value}\nDrag into the formula, or double-click to add it at the end."
@@ -220,6 +202,29 @@ impl Viewer<'_> {
             _ => self.edits.merge(Edits::refused(ITEM_GOES.to_owned())),
         }
     }
+}
+
+/// A button to drag or double-click, called `name`, in the colour of `nib`; cut short if it would be
+/// wider than `widest`.
+pub(super) fn piece_button(
+    ui: &mut Ui,
+    id: Id,
+    (name, nib): (&str, Nib),
+    widest: f32,
+) -> egui::Response {
+    let galley = pieces::elided(ui, name, widest);
+    let size = vec2(galley.size().x + 12.0, BUTTON_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let colour = pieces::colour(ui.ctx(), nib);
+    let fill = pieces::body_fill(theme::palette(ui.ctx()), colour);
+    let width = if response.hovered() { 2.0 } else { 1.5 };
+    let edge = Stroke::new(width, colour);
+    let painter = ui.painter();
+    painter.rect(rect, 4.0, fill, edge, StrokeKind::Inside);
+    let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
+    painter.galley(text_at, galley, Color32::WHITE);
+    response
 }
 
 /// What the line under the Canvas formula says, and whether it is an error: what the running

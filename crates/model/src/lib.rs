@@ -83,11 +83,11 @@ pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, Replace
 pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
 pub use synapse::{
-    FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
-    FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, ValueInput,
-    ValueType,
+    Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
+    FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots,
+    Synapse, SynapsePin, ValueInput, ValueType,
 };
 pub use user_library::{Part, Saved, SavedKind, SavedPlugin, SavedSummary, UserLibrary};
 pub use vizlet::{

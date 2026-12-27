@@ -8,7 +8,7 @@
 use crate::color::Color;
 use crate::context::ValueType;
 use crate::error::EvalError;
-use crate::evaluate::Value;
+use crate::evaluate::{Halt, Value};
 
 /// A [`Value`] that owns its text.
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +123,14 @@ impl KeptSlot {
     /// The slot's value, or `None` where the Engram keeps its own.
     pub(crate) fn result(&self) -> Option<Value<'_>> {
         (!self.engram_value).then(|| self.value.as_value())
+    }
+
+    /// The value as a line below reads it (D73): one that failed fails what reads it.
+    pub(crate) fn read(&self) -> Result<Value<'_>, Halt> {
+        match self.failure {
+            Some(_) => Err(EvalError::LocalFailed.into()),
+            None => self.result().ok_or(Halt::KeepEngramValue),
+        }
     }
 
     /// Keeps `value`, reusing the text's buffer, and says whether the result changed.

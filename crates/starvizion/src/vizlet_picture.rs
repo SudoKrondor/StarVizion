@@ -57,6 +57,9 @@ pub struct DrawnEngram {
     /// Where its pivot is, and how it is turned and resized around that: the Kinesis of the Synapse
     /// it is wired into.
     pub place: Placement,
+    /// How far a copy is from there, in logical pixels right and down (D73). It is not turned nor
+    /// resized with `place`, and may go over the window's edge, where `place` stops.
+    pub offset: [f64; 2],
     /// What the Kineses of later Synapses did to the picture it is in.
     pub moved: Moved,
     /// The effects of those Kineses.
@@ -76,6 +79,7 @@ impl DrawnEngram {
             custom: CustomShape::of(&engram),
             engram,
             place: Placement::CENTRED,
+            offset: [0.0, 0.0],
             moved: Moved::NOT,
             effects: Effects::NONE,
             opacity: 1.0,
@@ -220,9 +224,22 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let place = &drawn.place;
     let [x, y] = drawn.moved.point([place.x, place.y]);
     let from_centre = Vec2::new(to_f32(x), to_f32(y)).clamp(-half, half);
-    let pivot_at = half.to_pos2() + from_centre;
+    // WHY: a later Kinesis turns and resizes the copies as one picture, so the space between them
+    // too; the way they are moved is in `from_centre` already.
+    let only_turned = Moved {
+        centre: [0.0, 0.0],
+        ..drawn.moved
+    };
+    let [x, y] = only_turned.point(drawn.offset);
+    let offset = Vec2::new(to_f32(x), to_f32(y));
+    let pivot_at = half.to_pos2() + from_centre + offset;
     let mut layer = layer(drawn, pivot_at)?;
-    place_text(&mut layer.primitive, drawn, pivot_at, half.x * 2.0);
+    place_text(
+        &mut layer.primitive,
+        drawn,
+        (pivot_at, offset.x),
+        half.x * 2.0,
+    );
     let turned = drawn.moved.after(&place.turn_and_scale());
     if !turned.keeps_shapes() {
         let axis = |[x, y]: [f64; 2]| Vec2::new(to_f32(x), to_f32(y));
@@ -242,7 +259,15 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
 ///
 /// With Scroll long lines on and no `WrapWidth` its lines do not wrap: one too long for the box goes
 /// by from one side of the window to the other.
-fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, pivot_at: Pos2, window: f32) {
+///
+/// `offset` of the pivot's X is how far this copy is from the others' place (D73): its box is worked
+/// out there, so every copy wraps alike, and goes with it over the window's edge.
+fn place_text(
+    primitive: &mut Primitive,
+    drawn: &DrawnEngram,
+    (pivot_at, offset): (Pos2, f32),
+    window: f32,
+) {
     let Primitive::Text {
         anchor,
         alignment,
@@ -258,7 +283,8 @@ fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, pivot_at: Pos2, wi
     if scale == 0.0 {
         return;
     }
-    let edges = text_box(drawn, pivot_at.x, *size * scale.abs(), window);
+    let (left, right) = text_box(drawn, pivot_at.x - offset, *size * scale.abs(), window);
+    let edges = (left + offset, right + offset);
     let unscaled = |x: f32| pivot_at.x + (x - pivot_at.x) / scale;
     let (one, other) = (unscaled(edges.0), unscaled(edges.1));
     let (left, right) = (one.min(other), one.max(other));

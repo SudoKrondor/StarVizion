@@ -1,11 +1,11 @@
 //! Evaluating a Synapse again and again allocates nothing, whether its parts succeed or fail,
 //! remember through `smooth()` and `rising()`, keep text, build text with `+` and `format()`, or
-//! run slots for several Engrams, one of them with a gradient and a missing setting (`docs/CODING_STANDARD.md`, Concurrency and the
+//! run slots for several Engrams and lines for a copy, one of them with a gradient and a missing setting (`docs/CODING_STANDARD.md`, Concurrency and the
 //! Render Loop).
 
 use starvizion_starcalc::{
-    Clock, Color, CompiledSynapse, EngramSettings, EngramValue, EvalError, FieldOwner, Outline,
-    ShapeFormula, SynapseBuilder, Value, ValueType, VizletSize,
+    Clock, Color, CompiledSynapse, CopyCount, CopyOf, CopyTarget, EngramSettings, EngramValue,
+    EvalError, FieldOwner, Outline, ShapeFormula, SynapseBuilder, Value, ValueType, VizletSize,
 };
 
 fn synapse() -> CompiledSynapse {
@@ -68,13 +68,27 @@ fn synapse() -> CompiledSynapse {
     ] {
         synapse.add_slot(field, source).unwrap();
     }
+    synapse.add_copies(CopyCount::new(3, 2).unwrap());
+    for (target, source) in [
+        (CopyTarget::Value("part"), "smooth(copy / copies, 5)"),
+        (CopyTarget::Field("Width"), "engram.Width * part"),
+        (CopyTarget::Field("Text"), "caption + format(column, 0)"),
+        (
+            CopyTarget::Number("OffsetX"),
+            "spread(row, rows, VizletWidth)",
+        ),
+        (CopyTarget::Number("OffsetY"), "part / zero"),
+    ] {
+        synapse.add_copy_line(target, source).unwrap();
+    }
     synapse.build()
 }
 
 #[test]
 fn repeated_evaluation_does_not_allocate() {
     let synapse = synapse();
-    let mut state = synapse.state(2);
+    let copy = |index| Some(CopyOf { block: 0, index });
+    let mut state = synapse.state_with_copies(&[copy(5), None]);
     let inputs = [
         Value::Number(0.25),
         Value::Number(0.0),
@@ -132,6 +146,12 @@ fn repeated_evaluation_does_not_allocate() {
     assert_eq!(state.slot_failure(1, 1), None, "the Engram has no Width");
     assert_eq!(state.slot(1, 2), None, "its gradient");
     assert_eq!(state.slot(1, 3), None, "it has no Text");
+    assert_eq!(state.copy_line(0, 2), Some(Value::Text("Speed3")));
+    assert_eq!(state.copy_line(0, 3), Some(Value::Number(75.0)));
+    assert_eq!(
+        state.copy_line_failure(0, 4),
+        Some(EvalError::DivisionByZero)
+    );
 }
 
 #[test]

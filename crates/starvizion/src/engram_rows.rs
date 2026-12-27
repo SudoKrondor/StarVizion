@@ -929,7 +929,8 @@ impl Switches {
         self.show_saying(ui, name, &tip);
     }
 
-    fn show_saying(&mut self, ui: &mut Ui, name: &str, tip: &str) {
+    /// The switch of `name`, saying `tip` when hovered.
+    pub fn show_saying(&mut self, ui: &mut Ui, name: &str, tip: &str) {
         let on = self.on.contains(name);
         let (rect, _) = ui.allocate_exact_size(SWITCH, Sense::hover());
         let response = ui.interact(rect, self.id.with(name), Sense::click());

@@ -2078,6 +2078,30 @@ may go past the Vizlet's edge.
 
 **Replaces:** `Plan-Synapse-Copies.md`, which was never built.
 
+**How it is built** (*2026-12-27, Refactor slice 20, Krondor approving the plan; the picks are ours, so Alan can change
+them*)
+
+- **On the node,** Copies is under the property rows, with its switch. Switched on, it has a button for each Engram plugged
+  straight in and for each word, the box, and a line that says what the box gives (`= 4 Ring, 5 × 3 Dot; Frame once`) or
+  the first mistake with its line number. Every mistake is in Problems. "Filled only" does not hide it, the node gets no
+  wider, and a long line scrolls. Typing takes effect at once. A Synapse saved to the Library keeps its switch and its text.
+- **Later copies are in front.** The copies of one Engram stay together, and the order of the Engrams does not change.
+- **`OffsetX` and `OffsetY`** are pixels, added after the stop at the Vizlet's edge. This Synapse's Kinesis moves the
+  copies together, and turns and scales each around its own pivot. A later Synapse's Kinesis moves, turns and scales them as
+  one picture, with the space between them. `PositionX` and `PositionY` are refused in the box, and so is `LeaveSameWay`:
+  copies leave together.
+- **A line of the box wins over the property row,** for the Engram it is under only. `engram.Width` there is the value as
+  it came in, not what the row made of it.
+- **Only what is switched on may differ.** A line for a property that is off says what to switch on, or to plug in.
+- **Lines of one's own,** such as `Part = copy / copies`, work for the lines below them under the same Engram. One that nothing
+  reads is an error, as it is most likely a mistyped property.
+- **The six words work only in the box,** and nothing else can have their names. `spread()` works in every formula.
+- **A mistake leaves out as little as it can:** a wrong count draws that Engram once, a wrong line leaves its property as it
+  is without the box, and a line that fails while it runs keeps the copy's last good value.
+- **Two Engrams of one name** are "Dot" and "Dot 2" in the box only. A new name is followed there, in the same step of Undo. The
+  block of an Engram taken out stays, with a mistake, until it is plugged in again or the block is deleted.
+- **An Engram that comes through another Synapse** cannot be copied by the later one; the copies made earlier go through it.
+
 ## D74. A NeuroNode takes any number of drawings
 
 *Alan, 2026-12-23 (plan 1.4, NeuroNode and Vizlet node).*

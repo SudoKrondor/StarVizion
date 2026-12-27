@@ -16,8 +16,8 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, Item, NodeId, PinId, Rgba, RowsView, Units,
-    ValueType,
+    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, Graph, Item, Library, NodeId, PinId, Rgba,
+    RowsView, Units, ValueType,
 };
 
 use super::{DraggedPiece, Edits, NameField, Viewer, collapse, synapse_at};
@@ -25,9 +25,10 @@ use crate::colour_picker::{self, Alpha};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
 };
+use crate::multiplier;
 use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
-use crate::plugins;
+use crate::plugins::{self, Plugins};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
 use crate::synapse_rows::{self, ListRow, NodeOf, NodeValue, Picks, PropertyRow, SizeRow};
 use crate::theme;
@@ -73,6 +74,24 @@ impl SynapseUi {
     /// from the node's corner.
     pub(super) fn header_piece(&self, model: NodeId) -> Option<Vec2> {
         self.draw_pieces.get(&model).copied()
+    }
+
+    /// What is wrong with the formulas of the Synapse at `model`, and what its Multiplier box gives.
+    pub(super) fn errors_of(
+        &mut self,
+        (graph, library, plugins): (&Graph, &Library, Plugins),
+        model: NodeId,
+    ) -> FormulaErrors {
+        let Some(synapse) = synapse_at(graph, library, model) else {
+            return FormulaErrors::default();
+        };
+        let engrams = synapse_rows::engrams_reaching(graph, model, library);
+        let straight = multiplier::straight_engrams(graph, model, library);
+        let plugged = synapse_rows::plugged_on(graph, model, library);
+        let read = plugins::inputs_of(graph, model, plugins);
+        self.errors
+            .errors(model, synapse, (&engrams, &straight), (plugged, &read))
+            .clone()
     }
 
     /// Whether the ƒ line of `field` on the Synapse at `model` is open. The Canvas one starts
@@ -223,16 +242,8 @@ impl Viewer<'_> {
     /// The formula errors of the Synapse at `model`, checked again only when it or its Engrams
     /// changed.
     fn errors(&mut self, model: NodeId) -> FormulaErrors {
-        let Some(synapse) = synapse_at(self.graph, self.library, model) else {
-            return FormulaErrors::default();
-        };
-        let engrams = synapse_rows::engrams_reaching(self.graph, model, self.library);
-        let plugged = synapse_rows::plugged_on(self.graph, model, self.library);
-        let read = plugins::inputs_of(self.graph, model, self.plugins);
-        self.synapse_ui
-            .errors
-            .errors(model, synapse, &engrams, (plugged, &read))
-            .clone()
+        let on = (&*self.graph, &*self.library, self.plugins);
+        self.synapse_ui.errors_of(on, model)
     }
 
     /// All of a Synapse's node under its title: the Synapse properties box, the Engram notches,
@@ -329,6 +340,7 @@ impl Viewer<'_> {
         if !view.rows.is_empty() {
             self.filled_only_button(ui, model, rows_view);
         }
+        self.copies(ui, model, &errors.copies);
         let rect = Rect::from_min_max(
             top - vec2(4.0, 2.0),
             pos2(top.x + self.body_width + 4.0, ui.cursor().min.y),

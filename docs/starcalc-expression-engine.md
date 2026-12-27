@@ -30,7 +30,11 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
   same name comes first. A name that is no option is refused with the options listed, and a text that is none of them fails
   when it runs (`EvalError::NotAnOption`). A Kinesis's `SlideFrom` is one too (*2026-12-27, Refactor slice 12*).
 - **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
-  `OffsetY`.
+  `OffsetY`. *Built 2026-12-27, Refactor slice 20 ([D73](DECISIONS.md#d73-copies-and-the-multiplier)):* until the Synapse
+  editor (slice 25) this text is only in the Multiplier box. A count is a plain number or `(across, down)`, 1 to 100 copies
+  in all. Under it each line runs once for every copy, with its own memory for `smooth()` and `rising()`, and reads what a
+  property row does, the six words and the lines above it. The words count from 1, across and then down; in `Dot * 4` there
+  is one row of four.
 - **A Path's points** can be formulas: `P5 = (0, Thickness * 10)`.
 - **The Engram's StarCalc area** (*built 2026-12-26, Refactor slice 23b; D76, "How the StarCalc area is built"*): a line per
   property of the Engram, its look included (`OutlineStyle = Dashed`, `Colour = #4FB3FF`, `Text = "Speed"`), a Line's
@@ -310,6 +314,7 @@ In addition to the standard math functions above, StarCalc provides:
 | `dark(colour, amount)` | A darker shade of a color: `amount` 0 leaves it unchanged, 1 is black |
 | `walkx(t, x1, y1, x2, y2, ...)` | The X of the place `t` of the way around these points, in straight lines and back to the first. Two or more points (*Refactor slice 22b, 2026-12-26*) |
 | `walky(t, x1, y1, x2, y2, ...)` | The Y of the same place |
+| `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, VizletWidth)` spaces columns over the Vizlet (*Refactor slice 20, 2026-12-27*) |
 
 *`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
 `rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula
@@ -345,7 +350,9 @@ that changed is redrawn (D21).
 
 ### Reserved Names
 
-`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is how far along the outline of a Custom formula shape a step is. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots.
+`width`, `height`, `centerX`, `centerY`, `aspectRatio`, `VizletWidth`, `VizletHeight`, `time`, `deltaTime`, `t`, `pi`, `e`, `true`, `false` cannot be used as input-binding or local names (locals too: *settled by Krondor, 2026-12-04, StarCalc slice 2*, following "Names are strict"). Function names cannot either. `t` is how far along the outline of a Custom formula shape a step is. `engram` is reserved too (*D33, 2026-12-06*): it starts the `engram.<name>` names in Synapse slots. So are `copy`, `copies`,
+`column`, `columns`, `row` and `rows` (*Refactor slice 20, 2026-12-27*), which have a value only in the Multiplier box; elsewhere they
+are an error that says so (`CompileErrorKind::OnlyInCopies`).
 
 ### Built-in Constants
 

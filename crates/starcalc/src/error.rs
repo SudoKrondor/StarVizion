@@ -193,6 +193,10 @@ pub enum CompileErrorKind {
     NotInEngram(String),
     /// A name in a custom shape's formula that is no setting, value or line above.
     UnknownInShape(String),
+    /// `copy`, `columns` or another word for copies outside the Multiplier box (D73).
+    OnlyInCopies(String),
+    /// A name in the Multiplier box that is no input, Variable or line above.
+    UnknownInCopies(String),
     /// A call with the wrong number of arguments.
     WrongArgumentCount {
         function: &'static str,
@@ -281,6 +285,17 @@ impl fmt::Display for CompileErrorKind {
                 f,
                 "`{name}` is not a setting, a value you added or a line above this one"
             ),
+            Self::OnlyInCopies(name) => write!(
+                f,
+                "`{name}` says which copy it is; it works only in the Multiplier box, under an \
+                 Engram"
+            ),
+            Self::UnknownInCopies(name) => {
+                write!(
+                    f,
+                    "`{name}` is not an input, a Variable or a line above this one"
+                )
+            }
             Self::WrongArgumentCount {
                 function,
                 expected,
@@ -481,6 +496,8 @@ pub enum SlotError {
     /// The slot drives a field that neither an Engram on the Synapse nor its Kinesis or Glia has.
     UnknownField(String),
     Compile(CompileError),
+    /// A line of the Multiplier box whose name is taken or cannot be one.
+    Name(NameError),
 }
 
 impl fmt::Display for SlotError {
@@ -488,6 +505,7 @@ impl fmt::Display for SlotError {
         match self {
             Self::UnknownField(name) => write!(f, "nothing on this Synapse has `{name}`"),
             Self::Compile(error) => error.fmt(f),
+            Self::Name(error) => error.fmt(f),
         }
     }
 }

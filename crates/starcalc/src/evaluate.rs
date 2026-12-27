@@ -11,9 +11,10 @@ use std::fmt::Write as _;
 use crate::color::Color;
 use crate::compile::Node;
 use crate::context::{ValueType, Variable};
+use crate::copies::CopyNumber;
 use crate::error::EvalError;
 use crate::functions::Function;
-use crate::kept::Kept;
+use crate::kept::{Kept, KeptSlot};
 use crate::parser::{BinaryOp, UnaryOp};
 
 /// A value an expression reads or produces. Text borrows from the expression, the frame or, for
@@ -77,6 +78,16 @@ pub(crate) struct Frame<'a> {
     pub(crate) delta_time: f64,
     /// `t`, set while a custom shape's outline is followed and `None` otherwise.
     pub(crate) sweep_parameter: Option<f64>,
+    /// Which copy a line of the Multiplier box is worked out for; `None` for anything else.
+    pub(crate) copy: Option<CopyFrame<'a>>,
+}
+
+/// What a line of the Multiplier box reads besides what a slot does.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CopyFrame<'a> {
+    pub(crate) number: CopyNumber,
+    /// What the lines above it gave this copy.
+    pub(crate) lines: &'a [KeptSlot],
 }
 
 /// What one expression's `smooth()` and `rising()` calls remember between evaluations: a slot for
@@ -139,6 +150,13 @@ pub(crate) fn evaluate<'a>(
     memory.text = text;
     written?;
     Ok(Value::Text(&memory.text))
+}
+
+/// The copy a line of the Multiplier box is worked out for.
+fn of_copy<'a>(frame: &Frame<'a>) -> CopyFrame<'a> {
+    frame
+        .copy
+        .expect("only a line of the box reads a copy, and it is evaluated with one")
 }
 
 /// The most decimals `format()` takes.
@@ -256,6 +274,12 @@ impl<'a> Evaluation<'_, 'a> {
                 Some(EngramValue::Gradient) => return Err(Halt::KeepEngramValue),
                 None => panic!("the frame has a value for every Engram field in the context"),
             },
+            Variable::Copy(word) => Value::Number(of_copy(frame).number.word(word)),
+            Variable::CopyLine(index) => of_copy(frame)
+                .lines
+                .get(index)
+                .expect("the frame has a value for every line above")
+                .read()?,
             Variable::Width => Value::Number(frame.width),
             Variable::Height => Value::Number(frame.height),
             Variable::Time => Value::Number(frame.time),
@@ -374,6 +398,10 @@ impl<'a> Evaluation<'_, 'a> {
             Function::LerpNumber => {
                 let [from, to, factor] = self.numbers(args)?;
                 from + (to - from) * factor
+            }
+            Function::Spread => {
+                let [which, how_many, distance] = self.numbers(args)?;
+                divide((which - (how_many + 1.0) / 2.0) * distance, how_many)?
             }
             Function::WalkX => self.walk(args, 0)?,
             Function::WalkY => self.walk(args, 1)?,
@@ -622,6 +650,7 @@ mod tests {
             time: 2.0,
             delta_time: 0.25,
             sweep_parameter: None,
+            copy: None,
         }
     }
 

@@ -14,8 +14,9 @@ use tracing::warn;
 
 use crate::compile::{CompiledExpr, Expect, ListSlot, compile, compile_with_options};
 use crate::context::{Context, ValueType, VizletSize};
+use crate::copies::{CopyCount, CopyNumber};
 use crate::error::{CompileError, EvalError, LocalError, NameError, SlotError};
-use crate::evaluate::{EngramValue, Frame, Halt, Memory, Value};
+use crate::evaluate::{CopyFrame, EngramValue, Frame, Halt, Memory, Value};
 use crate::kept::{Kept, KeptSlot, OwnedValue};
 use crate::lexer::FieldOwner;
 
@@ -29,6 +30,34 @@ pub struct SynapseBuilder {
     locals: Vec<Option<Local>>,
     outputs: Vec<Output>,
     slots: Vec<Slot>,
+    copies: Vec<(CompiledCopies, Context)>,
+}
+
+/// What the lines under an Engram of the Multiplier box work out for each of its copies (D73).
+#[derive(Debug, Clone)]
+struct CompiledCopies {
+    count: CopyCount,
+    lines: Vec<Slot>,
+}
+
+/// What a line of the Multiplier box gives a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyTarget<'a> {
+    /// A field, in the place of the Engram's own value and of what its slot gives.
+    Field(&'a str),
+    /// A number the caller gives a meaning, such as `OffsetX`.
+    Number(&'a str),
+    /// Any value, for the lines below to read.
+    Value(&'a str),
+}
+
+/// Which copy an Engram handed to [`CompiledSynapse::evaluate`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CopyOf {
+    /// The block of [`SynapseBuilder::add_copies`], in the order they were added.
+    pub block: usize,
+    /// Which copy, from 0.
+    pub index: u32,
 }
 
 /// A compiled local, named so a failure can be logged by its name.
@@ -55,8 +84,9 @@ struct Slot {
 
 #[derive(Debug, Clone)]
 struct CompiledSlot {
-    /// The Engram field the slot drives: where an Engram without it is left alone (D33).
-    field: usize,
+    /// The Engram field the slot drives: where an Engram without it is left alone (D33). `None` for
+    /// a line of the Multiplier box that drives none.
+    field: Option<usize>,
     expression: CompiledExpr,
     /// The options of a setting picked from a list, one of which it must give.
     options: Option<Vec<String>>,
@@ -75,6 +105,7 @@ impl SynapseBuilder {
             locals: Vec::new(),
             outputs: Vec::new(),
             slots: Vec::new(),
+            copies: Vec::new(),
         }
     }
 
@@ -205,7 +236,7 @@ impl SynapseBuilder {
     /// Returns a [`SlotError`] if no field is called `field` or `source` does not compile. The
     /// slot still keeps its position, and every Engram keeps its own value.
     pub fn add_slot(&mut self, field: &str, source: &str) -> Result<(), SlotError> {
-        let (compiled, result) = match self.compile_slot(field, source) {
+        let (compiled, result) = match compile_slot(&self.context, field, source) {
             Ok(compiled) => (Some(compiled), Ok(())),
             Err(error) => (None, Err(error)),
         };
@@ -216,21 +247,44 @@ impl SynapseBuilder {
         result
     }
 
-    fn compile_slot(&self, field: &str, source: &str) -> Result<CompiledSlot, SlotError> {
-        let (field_index, value_type) = self
-            .context
-            .find_driven_field(field)
-            .ok_or_else(|| SlotError::UnknownField(field.to_owned()))?;
-        let options = self.context.field_options(field_index);
-        let list = options.map(|options| ListSlot { field, options });
-        let expression =
-            compile_with_options(source, &self.context, Expect::Slot(value_type), list)
-                .map_err(SlotError::Compile)?;
-        Ok(CompiledSlot {
-            field: field_index,
-            expression,
-            options: options.map(<[String]>::to_vec),
-        })
+    /// Adds a block of the Multiplier box, `count` copies of one Engram, whose lines follow
+    /// ([`SynapseBuilder::add_copy_line`]). Returns its place, for [`CopyOf`]. Add every input,
+    /// local and field first.
+    pub fn add_copies(&mut self, count: CopyCount) -> usize {
+        let lines = Vec::new();
+        let copies = CompiledCopies { count, lines };
+        self.copies.push((copies, self.context.of_copies()));
+        self.copies.len() - 1
+    }
+
+    /// Adds a line to the last block, computed by `source` once for each copy. It reads what a slot
+    /// does, the words for copies (`copy`, `columns`) and the lines above it, and remembers
+    /// separately for each copy.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`SlotError`] if its name is refused or `source` does not compile. The line still
+    /// keeps its position and gives nothing.
+    ///
+    /// # Panics
+    ///
+    /// If there is no block.
+    pub fn add_copy_line(&mut self, target: CopyTarget, source: &str) -> Result<(), SlotError> {
+        let (copies, context) = self.copies.last_mut().expect("a block comes first");
+        let (CopyTarget::Field(name) | CopyTarget::Number(name) | CopyTarget::Value(name)) = target;
+        let (compiled, result) = match compile_copy_line(context, target, source) {
+            Ok(compiled) => (Some(compiled), Ok(())),
+            Err(error) => (None, Err(error)),
+        };
+        match &compiled {
+            Some(line) => context.add_copy_line(name, line.expression.result_type()),
+            None => context.add_copy_line("", ValueType::Number),
+        }
+        copies.lines.push(Slot {
+            name: name.to_owned(),
+            compiled,
+        });
+        result
     }
 
     pub fn build(self) -> CompiledSynapse {
@@ -240,8 +294,50 @@ impl SynapseBuilder {
             locals: self.locals,
             outputs: self.outputs,
             slots: self.slots,
+            copies: self.copies.into_iter().map(|(copies, _)| copies).collect(),
         }
     }
+}
+
+fn compile_slot(context: &Context, field: &str, source: &str) -> Result<CompiledSlot, SlotError> {
+    let (field_index, value_type) = context
+        .find_driven_field(field)
+        .ok_or_else(|| SlotError::UnknownField(field.to_owned()))?;
+    let options = context.field_options(field_index);
+    let list = options.map(|options| ListSlot { field, options });
+    let expression = compile_with_options(source, context, Expect::Slot(value_type), list)
+        .map_err(SlotError::Compile)?;
+    Ok(CompiledSlot {
+        field: Some(field_index),
+        expression,
+        options: options.map(<[String]>::to_vec),
+    })
+}
+
+fn compile_copy_line(
+    context: &Context,
+    target: CopyTarget,
+    source: &str,
+) -> Result<CompiledSlot, SlotError> {
+    let (name, expect) = match target {
+        CopyTarget::Field(name) => (name, None),
+        CopyTarget::Number(name) => (name, Some(Expect::Type(ValueType::Number))),
+        CopyTarget::Value(name) => {
+            context.check_new_name(name).map_err(SlotError::Name)?;
+            (name, Some(Expect::Any))
+        }
+    };
+    if context.find_copy_line(name).is_some() {
+        return Err(SlotError::Name(NameError::Duplicate(name.to_owned())));
+    }
+    let Some(expect) = expect else {
+        return compile_slot(context, name, source);
+    };
+    Ok(CompiledSlot {
+        field: None,
+        expression: compile(source, context, expect).map_err(SlotError::Compile)?,
+        options: None,
+    })
 }
 
 /// A Synapse's expressions, compiled once and ready to evaluate. A changed Synapse is built again,
@@ -253,6 +349,7 @@ pub struct CompiledSynapse {
     locals: Vec<Option<Local>>,
     outputs: Vec<Output>,
     slots: Vec<Slot>,
+    copies: Vec<CompiledCopies>,
 }
 
 /// `time` and `deltaTime` for one evaluation.
@@ -269,6 +366,17 @@ impl CompiledSynapse {
     /// evaluation: every output at its type's default, every slot leaving each Engram its own
     /// value, every `smooth()` and `rising()` on its first frame. This allocates, so make it once.
     pub fn state(&self, engram_count: usize) -> SynapseState {
+        self.state_with_copies(&vec![None; engram_count])
+    }
+
+    /// As [`CompiledSynapse::state`], for one Engram for each of `engrams`, which says which copy
+    /// it is, or `None` for one that is drawn once.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such block, or it has fewer copies.
+    pub fn state_with_copies(&self, engrams: &[Option<CopyOf>]) -> SynapseState {
+        let engram_count = engrams.len();
         let memory = |expression: Option<&CompiledExpr>| {
             expression.map_or_else(|| Memory::new(0, 0), CompiledExpr::memory)
         };
@@ -311,6 +419,28 @@ impl CompiledSynapse {
                     })
                 })
                 .collect(),
+            copies: engrams
+                .iter()
+                .map(|copy| copy.map(|copy| self.kept_copy(copy)))
+                .collect(),
+        }
+    }
+
+    fn kept_copy(&self, copy: CopyOf) -> KeptCopy {
+        let CompiledCopies { count, lines } = &self.copies[copy.block];
+        assert!(copy.index < count.total(), "one of the block's copies");
+        let memory = |line: &Slot| {
+            let expression = line.compiled.as_ref().map(|line| &line.expression);
+            expression.map_or_else(|| Memory::new(0, 0), CompiledExpr::memory)
+        };
+        KeptCopy {
+            block: copy.block,
+            number: CopyNumber {
+                index: copy.index,
+                count: *count,
+            },
+            lines: lines.iter().map(Slot::kept).collect(),
+            memories: lines.iter().map(memory).collect(),
         }
     }
 
@@ -323,9 +453,11 @@ impl CompiledSynapse {
             .outputs
             .iter()
             .filter_map(|output| output.expression.as_ref());
+        let lines = self.copies.iter().flat_map(|copies| &copies.lines);
         let slots = self
             .slots
             .iter()
+            .chain(lines)
             .filter_map(|slot| slot.compiled.as_ref())
             .map(|compiled| &compiled.expression);
         locals.chain(outputs).chain(slots).any(CompiledExpr::ticks)
@@ -377,7 +509,39 @@ impl CompiledSynapse {
         self.evaluate_locals(inputs, clock, size, state);
         let outputs_changed = self.evaluate_outputs(inputs, clock, size, state);
         let slots_changed = self.evaluate_slots(inputs, engrams, clock, size, state);
-        outputs_changed || slots_changed
+        let copies_changed = self.evaluate_copies(inputs, engrams, clock, size, state);
+        outputs_changed || slots_changed || copies_changed
+    }
+
+    /// Every line of the Multiplier box, top to bottom, for each Engram that is a copy.
+    fn evaluate_copies(
+        &self,
+        inputs: &[Value<'_>],
+        engrams: &[EngramValue<'_>],
+        clock: Clock,
+        size: VizletSize,
+        state: &mut SynapseState,
+    ) -> bool {
+        let SynapseState { locals, copies, .. } = state;
+        let field_count = self.engram_field_count;
+        let mut changed = false;
+        for (engram, copy) in copies.iter_mut().enumerate() {
+            let Some(copy) = copy else { continue };
+            let lines = &self.copies[copy.block].lines;
+            for (at, (line, memory)) in lines.iter().zip(&mut copy.memories).enumerate() {
+                let (above, from_here) = copy.lines.split_at_mut(at);
+                let frame = Frame {
+                    engram: &engrams[engram * field_count..(engram + 1) * field_count],
+                    copy: Some(CopyFrame {
+                        number: copy.number,
+                        lines: above,
+                    }),
+                    ..frame(inputs, locals, clock, size)
+                };
+                changed |= line.run(engram, &frame, &mut from_here[0], memory);
+            }
+        }
+        changed
     }
 
     fn evaluate_locals(
@@ -509,7 +673,8 @@ impl Slot {
         };
         // WHY: a slot driving a setting reaches only the Engrams whose shape has that setting;
         // the others ignore it (D33).
-        if frame.engram[compiled.field] == EngramValue::Missing {
+        let missing = |field: usize| frame.engram[field] == EngramValue::Missing;
+        if compiled.field.is_some_and(missing) {
             return kept.keep_engram_value();
         }
         let given = compiled.expression.evaluate(frame, memory);
@@ -563,6 +728,7 @@ fn frame<'a>(
         time: clock.time,
         delta_time: clock.delta_time,
         sweep_parameter: None,
+        copy: None,
     }
 }
 
@@ -581,6 +747,17 @@ pub struct SynapseState {
     slots: Vec<KeptSlot>,
     /// Laid out as `slots`: each Engram's slots remember separately (D41).
     slot_memories: Vec<Memory>,
+    /// For each Engram, which copy it is and what the lines of the Multiplier box gave it.
+    copies: Vec<Option<KeptCopy>>,
+}
+
+/// What is kept for one copy of an Engram.
+#[derive(Debug, Clone)]
+struct KeptCopy {
+    block: usize,
+    number: CopyNumber,
+    lines: Vec<KeptSlot>,
+    memories: Vec<Memory>,
 }
 
 impl SynapseState {
@@ -626,6 +803,29 @@ impl SynapseState {
     /// If there is no such Engram or slot.
     pub fn slot(&self, engram: usize, slot: usize) -> Option<Value<'_>> {
         self.kept_slot(engram, slot).result()
+    }
+
+    /// The line at `line` of its block, for the Engram at `engram`, which is a copy: as
+    /// [`SynapseState::slot`], with `None` where the line gives nothing.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such Engram or line, or the Engram is not a copy.
+    pub fn copy_line(&self, engram: usize, line: usize) -> Option<Value<'_>> {
+        self.kept_copy(engram).lines[line].result()
+    }
+
+    /// Why the line at `line` failed its latest evaluation for the Engram at `engram`, if it did.
+    ///
+    /// # Panics
+    ///
+    /// As [`SynapseState::copy_line`].
+    pub fn copy_line_failure(&self, engram: usize, line: usize) -> Option<EvalError> {
+        self.kept_copy(engram).lines[line].failure
+    }
+
+    fn kept_copy(&self, engram: usize) -> &KeptCopy {
+        self.copies[engram].as_ref().expect("the Engram is a copy")
     }
 
     /// Why the slot at `slot` failed its latest evaluation for the Engram at `engram`, if it did:
@@ -1353,5 +1553,154 @@ mod tests {
         fn enter(&self, _: &span::Id) {}
 
         fn exit(&self, _: &span::Id) {}
+    }
+
+    /// `builder()` with an Engram that has a Width, and one block of `count` copies with `lines`.
+    fn copied(count: CopyCount, lines: &[(CopyTarget, &str)]) -> CompiledSynapse {
+        let mut synapse = builder();
+        synapse
+            .add_field(FieldOwner::Engram, "Width", Number)
+            .unwrap();
+        synapse.add_copies(count);
+        for (target, source) in lines {
+            synapse.add_copy_line(*target, source).unwrap();
+        }
+        synapse.build()
+    }
+
+    fn all_copies(count: CopyCount) -> Vec<Option<CopyOf>> {
+        (0..count.total())
+            .map(|index| Some(CopyOf { block: 0, index }))
+            .collect()
+    }
+
+    fn numbers_of(state: &SynapseState, copies: usize, line: usize) -> Vec<f64> {
+        (0..copies)
+            .map(|copy| match state.copy_line(copy, line) {
+                Some(Value::Number(number)) => number,
+                other => panic!("{other:?} is no number"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_line_of_the_box_runs_once_for_each_copy_and_reads_the_lines_above() {
+        let count = CopyCount::new(4, 1).unwrap();
+        let synapse = copied(
+            count,
+            &[
+                (CopyTarget::Value("Part"), "copy / copies"),
+                (CopyTarget::Field("Width"), "VizletWidth * Part"),
+                (CopyTarget::Number("OffsetX"), "engram.Width + Width"),
+            ],
+        );
+        let mut state = synapse.state_with_copies(&all_copies(count));
+        let engrams = [EngramValue::Value(Value::Number(10.0)); 4];
+
+        assert!(synapse.evaluate(&inputs(0.0, 0.0, false), &engrams, STILL, SIZE, &mut state));
+
+        assert_eq!(numbers_of(&state, 4, 1), [75.0, 150.0, 225.0, 300.0]);
+        assert_eq!(numbers_of(&state, 4, 2), [85.0, 160.0, 235.0, 310.0]);
+        assert!(!synapse.evaluate(&inputs(0.0, 0.0, false), &engrams, STILL, SIZE, &mut state));
+    }
+
+    #[test]
+    fn a_grid_is_spread_evenly_around_the_middle() {
+        let count = CopyCount::new(3, 2).unwrap();
+        let synapse = copied(
+            count,
+            &[
+                (
+                    CopyTarget::Number("OffsetX"),
+                    "spread(column, columns, VizletWidth)",
+                ),
+                (
+                    CopyTarget::Number("OffsetY"),
+                    "spread(row, rows, VizletHeight)",
+                ),
+            ],
+        );
+        let mut state = synapse.state_with_copies(&all_copies(count));
+        let engrams = [EngramValue::Missing; 6];
+        synapse.evaluate(&inputs(0.0, 0.0, false), &engrams, STILL, SIZE, &mut state);
+        assert_eq!(
+            numbers_of(&state, 6, 0),
+            [-100.0, 0.0, 100.0, -100.0, 0.0, 100.0]
+        );
+        assert_eq!(
+            numbers_of(&state, 6, 1),
+            [-50.0, -50.0, -50.0, 50.0, 50.0, 50.0]
+        );
+    }
+
+    #[test]
+    fn each_copy_remembers_on_its_own_and_one_failing_leaves_the_others() {
+        let count = CopyCount::new(2, 1).unwrap();
+        let synapse = copied(
+            count,
+            &[
+                (CopyTarget::Number("OffsetX"), "smooth(a * copy, 1)"),
+                (CopyTarget::Number("OffsetY"), "1 / (copy - b)"),
+            ],
+        );
+        assert!(synapse.ticks());
+        let mut state = synapse.state_with_copies(&all_copies(count));
+        let engrams = [EngramValue::Missing; 2];
+        let clock = Clock {
+            time: 0.0,
+            delta_time: 0.1,
+        };
+        synapse.evaluate(&inputs(1.0, 0.0, false), &engrams, clock, SIZE, &mut state);
+        synapse.evaluate(&inputs(2.0, 1.0, false), &engrams, clock, SIZE, &mut state);
+
+        let smoothed = numbers_of(&state, 2, 0);
+        assert!((smoothed[1] - 2.0 * smoothed[0]).abs() < 1e-9);
+        assert!(smoothed[0] > 1.0 && smoothed[0] < 2.0);
+        assert_eq!(
+            state.copy_line_failure(0, 1),
+            Some(EvalError::DivisionByZero)
+        );
+        assert_eq!(state.copy_line_failure(1, 1), None);
+        assert_eq!(numbers_of(&state, 2, 1), [1.0, 1.0], "the last good one");
+    }
+
+    #[test]
+    fn words_for_copies_work_only_in_the_box() {
+        let mut synapse = builder();
+        let error = synapse.add_local("part", "copy / 2").unwrap_err();
+        assert!(error.to_string().contains("only in the Multiplier box"));
+        let error = synapse.add_input("rows", Number).unwrap_err();
+        assert_eq!(error, NameError::Reserved("rows".to_owned()));
+        assert!(synapse.add_local("even", "spread(1, 2, 100)").is_ok());
+    }
+
+    #[test]
+    fn a_line_is_refused_when_its_name_is_taken_and_a_later_one_is_not_known_yet() {
+        let mut synapse = builder();
+        synapse.add_copies(CopyCount::new(2, 1).unwrap());
+        let refused = [
+            (CopyTarget::Value("a"), "1"),
+            (CopyTarget::Value("copy"), "1"),
+            (CopyTarget::Field("Width"), "1"),
+            (CopyTarget::Number("OffsetX"), "later"),
+        ];
+        for (target, source) in refused {
+            assert!(synapse.add_copy_line(target, source).is_err(), "{target:?}");
+        }
+        assert!(
+            synapse
+                .add_copy_line(CopyTarget::Value("later"), "1")
+                .is_ok()
+        );
+        assert!(
+            synapse
+                .add_copy_line(CopyTarget::Value("later"), "1")
+                .is_err()
+        );
+        assert!(
+            synapse
+                .add_copy_line(CopyTarget::Number("OffsetX"), "later")
+                .is_ok()
+        );
     }
 }

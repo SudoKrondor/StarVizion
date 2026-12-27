@@ -17,6 +17,7 @@
 
 mod canvas_row;
 mod collapse;
+pub mod copies_box;
 mod device_match;
 mod device_node;
 pub mod engram_editor;
@@ -76,6 +77,7 @@ use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
 use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
+use copies_box::DraggedCopy;
 use device_match::DeviceUi;
 use engram_editor::{EngramEditor, Group, Tile};
 use find::Finding;
@@ -671,7 +673,7 @@ impl GraphEditor {
                             None
                         }
                         Source::Node(node) => {
-                            let check = &mut self.synapse_check;
+                            let check = (&mut self.synapse_check, &mut document.synapse_ui);
                             let panel = (signals, names, fonts);
                             edit_node(ui, (vizlet, node), library, panel, (check, plugins))
                         }
@@ -1316,6 +1318,10 @@ impl Document {
             (egui::DragAndDrop::payload::<DraggedItem>(ui.ctx()), hover)
         {
             pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
+        } else if let (Some(dragged), Some(at)) =
+            (egui::DragAndDrop::payload::<DraggedCopy>(ui.ctx()), hover)
+        {
+            pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
         }
         let released = ui.input(|input| input.pointer.any_released());
         // WHY: asked first, as `take_payload` clears what is dragged also when it is a card.
@@ -1432,7 +1438,7 @@ fn edit_node(
     (vizlet, node): (&Vizlet, NodeId),
     library: &Library,
     (signals, names, fonts): (&SignalTable, &mut DeviceNames, &SystemFonts),
-    (synapse_check, plugins): (&mut CheckCache, Plugins),
+    ((synapse_check, synapse_ui), plugins): ((&mut CheckCache, &mut SynapseUi), Plugins),
 ) -> Option<Item> {
     let graph = &vizlet.graph;
     let kind = &graph.node(node)?.kind;
@@ -1472,7 +1478,8 @@ fn edit_node(
             let read = plugins::inputs_of(graph, node, plugins);
             let check = synapse_check.check(before, fields, read);
             let plugged = (kinesis.as_mut(), glia);
-            node_panel::synapse(ui, &mut synapse, plugged, check, &taken, size);
+            let copies = synapse_ui.errors_of((graph, library, plugins), node).copies;
+            node_panel::synapse(ui, &mut synapse, plugged, (check, &copies), &taken, size);
             // WHY: only a click on Fit / Pixels changes the Kinesis, and one click changes one
             // thing.
             if kinesis.as_ref() != kinesis_before {
@@ -5584,9 +5591,12 @@ mod tests {
     /// NeuroNode on the Vizlet's, and those nodes.
     fn one_of_each_kind() -> (Bench, Vec<Source>) {
         let mut bench = Bench::new();
-        let [synapse, engram, neuronode, _] = bench_nodes(&bench);
+        let [synapse, engram, neuronode, spare] = bench_nodes(&bench);
         plug_engram(&mut bench, synapse);
         let graph = &mut bench.document.vizlet.graph;
+        // WHY: out of the way, or it is under the corner of the Synapse looked at.
+        let away = GraphPosition { x: -4000.0, y: 0.0 };
+        graph.move_node(spare, away).unwrap();
         let device = graph
             .add_node(
                 NodeKind::Device(stick()),

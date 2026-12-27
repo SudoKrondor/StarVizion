@@ -11,7 +11,7 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_LEAVE_SAME_WAY,
+    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_LEAVE_SAME_WAY,
     GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode,
     NeuroNodeMode, NodeId, NodeKind, Paint, PluginNode, Port, Rgba, SignalKind, Slots, Synapse,
     Vizlet,
@@ -24,8 +24,9 @@ use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place};
 use crate::fonts::SystemFonts;
 use crate::glia_rows::GliaRows;
-use crate::graph_editor::{plugin_node, units_button};
+use crate::graph_editor::{copies_box, plugin_node, units_button};
 use crate::kinesis_rows::KinesisRows;
+use crate::multiplier::Status;
 use crate::plugins::Plugin;
 use crate::signal_table::SignalTable;
 use crate::synapse_check::{
@@ -139,7 +140,8 @@ pub fn plugin(ui: &mut Ui, node: &mut PluginNode, plugin: Option<&dyn Plugin>, p
 }
 
 /// A Synapse: its name, its Variables and, when it takes an Engram, what it changes.
-/// `check` holds the errors of the Synapse as it was before this frame's edit, and `taken` the
+/// `check` holds the errors of the Synapse as it was before this frame's edit, `copies` what its
+/// Multiplier box gives, and `taken` the
 /// properties its Kinesis and its Engrams let it change ([`properties_taken`]). `kinesis`
 /// is the one plugged in, whose Fit or Pixels is changed here too, and `glia` the Glia plugged in.
 /// `size` is the Vizlet's.
@@ -147,7 +149,7 @@ pub fn synapse(
     ui: &mut Ui,
     synapse: &mut Synapse,
     (kinesis, glia): (Option<&mut Kinesis>, Option<&Glia>),
-    check: &SynapseCheck,
+    (check, copies): (&SynapseCheck, &Status),
     taken: &[String],
     size: VizletSize,
 ) {
@@ -174,6 +176,9 @@ pub fn synapse(
             kinesis_slots(ui, &mut synapse.slots, kinesis, check, size);
             glia_slots(ui, &mut synapse.slots, glia, check);
             slots(ui, &mut synapse.slots, taken, check)
+        });
+        section(ui, "COPIES", |ui| {
+            copies_section(ui, &mut synapse.copies, copies)
         });
     }
 }
@@ -414,6 +419,20 @@ pub fn drawing_names(graph: &Graph, node: NodeId, library: &Library) -> Vec<Stri
         .drawings(node)
         .map(|from| graph.label(from.node, library))
         .collect()
+}
+
+/// The switch of Copies and, while it is on, the Multiplier box, as on the node (D73).
+fn copies_section(ui: &mut Ui, copies: &mut Copies, status: &Status) {
+    ui.horizontal(|ui| {
+        if copies_box::switch(ui, Id::unique("panel_copies"), copies.on) {
+            copies.on = !copies.on;
+        }
+        ui.label("Draw an Engram several times");
+    });
+    if copies.on {
+        copies_box::text_box(ui, Id::unique("panel_multiplier_box"), &mut copies.text);
+    }
+    copies_box::status_line(ui, status);
 }
 
 fn variables(ui: &mut Ui, synapse: &mut Synapse, check: &SynapseCheck) {

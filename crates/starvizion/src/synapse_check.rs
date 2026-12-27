@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
+    Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_GLOW, FIELD_LEAVE_SAME_WAY, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT,
     FIELD_VISIBLE, GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES,
@@ -17,6 +17,8 @@ use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
     NameError, SlotError, SynapseBuilder, compile,
 };
+
+use crate::multiplier::{LineError, Plan, Status};
 
 /// What is wrong with each part of one Synapse, in the order the Synapse lists them; `None` where
 /// nothing is.
@@ -28,6 +30,8 @@ pub struct SynapseCheck {
     pub locals: Vec<Option<LocalError>>,
     /// The filled slots, in the order of [`filled_slots`].
     pub slots: Vec<Option<SlotError>>,
+    /// The lines of the Multiplier box that are wrong, top to bottom.
+    pub copies: Vec<LineError>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -310,6 +314,8 @@ pub fn engram_takes(field: &str, engram: &Engram, plugged: PluggedNodes) -> bool
 pub struct FormulaErrors {
     /// The rows, by the field they drive.
     pub fields: HashSet<String>,
+    /// What the line under the Multiplier box says.
+    pub copies: Status,
 }
 
 /// Checks the formulas of `synapse` against its Kinesis, its plugins' items and the Engrams
@@ -339,6 +345,19 @@ pub fn formula_errors(
     errors
 }
 
+/// What the line under the Multiplier box of `synapse` says, `reaching` being every Engram that
+/// comes in and `straight` those plugged straight in.
+fn copies_status(
+    synapse: &Synapse,
+    (reaching, straight): (&[&Engram], &[&Engram]),
+    (plugged, plugins): (PluggedNodes, &[PluginInput]),
+) -> Status {
+    let plan = Plan::of(&synapse.copies, straight, plugged);
+    let fields = engram_fields(reaching.iter().copied(), plugged);
+    let (_, check) = build_with_copies(synapse, &fields, plugins, &plan);
+    plan.status(&synapse.copies, straight, &check.copies)
+}
+
 /// The formula errors of each Synapse node shown, kept until the Synapse, its Engrams, its Kinesis
 /// or its Glia change, so a graph is not compiled again every frame.
 #[derive(Debug, Default)]
@@ -351,6 +370,8 @@ pub struct ErrorCache {
 struct Checked {
     synapse: Synapse,
     engrams: Vec<Engram>,
+    /// Those plugged straight in.
+    straight: Vec<EngramId>,
     kinesis: Option<Kinesis>,
     glia: Option<Glia>,
     plugins: Vec<PluginInput>,
@@ -362,9 +383,10 @@ impl ErrorCache {
         &mut self,
         node: NodeId,
         synapse: &Synapse,
-        engrams: &[&Engram],
+        (engrams, straight): (&[&Engram], &[&Engram]),
         (plugged, plugins): (PluggedNodes, &[PluginInput]),
     ) -> &FormulaErrors {
+        let straight_ids = || straight.iter().map(|engram| engram.id());
         let stale = self.checked.get(&node).is_none_or(|with| {
             with.synapse != *synapse
                 || with.kinesis.as_ref() != plugged.kinesis
@@ -372,15 +394,22 @@ impl ErrorCache {
                 || with.plugins != plugins
                 || with.engrams.len() != engrams.len()
                 || with.engrams.iter().zip(engrams).any(|(a, b)| a != *b)
+                || !with.straight.iter().copied().eq(straight_ids())
         });
         if stale {
+            let nodes = (plugged, plugins);
+            let errors = FormulaErrors {
+                copies: copies_status(synapse, (engrams, straight), nodes),
+                ..formula_errors(synapse, engrams, nodes)
+            };
             let checked = Checked {
+                straight: straight_ids().collect(),
                 synapse: synapse.clone(),
                 engrams: engrams.iter().map(|engram| (*engram).clone()).collect(),
                 kinesis: plugged.kinesis.cloned(),
                 glia: plugged.glia.cloned(),
                 plugins: plugins.to_vec(),
-                errors: formula_errors(synapse, engrams, (plugged, plugins)),
+                errors,
             };
             self.checked.insert(node, checked);
         }
@@ -409,11 +438,21 @@ pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
 
 /// Compiles a Synapse whose Object pins take Engrams with `fields`, and that reads the plugin items
 /// `plugins` after its own inputs. A part that is refused is left out and its error reported; the
-/// rest still runs.
+/// rest still runs. The Multiplier box is left out ([`build_with_copies`]).
 pub fn build(
     synapse: &Synapse,
     fields: &[EngramField],
     plugins: &[PluginInput],
+) -> (CompiledSynapse, SynapseCheck) {
+    build_with_copies(synapse, fields, plugins, &Plan::default())
+}
+
+/// As [`build`], with the copies `plan` reads in the Multiplier box, a block for each of its own.
+pub fn build_with_copies(
+    synapse: &Synapse,
+    fields: &[EngramField],
+    plugins: &[PluginInput],
+    plan: &Plan,
 ) -> (CompiledSynapse, SynapseCheck) {
     let mut builder = SynapseBuilder::new();
     let inputs = synapse
@@ -463,6 +502,7 @@ pub fn build(
         plugins,
         locals,
         slots,
+        copies: plan.compile(&mut builder),
     };
     (builder.build(), check)
 }

@@ -39,6 +39,7 @@ use crate::history::{Doing, Gestures, History, Way};
 use crate::input_sources::{self, InputSourcesState};
 use crate::library_panel::LibraryPanel;
 use crate::library_view::{LibraryAction, LibraryView};
+use crate::multiplier;
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
@@ -486,9 +487,20 @@ impl StarVizionApp {
             .filter_map(|item| self.library.vizlet_of(item))
             .collect();
         for id in vizlets {
-            let Some(whole) = self.library.whole_vizlet(id) else {
+            let Some(mut whole) = self.library.whole_vizlet(id) else {
                 continue;
             };
+            // WHY: here, so that every way to rename an Engram or to plug one in is followed, and in
+            // the same step of Undo.
+            let before = self.history.known(id);
+            let follow = before.map(|before| multiplier::follow_names(before, &whole));
+            for synapse in follow.unwrap_or_default() {
+                let mut old = whole.synapses.iter_mut();
+                if let Some(old) = old.find(|old| old.id() == synapse.id()) {
+                    old.clone_from(&synapse);
+                }
+                self.library.insert_synapse(synapse);
+            }
             if let Ok(autosave) = &self.autosave {
                 autosave.vizlet_changed(whole.clone());
             }
@@ -3019,5 +3031,55 @@ mod tests {
         assert_eq!(now(&bench).sizes(), Some([50.0, 50.0]));
         bench.undo();
         assert_eq!(now(&bench).sizes(), Some([20.0, 20.0]));
+    }
+
+    #[test]
+    fn a_renamed_engram_is_followed_in_the_multiplier_box_in_one_step_of_undo() {
+        let mut bench = Bench::new("copies-rename");
+        let id = bench.vizlet();
+        let app = &mut bench.app;
+        let mut synapse = starvizion_model::Synapse::new("Copying");
+        let pin = synapse.add_object();
+        synapse.copies.text = "Dot * 4\n  Width = 40 * copy".to_owned();
+        let preset = starvizion_model::Preset::named("Circle").unwrap();
+        let look = starvizion_model::Look::solid(starvizion_model::Rgba::WHITE);
+        let mut dot = starvizion_model::Engram::new("Dot", preset, look);
+        app.library.insert_synapse(synapse.clone());
+        app.library.insert_engram(dot.clone());
+        let mut vizlet = app.library.vizlet(id).unwrap().clone();
+        let mut add = |kind| {
+            let at = GraphPosition::default();
+            vizlet.graph.add_node(kind, at, &app.library).unwrap()
+        };
+        let engram = add(starvizion_model::NodeKind::Engram(dot.id()));
+        let node = add(starvizion_model::NodeKind::Synapse(synapse.id()));
+        let end = |node, port| starvizion_model::Endpoint { node, port };
+        let to = end(node, starvizion_model::Port::Pin(pin));
+        let from = end(engram, starvizion_model::Port::Fixed);
+        vizlet.graph.connect(from, to, &app.library).unwrap();
+        app.library.insert_vizlet(vizlet.clone());
+        app.graph_editor.vizlet_changed(&vizlet);
+        app.gestures.single();
+        app.library_changed(vec![Item::Vizlet(vizlet)], By::User);
+
+        dot.name = "Range Ring".to_owned();
+        app.library.insert_engram(dot.clone());
+        app.gestures.single();
+        app.library_changed(vec![Item::Engram(dot.clone())], By::User);
+
+        let text = |app: &StarVizionApp| {
+            app.library
+                .synapse(synapse.id())
+                .unwrap()
+                .copies
+                .text
+                .clone()
+        };
+        assert_eq!(text(app), "Range Ring * 4\n  Width = 40 * copy");
+        app.go(Way::Undo);
+        assert_eq!(text(app), "Dot * 4\n  Width = 40 * copy");
+        assert_eq!(app.library.engram(dot.id()).unwrap().name, "Dot");
+        app.go(Way::Redo);
+        assert_eq!(text(app), "Range Ring * 4\n  Width = 40 * copy");
     }
 }

@@ -63,6 +63,7 @@ impl EngramFormula {
             time: 0.0,
             delta_time: 0.0,
             sweep_parameter: None,
+            copy: None,
         };
         match self.0.evaluate(&frame, &mut self.0.memory()) {
             Ok(Value::Number(number)) => Ok(number),

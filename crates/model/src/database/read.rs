@@ -14,7 +14,7 @@ use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
 use crate::graph::NodeId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
-use crate::synapse::PinId;
+use crate::synapse::{Copies, PinId};
 use crate::{
     CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint,
     Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition,
@@ -573,8 +573,14 @@ impl Place<'_> {
             })
         })?;
         let slots = self.slots()?;
-        let columns = "SELECT next_pin FROM synapses";
-        let next_pin = self.one(columns, "node", |row| Ok(row.get(0)?))?;
+        let columns = "SELECT next_pin, copies_on, copies_text FROM synapses";
+        let (next_pin, copies) = self.one(columns, "node", |row| {
+            let copies = Copies {
+                on: row.get(1)?,
+                text: row.get(2)?,
+            };
+            Ok((row.get(0)?, copies))
+        })?;
         Ok(Synapse {
             id,
             name: name.to_owned(),
@@ -582,6 +588,7 @@ impl Place<'_> {
             objects,
             locals,
             slots,
+            copies,
             next_pin,
         })
     }

@@ -28,18 +28,21 @@ pub fn shape_lines(source: &str) -> impl Iterator<Item = Result<ShapeLine<'_>, u
     lines
         .map(|(index, line)| (index, line.trim()))
         .filter(|(_, line)| !line.is_empty())
-        .map(|(index, line)| {
-            let (name, expression) = line.split_once('=').ok_or(index)?;
-            let name = name.trim_end();
-            if !lexer::is_name(name) || expression.starts_with('=') {
-                return Err(index);
-            }
-            Ok(ShapeLine {
-                index,
-                name,
-                expression: expression.trim(),
-            })
-        })
+        .map(|(index, line)| line_of(index, line).ok_or(index))
+}
+
+/// `line`, the one at `index`, taken apart; `None` if it is not `name = something`.
+pub(crate) fn line_of(index: usize, line: &str) -> Option<ShapeLine<'_>> {
+    let (name, expression) = line.split_once('=')?;
+    let name = name.trim_end();
+    if !lexer::is_name(name) || expression.starts_with('=') {
+        return None;
+    }
+    Some(ShapeLine {
+        index,
+        name,
+        expression: expression.trim(),
+    })
 }
 
 /// A custom shape's formula, compiled.
@@ -216,6 +219,7 @@ impl ShapeFormula {
                     time: 0.0,
                     delta_time: 0.0,
                     sweep_parameter: Some(t),
+                    copy: None,
                 };
                 let value = match compiled.evaluate(&frame, &mut compiled.memory()) {
                     Ok(Value::Number(number)) => OwnedValue::Number(number),

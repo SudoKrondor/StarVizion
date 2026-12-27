@@ -409,6 +409,13 @@ The text below describes what slice 3 built; where it differs, the list above ho
   red, or "Switch the Vizlet on to see what this gives".
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
+- **Copies,** under that, once an Engram is plugged in (*2026-12-27, Refactor slice 20;
+  [D73](DECISIONS.md#d73-copies-and-the-multiplier)*): a switch, and with it on the **Multiplier box**. A button for each Engram is
+  dragged into the box or double-clicked, which starts a block, `Dot * 4`, with the 4 selected to type over. The buttons
+  of the words (`copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread`) go where they are let go, or to the cursor
+  with a double-click. Enter starts the next line two spaces in. Under the box is what it gives, or the first mistake in
+  red with its line number. Switched off with text in it, it says "off, the box is kept". Selected Node has the switch and the
+  box under COPIES, without the buttons.
 - **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here", then the Glia or
   "drop a Glia here" (*slice 15a*), then the plugins or "drop a Plugin here". A Kinesis's and a Glia's notch have a × that
   unplugs it.

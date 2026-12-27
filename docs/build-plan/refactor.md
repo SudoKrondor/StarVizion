@@ -193,6 +193,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/engram_formulas.rs` | `EngramFormulas::reads`, through other formulas too, and `is_wrong` | 23f |
 | `crates/starvizion/src/engram_rows.rs`, `number_box.rs` | `EngramRows::chain`, `paint_chain`; `show_following`: a box that is only shown | 23f |
 | `crates/starvizion/src/engram_starcalc.rs`, `starcalc_area.rs` | `size_line`, `with_sizes`, `Typed::text`: only the changed line of a locked size counts, and the other follows; `keep_cursor` | 23f |
+| `crates/starcalc/src/copies.rs` | The text of the Multiplier box: `copy_blocks`, `CopyBlock`, `CopyCount`, `MOST_COPIES`, its mistakes (`CopiesErrorKind`); `rename_copied`, `rename_in_copies` | 20 |
+| `crates/starcalc/src/synapse.rs`, `context.rs`, `functions.rs` | `SynapseBuilder::add_copies` and `add_copy_line`, `CopyTarget`, `CopyOf`, `CompiledSynapse::state_with_copies`, `SynapseState::copy_line`: lines run once for each copy; the six reserved words; `spread()` | 20 |
+| `crates/model/src/synapse.rs`, `database/upgrades/0021__copies.sql` | `Copies`: the switch and the text | 20 |
+| `crates/starvizion/src/multiplier.rs` | `Plan`: what each line gives its Engram, or what is wrong with it; `Status`; `box_names`, `follow_names`; what a button writes (`with_block`, `with_word`), `indented` | 20 |
+| `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `with_copies`: a copied Engram comes in once for each copy; `Step::copies_failures`; `DrawnEngram::offset` | 20 |
+| `crates/starvizion/src/graph_editor/copies_box.rs`, `node_panel.rs` | Copies on the node and in Selected Node; `canvas_row::piece_button`, shared with the plugins' items | 20 |
 
 ## Open questions
 
@@ -241,6 +247,40 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 20 built. Krondor approved the sources, four places where the docs disagreed, and nine picks. fmt, clippy and
+  all tests pass, but for one test that fails now and then and did before (below). Nobody has looked at Copies on a screen.
+  - **Tell Alan before starting this build:** the database is upgraded (0021, two new columns), and an older build cannot open it
+    afterwards. Copies are off on every Synapse made before.
+  - Decided: "How it is built" under [D73](../DECISIONS.md#d73-copies-and-the-multiplier), all **(ours)** for Alan to change;
+    `starcalc-expression-engine.md`, `signals-and-synapses.md` and `ui-layout.md` follow it.
+  - **New reserved names:** `copy`, `copies`, `column`, `columns`, `row` and `rows`. A Variable, or a line of a custom shape, with one
+    of them now shows an error.
+  - "Done when", by tests in `runtime.rs`: range rings that follow the window (`four_copies_make_range_rings_…`); the grid, and a Kinesis
+    that moves all of it (`five_by_three_makes_an_even_grid_…`); the stop at the edge (`kinesis_stops_at_the_edge_…`); opacity per copy, and
+    off with every Engram once (`opacity_differs_from_copy_to_copy_…`); the text kept (`copies_box.rs`: `the_switch_shows_the_box_…`). A new
+    name followed, with Undo and Redo (`app.rs`: `a_renamed_engram_is_followed_…`); 120 copies refused with the line
+    (`what_is_wrong_in_the_box_…`).
+  - "Must keep working", how each was checked: Copies off, by the runtime tests there were, unchanged; the order of several Engrams, by a
+    new test (`several_engrams_on_one_synapse_are_drawn_the_top_one_last`).
+  - **The ways to play, not checked yet:** Linux and OBS (Krondor), Windows, OBS and VR (Alan). **To check:** 100 copies of a shape with a
+    Signal on a line run smoothly while the game has focus. No test measures that.
+  - **Changed tests:** `tests/database.rs`'s `BEFORE_PLUGINS` and `BEFORE_LOCK` also take 0021 back, and its full Vizlet has Copies on;
+    the input-naming test in `pin_names.rs` and the no-allocation test in StarCalc also have a box; `engram_node.rs`'s call of `edit_node`
+    has its new argument; the test bench of node sizes (`one_of_each_kind`) moves its spare Synapse away, as the Synapse node is 24 px
+    taller with the Copies line and overlapped it. None was removed.
+  - **Found, not fixed:** `a_colour_saved_to_the_palette_is_there_after_a_restart` (`app.rs`) fails about once in ten runs, before this
+    slice too (2 of 14 on the commit before). Its `restart` reads `settings.json` before the old app has finished saving it. Only the
+    test's order does that.
+  - **Known limits:** when the points of a Path are renumbered, `P5X = …` follows under every Engram in the box, another Path's too; and
+    a line of a point that was deleted stays. A Signal taken off its last row goes even while the box reads it, and the box then
+    shows a mistake.
+  - **For slice 17 (Gradient):** a new Glia property is allowed in the box as soon as it is in `GLIA_PROPERTIES` and `engram_fields`.
+  - **For slice 25 (Synapse editor):** the box is already a text of its own form, `copy_blocks`, so the editor can put the same text into
+    the StarCalc text. `Synapse::copies` stays where it is saved.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the look of the switch, the buttons and the box in each theme and on a
+    narrow node; dragging a button into the box while zoomed in and out; a long line, scrolled; typing a block of several lines; an
+    Engram renamed on its node and in Selected Node while the box is in view.
 
 - 2026-12-27, slice 23f built, before 20, as Krondor chose. Krondor approved the sources and six picks. fmt, clippy and all tests pass.
   Nobody has looked at the chain on a screen.
@@ -1680,7 +1720,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** Alan has seen the trial on the desktop **and in the headset**, with Elite Dangerous running, and has seen the report. The effects have to be see-through in every way to play, OBS included, with no box around them, and must not make the game stutter. Slices 18 and 19 use only what passed in all of them. If something works in one and not in another, that goes to Alan. What works on Linux, and what to do there if it does not, Krondor decides.
 **Depends on:** nothing. It is thrown away afterwards, so it can start early.
 
-#### 17. Gradient on Glia: todo
+#### 17. Gradient on Glia: **next**
 
 **Today:** on the Engram, five stops at most.
 **Produces:** the gradient bar as in 1.4, linear and radial, any number of stops; angle and amount driven from a Synapse; the Engram's gradient removed.
@@ -1705,9 +1745,9 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** each works alone and with a glow, and an idle Vizlet with no pulse does not redraw. **To check on screen, in all the ways to play:** a blend mode, a tint and a pulse look right. A blend mode blends only with what is in the same Vizlet, and never with the game behind it **(ours)**.
 **Depends on:** 16, 18.
 
-#### 20. Copies and the Multiplier: **next**
+#### 20. Copies and the Multiplier: **built** 2026-12-27, to be checked by hand
 
-**Today:** not built. `Plan-Synapse-Copies.md` describes an older design and must not be built.
+**Before:** not built. `Plan-Synapse-Copies.md` describes an older design and must not be built.
 **Produces:** the Copies switch and the Multiplier box on the Synapse, as in 1.4; the count lines, the six words and `spread()` in StarCalc; `OffsetX` and `OffsetY`; an Engram's new name following in the box; a clear message with its line number for a mistake, more than 100 copies included. It copies Engrams only.
 **Removes or replaces:** Nothing in the app.
 **Must keep working:** A Synapse with Copies off draws exactly as before. Several Engrams on one Synapse keep their order. The ways to play (2.1).

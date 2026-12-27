@@ -69,7 +69,9 @@ NeuroNode ──► Vizlet
   `kinesis.PositionX`, `glia.Glow`, `engram.Width`. A Kinesis's effects too: `Wave = Fire ? 4 : 0` starts and stops a
   wave with a button (*built 2026-12-26, Refactor slice 11*). `SlideFrom` is picked from a list: `Fire ? Right : Left` (*slice 12*).
 - **Fit and Pixels:** in Fit, 1 in a formula is the Vizlet's edge and the number box shows 100%. In Pixels, 1 is one pixel.
-- **Copies:** the Multiplier box draws an Engram many times ([D73](DECISIONS.md#d73-copies-and-the-multiplier)).
+- **Copies:** the Multiplier box draws an Engram many times ([D73](DECISIONS.md#d73-copies-and-the-multiplier)). *Built
+  2026-12-27, Refactor slice 20:* `Ring * 4` with `Width = VizletWidth * copy / copies` under it makes range rings, and
+  `Dot * (5, 3)` a grid. Only the Engrams plugged straight into the Synapse can be copied.
 
 ## Signals
 

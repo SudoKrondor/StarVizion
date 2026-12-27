@@ -22,7 +22,18 @@ pub struct Synapse {
     /// (D29).
     pub locals: Vec<Local>,
     pub slots: Slots,
+    pub copies: Copies,
     pub(crate) next_pin: u32,
+}
+
+/// How often a Synapse draws the Engrams plugged straight into it, and what differs from copy to
+/// copy (D73).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copies {
+    /// Off, every Engram is drawn once.
+    pub on: bool,
+    /// The Multiplier box as typed, kept while the copies are off.
+    pub text: String,
 }
 
 /// A pin's id, unique within its Synapse and never reused there.
@@ -217,6 +228,7 @@ impl Synapse {
             objects: Vec::new(),
             locals: Vec::new(),
             slots: Slots::default(),
+            copies: Copies::default(),
             next_pin: 0,
         }
     }

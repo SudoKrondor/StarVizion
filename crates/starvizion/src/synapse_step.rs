@@ -12,13 +12,14 @@ use starvizion_model::{
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
-    Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
-    ValueType, VizletSize,
+    Clock, Color, CompiledSynapse, CopyOf, EngramValue, EvalError, SynapseBuilder, SynapseState,
+    Value, ValueType, VizletSize,
 };
 
 use crate::custom_shape::CustomShape;
 use crate::effects::Effects;
 use crate::engram_formulas::EngramFormulas;
+use crate::multiplier::{Block, Gives, Plan};
 use crate::placement::Placement;
 use crate::plugins::{Plugins, ReadItem};
 use crate::signal_table::{OnPort, SignalTable};
@@ -79,9 +80,14 @@ pub struct Step {
     compiled: CompiledSynapse,
     state: SynapseState,
     inputs: Vec<Input>,
+    /// The Engrams that come in, the top one first, one drawn several times once for each copy.
     incoming: Vec<EngramSource>,
     /// For each field, the slot that drives it.
     slot_of_field: Vec<Option<usize>>,
+    /// What the Multiplier box makes copies of (D73).
+    plan: Plan,
+    /// For each of `incoming`, which copy it is.
+    copies: Vec<Option<CopyOf>>,
     /// The Engrams as this Synapse leaves them, the top one first.
     outgoing: Vec<DrawnEngram>,
     /// The formulas of each of them on its own numbers, worked out again after what this Synapse
@@ -116,6 +122,14 @@ impl EngramSource {
         }
     }
 
+    /// The Engram, if it is wired in straight.
+    fn stored(&self) -> Option<&Engram> {
+        match self {
+            EngramSource::Stored(drawn) => Some(&drawn.engram),
+            EngramSource::Step { .. } => None,
+        }
+    }
+
     /// Whether the latest run changed it.
     pub fn changed(&self, done: &[Step]) -> bool {
         match self {
@@ -137,6 +151,9 @@ impl Step {
         done: &[Step],
         previous: Option<Step>,
     ) -> Step {
+        let straight: Vec<&Engram> = incoming.iter().filter_map(EngramSource::stored).collect();
+        let plan = Plan::of(&synapse.copies, &straight, plugged);
+        let (incoming, copies) = with_copies(incoming, &plan);
         let outgoing: Vec<DrawnEngram> = incoming
             .iter()
             .map(|source| source.engram(done).clone())
@@ -176,13 +193,16 @@ impl Step {
             previous.synapse == *synapse
                 && previous.fields == fields
                 && previous.plugins == plugins
+                && previous.plan == plan
+                && previous.copies == copies
                 && same_engrams(&previous.outgoing, &outgoing)
         });
         let (compiled, check, state) = match reusable {
             Some(step) => (step.compiled, step.check, step.state),
             None => {
-                let (compiled, check) = synapse_check::build(synapse, &fields, &plugins);
-                let state = compiled.state(outgoing.len());
+                let (compiled, check) =
+                    synapse_check::build_with_copies(synapse, &fields, &plugins, &plan);
+                let state = compiled.state_with_copies(&copies);
                 (compiled, check, state)
             }
         };
@@ -209,6 +229,8 @@ impl Step {
             state,
             inputs,
             incoming,
+            plan,
+            copies,
             slot_of_field,
             formulas: formulas.collect(),
             outgoing,
@@ -286,7 +308,8 @@ impl Step {
     }
 
     /// Gives each outgoing Engram its slots' values, or the incoming Engram's where a slot leaves
-    /// it alone or its In Synapse switch is off (D66). Returns whether anything changed.
+    /// it alone or its In Synapse switch is off (D66). What the Multiplier box gives a copy goes
+    /// before its slot. Returns whether anything changed.
     fn write_outgoing(&mut self, done: &[Step], size: VizletSize) -> bool {
         let mut changed = false;
         let formulas = self.outgoing.iter_mut().zip(&mut self.formulas);
@@ -296,14 +319,22 @@ impl Step {
                 kinesis: self.kinesis.as_ref(),
                 glia: self.glia.as_ref(),
             };
+            let copied = Copied {
+                engram: index,
+                block: self.copies[index].map(|copy| &self.plan.blocks[copy.block]),
+                state: &self.state,
+            };
             let fields = self.fields.iter().zip(&self.slot_of_field);
             let values = fields.map(|(field, slot)| {
                 let takes =
                     synapse_check::engram_takes(field.kind.name(), &incoming.engram, plugged);
                 let slot = slot.filter(|_| takes);
+                let name = field.kind.name();
+                let of_copy = copied
+                    .value(|gives| matches!(gives, Gives::Property(property) if property == name));
                 (
                     &field.kind,
-                    slot.and_then(|slot| self.state.slot(index, slot)),
+                    of_copy.or_else(|| slot.and_then(|slot| self.state.slot(index, slot))),
                 )
             });
             let mut rewritten = false;
@@ -322,6 +353,16 @@ impl Step {
                     _ => None,
                 }
             };
+            let offset = match copied.block {
+                Some(_) => [Gives::OffsetX, Gives::OffsetY].map(|offset| {
+                    match copied.value(|gives| *gives == offset) {
+                        Some(Value::Number(pixels)) => pixels,
+                        _ => 0.0,
+                    }
+                }),
+                None => incoming.offset,
+            };
+            changed |= assign(&mut out.offset, offset);
             let opacity = incoming.opacity * glia_opacity(plugged.glia, driven);
             changed |= assign(&mut out.opacity, opacity);
             let driven_colour = |name: &str| {
@@ -391,7 +432,30 @@ impl Step {
             }
         }
         problems.extend(self.slot_problems());
+        let of_box = self.check.copies.iter().map(ToString::to_string);
+        let of_box = of_box.chain(self.copies_failures());
+        problems.extend(of_box.map(|problem| format!("Multiplier box, {problem}")));
         problems
+    }
+
+    /// The lines of the Multiplier box that gave nothing when this last ran, each with the first
+    /// copy it failed for.
+    pub fn copies_failures(&self) -> Vec<String> {
+        let mut failures = Vec::new();
+        for (at, block) in self.plan.blocks.iter().enumerate() {
+            for (line_at, line) in block.lines.iter().enumerate() {
+                let copies = self.copies.iter().enumerate().filter_map(|(engram, copy)| {
+                    let copy = copy.filter(|copy| copy.block == at)?;
+                    let failure = self.state.copy_line_failure(engram, line_at);
+                    Some((copy.index, own_failure(failure)?))
+                });
+                if let Some((copy, error)) = copies.min_by_key(|(copy, _)| *copy) {
+                    let (line, copy) = (line.index + 1, copy + 1);
+                    failures.push(format!("line {line}: {error} (copy {copy})"));
+                }
+            }
+        }
+        failures
     }
 
     /// What the Canvas row gives the first Text canvas it changes, as this last ran; `None` when
@@ -470,12 +534,56 @@ impl Step {
                     continue;
                 }
                 if let Some(error) = own_failure(self.state.slot_failure(engram, slot)) {
-                    problems.push(format!("{name} of {}: {error}", drawn.engram.name));
+                    let problem = format!("{name} of {}: {error}", drawn.engram.name);
+                    // WHY: every copy of an Engram fails alike; it is said once.
+                    if !problems.contains(&problem) {
+                        problems.push(problem);
+                    }
                 }
             }
         }
         problems
     }
+}
+
+/// What the Multiplier box gives one of the Engrams of a step.
+struct Copied<'a> {
+    engram: usize,
+    /// The block it is a copy by; `None` for one drawn once.
+    block: Option<&'a Block>,
+    state: &'a SynapseState,
+}
+
+impl<'a> Copied<'a> {
+    /// The value of the line that gives what `is` picks, if it gave one.
+    fn value(&self, is: impl Fn(&Gives) -> bool) -> Option<Value<'a>> {
+        let mut lines = self.block?.lines.iter().enumerate();
+        lines.find_map(|(at, line)| {
+            let value = || self.state.copy_line(self.engram, at);
+            is(&line.gives).then(value).flatten()
+        })
+    }
+}
+
+/// `incoming` with each Engram that has a block in `plan` once for every copy, the last copy, which
+/// is in front, first; and which copy each is.
+fn with_copies(
+    incoming: Vec<EngramSource>,
+    plan: &Plan,
+) -> (Vec<EngramSource>, Vec<Option<CopyOf>>) {
+    let mut every = Vec::with_capacity(incoming.len());
+    for source in incoming {
+        let block = source
+            .stored()
+            .and_then(|engram| plan.block_of(engram.id()));
+        let Some(block) = block else {
+            every.push((source, None));
+            continue;
+        };
+        let copies = (0..plan.blocks[block].count.total()).rev();
+        every.extend(copies.map(|index| (source.clone(), Some(CopyOf { block, index }))));
+    }
+    every.into_iter().unzip()
 }
 
 /// A failure worth listing.

@@ -27,7 +27,7 @@ use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletS
 use crate::synapse_check::{
     PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
 };
-use crate::{glia_rows, kinesis_rows, pin_names};
+use crate::{glia_rows, kinesis_rows, multiplier, pin_names};
 
 /// The colour a Signal on a colour row goes to until another is picked.
 const FIRST_PICKED: Rgba = Rgba::opaque(0xFF, 0x00, 0x00);
@@ -213,7 +213,8 @@ pub fn size_rows(synapse: &Synapse, size: VizletSize) -> [SizeRow; 2] {
     })
 }
 
-/// The rows and Variables of `synapse` whose formulas read `name`, as they are called.
+/// The rows and Variables of `synapse` whose formulas read `name`, as they are called, and its
+/// Multiplier box if one there does.
 fn used_by(synapse: &Synapse, name: &str) -> Vec<String> {
     let slots = filled_slots(&synapse.slots).into_iter();
     let rows = slots
@@ -223,7 +224,10 @@ fn used_by(synapse: &Synapse, name: &str) -> Vec<String> {
     let variables = locals
         .filter(|local| reads(&local.expression, name))
         .map(|local| local.name.clone());
-    rows.chain(variables).collect()
+    let copies = &synapse.copies;
+    let copies = copies.on && multiplier::box_reads(&copies.text, name);
+    let copies = copies.then(|| "Multiplier box".to_owned());
+    rows.chain(variables).chain(copies).collect()
 }
 
 impl PropertyRow {
@@ -986,6 +990,10 @@ fn rename_fields(synapse: &mut Synapse, renames: &[(&str, &str)]) {
         }
     }
     pin_names::rename_engram_fields(synapse, renames);
+    let copies = &mut synapse.copies;
+    if let Some(text) = starcalc::rename_in_copies(&copies.text, renames, |_| None) {
+        copies.text = text;
+    }
 }
 
 /// The formula of the row driving `field` if it was typed by hand, not made for its first Signal.

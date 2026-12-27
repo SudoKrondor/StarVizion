@@ -198,6 +198,7 @@ mod tests {
     use crate::device_names::DeviceNames;
     use crate::engram_rows;
     use crate::fonts::SystemFonts;
+    use crate::graph_editor::synapse_node::SynapseUi;
     use crate::plugins::Plugins;
     use crate::signal_table::SignalTable;
     use crate::synapse_check::CheckCache;
@@ -409,7 +410,7 @@ mod tests {
                 (vizlet, node),
                 &bench.library,
                 panel,
-                (&mut check, Plugins::none()),
+                ((&mut check, &mut SynapseUi::default()), Plugins::none()),
             );
         });
         output.textures_delta.clear();

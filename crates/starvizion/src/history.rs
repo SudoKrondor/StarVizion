@@ -82,6 +82,11 @@ impl History {
         self.vizlets.insert(now.vizlet.id(), Arc::new(now));
     }
 
+    /// A Vizlet as it was last taken in.
+    pub fn known(&self, id: VizletId) -> Option<&WholeVizlet> {
+        self.vizlets.get(&id).map(Arc::as_ref)
+    }
+
     /// The user changed a Vizlet, made it, or deleted it, which is `None`.
     pub fn changed(&mut self, id: VizletId, now: Option<WholeVizlet>, gesture: Gesture) {
         let now = now.map(Arc::new);

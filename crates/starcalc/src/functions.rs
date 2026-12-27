@@ -36,6 +36,7 @@ pub(crate) enum Function {
     Dark,
     WalkX,
     WalkY,
+    Spread,
 }
 
 /// How many arguments a function takes.
@@ -169,6 +170,7 @@ const BUILTINS: &[Builtin] = &[
     numbers("map", Arity::Exactly(5), Function::Map),
     numbers("walkx", Arity::AlongPoints, Function::WalkX),
     numbers("walky", Arity::AlongPoints, Function::WalkY),
+    numbers("spread", Arity::Exactly(3), Function::Spread),
     Builtin {
         name: "smooth",
         arity: Arity::Exactly(2),
@@ -205,7 +207,7 @@ mod tests {
     #[test]
     fn an_engram_is_offered_the_functions_that_give_numbers_and_remember_nothing() {
         let names: Vec<&str> = number_functions().map(|(name, _)| name).collect();
-        for offered in ["sin", "atan2", "walkx", "lerp", "clamp"] {
+        for offered in ["sin", "atan2", "walkx", "lerp", "clamp", "spread"] {
             assert!(names.contains(&offered), "{offered}");
         }
         for left_out in ["smooth", "rising", "format", "rgba", "dark"] {

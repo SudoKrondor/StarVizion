@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
+    Autosave, Copies, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
     DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize, Join,
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId,
     NodeKind, OutlineAlign, OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset,
@@ -56,6 +56,10 @@ fn everything() -> WholeVizlet {
         name: "half".to_owned(),
         expression: "X / 2".to_owned(),
     });
+    synapse.copies = Copies {
+        on: true,
+        text: "Dot * 4\n  Width = 40 * copy".to_owned(),
+    };
     synapse.slots.color = Some("#FF0000FF".to_owned());
     synapse.slots.text = Some("\"it's\"".to_owned());
     synapse
@@ -425,6 +429,9 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for the lock between Width and Height did to the tables.
 const BEFORE_LOCK: &str = "
+    ALTER TABLE synapses DROP COLUMN copies_on;
+    ALTER TABLE synapses DROP COLUMN copies_text;
+    DELETE FROM upgrades WHERE name = '0021__copies';
     ALTER TABLE engrams DROP COLUMN sizes_locked;
     ALTER TABLE engrams DROP COLUMN locked_width;
     ALTER TABLE engrams DROP COLUMN locked_height;
@@ -461,6 +468,9 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE synapses DROP COLUMN copies_on;
+    ALTER TABLE synapses DROP COLUMN copies_text;
+    DELETE FROM upgrades WHERE name = '0021__copies';
     ALTER TABLE engrams DROP COLUMN sizes_locked;
     ALTER TABLE engrams DROP COLUMN locked_width;
     ALTER TABLE engrams DROP COLUMN locked_height;

@@ -3,6 +3,7 @@
 
 use crate::color::Color;
 use crate::context::{self, Context, ValueType, Variable};
+use crate::copies::CopyWord;
 use crate::error::{CompileError, CompileErrorKind, Span};
 use crate::evaluate::{self, Frame, Halt, Memory, Value};
 use crate::functions::{self, Function, Signature};
@@ -127,7 +128,7 @@ pub(crate) fn compile_with_options(
     expect: Expect,
     list: Option<ListSlot<'_>>,
 ) -> Result<CompiledExpr, CompileError> {
-    let in_slot = matches!(expect, Expect::Slot(_));
+    let in_slot = matches!(expect, Expect::Slot(_)) || context.is_copies();
     assert!(!in_slot || context.is_synapse(), "only a Synapse has slots");
     let expr = parser::parse(source)?;
     let span = expr.span;
@@ -307,6 +308,17 @@ impl Checker<'_> {
                 span,
             ));
         }
+        if let Some(word) = CopyWord::named(&name) {
+            if self.context.is_copies() {
+                return number(Variable::Copy(word));
+            }
+            let kind = CompileErrorKind::OnlyInCopies(name);
+            return Err(CompileError::new(kind, span));
+        }
+        // WHY: a line such as `Width = 40` comes before a Signal called Width, as it is nearer.
+        if let Some((variable, value_type)) = self.context.find_copy_line(&name) {
+            return Ok((Node::Variable(variable), value_type));
+        }
         match name.as_str() {
             "pi" => return Ok((Node::Number(std::f64::consts::PI), ValueType::Number)),
             "e" => return Ok((Node::Number(std::f64::consts::E), ValueType::Number)),
@@ -336,6 +348,7 @@ impl Checker<'_> {
                 field: list.field.to_owned(),
                 options: list.options.to_vec(),
             },
+            None if self.context.is_copies() => CompileErrorKind::UnknownInCopies(name),
             None => CompileErrorKind::UnknownName(name),
         };
         Err(CompileError::new(kind, span))

@@ -18,6 +18,7 @@
 mod color;
 mod compile;
 mod context;
+mod copies;
 mod engram_formula;
 mod error;
 mod evaluate;
@@ -32,6 +33,10 @@ mod synapse;
 pub use color::Color;
 pub use compile::{CompiledExpr, Expect, compile};
 pub use context::{Context, VIZLET_HEIGHT, VIZLET_WIDTH, ValueType, VizletSize};
+pub use copies::{
+    CopiesError, CopiesErrorKind, CopyBlock, CopyCount, MOST_COPIES, copy_blocks, rename_copied,
+    rename_in_copies,
+};
 pub use engram_formula::{EngramFormula, EngramSettings};
 pub use error::{
     CompileError, CompileErrorKind, EvalError, LocalError, NameError, ParseErrorKind, SlotError,
@@ -44,4 +49,4 @@ pub use rename::{rename_fields, rename_names};
 pub use shape_formula::{
     Outline, ShapeError, ShapeErrorKind, ShapeFailure, ShapeFormula, ShapeLine, shape_lines,
 };
-pub use synapse::{Clock, CompiledSynapse, SynapseBuilder, SynapseState};
+pub use synapse::{Clock, CompiledSynapse, CopyOf, CopyTarget, SynapseBuilder, SynapseState};

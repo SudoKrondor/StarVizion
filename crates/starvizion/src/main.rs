@@ -31,6 +31,7 @@ mod input_sources;
 mod kinesis_rows;
 mod library_panel;
 mod library_view;
+mod multiplier;
 mod node_panel;
 mod notice;
 mod number_box;

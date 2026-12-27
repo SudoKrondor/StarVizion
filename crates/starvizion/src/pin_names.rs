@@ -203,7 +203,7 @@ fn is_allowed(name: &str) -> bool {
         .is_ok()
 }
 
-/// Renames the names in every formula of `synapse`: its Variables and slots. An input's
+/// Renames the names in every formula of `synapse`: its Variables, slots and Multiplier box. An input's
 /// default is a plain value and names nothing.
 pub fn rename_in_formulas(synapse: &mut Synapse, renames: &[(&str, &str)]) {
     if renames.is_empty() {
@@ -234,6 +234,10 @@ fn each_formula(synapse: &mut Synapse, renamed: impl Fn(&str) -> Option<String>)
         apply(&mut local.expression);
     }
     slot_formulas(&mut synapse.slots, apply);
+    let copies = &mut synapse.copies;
+    if let Some(new) = starcalc::rename_in_copies(&copies.text, &[], &renamed) {
+        copies.text = new;
+    }
 }
 
 fn slot_formulas(slots: &mut Slots, mut apply: impl FnMut(&mut String)) {
@@ -399,7 +403,8 @@ mod tests {
     #[test]
     fn a_wired_signal_names_its_input_and_the_formulas_follow() {
         let mut bench = Bench::new();
-        let (synapse, one, two) = xy();
+        let (mut synapse, one, two) = xy();
+        synapse.copies.text = "In1 * 4\n  OffsetX = In1 * copy".to_owned();
         let node = bench.synapse(&synapse);
         bench.signal_into(axis(&left(), 1), (node, one));
         bench.signal_into(axis(&left(), 2), (node, two));
@@ -411,6 +416,7 @@ mod tests {
         assert_eq!(now.slots.formula("PositionX"), Some("Axis1"));
         assert_eq!(now.slots.formula("PositionY"), Some("Axis2 * 2"));
         assert_eq!(now.locals[0].expression, "Axis1 + Axis2 + engram.X");
+        assert_eq!(now.copies.text, "In1 * 4\n  OffsetX = Axis1 * copy");
         assert_eq!(bench.sync(), 0, "names already right change nothing");
     }
 

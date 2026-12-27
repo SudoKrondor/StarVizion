@@ -158,6 +158,14 @@ impl Runtime {
         program.steps[step].canvas()
     }
 
+    /// Why a line of the Multiplier box of the Synapse at `node` in the Vizlet `id` failed at the
+    /// last update, if one did; `None` while the Vizlet is not shown.
+    pub fn copies_failure(&self, id: VizletId, node: NodeId) -> Option<String> {
+        let program = self.programs.get(&id)?;
+        let step = program.nodes.iter().position(|&at| at == node)?;
+        program.steps[step].copies_failures().into_iter().next()
+    }
+
     /// What needs fixing in the shown Vizlets, by Vizlet name.
     pub fn problems(&self, library: &Library) -> Vec<Problem> {
         let mut programs: Vec<(&str, VizletId, &Program)> = self
@@ -192,8 +200,13 @@ impl Runtime {
                 for (engram, message) in step.engram_failures() {
                     // WHY: one that fails without a Signal too is listed on its Engram above.
                     let mut listed = program.engram_problems.iter();
-                    if !listed.any(|(_, name, known)| name == engram && *known == message) {
-                        problems.push(problem(place, format!("{engram}, {message}")));
+                    if listed.any(|(_, name, known)| name == engram && *known == message) {
+                        continue;
+                    }
+                    let failed = problem(place, format!("{engram}, {message}"));
+                    // WHY: every copy of an Engram may fail alike; it is said once.
+                    if !problems.contains(&failed) {
+                        problems.push(failed);
                     }
                 }
             }
@@ -2988,5 +3001,195 @@ mod tests {
             assert_eq!(bench.rectangle(), (150.0, height));
             assert!(bench.problems().is_empty());
         }
+    }
+
+    /// A Synapse with the box `text` and Copies on, `dots` circles 20 wide on it with Width on, the
+    /// top one first, called Dot, Dot 2 and so on in the box.
+    fn copying(bench: &mut Bench, text: &str, dots: usize) -> (NodeId, Vec<NodeId>) {
+        let mut synapse = Synapse::new("Copying");
+        let pins: Vec<_> = (0..dots).map(|_| synapse.add_object()).collect();
+        synapse.copies = starvizion_model::Copies {
+            on: true,
+            text: text.to_owned(),
+        };
+        let node = bench.synapse(&synapse);
+        let dots: Vec<NodeId> = pins
+            .into_iter()
+            .map(|pin| {
+                let dot = bench.circle(10.0);
+                bench.switch_on(dot, "Width");
+                bench.wire((dot, Port::Fixed), (node, Port::Pin(pin)));
+                dot
+            })
+            .collect();
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        (node, dots)
+    }
+
+    fn copy_centres(bench: &Bench) -> Vec<(f32, f32)> {
+        let circles = bench.circles().into_iter();
+        circles
+            .map(|(at, _)| (at.x.round(), at.y.round()))
+            .collect()
+    }
+
+    #[test]
+    fn several_engrams_on_one_synapse_are_drawn_the_top_one_last() {
+        let mut bench = Bench::new();
+        let (_, dots) = copying(&mut bench, "", 3);
+        for (node, radius) in dots.into_iter().zip([1.0, 2.0, 3.0]) {
+            let NodeKind::Engram(id) = bench.vizlet.graph.node(node).unwrap().kind else {
+                panic!("not an Engram");
+            };
+            let mut engram = bench.library.engram(id).unwrap().clone();
+            for setting in engram.settings_mut() {
+                setting.set(SettingValue::Number(radius * 2.0)).unwrap();
+            }
+            bench.library.insert_engram(engram);
+        }
+        bench.frame();
+        let radii: Vec<f32> = bench.circles().iter().map(|(_, radius)| *radius).collect();
+        assert_eq!(radii, [3.0, 2.0, 1.0]);
+    }
+
+    #[test]
+    fn four_copies_make_range_rings_that_follow_the_window() {
+        let mut bench = Bench::new();
+        copying(
+            &mut bench,
+            "Dot * 4\n  Width = VizletWidth * copy / copies",
+            1,
+        );
+        let widths = |bench: &Bench| -> Vec<f32> {
+            let circles = bench.circles().into_iter();
+            circles.map(|(_, radius)| radius * 2.0).collect()
+        };
+        bench.frame();
+        assert_eq!(
+            widths(&bench),
+            [75.0, 150.0, 225.0, 300.0],
+            "later in front"
+        );
+        bench.resize(400.0, 200.0);
+        assert_eq!(widths(&bench), [100.0, 200.0, 300.0, 400.0]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    const GRID: &str = "Dot * (5, 3)
+  OffsetX = spread(column, columns, VizletWidth)
+  OffsetY = spread(row, rows, VizletHeight)";
+
+    #[test]
+    fn five_by_three_makes_an_even_grid_and_a_kinesis_moves_all_of_it() {
+        let mut bench = Bench::new();
+        let (node, _) = copying(&mut bench, GRID, 1);
+        bench.frame();
+        let grid = copy_centres(&bench);
+        assert_eq!(grid.len(), 15);
+        assert_eq!(grid[..2], [(30.0, 33.0), (90.0, 33.0)]);
+        assert_eq!((grid[7], grid[14]), ((150.0, 100.0), (270.0, 167.0)));
+
+        bench.kinesis(node, |kinesis| {
+            kinesis.x_units = Units::Pixels;
+            kinesis.position_x = 10.0;
+            kinesis.set_in_synapse("PositionX", true);
+        });
+        bench.runtime.library_changed();
+        bench.frame();
+        let moved: Vec<(f32, f32)> = grid.iter().map(|(x, y)| (x + 10.0, *y)).collect();
+        assert_eq!(copy_centres(&bench), moved);
+    }
+
+    #[test]
+    fn kinesis_stops_at_the_edge_and_the_copies_go_over_it() {
+        let mut bench = Bench::new();
+        let (node, _) = copying(&mut bench, "Dot * 3\n  OffsetX = (copy - 2) * 40", 1);
+        bench.kinesis(node, |kinesis| {
+            kinesis.x_units = Units::Pixels;
+            kinesis.position_x = 1000.0;
+            kinesis.set_in_synapse("PositionX", true);
+        });
+        bench.frame();
+        assert_eq!(
+            copy_centres(&bench),
+            [(260.0, 100.0), (300.0, 100.0), (340.0, 100.0)]
+        );
+    }
+
+    #[test]
+    fn a_later_kinesis_turns_the_copies_as_one_picture() {
+        let mut bench = Bench::new();
+        let (first, _) = copying(&mut bench, "Dot * 3\n  OffsetX = (copy - 2) * 40", 1);
+        let mut later = changer("Later");
+        later.slots.set_formula("Rotation", Some("90"));
+        let next = bench.synapse(&later);
+        bench.wire((first, Port::Fixed), (next, Port::Pin(later.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(next, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(
+            copy_centres(&bench),
+            [(150.0, 60.0), (150.0, 100.0), (150.0, 140.0)]
+        );
+    }
+
+    #[test]
+    fn opacity_differs_from_copy_to_copy_and_switched_off_each_is_drawn_once() {
+        let mut bench = Bench::new();
+        let (node, _) = copying(&mut bench, "Dot * 4\n  Opacity = copy / copies", 2);
+        bench.glia(node, |glia| {
+            glia.opacity = 0.5;
+            glia.set_in_synapse("Opacity", true);
+        });
+        bench.frame();
+        assert_eq!(bench.opacities(), [0.5, 0.25, 0.5, 0.75, 1.0]);
+
+        bench.edit_synapse(node, |synapse| synapse.copies.on = false);
+        bench.frame();
+        assert_eq!(bench.opacities(), [0.5, 0.5]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_line_of_the_box_wins_over_the_row_for_the_copied_engram_only() {
+        let mut bench = Bench::new();
+        let (node, _) = copying(&mut bench, "Dot * 2\n  Width = engram.Width * copy", 2);
+        bench.edit_synapse(node, |synapse| {
+            synapse.slots.set_formula("Width", Some("100"));
+        });
+        bench.frame();
+        let widths: Vec<f32> = bench.circles().iter().map(|(_, r)| r * 2.0).collect();
+        assert_eq!(widths, [100.0, 20.0, 40.0]);
+    }
+
+    #[test]
+    fn what_is_wrong_in_the_box_is_a_problem_with_its_line_and_draws_the_engram_once() {
+        let mut bench = Bench::new();
+        let (node, _) = copying(&mut bench, "Dot * (20, 6)", 1);
+        bench.frame();
+        assert_eq!(bench.circles().len(), 1);
+        let problems = bench.problems();
+        assert_eq!(
+            problems[0].message,
+            "Multiplier box, line 1: 120 copies of Dot: it can be 1 to 100"
+        );
+
+        bench.edit_synapse(node, |synapse| {
+            synapse.copies.text = "Dot * 3\n  OffsetX = 1 / (copy - 2)".to_owned();
+        });
+        bench.frame();
+        let messages: Vec<String> = bench.problems().into_iter().map(|p| p.message).collect();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].starts_with("Multiplier box, line 2:"));
+        assert!(messages[0].ends_with("(copy 2)"));
+        assert_eq!(
+            bench.runtime.copies_failure(bench.vizlet.id(), node),
+            messages[0]
+                .strip_prefix("Multiplier box, ")
+                .map(str::to_owned)
+        );
     }
 }

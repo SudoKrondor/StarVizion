@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use crate::copies::CopyWord;
 use crate::error::NameError;
 use crate::functions;
 use crate::lexer::{self, FieldOwner};
@@ -46,7 +47,7 @@ pub struct VizletSize {
 }
 
 /// Names no input or local may take, because StarCalc provides them.
-const RESERVED_NAMES: [&str; 17] = [
+const RESERVED_NAMES: [&str; 23] = [
     VIZLET_WIDTH,
     VIZLET_HEIGHT,
     "width",
@@ -61,6 +62,12 @@ const RESERVED_NAMES: [&str; 17] = [
     "e",
     "true",
     "false",
+    "copy",
+    "copies",
+    "column",
+    "columns",
+    "row",
+    "rows",
     FieldOwner::Engram.name(),
     FieldOwner::Kinesis.name(),
     FieldOwner::Glia.name(),
@@ -82,6 +89,9 @@ pub struct Context {
     inputs: Vec<(String, ValueType)>,
     locals: Vec<(String, ValueType)>,
     fields: Vec<Field>,
+    /// For the lines under an Engram of the Multiplier box: what the lines above are called and
+    /// give (D73). `None` for anything else.
+    copy_lines: Option<Vec<(String, ValueType)>>,
 }
 
 /// A value a Synapse's slots read as `engram.<name>` or `kinesis.<name>`, and may drive.
@@ -114,6 +124,10 @@ pub(crate) enum Variable {
     Local(usize),
     /// `engram.<name>` or `kinesis.<name>`: the field at this position in the context.
     Field(usize),
+    /// Which copy a line of the Multiplier box is worked out for.
+    Copy(CopyWord),
+    /// The line at this position under its Engram in the Multiplier box.
+    CopyLine(usize),
     Width,
     Height,
     Time,
@@ -142,12 +156,21 @@ impl Context {
         }
     }
 
+    /// The same context for the lines under an Engram of the Synapse's Multiplier box.
+    pub(crate) fn of_copies(&self) -> Context {
+        Context {
+            copy_lines: Some(Vec::new()),
+            ..self.clone()
+        }
+    }
+
     fn new(owner: Owner) -> Context {
         Context {
             owner,
             inputs: Vec::new(),
             locals: Vec::new(),
             fields: Vec::new(),
+            copy_lines: None,
         }
     }
 
@@ -237,6 +260,25 @@ impl Context {
         self.fields.get(index)?.options.as_deref()
     }
 
+    /// Whether it is for the lines of a Multiplier box.
+    pub(crate) fn is_copies(&self) -> bool {
+        self.copy_lines.is_some()
+    }
+
+    /// Adds a line of the Multiplier box, which those below may read. One left out has an empty
+    /// name, which no line reads.
+    pub(crate) fn add_copy_line(&mut self, name: &str, value_type: ValueType) {
+        let lines = self.copy_lines.as_mut().expect("only a box has lines");
+        lines.push((name.to_owned(), value_type));
+    }
+
+    /// The line of the Multiplier box called `name`, and its type.
+    pub(crate) fn find_copy_line(&self, name: &str) -> Option<(Variable, ValueType)> {
+        let lines = self.copy_lines.as_ref()?;
+        let index = lines.iter().position(|(line, _)| line == name)?;
+        Some((Variable::CopyLine(index), lines[index].1))
+    }
+
     /// Keeps the place of a field whose name was refused, so the fields after it keep their
     /// positions. No slot can read or drive it.
     pub(crate) fn hold_field_place(&mut self, owner: FieldOwner, value_type: ValueType) {
@@ -322,7 +364,7 @@ impl Context {
         position(&self.locals).map(|(index, value_type)| (Variable::Local(index), value_type))
     }
 
-    fn check_new_name(&self, name: &str) -> Result<(), NameError> {
+    pub(crate) fn check_new_name(&self, name: &str) -> Result<(), NameError> {
         if !lexer::is_name(name) {
             return Err(NameError::NotAName(name.to_owned()));
         }
