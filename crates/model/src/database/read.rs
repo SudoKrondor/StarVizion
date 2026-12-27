@@ -16,12 +16,12 @@ use crate::graph::NodeId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::PinId;
 use crate::{
-    CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint, Engram, EngramId,
-    GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group,
-    ItemId, Kinesis, KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node,
-    NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind,
-    SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Slots,
-    Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
+    CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint,
+    Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition,
+    GraphSize, Group, ItemId, Kinesis, KinesisId, Line, Local, Look, ModeVisibility, NeuroNode,
+    NeuroNodeId, Node, NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved,
+    SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming,
+    Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
     WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
@@ -626,11 +626,18 @@ impl Place<'_> {
             params![self.item, self.node],
             |row| Ok(row.get::<_, String>(0)?),
         )?;
-        let preset = self.one("SELECT preset FROM engrams", "node", |row| Ok(row.get(0)?))?;
+        let mut preset: String =
+            self.one("SELECT preset FROM engrams", "node", |row| Ok(row.get(0)?))?;
+        let mut shape = self.shape()?;
+        if let Shape::Custom(custom) = &mut shape
+            && preset != CUSTOM_PRESET
+        {
+            custom.made_from = Some(std::mem::replace(&mut preset, CUSTOM_PRESET.to_owned()));
+        }
         let stored = StoredEngram {
             id,
             name: name.to_owned(),
-            shape: self.shape()?,
+            shape,
             preset,
             settings,
             look: self.look()?,
@@ -736,6 +743,7 @@ impl Place<'_> {
                 words::TEXT_CANVAS => Shape::TextCanvas(text(row, String::new())?),
                 words::CUSTOM => Shape::Custom(Custom {
                     formula: row.get(6)?,
+                    made_from: None,
                 }),
                 plain => words::plain_shape(plain).ok_or_else(|| unknown_word(plain))?,
             })

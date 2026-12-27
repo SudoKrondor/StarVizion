@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use starvizion_model::{Engram, Setting, SettingValue, Shape};
+use starvizion_model::{Engram, SettingValue, Shape};
 use starvizion_starcalc::{
     Outline, ShapeFailure, ShapeFormula, ShapeLine, Value, VizletSize, shape_lines,
 };
 
-use crate::engram_formulas;
+use crate::{engram_formulas, engram_starcalc};
 
 /// The most steps an outline is drawn in.
 // WHY: filling takes four times as long for twice the points. 1000 cost 1 to 2 ms on Krondor's computer and
@@ -75,12 +75,26 @@ impl CustomShape {
 
 /// The formula of a custom shape, or the first thing wrong with it; `None` for another shape.
 fn compiled(engram: &Engram) -> Option<Result<ShapeFormula, String>> {
-    let source = engram.custom_formula()?;
+    let source = drawing_lines(engram, engram.custom_formula()?);
     let settings = match engram_formulas::readable(engram) {
         Ok(settings) => settings,
         Err(error) => return Some(Err(error.to_string())),
     };
-    Some(ShapeFormula::new(source, &settings).map_err(|error| error.to_string()))
+    Some(ShapeFormula::new(&source, &settings).map_err(|error| error.to_string()))
+}
+
+/// `formula` with each line that sets a property other than a setting, such as `Colour = #FF0000`,
+/// left blank, so the lines keep their numbers. Those lines set the look, not the drawing
+/// (Refactor 23b).
+fn drawing_lines(engram: &Engram, formula: &str) -> String {
+    let sets_look = |line: &str| {
+        let name = line.split_once('=').map(|(name, _)| name.trim());
+        name.is_some_and(|name| engram.has_property(name) && engram.setting(name).is_none())
+    };
+    let lines = formula
+        .split('\n')
+        .map(|line| if sets_look(line) { "" } else { line });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// What is wrong with the formula of a custom shape in a Vizlet of this size. The numbers of `engram`
@@ -128,7 +142,9 @@ pub fn type_formula(engram: &mut Engram, typed: &str, size: VizletSize) {
             continue;
         };
         // WHY: while a line is being typed there is nothing after its `=` yet.
-        if line.expression.is_empty() || line.expression == written(setting) {
+        if line.expression.is_empty()
+            || line.expression == engram_starcalc::setting_written(setting)
+        {
             continue;
         }
         set_from_line(engram, line, size);
@@ -158,22 +174,20 @@ fn set_from_line(engram: &mut Engram, line: ShapeLine, size: VizletSize) {
     }
 }
 
-/// Writes every setting that is not as in `before` into the line of the formula that sets it, if there
-/// is one, so the text says what the setting's box does.
-pub fn follow_boxes(engram: &mut Engram, before: &[Setting]) {
+/// Writes every property that is not as in `before`, a setting or one of the look, into the line of
+/// the formula that sets it, if there is one, so the text says what the property's box does.
+pub fn follow_boxes(engram: &mut Engram, before: &Engram) {
     let Some(formula) = engram.custom_formula() else {
         return;
     };
-    let is_new = |setting: &&Setting| !before.contains(setting);
-    let changed: Vec<&Setting> = engram.settings().iter().filter(is_new).collect();
-    if changed.is_empty() {
-        return;
-    }
-    let set: Vec<(usize, String)> = shape_lines(formula)
-        .flatten()
-        .filter_map(|line| {
-            let setting = changed.iter().find(|setting| setting.name() == line.name)?;
-            Some((line.index, format!("{} = {}", line.name, written(setting))))
+    let set: Vec<(usize, String)> = formula
+        .split('\n')
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let name = line.split_once('=')?.0.trim();
+            let now = engram_starcalc::written(engram, name)?;
+            let changed = engram_starcalc::written(before, name).as_ref() != Some(&now);
+            changed.then(|| (index, format!("{name} = {now}")))
         })
         .collect();
     if set.is_empty() {
@@ -185,15 +199,6 @@ pub fn follow_boxes(engram: &mut Engram, before: &[Setting]) {
     }
     let formula = lines.join("\n");
     engram.set_custom_formula(&formula);
-}
-
-/// The value of `setting` as a line sets it: its formula, its number, or `true` or `false`.
-fn written(setting: &Setting) -> String {
-    match (setting.formula(), setting.value()) {
-        (Some(formula), _) => formula.to_owned(),
-        (None, SettingValue::Number(number)) => number.to_string(),
-        (None, SettingValue::OnOff(on)) => on.to_string(),
-    }
 }
 
 /// Adds a value called `name` to a custom shape.
@@ -218,8 +223,16 @@ pub fn add_value(engram: &mut Engram, name: &str) -> Result<(), String> {
 /// The formula a shape is drawn by, in lines of StarCalc: as typed for a custom shape, and the same
 /// shape as the built-in drawing for a preset. `None` for a shape without one.
 pub fn formula(shape: &Shape) -> Option<&str> {
+    match shape {
+        Shape::Custom(custom) => Some(&custom.formula),
+        _ => preset_formula(shape),
+    }
+}
+
+/// The formula of a preset's shape, the same shape as its built-in drawing; `None` for a custom
+/// shape and for a shape without one.
+pub fn preset_formula(shape: &Shape) -> Option<&'static str> {
     Some(match shape {
-        Shape::Custom(custom) => &custom.formula,
         Shape::Ellipse => {
             "x = cos(t * 2 * pi) * Width / 2
 y = sin(t * 2 * pi) * Height / 2"
@@ -299,7 +312,8 @@ y = -(c + 2.55) / 28.9 * Size"
         | Shape::TickMarks
         | Shape::BracketCorners
         | Shape::TextBox(_)
-        | Shape::TextCanvas(_) => return None,
+        | Shape::TextCanvas(_)
+        | Shape::Custom(_) => return None,
     })
 }
 
@@ -374,14 +388,14 @@ mod tests {
         let mut flower = flower();
         let typed = "Size = 12\n\nr =  Size\nClosed = true\nx = r\ny = t";
         type_formula(&mut flower, typed, SIZE);
-        let before = flower.settings().to_vec();
+        let before = flower.clone();
         flower.set_number("Size", 30.0);
         flower.set_number("Petals", 9.0);
         follow_boxes(&mut flower, &before);
         let expected = "Size = 30\n\nr =  Size\nClosed = true\nx = r\ny = t";
         assert_eq!(formula_of(&flower), expected);
 
-        let before = flower.settings().to_vec();
+        let before = flower.clone();
         engram_formulas::set_formula(&mut flower, ("Size", "VizletWidth / 10"), 30.0, SIZE);
         follow_boxes(&mut flower, &before);
         assert!(formula_of(&flower).starts_with("Size = VizletWidth / 10\n"));

@@ -901,6 +901,21 @@ fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_
     assert_eq!(read(&path, &whole), whole);
 }
 
+#[test]
+fn a_custom_shape_made_from_a_preset_reads_back_with_its_preset_and_values() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    let engram = &mut whole.engrams[0];
+    engram.apply_preset(Preset::named("Chevron").unwrap());
+    engram.set_in_synapse("Shaft", true);
+    engram.make_custom("Length = 50\nx = t\ny = Shaft ? 1 : 0");
+    save(&path, &[&whole]);
+    let read = read(&path, &whole);
+    assert_eq!(read, whole);
+    assert_eq!(read.engrams[0].made_from(), Some("Chevron"));
+}
+
 /// Layout 10: the Vizlet node had no size of its own.
 #[test]
 fn the_nodes_of_layout_10_keep_their_sizes_and_the_vizlet_node_fits_what_it_shows() {

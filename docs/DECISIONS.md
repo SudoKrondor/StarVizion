@@ -2125,7 +2125,8 @@ ending `.svcortex` for export.
   so more would slow a window down.
 - **A line that names a setting sets it,** and is the same value as in its box. Other lines are values for the lines below. A name is
   used once.
-- **Values the user adds are numbers only,** start at 0 and take any number from -10000 to 10000. Their names may not be a word of StarCalc, a
+- **Values the user adds are numbers only** (a custom shape made from a preset keeps that preset's on/off settings, since
+  Refactor 23b, below)**,** start at 0 and take any number from -10000 to 10000. Their names may not be a word of StarCalc, a
   setting or property of an Engram or a Kinesis, `x`, `y` or `t`. `Size`, `Wobble` and `Petals` of the flower it starts as are such values.
 - **Open** it is a line with a `Thickness`; closed it is an area.
 - **`walkx()` and `walky()`** go around two or more points and back to the first, with an equal part of `t` for each side.
@@ -2133,6 +2134,37 @@ ending `.svcortex` for export.
   in Problems too.
 - **A preset's formula gives the same outline as its built-in drawing,** checked by a test. The Rectangle's and the Polygon's leave rounded
   corners out, and say so.
+
+**How the StarCalc area is built** (*2026-12-26, Refactor slice 23b; Krondor approved the plan and these picks; ours, for Alan
+to change*)
+
+- **Where:** at the bottom of PREVIEW in the Engram's tab, under a row of small tabs that has only STARCALC until slice 23e. Its
+  height and the width of the pane of pieces on its right are dragged, and not saved. The area is one part of the app
+  (`starcalc_area.rs`), which the Synapse editor will use with its own pieces (slice 25).
+- **The text.** For a custom shape it is its formula, which is saved, so lines dropped in are kept. For any other shape it
+  is the lines dropped in or typed, which belong to the open tab, over the preset's formula, or a Line's `Start = (x, y)`
+  and `End = (x, y)`. A Line's text always has its `BendAmount`. A Path's points come with slice 23c. A shape the app draws
+  in its own way (Crosshair, Tick marks, Bracket corners, Text, and a Path until 23c) takes only lines that set a property.
+- **How a value is written:** a number or a formula on a setting; `true` or `false`, as in 22b, not the mockup's on and off;
+  an option by its name (`Dashed`); a colour as `#4FB3FF`, and `OutlineColour = Colour` for the fill's; words and a font in
+  quotes. The look's numbers stay plain (D67); a formula there is refused with a message. A wrong line names its line and
+  what it takes, and the property keeps its value. In a custom shape's formula a line that sets the look sets it, and is
+  not part of the drawing.
+- **Live result:** `= 40` beside each line whose property has a formula, `= (0, 100)` for a point, in a column right of the
+  text; the first thing wrong under it, in red, with its line.
+- **Editing a preset's formula** (a line that is not a property's, changed, and not only taken away) makes a custom shape
+  made from that preset. Its settings become the shape's values, the on/off ones too (the Arrow's `Shaft`; only a preset's
+  on/off setting can be one), with their formulas and In Synapse switches. It is drawn in 840 steps, so every corner of
+  every preset lands on a step and stays sharp. The picker says "Custom formula (from Star)". **Back to Star**, beside the
+  error line, puts the preset back with the values its settings have now and throws the formula away. The preset is kept in
+  the column the preset always was, so the database is not changed.
+- **The pieces:** WHAT IT DRAWS (the settings and the user's values, the shape's own lists, a Text box's words and a Text's
+  font, a Line's points, and `t` where there is a formula), LOOK, VIZLET (`VizletWidth`, `VizletHeight`), FUNCTIONS (the
+  ones that give a number and remember nothing, from StarCalc, with `pi` and `e`) and SIGNS. Each is coloured as a Signal
+  of its type is; hovering one shows its line. Dropped on an empty line, or below the last one, a property writes
+  `Width = 40`; anywhere else, and every other piece, only its name (`sin(`). A double-click puts it at the cursor.
+- **The plain field** for a custom formula stays in Selected Node. The node in the Engram's tab shows STARCALC read only, as
+  the graph's node does.
 
 **Replaces:** `engram.X` and `engram.Glow` (D33, D48), shape formulas that read inputs and time
 (`starcalc-expression-engine.md`), and "editable shape formulas are not needed yet" (D36).

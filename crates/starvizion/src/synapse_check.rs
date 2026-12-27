@@ -658,6 +658,21 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_made_custom_keeps_shaft_on_or_off_beside_an_arrow() {
+        let arrow = Engram::new(
+            "Arrow",
+            Preset::named("Arrow").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut custom = arrow.clone();
+        custom.make_custom("x = Shaft ? t : 0\ny = t");
+        let fields = engram_fields([&arrow, &custom], PluggedNodes::default());
+        let shaft = fields.iter().filter(|field| field.kind.name() == "Shaft");
+        let types: Vec<_> = shaft.map(|field| field.value_type).collect();
+        assert_eq!(types, [starcalc::ValueType::Boolean], "one row, on or off");
+    }
+
+    #[test]
     fn a_formula_reading_a_setting_one_engram_lacks_is_wrong_and_a_row_it_skips_is_not() {
         let engram = |preset| {
             Engram::new(

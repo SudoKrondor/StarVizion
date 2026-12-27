@@ -165,6 +165,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor::open_engram`, `shapes`, `close_what_left_the_graph`; `bring_forward` stays on a tab of the same Vizlet | 23a |
 | `crates/starvizion/src/graph_editor/engram_node.rs` | Edit on the line under the title; `engram_changed`: an Engram changed, with the Synapses whose Canvas formula went, on the node, in the editor and from a tile | 23a |
 | `crates/starvizion/src/engram_rows.rs`, `vizlet_picture.rs`, `input_sources.rs` | `Place::Editor`; `straight_in`: an Engram alone in a window of a size; `line_above_shapes`: Input sources folded above the shapes | 23a |
+| `crates/starvizion/src/starcalc_area.rs` | `show`, `Area`, `Piece`, `Group`, `put`, `field_id`, `piece_id`: the shared StarCalc area, its text, results, error line and pane of pieces that are dragged in or double-clicked | 23b |
+| `crates/starvizion/src/engram_starcalc.rs` | `properties`, `written`, `set`, `text`, `type_text`, `check`, `pieces`, `STEPS_FROM_A_PRESET`: an Engram's properties as lines, the area's text, a preset's formula edited into a custom shape | 23b |
+| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor::starcalc`, `starcalc_id`: the STARCALC tab under PREVIEW, with Back to | 23b |
+| `crates/starvizion/src/custom_shape.rs` | `preset_formula`; a line setting the look is left out of the drawing; `follow_boxes` follows every property, the look's too | 23b |
+| `crates/model/src/engram.rs`, `preset.rs`, `database/` | `Custom::made_from`, `Engram::make_custom`, `made_from`, `back_to_preset`, `CUSTOM_PRESET`; a preset's on/off setting as a custom shape's value; the preset kept in the `preset` column | 23b |
+| `crates/starcalc/src/functions.rs` | `number_functions`: the functions an Engram's formulas may call | 23b |
 
 ## Open questions
 
@@ -211,6 +217,46 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 23b built. Krondor approved the sources and the seven picks. fmt, clippy and all tests pass. Nobody has looked at
+  the area on a screen: it was tried by tests that drag a piece into it, type and use the box.
+  - **Tell Alan before he starts this build:** nothing to redo. The database's layout is not changed; a custom shape made from a
+    preset keeps that preset's name in the `preset` column. An older build shows such an Engram's picker as that preset, and
+    refuses one that kept an on/off setting (an Arrow's `Shaft`).
+  - Decided while building: "How the StarCalc area is built" in [D76](../DECISIONS.md#d76-starcalc-in-both-editors); `ui-layout.md`
+    (The Engram editor; An Engram's Node) and `starcalc-expression-engine.md` (StarCalc in the 0.5 Editors). **All (ours), so Alan
+    can change it.** Beyond the seven picks: a piece let go below the last line goes on a line of its own; a preset's text with
+    every formula line taken away leaves the preset as it is, and does not make a custom shape; a font that this computer does not
+    have is refused while the fonts are known; the look's numbers are kept in their boxes' ranges.
+  - "Done when", by tests: every property of every shape in the pane, its line `Name = value` setting it back as it is
+    (`every_property_of_every_shape_is_a_piece_whose_line_sets_it_as_it_is`); dragging Width in gives `Width = 20`, typing 55 there
+    and 70 in its box change both, and Undo stays on the tab (`a_piece_dragged_into_starcalc_gives_its_line_which_changes_like_its_box`);
+    a line and its box both ways, `Width = Height * 2` with `= 40` beside it (`a_line_of_a_property_and_its_box_are_one_value_both_ways`);
+    a flower typed as a custom formula (`a_flower_is_made_as_a_custom_formula`); editing the Star's formula makes a custom shape from
+    it (`editing_a_presets_formula_makes_a_custom_shape_from_it`); every preset made custom draws its preset's outline and goes back
+    to the same Engram (`a_preset_made_custom_draws_its_presets_outline_and_goes_back_to_it`); a Line's points and bend
+    (`a_lines_points_and_bend_are_typed_with_numbers_or_formulas`); wrong lines (`a_wrong_value_says_what_the_line_takes_and_leaves_the_property`).
+    The model's `make_custom` and `back_to_preset`, an on/off value carried and read back, and the database round trip have tests of
+    their own, and so has the Arrow's `Shaft` staying one on/off row on a Synapse.
+  - "Must keep working", how each was checked: the Engram changed on its node and in Selected Node, by their old tests, which pass
+    unchanged, `custom_shape.rs`'s typing and box tests included; the Vizlet's window following each change and both Synapses, by
+    the 23a app test; every preset looking as before, by slice 9's painting test. The Vizlet's tab, graph and zoom were not touched.
+  - The ways to play: the Vizlet windows and how they are drawn were not changed. Nothing to check there.
+  - **Changed tests:** `custom_shape.rs`'s `a_box_changes_the_line_that_sets_the_same_setting_and_no_other` gives `follow_boxes` the
+    Engram as it was, not its settings. No test was removed.
+  - **Changed on purpose:** a custom formula's line that names a look property, such as `Fill = 2`, sets that property and is not a
+    value for the lines below any more. The node in the Engram's tab no longer has the plain field; Selected Node keeps it.
+  - **Known limits:** the text is not coloured as code. An option piece (`OutlineStyle`) is coloured as text, as StarCalc reads
+    options as text. A setting typed in the text is not kept in its box's range, as in 22b; the look's numbers are.
+  - **For slice 23c:** `engram_starcalc::set_point` and `split_at_comma` read `Start = (x, y)`; a Path's points need `properties` to
+    list them (it lists only a Line's now) and the `Body::Native` case for a Path to become one of points, with its own message for a
+    mistyped point. `starcalc_area::put` and the drop below the last line are what a point typed after the others needs.
+  - **For slice 23e:** the small tabs' row is the label above the area in `EngramEditor::preview`.
+  - **For slice 25 (Synapse editor):** `starcalc_area::show` takes any `Group`s of `Piece`s; what a line means is the editor's, as
+    `engram_starcalc::type_text` is the Engram's.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): drag each kind of piece in, on an empty line, inside a formula and
+    below the last line; double-click one with and without a cursor; type a wrong value and a wrong formula; change the Star's formula
+    and press Back to Star; a Line's Start as a formula; the pane and the area's height dragged; each theme; Undo and Redo of each.
 
 - 2026-12-26, slice 23a built. Slice 23 was too big for one session, so Krondor split it into 23a to 23e (written under slice
   23) and approved the sources and the five picks. fmt, clippy and all tests pass. Nobody has looked at the tab, the tiles or
@@ -1524,13 +1570,13 @@ says which of it is its own.*
 **Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; the preview's window can be made tall or wide; closing the Vizlet's tab closes it, and so does taking the Engram off the graph; Undo of a change made in it stays on it.
 **Depends on:** 4, 7, 10, 22b, 26.
 
-#### 23b. Engram editor: the StarCalc area: **next**
+#### 23b. Engram editor: the StarCalc area: **built** 2026-12-26, to be checked by hand
 
 **Produces:** the shared StarCalc area in 1.5, with an Engram's pieces, as the StarCalc tab under the preview: the text and its live result, and the pane of pieces beside it (every property of the shape, `VizletWidth` and `VizletHeight`, functions and signs), dragged in or double-clicked. A piece on an empty line writes `Name = value`, inside a formula only its name. A setting line is the same value as its box both ways, and `Width = Radius * 2` works there. A custom formula is typed here. Editing a preset's formula makes a custom shape, with "Back to" the preset. A Line's two points and its bend are typed here too.
 **Done when:** every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; a flower can be made as a custom formula; editing a preset's formula makes a custom shape.
 **Depends on:** 23a.
 
-#### 23c. Engram editor: placing a Path's points: todo
+#### 23c. Engram editor: placing a Path's points: **next**
 
 **Produces:** a Path's and a Line's points dragged in the preview (a coordinate that is a formula stays); a plain click adds a point at the end, Ctrl+click on an edge inserts one between its two ends, right-click takes one away. The points after one added or taken away are renumbered, with their In Synapse switches, Synapse rows and formulas (`P5X`). A Path's points are typed in the StarCalc area, `P5 = (0, VizletHeight / 2)`, with a clear message for a mistyped point.
 **Done when:** an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made as a filled Closed outline.

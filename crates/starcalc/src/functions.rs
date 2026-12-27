@@ -105,6 +105,23 @@ pub(crate) fn find(name: &str) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|builtin| builtin.name == name)
 }
 
+/// The functions an Engram's formulas may call, by name, with how many arguments each takes: those
+/// that give a number from numbers and remember nothing (D76). `lerp` is one of them, for numbers.
+pub fn number_functions() -> impl Iterator<Item = (&'static str, Arity)> {
+    BUILTINS
+        .iter()
+        .filter(|builtin| {
+            matches!(
+                builtin.signature,
+                Signature::Numbers {
+                    result: ValueType::Number,
+                    ..
+                } | Signature::Lerp
+            )
+        })
+        .map(|builtin| (builtin.name, builtin.arity))
+}
+
 /// Whether `name` is the name of a built-in function, so no input or local may take it.
 pub(crate) fn is_function_name(name: &str) -> bool {
     find(name).is_some()
@@ -180,3 +197,19 @@ const BUILTINS: &[Builtin] = &[
         signature: Signature::Dark,
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_engram_is_offered_the_functions_that_give_numbers_and_remember_nothing() {
+        let names: Vec<&str> = number_functions().map(|(name, _)| name).collect();
+        for offered in ["sin", "atan2", "walkx", "lerp", "clamp"] {
+            assert!(names.contains(&offered), "{offered}");
+        }
+        for left_out in ["smooth", "rising", "format", "rgba", "dark"] {
+            assert!(!names.contains(&left_out), "{left_out}");
+        }
+    }
+}

@@ -21,6 +21,9 @@ pub struct Preset {
     changes: &'static [(&'static str, SettingValue)],
 }
 
+/// The name of the preset a custom shape is picked as.
+pub const CUSTOM_PRESET: &str = "Custom formula";
+
 /// The shapes first, in the order of the design doc's table, then the familiar names.
 pub const PRESETS: &[Preset] = &[
     shape("Ellipse", || Shape::Ellipse),
@@ -40,7 +43,7 @@ pub const PRESETS: &[Preset] = &[
     shape("Heart", || Shape::Heart),
     shape("Text box", || Shape::TextBox(text("Text"))),
     shape("Text canvas", || Shape::TextCanvas(text(""))),
-    shape("Custom formula", custom),
+    shape(CUSTOM_PRESET, custom),
     familiar("Circle", || Shape::Ellipse, &[]),
     familiar("Square", || Shape::Rectangle, &[]),
     familiar(
@@ -273,6 +276,7 @@ const CUSTOM_VALUES: [(&str, f64); 3] = [("Size", 40.0), ("Wobble", 0.25), ("Pet
 fn custom() -> Shape {
     Shape::Custom(Custom {
         formula: CUSTOM_FORMULA.to_owned(),
+        made_from: None,
     })
 }
 

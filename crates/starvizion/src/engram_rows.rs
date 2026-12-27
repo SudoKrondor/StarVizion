@@ -77,7 +77,7 @@ impl EngramRows<'_> {
 
     /// The shape picked, its settings and the values only that shape has.
     pub fn what_it_draws(&self, ui: &mut Ui, engram: &mut Engram) {
-        let before = engram.settings().to_vec();
+        let before = with_formula(engram);
         let mut removed = None;
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
@@ -114,7 +114,9 @@ impl EngramRows<'_> {
         if let Some(name) = removed {
             engram.remove_value(&name);
         }
-        custom_shape::follow_boxes(engram, &before);
+        if let Some(before) = before {
+            custom_shape::follow_boxes(engram, &before);
+        }
         if self.place == Place::Node {
             return;
         }
@@ -133,11 +135,11 @@ impl EngramRows<'_> {
         ui.weak("Settings are in logical pixels and degrees (0 right, 90 down).");
     }
 
-    /// The formula the shape is drawn by. A custom shape's is typed in the panel; on a node, and for
-    /// a preset, it is only shown.
+    /// The formula the shape is drawn by. A custom shape's is typed in the panel; on a node, in the
+    /// editor, whose StarCalc area has it (Refactor 23b), and for a preset, it is only shown.
     pub fn starcalc(&self, ui: &mut Ui, engram: &mut Engram) {
         let is_custom = engram.custom_formula().is_some();
-        if is_custom && self.place != Place::Node {
+        if is_custom && self.place == Place::Panel {
             let mut typed = engram.custom_formula().unwrap_or_default().to_owned();
             let field = TextEdit::multiline(&mut typed)
                 .id(self.id.with("starcalc"))
@@ -165,9 +167,14 @@ impl EngramRows<'_> {
             let text = text.color(ui.visuals().error_fg_color);
             ui.add(Label::new(text).wrap());
         }
-        if self.place == Place::Node {
-            ui.add(Label::new(RichText::new("Typed in Selected Node.").weak().small()).wrap());
-            return;
+        match self.place {
+            Place::Node => {
+                let typed = RichText::new("Typed in Selected Node.").weak().small();
+                ui.add(Label::new(typed).wrap());
+                return;
+            }
+            Place::Editor => return,
+            Place::Panel => {}
         }
         ui.weak(
             "x and y say where the outline is as t goes from 0 to 1, in Steps steps. A line can use \
@@ -178,6 +185,7 @@ impl EngramRows<'_> {
 
     /// The fill and the outline, each with its switch, colour and alpha.
     pub fn look(&self, ui: &mut Ui, engram: &mut Engram) {
+        let before = with_formula(engram);
         self.with_switches(engram, |engram, switches| {
             let look = &mut engram.look;
             self.grid(ui, "look", |ui| {
@@ -208,10 +216,14 @@ impl EngramRows<'_> {
                 switches.end_row(ui, FIELD_OUTLINE_ALPHA);
             });
         });
+        if let Some(before) = before {
+            custom_shape::follow_boxes(engram, &before);
+        }
     }
 
     /// Whether anything of the Engram is drawn, with its In Synapse switch beside it.
     pub fn visible(&self, ui: &mut Ui, engram: &mut Engram) {
+        let before = with_formula(engram);
         self.with_switches(engram, |engram, switches| {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut engram.look.shown, "Visible")
@@ -219,6 +231,9 @@ impl EngramRows<'_> {
                 switches.show(ui, FIELD_VISIBLE);
             });
         });
+        if let Some(before) = before {
+            custom_shape::follow_boxes(engram, &before);
+        }
     }
 
     /// Draws rows of `engram` that hold In Synapse switches, and flips the one clicked.
@@ -482,9 +497,13 @@ impl EngramRows<'_> {
         ui.label("Shape");
         let usual = ui.spacing().combo_width;
         let room = self.field_width(ui, f32::INFINITY);
+        let shown = match engram.made_from() {
+            Some(from) => format!("{} (from {from})", engram.preset()),
+            None => engram.preset().to_owned(),
+        };
         egui::ComboBox::from_id_salt("shape")
             .width(usual.min(room))
-            .selected_text(pieces::fitting(ui, engram.preset(), room))
+            .selected_text(pieces::fitting(ui, &shown, room))
             .height(400.0)
             .show_ui(ui, |ui| {
                 for preset in PRESETS {
@@ -872,7 +891,7 @@ const BESIDE_AXIS: f32 = 4.0;
 const SWITCH: Vec2 = vec2(28.0, 15.0);
 
 /// The longest a setting or an outline can be set to.
-const LONGEST: f64 = 10_000.0;
+pub(crate) const LONGEST: f64 = 10_000.0;
 /// How wide the field for a Text box's words and its font list are in the panel.
 const TEXT_WIDTH: f32 = 200.0;
 /// The narrowest they get on a node.
@@ -880,6 +899,12 @@ const SMALLEST_TEXT: f32 = 60.0;
 
 const ALIGN_HELP: &str = "Where the lines sit in the Text's box: as wide as WrapWidth, or the \
                           window when that is 0, placed by its Kinesis.";
+
+/// `engram` as it is before its rows are drawn, for a custom shape, whose formula has lines that
+/// follow the boxes.
+fn with_formula(engram: &Engram) -> Option<Engram> {
+    engram.custom_formula().map(|_| engram.clone())
+}
 
 fn rows_id(engram: &Engram, place: Place) -> Id {
     Id::unique(("engram_rows", engram.id(), place))
@@ -991,7 +1016,7 @@ fn setting_range(name: &str) -> RangeInclusive<f64> {
 }
 
 /// What the font list calls the bundled font.
-const BUNDLED_FONT: &str = "Bundled font";
+pub(crate) const BUNDLED_FONT: &str = "Bundled font";
 
 /// The font picker: the bundled font, then every installed family, narrowed by what is typed in
 /// its search field. A family not installed on this computer says it is drawn in the bundled

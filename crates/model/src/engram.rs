@@ -16,7 +16,7 @@ use crate::{
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
     FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
     FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES, KINESIS_PROPERTIES, PRESETS,
-    Preset, Rgba,
+    Preset, Rgba, preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -200,6 +200,10 @@ pub struct Path {
 pub struct Custom {
     /// Lines of StarCalc as typed, `x = ...` and `y = ...` among them: compiled by the app, never here.
     pub formula: String,
+    /// The preset it was made from by editing that preset's formula ("Star"), which "Back to" puts
+    /// back (Refactor 23b); `None` for one picked as Custom formula.
+    #[serde(default)]
+    pub made_from: Option<String>,
 }
 
 /// What a Text box and a Text canvas have besides their settings, which are the same: the font size,
@@ -721,6 +725,52 @@ impl Engram {
         }
     }
 
+    /// The preset a custom shape was made from by editing its formula ("Star"); `None` for one
+    /// picked as Custom formula, and for any other shape.
+    pub fn made_from(&self) -> Option<&str> {
+        match &self.shape {
+            Shape::Custom(custom) => custom.made_from.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Makes this a custom shape drawn by `formula`, made from the preset it has now (Refactor 23b,
+    /// D76). Its settings become the custom shape's: one of the same name and type as a setting every
+    /// custom shape has (an Arc's `Thickness`) is that setting, and the others are its values, the
+    /// on/off ones too. Each keeps its formula and its In Synapse switch. Nothing happens on a Line, a
+    /// Path, a Text or a custom shape.
+    pub fn make_custom(&mut self, formula: &str) {
+        if self.shape.kind() != ShapeKind::Formula || matches!(self.shape, Shape::Custom(_)) {
+            return;
+        }
+        let before = std::mem::take(&mut self.settings);
+        self.shape = Shape::Custom(Custom {
+            formula: formula.to_owned(),
+            made_from: Some(std::mem::take(&mut self.preset)),
+        });
+        CUSTOM_PRESET.clone_into(&mut self.preset);
+        let own = Preset::shape_settings(&self.shape);
+        let is_own = |setting: &Setting| own.iter().any(|wanted| wanted.name == setting.name);
+        let values = before.iter().filter(|setting| !is_own(setting)).cloned();
+        self.settings = carried(own.clone(), &before).chain(values).collect();
+    }
+
+    /// Puts back the preset a custom shape was made from, with the values its settings have now;
+    /// the formula goes. Returns whether there was one.
+    pub fn back_to_preset(&mut self) -> bool {
+        let Some(preset) = self.made_from().and_then(Preset::named) else {
+            return false;
+        };
+        let before = std::mem::take(&mut self.settings);
+        self.shape = preset.shape();
+        self.preset = preset.name().to_owned();
+        self.settings = carried(preset.settings(), &before).collect();
+        let mut kept = std::mem::take(&mut self.in_synapse);
+        kept.retain(|name| self.has_switch(name));
+        self.in_synapse = kept;
+        true
+    }
+
     /// Whether the setting called `name` is a value the user added to a custom shape.
     pub fn is_added_value(&self, name: &str) -> bool {
         matches!(self.shape, Shape::Custom(_))
@@ -768,6 +818,17 @@ impl Engram {
     }
 }
 
+/// `wanted`, each with the value and formula of the setting of the same name and type in `before`,
+/// where there is one.
+fn carried<'a>(wanted: Vec<Setting>, before: &'a [Setting]) -> impl Iterator<Item = Setting> + 'a {
+    wanted.into_iter().map(|wanted| {
+        let same = |setting: &&Setting| {
+            setting.name == wanted.name && setting.value.same_type(wanted.value)
+        };
+        before.iter().find(same).cloned().unwrap_or(wanted)
+    })
+}
+
 /// Whether every shape like `shape` has a setting called `name`.
 fn is_own_setting(shape: &Shape, name: &str) -> bool {
     let own = Preset::shape_settings(shape);
@@ -788,10 +849,7 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
     let is_point = point::line_point(name).is_some() || point::path_point(name).is_some();
     // WHY: a Synapse has one row for all its Engrams' properties of a name, and a number cannot share
     // it with an on/off setting such as `Dashed`.
-    let is_switch = PRESETS.iter().any(|preset| {
-        let mut own = Preset::shape_settings(&preset.shape()).into_iter();
-        own.any(|setting| setting.name == name && matches!(setting.value, SettingValue::OnOff(_)))
-    });
+    let is_switch = is_preset_switch(name);
     let taken = LOOK_PROPERTIES.contains(&name)
         || LIST_PROPERTIES.contains(&name)
         || KINESIS_PROPERTIES.contains(&name)
@@ -805,6 +863,15 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
         return Err(ValueNameError::Taken(name.to_owned()));
     }
     Ok(())
+}
+
+/// Whether a preset has an on/off setting called `name`, such as the Arrow's `Shaft`. A custom shape
+/// made from that preset keeps it as an on/off value (Refactor 23b).
+fn is_preset_switch(name: &str) -> bool {
+    PRESETS.iter().any(|preset| {
+        let mut own = Preset::shape_settings(&preset.shape()).into_iter();
+        own.any(|setting| setting.name == name && matches!(setting.value, SettingValue::OnOff(_)))
+    })
 }
 
 /// The In Synapse switch of the property called `name`: its point's for a coordinate.
@@ -1035,6 +1102,14 @@ impl TryFrom<StoredEngram> for Engram {
             Shape::Path(path) => &path.points,
             _ => &[],
         };
+        if let Shape::Custom(Custom {
+            made_from: Some(from),
+            ..
+        }) = &stored.shape
+            && Preset::named(from).is_none_or(|preset| preset.shape().kind() != ShapeKind::Formula)
+        {
+            return Err(format!("a custom shape cannot be made from `{from}`"));
+        }
         let finite = |point: &Point| point.x.value.is_finite() && point.y.value.is_finite();
         if !points.iter().all(finite) {
             return Err("a point's coordinates must be finite numbers".to_owned());
@@ -1048,8 +1123,10 @@ impl TryFrom<StoredEngram> for Engram {
                 .iter()
                 .any(|wanted| wanted.name == setting.name && wanted.value.same_type(setting.value));
             let added = matches!(stored.shape, Shape::Custom(_))
-                && matches!(setting.value, SettingValue::Number(_))
-                && check_value_name(&setting.name).is_ok();
+                && match setting.value {
+                    SettingValue::Number(_) => check_value_name(&setting.name).is_ok(),
+                    SettingValue::OnOff(_) => is_preset_switch(&setting.name),
+                };
             once && (wanted || added)
         });
         if !its_own {
@@ -1210,6 +1287,88 @@ mod tests {
             assert_eq!(engram.add_value(name), expected);
         }
         assert_eq!(engram.add_value("Width"), Ok(()), "another shape's number");
+    }
+
+    #[test]
+    fn a_preset_made_custom_keeps_its_settings_as_values_and_goes_back_with_them() {
+        let mut arc = Engram::new(
+            "Gauge",
+            Preset::named("Arc").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        arc.set_number("Radius", 33.0);
+        arc.set_formula("Sweep", "Radius * 2");
+        arc.set_number("Thickness", 7.0);
+        arc.set_in_synapse("Sweep", true);
+        arc.make_custom("x = t\ny = t");
+        assert_eq!(arc.preset(), CUSTOM_PRESET);
+        assert_eq!(arc.made_from(), Some("Arc"));
+        assert_eq!(arc.custom_formula(), Some("x = t\ny = t"));
+        assert_eq!(
+            names(&arc),
+            [
+                "Steps",
+                "Closed",
+                "Thickness",
+                "Radius",
+                "StartAngle",
+                "Sweep"
+            ]
+        );
+        assert_eq!(
+            arc.setting("Thickness"),
+            Some(SettingValue::Number(7.0)),
+            "its own"
+        );
+        assert_eq!(arc.number("Sweep").unwrap().formula, Some("Radius * 2"));
+        assert!(arc.is_added_value("Radius") && arc.in_synapse("Sweep"));
+
+        arc.set_number("Radius", 40.0);
+        assert!(arc.back_to_preset());
+        assert_eq!((arc.preset(), arc.made_from()), ("Arc", None));
+        assert_eq!(arc.setting("Radius"), Some(SettingValue::Number(40.0)));
+        assert_eq!(arc.number("Sweep").unwrap().formula, Some("Radius * 2"));
+        assert_eq!(arc.setting("Thickness"), Some(SettingValue::Number(7.0)));
+        assert!(arc.in_synapse("Sweep"));
+        assert!(
+            !arc.back_to_preset(),
+            "only a custom shape made from a preset goes back"
+        );
+    }
+
+    #[test]
+    fn an_on_off_setting_of_a_preset_stays_on_off_on_its_custom_shape() {
+        let chevron = Preset::named("Chevron").unwrap();
+        let mut engram = Engram::new("Pointer", chevron, Look::solid(Rgba::WHITE));
+        engram.make_custom("x = t\ny = t");
+        assert_eq!(engram.setting("Shaft"), Some(SettingValue::OnOff(false)));
+        let stored = StoredEngram {
+            id: engram.id(),
+            name: engram.name.clone(),
+            shape: engram.shape().clone(),
+            preset: engram.preset().to_owned(),
+            settings: engram.settings().to_vec(),
+            look: engram.look.clone(),
+            in_synapse: engram.in_synapse.clone(),
+        };
+        assert_eq!(Engram::try_from(stored), Ok(engram.clone()));
+        assert!(engram.back_to_preset());
+        assert_eq!(engram.preset(), "Chevron");
+        assert_eq!(engram.setting("Shaft"), Some(SettingValue::OnOff(false)));
+    }
+
+    #[test]
+    fn lines_paths_text_and_custom_shapes_are_not_made_custom() {
+        for name in ["Line", "Path", "Text box", "Custom formula"] {
+            let mut engram = Engram::new(
+                "Any",
+                Preset::named(name).unwrap(),
+                Look::solid(Rgba::WHITE),
+            );
+            let before = engram.clone();
+            engram.make_custom("x = t\ny = t");
+            assert_eq!(engram, before, "{name}");
+        }
     }
 
     #[test]

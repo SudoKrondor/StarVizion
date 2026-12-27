@@ -1,7 +1,8 @@
 //! An Engram's editor (Refactor 23a; plan 1.5a, D59, D76): a tab beside its Vizlet's, with the
 //! Engram's node in the middle and its preview on the right, and the shapes in the left pane. A
 //! change goes into the library at once, so the graph, Selected Node and the Vizlet's window show it
-//! too. The StarCalc area, placing points and seeing it through a Synapse come in 23b to 23e.
+//! too. Under the preview is the StarCalc area, with the Engram's pieces (Refactor 23b). Placing
+//! points and seeing it through a Synapse come in 23c to 23e.
 
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
@@ -19,8 +20,9 @@ use super::engram_node::{fold_line, title};
 use crate::engram_rows::{EngramRows, Place};
 use crate::fonts::{self, SystemFonts};
 use crate::number_box::{self, Numbers};
+use crate::starcalc_area::{self, Area};
 use crate::vizlet_picture::{self, Picture};
-use crate::{engram_formulas, theme};
+use crate::{engram_formulas, engram_starcalc, theme};
 
 /// What one Engram's tab keeps between frames. Nothing of it is saved (ours).
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +33,19 @@ pub struct EngramEditor {
     height: f64,
     /// The sections of the node here that are folded, apart from those of its node on the graph.
     folded: BTreeSet<Section>,
+    starcalc: StarCalc,
+}
+
+/// The StarCalc area's text between frames.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct StarCalc {
+    /// As it is shown: as typed while it has the focus, and otherwise as the Engram has it.
+    text: String,
+    /// The properties whose lines were dropped in or typed, for a shape that is not custom. They
+    /// belong to the tab (ours, Refactor 23b).
+    pins: Vec<String>,
+    /// What was wrong with the text as typed last.
+    wrong: Option<String>,
 }
 
 /// How the preview shows the Engram (plan 1.5a). Through a Synapse comes in 23e.
@@ -50,6 +65,10 @@ const NODE_WIDTH: f32 = 340.0;
 const MOST_ENLARGED: f32 = 8.0;
 /// The space around what the preview shows.
 const MARGIN: f32 = 16.0;
+/// How tall the small tabs under the preview start.
+const STARCALC_HEIGHT: f32 = 280.0;
+/// What "Back to" the preset says on hover.
+const BACK_HINT: &str = "Throw the formula away and draw the preset again, with these values";
 
 impl EngramEditor {
     /// The editor of an Engram on a Vizlet whose window is `window`: its preview starts at that size,
@@ -60,6 +79,7 @@ impl EngramEditor {
             width: side(window.width()),
             height: side(window.height()),
             folded: BTreeSet::from([Section::StarCalc]),
+            starcalc: StarCalc::default(),
         }
     }
 
@@ -122,8 +142,16 @@ impl EngramEditor {
         }
     }
 
-    /// PREVIEW: which way, the window's size, and the Engram drawn.
-    fn preview(&mut self, ui: &mut Ui, id: Id, engram: &Engram, fonts: &SystemFonts) {
+    /// PREVIEW: which way, the window's size, and the Engram drawn, with the small tabs under it.
+    fn preview(&mut self, ui: &mut Ui, id: Id, engram: &mut Engram, fonts: &SystemFonts) {
+        egui::Panel::bottom(id.with("tabs"))
+            .resizable(true)
+            .default_size(STARCALC_HEIGHT)
+            .show(ui, |ui| {
+                // WHY: the only small tab until Into a Synapse and Into a NeuroNode join it (23e).
+                ui.label(RichText::new("STARCALC").small().strong());
+                self.starcalc(ui, id, engram, fonts);
+            });
         ui.horizontal(|ui| {
             ui.strong("PREVIEW");
             ui.selectable_value(&mut self.preview, Preview::Alone, "Engram alone");
@@ -151,6 +179,44 @@ impl EngramEditor {
                 centre_cross(ui, into.center());
             }
             Preview::StraightIn => self.in_window(ui, id, &worked_out, into, fonts),
+        }
+    }
+
+    /// The StarCalc area with the Engram's pieces. What is typed goes into the Engram at once, and
+    /// while it is not being typed in, the text is the Engram's.
+    fn starcalc(&mut self, ui: &mut Ui, id: Id, engram: &mut Engram, fonts: &SystemFonts) {
+        let area_id = starcalc_id(id);
+        let typing = ui.memory(|memory| memory.has_focus(starcalc_area::field_id(area_id)));
+        let size = self.size();
+        let starcalc = &mut self.starcalc;
+        if !typing {
+            starcalc.text = engram_starcalc::text(engram, &starcalc.pins);
+            starcalc.wrong = None;
+        }
+        let check = engram_starcalc::check(engram, &starcalc.text, size);
+        let groups = engram_starcalc::pieces(engram, size);
+        let area = Area {
+            text: &mut starcalc.text,
+            groups: &groups,
+            results: &check.results,
+            error: starcalc.wrong.as_deref().or(check.error.as_deref()),
+        };
+        let mut back = false;
+        let made_from = engram.made_from().map(str::to_owned);
+        let changed = starcalc_area::show(ui, area_id, area, |ui| {
+            if let Some(from) = made_from {
+                let button = ui.small_button(format!("Back to {from}"));
+                back = button.on_hover_text(BACK_HINT).clicked();
+            }
+        });
+        if changed {
+            let typed = &starcalc.text;
+            starcalc.wrong =
+                engram_starcalc::type_text(engram, &mut starcalc.pins, typed, (size, fonts));
+        }
+        if back {
+            engram.back_to_preset();
+            starcalc.pins.clear();
         }
     }
 
@@ -194,6 +260,11 @@ fn side(of_window: f32) -> f64 {
     f64::from(of_window)
         .round()
         .clamp(*SIDES.start(), *SIDES.end())
+}
+
+/// The id of the StarCalc area of the editor `editor`.
+pub fn starcalc_id(editor: Id) -> Id {
+    editor.with("starcalc")
 }
 
 /// The id of the preview's W box.

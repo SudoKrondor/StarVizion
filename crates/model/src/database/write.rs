@@ -665,7 +665,9 @@ impl Place<'_> {
                 item,
                 node,
                 words::of_shape(engram.shape()),
-                engram.preset(),
+                // WHY: a custom shape made from a preset keeps that preset's name in this column, so
+                // the layout of the database stays as it is (Refactor 23b).
+                engram.made_from().unwrap_or(engram.preset()),
                 look.fill,
                 look.outline_thickness,
                 colour,

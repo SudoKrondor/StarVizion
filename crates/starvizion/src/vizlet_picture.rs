@@ -582,6 +582,7 @@ mod tests {
     use starvizion_model::{PRESETS, Preset, WindowPosition, WindowSettings, WindowSize};
 
     use super::*;
+    use crate::engram_starcalc;
 
     const CENTER: Pos2 = Pos2::new(150.0, 100.0);
 
@@ -1197,6 +1198,53 @@ mod tests {
             }
         }
         assert_eq!(shown, 26);
+    }
+
+    #[test]
+    fn a_preset_made_custom_draws_its_presets_outline_and_goes_back_to_it() {
+        let size = VizletSize {
+            width: 300.0,
+            height: 200.0,
+        };
+        let fonts = crate::fonts::SystemFonts::none();
+        let mut made = 0;
+        for preset in PRESETS {
+            let mut plain = engram(preset.name(), Rgba::WHITE);
+            for setting in plain.settings_mut() {
+                if setting.name() == "RoundedCorners" {
+                    setting.set(SettingValue::OnOff(false)).unwrap();
+                }
+            }
+            let Some(formula) = custom_shape::preset_formula(plain.shape()) else {
+                continue;
+            };
+            made += 1;
+            let mut custom = plain.clone();
+            let edited = format!("{formula}\nunused = 1");
+            let mut pins = Vec::new();
+            let typed = engram_starcalc::type_text(&mut custom, &mut pins, &edited, (size, &fonts));
+            assert_eq!(typed, None, "{}", preset.name());
+            assert_eq!(custom.made_from(), Some(preset.name()));
+            assert_eq!(
+                custom_shape::error(&custom, size),
+                None,
+                "{}",
+                preset.name()
+            );
+            let drawn = custom_shape::CustomShape::of(&custom, size).unwrap();
+            let traced: Vec<Pos2> = (drawn.points().iter())
+                .map(|&[x, y]| within_reach(x, y))
+                .collect();
+            // WHY: every corner of a preset lands on one of the steps, so none is cut off. Curves
+            // are met within the distance between two steps.
+            for &point in &built_in(&plain) {
+                let off = distance(point, &traced);
+                assert!(off < 0.25, "{}: {point:?} is {off} off", preset.name());
+            }
+            assert!(custom.back_to_preset());
+            assert_eq!(custom, plain, "{}", preset.name());
+        }
+        assert_eq!(made, 26);
     }
 
     #[test]

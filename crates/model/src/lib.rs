@@ -76,7 +76,7 @@ pub use naming::{DeviceIcon, DeviceNaming, SignalNaming};
 pub use neuronode::NeuroNode;
 pub use plugin_node::PluginNode;
 pub use point::{Coordinate, Point, point_of_coordinate};
-pub use preset::{PRESETS, Preset};
+pub use preset::{CUSTOM_PRESET, PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 pub use signal::{Signal, SignalKind};
 pub use synapse::{

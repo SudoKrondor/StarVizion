@@ -2264,6 +2264,79 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_dragged_into_starcalc_gives_its_line_which_changes_like_its_box() {
+        use starvizion_model::SettingValue;
+
+        use crate::starcalc_area;
+        let mut bench = Bench::new("engram-starcalc");
+        let (_, engram) = an_engram_through_two_synapses(&mut bench);
+        bench.click("Edit");
+        let engram_now = |bench: &Bench| bench.app.library.engram(engram).unwrap().clone();
+        let width_now = |bench: &Bench| engram_now(bench).setting("Width").unwrap();
+        let area = engram_editor::starcalc_id(engram_editor::editor_id(engram));
+        let field = bench.context.read_response(starcalc_area::field_id(area));
+        let field = field.unwrap().rect;
+        let piece = starcalc_area::piece_id(area, "WHAT IT DRAWS", "Width");
+        let from = on_screen(&bench, piece);
+        let to = field.left_bottom() + vec2(30.0, -8.0);
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.button(from, true);
+        for step in [0.3, 0.7, 1.0] {
+            bench.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+        }
+        bench.button(to, false);
+        bench.frame(Vec::new());
+        let SettingValue::Number(width) = width_now(&bench) else {
+            panic!("Width is a number");
+        };
+        let line = format!("Width = {width}");
+        assert!(bench.has_text(&line), "{line} in {:?}", bench.texts);
+        assert_eq!(
+            engram_now(&bench).custom_formula(),
+            None,
+            "still the preset"
+        );
+
+        for _ in 0..width.to_string().len() {
+            bench.press(Modifiers::NONE, Key::Backspace);
+        }
+        bench.frame(vec![Event::Text("55".to_owned())]);
+        assert_eq!(
+            width_now(&bench),
+            SettingValue::Number(55.0),
+            "from the text"
+        );
+
+        bench.press(Modifiers::NONE, Key::Escape);
+        let boxed = engram_rows::number_id(&engram_now(&bench), Place::Editor, "Width");
+        let boxed = on_screen(&bench, boxed);
+        click_at(&mut bench, boxed);
+        bench.press(Modifiers::COMMAND, Key::A);
+        for letter in ["7", "0"] {
+            bench.frame(vec![Event::Text(letter.to_owned())]);
+        }
+        bench.press(Modifiers::NONE, Key::Enter);
+        assert_eq!(
+            width_now(&bench),
+            SettingValue::Number(70.0),
+            "from its box"
+        );
+        assert!(bench.has_text("Width = 70"), "and the text follows it");
+
+        bench.undo();
+        assert_eq!(width_now(&bench), SettingValue::Number(55.0));
+        let tab = EditorTab::Engram {
+            vizlet: bench.app.graph_editor.focused_tab().unwrap().vizlet(),
+            engram,
+        };
+        assert_eq!(
+            bench.app.graph_editor.focused_tab(),
+            Some(tab),
+            "Undo stays on its tab"
+        );
+    }
+
+    #[test]
     fn undo_stays_lit_after_a_save_and_what_it_undid_is_saved() {
         let mut bench = Bench::new("undo-saved");
         let id = bench.vizlet();

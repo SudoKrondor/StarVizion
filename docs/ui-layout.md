@@ -53,14 +53,25 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   10"). The tile of the Engram's preset is outlined. A click gives the Engram that preset, as the node's shape picker
   does, and is one Undo step. The mockup's group subtitles and the note under the tiles are left out (D80, rule 2).
 - **In the middle** is the Engram's node: its name and ENGRAM, Visible, then WHAT IT DRAWS, LOOK and STARCALC with the rows
-  Selected Node has, a custom formula typed there. Its sections fold apart from the graph node's, and that is not saved.
+  Selected Node has; STARCALC is read only there since slice 23b, as the StarCalc area has it. Its sections fold apart from
+  the graph node's, and that is not saved.
   It is not dragged. Its width is dragged at its edge.
 - **On the right is PREVIEW**, with **Engram alone** and **Straight into a NeuroNode**, and the **W** and **H** of the
   preview's window, 40 to 4000, starting at the Vizlet's window size and not saved. The editor's boxes work out their
   formulas for that W and H, and so does the preview. Engram alone fits the Engram into the preview, up to 8 times its
   size, with a faint cross at its centre. Straight into a NeuroNode draws a window of W × H, never larger than it is, with
   the Engram in its centre as a NeuroNode it is plugged into draws it, and "Vizlet window 480 × 270, shown at 80%" under
-  it. Through a Synapse, the StarCalc area and placing points come in slices 23b to 23e.
+  it. Through a Synapse and placing points come in slices 23c to 23e.
+- **Under PREVIEW is the StarCalc area** (*built 2026-12-26, Refactor slice 23b,
+  [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*), under a row of small tabs with only
+  STARCALC until slice 23e. Its height is dragged at its top edge. On the left is the text, with what each line's formula
+  gives beside it (`= 40`) and the first thing wrong under it in red, with **Back to Star** there for a custom shape made
+  from a preset. On the right is the pane of pieces: WHAT IT DRAWS, LOOK, VIZLET, FUNCTIONS and SIGNS, each piece coloured as
+  a Signal of its type, its line shown on hover. A property dropped on an empty line, or below the last, writes
+  `Width = 40`; dropped inside a formula, and any other piece, only its name. A double-click puts it at the cursor. A line
+  and the property's box are one value: typing in either changes the other. A custom shape's text is its formula. For
+  another shape it is the lines dropped in, which belong to the tab, over the preset's formula, or a Line's Start, End
+  and BendAmount; changing the preset's formula makes a custom shape from it.
 
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast) and the
 switch for the moving dashes.
@@ -323,8 +334,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **A click on a section's title folds it.** That is saved with the Vizlet. These two start open. With WHAT IT DRAWS folded, the
   shape's name and size are left.
 - **STARCALC** (*built 2026-12-26, Refactor slice 22b, [D76](DECISIONS.md#d76-starcalc-in-both-editors)*)**:** the formula of the shape,
-  read only, or a line that says why it has none. It starts folded. For a **Custom formula** the text is typed in Selected Node, and what
-  is wrong stands under it in red, on the node too.
+  read only, or a line that says why it has none. It starts folded. For a **Custom formula** the text is typed in Selected Node, and
+  since slice 23b also in the StarCalc area of the Engram's tab; what is wrong stands under it in red, on the node too. The shape
+  picker of a custom shape made from a preset says so: "Custom formula (from Star)".
 - **Your value** (*slice 22b*)**,** the last row of a Custom formula's settings: type a name and press Add or Enter. The value gets a row
   with a box, a × that takes it away, and an In Synapse switch. A name that is taken or means something else is refused, with the reason.
 - **Number boxes** are dragged left or right (2 points a step), stepped with the arrows at their end (held, they repeat) or the

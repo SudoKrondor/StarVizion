@@ -32,6 +32,10 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
 - **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
   `OffsetY`.
 - **A Path's points** can be formulas: `P5 = (0, VizletHeight / 2)`.
+- **The Engram's StarCalc area** (*built 2026-12-26, Refactor slice 23b; D76, "How the StarCalc area is built"*): a line per
+  property of the Engram, its look included (`OutlineStyle = Dashed`, `Colour = #4FB3FF`, `Text = "Speed"`), and a Line's
+  points as `Start = (x, y)`. Only the shape's own numbers take a formula there. The functions it offers are StarCalc's
+  `number_functions()`: those that give a number and remember nothing.
 
 ## Expression Syntax
 
