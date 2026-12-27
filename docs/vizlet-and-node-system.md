@@ -68,6 +68,8 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **Its Width and Height can be locked together,** on a shape that has both (*built 2026-12-27, Refactor slice 23f, [D87](DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)*). A new
   Circle and a new Square start locked, every other shape unlocked. A Synapse still changes only the one its row names.
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
+- **From slice 17a** the effects of a Glia and a Kinesis work without their In Synapse switch, and their value turns them off (*Alan,
+  2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*). The three points below are how it works until then.
 - **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): its switch turns it on, and every Engram on its Synapse is then
   that see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built
   is in [D70](DECISIONS.md#d70-glia-effects).

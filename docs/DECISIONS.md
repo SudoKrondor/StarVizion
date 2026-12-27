@@ -1673,6 +1673,9 @@ placeholder Signals (`signals-and-synapses.md`).
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4).*
 
+*Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* a number changed on a Kinesis's or Glia's row counts in that Synapse only, in place of
+one value in two places. The code follows in slice 17a.
+
 **Decided**
 
 - Engram, Kinesis, Glia and Plugin nodes list their own properties, each with an **In Synapse** switch. Switched on, it
@@ -1847,6 +1850,9 @@ holds for both.
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Kinesis).*
 
+*Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, 0 turns it off, a new Kinesis has every
+effect at 0, Leave the same way is a plain on/off setting, and in a chain the effects of the Kinesis nearest the NeuroNode count. The code follows in slice 17a; until then it works as below.
+
 **Decided**
 
 - A Kinesis plugs into a Synapse only, one per Synapse, and acts on every Engram there. Each Engram turns around its own
@@ -1945,6 +1951,10 @@ Typewriter on the Text (D55).
 ## D70. Glia: effects
 
 *Alan, 2026-12-23 (plan 1.4, Glia).*
+
+*Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, a new Glia has every effect at "no effect"
+and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. The code follows in slice 17a; until
+then it works as below.
 
 **Decided**
 
@@ -2593,3 +2603,55 @@ A user resizing a circle should be able to keep it a circle without entering the
   where it was. If both are changed in one go, the lower one counts.
 - **Picking another shape** starts its lock over: on for Circle and Square, off for every other.
 - A size worked out in proportion has four decimals at most, as a box holds. The proportion is kept apart, so it does not drift.
+
+## D88. A node's settings always apply, and In Synapse hands them to the Synapse
+
+*Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Not built yet: Refactor slices 17a
+to 17c, then 18 and 19. It wins wherever the plan or an older decision says something else.*
+
+**Decided, for every node**
+
+- **Whatever plugs into a Synapse brings its own settings:** Engram, Glia, Kinesis, Plugin, and the drawing from another Synapse.
+  Device Signals are wired in as before.
+- **In Synapse off:** the setting stays as it is on its node, and it applies to the drawing.
+- **In Synapse on:** the Synapse gets control of the setting. It starts from the node's value, Signals and formulas change it from
+  there, and what the Synapse says overrides the node.
+- **An effect works without In Synapse,** on Glia and on Kinesis. Its value turns it off: 0 is no effect. There is no other switch.
+- **Every effect on a new Glia or Kinesis starts at no effect:** Opacity at 100%, Blend mode at Normal, the others at 0.
+- **Leave the same way** has no number, so it is a plain on/off setting on the Kinesis.
+- **A number changed in the Synapse counts in that Synapse only.** The Glia or Kinesis keeps its own.
+- **In a chain of Synapses the Glia nearest the NeuroNode counts,** for the gradient and the shadow, **and so does the Kinesis nearest
+  it, for its effects.** An effect it does not have goes through from the one before it. Position, Rotation and Scale add up along the
+  chain as before.
+- **A setting that is In Synapse on the later Synapse is that Synapse's, also at 0.** Only with the switch off and the value at no
+  effect does the earlier one go through.
+- **An effect's other values are never grey,** and their switches do not wait for the main one's.
+- **Glow colour is "same as Engram"** until the user picks one, with a button to go back. It follows the Engram's colour as drawn, so
+  also one a Synapse changes.
+- **Fit / Pixels** stays one setting for a Kinesis and its rows.
+- **Every group on a new Glia starts folded.**
+
+**Decided, for the gradient**
+
+- **One In Synapse switch for the whole gradient.** On, all of it goes into the Synapse as an exact match of the Glia's: each stop's
+  colour and place, the type, the angle and the amount. All of it can be changed there, by hand, with Signals or with formulas.
+- **A driven stop that passes another:** the gradient is drawn in the order of their places.
+- **What is not changed in the Synapse follows the Glia.** What is changed there stays.
+- **An outline that is "same as fill" gets the gradient.** One with its own colour keeps it.
+- **Words are drawn in the gradient too.**
+- Gradients on Engrams made before are not kept.
+
+**Suggested by Alan's Claude, not yet confirmed by Alan**
+
+- Leave the same way starts off.
+- When Fit / Pixels is switched, a number changed in a Synapse is converted too, so nothing jumps.
+- The Synapse shows the same gradient bar as the Glia, folded into one group.
+- Each stop has a name of its own in formulas, and adding or removing one never renames the others.
+- The start and end stay at 0% and 100% in the Synapse too. Their colours can be driven.
+
+**Ours, which Alan is fine with:** how the angle, Radial, the amount and the stops work, listed in the answers file.
+
+**Replaces:** an effect's In Synapse switch turns it on, and its second values wait for that switch (D69, D70); one value in two
+places on a Kinesis's or Glia's row (D66); the shadow of the Glia nearest the Engram (D70) and the
+effects of the Kinesis nearest it (D69) count; a glow takes the Engram's colour until Glow Colour's switch is on (D70); separate switches for a
+gradient's amount and angle (the plan and the mockup).

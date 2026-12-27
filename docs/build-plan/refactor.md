@@ -15,7 +15,7 @@ testers in the Matrix community, and once their feedback is in and it is stable,
 - [The refactor plan](../StarVizion-Refactor-Plan.md): Part 1 is the design, Part 2 the build. **Section numbers in this
   brief, such as 1.4 or "section 2.2", are the plan's.** Before each slice, read 2.2 to 2.3a, the slice, and the parts of
   Part 1 it touches. Slice status is kept here, not in the plan.
-- `docs/DECISIONS.md`: D58 to D87, and every older decision not marked as replaced.
+- `docs/DECISIONS.md`: D58 to D88, and every older decision not marked as replaced.
 - The mockups in `docs/mockups/device-nodes`. Where they and the plan differ, the plan wins.
 - `docs/ui-layout.md`, `docs/signals-and-synapses.md`, `docs/vizlet-and-node-system.md`, `docs/holoframes-and-persistence.md`,
   `docs/starcalc-expression-engine.md`, `docs/vr-overlay.md`: each opens with the 0.5 design and marks what is older.
@@ -224,7 +224,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 8 | 9 Kinesis, then 9a Resizing every node | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
 | 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
-| 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
+| 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
 | 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
@@ -247,6 +247,19 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 17 planned and split; **no code written.** Alan answered the plan with a rule for every node ([D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). Alan
+  answered the four questions that followed (1A 2A 3A 4A), so nothing is open for 17a to 18. All of it is in
+  `docs/decisions/Gradient-Answers-2026-12-27.md`.
+  - **Checked in the code, for 17a.** The switch gates the effects in `Effects::of` (`effects.rs`), and in `glia_opacity` and
+    `glia_shadow` (`synapse_step.rs`). A Synapse's row writes to the node in `resting` (`graph_editor/synapse_node.rs`); a plain number
+    as the row's formula already counts in one Synapse only, so nothing new needs saving. The chain is `incoming.shadow.or_else` and
+    `Effects::or`, both nearest the Engram first. Starting values are in `Glia::new` and `Kinesis::new`, folding in `Graph`'s adding
+    of a node (`graph.rs`).
+  - Leave same way needs a column of its own, as it is now only a switch. Old values are not converted, so a Kinesis or Glia made
+    before may show effects that were off.
+  - **For 17b:** the approved picks are in the answers file. The shape's mesh is cut at the stops today (`crates/render/src/gradient.rs`);
+    Radial can cut it into narrow wedges and colour each the same way, without textures. First comes a test that a whole layer, left to right, looks as today.
 
 - 2026-12-27, slice 20 built. Krondor approved the sources, four places where the docs disagreed, and nine picks. fmt, clippy and
   all tests pass, but for one test that fails now and then and did before (below). Nobody has looked at Copies on a screen.
@@ -1720,16 +1733,41 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** Alan has seen the trial on the desktop **and in the headset**, with Elite Dangerous running, and has seen the report. The effects have to be see-through in every way to play, OBS included, with no box around them, and must not make the game stutter. Slices 18 and 19 use only what passed in all of them. If something works in one and not in another, that goes to Alan. What works on Linux, and what to do there if it does not, Krondor decides.
 **Depends on:** nothing. It is thrown away afterwards, so it can start early.
 
-#### 17. Gradient on Glia: **next**
+#### 17. Gradient on Glia: split into 17a, 17b and 17c
 
-**Today:** on the Engram, five stops at most.
-**Produces:** the gradient bar as in 1.4, linear and radial, any number of stops; angle and amount driven from a Synapse; the Engram's gradient removed.
+*Split 2026-12-27, after Alan's answers ([D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse),
+[Gradient-Answers-2026-12-27.md](../decisions/Gradient-Answers-2026-12-27.md)): a rule for every node, which changes what slices 11, 12,
+15a and 15b built, and a gradient that goes into the Synapse whole. "Depends on 17" elsewhere means all three.*
+
+#### 17a. A node's settings always apply: **next**
+
+**Today:** an effect of a Glia or a Kinesis works only with its In Synapse switch on. A number changed on a Synapse's row changes the node. In a chain the shadow nearest the Engram counts.
+**Produces:** the rule of D88 for what is built: Opacity, Drop shadow, Typewriter, Fade in, Slide in, Wave, Shake and Scroll long work by their value; a new Glia and a new Kinesis start with no effect; Leave same way as a plain on/off setting; a number, colour or side changed on a row kept in that Synapse; in a chain, the shadow of the Glia and the effects of the Kinesis nearest the NeuroNode, where a setting that is In Synapse counts also at 0; second values never grey, their switches free; every group of a new Glia folded.
+**Removes or replaces:** The switch that turns an effect on, second values that wait for it, and one value in two places.
+**Must keep working:** How each effect looks and plays. Engrams, and a Kinesis's position, rotation, scale and pivot, which follow the rule already and add up along a chain as today. Fit / Pixels, one setting for the Kinesis and its rows, which also converts a plain number on a row. Signals and formulas on rows. Nothing redraws while nothing moves. The ways to play (2.1).
+**Done when:** a shadow or a Wave set on its node shows as soon as the node is plugged in, with no switch on; a new Glia and a new Kinesis change nothing; a number changed on a row leaves the node's own and another Synapse's alone; in a chain the later Synapse's shadow shows, and the earlier one's if the later has none, but not when the later's is In Synapse and driven to 0; the same for a Wave.
+**Depends on:** 11, 12, 15.
+
+#### 17b. Gradient on the Glia: todo
+
+**Today:** on the Engram, five stops at most, and no screen can make one.
+**Produces:** the GRADIENT group with its bar as in 1.4, linear and radial, any number of stops, angle and amount, drawn on shapes, lines and words; the Engram's gradient removed.
 **Removes or replaces:** The gradient on the Engram, and the rule about reading `engram.Colour` from an Engram with a gradient (D41), which has no use after this.
 **Must keep working:** A gradient from left to right looks as it does today. An Engram's one colour. The ways to play (2.1).
-**Done when:** stops can be added, moved, removed and coloured on the bar, and an axis can drive the amount.
-**Depends on:** 15.
+**Done when:** stops can be added, moved, removed and coloured on the bar, and the gradient shows on a shape, a line, an outline that is "same as fill" and words, with nothing switched on.
+**Depends on:** 17a.
+
+#### 17c. The gradient in the Synapse: todo
+
+**Produces:** one In Synapse switch for the whole gradient; on, its bar on the Synapse, folded into one group, starting as the Glia's; each stop's colour and place, the type, the angle and the amount changed there by hand, with a Signal or with a formula; a name for each stop in formulas that stays when another is added or removed.
+**Must keep working:** The gradient of 17b with the switch off. What is not changed in the Synapse follows the Glia. The Multiplier box and the other rows.
+**Done when:** an axis moves one stop back and forth while the rest stays put, also past another stop, and an axis can drive the amount.
+**Depends on:** 17b.
 
 #### 18. Glow, inner glow, blur and edge fade: todo
+
+*Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value, 0 is off. Glow colour is
+"same as Engram", as drawn, until one is picked, with a button to go back.*
 
 **Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
 **Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.
@@ -1738,6 +1776,8 @@ a half see-through drawing look right, without a box or an edge around them.
 **Depends on:** 15, 16.
 
 #### 19. Blend modes, tint, pulse and flicker: todo
+
+*Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value; Blend mode starts at Normal.*
 
 **Produces:** the rest of Glia.
 **Removes or replaces:** Nothing.

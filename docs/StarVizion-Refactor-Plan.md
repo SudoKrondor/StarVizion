@@ -164,6 +164,12 @@ Dropping a piece where it does not belong is refused, with a short message that 
 
 This switch decides what can be changed in a Synapse, and most of the design depends on it. Engram, Kinesis, Glia and Plugin nodes list their own properties, each with an **In Synapse** switch. A property switched on becomes a **property row**: a row in the box **Synapse properties**, on the Synapse that node is plugged into. In this plan, "property row" always means one of those. A property switched off keeps the value set on its own node. Switching it off also takes the Signal and the formula off its property row, as in the mockup. Only a text canvas keeps its formula for when it is switched on again. The node has one pull-off piece for the whole node, and none for its separate properties.
 
+**The rule for every node** (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). It wins wherever this plan says something else:
+
+- **Off:** the setting stays as it is on its node, and it applies to the drawing. An effect on a Glia or a Kinesis works too, without the switch.
+- **On:** the Synapse gets control of the setting. It starts from the node's value, and what the Synapse says overrides the node, in that Synapse only.
+- **An effect is turned off by its value:** 0 is no effect, 100% for Opacity, Normal for Blend mode. Every effect on a new Glia or Kinesis starts there.
+
 **What is switched on in a new node,** as in the mockup: on an Engram the Fill colour, and also Text on a Text box and Canvas on a Text canvas. On a Kinesis, Position X and Position Y. On a Glia, Glow. Everything else starts off.
 
 **Settings picked from a list have the switch too,** such as outline style: a button can turn a solid outline dashed (Alan, 2026-12-23). In a formula an option is written by its name, such as `OutlineStyle = Fire ? Dashed : Solid` (Alan, 2026-12-23), without quotation marks. The mockup's formulas have them, and that is not how to build it. **A button dropped on such a property row needs no formula:** the property row gets two pickers, such as Off = Solid and On = Dashed, and the user chooses both. Off starts on the option the Engram has now, and On on the first other one, as in the mockup. The choice of shape itself, such as Circle or Star, has no switch, so a Signal cannot swap a circle for a star. It can change the shape's settings, such as its radius, or the values in a custom formula (Alan, 2026-12-23).
@@ -238,6 +244,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - **Effects combine.** Several can be on at once.
 - The arriving effects play when a drawing appears and when its words change (Alan, 2026-12-23). The Typewriter keeps its rule of today (D55, D56): when words are only added at the end, or a chat history loses its first line, it types only what is new. What the other effects do with a chat history is part of what Krondor decides in slice 21.
 - **Switching an effect on or off never hides or shows anything on the Kinesis, so the node stays the same length** (Alan, 2026-12-23). Each effect is one line on the Kinesis with its value always showing, such as Fade in and its seconds. The value is greyed out until the line's **In Synapse** switch is on. That switch is what turns the effect on, and there is no separate tick box.
+  - *Replaced (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* the value turns the effect on and off, not the switch, and it is not greyed out by the switch. Leave the same way is a plain on/off setting. Of the lines below, the ones that say what a switch turns on no longer hold.
   - An effect with two values, such as Wave with a height and a speed, has one switch. Both values always show, laid out as in the mockup **(ours)**.
   - A Signal on the effect's property row in the Synapse drives its value, such as the seconds or the height. It does not turn the effect on or off **(ours)**.
   - To let a button start and stop Shake or Wave, make the value 0 when the button is up: `Shake = Button1 ? 5 : 0`. At 0 there is no movement **(ours)**.
@@ -249,12 +256,14 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - **One Glia per Synapse. It holds every effect,** so for glow and a drop shadow the user switches both on in the same Glia (Alan, 2026-12-23).
 - **Dropping a second Kinesis or Glia asks a question** (Alan, 2026-12-23): "This Synapse already has a Glia. Reset it to defaults?" with Yes and No. Yes sets the one that is there back to its defaults. No leaves it as it was. Either way the second one disappears from the graph (Alan, 2026-12-23), unless it is also plugged in somewhere else **(ours)**.
 - **Glia's switches work like the Kinesis's** (Alan, 2026-12-23). Turning on the switch of an effect's main value, such as Glow Amount, turns the effect on. No Signal is needed: with the property row left empty, the glow has the amount set on the Glia.
+  - *Replaced (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works as soon as its value says so, without a switch. The lines below that say what a switch turns on no longer hold. Glow Colour is "same as Engram" until the user picks one, with a button to go back.
   - The effect's other values, such as Glow Size, come along from the Glia. Each gets a property row of its own only when its own switch is on (Alan, 2026-12-23).
   - A glow uses the Engram's own colour unless Glow Colour is switched on (Alan, 2026-12-23).
   - Every other effect follows the same pattern **(ours)**. The main values are, as in the mockup: Glow, Opacity, Blend mode, Edge fade, Inner glow, the shadow's alpha, Blur, the tint's amount, the gradient's amount, the pulse's amount, and Flicker.
 - Groups, each folding: Glow; Opacity and blending (opacity, blend mode, edge fade); Inner glow; Drop shadow; Blur; Colour tint; Gradient; Pulse and flicker.
 - **Drop shadow is only on Glia.** In the app today it is on the Engram. It is removed there when Glia is built.
 - **Gradient is only on Glia:** start, end and any number of middle stops on a bar (click adds, drag moves, drag down removes, click picks the colour), linear or radial, angle, amount.
+  - *Alan, 2026-12-27 ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* one In Synapse switch for the whole gradient. On, every stop's colour and place, the type, the angle and the amount are in the Synapse, starting as on the Glia. An outline that is "same as fill" and words get the gradient. What is not changed in the Synapse follows the Glia. In a chain of Synapses the Glia nearest the NeuroNode counts, for the shadow too, and the Kinesis nearest it for its effects.
 
 ### Plugin: data from a program (new node)
 
@@ -290,6 +299,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
   - Dropping another Signal on a property row that has one adds the new one beside it. In the app today it replaces the first, and that changes. × takes one off. When the last one goes, a formula StarVizion made goes with it. A formula the user typed stays, with an error that names what is missing **(ours)**.
 - **A property row belongs to the Engrams whose switch is on.** With two Engrams on a Synapse and Width switched on in both, there is one Width property row and it changes both. With Width switched on in only one, the property row says which, such as "Dot only", and the other Engram keeps its own width. While the property row is empty, each Engram keeps its own value. This is as in the mockup.
 - An unwired property row shows the value it takes from its node. A property row from a Kinesis or a Glia has the same number box there as on the node: one value in two places, and changing either changes both (Alan, 2026-12-23). A Signal or a formula on the property row takes over in that Synapse only **(ours)**.
+  - *Replaced (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* a number changed on a Kinesis's or Glia's property row counts in that Synapse only, and the node keeps its own.
 - The Synapse has sockets: "drop an Engram here", and one each for Kinesis, Glia and Plugin. Any number of Engrams, one Kinesis, one Glia. Each plugged-in item has its own notch with ×.
 - **One Synapse does the same thing to all its Engrams.** Different behaviour, or a different place, needs a separate Synapse (Alan, 2026-12-17). Copies can differ from each other through the Multiplier.
 - **Only the drawing comes out of a Synapse.** In the app today a Synapse can also send out values, such as a number, a text, a colour or on/off, from its Outputs side. All of those are removed in this refactor, and nothing replaces them for now (Alan, 2026-12-23). Alan may come back to the idea after 0.5, see "Wanted next" in 2.8.
@@ -1121,6 +1131,8 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Depends on:** nothing. It is thrown away afterwards, so it can start early.
 
 #### 17. Gradient on Glia: todo
+
+*Split 2026-12-27 into 17a (the rule of [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse) on what is built), 17b (the gradient on the Glia) and 17c (the gradient in the Synapse), as in the [refactor brief](build-plan/refactor.md), which says what each does. Where this entry differs, D88 wins.*
 
 **Today:** on the Engram, five stops at most.
 **Produces:** the gradient bar as in 1.4, linear and radial, any number of stops; angle and amount driven from a Synapse; the Engram's gradient removed.

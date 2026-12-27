@@ -422,6 +422,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Kinesis's Node
 
+*Changes in slice 17a (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch and 0 turns it off, Leave same way
+becomes a plain on/off setting, and a number changed on a Synapse's row stays in that Synapse. Until then it works as below.
+
 *Built 2026-12-25 (Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)).*
 
 - **Under the title:** its piece, a cross, which goes into a Synapse. Anywhere else it is refused, with a message that says where
@@ -439,6 +442,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **A second Kinesis** let go on a Synapse asks "This Synapse already has a Kinesis. Reset it to defaults?", Yes or No. Escape is No.
 
 ### A Glia's Node
+
+*Changes in slice 17a (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, by its value; every group of a new
+Glia starts folded; and a number changed on a Synapse's row stays in that Synapse. Until then it works as below.
 
 *Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow.*
 
