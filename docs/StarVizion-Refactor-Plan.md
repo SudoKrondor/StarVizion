@@ -179,6 +179,17 @@ This switch decides what can be changed in a Synapse, and most of the design dep
 - **An Engram has no position of its own** (Alan, 2026-12-22). Plugged straight into a NeuroNode, it sits in the centre. To place it anywhere else, it goes through a Synapse with a Kinesis.
 - **An Engram has no pivot.** The pivot, the point a shape grows and turns around, is a setting on Kinesis (Alan, 2026-12-22). With no Kinesis, a shape grows from its centre.
 - **An Engram does not know the Vizlet's size** (Alan, 2026-12-27, D86; this replaces the rule that its formulas may read it). `VizletWidth` and `VizletHeight` are only for a Synapse, which is where a drawing is fitted to the Vizlet. A Grid set to Fill covers the window without a Synapse.
+- **Width and Height can be locked together** (Alan, 2026-12-27, [D87](DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram); slice 23f). A small chain sits on a line joining the two boxes, and a click locks or unlocks them. It is on every shape that has both a Width and a Height.
+  - **Locked, with plain numbers:** changing one changes the other in proportion. A 20 x 20 Circle becomes 50 x 50 by typing 50 in Width, a 40 x 20 shape 80 x 40 by typing 80.
+  - **Locked, with a formula in one box:** the other box gives the same result in proportion, whichever of the two has the formula. A 40 x 20 shape's Height is always half of what Width's formula gives.
+  - **A formula of its own in each box:** the chain is greyed out and does nothing.
+  - **Unlocked:** the two boxes are separate.
+  - `Engram-Mockup.html` and `StarVizion_Graph_Editor.html` in `docs/mockups` show the chain. Where they differ from this section, as with a size of 0, this section wins (Alan).
+  - **A Synapse changes only what its rows name** (Alan). If it drives only Width, a locked Circle becomes an oval; to keep it round, the user drives Height too.
+  - **The lock remembers its proportion through 0** (Alan): both sizes go to 0 and both come back. Only if a size is already 0 when the chain is locked does the edited box change alone.
+  - **Width and Height never depend on each other in a loop** (Alan). While a formula in one box reads the other, such as `Height * 2` in Width, the chain is greyed out and the formula keeps working.
+  - Circle and Square start locked, every other shape unlocked. The proportion is the one from before the formula was entered, or from when the chain was locked if that came later. A box that follows the other's formula shows the result and cannot be typed in until the chain is unlocked. Unlocking turns it into a plain number at its current size. The lock is saved with the Engram **(ours)**.
+  - A line in the StarCalc text follows the lock as its box does, and a line for a box that follows a formula is refused, with a message that says to unlock first. A custom shape made from a shape with a Width and a Height keeps them and the lock. Trapezoid and Heart have no such pair, so no chain **(ours)**.
 
 ### Making your own shapes
 
@@ -796,7 +807,7 @@ Still standing: a drawing is moved off the centre only by a Synapse (D26, D33), 
 
 ## 1.10 What is open
 
-**For Alan:** nothing. Every question has been answered, the last ones on 2026-12-25 ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
+**For Alan:** two questions on the Grid ([slice 24](decisions/Engram-Editor-Answers-2026-12-27.md), under "Still open"). Every earlier question has been answered ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
 
 What is left for Krondor to decide is how the database is built (section 1.6a), in slice 3, and how YouTube is shown (section 1.4, Plugin), in slice 21. Krondor also decides the Linux side (section 1.7a).
 
@@ -918,7 +929,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 8 | 9 Kinesis | 22 Shape formulas | 28 Library |
 | 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
-| 11 | 20 Copies | 24 Grids | 17 Gradient |
+| 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
 | 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | |
@@ -1172,6 +1183,18 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Must keep working:** The Vizlet's tab, its graph and its zoom. The Vizlet's window shows every change at once. An Engram that feeds two Synapses changes in both.
 **Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; ~~the preview's window can be made tall or wide to test formulas~~ (dropped, D86); every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
 **Depends on:** 4, 7, 10, 22, 26.
+
+#### 23f. A lock between Width and Height: todo
+
+*Added by Alan, 2026-12-27 ([D87](DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)).*
+
+**Today:** Width and Height are two separate boxes. A formula on one can read the other, such as `Width` in Height.
+**Produces:** the chain between the Width and Height boxes, as in section 1.4, Engram, on the Engram's node in the graph editor and the Engram editor, and in Selected Node **(ours)**; the lock and its proportion saved with the Engram.
+**Removes or replaces:** Nothing.
+**Must keep working:** Unlocked, the two boxes are separate, as now. Formulas on an Engram's own settings, and an error for a circle. A box and its line in the StarCalc text are one value. What a Synapse does to Width and Height. All presets look the same.
+**Done when:** a locked 20 x 20 Circle becomes 50 x 50 by typing 50 in Width, and a locked 40 x 20 shape 80 x 40 by typing 80; with a formula in either box, the other gives the same result in proportion; with a formula of its own in each, the chain is grey and does nothing; the same works from the StarCalc text; one Undo takes back both sizes; the lock is still on when the Vizlet is reopened; a locked size taken to 0 and back brings the other back with it; a Synapse that drives only Width leaves Height alone; with `Height * 2` in Width the chain is grey and the formula still works; unlocking leaves the box that followed a plain number at its size; a Trapezoid and a Heart have no chain.
+**Answered by Alan** (2026-12-27): [Questions-for-Alan-23f.md](decisions/Questions-for-Alan-23f.md).
+**Depends on:** 22a, 23b.
 
 #### 24. Grids: todo
 

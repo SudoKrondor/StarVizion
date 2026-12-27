@@ -2513,3 +2513,39 @@ live while you edit.
 
 **Replaces:** an Engram that reads the size (D67), the preview's window (D59), the VIZLET pieces of the Engram's StarCalc area
 and a Grid's cells by count or by size (D76).
+
+## D87. A lock between Width and Height on an Engram
+
+*Alan, 2026-12-27, in [Questions-for-Alan-23f.md](decisions/Questions-for-Alan-23f.md). Not built yet: Refactor slice 23f.*
+
+A user resizing a circle should be able to keep it a circle without entering the same thing twice.
+
+**Decided**
+
+- **A small chain sits on a line joining the Width and Height boxes.** A click locks or unlocks them. It is on every shape that
+  has both, on the Engram's node in the graph editor and the Engram editor.
+- **Locked, with plain numbers,** changing one changes the other in the same proportion.
+- **Locked, with a formula in one box,** the other gives the same result in proportion, whichever box has the formula.
+- **With a formula of its own in each box** the chain is greyed out and does nothing.
+- **Unlocked,** the two boxes are separate.
+- **A Synapse changes only what its rows name.** If it drives only Width, a locked Circle becomes an oval.
+- **The lock remembers its proportion through 0,** so both sizes go to 0 and both come back. Only if a size is already 0 when
+  the chain is locked does the edited box change alone.
+- **Width and Height never end up in a loop, each depending on the other.** While a formula in one box reads the other, the
+  chain is greyed out and the formula keeps working.
+
+**Suggested by Alan's Claude, to be built so**
+
+- Circle and Square start locked, every other shape unlocked.
+- The proportion is the one from before the formula was entered, or from when the chain was locked if that came later.
+- A box that follows the other's formula shows the result and cannot be typed in. Unlocking turns it into a plain number at its
+  current size.
+- The lock is saved with the Engram.
+
+**Ours, which Alan is fine with**
+
+- Trapezoid and Heart have no plain Width and Height, so no chain. A custom shape made from a shape that has them keeps them and
+  the lock.
+- A line in the StarCalc text follows the lock as its box does. A line for a box that follows a formula is refused, with a
+  message that says to unlock first.
+- Selected Node has the chain too.

@@ -15,7 +15,7 @@ testers in the Matrix community, and once their feedback is in and it is stable,
 - [The refactor plan](../StarVizion-Refactor-Plan.md): Part 1 is the design, Part 2 the build. **Section numbers in this
   brief, such as 1.4 or "section 2.2", are the plan's.** Before each slice, read 2.2 to 2.3a, the slice, and the parts of
   Part 1 it touches. Slice status is kept here, not in the plan.
-- `docs/DECISIONS.md`: D58 to D86, and every older decision not marked as replaced.
+- `docs/DECISIONS.md`: D58 to D87, and every older decision not marked as replaced.
 - The mockups in `docs/mockups/device-nodes`. Where they and the plan differ, the plan wins.
 - `docs/ui-layout.md`, `docs/signals-and-synapses.md`, `docs/vizlet-and-node-system.md`, `docs/holoframes-and-persistence.md`,
   `docs/starcalc-expression-engine.md`, `docs/vr-overlay.md`: each opens with the 0.5 design and marks what is older.
@@ -191,7 +191,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 ## Open questions
 
-None. Alan answered the last ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
+- **Slice 24:** two questions on the Grid, in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`, under "Still open".
+
+Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
 
 ## The order
 
@@ -211,7 +213,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 8 | 9 Kinesis, then 9a Resizing every node | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
 | 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
-| 11 | 20 Copies | 24 Grids | 17 Gradient |
+| 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
 | 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
@@ -1762,6 +1764,23 @@ says which of it is its own.*
 **Must keep working:** `VizletWidth` and `VizletHeight` in a Synapse. An Engram's formulas on its own settings. Placing and bending points in the preview. The Vizlet's window shows every change at once.
 **Done when:** the preview shows what is set on the node and typed in StarCalc as soon as it changes; a Text canvas is not blank there; an Engram's formula on the Vizlet's size is refused with a message that says to use a Synapse, and the same formula in a Synapse follows the window.
 **Depends on:** 23b.
+
+#### 23f. A lock between Width and Height: todo
+
+*Added by Alan, 2026-12-27 ([D87](../DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)).*
+
+**Today:** Width and Height are two separate boxes. A formula on one can read the other, such as `Width` in Height.
+**Produces:** the chain between the Width and Height boxes, as in the plan's section 1.4, Engram, on the Engram's node in the graph editor and the Engram editor, and in Selected Node **(ours)**; the lock and its proportion saved with the Engram.
+**Removes or replaces:** Nothing.
+**Must keep working:** Unlocked, the two boxes are separate, as now. Formulas on an Engram's own settings, and an error for a circle. A box and its line in the StarCalc text are one value. What a Synapse does to Width and Height. All presets look the same.
+**Done when:** a locked 20 x 20 Circle becomes 50 x 50 by typing 50 in Width, and a locked 40 x 20 shape 80 x 40 by typing 80; with a formula in either box, the other gives the same result in proportion; with a formula of its own in each, the chain is grey and does nothing; the same works from the StarCalc text; one Undo takes back both sizes; the lock is still on when the Vizlet is reopened; a locked size taken to 0 and back brings the other back with it; a Synapse that drives only Width leaves Height alone; with `Height * 2` in Width the chain is grey and the formula still works; unlocking leaves the box that followed a plain number at its size; a Trapezoid and a Heart have no chain.
+**Answered by Alan** (2026-12-27): `docs/decisions/Questions-for-Alan-23f.md`.
+**Mockups:** the chain is in `Engram-Mockup.html` and `StarVizion_Graph_Editor.html` in `docs/mockups`, not in the older copies in `device-nodes`. Take its look and its tooltips from there. The answers win where the mockups differ:
+- A mockup writes `Width * 0.5` into the box that follows. In the app that would make Height follow a Synapse that drives Width, which answer 1 rules out. The box that follows takes the result of the other's formula in proportion, without reading the other box.
+- With `Height * 2` typed in Width, a locked mockup makes a loop. In the app the chain goes grey (answer 3).
+- A mockup loses the proportion when a size goes to 0. The app remembers it (answer 2).
+
+**Depends on:** 22a, 23b.
 
 #### 24. Grids: todo
 
