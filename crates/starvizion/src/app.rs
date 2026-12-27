@@ -955,8 +955,8 @@ impl StarVizionApp {
             self.shell.right_tab = RightTab::VizletWindow;
         }
         self.show_created();
-        if let Some((part, size)) = save {
-            self.save_part(&part, size);
+        if let Some(part) = save {
+            self.save_part(&part);
         }
         if let Some(action) = in_panel {
             self.panel_action(action);
@@ -2206,7 +2206,10 @@ mod tests {
             bench.has_text("⏵ Input sources"),
             "folded to one line above them"
         );
-        assert!(bench.has_text("Engram alone"), "and the preview is there");
+        assert!(bench.has_text("PREVIEW"), "and the preview is there");
+        for gone in ["Engram alone", "Straight into a NeuroNode", "VIZLET"] {
+            assert!(!bench.has_text(gone), "{gone}");
+        }
 
         let square = on_screen(&bench, engram_editor::tile_id("Square"));
         click_at(&mut bench, square);
@@ -2365,14 +2368,11 @@ mod tests {
             "those before it keep their names"
         );
 
-        let i_bar = "P1 = (-10, -50)\nP2 = (10, -50)\nP3 = (0, -50)\nP4 = (0, VizletHeight / 4)\nP5 = (-10, 50)\nP6 = (10, 50)";
+        let i_bar = "P1 = (-10, -50)\nP2 = (10, -50)\nP3 = (0, -50)\nP4 = (0, Thickness * 25)\nP5 = (-10, 50)\nP6 = (10, 50)";
         paste_into_starcalc(&mut bench, engram, i_bar);
         let exact = engram_now(&bench);
         assert_eq!(exact.points().len(), 6);
-        assert_eq!(
-            exact.number("P4Y").unwrap().formula,
-            Some("VizletHeight / 4")
-        );
+        assert_eq!(exact.number("P4Y").unwrap().formula, Some("Thickness * 25"));
         assert_eq!(exact.number("P6X").unwrap().value, 10.0);
         assert!(exact.in_synapse("P4"), "P4 kept its switch");
         assert_eq!(slots(&bench)[0].name, "P4X");
@@ -2537,7 +2537,7 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_window_can_be_made_tall_or_wide_and_input_sources_opens_above_the_shapes() {
+    fn the_preview_says_how_large_it_shows_and_input_sources_opens_above_the_shapes() {
         let mut bench = Bench::new("engram-preview");
         let (_, engram) = an_engram_through_two_synapses(&mut bench);
         bench.click("Edit");
@@ -2545,20 +2545,22 @@ mod tests {
         assert!(bench.has_text("⏷ Input sources"));
         assert!(bench.has_text("DEVICES"));
 
-        bench.click("Straight into a NeuroNode");
-        let editor = engram_editor::editor_id(engram);
-        let width = on_screen(&bench, engram_editor::width_id(editor));
-        click_at(&mut bench, width);
-        bench.press(Modifiers::COMMAND, Key::A);
-        for letter in ["9", "0", "0"] {
-            bench.frame(vec![Event::Text(letter.to_owned())]);
-        }
-        bench.press(Modifiers::NONE, Key::Enter);
-        assert!(
-            bench.has_text("Vizlet window 900 × 300"),
-            "{:?}",
-            bench.texts
-        );
+        let mut shown_at = |side: f64| {
+            let library = &mut bench.app.library;
+            let mut circle = library.engram(engram).unwrap().clone();
+            circle.set_number("Width", side);
+            circle.set_number("Height", side);
+            library.insert_engram(circle);
+            bench.frame(Vec::new());
+            bench.frame(Vec::new());
+            let mut texts = bench.texts.iter();
+            let says =
+                texts.find_map(|(text, _)| text.strip_prefix("shown at ")?.strip_suffix('%'));
+            says.unwrap().parse::<f64>().unwrap()
+        };
+        let (small, large) = (shown_at(1000.0), shown_at(2000.0));
+        assert!((small / large - 2.0).abs() < 0.2, "{small}% and {large}%");
+        assert!(shown_at(10_000.0) > 0.0, "a very large one still fits");
     }
 
     #[test]

@@ -178,7 +178,7 @@ This switch decides what can be changed in a Synapse, and most of the design dep
 - An Engram has **no** glow, drop shadow, gradient, overall opacity or text effects. Those are on Glia, and the text effects, such as Typewriter, are on Kinesis.
 - **An Engram has no position of its own** (Alan, 2026-12-22). Plugged straight into a NeuroNode, it sits in the centre. To place it anywhere else, it goes through a Synapse with a Kinesis.
 - **An Engram has no pivot.** The pivot, the point a shape grows and turns around, is a setting on Kinesis (Alan, 2026-12-22). With no Kinesis, a shape grows from its centre.
-- An Engram's formulas may read `VizletWidth` and `VizletHeight`, so a grid can fill the Vizlet with no Synapse. Its number boxes accept them too **(ours)**.
+- **An Engram does not know the Vizlet's size** (Alan, 2026-12-27, D86; this replaces the rule that its formulas may read it). `VizletWidth` and `VizletHeight` are only for a Synapse, which is where a drawing is fitted to the Vizlet. A Grid set to Fill covers the window without a Synapse.
 
 ### Making your own shapes
 
@@ -410,12 +410,12 @@ When a Vizlet goes from one user to another, the new user has to be able to choo
 This is where Alan wants the design to go (2026-12-22), and the reason Vizlet Width and Height are always at hand. A formula compares the two and lays the parts out to suit:
 
 - In a Synapse: `Rotation = VizletWidth > VizletHeight ? 90 : 0`
-- In an Engram, on a Path's points: `P5 = (0, VizletHeight / 2)`
+- On a Path's point that is switched on, also in the Synapse: `P5Y = VizletHeight / 2` *(not in the Engram since 2026-12-27, D86)*
 
 A throttle gauge built this way stands up in a tall window. Copy the Vizlet, make the copy wider than it is tall, and the I-bar lies down and the triangle points the right way by itself. So:
 
 - the choice sign `? :` works in both editors,
-- a Path's points take formulas as well as numbers, and
+- a Path's points can be switched on, so the Synapse can set them, and
 - the parts follow while the window is being resized. This also holds in a NeuroNode marked STATIC, although no Signal drives anything in it.
 
 ### Previews on templates
@@ -439,7 +439,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 |---|---|---|
 | What it is for | Making shapes. **No animation** | Changing things over time and from input |
 | Own properties | Yes, everything on the Engram | Yes, the values of what is plugged in |
-| Vizlet Width and Height | Yes | Yes |
+| Vizlet Width and Height | No (Alan, 2026-12-27, D86) | Yes |
 | Signals and plugin items | No | Yes, those plugged in |
 | Time | No | Yes |
 | Maths functions, such as sin, cos, tan, atan2, deg | Yes, to bend and twist shapes | Yes |
@@ -448,21 +448,21 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 
 ## 1.5a Engram editor
 
-- It opens in a tab of its own (section 1.1). **The shapes are in the left pane,** where Input sources is on a Vizlet's tab, and Input sources is folded to one line above them. The Engram's node is in the middle, and the preview is on the right, as in the mockup (Alan, 2026-12-23). There are three smaller tabs inside it: Into a Synapse, Into a NeuroNode, StarCalc.
+- It opens in a tab of its own (section 1.1). **The shapes are in the left pane,** where Input sources is on a Vizlet's tab, and Input sources is folded to one line above them. The Engram's node is in the middle, and the preview is on the right, as in the mockup (Alan, 2026-12-23). Under the preview is only StarCalc: a tab that holds nothing in the app is not shown (Alan, 2026-12-27, D86; before, there were also Into a Synapse and Into a NeuroNode).
 - Tiles: the 15 shapes and 20 familiar names the app has, Text box, Text canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, and Bitmap greyed out for later.
-- **Preview** shows the Engram alone, straight into a NeuroNode, or through a Synapse.
+- **One preview: the Engram alone,** with no preview buttons and no W and H (Alan, 2026-12-27, D86). In this editor the Engram is built, not the end result, which is the real Vizlet window, open and live while you edit. The preview shows everything set on the node and typed in StarCalc as soon as it changes. A Text box shows its own words, a Text canvas sample text. Under it stands how large the Engram is shown **(ours)**. Trying things out with a pretend stick or button belongs in the Synapse editor's Try it.
 - **StarCalc is edited here.** Editing a preset's formula turns it into a custom shape; the preset itself stays as it is. "Back to" the preset is **(ours)**. A list of pieces beside the formula is dragged in or double-clicked.
 - **Everything on the Engram is also a piece beside StarCalc, for every shape** (Alan, 2026-12-22): what it draws and its look. Dragging one into the text writes `BendAmount = 20`, with the value from its box on the node, and the value can be changed there.
 - **A line can do maths on the Engram's own settings**, such as `Width = Radius * 2` (Alan, 2026-12-22). The box on the node then shows the result with an ƒ, and typing a number there replaces the formula **(ours)**. Two settings that depend on each other are an error **(ours)**.
 - **It is one value shown in two places.** Changing the text changes the box, and changing the box changes the text **(ours)**. With In Synapse on, a Signal can drive it as usual.
 - Dropped inside a formula, a piece writes only its name. Setting a value this way does not turn a preset into a custom shape; changing how the shape is drawn does. Both **(ours)**.
-- **A Path's points can be typed in the StarCalc area** as well as dragged in the preview, so they can be exact (Alan, 2026-12-22). A gauge's line can then run from exactly 0 to 100, which is hard to hit with the mouse. A point can be a formula, such as `P5 = (0, VizletHeight / 2)`. A coordinate that is a formula does not change when its point is dragged, only one that is a number does **(ours)**. The text and the preview always show the same points.
+- **A Path's points can be typed in the StarCalc area** as well as dragged in the preview, so they can be exact (Alan, 2026-12-22). A gauge's line can then run from exactly 0 to 100, which is hard to hit with the mouse. A point can be a formula, such as `P5 = (0, Thickness * 10)`. A coordinate that is a formula does not change when its point is dragged, only one that is a number does **(ours)**. The text and the preview always show the same points.
 - **A plain click adds a point at the end. Ctrl+click on the edge between two points inserts one there** (Alan, 2026-12-23), for Path and Closed outline.
 - **A Path can have breaks** (Alan, 2026-12-22), so one Engram can hold several separate lines, such as a gauge's I-bar and its tick marks. In the text, a break is a line of its own between two points, and Closed joins up each part by itself **(ours)**.
 - **A Line's bend shows in the StarCalc area and can be edited there**, not only in its BendAmount box (Alan, 2026-12-22). The box and the text always show the same number. A Line's two points can be typed there too **(ours)**.
 - A Path has a bend for each stretch between two points, dragged in the preview or typed on its own line, such as `Bend3 = 10` for the stretch that ends at P3, as in the mockup **(ours)**. In the app today, a Path's stretches are always straight.
 - The other shapes the app draws directly, such as Crosshair, Text and Grid, have no drawing formula to change **(ours)**. Their properties can still be dragged in and edited like any other shape's.
-- **Grid** has Lines, Dots or Polar, with settings for each. Setting cells by count or by size is **(ours)**.
+- **Grid** has Lines, Dots or Polar, with settings for each, and a choice, **Fill or Pixels** (Alan, 2026-12-27, D86). **Fill:** the grid covers the whole window and the user sets columns and rows, so 5 by 5 makes each cell 20% of the window's width and height, also with the Grid plugged straight into a NeuroNode. **Pixels:** the grid has the size in pixels that the user sets. In the preview a Fill grid is drawn in a square. Only the Grid has this choice for now.
 
 ## 1.6 Synapse editor
 
@@ -1010,6 +1010,8 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 6. Vizlet Width and Height in every Synapse: todo
 
+*Amended (Alan, 2026-12-27, D86):* an Engram no longer reads `VizletWidth` and `VizletHeight`; only a Synapse does.
+
 **Today:** the Vizlet node has two pull-off pieces for them, and Synapses have a socket for loose Signals and values.
 **Produces:** the two property rows first in every Synapse; the names `VizletWidth` and `VizletHeight` readable in an Engram's number boxes and in a Synapse's formulas (a shape's own formula follows in slice 22); the Vizlet node's two pieces and the D54 socket removed.
 **Removes or replaces:** The two pull-off pieces on the Vizlet node, and the socket "drop a Signal or value here" with its list of other inputs.
@@ -1154,6 +1156,8 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 22. Editable shape formulas: todo
 
+*Amended (Alan, 2026-12-27, D86):* an Engram no longer reads `VizletWidth` and `VizletHeight`; only a Synapse does.
+
 **Today:** planned as StarCalc 6.
 **Produces:** the read-only STARCALC section on the Engram's node (1.4). What StarCalc 6 describes, with `VizletWidth` and `VizletHeight` readable in a shape's formula, and lines such as `BendAmount = 20` that set an Engram's own properties, with maths on its other settings such as `Width = Radius * 2`, the choice sign `? :`, and formulas in a Path's points. An In Synapse switch for each Path point. Names the user adds to a custom shape's formula, each with a box and an In Synapse switch. Untouched presets keep their built-in drawing. Time, Signals, `smooth()` and `rising()` are refused in an Engram, with a message that says to use a Synapse.
 **Removes or replaces:** Nothing. An untouched preset keeps its built-in drawing.
@@ -1166,7 +1170,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Produces:** the shared StarCalc area in 1.5, offering an Engram's pieces, and the editor in 1.5a around it, in a tab opened by Edit on the node, without the grid tiles.
 **Removes or replaces:** Nothing. The Engram can still be changed on its node and in the panel.
 **Must keep working:** The Vizlet's tab, its graph and its zoom. The Vizlet's window shows every change at once. An Engram that feeds two Synapses changes in both.
-**Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; the preview's window can be made tall or wide to test formulas; every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
+**Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; ~~the preview's window can be made tall or wide to test formulas~~ (dropped, D86); every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
 **Depends on:** 4, 7, 10, 22, 26.
 
 #### 24. Grids: todo
@@ -1174,7 +1178,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Produces:** the Grid shape in Lines, Dots and Polar, and the four grid tiles.
 **Removes or replaces:** Nothing.
 **Must keep working:** The other shapes and their tiles.
-**Done when:** a grid fills the Vizlet with no Synapse and follows a resize. It is for plain backgrounds; repeating a drawing is the Multiplier's job. Cells can be set by count or by size **(ours)**.
+**Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% each way; one set to Pixels keeps its size; in the preview a Fill grid is a square, whatever the Vizlet's size (Alan, 2026-12-27, D86). It is for plain backgrounds; repeating a drawing is the Multiplier's job.
 **Depends on:** 6, 23.
 
 #### 25. Synapse editor: todo

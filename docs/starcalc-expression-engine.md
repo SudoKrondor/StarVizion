@@ -16,7 +16,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
 |---|---|---|
 | For | making shapes | changing things over time and from input |
 | Its own properties | yes | yes, those of what is plugged in |
-| `VizletWidth`, `VizletHeight` | yes | yes |
+| `VizletWidth`, `VizletHeight` | no, with a message that says to use a Synapse (*Alan, 2026-12-27, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)*) | yes |
 | Signals and plugin items | no | yes, those plugged in |
 | `time`, `smooth()`, `rising()` | no, with a message that says to use a Synapse | yes |
 | Maths functions and signs, `? :` included | yes | yes |
@@ -31,7 +31,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
   when it runs (`EvalError::NotAnOption`).
 - **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
   `OffsetY`.
-- **A Path's points** can be formulas: `P5 = (0, VizletHeight / 2)`.
+- **A Path's points** can be formulas: `P5 = (0, Thickness * 10)`.
 - **The Engram's StarCalc area** (*built 2026-12-26, Refactor slice 23b; D76, "How the StarCalc area is built"*): a line per
   property of the Engram, its look included (`OutlineStyle = Dashed`, `Colour = #4FB3FF`, `Text = "Speed"`), a Line's
   points as `Start = (x, y)`, and since slice 23c a Path's as `P5 = (x, y)`, one line per point in their order. Since slice 23d a Path's text also has `Bend3 = 10`, a plain number, and `Break` between two points. Only the shape's own numbers take a formula there. The functions it offers are StarCalc's
@@ -216,7 +216,7 @@ y = sin(t * 2 * pi) * r
 - **`x` and `y`** are where the outline is, in logical pixels, for a `t` from 0 to 1. Both are needed. All lines run once for each of the `Steps`. A closed outline has `Steps` points and goes back to the first; an open one has `Steps` points with both ends included.
 - **A line that names a setting sets it:** `Size = 40`, `Closed = false`, `Petals = Size / 5`. It is the same value as in the setting's box: changing one changes the other.
 - **Any other line** is a value for the lines below it, a number or on/off. A name is used once.
-- **It reads** the lines above, the shape's settings, the values the user added, `VizletWidth`, `VizletHeight`, `t`, `pi`, `e` and functions. `time`, `deltaTime`, `smooth()` and `rising()` are refused with a message that says to use a Synapse. *Krondor had settled this for `smooth()` (2026-11-27) and `rising()` (2026-12-11): each step would count as a frame.*
+- **It reads** the lines above, the shape's settings, the values the user added, `t`, `pi`, `e` and functions. `VizletWidth`, `VizletHeight` (*since 2026-12-27, D86*), `time`, `deltaTime`, `smooth()` and `rising()` are refused with a message that says to use a Synapse. *Krondor had settled this for `smooth()` (2026-11-27) and `rising()` (2026-12-11): each step would count as a frame.*
 - **An error says which line it is on.** An empty line is skipped. There are no comments.
 - **When it is wrong** nothing is drawn, and Problems lists it. When it fails only for what a Signal gives, the shape is drawn as it is without the Signal, and Problems lists it.
 
@@ -285,7 +285,7 @@ If an expression references a variable that has not been bound, it fails validat
 
 ### Window Variables
 
-*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse and in the boxes of an Engram's own numbers, and since slice 22b (2026-12-26) in a Custom formula shape ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
+*Built 2026-12-25 (Refactor slice 6): `VizletWidth` and `VizletHeight` are readable in every Synapse, and since slice 23e (2026-12-27, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)) nowhere else ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box), [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)).*
 
 They are the only two. `width`, `height`, `centerX`, `centerY` and `aspectRatio` went with slice 22b; the names stay reserved.
 

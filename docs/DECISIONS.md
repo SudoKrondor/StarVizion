@@ -1437,8 +1437,7 @@ plan; our picks, for Alan to change*)
 - The tab is `EditorTab::Engram`, saved with the window's layout beside the Vizlet tabs, and opened just after its Vizlet's
   tab. It is called by the Engram's name. Its left pane is the shapes, with Input sources folded to one line above.
 - Every tile is drawn in one look, light grey at 85%; the mockup's group subtitles and its note are left out (D80, rule 2).
-- The preview's W and H start at the Vizlet's window size, go from 40 to 4000, are not saved, and are what the editor's
-  formulas read. The node in the middle is not dragged, and its folds are its own and not saved.
+- The preview had a window with a W and H of its own until slice 23e (D86). The node in the middle is not dragged, and its folds are its own and not saved.
 - Undo of a change made in an Engram's tab stays on that tab. The details are in `ui-layout.md`, The 0.5 Layout.
 
 ## D60. The start screen
@@ -1753,7 +1752,8 @@ Alan to change*)
 - The node has WHAT IT DRAWS (the shape and its settings) and LOOK (Fill, Fill colour, Fill alpha; Outline on/off,
   thickness, alignment, style, dash spacing, colour, alpha), and Visible, which was called Shown.
 - It has no position, no pivot, no glow, shadow, gradient, overall opacity or text effects.
-- It may read `VizletWidth` and `VizletHeight`, and no other data.
+- It may read `VizletWidth` and `VizletHeight`, and no other data. *Replaced 2026-12-27: it reads only its own settings
+  ([D86](#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)).*
 - The presets stay as they are built (D36). A user's own shape is a **Custom formula**, or a **Path** or **Closed
   outline** of points. A Path can have breaks, and each point can be a formula and has its own In Synapse switch.
 - The user can add names to a custom shape's formula, such as `Spike`, each with a box and an In Synapse switch.
@@ -1789,7 +1789,8 @@ formulas, as in the mockup.
 - **Our picks, for Alan to change:** the dots and buttons on the node, named on hover; on a sharp corner the line's middle moves
   at most four times half its thickness, so a very sharp point is cut off.
 
-**How reading the size is built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for Alan to change*)
+**How reading the size is built** (*2026-12-25, Refactor slice 6, Krondor approving the plan; our picks, for Alan to change.
+Since D86 an Engram's formula reads only its own settings; how the boxes work stands*)
 
 - The boxes of the shape's own numbers (Width, Radius) take a formula. Fill alpha and the outline's numbers stay plain.
 - A formula reads `VizletWidth`, `VizletHeight`, functions and signs. The Engram's own settings (`Radius * 2`) came with
@@ -2115,7 +2116,8 @@ ending `.svcortex` for export.
 
 - One text for the whole Synapse. "Back to" the preset. Each value is one value shown in two places, and two settings
   that depend on each other are an error. A coordinate that is a formula does not change when its point is dragged.
-- `smooth()` and `rising()` are not available in an Engram. Cells of a Grid are set by count or by size.
+- `smooth()` and `rising()` are not available in an Engram. Cells of a Grid are set by count or by size (*replaced
+  by Fill or Pixels, D86*).
 - Try it has sliders and test events, and never changes the real Signals.
 
 **How the Custom formula shape is built** (*2026-12-26, Refactor slice 22b; our picks, for Alan to change*)
@@ -2138,7 +2140,7 @@ ending `.svcortex` for export.
 **How the StarCalc area is built** (*2026-12-26, Refactor slice 23b; Krondor approved the plan and these picks; ours, for Alan
 to change*)
 
-- **Where:** at the bottom of PREVIEW in the Engram's tab, under a row of small tabs that has only STARCALC until slice 23e. Its
+- **Where:** at the bottom of PREVIEW in the Engram's tab, under STARCALC, with no other tabs (D86). Its
   height and the width of the pane of pieces on its right are dragged, and not saved. The area is one part of the app
   (`starcalc_area.rs`), which the Synapse editor will use with its own pieces (slice 25).
 - **The text.** For a custom shape it is its formula, which is saved, so lines dropped in are kept. For any other shape it
@@ -2159,7 +2161,7 @@ to change*)
   error line, puts the preset back with the values its settings have now and throws the formula away. The preset is kept in
   the column the preset always was, so the database is not changed.
 - **The pieces:** WHAT IT DRAWS (the settings and the user's values, the shape's own lists, a Text box's words and a Text's
-  font, a Line's and a Path's points, and `t` where there is a formula), LOOK, VIZLET (`VizletWidth`, `VizletHeight`), FUNCTIONS (the
+  font, a Line's and a Path's points, and `t` where there is a formula), LOOK, FUNCTIONS (the
   ones that give a number and remember nothing, from StarCalc, with `pi` and `e`) and SIGNS. Each is coloured as a Signal
   of its type is; hovering one shows its line. Dropped on an empty line, or below the last one, a property writes
   `Width = 40`; anywhere else, and every other piece, only its name (`sin(`). A double-click puts it at the cursor.
@@ -2454,3 +2456,34 @@ A Vizlet that does little still fills the graph with big nodes, and the setup lo
 
 **Also fixed with it (ours):** where nodes overlap, only the one in front takes what is let go. Before, the node behind
 was drawn first and took it.
+
+## D86. The Engram editor previews the Engram alone, and an Engram does not read the Vizlet's size
+
+*Alan, 2026-12-27, in [Engram-Editor-Answers-2026-12-27.md](decisions/Engram-Editor-Answers-2026-12-27.md).*
+
+In the Engram editor you build the Engram, not the end result. The end result is the real Vizlet window, which is open and
+live while you edit.
+
+**Decided**
+
+- **One preview, the Engram alone,** without preview buttons and without a window size. It shows everything set on the node and
+  typed in StarCalc as soon as it changes. A Text box shows its own words, a Text canvas sample text.
+- **Under it only StarCalc.** A tab that holds nothing in the app is not shown. There are no demo drivers there.
+- **`VizletWidth` and `VizletHeight` are only for a Synapse,** which is where a drawing is fitted to the Vizlet. An Engram's
+  settings, points and formulas cannot read them.
+- **A Grid (slice 24) is Fill or Pixels.** Fill covers the whole window with the columns and rows the user sets, also plugged
+  straight into a NeuroNode; in the preview it is drawn in a square. Pixels has the size the user sets. Only the Grid has
+  this choice for now.
+- The mockup's "Ideas for this shape" text is left out.
+
+**Chosen while building** (*Refactor slice 23e; Krondor approved the first; ours, for Alan to change*)
+
+- The preview always fits the Engram, so a number typed very large by accident stays in view, and "shown at 400%" under it says
+  how large it is shown. Without that, a Square of 100 and one of 200 would look the same.
+- The sample text is "Sample", the mockup's word, in the Engram's own look, and is not saved.
+- An Engram's formula that reads the size stays as typed, is red and in Problems, and says to use a Synapse.
+
+**Suggested by Alan's Claude:** trying things out with a pretend stick or button belongs in the Synapse editor's Try it (slice 25).
+
+**Replaces:** an Engram that reads the size (D67), the preview's window (D59), the VIZLET pieces of the Engram's StarCalc area
+and a Grid's cells by count or by size (D76).

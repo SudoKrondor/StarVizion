@@ -56,14 +56,12 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   Selected Node has; STARCALC is read only there since slice 23b, as the StarCalc area has it. Its sections fold apart from
   the graph node's, and that is not saved.
   It is not dragged. Its width is dragged at its edge.
-- **On the right is PREVIEW**, with **Engram alone** and **Straight into a NeuroNode**, and the **W** and **H** of the
-  preview's window, 40 to 4000, starting at the Vizlet's window size and not saved. The editor's boxes work out their
-  formulas for that W and H, and so does the preview. Engram alone fits the Engram into the preview, up to 8 times its
-  size, with a faint cross at its centre. Straight into a NeuroNode draws a window of W × H, never larger than it is, with
-  the Engram in its centre as a NeuroNode it is plugged into draws it, and "Vizlet window 480 × 270, shown at 80%" under
-  it. Through a Synapse comes in slice 23e.
+- **On the right is PREVIEW: the Engram alone** (*Alan, 2026-12-27, Refactor slice 23e, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)*). There are no
+  preview buttons and no window size, as the end result is the Vizlet's own window, open and live meanwhile. It shows what is set
+  on the node and typed in StarCalc at once, fitted into the preview, up to 8 times its size, with a faint cross at its
+  centre and "shown at 400%" under it (ours), which tells a large Engram from a small one. A Text canvas shows the word "Sample".
 - **Placing points** (*built 2026-12-26, Refactor slice 23c, [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for
-  Alan to change*)**.** In Engram alone, a Line's and a Path's points have handles: a circle on a point of two numbers, a
+  Alan to change*)**.** In the preview, a Line's and a Path's points have handles: a circle on a point of two numbers, a
   square with ƒ on one with a formula, labelled 1, 2 and on, or S and E on a Line. A handle is dragged, to whole pixels, and
   only a coordinate that is a number moves; a point of two formulas is not dragged. The preview holds still while a point
   is dragged. On a Path a plain click adds a point at the end, Ctrl+click on a stretch puts one between its two ends (on
@@ -71,16 +69,16 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   points after one put in or taken away are renumbered, with their In Synapse switches, their Synapse rows and what
   formulas read of them (`engram.P5X`).
 - **Bending** (*built 2026-12-26, Refactor slice 23d, [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan
-  to change*)**.** In Engram alone, each stretch of a Line or a Path has a diamond at its middle, filled where the stretch is
+  to change*)**.** In the preview, each stretch of a Line or a Path has a diamond at its middle, filled where the stretch is
   bent. Dragging it bends that stretch only, by whole pixels, and less than 2 is straight; a right-click makes it straight.
   A Line's is its BendAmount, which is not dragged while it is a formula. Ctrl+click on a bent stretch follows its curve,
   and the point put there leaves the line about where it was. No diamond is shown across a break, and the stretch that
   closes a part has one while Closed is on and the part has three points or more.
 - **Under PREVIEW is the StarCalc area** (*built 2026-12-26, Refactor slice 23b,
   [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*), under a row of small tabs with only
-  STARCALC until slice 23e. Its height is dragged at its top edge. On the left is the text, with what each line's formula
+  STARCALC. Its height is dragged at its top edge. On the left is the text, with what each line's formula
   gives beside it (`= 40`) and the first thing wrong under it in red, with **Back to Star** there for a custom shape made
-  from a preset. On the right is the pane of pieces: WHAT IT DRAWS, LOOK, VIZLET, FUNCTIONS and SIGNS, each piece coloured as
+  from a preset. On the right is the pane of pieces: WHAT IT DRAWS, LOOK, FUNCTIONS and SIGNS, each piece coloured as
   a Signal of its type, its line shown on hover. A property dropped on an empty line, or below the last, writes
   `Width = 40`; dropped inside a formula, and any other piece, only its name. A double-click puts it at the cursor. A line
   and the property's box are one value: typing in either changes the other. A custom shape's text is its formula. For
@@ -371,7 +369,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 - **Formulas in the boxes** (*built 2026-12-25, Refactor slice 6,
   [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
-  `VizletWidth` and `VizletHeight`, and since slice 22a on the Engram's other settings (`Radius * 2`). The box then shows ƒ and the
+  the Engram's other settings (`Radius * 2`, since slice 22a), and since slice 23e not on the Vizlet's size. The box then shows ƒ and the
   number it gives, red when the formula is wrong.
 - **Points** (*built 2026-12-25, Refactor slice 22a, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** A Line
   and a Path have a row for each point under their settings: Start and End, or P1, P2 and on, with a box for X, a box for Y and one

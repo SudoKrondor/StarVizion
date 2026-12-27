@@ -34,8 +34,7 @@ impl Viewer<'_> {
                 ui.set_width(width);
                 let look = ui
                     .horizontal(|ui| {
-                        EngramRows::new(&engram, Place::Node, self.fonts, self.size())
-                            .visible(ui, &mut engram);
+                        EngramRows::new(&engram, Place::Node, self.fonts).visible(ui, &mut engram);
                         if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
                             self.edits.open_engram = Some(engram.id());
                         }
@@ -77,7 +76,7 @@ impl Viewer<'_> {
         engram: &mut Engram,
         summary: Option<&str>,
     ) {
-        let rows = EngramRows::new(engram, Place::Node, self.fonts, self.size()).up_to(right);
+        let rows = EngramRows::new(engram, Place::Node, self.fonts).up_to(right);
         if self.section(ui, node, Section::Draws, "").open {
             rows.what_it_draws(ui, engram);
         } else if let Some(summary) = summary {
@@ -305,11 +304,8 @@ mod tests {
             let width = settings.find(|setting| setting.name() == "Width").unwrap();
             width.formula().map(str::to_owned)
         };
-        let window = f64::from(bench.document.vizlet.window.size.width());
-        for (typed, number_now) in [
-            ("VizletWidth / 2", window / 2.0),
-            ("VizletWide", window / 2.0),
-        ] {
+        let expected = number(&bench, node, "CornerRadius") + 60.0;
+        for (typed, number_now) in [("CornerRadius + 60", expected), ("VizletWidth", expected)] {
             let middle = box_rect(&bench, node, "Width").unwrap().center();
             bench.click_screen(middle);
             bench.frame(Vec::new());
@@ -326,8 +322,7 @@ mod tests {
         let (mut bench, node) = bench("Rectangle");
         enter(&mut bench, node, "Width", "Height * 2");
         enter(&mut bench, node, "Height", "30");
-        let size = crate::engram_formulas::vizlet_size(bench.document.vizlet.window.size);
-        let drawn = crate::engram_formulas::at_size(&engram(&bench, node), size);
+        let drawn = crate::engram_formulas::resolved(&engram(&bench, node));
         assert_eq!(drawn.number("Width").unwrap().value, 60.0);
 
         enter(&mut bench, node, "Width", "45");
@@ -647,7 +642,7 @@ mod tests {
                 let middle = box_rect(&bench, node, name).unwrap().center();
                 bench.click_screen(middle);
                 bench.frame(Vec::new());
-                bench.type_text("VizletWidth / 2 + VizletHeight / 2");
+                bench.type_text("CornerRadius / 2 + CornerRadius / 2");
                 for _ in 0..4 {
                     bench.frame(Vec::new());
                 }

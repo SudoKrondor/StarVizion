@@ -74,7 +74,7 @@ use crate::signal_table::{OnPort, SignalTable};
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
-use crate::{devices, engram_formulas, node_panel, theme, window_panel};
+use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use device_match::DeviceUi;
 use engram_editor::{EngramEditor, Group, Tile};
@@ -145,8 +145,8 @@ pub struct PanelEdits {
     pub items: Vec<Item>,
     /// The user asked for the Vizlet Window tab.
     pub open_window_tab: bool,
-    /// The node to save to the Library, in a Vizlet of this size.
-    pub save: Option<(Part, VizletSize)>,
+    /// The node to save to the Library.
+    pub save: Option<Part>,
 }
 
 /// One open Vizlet. Its graph is edited here and copied into the library whenever it changes.
@@ -657,8 +657,7 @@ impl GraphEditor {
         if let Some(part) = part
             && ui.button("Save to Library").clicked()
         {
-            let size = engram_formulas::vizlet_size(vizlet.window.size);
-            edits.save = Some((part, size));
+            edits.save = Some(part);
         }
         let mut typing = self.panel_name.take().map(|(_, text)| text);
         let mut typed_name = None;
@@ -712,7 +711,7 @@ impl GraphEditor {
             _ => None,
         };
         if let (Some(before), Item::Kinesis(after)) = (kinesis_before, &item) {
-            let size = engram_formulas::vizlet_size(document.vizlet.window.size);
+            let size = synapse_rows::vizlet_size(document.vizlet.window.size);
             let graph = &document.vizlet.graph;
             let changed = kinesis_node::save_kinesis(graph, library, &before, after.clone(), size);
             edits.items.extend(changed);
@@ -1097,10 +1096,7 @@ impl Tabs<'_> {
         let Some(before) = self.library.engram(id).cloned() else {
             return;
         };
-        let window = document.vizlet.window.size;
-        let editor = (self.engram_editors)
-            .entry(id)
-            .or_insert_with(|| EngramEditor::new(window));
+        let editor = self.engram_editors.entry(id).or_default();
         let mut engram = before.clone();
         let renumbered = editor.show(ui, &mut engram, self.fonts);
         if engram == before {
@@ -1369,7 +1365,7 @@ impl Document {
             return;
         };
         self.second_one = None;
-        let size = engram_formulas::vizlet_size(self.vizlet.window.size);
+        let size = synapse_rows::vizlet_size(self.vizlet.window.size);
         edits.merge(second.answered(yes, &mut self.vizlet.graph, library, size));
         // WHY: the graph was drawn before the answer.
         ui.ctx().request_repaint();
@@ -1440,7 +1436,7 @@ fn edit_node(
 ) -> Option<Item> {
     let graph = &vizlet.graph;
     let kind = &graph.node(node)?.kind;
-    let size = engram_formulas::vizlet_size(vizlet.window.size);
+    let size = synapse_rows::vizlet_size(vizlet.window.size);
     match kind {
         NodeKind::Device(device) => {
             let feeds = node_panel::fed_by_signals(graph, node, library);
@@ -1490,7 +1486,7 @@ fn edit_node(
             };
             let mut engram = before.clone();
             let used_by = node_panel::fed_by(graph, node, library);
-            node_panel::engram(ui, &mut engram, &used_by, fonts, size);
+            node_panel::engram(ui, &mut engram, &used_by, fonts);
             (engram != *before).then_some(Item::Engram(engram))
         }
         NodeKind::Kinesis(item) => {
@@ -2018,7 +2014,7 @@ struct Viewer<'a> {
 impl Viewer<'_> {
     /// The Vizlet's size, as formulas read it.
     fn size(&self) -> VizletSize {
-        engram_formulas::vizlet_size(self.window.size)
+        synapse_rows::vizlet_size(self.window.size)
     }
 
     /// The id of the piece or name field at `field`: the same every frame, and apart from

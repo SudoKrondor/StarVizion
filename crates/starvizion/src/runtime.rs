@@ -19,7 +19,7 @@ use crate::effects::Player;
 use crate::engram_formulas;
 use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
-use crate::synapse_rows::plugged_on;
+use crate::synapse_rows::{self, plugged_on};
 use crate::synapse_step::{CanvasNow, EngramSource, InputSource, Readings, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
@@ -221,7 +221,7 @@ impl Program {
             nodes: Vec::new(),
             layers: Vec::new(),
             engram_problems: Vec::new(),
-            size: engram_formulas::vizlet_size(vizlet.window.size),
+            size: synapse_rows::vizlet_size(vizlet.window.size),
             started,
             last_tick,
             picture: None,
@@ -254,7 +254,7 @@ impl Program {
             if let Some(NodeKind::Engram(id)) = graph.node(node).map(|node| &node.kind)
                 && let Some(engram) = library.engram(*id)
             {
-                let found = engram_formulas::problems(engram, self.size).into_iter();
+                let found = engram_formulas::problems(engram).into_iter();
                 let found = found.map(|problem| (node, engram.name.clone(), problem));
                 self.engram_problems.extend(found);
             }
@@ -302,10 +302,8 @@ impl Program {
         match graph.node(from.node).map(|node| &node.kind) {
             Some(NodeKind::Engram(id)) => library
                 .engram(*id)
-                .map(|engram| engram_formulas::at_size(engram, self.size))
-                .map(|engram| {
-                    EngramSource::Stored(Box::new(DrawnEngram::stored(engram, self.size)))
-                })
+                .map(engram_formulas::resolved)
+                .map(|engram| EngramSource::Stored(Box::new(DrawnEngram::stored(engram))))
                 .into_iter()
                 .collect(),
             Some(NodeKind::Synapse(_)) if from.port == Port::Fixed => {
@@ -2387,30 +2385,42 @@ mod tests {
     }
 
     #[test]
-    fn an_engrams_own_formula_follows_the_window_with_and_without_a_synapse() {
-        for through_a_synapse in [false, true] {
-            let mut bench = Bench::new();
-            let frame = bench.sized_rectangle("VizletWidth", "VizletHeight / 2");
-            let layer = bench.neuronode(true);
-            if through_a_synapse {
-                let mut synapse = Synapse::new("Still");
-                let object = synapse.add_object();
-                let node = bench.synapse(&synapse);
-                bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
-                bench.draw(node, layer);
-            } else {
-                bench.draw(frame, layer);
-            }
-            bench.layers(vec![layer]);
+    fn a_frame_fills_the_window_through_a_synapse_and_an_engram_cannot_read_its_size() {
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("90", "20");
+        bench.switch_on(frame, "Width");
+        bench.switch_on(frame, "Height");
+        let mut synapse = Synapse::new("Fill");
+        let object = synapse.add_object();
+        synapse.slots.set_setting("Width", "VizletWidth");
+        synapse.slots.set_setting("Height", "VizletHeight / 2");
+        let node = bench.synapse(&synapse);
+        bench.wire((frame, Port::Fixed), (node, Port::Pin(object)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
 
-            bench.frame();
-            assert_eq!(bench.rectangle(), (300.0, 100.0));
-            bench.resize(120.0, 400.0);
-            assert_eq!(bench.rectangle(), (120.0, 200.0));
-            assert_eq!(bench.problems(), []);
-            assert!(!bench.ticks());
-            assert_eq!(bench.frame(), 0, "nothing runs while the size stays");
-        }
+        bench.frame();
+        assert_eq!(bench.rectangle(), (300.0, 100.0));
+        bench.resize(120.0, 400.0);
+        assert_eq!(bench.rectangle(), (120.0, 200.0));
+        assert_eq!(bench.problems(), []);
+        assert!(!bench.ticks());
+        assert_eq!(bench.frame(), 0, "nothing runs while the size stays");
+
+        let mut bench = Bench::new();
+        let frame = bench.sized_rectangle("VizletWidth", "20");
+        let layer = bench.neuronode(true);
+        bench.draw(frame, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        let before = bench.rectangle();
+        bench.resize(120.0, 400.0);
+        assert_eq!(bench.rectangle(), before, "the number it had");
+        let problems = bench.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let message = &problems[0].message;
+        assert!(message.contains("use a Synapse"), "{message}");
     }
 
     #[test]
@@ -2517,7 +2527,7 @@ mod tests {
         let mut bench = Bench::new();
         let preset = Preset::named("Path").unwrap();
         let mut path = Engram::new("Zigzag", preset, Look::solid(Rgba::WHITE));
-        path.set_formula("P3Y", "VizletHeight / 10");
+        path.set_formula("P3Y", "Thickness * 10");
         path.set_in_synapse("P2", true);
         let id = path.id();
         bench.library.insert_engram(path);
@@ -2586,12 +2596,24 @@ mod tests {
     }
 
     #[test]
-    fn a_stick_drives_a_value_the_user_added_and_the_shape_follows_the_window() {
+    fn a_stick_and_the_windows_size_drive_values_the_user_added() {
         let mut bench = Bench::new();
-        let formula = "w = VizletWidth / 4\n\
+        let formula = "w = Reach / 4\n\
                        x = walkx(t, -w, 0, w, 0, w, Spike, -w, Spike)\n\
                        y = walky(t, -w, 0, w, 0, w, Spike, -w, Spike)";
         let node = spike(&mut bench, formula);
+        let mut nodes = bench.vizlet.graph.nodes().iter();
+        let id = nodes.find_map(|node| match node.kind {
+            NodeKind::Engram(id) => Some(id),
+            _ => None,
+        });
+        let mut burst = bench.library.engram(id.unwrap()).unwrap().clone();
+        burst.add_value("Reach").unwrap();
+        burst.set_in_synapse("Reach", true);
+        bench.library.insert_engram(burst);
+        bench.edit_synapse(node, |push| {
+            push.slots.set_setting("Reach", "VizletWidth");
+        });
         bench.move_axis(1, 0.5);
         bench.frame();
         assert_eq!(drawn_size(&bench), (150.0, 50.0));
@@ -2647,7 +2669,7 @@ mod tests {
     #[test]
     fn a_synapse_reads_the_number_an_engrams_formula_gives() {
         let mut bench = Bench::new();
-        let frame = bench.sized_rectangle("VizletWidth / 3", "20");
+        let frame = bench.sized_rectangle("Height * 5", "20");
         bench.switch_on(frame, "Width");
         let mut synapse = Synapse::new("Double");
         let object = synapse.add_object();
@@ -2659,8 +2681,6 @@ mod tests {
         bench.layers(vec![layer]);
         bench.frame();
         assert_eq!(bench.rectangle(), (200.0, 20.0));
-        bench.resize(150.0, 200.0);
-        assert_eq!(bench.rectangle(), (100.0, 20.0));
     }
 
     #[test]

@@ -371,7 +371,7 @@ fn handled(
         .on_hover_cursor(CursorIcon::ResizeHorizontal)
         .on_hover_text(if holds.takes_formulas {
             "Drag left or right, use the arrows, or click and type a number or a formula, such as \
-             VizletWidth / 2. Shift = bigger steps, Alt = finer."
+             Height * 2. Shift = bigger steps, Alt = finer."
         } else {
             "Drag left or right, use the arrows, or click and type. Shift = bigger steps, \
              Alt = finer."
@@ -812,10 +812,10 @@ mod tests {
         let mut bench = Bench::new(40.0, Numbers::within(0.0..=100.0));
         bench.formulas = true;
         bench.open();
-        bench.typed("VizletWidth");
+        bench.typed("Height");
         assert_eq!(bench.formula, None, "not before it is finished");
         bench.key(Key::Enter);
-        assert_eq!(bench.formula.as_deref(), Some("VizletWidth"));
+        assert_eq!(bench.formula.as_deref(), Some("Height"));
 
         bench.drag(40);
         bench.key(Key::Escape);
@@ -825,14 +825,14 @@ mod tests {
         bench.frame(Vec::new());
         bench.key(Key::ArrowUp);
         bench.key(Key::Escape);
-        assert_eq!(bench.formula.as_deref(), Some("VizletWidth"));
+        assert_eq!(bench.formula.as_deref(), Some("Height"));
         assert_eq!(bench.value, 40.0);
 
         bench.open();
         bench.key(Key::End);
         bench.typed(" / 2");
         bench.key(Key::Enter);
-        assert_eq!(bench.formula.as_deref(), Some("VizletWidth / 2"));
+        assert_eq!(bench.formula.as_deref(), Some("Height / 2"));
 
         bench.open();
         bench.key(Key::Delete);

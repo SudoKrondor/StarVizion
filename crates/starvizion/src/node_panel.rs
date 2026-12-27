@@ -177,19 +177,13 @@ pub fn synapse(
     }
 }
 
-/// An Engram: what it draws, what it feeds, its look and its effects. Its shape's numbers can be
-/// formulas on `size`, the Vizlet's. A Text's font is one of `fonts`.
-pub fn engram(
-    ui: &mut Ui,
-    engram: &mut Engram,
-    used_by: &[String],
-    fonts: &SystemFonts,
-    size: VizletSize,
-) {
+/// An Engram: what it draws, what it feeds, its look and its effects. A Text's font is
+/// one of `fonts`.
+pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &SystemFonts) {
     kind_card(ui, "ENGRAM", |ui| {
         name_field(ui, &mut engram.name);
     });
-    let rows = EngramRows::new(engram, Place::Panel, fonts, size);
+    let rows = EngramRows::new(engram, Place::Panel, fonts);
     section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
     section(ui, "STARCALC", |ui| rows.starcalc(ui, engram));
     section(ui, "USED BY", |ui| {

@@ -5,7 +5,6 @@
 
 use starvizion_model::{GraphPosition, Item, ItemId, LoadedSaved, Part, Saved, SavedKind};
 use starvizion_model::{SavedSummary, VizletId, WholeVizlet};
-use starvizion_starcalc::VizletSize;
 
 use super::{By, StarVizionApp};
 use crate::library_panel::{self, PanelAction};
@@ -55,9 +54,8 @@ impl StarVizionApp {
         }
     }
 
-    /// Saves a copy of a node to the Library, from a Vizlet of this `size`. A Synapse is saved
-    /// without what is plugged into it.
-    pub(super) fn save_part(&mut self, part: &Part, size: VizletSize) {
+    /// Saves a copy of a node to the Library. A Synapse is saved without what is plugged into it.
+    pub(super) fn save_part(&mut self, part: &Part) {
         let name = self.user_library.free_name(part.kind(), part.name());
         let copy = match part {
             Part::Synapse(synapse) => {
@@ -69,7 +67,7 @@ impl StarVizionApp {
             return;
         }
         if let Part::Engram(engram) = &copy {
-            self.card_pictures.take_engram(copy.id(), engram, size);
+            self.card_pictures.take_engram(copy.id(), engram);
         }
         // WHY: so the user sees that it is there, and where.
         self.shell.right_tab = RightTab::Library;

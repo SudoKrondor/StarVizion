@@ -274,8 +274,8 @@ impl fmt::Display for CompileErrorKind {
             Self::NotInSynapse(name) => write!(f, "`{name}` is not available in a Synapse"),
             Self::NotInEngram(name) => write!(
                 f,
-                "an Engram cannot read `{name}`, only its own settings, VizletWidth and \
-                 VizletHeight; for a Signal, time, smooth() or rising(), use a Synapse"
+                "an Engram cannot read `{name}`, only its own settings; for the Vizlet's size, a \
+                 Signal, time, smooth() or rising(), use a Synapse"
             ),
             Self::UnknownInShape(name) => write!(
                 f,

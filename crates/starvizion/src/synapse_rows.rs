@@ -19,7 +19,8 @@ use starvizion_model::{
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
     FIELD_VISIBLE, GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
     NodeId, NodeKind, Paint, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView,
-    SettingValue, Shape, Synapse, Units, ValueInput, ValueType, list_options, point_of_coordinate,
+    SettingValue, Shape, Synapse, Units, ValueInput, ValueType, WindowSize, list_options,
+    point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -186,6 +187,14 @@ pub struct SizeRow {
     pub value: f64,
     /// The rows and Variables whose formulas read it.
     pub used_by: Vec<String>,
+}
+
+/// The Vizlet's size as a Synapse's formulas read it.
+pub fn vizlet_size(size: WindowSize) -> VizletSize {
+    VizletSize {
+        width: f64::from(size.width()),
+        height: f64::from(size.height()),
+    }
 }
 
 /// Vizlet Width and Vizlet Height, as they are in a Vizlet of this size.

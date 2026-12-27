@@ -2,11 +2,11 @@
 //! Engram's node in the middle and its preview on the right, and the shapes in the left pane. A
 //! change goes into the library at once, so the graph, Selected Node and the Vizlet's window show it
 //! too. Under the preview is the StarCalc area, with the Engram's pieces (Refactor 23b). The points
-//! of a Line or a Path are placed in the preview (Refactor 23c), and its stretches bent (Refactor 23d). Seeing it through a Synapse comes in
-//! 23e.
+//! of a Line or a Path are placed in the preview (Refactor 23c), and its stretches
+//! bent (Refactor 23d). The preview is the Engram alone: the end result is the Vizlet's own window,
+//! open while the Engram is edited (D86).
 
 use std::collections::BTreeSet;
-use std::ops::RangeInclusive;
 
 use eframe::egui::{
     self, Color32, Id, LayerId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
@@ -16,14 +16,12 @@ use starvizion_model::{
     Engram, EngramId, Look, PRESETS, Preset, Renumbered, Rgba, Section, SettingValue, Shape,
     WindowSize,
 };
-use starvizion_starcalc::VizletSize;
 
 use super::engram_node::{fold_line, title};
 use super::point_handles::{self, Dragged, Handles};
 use crate::engram_rows::{EngramRows, Place};
 use crate::engram_starcalc::PointsTyped;
 use crate::fonts::{self, SystemFonts};
-use crate::number_box::{self, Numbers};
 use crate::starcalc_area::{self, Area};
 use crate::vizlet_picture::{self, Picture};
 use crate::{engram_formulas, engram_starcalc, theme};
@@ -31,10 +29,6 @@ use crate::{engram_formulas, engram_starcalc, theme};
 /// What one Engram's tab keeps between frames. Nothing of it is saved (ours).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngramEditor {
-    preview: Preview,
-    /// The preview's window, which the Engram's formulas read as `VizletWidth` and `VizletHeight`.
-    width: f64,
-    height: f64,
     /// The sections of the node here that are folded, apart from those of its node on the graph.
     folded: BTreeSet<Section>,
     starcalc: StarCalc,
@@ -57,42 +51,31 @@ struct StarCalc {
     points: PointsTyped,
 }
 
-/// How the preview shows the Engram (plan 1.5a). Through a Synapse comes in 23e.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Preview {
-    /// The Engram by itself, as large as the preview has room for.
-    Alone,
-    /// In a window of the preview's size, as a NeuroNode it is plugged straight into draws it.
-    StraightIn,
-}
-
-/// The sides the preview's window can have, as in the mockup.
-const SIDES: RangeInclusive<f64> = 40.0..=4000.0;
 /// How wide the node starts, as wide as the Selected Node panel.
 const NODE_WIDTH: f32 = 340.0;
 /// The most the Engram alone is enlarged.
 const MOST_ENLARGED: f32 = 8.0;
 /// The space around what the preview shows.
 const MARGIN: f32 = 16.0;
-/// How tall the small tabs under the preview start.
+/// How tall the StarCalc area under the preview starts.
 const STARCALC_HEIGHT: f32 = 280.0;
 /// What "Back to" the preset says on hover.
 const BACK_HINT: &str = "Throw the formula away and draw the preset again, with these values";
 
-impl EngramEditor {
-    /// The editor of an Engram on a Vizlet whose window is `window`: its preview starts at that size,
-    /// kept from 40 to 4000.
-    pub fn new(window: WindowSize) -> EngramEditor {
+/// What the preview draws in a Text canvas, which has no words of its own, as in the mockup.
+const SAMPLE_WORDS: &str = "Sample";
+
+impl Default for EngramEditor {
+    fn default() -> EngramEditor {
         EngramEditor {
-            preview: Preview::Alone,
-            width: side(window.width()),
-            height: side(window.height()),
             folded: BTreeSet::from([Section::StarCalc]),
             starcalc: StarCalc::default(),
             dragging: None,
         }
     }
+}
 
+impl EngramEditor {
     /// The tab: the node, then the preview. `engram` is changed in place. Returns what was done to
     /// the names of a Path's points, in the order it was done, for the Synapses that name them.
     pub fn show(
@@ -114,19 +97,6 @@ impl EngramEditor {
         renumbered.collect()
     }
 
-    /// The size the formulas are worked out for.
-    fn size(&self) -> VizletSize {
-        VizletSize {
-            width: self.width,
-            height: self.height,
-        }
-    }
-
-    fn window(&self) -> WindowSize {
-        WindowSize::new(self.width as f32, self.height as f32)
-            .expect("both sides are kept from 40 to 4000")
-    }
-
     /// The Engram's node: its name and kind, Visible, then its sections, which fold.
     fn node(&mut self, ui: &mut Ui, id: Id, engram: &mut Engram, fonts: &SystemFonts) {
         ui.horizontal(|ui| {
@@ -136,7 +106,7 @@ impl EngramEditor {
                 .color(theme::palette(ui.ctx()).engram);
             ui.label(kind);
         });
-        let rows = EngramRows::new(engram, Place::Editor, fonts, self.size());
+        let rows = EngramRows::new(engram, Place::Editor, fonts);
         rows.visible(ui, engram);
         for section in [Section::Draws, Section::Look, Section::StarCalc] {
             let open = !self.folded.contains(&section);
@@ -161,8 +131,8 @@ impl EngramEditor {
         }
     }
 
-    /// PREVIEW: which way, the window's size, and the Engram drawn, with the small tabs under it.
-    /// Returns what the StarCalc area, then the preview, did to the names of a Path's points.
+    /// PREVIEW: the Engram alone, with the StarCalc area under it. Returns what the StarCalc
+    /// area, then the preview, did to the names of a Path's points.
     fn preview(
         &mut self,
         ui: &mut Ui,
@@ -170,66 +140,46 @@ impl EngramEditor {
         engram: &mut Engram,
         fonts: &SystemFonts,
     ) -> [Renumbered; 2] {
-        let typed = egui::Panel::bottom(id.with("tabs"))
+        let typed = egui::Panel::bottom(id.with("starcalc_panel"))
             .resizable(true)
             .default_size(STARCALC_HEIGHT)
             .show(ui, |ui| {
-                // WHY: the only small tab until Into a Synapse and Into a NeuroNode join it (23e).
                 ui.label(RichText::new("STARCALC").small().strong());
                 self.starcalc(ui, id, engram, fonts)
             });
-        ui.horizontal(|ui| {
-            ui.strong("PREVIEW");
-            ui.selectable_value(&mut self.preview, Preview::Alone, "Engram alone");
-            let straight = "Straight into a NeuroNode";
-            ui.selectable_value(&mut self.preview, Preview::StraightIn, straight);
-            ui.separator();
-            let sides = Numbers {
-                whole: true,
-                ..Numbers::within(SIDES)
-            };
-            ui.label("W");
-            number_box::show(ui, width_id(id), &mut self.width, &sides, None);
-            ui.label("H");
-            number_box::show(ui, height_id(id), &mut self.height, &sides, None);
-        });
+        ui.strong("PREVIEW");
         let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let into = area.shrink(MARGIN);
-        let size = self.size();
-        let worked_out = engram_formulas::at_size(engram, size);
-        let placed = match self.preview {
-            Preview::Alone => self.alone(ui, (id, &response), engram, (&worked_out, into), fonts),
-            Preview::StraightIn => {
-                self.in_window(ui, id, &worked_out, into, fonts);
-                Renumbered::default()
-            }
-        };
-        [typed.inner, placed]
+        [
+            typed.inner,
+            self.alone(ui, id, engram, (area, &response), fonts),
+        ]
     }
 
-    /// Engram alone, fitted into `into`, with the handles of its points, which are placed there
-    /// (Refactor 23c). `worked_out` is `engram` with its formulas worked out. Returns what that did
-    /// to the names of a Path's points.
+    /// The Engram fitted into `area`, with the handles of its points, which are placed there
+    /// (Refactor 23c), and under it how large it is shown. Returns what placing them did to the names
+    /// of a Path's points.
     fn alone(
         &mut self,
         ui: &Ui,
-        (id, response): (Id, &egui::Response),
+        id: Id,
         engram: &mut Engram,
-        (worked_out, into): (&Engram, Rect),
+        (area, response): (Rect, &egui::Response),
         fonts: &SystemFonts,
     ) -> Renumbered {
-        let (picture, window) = vizlet_picture::of_engram(worked_out, self.size());
+        let shown = previewed(engram);
+        let (picture, window) = vizlet_picture::of_engram(&shown);
         let fitted = match self.dragging {
             Some((_, held)) => held,
-            None => Fitted::new(window, into, MOST_ENLARGED),
+            None => Fitted::new(window, area.shrink(MARGIN), MOST_ENLARGED),
         };
         paint_fitted(ui, id.with("alone"), (&picture, window), fitted, fonts);
         let centre = fitted.on_screen.center();
         centre_cross(ui, centre);
+        say_scale(ui, area, fitted.scale);
         if engram.points().is_empty() {
             return Renumbered::default();
         }
-        let handles = Handles::new(engram, worked_out, (centre, fitted.scale));
+        let handles = Handles::new(engram, &shown, (centre, fitted.scale));
         handles.paint(ui, preview_id(id));
         let mut dragging = self.dragging.map(|(dragged, _)| dragged);
         let renumbered = point_handles::place(ui, response, &handles, &mut dragging, engram);
@@ -249,15 +199,14 @@ impl EngramEditor {
     ) -> Renumbered {
         let area_id = starcalc_id(id);
         let typing = ui.memory(|memory| memory.has_focus(starcalc_area::field_id(area_id)));
-        let size = self.size();
         let starcalc = &mut self.starcalc;
         if !typing {
             starcalc.text = engram_starcalc::text(engram, &starcalc.pins);
             starcalc.wrong = None;
             starcalc.points = PointsTyped::new(engram);
         }
-        let check = engram_starcalc::check(engram, &starcalc.text, size);
-        let groups = engram_starcalc::pieces(engram, size);
+        let check = engram_starcalc::check(engram, &starcalc.text);
+        let groups = engram_starcalc::pieces(engram);
         let area = Area {
             text: &mut starcalc.text,
             groups: &groups,
@@ -275,7 +224,7 @@ impl EngramEditor {
         let mut renumbered = Renumbered::default();
         if changed {
             let (typed, kept) = (&starcalc.text, (&mut starcalc.pins, &mut starcalc.points));
-            let done = engram_starcalc::type_text(engram, kept, typed, (size, fonts));
+            let done = engram_starcalc::type_text(engram, kept, typed, fonts);
             starcalc.wrong = done.wrong;
             renumbered = done.renumbered;
         }
@@ -285,41 +234,11 @@ impl EngramEditor {
         }
         renumbered
     }
-
-    /// The Engram in the middle of the preview's window, fitted into `into` and never enlarged, with
-    /// the window's size under it.
-    fn in_window(&self, ui: &Ui, id: Id, worked_out: &Engram, into: Rect, fonts: &SystemFonts) {
-        let window = self.window();
-        let picture = vizlet_picture::straight_in(worked_out, window);
-        let fitted = Fitted::new(window, into, 1.0);
-        let painter = ui.painter();
-        painter.rect_filled(fitted.on_screen, 0.0, theme::POSTER.back);
-        paint_fitted(ui, id.with("window"), (&picture, window), fitted, fonts);
-        let edge = ui.visuals().widgets.noninteractive.bg_stroke;
-        painter.rect_stroke(fitted.on_screen, 0.0, edge, StrokeKind::Outside);
-        let says = format!(
-            "Vizlet window {} × {}, shown at {:.0}%",
-            self.width,
-            self.height,
-            fitted.scale * 100.0
-        );
-        let under = fitted.on_screen.center_bottom() + vec2(0.0, 4.0);
-        let font = egui::TextStyle::Small.resolve(ui.style());
-        let colour = ui.visuals().weak_text_color();
-        painter.text(under, egui::Align2::CENTER_TOP, says, font, colour);
-    }
 }
 
 /// The id the editor of `engram` keeps its boxes under.
 pub fn editor_id(engram: EngramId) -> Id {
     Id::unique(("engram_editor", engram))
-}
-
-/// A side of a Vizlet's window, kept to the sides the preview's window can have.
-fn side(of_window: f32) -> f64 {
-    f64::from(of_window)
-        .round()
-        .clamp(*SIDES.start(), *SIDES.end())
 }
 
 /// The id of the StarCalc area of the editor `editor`.
@@ -333,14 +252,26 @@ pub fn preview_id(editor: Id) -> Id {
     editor.with("preview")
 }
 
-/// The id of the preview's W box.
-pub fn width_id(editor: Id) -> Id {
-    editor.with("width")
+/// `engram` as the preview draws it: its formulas worked out, and sample words in a Text canvas.
+fn previewed(engram: &Engram) -> Engram {
+    let mut shown = engram_formulas::resolved(engram);
+    let is_canvas = matches!(shown.shape(), Shape::TextCanvas(_));
+    if let Some(text) = shown.text_mut().filter(|_| is_canvas) {
+        text.content = SAMPLE_WORDS.to_owned();
+    }
+    shown
 }
 
-/// The id of the preview's H box.
-pub fn height_id(editor: Id) -> Id {
-    editor.with("height")
+/// How large the Engram is shown, at the bottom of `area`.
+// WHY: the preview always fits the Engram, so without it a Square of 100 and one of 200 look the
+// same (Krondor, 2026-12-27).
+fn say_scale(ui: &Ui, area: Rect, scale: f32) {
+    let says = format!("shown at {:.0}%", scale * 100.0);
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let colour = ui.visuals().weak_text_color();
+    let bottom = area.center_bottom();
+    ui.painter()
+        .text(bottom, egui::Align2::CENTER_BOTTOM, says, font, colour);
 }
 
 /// A faint cross where the Engram's own centre is.
@@ -489,8 +420,7 @@ fn first_of(shape: &Shape) -> &'static Preset {
 
 fn tile(preset: &'static Preset) -> Tile {
     let engram = tile_engram(preset);
-    let size = vizlet_picture::TEMPLATE_VIZLET;
-    let (picture, window) = vizlet_picture::of_engram(&engram, size);
+    let (picture, window) = vizlet_picture::of_engram(&engram);
     Tile {
         preset: Some(preset),
         hint: hint(preset, &engram),
@@ -652,8 +582,7 @@ mod tests {
     fn every_tile_draws_its_preset_as_the_app_draws_it() {
         for (_, tile) in tiles().iter().filter(|(_, tile)| tile.preset.is_some()) {
             let preset = tile.preset.unwrap();
-            let expected =
-                vizlet_picture::of_engram(&tile_engram(preset), vizlet_picture::TEMPLATE_VIZLET);
+            let expected = vizlet_picture::of_engram(&tile_engram(preset));
             assert_eq!(
                 (&tile.picture, tile.window),
                 (&expected.0, expected.1),
@@ -682,15 +611,24 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_window_fits_and_is_not_enlarged_past_its_size() {
-        let window = WindowSize::new(400.0, 100.0).unwrap();
+    fn a_fitted_window_is_enlarged_at_most_so_much() {
         let into = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0));
-        let fitted = Fitted::new(window, into, 1.0);
-        assert_eq!(fitted.scale, 0.5);
-        assert_eq!(fitted.on_screen.size(), vec2(200.0, 50.0));
-        assert_eq!(fitted.on_screen.center(), into.center());
+        let fitted = |side: f32| Fitted::new(WindowSize::new(side, side).unwrap(), into, 8.0);
+        assert_eq!(fitted(400.0).scale, 0.5);
+        assert_eq!(fitted(400.0).on_screen, into);
+        assert_eq!(fitted(10.0).scale, 8.0);
+        assert_eq!(fitted(10.0).on_screen.center(), into.center());
+    }
 
-        let small = WindowSize::new(50.0, 50.0).unwrap();
-        assert_eq!(Fitted::new(small, into, 1.0).scale, 1.0);
+    #[test]
+    fn a_text_box_is_previewed_with_its_own_words_and_a_text_canvas_with_sample_ones() {
+        let words = |name: &str| {
+            let look = Look::solid(TILE_COLOUR);
+            let engram = Engram::new("", Preset::named(name).unwrap(), look);
+            let shown = previewed(&engram);
+            shown.shape().text().unwrap().content.clone()
+        };
+        assert_eq!(words("Text box"), "Text");
+        assert_eq!(words("Text canvas"), SAMPLE_WORDS);
     }
 }

@@ -311,7 +311,7 @@ pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, de
         .node_ids()
         .map(|(id, node)| (node.source, id))
         .collect();
-    let size = engram_formulas::vizlet_size(vizlet.window.size);
+    let size = synapse_rows::vizlet_size(vizlet.window.size);
     let vizlet_node = describe_vizlet(vizlet, library);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
     for node in graph.nodes() {
@@ -850,7 +850,7 @@ fn synapse_pins(
 ) -> (Vec<GraphPin>, Vec<GraphPin>, SynapseView) {
     let engrams: Vec<Engram> = synapse_rows::engrams_reaching(graph, node, library)
         .into_iter()
-        .map(|engram| engram_formulas::at_size(engram, size))
+        .map(engram_formulas::resolved)
         .collect();
     let engrams: Vec<&Engram> = engrams.iter().collect();
     let has_engram = !engrams.is_empty();

@@ -5,9 +5,7 @@
 use std::sync::Arc;
 
 use starvizion_model::{Engram, SettingValue, Shape};
-use starvizion_starcalc::{
-    Outline, ShapeFailure, ShapeFormula, ShapeLine, Value, VizletSize, shape_lines,
-};
+use starvizion_starcalc::{Outline, ShapeFailure, ShapeFormula, ShapeLine, Value, shape_lines};
 
 use crate::{engram_formulas, engram_starcalc};
 
@@ -36,7 +34,7 @@ pub struct CustomShape {
 impl CustomShape {
     /// That of `engram`, whose own numbers are worked out; `None` for another shape, and for a formula
     /// that does not compile, which draws nothing.
-    pub fn of(engram: &Engram, size: VizletSize) -> Option<CustomShape> {
+    pub fn of(engram: &Engram) -> Option<CustomShape> {
         let formula = compiled(engram)?.ok()?;
         let mut shape = CustomShape {
             formula: Arc::new(formula),
@@ -44,18 +42,16 @@ impl CustomShape {
             outline: Outline::default(),
             failure: None,
         };
-        shape.trace(engram, size);
+        shape.trace(engram);
         shape.resting = Arc::new(shape.outline.points.clone());
         Some(shape)
     }
 
     /// Works the outline out again, with the settings `engram` has now.
-    pub fn trace(&mut self, engram: &Engram, size: VizletSize) {
+    pub fn trace(&mut self, engram: &Engram) {
         let values: Vec<Value<'_>> = engram_formulas::setting_values(engram).collect();
         let on_the_way = (steps(engram), is_closed(engram));
-        let traced = self
-            .formula
-            .trace(&values, size, on_the_way, &mut self.outline);
+        let traced = self.formula.trace(&values, on_the_way, &mut self.outline);
         self.failure = traced.err();
         if self.failure.is_some() {
             self.outline.points.clone_from(&self.resting);
@@ -97,19 +93,18 @@ fn drawing_lines(engram: &Engram, formula: &str) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// What is wrong with the formula of a custom shape in a Vizlet of this size. The numbers of `engram`
-/// are worked out for it.
-pub fn error(engram: &Engram, size: VizletSize) -> Option<String> {
+/// What is wrong with the formula of a custom shape. The numbers of `engram` are worked out.
+pub fn error(engram: &Engram) -> Option<String> {
     if let Err(error) = compiled(engram)? {
         return Some(error);
     }
-    let failure = CustomShape::of(engram, size)?.failure?;
+    let failure = CustomShape::of(engram)?.failure?;
     Some(failure.to_string())
 }
 
 /// The same as [`error`], as Problems lists it.
-pub fn problem(engram: &Engram, size: VizletSize) -> Option<String> {
-    Some(format!("{SECTION}: {}", error(engram, size)?))
+pub fn problem(engram: &Engram) -> Option<String> {
+    Some(format!("{SECTION}: {}", error(engram)?))
 }
 
 fn steps(engram: &Engram) -> u32 {
@@ -135,7 +130,7 @@ pub fn is_closed(engram: &Engram) -> bool {
 
 /// Changes the formula of a custom shape to `typed`. A line in it that names a setting, such as
 /// `Size = 40`, sets that setting, to a number or to a formula, as typing in its box does.
-pub fn type_formula(engram: &mut Engram, typed: &str, size: VizletSize) {
+pub fn type_formula(engram: &mut Engram, typed: &str) {
     for line in shape_lines(typed).flatten() {
         let mut settings = engram.settings().iter();
         let Some(setting) = settings.find(|setting| setting.name() == line.name) else {
@@ -147,19 +142,19 @@ pub fn type_formula(engram: &mut Engram, typed: &str, size: VizletSize) {
         {
             continue;
         }
-        set_from_line(engram, line, size);
+        set_from_line(engram, line);
     }
     engram.set_custom_formula(typed);
 }
 
-fn set_from_line(engram: &mut Engram, line: ShapeLine, size: VizletSize) {
+fn set_from_line(engram: &mut Engram, line: ShapeLine) {
     if let Some(number) = engram.number(line.name) {
         let shown = number.value;
         match line.expression.parse::<f64>() {
             Ok(number) if number.is_finite() => {
                 engram.set_number(line.name, number);
             }
-            _ => engram_formulas::set_formula(engram, (line.name, line.expression), shown, size),
+            _ => engram_formulas::set_formula(engram, (line.name, line.expression), shown),
         }
         return;
     }
@@ -336,11 +331,6 @@ mod tests {
 
     use super::*;
 
-    const SIZE: VizletSize = VizletSize {
-        width: 300.0,
-        height: 200.0,
-    };
-
     fn flower() -> Engram {
         let preset = Preset::named("Custom formula").unwrap();
         Engram::new("Flower", preset, Look::solid(Rgba::WHITE))
@@ -353,8 +343,8 @@ mod tests {
     #[test]
     fn a_new_custom_shape_is_a_flower_without_anything_wrong() {
         let flower = flower();
-        assert_eq!(problem(&flower, SIZE), None);
-        let drawn = CustomShape::of(&flower, SIZE).unwrap();
+        assert_eq!(problem(&flower), None);
+        let drawn = CustomShape::of(&flower).unwrap();
         assert_eq!(drawn.points().len(), 240);
         let far = drawn.points().iter().map(|[x, y]| x.hypot(*y));
         assert!((far.fold(0.0, f64::max) - 50.0).abs() < 0.1);
@@ -364,30 +354,26 @@ mod tests {
     fn a_line_sets_the_setting_it_names() {
         let mut flower = flower();
         let typed = "Size = 12.5\nClosed = false\nPetals = Size / 2.5\nx = t\ny = t";
-        type_formula(&mut flower, typed, SIZE);
+        type_formula(&mut flower, typed);
         assert_eq!(flower.setting("Size"), Some(SettingValue::Number(12.5)));
         assert!(!is_closed(&flower));
         let petals = flower.number("Petals").unwrap();
         assert_eq!((petals.value, petals.formula), (5.0, Some("Size / 2.5")));
         assert_eq!(formula_of(&flower), typed);
-        assert_eq!(error(&flower, SIZE), None);
+        assert_eq!(error(&flower), None);
 
         // Half typed, and wrong for an on/off setting: what they set stays as it was.
-        type_formula(&mut flower, "Size =\nClosed = 1\nx = t\ny = t", SIZE);
+        type_formula(&mut flower, "Size =\nClosed = 1\nx = t\ny = t");
         assert_eq!(flower.setting("Size"), Some(SettingValue::Number(12.5)));
         assert!(!is_closed(&flower));
-        assert!(
-            error(&flower, SIZE)
-                .unwrap()
-                .contains("`Closed` is on or off")
-        );
+        assert!(error(&flower).unwrap().contains("`Closed` is on or off"));
     }
 
     #[test]
     fn a_box_changes_the_line_that_sets_the_same_setting_and_no_other() {
         let mut flower = flower();
         let typed = "Size = 12\n\nr =  Size\nClosed = true\nx = r\ny = t";
-        type_formula(&mut flower, typed, SIZE);
+        type_formula(&mut flower, typed);
         let before = flower.clone();
         flower.set_number("Size", 30.0);
         flower.set_number("Petals", 9.0);
@@ -396,10 +382,10 @@ mod tests {
         assert_eq!(formula_of(&flower), expected);
 
         let before = flower.clone();
-        engram_formulas::set_formula(&mut flower, ("Size", "VizletWidth / 10"), 30.0, SIZE);
+        engram_formulas::set_formula(&mut flower, ("Size", "Steps / 10"), 30.0);
         follow_boxes(&mut flower, &before);
-        assert!(formula_of(&flower).starts_with("Size = VizletWidth / 10\n"));
-        assert_eq!(error(&flower, SIZE), None);
+        assert!(formula_of(&flower).starts_with("Size = Steps / 10\n"));
+        assert_eq!(error(&flower), None);
     }
 
     #[test]
@@ -424,10 +410,10 @@ mod tests {
     fn a_value_taken_away_is_missed_by_the_formula() {
         let mut flower = flower();
         flower.remove_value("Wobble");
-        let error = error(&flower, SIZE).unwrap();
+        let error = error(&flower).unwrap();
         assert!(error.starts_with("line 1: "), "{error}");
         assert!(error.contains("Wobble"), "{error}");
-        assert!(CustomShape::of(&flower, SIZE).is_none());
+        assert!(CustomShape::of(&flower).is_none());
     }
 
     #[test]
@@ -435,7 +421,7 @@ mod tests {
         let mut flower = flower();
         for (typed, drawn) in [(-5.0, 3), (12.4, 12), (1e9, 1000)] {
             flower.set_number("Steps", typed);
-            let points = CustomShape::of(&flower, SIZE).unwrap().points().len();
+            let points = CustomShape::of(&flower).unwrap().points().len();
             assert_eq!(points, drawn);
         }
     }

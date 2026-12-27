@@ -280,7 +280,9 @@ impl Checker<'_> {
 
     fn name(&self, name: String, span: Span) -> Checked {
         let number = |variable| Ok((Node::Variable(variable), ValueType::Number));
-        if let Some(variable) = context::vizlet_variable(&name) {
+        if self.context.is_synapse()
+            && let Some(variable) = context::vizlet_variable(&name)
+        {
             return number(variable);
         }
         if self.context.is_shape() && name == "t" {

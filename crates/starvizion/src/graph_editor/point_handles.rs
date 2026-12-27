@@ -593,14 +593,11 @@ mod tests {
     #[test]
     fn a_coordinate_that_is_a_formula_stays_when_its_point_is_dragged() {
         let mut path = path();
-        path.set_formula("P2Y", "VizletHeight / -4");
+        path.set_formula("P2Y", "Thickness * -4");
         let moves = handles(&path).points[1].moves;
         assert_eq!(moves, [true, false]);
         move_point(&mut path, 1, (12.0, 34.0), moves);
         assert_eq!(path.number("P2X").unwrap().value, 12.0);
-        assert_eq!(
-            path.number("P2Y").unwrap().formula,
-            Some("VizletHeight / -4")
-        );
+        assert_eq!(path.number("P2Y").unwrap().formula, Some("Thickness * -4"));
     }
 }

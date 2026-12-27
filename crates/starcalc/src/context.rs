@@ -98,7 +98,7 @@ struct Field {
 enum Owner {
     /// Of the window only `VizletWidth` and `VizletHeight`, and no `t`.
     Synapse,
-    /// `VizletWidth`, `VizletHeight` and the Engram's own settings, which are its inputs (D67).
+    /// Only the Engram's own settings, which are its inputs (D67, D86).
     Engram,
     /// The lines of an Engram's custom shape: what an Engram reads, `t`, and the lines above, which
     /// are its locals (D76).
@@ -128,8 +128,8 @@ impl Context {
         Context::new(Owner::Synapse)
     }
 
-    /// A context for an Engram's own values, which read the Vizlet's size and the settings added as
-    /// inputs, and nothing else.
+    /// A context for an Engram's own values, which read the settings added as inputs, and
+    /// nothing else.
     pub(crate) fn engram() -> Context {
         Context::new(Owner::Engram)
     }
@@ -339,7 +339,7 @@ impl Context {
     }
 }
 
-/// The Vizlet's width or height, if this is its name. Every context has them.
+/// The Vizlet's width or height, if this is its name. Only a Synapse reads them (D86).
 pub(crate) fn vizlet_variable(name: &str) -> Option<Variable> {
     match name {
         VIZLET_WIDTH => Some(Variable::Width),

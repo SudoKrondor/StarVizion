@@ -63,8 +63,8 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **Shapes:** the 15 shapes and their familiar names, **Text box** (labels) and **Text canvas** (text from a plugin),
   **Grid** (lines, dots, polar), and a user's own as a **Custom formula**, a **Path** (which can have breaks) or a
   **Closed outline**.
-- **An Engram may read the Vizlet's width and height,** and no other data: its shape's numbers take a formula (*built
-  2026-12-25, Refactor slice 6*).
+- **An Engram reads only its own settings:** its shape's numbers take a formula on them (*built 2026-12-25, Refactor slice
+  22a*). It does not know the Vizlet's size; a Synapse does (*Alan, 2026-12-27, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)*).
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
 - **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): its switch turns it on, and every Engram on its Synapse is then
   that see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built
@@ -81,7 +81,7 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **A Cortex** folds nodes that come before a NeuroNode into one box, and can be saved and used again. It has no
   relation to CortexUnit, which stays dropped (D23).
 - **Vizlets that adapt:** a formula compares the width and the height (`VizletWidth > VizletHeight ? 90 : 0`), so one
-  gauge can stand up or lie down.
+  gauge can stand up or lie down. The formula is in a Synapse.
 
 ## Node System
 

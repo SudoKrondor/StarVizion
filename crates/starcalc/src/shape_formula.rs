@@ -1,11 +1,11 @@
 //! The formula of an Engram's custom shape: lines of `name = something`, of which `x` and `y` say where
-//! the outline is as `t` goes from 0 to 1 (D76). It reads the Engram's own settings and the
-//! Vizlet's size, like any of its formulas, and the lines above.
+//! the outline is as `t` goes from 0 to 1 (D76). It reads the Engram's own settings,
+//! like any of its formulas, and the lines above.
 
 use std::fmt;
 
 use crate::compile::{CompiledExpr, Expect, compile};
-use crate::context::{ValueType, VizletSize};
+use crate::context::ValueType;
 use crate::engram_formula::EngramSettings;
 use crate::error::{CompileError, CompileErrorKind, EvalError, NameError, Span};
 use crate::evaluate::{Frame, Halt, Value};
@@ -195,7 +195,6 @@ impl ShapeFormula {
     pub fn trace(
         &self,
         settings: &[Value<'_>],
-        size: VizletSize,
         (steps, closed): (u32, bool),
         outline: &mut Outline,
     ) -> Result<(), ShapeFailure> {
@@ -211,8 +210,9 @@ impl ShapeFormula {
                     inputs: settings,
                     locals: &values[..at],
                     engram: &[],
-                    width: size.width,
-                    height: size.height,
+                    // WHY: a line that reads the size or time does not compile.
+                    width: 0.0,
+                    height: 0.0,
                     time: 0.0,
                     delta_time: 0.0,
                     sweep_parameter: Some(t),
@@ -246,10 +246,6 @@ impl ShapeLine<'_> {
 mod tests {
     use super::*;
 
-    const SIZE: VizletSize = VizletSize {
-        width: 300.0,
-        height: 200.0,
-    };
     const CIRCLE: &str = "a = t * 2 * pi\nx = cos(a) * Size\n\ny = sin(a) * Size";
 
     fn settings() -> EngramSettings {
@@ -261,7 +257,7 @@ mod tests {
         let formula = ShapeFormula::new(source, &settings()).unwrap();
         let mut outline = Outline::default();
         let values = [Value::Number(20.0), Value::Boolean(true)];
-        formula.trace(&values, SIZE, steps, &mut outline).unwrap();
+        formula.trace(&values, steps, &mut outline).unwrap();
         outline.points
     }
 
@@ -290,8 +286,8 @@ mod tests {
     }
 
     #[test]
-    fn settings_and_the_size_are_the_same_in_every_step() {
-        let same = points("x = Size\ny = VizletWidth - VizletHeight", (10, false));
+    fn settings_are_the_same_in_every_step() {
+        let same = points("x = Size\ny = Size * 5", (10, false));
         assert!(same.iter().all(|point| *point == [20.0, 100.0]));
     }
 
@@ -341,7 +337,9 @@ mod tests {
         assert!(
             message("x = y\ny = 0").starts_with("line 1: `y` is not a setting, a value you added")
         );
-        assert!(message("x = time").contains("use a Synapse"));
+        for source in ["x = time", "x = VizletWidth"] {
+            assert!(message(source).contains("use a Synapse"), "{source}");
+        }
     }
 
     #[test]
@@ -349,7 +347,7 @@ mod tests {
         let formula = ShapeFormula::new("x = 0\ny = 1 / (t - 0.5)", &settings()).unwrap();
         let values = [Value::Number(20.0), Value::Boolean(true)];
         let mut outline = Outline::default();
-        let failure = formula.trace(&values, SIZE, (4, true), &mut outline);
+        let failure = formula.trace(&values, (4, true), &mut outline);
         let expected = ShapeFailure {
             line: 1,
             error: EvalError::DivisionByZero,

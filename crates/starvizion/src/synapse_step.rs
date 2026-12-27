@@ -310,9 +310,9 @@ impl Step {
             for (field, value) in values.clone() {
                 rewritten |= write_field(field, value, incoming, out);
             }
-            rewritten |= formulas.work_out(&mut out.engram, &incoming.engram, size);
+            rewritten |= formulas.work_out(&mut out.engram, &incoming.engram);
             if let Some(custom) = out.custom.as_mut().filter(|_| rewritten) {
-                custom.trace(&out.engram, size);
+                custom.trace(&out.engram);
             }
             changed |= rewritten;
             let driven = |name: &str| {

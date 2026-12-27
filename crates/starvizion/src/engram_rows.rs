@@ -16,7 +16,6 @@ use starvizion_model::{
     FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Setting, SettingValue, Shape,
     ShapeKind, Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
-use starvizion_starcalc::VizletSize;
 
 use crate::colour_picker::{self, Alpha};
 use crate::custom_shape;
@@ -45,8 +44,6 @@ pub struct EngramRows<'a> {
     id: Id,
     /// The fonts a Text can be drawn in.
     fonts: &'a SystemFonts,
-    /// The Vizlet's size, which the formulas on its numbers read.
-    size: VizletSize,
     /// The right edge the rows stay inside; infinite in the panel, which is not that narrow.
     right: f32,
 }
@@ -55,17 +52,11 @@ pub struct EngramRows<'a> {
 const STYLES: [(&str, &str); 2] = [("Bold", "B"), ("Italic", "I")];
 
 impl EngramRows<'_> {
-    pub fn new<'a>(
-        engram: &Engram,
-        place: Place,
-        fonts: &'a SystemFonts,
-        size: VizletSize,
-    ) -> EngramRows<'a> {
+    pub fn new<'a>(engram: &Engram, place: Place, fonts: &'a SystemFonts) -> EngramRows<'a> {
         EngramRows {
             place,
             id: rows_id(engram, place),
             fonts,
-            size,
             right: f32::INFINITY,
         }
     }
@@ -82,7 +73,7 @@ impl EngramRows<'_> {
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
                 self.shape_choice(ui, engram);
-                let now = engram_formulas::worked_out(engram, self.size);
+                let now = engram_formulas::worked_out(engram);
                 for index in 0..engram.settings().len() {
                     if self.setting_row(ui, engram, index, &now, switches) {
                         removed = Some(engram.settings()[index].name().to_owned());
@@ -125,10 +116,7 @@ impl EngramRows<'_> {
                 "Its points are in logical pixels from its own origin, X to the right and Y down.",
             );
         }
-        ui.weak(
-            "A number can be a formula on its other settings and the Vizlet's size, such as \
-             VizletWidth / 2.",
-        );
+        ui.weak("A number can be a formula on its other settings, such as Height * 2.");
         if matches!(engram.shape(), Shape::TextCanvas(_)) {
             ui.weak("Its words come only from the Canvas formula in a Synapse.");
         }
@@ -147,7 +135,7 @@ impl EngramRows<'_> {
                 .desired_rows(6)
                 .desired_width(f32::INFINITY);
             if ui.add(field).changed() {
-                custom_shape::type_formula(engram, &typed, self.size);
+                custom_shape::type_formula(engram, &typed);
             }
         } else if let Some(formula) = custom_shape::formula(engram.shape()) {
             // WHY: a node is dragged by its empty space, and text that can be selected takes the drag.
@@ -161,8 +149,8 @@ impl EngramRows<'_> {
         if !is_custom {
             return;
         }
-        let now = engram_formulas::at_size(engram, self.size);
-        if let Some(error) = custom_shape::error(&now, self.size) {
+        let now = engram_formulas::resolved(engram);
+        if let Some(error) = custom_shape::error(&now) {
             let text = RichText::new(format!("⚠ {error}")).small();
             let text = text.color(ui.visuals().error_fg_color);
             ui.add(Label::new(text).wrap());
@@ -178,8 +166,7 @@ impl EngramRows<'_> {
         }
         ui.weak(
             "x and y say where the outline is as t goes from 0 to 1, in Steps steps. A line can use \
-             the ones above it, the settings and VizletWidth and VizletHeight. A line such as \
-             Size = 40 sets that setting.",
+             the ones above it and the settings. A line such as Size = 40 sets that setting.",
         );
     }
 
@@ -485,7 +472,7 @@ impl EngramRows<'_> {
                 engram.set_number(name, number);
             }
             Some(Entered::Formula(text)) => {
-                engram_formulas::set_formula(engram, (name, &text), value, self.size);
+                engram_formulas::set_formula(engram, (name, &text), value);
             }
             None => {}
         }

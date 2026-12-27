@@ -150,7 +150,7 @@ fn orange_bar() -> Engram {
         .find(|setting| setting.name() == "Height")
         .unwrap();
     height.set(SettingValue::Number(4.0)).unwrap();
-    height.set_formula("VizletHeight / 30").unwrap();
+    height.set_formula("Width / 30").unwrap();
     engram.set_in_synapse("Width", true);
     engram
 }

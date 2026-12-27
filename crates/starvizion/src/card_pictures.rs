@@ -13,7 +13,6 @@ use std::thread::{self, JoinHandle};
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use starvizion_model::{Autosave, Engram, ItemId, WindowSize};
-use starvizion_starcalc::VizletSize;
 
 use crate::fonts::SystemFonts;
 use crate::still;
@@ -125,10 +124,9 @@ impl CardPictures {
             Some(Card::Drawn(texture)) => Some(texture.clone()),
             Some(Card::Asked | Card::Blank) => None,
             None => {
-                let window = vizlet_picture::TEMPLATE_VIZLET;
                 self.templates.insert(id);
                 self.cards.insert(id, Card::Asked);
-                self.draw(id, drawing_of(engram, window));
+                self.draw(id, drawing_of(engram));
                 None
             }
         }
@@ -169,10 +167,9 @@ impl CardPictures {
         self.draw(id, drawing);
     }
 
-    /// Draws the shape of an Engram just saved to the Library, its numbers worked out for a Vizlet
-    /// of this `size`.
-    pub fn take_engram(&mut self, id: ItemId, engram: &Engram, size: VizletSize) {
-        self.draw(id, drawing_of(engram, size));
+    /// Draws the shape of an Engram just saved to the Library.
+    pub fn take_engram(&mut self, id: ItemId, engram: &Engram) {
+        self.draw(id, drawing_of(engram));
     }
 
     fn draw(&mut self, id: ItemId, drawing: Drawing) {
@@ -360,8 +357,8 @@ impl CardPictures {
 }
 
 /// An Engram's shape, as large as the card has room for.
-fn drawing_of(engram: &Engram, size: VizletSize) -> Drawing {
-    let (picture, window) = vizlet_picture::of_engram(engram, size);
+fn drawing_of(engram: &Engram) -> Drawing {
+    let (picture, window) = vizlet_picture::of_engram(engram);
     Drawing {
         picture,
         window,
@@ -572,8 +569,7 @@ mod tests {
         let part = part.copy("Saved");
         let id = part.id();
         bench.autosave().saved_changed(Saved::Part(Box::new(part)));
-        let size = vizlet_picture::TEMPLATE_VIZLET;
-        bench.pictures.take_engram(id, &engram, size);
+        bench.pictures.take_engram(id, &engram);
         bench.close();
         let database = Database::open(&bench.folder.join("starvizion.db")).unwrap();
         assert!(database.picture(id).unwrap().is_some());

@@ -15,7 +15,7 @@ testers in the Matrix community, and once their feedback is in and it is stable,
 - [The refactor plan](../StarVizion-Refactor-Plan.md): Part 1 is the design, Part 2 the build. **Section numbers in this
   brief, such as 1.4 or "section 2.2", are the plan's.** Before each slice, read 2.2 to 2.3a, the slice, and the parts of
   Part 1 it touches. Slice status is kept here, not in the plan.
-- `docs/DECISIONS.md`: D58 to D84, and every older decision not marked as replaced.
+- `docs/DECISIONS.md`: D58 to D86, and every older decision not marked as replaced.
 - The mockups in `docs/mockups/device-nodes`. Where they and the plan differ, the plan wins.
 - `docs/ui-layout.md`, `docs/signals-and-synapses.md`, `docs/vizlet-and-node-system.md`, `docs/holoframes-and-persistence.md`,
   `docs/starcalc-expression-engine.md`, `docs/vr-overlay.md`: each opens with the 0.5 design and marks what is older.
@@ -71,10 +71,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/find.rs` | Ctrl+F: the field, and the nodes with a text in their name | 26b |
 | `crates/starvizion/src/graph_editor.rs`, `graph_editor/graph_place.rs` | `GraphEditor::show_node` and `GraphView::bring_into_view`: selecting a node and moving the view to it | 26b |
 
-| `crates/starcalc/src/context.rs`, `engram_formula.rs` | `VizletSize`, and the names `VizletWidth` and `VizletHeight`; `EngramFormula`: a formula that reads the size and nothing else | 6 |
+| `crates/starcalc/src/context.rs`, `engram_formula.rs` | `VizletSize`, and the names `VizletWidth` and `VizletHeight`, which only a Synapse reads since 23e; `EngramFormula`: a formula on one of an Engram's numbers | 6 |
 | `crates/model/src/engram.rs` | `Setting::formula`, `set_formula`: a shape's number that comes from a formula | 6 |
 | `crates/model/src/database/upgrades/0006__vizlet_size.sql` | Those formulas; the size's wires turned into names, and every Signal put on a row or unplugged | 6 |
-| `crates/starvizion/src/engram_formulas.rs` | An Engram's formulas worked out for one window size, for what is drawn and what the nodes show | 6 |
+| `crates/starvizion/src/engram_formulas.rs` | An Engram's formulas worked out (`resolved`), for what is drawn and what the nodes show | 6 |
 | `crates/starvizion/src/number_box.rs` | `show_with_formula`: the number box that also takes a formula | 6 |
 | `crates/model/src/engram.rs`, `database/upgrades/0007__text_box_and_canvas.sql` | `Shape::TextBox` and `Shape::TextCanvas`, both with a `Text`; `Shape::text`; a Text made before is a Text box | 10 |
 | `crates/starvizion/src/synapse_rows.rs` | The Canvas row; `clear_canvas_on_shape_change` | 10 |
@@ -106,7 +106,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starcalc/src/functions.rs`, `evaluate.rs` | `walkx()` and `walky()` | 22b |
 | `crates/model/src/engram.rs`, `preset.rs`, `database/upgrades/0012__custom_shape.sql` | `Shape::Custom`: the text, and the values the user adds, in their order; `Section::StarCalc` | 22b |
 | `crates/render/src/form.rs` | `Form::Outline`: a filled area through many points | 22b |
-| `crates/starvizion/src/custom_shape.rs` | `CustomShape`: the outline for a window; `type_formula` and `follow_boxes`: the text and the boxes stay the same value; `formula` and `note`: what STARCALC shows for each shape | 22b |
+| `crates/starvizion/src/custom_shape.rs` | `CustomShape`: the outline; `type_formula` and `follow_boxes`: the text and the boxes stay the same value; `formula` and `note`: what STARCALC shows for each shape | 22b |
 | `crates/starvizion/src/engram_rows.rs` | `EngramRows::starcalc`, and the row "Your value" | 22b |
 | `crates/model/src/user_library.rs` | `UserLibrary`: everything the user saved, by name (`SavedSummary`); `Saved`, one of them in full: a `WholeVizlet`, or a `Part`, which is one node; `Part::copy` | 28 |
 | `crates/model/src/database.rs`, `autosave.rs` | `saved`, `read_saved`; `saved_changed`, `load_saved`, `loaded_saved`: the `library` section, and one thing in it read when it is used. `ItemId`: the id of a Vizlet or of a saved thing | 28 |
@@ -161,13 +161,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_step.rs`, `runtime.rs` | `CanvasNow`, `Step::canvas`, `Runtime::canvas`: what a Synapse's Canvas row gives in the running Vizlet, which `GraphEditor::show` now gets | 14 |
 | `crates/starvizion/src/graph_editor/synapse_node.rs` | `SynapseUi::is_open`, `toggle`, `open`: which ƒ lines are open, the Canvas one from the start | 14 |
 | `crates/starvizion/src/editor_tab.rs` | `EditorTab::Engram`, `LeftPane::Shapes`, `EditorTab::engram`, `is_on`: an Engram's tab, and whether its Engram is still on the graph. Replaces the test tab | 23a |
-| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor`, `Preview`: the Engram's tab, its node and PREVIEW with W and H; `tiles`, `Tile`, `Group`, `shape_tiles`: the shapes pane; `paint_fitted`: a picture drawn into a rectangle on a layer of its own | 23a |
+| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor`: the Engram's tab, its node and PREVIEW, the Engram alone since 23e; `tiles`, `Tile`, `Group`, `shape_tiles`: the shapes pane; `paint_fitted`: a picture drawn into a rectangle on a layer of its own | 23a |
 | `crates/starvizion/src/graph_editor.rs` | `GraphEditor::open_engram`, `shapes`, `close_what_left_the_graph`; `bring_forward` stays on a tab of the same Vizlet | 23a |
 | `crates/starvizion/src/graph_editor/engram_node.rs` | Edit on the line under the title; `engram_changed`: an Engram changed, with the Synapses whose Canvas formula went, on the node, in the editor and from a tile | 23a |
-| `crates/starvizion/src/engram_rows.rs`, `vizlet_picture.rs`, `input_sources.rs` | `Place::Editor`; `straight_in`: an Engram alone in a window of a size; `line_above_shapes`: Input sources folded above the shapes | 23a |
+| `crates/starvizion/src/engram_rows.rs`, `input_sources.rs` | `Place::Editor`; `line_above_shapes`: Input sources folded above the shapes | 23a |
 | `crates/starvizion/src/starcalc_area.rs` | `show`, `Area`, `Piece`, `Group`, `put`, `field_id`, `piece_id`: the shared StarCalc area, its text, results, error line and pane of pieces that are dragged in or double-clicked | 23b |
 | `crates/starvizion/src/engram_starcalc.rs` | `properties`, `written`, `set`, `text`, `type_text`, `check`, `pieces`, `STEPS_FROM_A_PRESET`: an Engram's properties as lines, the area's text, a preset's formula edited into a custom shape | 23b |
-| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor::starcalc`, `starcalc_id`: the STARCALC tab under PREVIEW, with Back to | 23b |
+| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor::starcalc`, `starcalc_id`: the STARCALC area under PREVIEW, with Back to | 23b |
 | `crates/starvizion/src/custom_shape.rs` | `preset_formula`; a line setting the look is left out of the drawing; `follow_boxes` follows every property, the look's too | 23b |
 | `crates/model/src/engram.rs`, `preset.rs`, `database/` | `Custom::made_from`, `Engram::make_custom`, `made_from`, `back_to_preset`, `CUSTOM_PRESET`; a preset's on/off setting as a custom shape's value; the preset kept in the `preset` column | 23b |
 | `crates/starcalc/src/functions.rs` | `number_functions`: the functions an Engram's formulas may call | 23b |
@@ -229,6 +229,43 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-27, slice 23e built, as Alan simplified it. Krondor approved the sources, and that the preview says how large it shows the
+  Engram. fmt, clippy and all tests pass. Nobody has looked at the preview on a screen.
+  - **Tell Alan before he starts this build:** an Engram whose formula reads `VizletWidth` or `VizletHeight` has to be set up again: move
+    that formula into a Synapse. Until then it is red and in Problems; a number stays what it was when it was typed, and a custom shape
+    whose drawing reads the size draws nothing. Krondor's database has none. The database is not changed.
+  - Decided: [D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size). His text and what is still open are in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`; `ui-layout.md`,
+    `starcalc-expression-engine.md`, `vizlet-and-node-system.md` and the plan follow it. **(ours), so Alan can change it:** "shown at
+    400%" under the preview, as it always fits the Engram, so a larger number would otherwise change nothing there; and "Sample", the
+    mockup's word, in the Engram's own look and not dimmed.
+  - "Done when", by tests: the scale follows the size and a very large Engram still fits
+    (`the_preview_says_how_large_it_shows_and_input_sources_opens_above_the_shapes`); the words
+    (`a_text_box_is_previewed_with_its_own_words_and_a_text_canvas_with_sample_ones`); the size refused in an Engram and followed in a
+    Synapse (`a_frame_fills_the_window_through_a_synapse_and_an_engram_cannot_read_its_size`, `engram_formula.rs`, `shape_formula.rs`).
+  - "Must keep working", how each was checked: the size in a Synapse, by the tests of slice 6, unchanged but for the one named below;
+    formulas on settings, by `engram_formulas.rs`; points, bends and the window following a change, by the app tests of 23a to 23d.
+  - **Found and fixed:** `vizlet_picture::of_engram`, which the preview and the Library's cards share, cut off a point farther than about
+    5000 from the centre, and did not count the lines a Text wraps into or that Lines grow puts them all on one side
+    (`a_wrapped_text_a_growing_one_and_a_very_large_shape_alone_are_not_cut_off`). So a card of such a Text can look smaller.
+  - **The ways to play:** how a window is drawn did not change. Nothing to check there.
+  - **Changed tests:** those with an Engram's formula on the size now use a setting: in `engram_formula.rs`, `shape_formula.rs`,
+    `evaluation_does_not_allocate.rs`, `engram_formulas.rs`, `custom_shape.rs`, `engram_starcalc.rs`, `number_box.rs`, `engram_node.rs`,
+    `point_handles.rs`, `app.rs`, and `model`'s `engram.rs`, `tests/database.rs` and `tests/common`. `runtime.rs`'s
+    `an_engrams_own_formula_follows_the_window_with_and_without_a_synapse` became `a_frame_fills_the_window_through_a_synapse_and_an_engram_cannot_read_its_size`,
+    its test of a user's value takes the size from the Synapse, and `a_synapse_reads_the_number_an_engrams_formula_gives` no longer
+    resizes. The preview's W and H test became the one on its scale, and `the_preview_window_fits_and_is_not_enlarged_past_its_size`
+    became `a_fitted_window_is_enlarged_at_most_so_much`. None was removed otherwise.
+  - **Known limits:** a Text box with Wrap Width 0 still wraps at the edge of the real window, and is shown unwrapped in the preview. An
+    Engram's card in the Library is still drawn without working out its formulas first, as slice 23a found.
+  - **For slice 24 (Grids):** two questions for Alan are open, in the answers file. A Fill grid has to be sized where the window is known,
+    in `vizlet_picture::drawn_layer` (`half`), not by a formula; `of_engram` calls it with a square.
+  - **For slice 25 (Synapse editor):** its preview keeps W and H, and Try it is where a pretend stick or button goes (Alan). `Fitted` in
+    `engram_editor.rs` fits a window into a rectangle. The VIZLET pieces went from `engram_starcalc::pieces`; the Synapse editor lists its own.
+  - **For slice 29 (Templates):** the throttle gauge that lies down sets its points in a Synapse (`P5Y = VizletHeight / 2`), so its I-bar
+    needs In Synapse on for those points.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the preview of each kind of shape while its boxes and its text change;
+    "shown at" in each theme; a very large number; a Text box with a small Wrap Width and each Lines grow; a Text canvas; dragging a point.
+
 - 2026-12-26, slice 23d built. Krondor approved the sources and the seven picks. fmt, clippy and all tests pass. Nobody has looked at
   the diamonds or a bent Path on a screen: they were tried by tests that drag, click and type.
   - **Tell Alan before he starts this build:** the database is upgraded (`0018__path_bends_and_breaks.sql`), after a copy of it is
@@ -257,7 +294,7 @@ Hand-off notes, newest first:
   - **Known limits:** a point's handle can cover a diamond, as where an I-bar's upright ends on the middle of its top; that
     stretch is bent by typing. A plain click adds its point to the last part, and a new part starts only by typing `Break`. A
     bend stays with its point when the point before it goes, so it then bends the longer stretch.
-  - **For slice 23e:** ask Alan first (`docs/decisions/Questions-for-Alan-23e.md` is not written yet). A Path's bends have no switch, so
+  - **For slice 23e:** ask Alan first (`docs/decisions/Questions-for-Alan-23e.md`, written 2026-12-26, answered 2026-12-27). A Path's bends have no switch, so
     they have no demo driver.
   - **To check by hand,** on Linux (Krondor) and Windows (Alan): drag a diamond on a Path and a Line, up, down and back to straight;
     right-click it; Ctrl+click on a bent stretch and see that the line stays; a Closed Path of two parts, filled, with the closing
@@ -1476,7 +1513,7 @@ code.
 **Done when:** the node is the same length with effects on and off, a value is grey until its switch is on, a Wave whose height is 0 does not move or redraw, a button starts and stops it through a formula, all three run together on one text, they replay when the words change, and nothing keeps redrawing once they finish, apart from Wave. **To check on screen, in all the ways to play:** a Wave and a Fade in run smoothly while the game has focus.
 **Depends on:** 9, 10.
 
-#### 12. Kinesis effects, second set: todo
+#### 12. Kinesis effects, second set: **next**
 
 **Produces:** Slide in, Leave the same way, Shake, Scroll long lines.
 **Removes or replaces:** Nothing.
@@ -1641,7 +1678,7 @@ says which of it is its own.*
 **Produces:** the shared StarCalc area in 1.5, offering an Engram's pieces, and the editor in 1.5a around it, in a tab opened by Edit on the node, without the grid tiles.
 **Removes or replaces:** Nothing. The Engram can still be changed on its node and in the panel.
 **Must keep working:** The Vizlet's tab, its graph and its zoom. The Vizlet's window shows every change at once. An Engram that feeds two Synapses changes in both.
-**Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; the preview's window can be made tall or wide to test formulas; every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
+**Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; ~~the preview's window can be made tall or wide to test formulas~~ (dropped by 23e); every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
 **Depends on:** 4, 7, 10, 22b, 26.
 
 #### 23a. Engram editor: the tab, the shapes and the preview: **built** 2026-12-26, to be checked by hand
@@ -1671,18 +1708,23 @@ says which of it is its own.*
 **Done when:** one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks.
 **Depends on:** 23c.
 
-#### 23e. Engram editor: through a Synapse: **next**
+#### 23e. Engram editor: one preview: **built** 2026-12-27, to be checked by hand
 
-**Produces:** "Through a Synapse" in the preview, and the small tabs Into a Synapse (the mockup's demo drivers for each property switched on) and Into a NeuroNode. The mockup's Into a NeuroNode tab is only explanation and grid recipes, which rule 2 of D80 leaves out, so Alan is asked what it holds first (`docs/decisions/Questions-for-Alan-23e.md`).
-**Done when:** a property switched on In Synapse can be given a demo driver and the preview shows it move.
+*Alan simplified this slice on 2026-12-27 ([D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)). It was to add "Through a Synapse" and the small tabs Into a Synapse and Into a NeuroNode.*
+
+**Produces:** one preview, the Engram alone, with how large it is shown under it; sample words in a Text canvas; only StarCalc under the preview.
+**Removes or replaces:** "Straight into a NeuroNode", the preview buttons, and the W and H boxes. `VizletWidth` and `VizletHeight` in an Engram's settings, points and formulas, and their pieces beside its StarCalc text.
+**Must keep working:** `VizletWidth` and `VizletHeight` in a Synapse. An Engram's formulas on its own settings. Placing and bending points in the preview. The Vizlet's window shows every change at once.
+**Done when:** the preview shows what is set on the node and typed in StarCalc as soon as it changes; a Text canvas is not blank there; an Engram's formula on the Vizlet's size is refused with a message that says to use a Synapse, and the same formula in a Synapse follows the window.
 **Depends on:** 23b.
 
 #### 24. Grids: todo
 
-**Produces:** the Grid shape in Lines, Dots and Polar, and the four grid tiles.
+**Produces:** the Grid shape in Lines, Dots and Polar, with the choice Fill or Pixels ([D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)), and the four grid tiles.
 **Removes or replaces:** Nothing.
 **Must keep working:** The other shapes and their tiles.
-**Done when:** a grid fills the Vizlet with no Synapse and follows a resize. It is for plain backgrounds; repeating a drawing is the Multiplier's job. Cells can be set by count or by size **(ours)**.
+**Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% of the window's width and height; one set to Pixels keeps the size the user sets; in the preview a Fill grid is drawn in a square, whatever the Vizlet's size. It is for plain backgrounds; repeating a drawing is the Multiplier's job.
+**Ask Alan first** (in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`, under "Still open"): what sets the cells of a Pixels grid, and what a polar Fill grid does in a window that is not square.
 **Depends on:** 6, 23a, 23b.
 
 #### 25. Synapse editor: todo

@@ -898,8 +898,8 @@ fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_
         engram.add_value(name).unwrap();
         engram.set_in_synapse(name, true);
     }
-    engram.set_formula("Zebra", "VizletWidth / 4");
-    engram.set_custom_formula("Zebra = VizletWidth / 4\nx = t * Zebra\n\ny = Apple");
+    engram.set_formula("Zebra", "Steps / 4");
+    engram.set_custom_formula("Zebra = Steps / 4\nx = t * Zebra\n\ny = Apple");
     save(&path, &[&whole]);
     assert_eq!(read(&path, &whole), whole);
 }
@@ -984,7 +984,7 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     assert_eq!(copies(&path).len(), 1);
 
     let engram = &mut whole.engrams[0];
-    engram.set_formula("P2X", "VizletWidth / 4");
+    engram.set_formula("P2X", "Thickness / 4");
     engram.set_formula("P3Y", "Thickness * 2");
     engram.set_in_synapse("P2", true);
     save(&path, &[&whole]);

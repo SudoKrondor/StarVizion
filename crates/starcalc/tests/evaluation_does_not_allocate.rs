@@ -140,16 +140,10 @@ fn working_an_outline_out_again_does_not_allocate() {
     let source =
         "a = t * 2 * pi\nx = cos(a) * Size + walkx(t, 0, 0, 1, 0, 1, 1)\ny = sin(a) * Size";
     let formula = ShapeFormula::new(source, &settings).unwrap();
-    let size = VizletSize {
-        width: 300.0,
-        height: 200.0,
-    };
     let mut outline = Outline::default();
     let mut trace = |radius| {
         let values = [Value::Number(radius)];
-        formula
-            .trace(&values, size, (240, true), &mut outline)
-            .unwrap();
+        formula.trace(&values, (240, true), &mut outline).unwrap();
     };
     trace(1.0);
     let allocations = allocation_counter::measure(|| (0..100).for_each(|at| trace(f64::from(at))));

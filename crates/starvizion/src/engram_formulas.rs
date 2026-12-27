@@ -1,20 +1,9 @@
-//! An Engram's numbers that are formulas on its own settings and the Vizlet's size (D67, D76), worked
-//! out for one window. What is drawn and what the nodes show both come from here, so they agree.
+//! An Engram's numbers that are formulas on its own settings (D67, D76), worked out. What is drawn and what the nodes show both come from here, so they agree.
 
-use starvizion_model::{Engram, SettingValue, WindowSize};
-use starvizion_starcalc::{
-    EngramFormula, EngramSettings, EvalError, NameError, Value, ValueType, VizletSize,
-};
+use starvizion_model::{Engram, SettingValue};
+use starvizion_starcalc::{EngramFormula, EngramSettings, EvalError, NameError, Value, ValueType};
 
 use crate::custom_shape;
-
-/// The Vizlet's size as formulas read it.
-pub fn vizlet_size(size: WindowSize) -> VizletSize {
-    VizletSize {
-        width: f64::from(size.width()),
-        height: f64::from(size.height()),
-    }
-}
 
 /// The settings of `engram` as its formulas read them.
 ///
@@ -42,17 +31,11 @@ pub fn setting_values(engram: &Engram) -> impl Iterator<Item = Value<'static>> {
     })
 }
 
-/// Gives the number called `name` a formula, and what it gives in a Vizlet of this size to fall
-/// back on; a wrong one leaves `shown`, the number there was.
-pub fn set_formula(
-    engram: &mut Engram,
-    (name, formula): (&str, &str),
-    shown: f64,
-    size: VizletSize,
-) {
+/// Gives the number called `name` a formula, and what it gives to fall back on; a wrong one leaves `shown`, the number there was.
+pub fn set_formula(engram: &mut Engram, (name, formula): (&str, &str), shown: f64) {
     engram.set_number(name, shown);
     engram.set_formula(name, formula);
-    if let Some(number) = at_size(engram, size).number(name) {
+    if let Some(number) = resolved(engram).number(name) {
         engram.set_result(name, number.value);
     }
 }
@@ -120,7 +103,7 @@ impl EngramFormulas {
     /// Works out the numbers of `engram` that still have their formula, from its settings as they
     /// are now: a Synapse that drives a number takes its formula off. One that gives nothing gets
     /// the number it has in `resting`. Returns whether any changed.
-    pub fn work_out(&mut self, engram: &mut Engram, resting: &Engram, size: VizletSize) -> bool {
+    pub fn work_out(&mut self, engram: &mut Engram, resting: &Engram) -> bool {
         if self.formulas.is_empty() {
             return false;
         }
@@ -133,7 +116,7 @@ impl EngramFormulas {
             if engram.number(&compiled.name).filter(has_formula).is_none() {
                 continue;
             }
-            let result = compiled.formula.number(&self.values, size);
+            let result = compiled.formula.number(&self.values);
             compiled.failure = result.err();
             let number = result
                 .ok()
@@ -223,7 +206,7 @@ fn circle(formulas: &[Compiled], start: usize) -> Option<String> {
     Some(format!("{path}: these settings use each other in a circle"))
 }
 
-/// An Engram with its formulas worked out for a Vizlet, and what is wrong with them.
+/// An Engram with its formulas worked out, and what is wrong with them.
 #[derive(Debug)]
 pub struct WorkedOut {
     pub engram: Engram,
@@ -238,12 +221,12 @@ impl WorkedOut {
     }
 }
 
-/// `engram` as it is in a Vizlet of this size: each number with a formula is what that gives. One
+/// `engram` as it is drawn: each number with a formula is what that gives. One
 /// that gives nothing keeps the number it had when it was typed.
-pub fn worked_out(engram: &Engram, size: VizletSize) -> WorkedOut {
+pub fn worked_out(engram: &Engram) -> WorkedOut {
     let mut formulas = EngramFormulas::new(engram);
     let mut worked_out = engram.clone();
-    formulas.work_out(&mut worked_out, engram, size);
+    formulas.work_out(&mut worked_out, engram);
     WorkedOut {
         engram: worked_out,
         formulas,
@@ -251,18 +234,18 @@ pub fn worked_out(engram: &Engram, size: VizletSize) -> WorkedOut {
 }
 
 /// The Engram of [`worked_out`] alone.
-pub fn at_size(engram: &Engram, size: VizletSize) -> Engram {
-    worked_out(engram, size).engram
+pub fn resolved(engram: &Engram) -> Engram {
+    worked_out(engram).engram
 }
 
-/// What is wrong with the formulas of `engram` in a Vizlet of this size, each with its number, and
+/// What is wrong with the formulas of `engram`, each with its number, and
 /// with that of a custom shape.
-pub fn problems(engram: &Engram, size: VizletSize) -> Vec<String> {
-    let now = worked_out(engram, size);
+pub fn problems(engram: &Engram) -> Vec<String> {
+    let now = worked_out(engram);
     let problem = |(name, error): (&str, String)| format!("{name}: {error}");
     let on_numbers = now.formulas.errors().map(problem);
     on_numbers
-        .chain(custom_shape::problem(&now.engram, size))
+        .chain(custom_shape::problem(&now.engram))
         .collect()
 }
 
@@ -271,11 +254,6 @@ mod tests {
     use starvizion_model::{Look, PRESETS, Preset, Rgba};
 
     use super::*;
-
-    const SIZE: VizletSize = VizletSize {
-        width: 300.0,
-        height: 200.0,
-    };
 
     fn engram(preset: &str, formulas: &[(&str, &str)]) -> Engram {
         let preset = Preset::named(preset).unwrap();
@@ -292,16 +270,17 @@ mod tests {
 
     #[test]
     fn a_wrong_formula_leaves_the_number_it_had_and_is_a_problem() {
-        let formulas = [("Width", "VizletWidth / 2"), ("Height", "VizletHeigth")];
+        let formulas = [("Width", "CornerRadius * 2"), ("Height", "VizletHeight")];
         let engram = engram("Rectangle", &formulas);
 
-        let drawn = at_size(&engram, SIZE);
-        assert_eq!(number(&drawn, "Width"), 150.0);
+        let drawn = resolved(&engram);
+        let corner = number(&engram, "CornerRadius");
+        assert_eq!(number(&drawn, "Width"), corner * 2.0);
         assert_eq!(number(&drawn, "Height"), number(&engram, "Height"));
-        let problems = problems(&engram, SIZE);
+        let problems = problems(&engram);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].starts_with("Height: "), "{problems:?}");
-        assert!(problems[0].contains("VizletHeigth"), "{problems:?}");
+        assert!(problems[0].contains("use a Synapse"), "{problems:?}");
     }
 
     #[test]
@@ -312,9 +291,9 @@ mod tests {
             ("CornerRadius", "RoundedCorners ? 9 : 4"),
         ];
         let engram = engram("Rectangle", &formulas);
-        let drawn = at_size(&engram, SIZE);
+        let drawn = resolved(&engram);
         assert_eq!(number(&drawn, "Width"), 10.0);
-        assert!(problems(&engram, SIZE).is_empty());
+        assert!(problems(&engram).is_empty());
     }
 
     #[test]
@@ -327,7 +306,7 @@ mod tests {
         ];
         let engram = engram("Star", &formulas);
         assert_eq!(
-            problems(&engram, SIZE),
+            problems(&engram),
             [
                 "PointCount: PointCount uses itself",
                 "OuterRadius: OuterRadius ➡ InnerRadius ➡ OuterRadius: these settings use each \
@@ -336,37 +315,35 @@ mod tests {
                  other in a circle",
             ]
         );
-        let drawn = at_size(&engram, SIZE);
+        let drawn = resolved(&engram);
         let outer = number(&engram, "OuterRadius");
         assert_eq!(number(&drawn, "OuterRadius"), outer);
         assert_eq!(number(&drawn, "StartAngle"), outer + 1.0);
     }
 
     #[test]
-    fn a_line_stands_or_lies_with_the_vizlets_shape() {
-        let lies = "VizletWidth > VizletHeight";
-        let along = format!("{lies} ? VizletWidth / 2 : 0");
-        let up = format!("{lies} ? 0 : VizletHeight / 2");
-        let line = engram("Line", &[("EndX", &along), ("EndY", &up)]);
-        let end = |size| {
-            let drawn = at_size(&line, size);
+    fn a_line_stands_or_lies_with_a_choice_on_a_setting() {
+        let formulas = [
+            ("EndX", "BendAmount > 0 ? 150 : 0"),
+            ("EndY", "BendAmount > 0 ? 0 : 150"),
+        ];
+        let mut line = engram("Line", &formulas);
+        let end = |line: &Engram| {
+            let drawn = resolved(line);
             (number(&drawn, "EndX"), number(&drawn, "EndY"))
         };
-        assert_eq!(end(SIZE), (150.0, 0.0));
-        let upright = VizletSize {
-            width: 200.0,
-            height: 300.0,
-        };
-        assert_eq!(end(upright), (0.0, 150.0));
+        assert_eq!(end(&line), (0.0, 150.0));
+        line.set_number("BendAmount", 20.0);
+        assert_eq!(end(&line), (150.0, 0.0));
     }
 
     #[test]
     fn a_point_reads_settings_and_not_other_points() {
         let formulas = [("P1X", "-Thickness * 5"), ("P2X", "P1X + 1")];
         let path = engram("Path", &formulas);
-        let drawn = at_size(&path, SIZE);
+        let drawn = resolved(&path);
         assert_eq!(number(&drawn, "P1X"), -10.0);
-        let problems = problems(&path, SIZE);
+        let problems = problems(&path);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].starts_with("P2X: "), "{problems:?}");
     }
@@ -378,14 +355,14 @@ mod tests {
             let settings = engram.settings().iter();
             let names: Vec<String> = settings.map(|setting| setting.name().to_owned()).collect();
             for name in names {
-                engram.set_formula(&name, "VizletWidth / 10");
+                engram.set_formula(&name, "3 * 10");
             }
             for point in 0..engram.points().len() {
                 let name = engram.point_name(point);
-                engram.set_formula(&format!("{name}X"), "VizletWidth / 10");
+                engram.set_formula(&format!("{name}X"), "3 * 10");
             }
-            assert!(problems(&engram, SIZE).is_empty(), "{}", preset.name());
-            let drawn = at_size(&engram, SIZE);
+            assert!(problems(&engram).is_empty(), "{}", preset.name());
+            let drawn = resolved(&engram);
             for (name, _) in engram.formulas() {
                 assert_eq!(number(&drawn, &name), 30.0, "{} {name}", preset.name());
             }

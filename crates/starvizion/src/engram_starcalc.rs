@@ -11,7 +11,7 @@ use starvizion_model::{
     LIST_PROPERTIES, LOOK_PROPERTIES, Paint, Point, Renumbered, Rgba, Setting, SettingValue, Shape,
     ValueType, list_options, path_point,
 };
-use starvizion_starcalc::{Arity, VizletSize, number_functions};
+use starvizion_starcalc::{Arity, number_functions};
 
 use crate::custom_shape;
 use crate::engram_formulas;
@@ -204,7 +204,6 @@ fn quoted(words: &str) -> String {
 pub fn set(
     engram: &mut Engram,
     (name, typed): (&str, &str),
-    size: VizletSize,
     fonts: &SystemFonts,
 ) -> Result<(), String> {
     let kind = kind_of(engram, name).ok_or_else(|| format!("`{name}` is not on this Engram"))?;
@@ -212,23 +211,19 @@ pub fn set(
         return Ok(());
     }
     match kind {
-        Kind::Number if engram.setting(name).is_some() => set_number(engram, (name, typed), size),
+        Kind::Number if engram.setting(name).is_some() => set_number(engram, (name, typed)),
         Kind::Number => set_look_number(engram, name, typed),
         Kind::OnOff => set_on_off(engram, name, typed),
         Kind::Option => set_option(engram, name, typed),
         Kind::Colour => set_colour(engram, name, typed),
         Kind::Words => set_words(engram, name, typed, fonts),
-        Kind::Point => set_point(engram, name, typed, size),
+        Kind::Point => set_point(engram, name, typed),
     }
 }
 
 /// A number, or a formula, which leaves the number it had to fall back on.
-fn set_number(
-    engram: &mut Engram,
-    (name, typed): (&str, &str),
-    size: VizletSize,
-) -> Result<(), String> {
-    set_number_said_as(engram, (name, name, typed), size)
+fn set_number(engram: &mut Engram, (name, typed): (&str, &str)) -> Result<(), String> {
+    set_number_said_as(engram, (name, name, typed))
 }
 
 /// [`set_number`] for the number `name`, which the text calls `said_as`: a point's coordinate is
@@ -236,7 +231,6 @@ fn set_number(
 fn set_number_said_as(
     engram: &mut Engram,
     (name, said_as, typed): (&str, &str, &str),
-    size: VizletSize,
 ) -> Result<(), String> {
     if let Ok(number) = typed.parse::<f64>()
         && number.is_finite()
@@ -245,8 +239,8 @@ fn set_number_said_as(
         return Ok(());
     }
     let shown = engram.number(name).map_or(0.0, |number| number.value);
-    engram_formulas::set_formula(engram, (name, typed), shown, size);
-    match engram_formulas::worked_out(engram, size).error(name) {
+    engram_formulas::set_formula(engram, (name, typed), shown);
+    match engram_formulas::worked_out(engram).error(name) {
         Some(error) => Err(format!("`{said_as}`: {error}")),
         None => Ok(()),
     }
@@ -372,15 +366,14 @@ fn unquoted(typed: &str) -> Option<String> {
     Some(words)
 }
 
-fn set_point(engram: &mut Engram, name: &str, typed: &str, size: VizletSize) -> Result<(), String> {
-    set_point_said_as(engram, (name, name, typed), size)
+fn set_point(engram: &mut Engram, name: &str, typed: &str) -> Result<(), String> {
+    set_point_said_as(engram, (name, name, typed))
 }
 
 /// [`set_point`] for the point `name`, which the text calls `said_as`.
 fn set_point_said_as(
     engram: &mut Engram,
     (name, said_as, typed): (&str, &str, &str),
-    size: VizletSize,
 ) -> Result<(), String> {
     let [x, y] = point_halves(typed).ok_or_else(|| wrong_point(said_as))?;
     for (axis, typed) in [("X", x), ("Y", y)] {
@@ -389,7 +382,7 @@ fn set_point_said_as(
             &*format!("{said_as}{axis}"),
             typed,
         );
-        set_number_said_as(engram, coordinate, size)?;
+        set_number_said_as(engram, coordinate)?;
     }
     Ok(())
 }
@@ -607,7 +600,7 @@ pub fn type_text(
     engram: &mut Engram,
     (pins, points): (&mut Vec<String>, &mut PointsTyped),
     typed: &str,
-    (size, fonts): (VizletSize, &SystemFonts),
+    fonts: &SystemFonts,
 ) -> Typed {
     let body = body(engram);
     let is_path = matches!(engram.shape(), Shape::Path(_));
@@ -634,14 +627,14 @@ pub fn type_text(
         if value.is_empty() || by_formula {
             continue;
         }
-        if let Err(error) = set(engram, (name, value), size, fonts) {
+        if let Err(error) = set(engram, (name, value), fonts) {
             wrong.get_or_insert(format!("line {}: {error}", index + 1));
         }
     }
     *pins = named.iter().map(|name| (*name).to_owned()).collect();
     let other = match body {
         Body::Custom => {
-            custom_shape::type_formula(engram, typed, size);
+            custom_shape::type_formula(engram, typed);
             None
         }
         // WHY: with no line of the formula left, there is nothing to draw a custom shape by; the
@@ -649,7 +642,7 @@ pub fn type_text(
         Body::Formula(formula) => {
             let edited = !same_lines(others.iter().map(|(_, line)| *line), formula);
             if edited && !others.is_empty() {
-                make_custom(engram, typed, size);
+                make_custom(engram, typed);
                 pins.clear();
             }
             None
@@ -678,7 +671,7 @@ pub fn type_text(
         }),
     };
     let (wrong_point, renumbered) = match is_path {
-        true => type_points(engram, points, &path_lines, size),
+        true => type_points(engram, points, &path_lines),
         false => (None, Renumbered::default()),
     };
     Typed {
@@ -695,7 +688,6 @@ fn type_points(
     engram: &mut Engram,
     typing: &mut PointsTyped,
     lines: &PathLines,
-    size: VizletSize,
 ) -> (Option<String>, Renumbered) {
     let mut wrong = None;
     let mut taken = vec![false; typing.before.len()];
@@ -748,7 +740,7 @@ fn type_points(
             continue;
         }
         let name = engram.point_name(index);
-        if let Err(error) = set_point_said_as(engram, (&name, line.name, line.value), size) {
+        if let Err(error) = set_point_said_as(engram, (&name, line.name, line.value)) {
             wrong.get_or_insert(format!("line {}: {error}", line.line + 1));
         }
     }
@@ -815,10 +807,10 @@ fn same_lines<'a>(lines: impl Iterator<Item = &'a str>, formula: &str) -> bool {
 }
 
 /// Makes `engram` a custom shape drawn by `typed`, from the preset it is now.
-fn make_custom(engram: &mut Engram, typed: &str, size: VizletSize) {
+fn make_custom(engram: &mut Engram, typed: &str) {
     engram.make_custom("");
     engram.set_number("Steps", STEPS_FROM_A_PRESET);
-    custom_shape::type_formula(engram, typed, size);
+    custom_shape::type_formula(engram, typed);
 }
 
 /// What the text shows beside its lines and under them.
@@ -830,9 +822,9 @@ pub struct Check {
     pub error: Option<String>,
 }
 
-/// What `text`, the area's as it is shown, gives in a Vizlet of this size.
-pub fn check(engram: &Engram, text: &str, size: VizletSize) -> Check {
-    let now = engram_formulas::worked_out(engram, size);
+/// What `text`, the area's as it is shown, gives.
+pub fn check(engram: &Engram, text: &str) -> Check {
+    let now = engram_formulas::worked_out(engram);
     let mut check = Check::default();
     for (index, _, halves) in said(text) {
         let Some((name, _)) = halves else {
@@ -866,7 +858,7 @@ pub fn check(engram: &Engram, text: &str, size: VizletSize) -> Check {
         check.results.push((index, result));
     }
     if body(engram) == Body::Custom
-        && let Some(error) = custom_shape::error(&now.engram, size)
+        && let Some(error) = custom_shape::error(&now.engram)
     {
         check.error.get_or_insert(error);
     }
@@ -879,9 +871,8 @@ fn shown(number: f64) -> String {
     rounded.to_string()
 }
 
-/// The pieces beside the text: every property, `t` where the shape has a formula, the Vizlet's size,
-/// the functions an Engram may use, and the signs.
-pub fn pieces(engram: &Engram, size: VizletSize) -> Vec<Group> {
+/// The pieces beside the text: every property, `t` where the shape has a formula, the functions an Engram may use, and the signs.
+pub fn pieces(engram: &Engram) -> Vec<Group> {
     let [(draws_title, draws), (look_title, look)] = properties(engram);
     let property = |(name, kind): (String, Kind)| {
         let value = written(engram, &name).unwrap_or_default();
@@ -898,16 +889,6 @@ pub fn pieces(engram: &Engram, size: VizletSize) -> Vec<Group> {
     if matches!(body(engram), Body::Custom | Body::Formula(_)) {
         draws.push(named("t", "t: how far along the outline, from 0 to 1"));
     }
-    let vizlet = vec![
-        named(
-            "VizletWidth",
-            &format!("VizletWidth: the window's width, now {}", size.width),
-        ),
-        named(
-            "VizletHeight",
-            &format!("VizletHeight: the window's height, now {}", size.height),
-        ),
-    ];
     vec![
         Group {
             title: draws_title,
@@ -920,10 +901,6 @@ pub fn pieces(engram: &Engram, size: VizletSize) -> Vec<Group> {
         Group {
             title: look_title,
             pieces: look.into_iter().map(property).collect(),
-        },
-        Group {
-            title: "VIZLET",
-            pieces: vizlet,
         },
         Group {
             title: "FUNCTIONS",
@@ -1039,11 +1016,6 @@ mod tests {
 
     use super::*;
 
-    const SIZE: VizletSize = VizletSize {
-        width: 300.0,
-        height: 200.0,
-    };
-
     fn engram(preset: &str) -> Engram {
         let preset = Preset::named(preset).unwrap();
         Engram::new("Any", preset, Look::solid(Rgba::WHITE))
@@ -1052,13 +1024,7 @@ mod tests {
     /// `text` typed as one go: typing starts with the Engram as it is.
     fn typed(engram: &mut Engram, pins: &mut Vec<String>, text: &str) -> Option<String> {
         let mut points = PointsTyped::new(engram);
-        type_text(
-            engram,
-            (pins, &mut points),
-            text,
-            (SIZE, &SystemFonts::none()),
-        )
-        .wrong
+        type_text(engram, (pins, &mut points), text, &SystemFonts::none()).wrong
     }
 
     #[test]
@@ -1066,7 +1032,7 @@ mod tests {
         for preset in PRESETS {
             let mut engram = engram(preset.name());
             let before = engram.clone();
-            let groups = pieces(&engram, SIZE);
+            let groups = pieces(&engram);
             let [(_, draws), (_, look)] = properties(&engram);
             for (name, _) in draws.iter().chain(&look) {
                 let value = written(&engram, name).unwrap();
@@ -1075,7 +1041,7 @@ mod tests {
                 let piece = all.find(|piece| piece.label == *name);
                 assert_eq!(piece.and_then(|p| p.alone.as_deref()), Some(line.as_str()));
                 let fonts = SystemFonts::none();
-                set(&mut engram, (name, &value), SIZE, &fonts)
+                set(&mut engram, (name, &value), &fonts)
                     .unwrap_or_else(|error| panic!("{}: {error}", preset.name()));
             }
             assert_eq!(engram, before, "{}", preset.name());
@@ -1105,7 +1071,7 @@ mod tests {
         );
         assert_eq!(pins, ["Width", "OutlineStyle"]);
         assert_eq!(text(&ellipse, &pins), text_typed);
-        let check = check(&ellipse, &text_typed, SIZE);
+        let check = check(&ellipse, &text_typed);
         assert_eq!(check.results, [(0, "= 40".to_owned())]);
 
         ellipse.set_number("Width", 12.5);
@@ -1202,18 +1168,15 @@ mod tests {
             text(&line, &pins),
             "BendAmount = 0\n\nStart = (-30, 0)\nEnd = (30, 0)"
         );
-        let lines = "BendAmount = 20\n\nStart = (0, VizletHeight / 2)\nEnd = (40, 0)";
+        let lines = "BendAmount = 20\n\nStart = (0, BendAmount * 5)\nEnd = (40, 0)";
         assert_eq!(typed(&mut line, &mut pins, lines), None);
         assert_eq!(
             line.number("StartY").unwrap().formula,
-            Some("VizletHeight / 2")
+            Some("BendAmount * 5")
         );
         assert_eq!(line.setting("BendAmount"), Some(SettingValue::Number(20.0)));
         assert_eq!(text(&line, &pins), lines);
-        assert_eq!(
-            check(&line, lines, SIZE).results,
-            [(2, "= (0, 100)".to_owned())]
-        );
+        assert_eq!(check(&line, lines).results, [(2, "= (0, 100)".to_owned())]);
 
         for (wrong, says) in [
             ("End = (1, 2, 3)", "line 1: write a point as `End = (x, y)`"),
@@ -1234,19 +1197,13 @@ mod tests {
             text(&path, &pins),
             "P1 = (-30, 10)\nP2 = (0, -10)\nP3 = (30, 10)"
         );
-        let i_bar = "P1 = (0, 0)\nP2 = (0, VizletHeight / 2)\nP3 = (-10, 100)\nP4 = (10, 100)";
+        let i_bar = "P1 = (0, 0)\nP2 = (0, Thickness * 50)\nP3 = (-10, 100)\nP4 = (10, 100)";
         assert_eq!(typed(&mut path, &mut pins, i_bar), None);
         assert_eq!(path.points().len(), 4);
-        assert_eq!(
-            path.number("P2Y").unwrap().formula,
-            Some("VizletHeight / 2")
-        );
+        assert_eq!(path.number("P2Y").unwrap().formula, Some("Thickness * 50"));
         assert_eq!(path.number("P4X").unwrap().value, 10.0);
         assert_eq!(text(&path, &pins), i_bar);
-        assert_eq!(
-            check(&path, i_bar, SIZE).results,
-            [(1, "= (0, 100)".to_owned())]
-        );
+        assert_eq!(check(&path, i_bar).results, [(1, "= (0, 100)".to_owned())]);
 
         let before = path.clone();
         for (wrong, says) in [
@@ -1370,9 +1327,8 @@ mod tests {
         path.set_in_synapse("P3", true);
         let (mut pins, mut points) = (Vec::new(), PointsTyped::new(&path));
         let fonts = SystemFonts::none();
-        let mut type_in = |path: &mut Engram, text: &str| {
-            type_text(path, (&mut pins, &mut points), text, (SIZE, &fonts))
-        };
+        let mut type_in =
+            |path: &mut Engram, text: &str| type_text(path, (&mut pins, &mut points), text, &fonts);
         let names = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
             let owned = pairs
                 .iter()
@@ -1437,7 +1393,7 @@ mod tests {
             "the custom shape's text is its formula"
         );
         assert_eq!(
-            check(&star, &edited, SIZE).error,
+            check(&star, &edited).error,
             None,
             "the look line is not drawn"
         );
@@ -1460,8 +1416,8 @@ mod tests {
         let lines = "Size = 30\nPetals = 5\nr = Size * (1 + 0.3 * cos(t * Petals * 2 * pi))\nx = cos(t * 2 * pi) * r\ny = sin(t * 2 * pi) * r";
         assert_eq!(typed(&mut flower, &mut pins, lines), None);
         assert_eq!(flower.setting("Petals"), Some(SettingValue::Number(5.0)));
-        assert_eq!(check(&flower, lines, SIZE).error, None);
-        let drawn = custom_shape::CustomShape::of(&flower, SIZE).unwrap();
+        assert_eq!(check(&flower, lines).error, None);
+        let drawn = custom_shape::CustomShape::of(&flower).unwrap();
         let far = drawn
             .points()
             .iter()
@@ -1471,7 +1427,7 @@ mod tests {
 
         let wrong = "x = cos(t * 2 * pi) * Missing\ny = t";
         assert_eq!(typed(&mut flower, &mut pins, wrong), None);
-        let error = check(&flower, wrong, SIZE).error.unwrap();
+        let error = check(&flower, wrong).error.unwrap();
         assert!(
             error.starts_with("line 1: ") && error.contains("Missing"),
             "{error}"

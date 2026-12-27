@@ -16,11 +16,9 @@ use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Layer, Letters, Motion, Outline, PathPoint, Primitive,
     Shadow, TextFont, Transform,
 };
-use starvizion_starcalc::VizletSize;
 
 use crate::custom_shape::{self, CustomShape};
 use crate::effects::{Drawing, Effects, Playing};
-use crate::engram_formulas;
 use crate::placement::{Moved, Placement};
 
 /// The most sides, points or ticks a shape is drawn with.
@@ -35,6 +33,10 @@ const LONGEST: f64 = 10_000.0;
 
 /// The room around an Engram alone on its card, for its line too.
 const MARGIN: f32 = 1.25;
+
+/// How wide a letter and how tall a line is, for each point of the font's size, both on the wide side.
+const LETTER_WIDTH: f32 = 0.6;
+const LINE_HEIGHT: f32 = 1.3;
 
 /// One Vizlet window's contents.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,11 +70,10 @@ pub struct DrawnEngram {
 }
 
 impl DrawnEngram {
-    /// As stored: centred, not turned, at its own size. Its numbers are worked out for a Vizlet of
-    /// this `size`.
-    pub fn stored(engram: Engram, size: VizletSize) -> DrawnEngram {
+    /// As stored: centred, not turned, at its own size. Its numbers are worked out already.
+    pub fn stored(engram: Engram) -> DrawnEngram {
         DrawnEngram {
-            custom: CustomShape::of(&engram, size),
+            custom: CustomShape::of(&engram),
             engram,
             place: Placement::CENTRED,
             moved: Moved::NOT,
@@ -113,19 +114,12 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
     }
 }
 
-/// The Vizlet a template's numbers are worked out for: as large as a new one.
-pub const TEMPLATE_VIZLET: VizletSize = VizletSize {
-    width: 300.0,
-    height: 300.0,
-};
-
-/// `engram` alone, its numbers worked out for a Vizlet of this `size`, in a square window that it
-/// fills.
-pub fn of_engram(engram: &Engram, size: VizletSize) -> (Picture, WindowSize) {
-    let drawn = DrawnEngram::stored(engram.clone(), size);
+/// `engram` alone, its numbers worked out already, in a square window that it fills.
+pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
+    let drawn = DrawnEngram::stored(engram.clone());
     let around_nothing = drawn_layer(&drawn, Vec2::ZERO);
-    let reach = around_nothing.as_ref().map_or(0.0, reach);
-    let side = (2.0 * MARGIN * reach).clamp(1.0, to_f32(LONGEST));
+    let reach = around_nothing.map_or(0.0, |layer| reach(&layer, engram));
+    let side = (2.0 * MARGIN * reach).max(1.0);
     let picture = Picture {
         layers: drawn_layer(&drawn, Vec2::splat(side / 2.0))
             .into_iter()
@@ -133,40 +127,70 @@ pub fn of_engram(engram: &Engram, size: VizletSize) -> (Picture, WindowSize) {
         background: Color32::TRANSPARENT,
         effects: Vec::new(),
     };
-    let window = WindowSize::new(side, side).expect("a side from 1 to LONGEST is a window's");
+    let window =
+        WindowSize::new(side, side).expect("every length is kept to LONGEST, so a side is finite");
     (picture, window)
 }
 
-/// `engram` alone, plugged straight into a NeuroNode of a window of this size: drawn as stored, in
-/// its centre. Its numbers are to be worked out for that size already.
-pub fn straight_in(engram: &Engram, window: WindowSize) -> Picture {
-    let size = engram_formulas::vizlet_size(window);
-    let drawn = DrawnEngram::stored(engram.clone(), size);
-    let half = Vec2::new(window.width(), window.height()) / 2.0;
-    Picture {
-        layers: drawn_layer(&drawn, half).into_iter().collect(),
-        background: Color32::TRANSPARENT,
-        effects: Vec::new(),
-    }
-}
-
-/// How far a layer drawn around 0, 0 gets from there, across or down.
-fn reach(layer: &Layer) -> f32 {
+/// How far a layer drawn around 0, 0, that of `engram`, gets from there, across or down.
+fn reach(layer: &Layer, engram: &Engram) -> f32 {
     let of_rect = |rect: Rect| rect.min.to_vec2().abs().max(rect.max.to_vec2().abs());
     let furthest = match &layer.primitive {
         Primitive::Ellipse { center, radius } => center.to_vec2().abs() + *radius,
         Primitive::Rectangle { rect, .. } => of_rect(*rect),
         // WHY: how wide words are is known only once they are laid out; this is on the wide side.
-        Primitive::Text { content, size, .. } => {
-            let longest = content.lines().map(|line| line.chars().count()).max();
-            let across = longest.unwrap_or(0) as f32 * 0.6;
-            Vec2::new(across, content.lines().count() as f32 * 1.3) * *size / 2.0
+        Primitive::Text {
+            content,
+            size,
+            alignment,
+            ..
+        } => {
+            let wrap = number(engram, "WrapWidth") / (*size * LETTER_WIDTH);
+            let letters = if wrap > 0.0 {
+                wrap.max(1.0)
+            } else {
+                f32::INFINITY
+            };
+            let lines = content.lines().map(|line| wrapped(line, letters));
+            let (longest, count) = lines.fold((0.0_f32, 0.0), |(longest, count), line| {
+                (longest.max(line.0), count + line.1)
+            });
+            let all = Vec2::new(longest * LETTER_WIDTH, count * LINE_HEIGHT) * *size;
+            // WHY: lines that grow up or down are all on one side of the centre.
+            let down = if alignment.y() == Align::Center {
+                0.5
+            } else {
+                1.0
+            };
+            Vec2::new(all.x / 2.0, all.y * down)
         }
         Primitive::Figure { figure } => figure.points().fold(Vec2::ZERO, |furthest, point| {
             furthest.max(point.to_vec2().abs())
         }),
     };
     furthest.max_elem()
+}
+
+/// The longest line, in letters, and how many lines there are once `line` is wrapped between words
+/// at `most` letters. A longer word is broken.
+fn wrapped(line: &str, most: f32) -> (f32, f32) {
+    let (mut longest, mut count, mut on_line) = (0.0_f32, 1.0, 0.0);
+    for word in line.split(' ') {
+        let word = word.chars().count() as f32;
+        let with_word = if on_line == 0.0 {
+            word
+        } else {
+            on_line + 1.0 + word
+        };
+        if with_word <= most {
+            on_line = with_word;
+        } else {
+            count += (word / most).ceil();
+            on_line = word.min(most);
+        }
+        longest = longest.max(on_line);
+    }
+    (longest, count)
 }
 
 /// `drawn` in a window whose centre is `half` from its top left corner. Its pivot stops at the
@@ -617,11 +641,7 @@ mod tests {
     }
 
     fn stored(engram: Engram) -> DrawnEngram {
-        let size = VizletSize {
-            width: 300.0,
-            height: 200.0,
-        };
-        DrawnEngram::stored(engram, size)
+        DrawnEngram::stored(engram)
     }
 
     fn placed(engram: Engram, place: Placement) -> DrawnEngram {
@@ -1187,12 +1207,8 @@ mod tests {
             let compiled = starvizion_starcalc::ShapeFormula::new(formula, &settings)
                 .unwrap_or_else(|error| panic!("{}: {error}", preset.name()));
             let values: Vec<_> = crate::engram_formulas::setting_values(&plain).collect();
-            let size = VizletSize {
-                width: 300.0,
-                height: 200.0,
-            };
             let mut outline = starvizion_starcalc::Outline::default();
-            let traced = compiled.trace(&values, size, (5040, true), &mut outline);
+            let traced = compiled.trace(&values, (5040, true), &mut outline);
             traced.unwrap_or_else(|error| panic!("{}: {error}", preset.name()));
             let traced: Vec<Pos2> = outline
                 .points
@@ -1218,10 +1234,6 @@ mod tests {
 
     #[test]
     fn a_preset_made_custom_draws_its_presets_outline_and_goes_back_to_it() {
-        let size = VizletSize {
-            width: 300.0,
-            height: 200.0,
-        };
         let fonts = crate::fonts::SystemFonts::none();
         let mut made = 0;
         for preset in PRESETS {
@@ -1240,16 +1252,11 @@ mod tests {
             let mut pins = Vec::new();
             let mut points = engram_starcalc::PointsTyped::new(&custom);
             let kept = (&mut pins, &mut points);
-            let typed = engram_starcalc::type_text(&mut custom, kept, &edited, (size, &fonts));
+            let typed = engram_starcalc::type_text(&mut custom, kept, &edited, &fonts);
             assert_eq!(typed.wrong, None, "{}", preset.name());
             assert_eq!(custom.made_from(), Some(preset.name()));
-            assert_eq!(
-                custom_shape::error(&custom, size),
-                None,
-                "{}",
-                preset.name()
-            );
-            let drawn = custom_shape::CustomShape::of(&custom, size).unwrap();
+            assert_eq!(custom_shape::error(&custom), None, "{}", preset.name());
+            let drawn = custom_shape::CustomShape::of(&custom).unwrap();
             let traced: Vec<Pos2> = (drawn.points().iter())
                 .map(|&[x, y]| within_reach(x, y))
                 .collect();
@@ -1385,7 +1392,7 @@ mod tests {
         for preset in PRESETS {
             let name = preset.name();
             let engram = Engram::new(name, preset, Look::solid(Rgba::WHITE));
-            let (picture, window) = of_engram(&engram, TEMPLATE_VIZLET);
+            let (picture, window) = of_engram(&engram);
             let image = crate::still::draw(&context, &fonts, &picture, (window, f32::INFINITY));
 
             let [width, height] = image.size;
@@ -1399,6 +1406,43 @@ mod tests {
                 x == 0 || y == 0 || x == width - 1 || y == height - 1
             };
             assert!(!drawn.into_iter().any(on_edge), "{name} is cut off");
+        }
+    }
+
+    #[test]
+    fn a_wrapped_text_a_growing_one_and_a_very_large_shape_alone_are_not_cut_off() {
+        let context = eframe::egui::Context::default();
+        let fonts = crate::fonts::SystemFonts::none();
+        let text = |wrap: f64, grows: TextGrowth| {
+            let mut engram = engram("Text box", Rgba::WHITE);
+            engram.set_number("WrapWidth", wrap);
+            let text = engram.text_mut().unwrap();
+            text.content = "Shields are down and the hull is at ten percent\nGet out".to_owned();
+            text.grows = grows;
+            engram
+        };
+        let mut path = engram("Path", Rgba::WHITE);
+        path.set_number("P1X", LONGEST);
+        path.set_number("P1Y", LONGEST);
+        path.set_number("Thickness", 200.0);
+        let mut cases = vec![("a far point", path)];
+        for grows in [TextGrowth::Up, TextGrowth::Both, TextGrowth::Down] {
+            cases.push(("a narrow text", text(80.0, grows)));
+            cases.push(("one that is not wrapped", text(0.0, grows)));
+        }
+        for (what, engram) in cases {
+            let (picture, window) = of_engram(&engram);
+            let image = crate::still::draw(&context, &fonts, &picture, (window, f32::INFINITY));
+            let [width, height] = image.size;
+            let on_edge = |at: usize| {
+                let (x, y) = (at % width, at / width);
+                x == 0 || y == 0 || x == width - 1 || y == height - 1
+            };
+            let mut drawn = (0..image.pixels.len())
+                .filter(|&at| image.pixels[at] != Color32::TRANSPARENT)
+                .peekable();
+            assert!(drawn.peek().is_some(), "{what} is drawn");
+            assert!(!drawn.any(on_edge), "{what} is cut off");
         }
     }
 }

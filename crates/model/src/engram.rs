@@ -281,8 +281,8 @@ pub struct Setting {
     name: String,
     /// With a formula, what that gave when it was typed: what is drawn if it gives nothing.
     value: SettingValue,
-    /// StarCalc that gives the number from the Engram's other settings and the Vizlet's size, such
-    /// as `Radius * 2` or `VizletWidth / 2` (D67, D76).
+    /// StarCalc that gives the number from the Engram's other settings, such as `Radius * 2` (D67,
+    /// D76).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     formula: Option<String>,
 }
@@ -1658,7 +1658,7 @@ mod tests {
             match setting.name() {
                 "FontSize" => setting.set(SettingValue::Number(30.0)).unwrap(),
                 "Bold" => setting.set(SettingValue::OnOff(true)).unwrap(),
-                "WrapWidth" => setting.set_formula("VizletWidth / 2").unwrap(),
+                "WrapWidth" => setting.set_formula("Thickness / 2").unwrap(),
                 _ => {}
             }
         }
@@ -1713,15 +1713,15 @@ mod tests {
         let preset = Preset::named("Rectangle").unwrap();
         let mut engram = Engram::new("Box", preset, Look::solid(Rgba::WHITE));
         let settings = engram.settings_mut();
-        assert_eq!(settings[0].set_formula("VizletWidth / 2"), Ok(()));
-        assert_eq!(settings[0].formula(), Some("VizletWidth / 2"));
+        assert_eq!(settings[0].set_formula("Thickness / 2"), Ok(()));
+        assert_eq!(settings[0].formula(), Some("Thickness / 2"));
         assert_eq!(settings[0].value(), SettingValue::Number(40.0));
         assert!(settings[0].set(SettingValue::Number(f64::NAN)).is_err());
         assert!(settings[0].formula().is_some());
         settings[0].set(SettingValue::Number(7.0)).unwrap();
         assert_eq!(settings[0].formula(), None);
         assert!(matches!(
-            settings[2].set_formula("VizletWidth"),
+            settings[2].set_formula("Thickness"),
             Err(SettingError::WrongType { .. })
         ));
     }
@@ -1835,7 +1835,7 @@ mod tests {
         let look = Look::solid(Rgba::WHITE);
         let mut path = Engram::new("Zigzag", Preset::named("Path").unwrap(), look);
         assert!(path.set_number("P2X", 5.0));
-        path.set_formula("P2Y", "VizletHeight / -4");
+        path.set_formula("P2Y", "Thickness / -4");
         path.set_formula("Thickness", "3");
         let plain = |value| EngramNumber {
             value,
@@ -1846,7 +1846,7 @@ mod tests {
         assert_eq!(path.number("P4X"), None);
         assert_eq!(path.number("Closed"), None, "on/off");
         assert!(!path.set_number("P2X", f64::NAN));
-        let formulas = [("Thickness", "3"), ("P2Y", "VizletHeight / -4")];
+        let formulas = [("Thickness", "3"), ("P2Y", "Thickness / -4")];
         assert_eq!(
             path.formulas(),
             formulas.map(|(name, formula)| (name.to_owned(), formula))
