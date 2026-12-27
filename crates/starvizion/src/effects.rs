@@ -1,24 +1,34 @@
-//! A Kinesis's effects (D69): Typewriter and Fade in bring a drawing in, Wave keeps it moving. They
-//! combine, and an effect's In Synapse switch is what turns it on.
+//! A Kinesis's effects (D69): Typewriter, Fade in and Slide in bring a drawing in, and Leave the
+//! same way takes it out as it came; Wave, Shake and Scroll long lines keep it moving. They combine,
+//! and an effect's In Synapse switch is what turns it on.
 //!
 //! - A text arrives letter by letter: the Typewriter types it at its speed, Fade in fades each letter
 //!   in, one after another, and Wave moves each letter up and down, each a little behind the last.
-//!   A shape fades in and waves as a whole. The Typewriter does nothing to a shape.
-//! - They play when a drawing appears, when its words change, and when Typewriter or Fade in is
-//!   switched on or off.
+//!   A shape fades in and waves as a whole. The Typewriter does nothing to a shape. Slide in and
+//!   Shake move any drawing in one piece.
+//! - They play when a drawing appears, when its words change, and when Typewriter, Fade in or Slide
+//!   in is switched on or off. Words that carry on do not slide in again.
+//! - With Leave the same way, a drawing whose Visible goes off, or a text whose words become empty,
+//!   stays until its arrival has played backwards, with the words it had. Back halfway, it turns
+//!   round from where it is.
+//! - Only the window, which lays the words out, knows whether a line is too long and goes by; it says
+//!   so through [`Player::lines_go_by`].
 //! - The Typewriter's rules (D55, D56): words that only add to the old ones carry on from where they
 //!   had got to, and so do words whose first lines are gone while the rest only adds, as a chat
 //!   history scrolls. Other words start again. A letter not there yet keeps its place, so the words
 //!   never jump.
-//! - Once they have arrived nothing is drawn again, unless a Wave moves.
+//! - Once they have arrived nothing is drawn again, unless a Wave, a Shake or a long line moves.
 //! - In a chain of Synapses, a drawing has the effects of its own Synapse's Kinesis; a later one adds
 //!   those that one does not have on (ours, 2026-12-26).
 
 use eframe::egui::Vec2;
 use starvizion_model::{
-    EngramId, FIELD_FADE_IN, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED, Kinesis,
+    EngramId, FIELD_FADE_IN, FIELD_LEAVE_SAME_WAY, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_IN,
+    FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED, Kinesis, SlideFrom,
 };
-use starvizion_render::{Arriving, LetterWave, Letters, Motion, Primitive};
+use starvizion_render::{
+    Arriving, Layer, LetterWave, Letters, LineScroll, Motion, Primitive, Side, Slide,
+};
 
 use crate::vizlet_picture::Picture;
 
@@ -29,7 +39,21 @@ pub struct Effects {
     pub typewriter: Option<f64>,
     /// Seconds.
     pub fade_in: Option<f64>,
+    pub slide_in: Option<SlideIn>,
+    /// Whether it leaves as it arrived.
+    pub leaves: bool,
     pub wave: Option<Wave>,
+    /// How far it jumps about, in logical pixels.
+    pub shake: Option<f64>,
+    /// Logical pixels a second a line too long for its room goes by at.
+    pub scroll: Option<f64>,
+}
+
+/// How a drawing comes in from outside the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlideIn {
+    pub seconds: f64,
+    pub from: SlideFrom,
 }
 
 /// How a drawing goes up and down.
@@ -57,6 +81,11 @@ pub struct Playing {
     pub layer: usize,
     pub drawing: Drawing,
     pub effects: Effects,
+    /// Whether it is to be seen: its Visible is on and it has something to show. One that is not is
+    /// in the picture only to leave.
+    pub here: bool,
+    /// The window's size, which it slides in from outside of.
+    pub window: Vec2,
 }
 
 /// What each drawing with effects of one Vizlet has done so far. Kept by the runtime between
@@ -64,35 +93,74 @@ pub struct Playing {
 #[derive(Debug, Default)]
 pub struct Player {
     arrivals: Vec<Arrival>,
+    /// Whether the window has a line too long for its room.
+    long_lines: bool,
+    /// When such a line last moved on; `None` while there is none.
+    scrolled_at: Option<f64>,
 }
 
-/// One drawing coming in: since when, on the runtime's clock, with which words and how many of
-/// them were there already.
+/// One drawing coming in or going out: since when, on the runtime's clock, with which words and how
+/// many of them were there already.
 #[derive(Debug)]
 struct Arrival {
     drawing: Drawing,
+    stage: Stage,
+    /// When its letters, or a shape's fade, started.
     since: f64,
+    /// When it started to slide in. Words that carry on start `since` again, but not this.
+    slides_since: f64,
+    /// When it appeared, which its Wave counts from.
+    appeared: f64,
     words: String,
     kept: usize,
-    /// Whether Typewriter and Fade in were on: switching either plays it again.
-    arriving: (bool, bool),
+    ways_in: WaysIn,
+    /// How far its long lines have gone by, in logical pixels.
+    scrolled: f64,
 }
+
+/// Whether a drawing is there, or on its way out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stage {
+    /// There, or arriving.
+    Here,
+    /// Playing its arrival backwards, until it is gone at this time.
+    Leaving {
+        until: f64,
+    },
+    Gone,
+}
+
+/// Which of Typewriter, Fade in and Slide in are on, and the side it slides from: a change plays a
+/// drawing again.
+type WaysIn = (bool, bool, Option<SlideFrom>);
 
 /// How far behind its start each next letter fades in, without a Typewriter, as a share of Fade in:
 /// the last one starts at 70% of it, as in the mockup.
 const STAGGER: f64 = 0.7;
 
+/// How many times a second a Shake jumps, as in the mockup.
+const SHAKES: f64 = 24.0;
+
 impl Effects {
     pub const NONE: Effects = Effects {
         typewriter: None,
         fade_in: None,
+        slide_in: None,
+        leaves: false,
         wave: None,
+        shake: None,
+        scroll: None,
     };
 
     /// The effects `kinesis` has switched on, with the value `driven` gives one in place of the
-    /// Kinesis's own number. A typewriter of 0 or less, or a Fade in of no time, shows the drawing at
-    /// once, as if it were off.
-    pub fn of(kinesis: &Kinesis, driven: impl Fn(&str) -> Option<f64>) -> Effects {
+    /// Kinesis's own number, and `driven_from` in place of its Slide from. A typewriter of 0 or less,
+    /// or a Fade in or Slide in of no time, shows the drawing at once, and Scroll long lines of 0 or
+    /// less wraps them, as if it were off.
+    pub fn of(
+        kinesis: &Kinesis,
+        driven: impl Fn(&str) -> Option<f64>,
+        driven_from: Option<SlideFrom>,
+    ) -> Effects {
         let value = |name: &str| {
             let own = kinesis.value(name).unwrap_or_default();
             let value = driven(name).unwrap_or(own);
@@ -104,10 +172,17 @@ impl Effects {
         Effects {
             typewriter: positive(FIELD_TYPEWRITER),
             fade_in: positive(FIELD_FADE_IN),
+            slide_in: positive(FIELD_SLIDE_IN).map(|seconds| SlideIn {
+                seconds,
+                from: driven_from.unwrap_or(kinesis.slide_from),
+            }),
+            leaves: kinesis.in_synapse(FIELD_LEAVE_SAME_WAY),
             wave: on(FIELD_WAVE).map(|height| Wave {
                 height,
                 speed: value(FIELD_WAVE_SPEED).unwrap_or_default(),
             }),
+            shake: on(FIELD_SHAKE),
+            scroll: positive(FIELD_SCROLL_LONG),
         }
     }
 
@@ -116,7 +191,11 @@ impl Effects {
         Effects {
             typewriter: self.typewriter.or(later.typewriter),
             fade_in: self.fade_in.or(later.fade_in),
+            slide_in: self.slide_in.or(later.slide_in),
+            leaves: self.leaves || later.leaves,
             wave: self.wave.or(later.wave),
+            shake: self.shake.or(later.shake),
+            scroll: self.scroll.or(later.scroll),
         }
     }
 
@@ -124,102 +203,280 @@ impl Effects {
         *self == Effects::NONE
     }
 
-    /// Whether a Wave keeps it moving.
-    fn waves(&self) -> bool {
-        self.wave
-            .is_some_and(|wave| wave.height != 0.0 && wave.speed != 0.0)
+    /// Whether a Wave or a Shake keeps it moving.
+    fn keeps_moving(&self) -> bool {
+        let waves = (self.wave).is_some_and(|wave| wave.height != 0.0 && wave.speed != 0.0);
+        waves || self.shake.is_some_and(|shake| shake != 0.0)
+    }
+
+    fn ways_in(&self) -> WaysIn {
+        let from = self.slide_in.map(|slide| slide.from);
+        (self.typewriter.is_some(), self.fade_in.is_some(), from)
+    }
+
+    /// How many seconds a drawing with `letters` letters, a shape having none, takes to arrive.
+    fn seconds(&self, letters: usize) -> f64 {
+        let typed = self.typewriter.map_or(0.0, |speed| letters as f64 / speed);
+        let slid = self.slide_in.map_or(0.0, |slide| slide.seconds);
+        (typed + self.fade_in.unwrap_or_default()).max(slid)
+    }
+
+    /// How far it still is from having slid in, `age` seconds after it started, in a `window` of
+    /// this size.
+    fn slide(&self, age: f64, window: Vec2) -> Option<Slide> {
+        let slide = self.slide_in.filter(|slide| age < slide.seconds)?;
+        let to_go = 1.0 - (age / slide.seconds).max(0.0);
+        Some(Slide {
+            side: match slide.from {
+                SlideFrom::Left => Side::Left,
+                SlideFrom::Right => Side::Right,
+                SlideFrom::Top => Side::Top,
+                SlideFrom::Bottom => Side::Bottom,
+            },
+            // WHY: it slows down as it gets there, as in the mockup.
+            away: to_go.powi(3) as f32,
+            window,
+        })
     }
 }
 
 impl Player {
+    /// The window has, or no longer has, a line too long for its room, so Scroll long lines moves it.
+    pub fn lines_go_by(&mut self, long_lines: bool) {
+        self.long_lines = long_lines;
+    }
+
     /// Sets how each layer with effects in `picture` shows at `now`, in seconds, and says whether
-    /// one is still arriving or moving, so the window is drawn again next frame. Allocates only
-    /// when a drawing appears, or its words grow longer than any it had.
+    /// one is still arriving, leaving or moving, so the window is drawn again next frame. Allocates
+    /// only when a drawing appears, or its words grow longer than any it had.
     pub fn play(&mut self, picture: &mut Picture, now: f64) -> bool {
         let playing = &picture.effects;
         self.arrivals
             .retain(|arrival| playing.iter().any(|play| play.drawing == arrival.drawing));
+        let last = self.scrolled_at.unwrap_or(now);
+        self.scrolled_at = self.long_lines.then_some(now);
+        // WHY: `None` while every line fits, so none moves and the next one starts from the right.
+        let passed = self.long_lines.then_some(now - last);
         let mut moving = false;
         for play in &picture.effects {
             let Some(layer) = picture.layers.get_mut(play.layer) else {
                 continue;
             };
-            let effects = play.effects;
             let words = match &layer.primitive {
                 Primitive::Text { content, .. } => content.as_str(),
                 _ => "",
             };
-            let arrival = self.arrival(play.drawing, &effects, words, now);
-            let age = now - arrival.since;
-            moving |= effects.waves();
-            match &mut layer.primitive {
-                Primitive::Text { letters, .. } => {
-                    *letters = arrival.letters(&effects, age);
-                    moving |= letters.arriving.is_some();
-                }
-                _ => {
-                    layer.motion = motion(&effects, age);
-                    moving |= layer.motion.fade < 1.0;
-                }
+            let arrival = self.arrival(play, words, now);
+            if arrival.stage == Stage::Gone {
+                layer.motion = Motion {
+                    fade: 0.0,
+                    ..Motion::NONE
+                };
+                continue;
             }
+            moving |= show(layer, play, arrival, (now, passed));
         }
         moving
     }
 
-    /// What `drawing` has done so far, brought up to date: played again if its `words` changed in a
-    /// way that does not carry on, or Typewriter or Fade in was switched.
-    fn arrival(&mut self, drawing: Drawing, effects: &Effects, words: &str, now: f64) -> &Arrival {
-        let arriving = (effects.typewriter.is_some(), effects.fade_in.is_some());
-        let at = self
-            .arrivals
-            .iter()
-            .position(|arrival| arrival.drawing == drawing);
-        let Some(at) = at else {
-            self.arrivals.push(Arrival {
-                drawing,
-                since: now,
-                words: words.to_owned(),
-                kept: 0,
-                arriving,
-            });
-            return self.arrivals.last().expect("pushed just above");
+    /// What the drawing of `play` has done so far, brought up to date.
+    fn arrival(&mut self, play: &Playing, words: &str, now: f64) -> &mut Arrival {
+        let drawing = play.drawing;
+        let mut known = self.arrivals.iter();
+        let at = match known.position(|arrival| arrival.drawing == drawing) {
+            Some(at) => at,
+            None => {
+                self.arrivals.push(Arrival::new(play, words, now));
+                self.arrivals.len() - 1
+            }
         };
         let arrival = &mut self.arrivals[at];
-        if arrival.arriving != arriving {
-            (arrival.since, arrival.kept, arrival.arriving) = (now, 0, arriving);
+        if play.here {
+            arrival.stay(&play.effects, words, now);
+        } else {
+            arrival.leave(&play.effects, now);
         }
-        if arrival.words != words {
-            let there = arrival.there(effects, now - arrival.since);
-            arrival.kept = carried_over(&arrival.words, words)
-                .map_or(0, |dropped| there.saturating_sub(dropped));
-            arrival.since = now;
-            arrival.words.clear();
-            arrival.words.push_str(words);
-        }
-        &self.arrivals[at]
+        arrival
     }
 }
 
+/// Sets how the `layer` of `play`, which is there or on its way in or out, shows at `now`. A line too
+/// long for its room goes on by as many seconds as have `passed`; `None` when there is none. Returns
+/// whether it is moving.
+fn show(
+    layer: &mut Layer,
+    play: &Playing,
+    arrival: &mut Arrival,
+    (now, passed): (f64, Option<f64>),
+) -> bool {
+    let effects = &play.effects;
+    let slide = effects.slide(arrival.slide_age(now), play.window);
+    let leaving = arrival.stage != Stage::Here;
+    let moving = effects.keeps_moving() || slide.is_some() || leaving;
+    let whole = Motion {
+        offset: (effects.shake).map_or(Vec2::ZERO, |far| shake(far, now, play.layer)),
+        fade: 1.0,
+        slide,
+    };
+    let Primitive::Text {
+        letters, content, ..
+    } = &mut layer.primitive
+    else {
+        let ages = (arrival.age(now), now - arrival.appeared);
+        layer.motion = shape_motion(whole, effects, ages);
+        return moving || layer.motion.fade < 1.0;
+    };
+    layer.motion = whole;
+    if leaving && *content != arrival.words {
+        content.clone_from(&arrival.words);
+    }
+    let scroll = letters.scroll.zip(effects.scroll);
+    let scrolling = scroll.zip(passed);
+    arrival.scrolled = scrolling.map_or(0.0, |((_, speed), passed)| {
+        arrival.scrolled + speed * passed
+    });
+    *letters = Letters {
+        scroll: scroll.map(|(lines, _)| LineScroll {
+            distance: arrival.scrolled,
+            ..lines
+        }),
+        ..arrival.letters(effects, now)
+    };
+    moving || scrolling.is_some() || letters.arriving.is_some()
+}
+
 impl Arrival {
-    /// How its letters show `age` seconds after it started.
-    fn letters(&self, effects: &Effects, age: f64) -> Letters {
+    /// The drawing of `play` appearing `now`; gone if it is not to be seen.
+    fn new(play: &Playing, words: &str, now: f64) -> Arrival {
+        Arrival {
+            drawing: play.drawing,
+            stage: if play.here { Stage::Here } else { Stage::Gone },
+            since: now,
+            slides_since: now,
+            appeared: now,
+            words: words.to_owned(),
+            kept: 0,
+            ways_in: play.effects.ways_in(),
+            scrolled: 0.0,
+        }
+    }
+
+    /// It is to be seen, with `words`: played again if it was gone, if its words changed in a way
+    /// that does not carry on, or if a way in was switched; turned round if it was leaving.
+    fn stay(&mut self, effects: &Effects, words: &str, now: f64) {
+        let same = self.ways_in == effects.ways_in();
+        if let Stage::Leaving { until } = self.stage
+            && until > now
+            && same
+            && self.words == words
+        {
+            self.stage = Stage::Here;
+            self.since = now - (until - now);
+            self.slides_since = self.since;
+            return;
+        }
+        if self.stage != Stage::Here || !same {
+            self.play_again(effects, words, now);
+            return;
+        }
+        if self.words == words {
+            return;
+        }
+        // WHY: every text begins with no words at all, so new ones after none do not carry on.
+        let carried = carried_over(&self.words, words).filter(|_| !self.words.is_empty());
+        let Some(dropped) = carried else {
+            self.play_again(effects, words, now);
+            return;
+        };
+        self.kept = self.there(effects, now).saturating_sub(dropped);
+        self.since = now;
+        self.set_words(words);
+    }
+
+    /// It is not to be seen any more: it starts to leave, or is gone once it has left.
+    fn leave(&mut self, effects: &Effects, now: f64) {
+        match self.stage {
+            Stage::Here => {
+                let seconds = self.seconds_to_leave(effects, now);
+                self.kept = 0;
+                self.stage = Stage::Leaving {
+                    until: now + seconds,
+                };
+                if seconds <= 0.0 {
+                    self.stage = Stage::Gone;
+                }
+            }
+            Stage::Leaving { until } if until <= now => self.stage = Stage::Gone,
+            Stage::Leaving { .. } | Stage::Gone => {}
+        }
+    }
+
+    /// How long its arrival takes to play backwards from where it has got to.
+    fn seconds_to_leave(&self, effects: &Effects, now: f64) -> f64 {
+        let all = effects.seconds(self.words.chars().count());
+        // WHY: the kept letters leave with the rest, so it starts from when they would have come.
+        let letters = match effects.typewriter {
+            _ if self.kept == 0 => now - self.since,
+            Some(speed) => now - self.since + self.kept as f64 / speed,
+            None => effects.fade_in.unwrap_or_default(),
+        };
+        let slid =
+            (effects.slide_in).map_or(0.0, |slide| (now - self.slides_since).min(slide.seconds));
+        letters.max(slid).min(all)
+    }
+
+    fn play_again(&mut self, effects: &Effects, words: &str, now: f64) {
+        self.stage = Stage::Here;
+        (self.since, self.slides_since, self.appeared) = (now, now, now);
+        self.kept = 0;
+        self.scrolled = 0.0;
+        self.ways_in = effects.ways_in();
+        self.set_words(words);
+    }
+
+    fn set_words(&mut self, words: &str) {
+        self.words.clear();
+        self.words.push_str(words);
+    }
+
+    /// How many seconds of its arrival have played; while it leaves, how many are left.
+    fn age(&self, now: f64) -> f64 {
+        match self.stage {
+            Stage::Leaving { until } => until - now,
+            Stage::Here | Stage::Gone => now - self.since,
+        }
+    }
+
+    /// The same for its slide.
+    fn slide_age(&self, now: f64) -> f64 {
+        match self.stage {
+            Stage::Leaving { until } => until - now,
+            Stage::Here | Stage::Gone => now - self.slides_since,
+        }
+    }
+
+    /// How its letters show at `now`; its long lines are not in it.
+    fn letters(&self, effects: &Effects, now: f64) -> Letters {
+        let age = self.age(now);
         let total = self.words.chars().count();
         let to_come = total.saturating_sub(self.kept);
         let arriving = arriving(effects, age, to_come)
             .filter(|arriving| self.kept + all_there(*arriving, to_come) < total);
         let wave = effects.wave.map(|wave| LetterWave {
             height: wave.height as f32,
-            phase: phase(wave, age),
+            phase: phase(wave, now - self.appeared),
         });
         Letters {
             kept: self.kept,
             arriving,
             wave,
+            scroll: None,
         }
     }
 
-    /// How many of its letters are wholly there `age` seconds after it started.
-    fn there(&self, effects: &Effects, age: f64) -> usize {
+    /// How many of its letters are wholly there at `now`.
+    fn there(&self, effects: &Effects, now: f64) -> usize {
+        let age = self.age(now);
         let total = self.words.chars().count();
         let to_come = total.saturating_sub(self.kept);
         let arrived = arriving(effects, age, to_come)
@@ -262,18 +519,34 @@ fn all_there(arriving: Arriving, to_come: usize) -> usize {
     (last.max(0.0) as usize).min(to_come)
 }
 
-/// How a shape that is not a text shows `age` seconds after it appeared.
-fn motion(effects: &Effects, age: f64) -> Motion {
+/// How a shape that is not a text shows: `whole` with the Fade in it has had for `age` seconds, and
+/// the Wave it has had since it `appeared`, in seconds.
+fn shape_motion(whole: Motion, effects: &Effects, (age, appeared): (f64, f64)) -> Motion {
     let fade = effects
         .fade_in
         .map_or(1.0, |seconds| (age / seconds).clamp(0.0, 1.0));
-    let drop = effects
-        .wave
-        .map_or(0.0, |wave| f64::from(phase(wave, age).sin()) * wave.height);
+    let drop = effects.wave.map_or(0.0, |wave| {
+        f64::from(phase(wave, appeared).sin()) * wave.height
+    });
     Motion {
-        offset: Vec2::new(0.0, drop as f32),
+        offset: whole.offset + Vec2::new(0.0, drop as f32),
         fade: fade as f32,
+        ..whole
     }
+}
+
+/// Where a Shake of `far` logical pixels has the drawing at `now`. Each `layer` jumps its own way,
+/// [`SHAKES`] times a second.
+fn shake(far: f64, now: f64, layer: usize) -> Vec2 {
+    let step = (now * SHAKES).floor();
+    // WHY: the mockup's: the far digits of a sine, which look like chance and need no memory.
+    let jump = |salt: f64| {
+        let digits = ((step * salt + layer as f64).sin() * 43_758.5)
+            .abs()
+            .fract();
+        ((digits * 2.0 - 1.0) * far) as f32
+    };
+    Vec2::new(jump(12.9), jump(78.2))
 }
 
 /// Where in its wave a drawing is `age` seconds after it appeared, in radians.
@@ -355,6 +628,8 @@ mod tests {
                 layer: 0,
                 drawing,
                 effects,
+                here: true,
+                window: Vec2::new(300.0, 200.0),
             }],
         }
     }
@@ -441,7 +716,7 @@ mod tests {
             kinesis.set_in_synapse(name, true);
         }
         for value in [0.0, -5.0] {
-            let effects = Effects::of(&kinesis, |_| Some(value));
+            let effects = Effects::of(&kinesis, |_| Some(value), None);
             assert_eq!((effects.typewriter, effects.fade_in), (None, None));
             let mut player = Player::default();
             let (letters, moving) = frame(&mut player, ("o7", drawing(), effects), 0.0);
@@ -462,12 +737,12 @@ mod tests {
     fn only_switched_on_effects_play_with_the_value_a_synapse_drives() {
         let mut kinesis = Kinesis::new("Move");
         assert!(
-            Effects::of(&kinesis, |_| None).is_none(),
+            Effects::of(&kinesis, |_| None, None).is_none(),
             "a new one has none"
         );
         kinesis.set_in_synapse(FIELD_WAVE, true);
         let driven = |name: &str| (name == FIELD_WAVE).then_some(9.0);
-        let effects = Effects::of(&kinesis, driven);
+        let effects = Effects::of(&kinesis, driven, None);
         let wave = Wave {
             height: 9.0,
             speed: 1.0,
@@ -479,7 +754,7 @@ mod tests {
                 ..Effects::NONE
             }
         );
-        let infinite = Effects::of(&kinesis, |_| Some(f64::INFINITY));
+        let infinite = Effects::of(&kinesis, |_| Some(f64::INFINITY), None);
         assert_eq!(infinite.wave, None);
     }
 
@@ -511,6 +786,7 @@ mod tests {
                 height: 4.0,
                 speed: 1.0,
             }),
+            ..Effects::NONE
         };
         let mut player = Player::default();
         let one = drawing();
@@ -611,5 +887,245 @@ mod tests {
             panic!("not text");
         };
         assert_eq!(*letters, Letters::default());
+    }
+
+    fn sliding(seconds: f64) -> Effects {
+        Effects {
+            slide_in: Some(SlideIn {
+                seconds,
+                from: SlideFrom::Right,
+            }),
+            ..Effects::NONE
+        }
+    }
+
+    fn leaving(effects: Effects) -> Effects {
+        Effects {
+            leaves: true,
+            ..effects
+        }
+    }
+
+    /// Plays one frame of a drawing at `now` that is `here` or not, and gives its layer and whether
+    /// it is still moving. No words are a shape, unless it is a text that is to leave.
+    fn seen(
+        player: &mut Player,
+        (words, drawing, effects): (&str, Drawing, Effects),
+        here: bool,
+        now: f64,
+    ) -> (Layer, bool) {
+        let mut picture = picture(words, drawing, effects);
+        picture.effects[0].here = here;
+        let moving = player.play(&mut picture, now);
+        (picture.layers.remove(0), moving)
+    }
+
+    fn away(layer: &Layer) -> Option<f32> {
+        layer.motion.slide.map(|slide| slide.away)
+    }
+
+    #[test]
+    fn a_shape_and_a_text_slide_in_from_their_side_and_then_stop() {
+        for words in ["", "o7 Cmdr"] {
+            let mut player = Player::default();
+            let one = drawing();
+            let mut at = |now| seen(&mut player, (words, one, sliding(2.0)), true, now);
+            let (start, moving) = at(5.0);
+            let slide = start.motion.slide.unwrap();
+            assert_eq!((slide.side, slide.away, moving), (Side::Right, 1.0, true));
+            assert_eq!(slide.window, Vec2::new(300.0, 200.0));
+            let (halfway, _) = at(6.0);
+            assert_eq!(away(&halfway), Some(0.125), "it slows down");
+            let (there, moving) = at(7.0);
+            assert_eq!((there.motion, moving), (Motion::NONE, false));
+        }
+    }
+
+    #[test]
+    fn new_words_slide_in_again_but_words_that_carry_on_do_not() {
+        let mut player = Player::default();
+        let one = drawing();
+        let mut at = |words, now| seen(&mut player, (words, one, sliding(1.0)), true, now).0;
+        at("o7", 0.0);
+        assert_eq!(away(&at("o7", 3.0)), None);
+        assert_eq!(away(&at("o7 Cmdr", 3.0)), None, "they carry on");
+        assert_eq!(away(&at("Hello", 4.0)), Some(1.0));
+    }
+
+    #[test]
+    fn a_shape_leaves_as_it_came_and_is_gone_only_when_it_has() {
+        let effects = leaving(Effects {
+            fade_in: Some(1.0),
+            ..sliding(2.0)
+        });
+        let mut player = Player::default();
+        let one = drawing();
+        let mut at = |here, now| seen(&mut player, ("", one, effects), here, now);
+        at(true, 0.0);
+        assert!(!at(true, 10.0).1, "there, and at rest");
+
+        let (start, moving) = at(false, 10.0);
+        assert_eq!((start.motion, moving), (Motion::NONE, true), "still there");
+        let (halfway, moving) = at(false, 11.0);
+        assert_eq!((away(&halfway), moving), (Some(0.125), true));
+        assert_eq!(
+            halfway.motion.fade, 1.0,
+            "its fade came first, so it is last"
+        );
+        let (late, _) = at(false, 11.5);
+        assert_eq!(late.motion.fade, 0.5);
+        let (gone, moving) = at(false, 12.0);
+        assert_eq!((gone.motion.fade, moving), (0.0, false));
+        assert!(!at(false, 20.0).1, "nothing is drawn again");
+
+        let (back, moving) = at(true, 21.0);
+        assert_eq!((away(&back), moving), (Some(1.0), true), "it arrives again");
+    }
+
+    #[test]
+    fn a_text_untypes_the_words_it_had_when_they_become_empty() {
+        let effects = leaving(typing(4.0));
+        let mut player = Player::default();
+        let one = drawing();
+        seen(&mut player, ("o7 Cmdr", one, effects), true, 0.0);
+        seen(&mut player, ("o7 Cmdr", one, effects), true, 5.0);
+        // The words the picture has now stand in for the empty ones: they are not to be drawn.
+        let mut at = |now| {
+            let (layer, moving) = seen(&mut player, ("-", one, effects), false, now);
+            let Primitive::Text {
+                content, letters, ..
+            } = layer.primitive
+            else {
+                panic!("not text");
+            };
+            (content, typed(letters), layer.motion.fade, moving)
+        };
+        assert_eq!(at(5.0).0, "o7 Cmdr");
+        let (content, letters, _, moving) = at(6.0);
+        assert_eq!(
+            (content.as_str(), letters, moving),
+            ("o7 Cmdr", Some(3), true)
+        );
+        let (_, _, fade, moving) = at(6.75);
+        assert_eq!((fade, moving), (0.0, false));
+    }
+
+    #[test]
+    fn a_drawing_back_halfway_turns_round_from_where_it_is() {
+        let effects = leaving(sliding(2.0));
+        let mut player = Player::default();
+        let one = drawing();
+        let mut at = |here, now| away(&seen(&mut player, ("o7", one, effects), here, now).0);
+        at(true, 0.0);
+        assert_eq!(at(true, 1.0), Some(0.125));
+        assert_eq!(at(false, 1.0), Some(0.125), "it leaves from halfway in");
+        let nearly_out = at(false, 1.5);
+        assert!(nearly_out > Some(0.125));
+        assert_eq!(at(true, 1.5), nearly_out, "and comes back from there");
+        assert_eq!(at(true, 2.0), Some(0.125));
+        assert_eq!(at(true, 3.0), None);
+    }
+
+    #[test]
+    fn a_drawing_never_seen_and_one_without_a_way_in_do_not_linger() {
+        let mut player = Player::default();
+        let (never, moving) = seen(
+            &mut player,
+            ("", drawing(), leaving(sliding(1.0))),
+            false,
+            0.0,
+        );
+        assert_eq!((never.motion.fade, moving), (0.0, false));
+
+        let one = drawing();
+        let plain = leaving(Effects::NONE);
+        seen(&mut player, ("", one, plain), true, 0.0);
+        let (gone, moving) = seen(&mut player, ("", one, plain), false, 1.0);
+        assert_eq!((gone.motion.fade, moving), (0.0, false));
+    }
+
+    #[test]
+    fn a_shake_jumps_24_times_a_second_no_further_than_it_says_and_0_holds_still() {
+        let shaking = |far| Effects {
+            shake: Some(far),
+            ..Effects::NONE
+        };
+        for words in ["", "o7"] {
+            let mut player = Player::default();
+            let one = drawing();
+            let mut at = |now| seen(&mut player, (words, one, shaking(3.0)), true, now);
+            let mut places = Vec::new();
+            for step in 0..24 {
+                let (layer, moving) = at((f64::from(step) + 0.25) / 24.0);
+                let offset = layer.motion.offset;
+                assert!(moving && offset.abs().max_elem() <= 3.0, "{offset:?}");
+                let (same, _) = at((f64::from(step) + 0.75) / 24.0);
+                assert_eq!(same.motion.offset, offset, "still between jumps");
+                assert!(!places.contains(&offset), "a new place each time");
+                places.push(offset);
+            }
+            let (still, moving) = seen(&mut player, (words, one, shaking(0.0)), true, 2.0);
+            assert_eq!((still.motion.offset, moving), (Vec2::ZERO, false));
+        }
+        assert_ne!(shake(3.0, 1.0, 0), shake(3.0, 1.0, 1), "each its own way");
+    }
+
+    #[test]
+    fn long_lines_go_by_at_the_speed_only_while_the_window_has_one() {
+        let effects = Effects {
+            scroll: Some(60.0),
+            ..Effects::NONE
+        };
+        let mut text = picture("A long line", drawing(), effects);
+        let Primitive::Text { letters, .. } = &mut text.layers[0].primitive else {
+            panic!("not text");
+        };
+        letters.scroll = Some(LineScroll {
+            left: 0.0,
+            right: 300.0,
+            room: 300.0,
+            distance: 0.0,
+        });
+        let mut player = Player::default();
+        let mut at = |long_lines, now| {
+            player.lines_go_by(long_lines);
+            let moving = player.play(&mut text, now);
+            let Primitive::Text { letters, .. } = &text.layers[0].primitive else {
+                panic!("not text");
+            };
+            (letters.scroll.unwrap().distance, moving)
+        };
+        assert_eq!(at(false, 0.0), (0.0, false), "nothing moves while they fit");
+        assert_eq!(at(true, 5.0), (0.0, true), "it starts outside");
+        assert_eq!(at(true, 5.5), (30.0, true));
+        assert_eq!(at(false, 6.0), (0.0, false));
+    }
+
+    #[test]
+    fn the_nearest_slide_is_taken_with_its_side_and_a_later_one_may_add_leaving() {
+        let mut nearer = Kinesis::new("Near");
+        nearer.set_in_synapse(FIELD_SLIDE_IN, true);
+        nearer.slide_from = SlideFrom::Top;
+        let mut later = Kinesis::new("Far");
+        for name in [
+            FIELD_SLIDE_IN,
+            FIELD_LEAVE_SAME_WAY,
+            FIELD_SHAKE,
+            FIELD_SCROLL_LONG,
+        ] {
+            later.set_in_synapse(name, true);
+        }
+        later.slide_in = 9.0;
+        let own = |kinesis: &Kinesis, from| Effects::of(kinesis, |_| None, from);
+        let both = own(&nearer, None).or(own(&later, None));
+        let slide = SlideIn {
+            seconds: 0.5,
+            from: SlideFrom::Top,
+        };
+        assert_eq!(both.slide_in, Some(slide));
+        assert!(both.leaves);
+        assert_eq!((both.shake, both.scroll), (Some(2.0), Some(60.0)));
+        let driven = own(&nearer, Some(SlideFrom::Bottom)).slide_in.unwrap();
+        assert_eq!(driven.from, SlideFrom::Bottom);
     }
 }

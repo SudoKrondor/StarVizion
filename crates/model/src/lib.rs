@@ -66,9 +66,10 @@ pub use graph::{
 };
 pub use id::{EngramId, GliaId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
 pub use kinesis::{
-    FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
-    FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED,
-    KINESIS_EFFECTS, KINESIS_PROPERTIES, Kinesis, Units, effect_of_second,
+    FIELD_FADE_IN, FIELD_LEAVE_SAME_WAY, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X,
+    FIELD_POSITION_Y, FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE,
+    FIELD_SLIDE_FROM, FIELD_SLIDE_IN, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED,
+    KINESIS_EFFECTS, KINESIS_PROPERTIES, Kinesis, SlideFrom, Units, effect_of_second,
 };
 pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};

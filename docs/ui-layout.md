@@ -421,6 +421,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
   (px) and, under it, Wave speed (per s). Each value always shows, grey until its In Synapse switch is on, which turns the
   effect on, so the node never changes length. Wave speed's switch is grey until Wave is on, and says so when hovered.
   Typewriter's name says "Works on text only" when hovered. Each section has a line under it saying what it is for.
+  *Refactor slice 12, 2026-12-27:* under Fade in come Slide in (s), under it Slide from with the buttons L, R, T and B, and Leave
+  same way, which has only its switch; under Wave speed come Shake (px) and Scroll long (px/s), for text only. Slide from waits for
+  Slide in as Wave speed does for Wave. Its row on a Synapse has the same four buttons until a formula drives it.
 - Each number has its In Synapse switch, and the sections fold, as on an Engram's node. Selected Node shows the same rows.
 - **A second Kinesis** let go on a Synapse asks "This Synapse already has a Kinesis. Reset it to defaults?", Yes or No. Escape is No.
 

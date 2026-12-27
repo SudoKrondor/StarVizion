@@ -422,7 +422,15 @@ mod tests {
     fn an_effects_switch_turns_it_on_its_value_is_grey_until_then_and_the_node_keeps_its_length() {
         let mut plugged = Plugged::new();
         let before = plugged.height();
-        for field in ["Typewriter", "FadeIn", "Wave", "WaveSpeed"] {
+        for field in [
+            "Typewriter",
+            "FadeIn",
+            "SlideIn",
+            "Wave",
+            "WaveSpeed",
+            "Shake",
+            "ScrollLong",
+        ] {
             assert!(!plugged.enabled(field), "{field} is grey");
         }
         assert!(plugged.enabled("Rotation"), "not an effect");
@@ -460,6 +468,48 @@ mod tests {
 
         plugged.switch("Wave");
         assert!(!speed_on(&plugged), "off with Wave");
+    }
+
+    #[test]
+    fn slide_from_is_picked_on_the_kinesis_or_on_its_row() {
+        let mut plugged = Plugged::new();
+        let before = plugged.height();
+        let side = |plugged: &Plugged| plugged.kinesis(plugged.first).option("SlideFrom");
+        let first = plugged.kinesis(plugged.first);
+        plugged.click(ids::side(&first, Place::Node, "Right"));
+        assert_eq!(side(&plugged), Some("Left"), "grey while Slide in is off");
+
+        plugged.switch("SlideIn");
+        plugged.click(ids::side(&first, Place::Node, "Right"));
+        assert_eq!(side(&plugged), Some("Right"));
+        plugged.switch("SlideFrom");
+        let row = plugged.row("SlideFrom");
+        assert_eq!(row.on_node.unwrap().value, NodeValue::Option("Right"));
+        assert_eq!(row.list.unwrap().now, "Right");
+
+        let vizlet = plugged.bench.document.vizlet.id();
+        let on_row = Id::unique(("row_option", vizlet, plugged.synapse, "SlideFrom"));
+        plugged.click(on_row.with("Top"));
+        assert_eq!(side(&plugged), Some("Top"));
+        assert_eq!(plugged.height(), before, "the same length");
+    }
+
+    #[test]
+    fn leave_same_way_is_a_switch_without_a_row_in_the_synapse() {
+        let mut plugged = Plugged::new();
+        plugged.switch("LeaveSameWay");
+        assert!(plugged.kinesis(plugged.first).in_synapse("LeaveSameWay"));
+        let id = {
+            let NodeKind::Synapse(id) = plugged.graph().node(plugged.synapse).unwrap().kind else {
+                panic!("not a Synapse");
+            };
+            id
+        };
+        let library = &plugged.bench.library;
+        let engrams = synapse_rows::engrams_reaching(plugged.graph(), plugged.synapse, library);
+        let on = synapse_rows::plugged_on(plugged.graph(), plugged.synapse, library);
+        let rows = synapse_rows::property_rows(library.synapse(id).unwrap(), &engrams, on);
+        assert!(rows.iter().all(|row| row.field != "LeaveSameWay"));
     }
 
     #[test]

@@ -43,10 +43,41 @@ impl Layer {
     fn shown_opacity(&self) -> f32 {
         self.opacity * self.motion.fade
     }
+
+    /// Everything it can touch in the window but for sliding, when it fills `bounds` before its
+    /// transform: its shadow too, and as far as it waves and shakes.
+    fn reaches(&self, bounds: Rect) -> Rect {
+        if !bounds.is_finite() {
+            return bounds;
+        }
+        let corners = [
+            bounds.left_top(),
+            bounds.right_top(),
+            bounds.right_bottom(),
+            bounds.left_bottom(),
+        ];
+        let corners = corners.map(|corner| match self.transform {
+            Some(transform) => transform.point(corner),
+            None => corner,
+        });
+        let turned = Rect::from_points(&corners);
+        let all = match self.shadow {
+            Some(shadow) => turned.union(turned.translate(shadow.offset)),
+            None => turned,
+        };
+        let wave = match &self.primitive {
+            Primitive::Text { letters, .. } => letters.wave.map_or(0.0, |wave| wave.height.abs()),
+            _ => 0.0,
+        };
+        all.expand2(self.motion.offset.abs() + Vec2::splat(wave + SOFT_EDGE))
+    }
 }
 
-/// What a Kinesis's effects do to a whole layer in one frame (D69): a shape's Fade in and Wave. A
-/// Text's are its [`Letters`].
+/// How far the soft edge of what is drawn may reach past it, in points.
+const SOFT_EDGE: f32 = 2.0;
+
+/// What a Kinesis's effects do to a whole layer in one frame (D69): Slide in and Shake, and a
+/// shape's Fade in and Wave. A Text's are its [`Letters`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     /// How far it is moved, in window coordinates, after it is turned and placed, so it may go
@@ -54,6 +85,44 @@ pub struct Motion {
     pub offset: Vec2,
     /// 0 (not there yet) to 1 (wholly faded in), multiplied into its opacity.
     pub fade: f32,
+    /// How far it still is from having slid in; `None`: it is in its place.
+    pub slide: Option<Slide>,
+}
+
+/// A layer on its way in from outside the window, or out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slide {
+    pub side: Side,
+    /// 1 (just outside the window) to 0 (in its place).
+    pub away: f32,
+    /// The window's size.
+    pub window: Vec2,
+}
+
+/// A side of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Slide {
+    /// How far a layer whose drawing fills `drawn` in its place is moved.
+    fn offset(self, drawn: Rect) -> Vec2 {
+        // WHY: a layer that draws nothing has no bounds, and there is nothing to move.
+        if !drawn.is_finite() {
+            return Vec2::ZERO;
+        }
+        let outside = match self.side {
+            Side::Left => Vec2::new(-drawn.right().max(0.0), 0.0),
+            Side::Right => Vec2::new((self.window.x - drawn.left()).max(0.0), 0.0),
+            Side::Top => Vec2::new(0.0, -drawn.bottom().max(0.0)),
+            Side::Bottom => Vec2::new(0.0, (self.window.y - drawn.top()).max(0.0)),
+        };
+        outside * self.away
+    }
 }
 
 impl Motion {
@@ -61,6 +130,7 @@ impl Motion {
     pub const NONE: Motion = Motion {
         offset: Vec2::ZERO,
         fade: 1.0,
+        slide: None,
     };
 }
 
@@ -76,6 +146,30 @@ pub struct Letters {
     pub arriving: Option<Arriving>,
     /// How they go up and down; `None`: they hold still.
     pub wave: Option<LetterWave>,
+    /// How lines too long for their room go by; `None`: every line stays where it is.
+    pub scroll: Option<LineScroll>,
+}
+
+/// Lines too long for their room, each going by from the right to the left of the window and round
+/// again. A line that fits stays where it is. The places are along the line, in the coordinates of
+/// the Text's anchor, before its transform.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineScroll {
+    /// The window's left and right edges.
+    pub left: f32,
+    pub right: f32,
+    /// The widest a line may be and stay still.
+    pub room: f32,
+    /// How far the lines have gone by, all rounds together. At 0 they are just outside, on the right.
+    pub distance: f64,
+}
+
+impl LineScroll {
+    /// Where the left end of a line `width` wide is now.
+    fn line_at(self, width: f32) -> f32 {
+        let round = f64::from(self.right - self.left + width);
+        self.right - self.distance.rem_euclid(round) as f32
+    }
 }
 
 /// Letters that come in one after another.
@@ -102,7 +196,7 @@ const WAVE_LAG: f32 = 0.55;
 
 impl Letters {
     fn is_plain(&self) -> bool {
-        self.arriving.is_none() && self.wave.is_none()
+        self.arriving.is_none() && self.wave.is_none() && self.scroll.is_none()
     }
 
     /// How much of the letter at `index` shows: 0 (none) to 1.
@@ -235,16 +329,26 @@ pub enum Paint {
 }
 
 /// Draws `layer` with `painter`, its shadow first. `face_of` says which face draws a Text's font
-/// in the painter's fonts.
-pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) {
-    if layer.transform.is_some_and(Transform::is_flat) {
-        return;
+/// in the painter's fonts. Returns whether a line of it is too long for its room and goes by
+/// ([`LineScroll`]), which only laying it out can tell.
+pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) -> bool {
+    if layer.transform.is_some_and(Transform::is_flat) || layer.shown_opacity() <= 0.0 {
+        return false;
     }
     if let Primitive::Text { .. } = &layer.primitive {
-        paint_text(painter, layer, face_of);
-        return;
+        return paint_text(painter, layer, face_of);
     }
+    paint_shape(painter, layer);
+    false
+}
+
+/// Draws any `layer` but a Text, its shadow first.
+fn paint_shape(painter: &Painter, layer: &Layer) {
     let detail = layer.transform.map_or(1.0, Transform::detail);
+    let slid = (layer.motion.slide).map_or(Vec2::ZERO, |slide| {
+        slide.offset(layer.reaches(shape_bounds(layer, detail)))
+    });
+    let offset = layer.motion.offset + slid;
     if let Some(shadow) = layer.shadow {
         let color = faded(shadow.color, layer.shown_opacity());
         let mut shapes = body(&layer.primitive, layer.filled, color, detail);
@@ -256,21 +360,33 @@ pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Fa
             transform.apply(&mut behind);
         }
         // WHY: moved last, so the shadow falls the same way however its shape is turned.
-        behind.translate(shadow.offset + layer.motion.offset);
+        behind.translate(shadow.offset + offset);
         painter.add(Shape::mesh(behind));
     }
-    paint_shapes(painter, layer, &layer.paint, |color| {
+    paint_shapes(painter, layer, (&layer.paint, offset), |color| {
         body(&layer.primitive, layer.filled, color, detail)
     });
     if let Some(outline) = &layer.outline {
-        paint_shapes(painter, layer, &outline.paint, |color| {
+        paint_shapes(painter, layer, (&outline.paint, offset), |color| {
             edge(&layer.primitive, outline, color, detail)
         });
     }
 }
 
-/// Draws `layer`'s Text, its shadow first; nothing for any other primitive.
-fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) {
+/// What a `layer` that is not a Text fills, before its transform and without its shadow.
+fn shape_bounds(layer: &Layer, detail: f32) -> Rect {
+    let color = Color32::WHITE;
+    let mut shapes = body(&layer.primitive, layer.filled, color, detail);
+    if let Some(outline) = &layer.outline {
+        shapes.extend(edge(&layer.primitive, outline, color, detail));
+    }
+    let bounds = shapes.iter().map(Shape::visual_bounding_rect);
+    bounds.fold(Rect::NOTHING, Rect::union)
+}
+
+/// Draws `layer`'s Text, its shadow first; nothing for any other primitive. Returns whether a line of
+/// it goes by.
+fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) -> bool {
     let Primitive::Text {
         anchor,
         alignment,
@@ -281,11 +397,11 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         wrap,
     } = &layer.primitive
     else {
-        return;
+        return false;
     };
     // WHY: egui cannot lay out text at size 0 or below; such a Text draws nothing.
     if *size <= 0.0 {
-        return;
+        return false;
     }
     let face = face_of(font);
     let detail = (layer.transform).map_or(1.0, |transform| text_detail(transform.detail(), *size));
@@ -304,30 +420,51 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         alignment: *alignment,
         transform: layer.transform,
         detail,
-        offset: layer.motion.offset,
+        offset: Vec2::ZERO,
         bold: face.fake_bold.then(|| bold_offset(*size)),
     };
+    let corner_of = |galley: &Galley| at.corner(galley);
     let laid_out = |color| {
         let galley = painter.layout_job(words.job(color));
         if letters.is_plain() {
-            return galley;
+            return (galley, None);
         }
-        Arc::new(lettered(&galley, letters, detail))
+        let mut lettered = lettered(&galley, letters, detail);
+        let corner = corner_of(&galley).x;
+        let longest = (letters.scroll)
+            .and_then(|scroll| scroll_lines(&mut lettered, scroll, (corner, detail)));
+        (Arc::new(lettered), longest)
     };
-    if let Some(shadow) = layer.shadow {
-        at.offset = shadow.offset + layer.motion.offset;
+    let (galley, longest) = laid_out(color);
+    let slid = (layer.motion.slide).map_or(Vec2::ZERO, |slide| {
+        let mut drawn = at.bounds(&galley);
+        if let (Some(longest), Some(scroll)) = (longest, letters.scroll) {
+            // WHY: wherever a line going by is now, so sliding does not jump as it goes.
+            drawn.min.x = drawn.min.x.min(scroll.left - longest);
+            drawn.max.x = drawn.max.x.max(scroll.right + longest);
+        }
+        slide.offset(layer.reaches(drawn))
+    });
+    let offset = layer.motion.offset + slid;
+    let shadow = layer.shadow.map(|shadow| {
         let color = faded(shadow.color, layer.shown_opacity());
-        at.paint(painter, &laid_out(color));
-        at.offset = layer.motion.offset;
+        (shadow.offset + offset, laid_out(color).0)
+    });
+    if let Some((offset, galley)) = shadow {
+        at.offset = offset;
+        at.paint(painter, &galley);
     }
-    at.paint(painter, &laid_out(color));
+    at.offset = offset;
+    at.paint(painter, &galley);
+    longest.is_some()
 }
 
-/// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and transform.
+/// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and transform, moved
+/// by `offset`.
 fn paint_shapes(
     painter: &Painter,
     layer: &Layer,
-    paint: &Paint,
+    (paint, offset): (&Paint, Vec2),
     shapes: impl Fn(Color32) -> Vec<Shape>,
 ) {
     let mut drawn = shapes(faded(paint.shape_color(), layer.shown_opacity()));
@@ -335,7 +472,6 @@ fn paint_shapes(
         return;
     }
     let detail = layer.transform.map_or(1.0, Transform::detail);
-    let offset = layer.motion.offset;
     let mut mesh = match (paint, layer.transform) {
         (Paint::Solid(_), None) => {
             for shape in &mut drawn {
@@ -444,6 +580,30 @@ fn lettered(galley: &Galley, letters: &Letters, detail: f32) -> Galley {
     lettered
 }
 
+/// Moves each line of `galley` too long for its room to where `scroll` has it now, and gives the
+/// width of the longest of them; `None` if every line fits. The galley's left edge is at `corner`,
+/// and it is laid out `detail` times as big as it is drawn.
+fn scroll_lines(
+    galley: &mut Galley,
+    scroll: LineScroll,
+    (corner, detail): (f32, f32),
+) -> Option<f32> {
+    let mut longest: Option<f32> = None;
+    galley.mesh_bounds = Rect::NOTHING;
+    for row in &mut galley.rows {
+        let line = row.rect();
+        let width = line.width() / detail;
+        if width > scroll.room {
+            let left = corner + line.left() / detail;
+            row.pos.x += (scroll.line_at(width) - left) * detail;
+            longest = Some(longest.map_or(width, |longest| longest.max(width)));
+        }
+        let drawn = row.row.visuals.mesh_bounds;
+        galley.mesh_bounds |= drawn.translate(row.pos.to_vec2());
+    }
+    longest
+}
+
 /// Where a Text's laid-out words go: at `anchor` by `alignment`, transformed, moved by `offset`,
 /// and drawn again `bold` points to the right when bold is faked.
 struct Placed {
@@ -458,14 +618,28 @@ struct Placed {
 
 impl Placed {
     fn paint(&self, painter: &Painter, galley: &Arc<Galley>) {
-        // WHY: aligned lines are laid out around x = 0 (centred) or left of it (right), so the
-        // galley's own corner is taken off where its box goes.
-        let size = galley.size() / self.detail;
-        let corner = self.alignment.anchor_size(self.anchor, size).min
-            - galley.rect.min.to_vec2() / self.detail;
+        let corner = self.corner(galley);
         for nudge in std::iter::once(0.0).chain(self.bold) {
             painter.add(self.words(corner + Vec2::new(nudge, 0.0), galley));
         }
+    }
+
+    /// Where the point 0, 0 of `galley` goes before the transform.
+    fn corner(&self, galley: &Galley) -> Pos2 {
+        // WHY: aligned lines are laid out around x = 0 (centred) or left of it (right), so the
+        // galley's own corner is taken off where its box goes.
+        let size = galley.size() / self.detail;
+        self.alignment.anchor_size(self.anchor, size).min - galley.rect.min.to_vec2() / self.detail
+    }
+
+    /// What the words of `galley` fill, before the transform.
+    fn bounds(&self, galley: &Galley) -> Rect {
+        let corner = self.corner(galley);
+        let place = |point: Pos2| corner + point.to_vec2() / self.detail;
+        let words = galley.rect.union(galley.mesh_bounds);
+        let mut bounds = Rect::from_min_max(place(words.min), place(words.max));
+        bounds.max.x += self.bold.unwrap_or(0.0);
+        bounds
     }
 
     /// `galley` with its corner at `corner` before the transform.
@@ -1161,6 +1335,7 @@ mod tests {
             kept,
             arriving: Some(Arriving { reached, soft: 0.0 }),
             wave: None,
+            ..Letters::default()
         };
         let (plain, shown) = letters_of("o7 Cmdr ✓", typed(0, 3.0), f32::INFINITY);
         let alphas: String = shown
@@ -1198,6 +1373,7 @@ mod tests {
                 height: 4.0,
                 phase: std::f32::consts::FRAC_PI_2,
             }),
+            scroll: None,
         };
         let alphas = [0, 1, 2, 3].map(|index| letters.alpha(index));
         assert_eq!(
@@ -1219,7 +1395,7 @@ mod tests {
             let typed = Letters {
                 kept: 0,
                 arriving: Some(Arriving { reached, soft: 0.0 }),
-                wave: None,
+                ..Letters::default()
             };
             let (_, shown) = letters_of("aaaa bbbb cccc", typed, 40.0);
             shown.iter().find(|g| g.1 == 0).map(|g| g.0)
@@ -1308,6 +1484,7 @@ mod tests {
         dot.motion = Motion {
             offset: Vec2::new(0.0, -4.0),
             fade: 0.5,
+            slide: None,
         };
         let drawn = painted(&dot);
         let [Shape::Mesh(behind), Shape::Ellipse(front)] = drawn.as_slice() else {
@@ -1321,6 +1498,161 @@ mod tests {
         assert_eq!(darkest, Some(half_black.a()));
         assert_eq!(front.center, Pos2::new(10.0, 16.0));
         assert_eq!(front.fill, GREEN.gamma_multiply(0.5));
+    }
+
+    fn slid(side: Side, away: f32) -> Motion {
+        Motion {
+            slide: Some(Slide {
+                side,
+                away,
+                window: Vec2::new(300.0, 200.0),
+            }),
+            ..Motion::NONE
+        }
+    }
+
+    /// A Text at the middle of a 300 × 200 window.
+    fn words(content: &str, letters: Letters, wrap: f32) -> Layer {
+        let text = Primitive::Text {
+            anchor: Pos2::new(150.0, 100.0),
+            alignment: Align2::CENTER_CENTER,
+            content: content.to_owned(),
+            size: 16.0,
+            font: TextFont::default(),
+            letters,
+            wrap,
+        };
+        layer(text, 1.0)
+    }
+
+    /// Everything `layer` draws in the window, its shadow too.
+    fn drawn_in(layer: &Layer) -> Rect {
+        let shapes = painted(layer);
+        assert!(!shapes.is_empty(), "it is drawn");
+        let bounds = shapes.iter().map(Shape::visual_bounding_rect);
+        bounds.fold(Rect::NOTHING, Rect::union)
+    }
+
+    #[test]
+    fn a_slide_starts_wholly_outside_the_window_on_its_side_and_ends_in_place() {
+        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 200.0));
+        let square = Primitive::Rectangle {
+            rect: Rect::from_min_max(Pos2::new(250.0, 20.0), Pos2::new(290.0, 60.0)),
+            corner_radius: 0.0,
+        };
+        let turned = Transform::turned(1.0, Pos2::new(250.0, 20.0));
+        let shape = Layer {
+            transform: Some(turned),
+            ..layer(square, 1.0)
+        };
+        let text = words("Fuel low, land soon", Letters::default(), 80.0);
+        for mut drawing in [shape, text] {
+            drawing.shadow = Some(Shadow {
+                offset: Vec2::new(-9.0, 7.0),
+                color: Color32::BLACK,
+            });
+            let place = drawn_in(&drawing);
+            for side in [Side::Left, Side::Right, Side::Top, Side::Bottom] {
+                drawing.motion = slid(side, 1.0);
+                let start = drawn_in(&drawing);
+                assert!(!window.intersects(start), "{side:?}: {start:?}");
+                drawing.motion = slid(side, 0.5);
+                let halfway = drawn_in(&drawing).center();
+                let middle = start.center().lerp(place.center(), 0.5);
+                assert!(halfway.distance(middle) < 1.0, "{side:?}");
+                drawing.motion = slid(side, 0.0);
+                let end = drawn_in(&drawing).center();
+                assert!(end.distance(place.center()) < 0.01, "{side:?}");
+            }
+        }
+    }
+
+    /// The lines of the only Text `layer` draws, each with where its left end is.
+    fn lines(layer: &Layer) -> Vec<(String, f32)> {
+        let drawn = painted(layer);
+        let [Shape::Text(text)] = drawn.as_slice() else {
+            panic!("not one text: {drawn:?}");
+        };
+        let rows = text.galley.rows.iter();
+        rows.map(|row| (row.row.text(), text.pos.x + row.pos.x))
+            .collect()
+    }
+
+    #[test]
+    fn a_text_sliding_past_the_edge_keeps_its_line_breaks() {
+        let mut text = words("Fuel low, land soon", Letters::default(), 80.0);
+        let breaks = |layer: &Layer| {
+            let lines = lines(layer).into_iter();
+            lines.map(|line| line.0).collect::<Vec<_>>()
+        };
+        let still = breaks(&text);
+        assert!(still.len() > 1, "{still:?}");
+        for away in [1.0, 0.4, 0.05] {
+            text.motion = slid(Side::Right, away);
+            assert_eq!(breaks(&text), still, "{away}");
+        }
+    }
+
+    fn going_by(distance: f64) -> Letters {
+        Letters {
+            scroll: Some(LineScroll {
+                left: 0.0,
+                right: 300.0,
+                room: 300.0,
+                distance,
+            }),
+            ..Letters::default()
+        }
+    }
+
+    /// Paints `layer` and says whether a line of it goes by.
+    fn goes_by(layer: &Layer) -> bool {
+        let context = eframe::egui::Context::default();
+        let mut goes_by = false;
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
+            goes_by = paint(ui.painter(), layer, &Face::bundled);
+        });
+        output.textures_delta.clear();
+        goes_by
+    }
+
+    #[test]
+    fn only_a_line_too_long_for_its_room_goes_by_from_right_to_left_and_round() {
+        let long = "A line far too long for a window of three hundred points to hold at once";
+        let content = format!("Short\n{long}");
+        let at = |distance| lines(&words(&content, going_by(distance), f32::INFINITY));
+        let start = at(0.0);
+        assert_eq!(start.len(), 2, "it does not wrap");
+        assert!((start[1].1 - 300.0).abs() < 1.0, "just outside: {start:?}");
+        let later = at(120.0);
+        assert_eq!(later[0], start[0], "the short line stays");
+        assert!((later[1].1 - 180.0).abs() < 1.0, "{later:?}");
+
+        let still = lines(&words(long, Letters::default(), f32::INFINITY));
+        let width = 2.0 * (150.0 - still[0].1);
+        let round = at(f64::from(width) + 300.0 + 120.0);
+        assert!((round[1].1 - 180.0).abs() < 2.0, "round again: {round:?}");
+
+        assert!(goes_by(&words(&content, going_by(5.0), f32::INFINITY)));
+        assert!(!goes_by(&words("Short", going_by(5.0), f32::INFINITY)));
+        assert!(!goes_by(&words(
+            &content,
+            Letters::default(),
+            f32::INFINITY
+        )));
+    }
+
+    #[test]
+    fn a_line_going_by_slides_in_from_outside_too() {
+        let long = "A line far too long for a window of three hundred points to hold at once";
+        let mut text = words(long, going_by(200.0), f32::INFINITY);
+        for side in [Side::Left, Side::Right] {
+            text.motion = slid(side, 1.0);
+            let (_, left) = lines(&text)[0];
+            let drawn = drawn_in(&text);
+            let outside = drawn.right() <= 0.0 || left >= 300.0;
+            assert!(outside, "{side:?}: {drawn:?}");
+        }
     }
 
     #[test]

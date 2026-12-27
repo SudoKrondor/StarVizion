@@ -68,7 +68,7 @@ pub struct PropertyRow {
 pub struct ListRow {
     /// Its options, as a formula names them.
     pub options: &'static [&'static str],
-    /// The option of the first Engram it changes, where Off starts.
+    /// The option of the first Engram it changes, or of the Kinesis, where Off starts.
     pub now: &'static str,
     /// While its first Signal is a button with the formula StarVizion made for it: the two
     /// options that button picks between.
@@ -154,11 +154,13 @@ pub struct OnNode {
     pub value: NodeValue,
 }
 
-/// A value on a Kinesis or a Glia: a number, or a colour such as the shadow's.
+/// A value on a Kinesis or a Glia: a number, a colour such as the shadow's, or an option picked from
+/// a list, such as Slide from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NodeValue {
     Number(f64),
     Colour(Rgba),
+    Option(&'static str),
 }
 
 /// Which node a row's own number is on.
@@ -306,6 +308,7 @@ fn row(
         options,
         now: (taking.iter())
             .find_map(|engram| engram.option(field))
+            .or_else(|| plugged.option(field))
             .unwrap_or(options[0]),
         picks: made.and_then(|made| made.picks),
     });
@@ -335,12 +338,13 @@ fn row(
 /// The number the Kinesis or the Glia of `plugged` has for `field`, if one has it.
 fn on_node(field: &str, plugged: PluggedNodes) -> Option<OnNode> {
     if let Some(kinesis) = plugged.kinesis
-        && let Some(value) = kinesis.value(field)
+        && let Some(value) = (kinesis.value(field).map(NodeValue::Number))
+            .or_else(|| kinesis.option(field).map(NodeValue::Option))
     {
         return Some(OnNode {
             of: NodeOf::Kinesis,
             name: kinesis.name.clone(),
-            value: NodeValue::Number(value),
+            value,
         });
     }
     let glia = plugged.glia?;

@@ -11,9 +11,10 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, GLIA_PROPERTIES, Glia, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint,
-    PluginNode, Port, Rgba, SignalKind, Slots, Synapse, Vizlet,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, FIELD_LEAVE_SAME_WAY,
+    GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode,
+    NeuroNodeMode, NodeId, NodeKind, Paint, PluginNode, Port, Rgba, SignalKind, Slots, Synapse,
+    Vizlet,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -462,7 +463,11 @@ fn kinesis_slots(
         let switched_on = |kinesis: &&mut Kinesis| kinesis.in_synapse(name);
         kinesis.as_ref().is_some_and(switched_on) || slots.formula(name).is_some()
     };
-    let names: Vec<&str> = KINESIS_PROPERTIES.into_iter().filter(is_shown).collect();
+    let names: Vec<&str> = (KINESIS_PROPERTIES.into_iter())
+        // WHY: it is only a switch, so there is nothing to type.
+        .filter(|name| *name != FIELD_LEAVE_SAME_WAY)
+        .filter(is_shown)
+        .collect();
     if names.is_empty() {
         return;
     }

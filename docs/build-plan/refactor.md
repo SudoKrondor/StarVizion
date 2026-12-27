@@ -183,6 +183,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/point_handles.rs` | `Dragged`, `bend_id`: the diamond of each stretch, dragged to bend it; a point put on a stretch follows its curve | 23d |
 | `crates/starvizion/src/engram_starcalc.rs` | `Bend3 = 10` and `Break` lines of a Path, and the BENDS AND BREAKS pieces | 23d |
 
+| `crates/model/src/kinesis.rs`, `database/upgrades/0019__kinesis_effects_second.sql` | `Kinesis::slide_in`, `slide_from`, `shake`, `scroll_long`; `SlideFrom`, a list of four; `has`, `option`, `set_option`; `FIELD_LEAVE_SAME_WAY`, only a switch. `list_options` knows `SlideFrom` | 12 |
+| `crates/render/src/layer.rs` | `Slide`, `Side`, `Motion::slide`: a layer moved from outside the window by what it really draws; `LineScroll`, `Letters::scroll`: the lines too long for their room; `paint` says whether there is one | 12 |
+| `crates/starvizion/src/effects.rs` | `SlideIn`, `Effects::leaves`, `shake`, `scroll`; `Stage`: a drawing there, leaving or gone; `Playing::here`; `Player::lines_go_by` | 12 |
+| `crates/starvizion/src/vizlet_windows.rs`, `runtime.rs` | `VizletWindows::lines_go_by`, `Runtime::lines_go_by`: the window says a line is too long, and the main window is woken only when that changes | 12 |
+| `crates/starvizion/src/kinesis_rows.rs`, `synapse_rows.rs` | `side_buttons`: L, R, T and B on the node and the row; `NodeValue::Option` | 12 |
+
 ## Open questions
 
 None. Alan answered the last ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
@@ -228,6 +234,45 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 12 built. Krondor approved the sources and nine picks. fmt, clippy and all tests pass. Nobody has looked at the
+  effects on a screen: they were only tried by tests.
+  - **Tell Alan before he starts this build:** the database is upgraded (0019, four new columns), and an older build cannot open it
+    afterwards. No Kinesis has a new effect on.
+  - Decided: "How the second set of effects is built" under [D69](../DECISIONS.md#d69-kinesis-placing-and-moving), all **(ours)** for Alan to
+    change, and a line in D57; `ui-layout.md`, `vizlet-and-node-system.md`, `signals-and-synapses.md` and
+    `starcalc-expression-engine.md` follow it. One detail differs from the approved pick: a line goes by when it does not fit
+    its **box**, not only when it is wider than the window, so a text off its centre is not cut off.
+  - "Done when", by tests: alone and together, on a shape and on text (`effects.rs`: `a_shape_and_a_text_slide_in_…`,
+    `a_shape_leaves_as_it_came_…`, `a_text_untypes_…`, `a_shake_jumps_…`, `long_lines_go_by_…`); leaving when Visible goes off, and
+    staying until it has left (`runtime.rs`: `drawings_leave_when_visible_goes_off_and_stay_until_they_have_left`); a plugin item's
+    end as words that become empty (`vizlet_picture.rs`: `one_that_leaves_as_it_came_…`, with `a_text_untypes_…`), **not** with a real
+    chat line; Slide in starting outside on each side, turned and with a shadow (`layer.rs`:
+    `a_slide_starts_wholly_outside_the_window_…`).
+  - "Must keep working", how each was checked: slice 11's effects, by its tests, unchanged but for the new fields; no new wrapping
+    while sliding (`a_text_sliding_past_the_edge_keeps_its_line_breaks`); a hidden NeuroNode gone at once, in the test of leaving.
+    A Vizlet switched off still closes its window at once: that code did not change, and no test was added.
+  - **The ways to play, not checked yet:** Linux and OBS (Krondor), Windows, OBS and VR (Alan). **To check:** a Slide in, a Shake and a
+    long line run smoothly while the game has focus.
+  - **Changed tests:** `kinesis.rs`'s two on every property skip Slide from and Leave same way, which are no numbers; the database
+    tests' `BEFORE_PLUGINS` and the one on layout 14 also take 0019 back, and `with_a_kinesis` switches the new effects on; the test
+    bench of node sizes folds TRANSFORM on its Kinesis, which with every row is now taller than its screen. None was removed.
+  - **Also changed:** a Kinesis's node can be made no narrower than 274, not 250, as "Leave same way" and "letters/s" need it. Its usual
+    width stays 288.
+  - **Known limits:** a Wave now counts from when the drawing appeared, also when words carry on, so it does not jump. Whether a line is
+    too long is known per window, one frame late: the first frame shows it just outside, so nothing flashes. When words carry on in
+    one text while another in the same window already goes by, a line that has just become too long can start partway. A still of a
+    Vizlet leaves out what is on its way out, and shows a long line cut off at the window's edge.
+  - **For slice 20 (Copies):** `Drawing` tells two drawings of one Engram apart by `nth`, which copies will need too; Shake goes by the
+    layer's number, so each copy would shake its own way.
+  - **For slice 21 (Chat history):** a message that leaves does so only when the whole text becomes empty. One line of a history leaving
+    by itself is not built.
+  - **For slice 25 (Synapse editor):** a preview that draws with `render::paint` has to hand what it returns to `Player::lines_go_by`, or
+    long lines stand still outside it.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the new lines on the Kinesis's node and in Selected Node, in each
+    theme, grey and then not; Slide from on the node and on the Synapse's row; `Visible = Fire` with Slide in and Leave same way,
+    also let go halfway; a chat line with Typewriter, Slide in and Leave same way, with Try chat line; a long text with Scroll long,
+    then with a Wrap Width; Undo of each; the bottom bar's counters at 0 once everything is still.
 
 - 2026-12-27, slice 23e built, as Alan simplified it. Krondor approved the sources, and that the preview says how large it shows the
   Engram. fmt, clippy and all tests pass. Nobody has looked at the preview on a screen.
@@ -1513,7 +1558,7 @@ code.
 **Done when:** the node is the same length with effects on and off, a value is grey until its switch is on, a Wave whose height is 0 does not move or redraw, a button starts and stops it through a formula, all three run together on one text, they replay when the words change, and nothing keeps redrawing once they finish, apart from Wave. **To check on screen, in all the ways to play:** a Wave and a Fade in run smoothly while the game has focus.
 **Depends on:** 9, 10.
 
-#### 12. Kinesis effects, second set: **next**
+#### 12. Kinesis effects, second set: **built** 2026-12-27, to be checked by hand
 
 **Produces:** Slide in, Leave the same way, Shake, Scroll long lines.
 **Removes or replaces:** Nothing.
@@ -1629,7 +1674,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** each works alone and with a glow, and an idle Vizlet with no pulse does not redraw. **To check on screen, in all the ways to play:** a blend mode, a tint and a pulse look right. A blend mode blends only with what is in the same Vizlet, and never with the game behind it **(ours)**.
 **Depends on:** 16, 18.
 
-#### 20. Copies and the Multiplier: todo
+#### 20. Copies and the Multiplier: **next**
 
 **Today:** not built. `Plan-Synapse-Copies.md` describes an older design and must not be built.
 **Produces:** the Copies switch and the Multiplier box on the Synapse, as in 1.4; the count lines, the six words and `spread()` in StarCalc; `OffsetX` and `OffsetY`; an Engram's new name following in the box; a clear message with its line number for a mistake, more than 100 copies included. It copies Engrams only.

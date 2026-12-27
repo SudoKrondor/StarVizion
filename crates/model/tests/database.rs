@@ -116,12 +116,22 @@ fn everything() -> WholeVizlet {
 fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
     let mut kinesis = Kinesis::new("Swing");
     for (name, number) in KINESIS_PROPERTIES.into_iter().zip(1_u8..) {
-        *kinesis.value_mut(name).unwrap() = f64::from(number) / 4.0;
+        if let Some(value) = kinesis.value_mut(name) {
+            *value = f64::from(number) / 4.0;
+        }
     }
+    kinesis.set_option("SlideFrom", "Top");
     kinesis.y_units = Units::Pixels;
     kinesis.set_in_synapse("PositionX", false);
     kinesis.set_in_synapse("PivotY", true);
-    for effect in ["FadeIn", "Wave", "WaveSpeed"] {
+    for effect in [
+        "FadeIn",
+        "Wave",
+        "WaveSpeed",
+        "SlideIn",
+        "SlideFrom",
+        "LeaveSameWay",
+    ] {
         kinesis.set_in_synapse(effect, true);
     }
     let at = GraphPosition { x: 1.0, y: 2.0 };
@@ -442,6 +452,11 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE kineses DROP COLUMN slide_in;
+    ALTER TABLE kineses DROP COLUMN slide_from;
+    ALTER TABLE kineses DROP COLUMN shake;
+    ALTER TABLE kineses DROP COLUMN scroll_long;
+    DELETE FROM upgrades WHERE name = '0019__kinesis_effects_second';
     ALTER TABLE engrams ADD COLUMN shadow_x REAL;
     ALTER TABLE engrams ADD COLUMN shadow_y REAL;
     ALTER TABLE engrams ADD COLUMN shadow_colour TEXT;
@@ -767,6 +782,11 @@ fn a_text_of_layout_14_loses_its_typewriter_and_still_loads() {
              ALTER TABLE kineses DROP COLUMN fade_in;
              ALTER TABLE kineses DROP COLUMN wave;
              ALTER TABLE kineses DROP COLUMN wave_speed;
+             ALTER TABLE kineses DROP COLUMN slide_in;
+             ALTER TABLE kineses DROP COLUMN slide_from;
+             ALTER TABLE kineses DROP COLUMN shake;
+             ALTER TABLE kineses DROP COLUMN scroll_long;
+             DELETE FROM upgrades WHERE name = '0019__kinesis_effects_second';
              DELETE FROM upgrades WHERE name = '0015__kinesis_effects';
              INSERT INTO engram_settings (item_id, node, name, is_on)
                  SELECT item_id, node, 'TypeWriter', 1 FROM engrams;

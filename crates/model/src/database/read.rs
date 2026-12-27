@@ -22,7 +22,7 @@ use crate::{
     NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba,
     RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
     SignalKind, SignalNaming, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId,
-    VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire, effect_of_second,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -654,7 +654,8 @@ impl Place<'_> {
             |row| Ok(row.get::<_, String>(0)?),
         )?;
         let columns = "SELECT x_units, y_units, position_x, position_y, rotation, scale_x, \
-                       scale_y, pivot_x, pivot_y, typewriter, fade_in, wave, wave_speed FROM kineses";
+                       scale_y, pivot_x, pivot_y, typewriter, fade_in, wave, wave_speed, \
+                       slide_in, slide_from, shake, scroll_long FROM kineses";
         let mut kinesis = self.one(columns, "node", |row| {
             Ok(Kinesis {
                 id,
@@ -672,10 +673,17 @@ impl Place<'_> {
                 fade_in: row.get(10)?,
                 wave: row.get(11)?,
                 wave_speed: row.get(12)?,
+                slide_in: row.get(13)?,
+                slide_from: word(row, 14)?,
+                shake: row.get(15)?,
+                scroll_long: row.get(16)?,
                 in_synapse: BTreeSet::new(),
             })
         })?;
-        for property in &in_synapse {
+        // WHY: a second value's switch, as Slide from's, is refused until its effect's is on.
+        let (seconds, effects): (Vec<&String>, Vec<&String>) =
+            (in_synapse.iter()).partition(|property| effect_of_second(property).is_some());
+        for property in effects.into_iter().chain(seconds) {
             kinesis.set_in_synapse(property, true);
         }
         Ok(kinesis)

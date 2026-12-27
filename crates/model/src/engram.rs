@@ -16,8 +16,8 @@ use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
     FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES, KINESIS_PROPERTIES, PRESETS,
-    Preset, Rgba, preset::CUSTOM_PRESET,
+    FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES,
+    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -47,8 +47,8 @@ pub const LIST_PROPERTIES: [&str; 5] = [
     FIELD_LINES_GROW,
 ];
 
-/// The options of the setting picked from a list called `name`, as a formula names them, in the
-/// order its node shows them; `None` for any other name.
+/// The options of the setting picked from a list called `name`, an Engram's or a Kinesis's, as a
+/// formula names them, in the order its node shows them; `None` for any other name.
 pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
         FIELD_OUTLINE_ALIGN => &OutlineAlign::OPTIONS,
@@ -56,6 +56,7 @@ pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
         FIELD_END_CAPS => &EndCaps::OPTIONS,
         FIELD_LINES_ALIGN => &TextAlignment::OPTIONS,
         FIELD_LINES_GROW => &TextGrowth::OPTIONS,
+        FIELD_SLIDE_FROM => &SlideFrom::OPTIONS,
         _ => return None,
     })
 }
@@ -85,6 +86,8 @@ macro_rules! options {
         }
     };
 }
+
+pub(crate) use options;
 
 options!(OutlineAlign {
     Inside = "Inside",

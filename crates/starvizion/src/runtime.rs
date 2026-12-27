@@ -60,7 +60,8 @@ struct Program {
     picture: Option<Picture>,
     /// What the drawings with a Kinesis's effects have done so far.
     player: Player,
-    /// A drawing is still arriving, or a Wave moves it, so the window is drawn every frame.
+    /// A drawing is still arriving or leaving, or an animation moves it, so the window is drawn every
+    /// frame.
     moving: bool,
     /// Why the graph cannot be run at all.
     broken: Option<String>,
@@ -134,6 +135,14 @@ impl Runtime {
             let mut steps = program.steps.iter();
             program.moving || steps.any(|step| step.ticks() || step.waits_on_time(plugins))
         })
+    }
+
+    /// The window of the Vizlet `id` has, or no longer has, a line of text too long for its room: it
+    /// goes by until it has not (Scroll long lines, D69). Only the window knows how long words are.
+    pub fn lines_go_by(&mut self, id: VizletId, long_lines: bool) {
+        if let Some(program) = self.programs.get_mut(&id) {
+            program.player.lines_go_by(long_lines);
+        }
     }
 
     /// What a shown Vizlet's window draws, as of the last update.
@@ -2314,6 +2323,196 @@ mod tests {
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
         assert_eq!(picture.layers[0].motion.fade, 1.0);
         assert!(!bench.ticks(), "faded in, nothing left to draw");
+    }
+
+    /// A button, on a stick of its own, into the input `Fire` of `synapse`.
+    fn wire_button(bench: &mut Bench, synapse: &Synapse, node: NodeId) {
+        let stick = bench.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 1)));
+        let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
+        let fire = synapse.inputs()[0].id();
+        bench.wire((stick, button), (node, Port::Pin(fire)));
+    }
+
+    fn press(bench: &mut Bench, pressed: bool) {
+        bench.signals.apply(InputEvent::SignalChanged {
+            signal: SignalId {
+                device: DeviceKey::new(1),
+                kind: SignalKind::Button,
+                number: NonZeroU16::MIN,
+            },
+            value: SignalValue::Button(pressed),
+        });
+        bench.frame();
+    }
+
+    /// A circle and the text "o7 Cmdr" into a Synapse with `formulas`, which may read the button
+    /// `Fire`, and a Kinesis edited by `edit`, onto one layer. Returns the Synapse's node and the
+    /// layer's.
+    fn dot_and_words(
+        bench: &mut Bench,
+        formulas: &[(&str, &str)],
+        edit: impl FnOnce(&mut Kinesis),
+    ) -> [NodeId; 2] {
+        let mut synapse = changer("Plays");
+        synapse.add_object();
+        synapse.add_input("Fire", ValueType::Boolean);
+        for (field, formula) in formulas {
+            synapse.slots.set_formula(field, Some(formula));
+        }
+        let mut engram = Engram::new(
+            "Words",
+            Preset::named("Text box").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        engram.text_mut().unwrap().content = "o7 Cmdr".to_owned();
+        let words = NodeKind::Engram(engram.id());
+        bench.library.insert_engram(engram);
+        let drawings = [bench.circle(10.0), bench.add(words)];
+        for drawing in drawings {
+            bench.switch_on(drawing, "Visible");
+        }
+        let node = bench.synapse(&synapse);
+        if kinesis_on(&bench.vizlet.graph, node, &bench.library).is_some() {
+            bench.edit_kinesis(node, edit);
+        } else {
+            bench.kinesis(node, edit);
+        }
+        wire_button(bench, &synapse, node);
+        for (drawing, &pin) in drawings.into_iter().zip(synapse.objects()) {
+            bench.wire((drawing, Port::Fixed), (node, Port::Pin(pin)));
+        }
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        [node, layer]
+    }
+
+    fn motions(bench: &Bench) -> Vec<starvizion_render::Motion> {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        picture.layers.iter().map(|layer| layer.motion).collect()
+    }
+
+    #[test]
+    fn drawings_leave_when_visible_goes_off_and_stay_until_they_have_left() {
+        let mut bench = Bench::new();
+        let [_, layer] = dot_and_words(&mut bench, &[("Visible", "Fire")], |kinesis| {
+            kinesis.set_in_synapse("SlideIn", true);
+            kinesis.set_in_synapse("LeaveSameWay", true);
+        });
+        press(&mut bench, false);
+        assert!(motions(&bench).iter().all(|motion| motion.fade == 0.0));
+        assert!(!bench.ticks(), "off from the start: nothing leaves");
+
+        press(&mut bench, true);
+        assert!(motions(&bench).iter().all(|motion| motion.slide.is_some()));
+        for _ in 0..6 {
+            bench.frame();
+        }
+        assert!(motions(&bench).iter().all(|motion| motion.slide.is_none()));
+        assert!(!bench.ticks(), "in place");
+
+        press(&mut bench, false);
+        for _ in 0..3 {
+            bench.frame();
+            let leaving = motions(&bench);
+            assert_eq!(leaving.len(), 2, "still drawn");
+            let sliding = |motion: &starvizion_render::Motion| motion.slide.is_some();
+            assert!(leaving.iter().all(|m| sliding(m) && m.fade == 1.0));
+            assert!(bench.ticks());
+        }
+        for _ in 0..4 {
+            bench.frame();
+        }
+        assert!(motions(&bench).iter().all(|motion| motion.fade == 0.0));
+        assert!(!bench.ticks(), "gone, nothing left to draw");
+
+        press(&mut bench, true);
+        let neuronode = bench.vizlet.graph.node(layer).unwrap().kind.clone();
+        let NodeKind::NeuroNode(id) = neuronode else {
+            panic!("not a NeuroNode");
+        };
+        let mut hidden = bench.library.neuronode(id).unwrap().clone();
+        hidden.shown = false;
+        bench.library.insert_neuronode(hidden);
+        bench.runtime.library_changed();
+        bench.frame();
+        assert!(motions(&bench).is_empty(), "a hidden layer goes at once");
+    }
+
+    #[test]
+    fn without_leave_the_same_way_a_drawing_is_gone_at_once() {
+        let mut bench = Bench::new();
+        dot_and_words(&mut bench, &[("Visible", "Fire")], |kinesis| {
+            kinesis.set_in_synapse("SlideIn", true);
+        });
+        press(&mut bench, true);
+        assert_eq!(motions(&bench).len(), 2);
+        press(&mut bench, false);
+        assert!(motions(&bench).is_empty());
+        assert!(!bench.ticks());
+    }
+
+    #[test]
+    fn a_button_picks_the_side_and_drives_a_shake() {
+        let formulas = [
+            ("SlideFrom", "Fire ? Right : Left"),
+            ("Shake", "Fire ? 5 : 0"),
+        ];
+        let mut bench = Bench::new();
+        dot_and_words(&mut bench, &formulas, |kinesis| {
+            for name in ["SlideIn", "SlideFrom"] {
+                kinesis.set_in_synapse(name, true);
+            }
+        });
+        let side = |bench: &Bench| motions(bench)[0].slide.unwrap().side;
+        press(&mut bench, false);
+        assert_eq!(side(&bench), starvizion_render::Side::Left);
+        assert_eq!(motions(&bench)[0].offset, Vec2::ZERO);
+        press(&mut bench, true);
+        assert_eq!(side(&bench), starvizion_render::Side::Right);
+        assert!(
+            motions(&bench)
+                .iter()
+                .all(|motion| motion.offset != Vec2::ZERO)
+        );
+        assert_eq!(bench.problems(), []);
+        for _ in 0..10 {
+            bench.frame();
+        }
+        press(&mut bench, false);
+        for _ in 0..10 {
+            bench.frame();
+        }
+        assert!(!bench.ticks(), "a Shake of 0 does not redraw");
+    }
+
+    #[test]
+    fn a_long_line_goes_by_while_the_window_says_so() {
+        let mut bench = Bench::new();
+        dot_and_words(&mut bench, &[], |kinesis| {
+            kinesis.set_in_synapse("ScrollLong", true);
+        });
+        let distance = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let texts = picture
+                .layers
+                .iter()
+                .filter_map(|layer| match layer.primitive {
+                    Primitive::Text { letters, .. } => letters.scroll,
+                    _ => None,
+                });
+            texts.map(|scroll| scroll.distance).sum::<f64>()
+        };
+        bench.frame();
+        assert!(!bench.ticks(), "every line fits");
+        bench.runtime.lines_go_by(bench.vizlet.id(), true);
+        bench.frame();
+        bench.frame();
+        assert!((distance(&bench) - 6.0).abs() < 1e-9, "60 a second");
+        assert!(bench.ticks());
+        bench.runtime.lines_go_by(bench.vizlet.id(), false);
+        bench.frame();
+        assert_eq!((distance(&bench), bench.ticks()), (0.0, false));
     }
 
     #[test]

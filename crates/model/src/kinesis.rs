@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::KinesisId;
+use crate::{KinesisId, engram::options};
 
 /// The names formulas give a Kinesis's properties, as `kinesis.PositionX`.
 pub const FIELD_POSITION_X: &str = "PositionX";
@@ -18,11 +18,17 @@ pub const FIELD_PIVOT_X: &str = "PivotX";
 pub const FIELD_PIVOT_Y: &str = "PivotY";
 pub const FIELD_TYPEWRITER: &str = "Typewriter";
 pub const FIELD_FADE_IN: &str = "FadeIn";
+pub const FIELD_SLIDE_IN: &str = "SlideIn";
+pub const FIELD_SLIDE_FROM: &str = "SlideFrom";
+/// Only a switch: it has no value, and no row in the Synapse.
+pub const FIELD_LEAVE_SAME_WAY: &str = "LeaveSameWay";
 pub const FIELD_WAVE: &str = "Wave";
 pub const FIELD_WAVE_SPEED: &str = "WaveSpeed";
+pub const FIELD_SHAKE: &str = "Shake";
+pub const FIELD_SCROLL_LONG: &str = "ScrollLong";
 
 /// Every property of a Kinesis, in the order its node shows them.
-pub const KINESIS_PROPERTIES: [&str; 11] = [
+pub const KINESIS_PROPERTIES: [&str; 16] = [
     FIELD_POSITION_X,
     FIELD_POSITION_Y,
     FIELD_ROTATION,
@@ -32,18 +38,35 @@ pub const KINESIS_PROPERTIES: [&str; 11] = [
     FIELD_PIVOT_Y,
     FIELD_TYPEWRITER,
     FIELD_FADE_IN,
+    FIELD_SLIDE_IN,
+    FIELD_SLIDE_FROM,
+    FIELD_LEAVE_SAME_WAY,
     FIELD_WAVE,
     FIELD_WAVE_SPEED,
+    FIELD_SHAKE,
+    FIELD_SCROLL_LONG,
 ];
 
 /// The effects whose In Synapse switch turns them on (D69): the node never changes length, and
 /// their values grey out while they are off.
-pub const KINESIS_EFFECTS: [&str; 3] = [FIELD_TYPEWRITER, FIELD_FADE_IN, FIELD_WAVE];
+pub const KINESIS_EFFECTS: [&str; 7] = [
+    FIELD_TYPEWRITER,
+    FIELD_FADE_IN,
+    FIELD_SLIDE_IN,
+    FIELD_LEAVE_SAME_WAY,
+    FIELD_WAVE,
+    FIELD_SHAKE,
+    FIELD_SCROLL_LONG,
+];
 
 /// The effect a property is the second value of, as Wave speed is Wave's. Its switch only makes it a
 /// row in the Synapse, and works while the effect is on.
 pub fn effect_of_second(name: &str) -> Option<&'static str> {
-    (name == FIELD_WAVE_SPEED).then_some(FIELD_WAVE)
+    match name {
+        FIELD_WAVE_SPEED => Some(FIELD_WAVE),
+        FIELD_SLIDE_FROM => Some(FIELD_SLIDE_IN),
+        _ => None,
+    }
 }
 
 /// One Kinesis. It belongs to one Vizlet (D77).
@@ -70,11 +93,19 @@ pub struct Kinesis {
     pub typewriter: f64,
     /// Seconds a drawing takes to fade in.
     pub fade_in: f64,
+    /// Seconds a drawing takes to slide in from outside the window.
+    pub slide_in: f64,
+    pub slide_from: SlideFrom,
     /// How far, in logical pixels, a drawing or each letter of a text goes up and down; 0 holds it
     /// still.
     pub wave: f64,
     /// Waves a second.
     pub wave_speed: f64,
+    /// How far, in logical pixels, a drawing jumps about; 0 holds it still.
+    pub shake: f64,
+    /// Logical pixels a second a line of text too long for its window goes by at; 0 or less wraps
+    /// it instead.
+    pub scroll_long: f64,
     /// The properties whose In Synapse switch is on. For an effect, that it is on.
     pub(crate) in_synapse: BTreeSet<String>,
 }
@@ -89,6 +120,24 @@ pub enum Units {
     /// 1 is one logical pixel from the centre.
     Pixels,
 }
+
+/// The side of the window a drawing slides in from, and out to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideFrom {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+options!(SlideFrom {
+    Left = "Left",
+    Right = "Right",
+    Top = "Top",
+    Bottom = "Bottom",
+});
 
 impl Units {
     /// The other one.
@@ -128,8 +177,12 @@ impl Kinesis {
             pivot_y: 0.0,
             typewriter: 20.0,
             fade_in: 0.5,
+            slide_in: 0.5,
+            slide_from: SlideFrom::Left,
             wave: 4.0,
             wave_speed: 1.0,
+            shake: 2.0,
+            scroll_long: 60.0,
             in_synapse: [FIELD_POSITION_X, FIELD_POSITION_Y]
                 .map(str::to_owned)
                 .into(),
@@ -150,7 +203,27 @@ impl Kinesis {
         };
     }
 
-    /// The number of the property called `name`, as formulas read it, if it has it.
+    /// Whether it has a property called `name`: a number, an option or only a switch.
+    pub fn has(&self, name: &str) -> bool {
+        KINESIS_PROPERTIES.contains(&name)
+    }
+
+    /// The option of the property called `name`, as formulas name it, if it is picked from a list.
+    pub fn option(&self, name: &str) -> Option<&'static str> {
+        (name == FIELD_SLIDE_FROM).then(|| self.slide_from.option_name())
+    }
+
+    /// Picks `option` for the property called `name`. Nothing happens for a property that is not
+    /// picked from a list, or an option it does not have.
+    pub fn set_option(&mut self, name: &str, option: &str) {
+        if name == FIELD_SLIDE_FROM
+            && let Some(from) = SlideFrom::from_option(option)
+        {
+            self.slide_from = from;
+        }
+    }
+
+    /// The number of the property called `name`, as formulas read it, if it is a number.
     pub fn value(&self, name: &str) -> Option<f64> {
         Some(match name {
             FIELD_POSITION_X => self.position_x,
@@ -162,8 +235,11 @@ impl Kinesis {
             FIELD_PIVOT_Y => self.pivot_y,
             FIELD_TYPEWRITER => self.typewriter,
             FIELD_FADE_IN => self.fade_in,
+            FIELD_SLIDE_IN => self.slide_in,
             FIELD_WAVE => self.wave,
             FIELD_WAVE_SPEED => self.wave_speed,
+            FIELD_SHAKE => self.shake,
+            FIELD_SCROLL_LONG => self.scroll_long,
             _ => return None,
         })
     }
@@ -180,8 +256,11 @@ impl Kinesis {
             FIELD_PIVOT_Y => &mut self.pivot_y,
             FIELD_TYPEWRITER => &mut self.typewriter,
             FIELD_FADE_IN => &mut self.fade_in,
+            FIELD_SLIDE_IN => &mut self.slide_in,
             FIELD_WAVE => &mut self.wave,
             FIELD_WAVE_SPEED => &mut self.wave_speed,
+            FIELD_SHAKE => &mut self.shake,
+            FIELD_SCROLL_LONG => &mut self.scroll_long,
             _ => return None,
         })
     }
@@ -232,8 +311,7 @@ impl Kinesis {
             }
             return;
         }
-        let effect_off = effect_of_second(name).is_some_and(|effect| !self.in_synapse(effect));
-        if self.value(name).is_some() && !effect_off {
+        if self.has(name) && self.can_switch(name) {
             self.in_synapse.insert(name.to_owned());
         }
     }
@@ -252,10 +330,13 @@ mod tests {
     #[test]
     fn a_new_kinesis_leaves_a_drawing_as_it_is_and_has_its_position_in_the_synapse() {
         let kinesis = Kinesis::new("Move");
-        let values = KINESIS_PROPERTIES.map(|name| kinesis.value(name).unwrap());
-        let effects = [20.0, 0.5, 4.0, 1.0];
+        let values: Vec<f64> = (KINESIS_PROPERTIES.into_iter())
+            .filter_map(|name| kinesis.value(name))
+            .collect();
+        let effects = [20.0, 0.5, 0.5, 4.0, 1.0, 2.0, 60.0];
         assert_eq!(values[..7], [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
         assert_eq!(values[7..], effects, "the mockup's");
+        assert_eq!(kinesis.option("SlideFrom"), Some("Left"));
         let on: Vec<&str> = kinesis.properties_in_synapse().collect();
         assert_eq!(on, ["PositionX", "PositionY"], "no effect is on");
         assert_eq!(kinesis.units("PositionX"), Some(Units::Fit));
@@ -265,12 +346,25 @@ mod tests {
     #[test]
     fn every_property_is_read_and_changed_by_its_name() {
         let mut kinesis = Kinesis::new("Move");
-        for (name, number) in KINESIS_PROPERTIES.into_iter().zip(1_u8..) {
+        let not_numbers = ["SlideFrom", "LeaveSameWay"];
+        let numbers: Vec<&str> = (KINESIS_PROPERTIES.into_iter())
+            .filter(|name| !not_numbers.contains(name))
+            .collect();
+        for (name, number) in numbers.iter().zip(1_u8..) {
             *kinesis.value_mut(name).unwrap() = number.into();
         }
-        let values = KINESIS_PROPERTIES.map(|name| kinesis.value(name).unwrap());
-        let numbers: Vec<f64> = (1_u8..=11).map(f64::from).collect();
-        assert_eq!(values.to_vec(), numbers);
+        for (name, number) in numbers.iter().zip(1_u8..) {
+            assert_eq!(kinesis.value(name), Some(number.into()), "{name}");
+        }
+        for name in not_numbers {
+            assert!(kinesis.has(name) && kinesis.value(name).is_none(), "{name}");
+        }
+        for option in SlideFrom::OPTIONS {
+            kinesis.set_option("SlideFrom", option);
+            assert_eq!(kinesis.option("SlideFrom"), Some(option));
+        }
+        kinesis.set_option("SlideFrom", "Middle");
+        assert_eq!(kinesis.slide_from, SlideFrom::Bottom, "not one of them");
         assert_eq!(kinesis.value("X"), None);
         assert!(kinesis.value_mut("Width").is_none());
     }
@@ -304,6 +398,20 @@ mod tests {
         kinesis.set_in_synapse("Wave", false);
         let on: Vec<&str> = kinesis.properties_in_synapse().collect();
         assert_eq!(on, ["PositionX", "PositionY"]);
+    }
+
+    #[test]
+    fn slide_from_goes_with_slide_in_and_leaving_is_only_a_switch() {
+        let mut kinesis = Kinesis::new("Move");
+        kinesis.set_in_synapse("SlideFrom", true);
+        assert!(!kinesis.in_synapse("SlideFrom"), "Slide in is off");
+        for name in ["SlideIn", "SlideFrom", "LeaveSameWay"] {
+            kinesis.set_in_synapse(name, true);
+            assert!(kinesis.in_synapse(name), "{name}");
+        }
+        kinesis.set_in_synapse("SlideIn", false);
+        assert!(!kinesis.in_synapse("SlideFrom"), "off with Slide in");
+        assert!(kinesis.in_synapse("LeaveSameWay"), "an effect of its own");
     }
 
     #[test]

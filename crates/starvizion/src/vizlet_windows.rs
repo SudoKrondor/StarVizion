@@ -84,6 +84,8 @@ pub(crate) struct Shared {
     reported: Mutex<Option<Pos2>>,
     /// A new frame was handed over that the window has not drawn yet.
     pub(crate) changed: AtomicBool,
+    /// The last frame drawn has a line of text too long for its room, which goes by.
+    lines_go_by: AtomicBool,
     /// The main window's context, woken when the pilot does something in the window. The window
     /// has an egui context of its own, which would not reach the main one.
     main: OnceLock<egui::Context>,
@@ -144,6 +146,17 @@ impl Shared {
 
     fn push(&self, action: WindowAction) {
         lock(&self.actions).push(action);
+        self.wake_main();
+    }
+
+    /// The window drew a frame with, or without, a line that goes by.
+    fn report_lines(&self, go_by: bool) {
+        if self.lines_go_by.swap(go_by, Ordering::AcqRel) != go_by {
+            self.wake_main();
+        }
+    }
+
+    fn wake_main(&self) {
         if let Some(main) = self.main.get() {
             main.request_repaint_of(ViewportId::ROOT);
         }
@@ -242,6 +255,12 @@ impl VizletWindows {
         redrawn
     }
 
+    /// Whether the Vizlet's window drew a line of text too long for its room, so it goes by.
+    pub fn lines_go_by(&self, id: VizletId) -> bool {
+        let window = self.open.get(&id);
+        window.is_some_and(|window| window.shared.lines_go_by.load(Ordering::Acquire))
+    }
+
     /// What the Vizlet's window drew lately, or `None` while it has no window.
     pub fn readout(&self, id: VizletId) -> Option<Readout> {
         self.open.get(&id).map(|window| window.shared.readout())
@@ -313,9 +332,11 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         Some(installed) => fonts::face(context, installed, font),
         None => Face::bundled(font),
     };
+    let mut lines_go_by = false;
     for layer in &frame.picture.layers {
-        starvizion_render::paint(painter, layer, &face_of);
+        lines_go_by |= starvizion_render::paint(painter, layer, &face_of);
     }
+    shared.report_lines(lines_go_by);
     let response = ui.interact(
         whole_window,
         ui.scope_id().with("window"),
@@ -413,6 +434,35 @@ mod tests {
             published: None,
             shared: Arc::default(),
         }
+    }
+
+    #[test]
+    fn a_line_that_starts_or_stops_going_by_wakes_the_main_window_once() {
+        let mut windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
+        let id = VizletId::generate();
+        let window = open_window();
+        let main = egui::Context::default();
+        window.shared.main.set(main.clone()).unwrap();
+        let shared = Arc::clone(&window.shared);
+        windows.open.insert(id, window);
+        // WHY: a new context asks for its first frames itself.
+        for _ in 0..3 {
+            let mut output = main.run_ui(egui::RawInput::default(), |_| {});
+            output.textures_delta.clear();
+        }
+        let reported = |go_by| {
+            shared.report_lines(go_by);
+            let woken = main.has_requested_repaint();
+            for _ in 0..3 {
+                let mut output = main.run_ui(egui::RawInput::default(), |_| {});
+                output.textures_delta.clear();
+            }
+            (windows.lines_go_by(id), woken)
+        };
+        assert_eq!(reported(false), (false, false));
+        assert_eq!(reported(true), (true, true));
+        assert_eq!(reported(true), (true, false), "only a change does");
+        assert_eq!(reported(false), (false, true));
     }
 
     #[test]

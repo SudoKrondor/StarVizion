@@ -76,8 +76,10 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
   it moving. Each line on the node has its value always showing, grey until its In Synapse switch turns it on. On a text
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
-  and nothing redraws once they have arrived unless a Wave moves. How they are built is in
-  [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
+  and nothing redraws once they have arrived unless a Wave moves. *Refactor slice 12, 2026-12-27:* Slide in brings the whole
+  drawing in from outside the window; Leave the same way plays the arrival backwards when Visible goes off or a text runs out of
+  words, and the drawing stays until it has left; Shake makes it jump about; Scroll long lines lets a line too long for the window
+  go by instead of wrapping. How they are built is in [D69](DECISIONS.md#d69-kinesis-placing-and-moving).
 - **A Cortex** folds nodes that come before a NeuroNode into one box, and can be saved and used again. It has no
   relation to CortexUnit, which stays dropped (D23).
 - **Vizlets that adapt:** a formula compares the width and the height (`VizletWidth > VizletHeight ? 90 : 0`), so one

@@ -13,8 +13,8 @@ use starvizion_model::{
     Rgba, SettingValue, Shape, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Layer, Letters, Motion, Outline, PathPoint, Primitive,
-    Shadow, TextFont, Transform,
+    Caps, Dashes, Form, GradientStop, Layer, Letters, LineScroll, Motion, Outline, PathPoint,
+    Primitive, Shadow, TextFont, Transform,
 };
 
 use crate::custom_shape::{self, CustomShape};
@@ -102,7 +102,9 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
             effects.push(Playing {
                 layer: layers.len(),
                 drawing: Drawing { engram, nth },
-                effects: drawn.effects,
+                effects: as_drawn(drawn),
+                here: is_here(drawn),
+                window: half * 2.0,
             });
         }
         layers.push(layer);
@@ -112,6 +114,25 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
         background: background(vizlet),
         effects,
     }
+}
+
+/// The effects of `drawn`, with the speed of its long lines as they are before its scale, which its
+/// lines are placed in too ([`place_text`]).
+fn as_drawn(drawn: &DrawnEngram) -> Effects {
+    let scale = drawn.place.scale_x.abs();
+    let scroll = drawn.effects.scroll.filter(|_| scale != 0.0);
+    Effects {
+        scroll: scroll.map(|speed| speed / scale),
+        ..drawn.effects
+    }
+}
+
+/// Whether `drawn` is to be seen. One that leaves as it came is not once its words are empty, so the
+/// words it had leave.
+fn is_here(drawn: &DrawnEngram) -> bool {
+    let words = drawn.engram.shape().text();
+    let empty = words.is_some_and(|text| text.content.is_empty());
+    drawn.engram.look.shown && !(drawn.effects.leaves && empty)
 }
 
 /// `engram` alone, its numbers worked out already, in a square window that it fills.
@@ -218,11 +239,15 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
 ///
 /// WHY: the box is worked out as large as it is drawn, so a Text made bigger wraps sooner and its
 /// words stay in the window. Its place and width are then handed on as they are before the scale.
+///
+/// With Scroll long lines on and no `WrapWidth` its lines do not wrap: one too long for the box goes
+/// by from one side of the window to the other.
 fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, pivot_at: Pos2, window: f32) {
     let Primitive::Text {
         anchor,
         alignment,
         size,
+        letters,
         wrap,
         ..
     } = primitive
@@ -242,7 +267,18 @@ fn place_text(primitive: &mut Primitive, drawn: &DrawnEngram, pivot_at: Pos2, wi
         Align::Center => (left + right) / 2.0,
         Align::Max => right,
     };
-    *wrap = right - left;
+    let room = right - left;
+    *wrap = room;
+    if drawn.effects.scroll.is_some() && number(&drawn.engram, "WrapWidth") <= 0.0 {
+        *wrap = f32::INFINITY;
+        let (one, other) = (unscaled(0.0), unscaled(window));
+        letters.scroll = Some(LineScroll {
+            left: one.min(other),
+            right: one.max(other),
+            room,
+            distance: 0.0,
+        });
+    }
 }
 
 /// The left and right edges of a Text's box as it is drawn (D57): `WrapWidth` wide, or the
@@ -267,7 +303,8 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
 fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
     let (engram, place) = (&drawn.engram, &drawn.place);
     let look = &engram.look;
-    if !look.shown {
+    // WHY: a drawing that leaves as it came is still drawn while it does (`effects.rs`).
+    if !look.shown && !drawn.effects.leaves {
         return None;
     }
     let primitive = match engram.shape() {
@@ -712,6 +749,78 @@ mod tests {
         let drawn = stored(hidden);
         let vizlet = Vizlet::new("Test", "", window());
         assert!(picture(&vizlet, std::iter::once(&drawn)).layers.is_empty());
+    }
+
+    /// `drawn` alone in the 300 × 200 window.
+    fn alone(drawn: &DrawnEngram) -> Picture {
+        picture(&Vizlet::new("Test", "", window()), std::iter::once(drawn))
+    }
+
+    #[test]
+    fn one_that_leaves_as_it_came_is_kept_while_switched_off_or_out_of_words() {
+        let leaves = Effects {
+            leaves: true,
+            ..Effects::NONE
+        };
+        let mut hidden = circle(10.0);
+        hidden.look.shown = false;
+        let mut empty = engram("Text box", Rgba::WHITE);
+        empty.text_mut().unwrap().content.clear();
+        for (engram, here) in [(hidden, false), (empty, false), (circle(10.0), true)] {
+            let drawn = DrawnEngram {
+                effects: leaves,
+                ..stored(engram)
+            };
+            let picture = alone(&drawn);
+            assert_eq!(picture.layers.len(), 1);
+            assert_eq!(picture.effects[0].here, here);
+        }
+    }
+
+    #[test]
+    fn scroll_long_lines_turns_wrapping_off_unless_a_wrap_width_is_set() {
+        let scrolling = |wrap_width: f64, scale_x: f64| {
+            let mut label = engram("Text box", Rgba::WHITE);
+            set(&mut label, "WrapWidth", wrap_width);
+            let drawn = DrawnEngram {
+                effects: Effects {
+                    scroll: Some(60.0),
+                    ..Effects::NONE
+                },
+                place: Placement {
+                    scale_x,
+                    ..Placement::CENTRED
+                },
+                ..stored(label)
+            };
+            let mut picture = alone(&drawn);
+            let speed = picture.effects[0].effects.scroll;
+            match picture.layers.remove(0).primitive {
+                Primitive::Text { letters, wrap, .. } => (letters.scroll, wrap, speed),
+                other => panic!("not text: {other:?}"),
+            }
+        };
+        let window = LineScroll {
+            left: 0.0,
+            right: 300.0,
+            room: 300.0,
+            distance: 0.0,
+        };
+        assert_eq!(
+            scrolling(0.0, 1.0),
+            (Some(window), f32::INFINITY, Some(60.0))
+        );
+        assert_eq!(scrolling(120.0, 1.0).0, None);
+        assert_eq!(scrolling(120.0, 1.0).1, 120.0, "it wraps as without it");
+
+        let doubled = LineScroll {
+            left: 75.0,
+            right: 225.0,
+            room: 150.0,
+            distance: 0.0,
+        };
+        let twice = scrolling(0.0, 2.0);
+        assert_eq!(twice, (Some(doubled), f32::INFINITY, Some(30.0)));
     }
 
     #[test]

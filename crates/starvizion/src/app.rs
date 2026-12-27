@@ -724,6 +724,9 @@ impl StarVizionApp {
     fn run_vizlets(&mut self, context: &egui::Context, tick: bool) {
         let now = self.started.elapsed().as_secs_f64();
         let shown = self.windows.shown();
+        for &id in shown {
+            self.runtime.lines_go_by(id, self.windows.lines_go_by(id));
+        }
         let youtube = self.youtube.plugin();
         let list: [&dyn Plugin; 1] = [&youtube];
         let plugins = Plugins::new(&list);

@@ -8,10 +8,10 @@ use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE,
-    GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId,
-    Rgba, SettingValue, Slots, Synapse, ValueType, list_options,
+    FIELD_GLOW, FIELD_LEAVE_SAME_WAY, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT,
+    FIELD_VISIBLE, GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES,
+    LOOK_PROPERTIES, NodeId, Rgba, SettingValue, Slots, Synapse, ValueType, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -78,7 +78,7 @@ impl<'a> PluggedNodes<'a> {
 
     /// The switch of the property called `name`, if the Kinesis or the Glia has it.
     pub fn in_synapse(&self, name: &str) -> Option<bool> {
-        if let Some(kinesis) = self.kinesis.filter(|kinesis| kinesis.value(name).is_some()) {
+        if let Some(kinesis) = self.kinesis.filter(|kinesis| kinesis.has(name)) {
             return Some(kinesis.in_synapse(name));
         }
         let glia = self.glia.filter(|glia| glia.has(name))?;
@@ -88,6 +88,11 @@ impl<'a> PluggedNodes<'a> {
     /// The colour the Glia has for the property called `name`, if it is one of its colours.
     pub fn colour(&self, name: &str) -> Option<Rgba> {
         self.glia.and_then(|glia| glia.colour(name))
+    }
+
+    /// The option the Kinesis has for the property called `name`, if it is picked from a list.
+    pub fn option(&self, name: &str) -> Option<&'static str> {
+        self.kinesis.and_then(|kinesis| kinesis.option(name))
     }
 
     /// Owned copies, to be kept.
@@ -206,7 +211,13 @@ pub fn engram_fields<'a>(
     let of_kinesis = plugged
         .kinesis
         .map(|_| KINESIS_PROPERTIES.map(FieldKind::Kinesis));
-    let of_kinesis = of_kinesis.into_iter().flatten().map(|kind| (kind, Number));
+    // WHY: Leave the same way is only a switch, so there is nothing to read or drive.
+    let of_kinesis = (of_kinesis.into_iter().flatten())
+        .filter(|kind| kind.name() != FIELD_LEAVE_SAME_WAY)
+        .map(|kind| {
+            let is_list = list_options(kind.name()).is_some();
+            (kind, if is_list { Text } else { Number })
+        });
     let of_glia = plugged.glia.map(|_| GLIA_PROPERTIES.map(FieldKind::Glia));
     let of_glia = of_glia.into_iter().flatten().map(|kind| {
         let value_type = if kind.name() == FIELD_SHADOW_COLOUR {
@@ -433,12 +444,13 @@ pub fn build(
         .collect();
     for field in fields {
         let (owner, name) = (field.kind.owner(), field.kind.name());
-        match &field.kind {
-            FieldKind::List(list) => {
-                let options = list_options(list).expect("each list has its options");
-                builder.add_list_field(owner, name, options)
-            }
-            _ => builder.add_field(owner, name, field.value_type),
+        let options = match &field.kind {
+            FieldKind::List(list) | FieldKind::Kinesis(list) => list_options(list),
+            _ => None,
+        };
+        match options {
+            Some(options) => builder.add_list_field(owner, name, options),
+            None => builder.add_field(owner, name, field.value_type),
         }
         .expect("properties are valid names, each listed once");
     }

@@ -707,9 +707,9 @@ impl Viewer<'_> {
         Id::unique((what, self.vizlet, model, field))
     }
 
-    /// What a row without a Signal shows: its formula's start, or the number of its Kinesis or
-    /// Glia (a number, or the shadow's colour), which is changed here or there, or the value its
-    /// Engrams keep.
+    /// What a row without a Signal shows: its formula's start, or the value of its Kinesis or Glia
+    /// (a number, the shadow's colour or the side it slides from), which is changed here or there, or
+    /// the value its Engrams keep.
     fn resting(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let (Some(on_node), None) = (&row.on_node, &row.formula) else {
             resting(ui, row);
@@ -728,6 +728,10 @@ impl Viewer<'_> {
             NodeValue::Colour(mut colour) => {
                 let changed = colour_picker::button(ui, &mut colour, Alpha::OwnBox);
                 changed.then_some(NodeValue::Colour(colour))
+            }
+            NodeValue::Option(now) => {
+                let id = self.row_id("row_option", model, &row.field);
+                kinesis_rows::side_buttons(ui, id, now).map(NodeValue::Option)
             }
         };
         if let Some(units) = row.units {
@@ -759,7 +763,10 @@ impl Viewer<'_> {
                     *colour = value;
                 }
             }),
-            (NodeOf::Kinesis, NodeValue::Colour(_)) => {}
+            (NodeOf::Kinesis, NodeValue::Option(option)) => {
+                self.edit_kinesis_on(model, |kinesis| kinesis.set_option(&row.field, option));
+            }
+            (NodeOf::Kinesis, NodeValue::Colour(_)) | (NodeOf::Glia, NodeValue::Option(_)) => {}
         }
     }
 

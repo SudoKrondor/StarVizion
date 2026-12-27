@@ -83,7 +83,11 @@ fn paint(ui: &egui::Ui, fonts: &SystemFonts, picture: &Picture) {
     let painter = ui.painter();
     painter.rect_filled(ui.max_rect(), 0.0, picture.background);
     let face_of = |font: &_| fonts::face(ui.ctx(), fonts, font);
-    for layer in &picture.layers {
+    for (at, layer) in picture.layers.iter().enumerate() {
+        // WHY: it is on its way out, or gone.
+        if (picture.effects.iter()).any(|play| play.layer == at && !play.here) {
+            continue;
+        }
         let mut layer = layer.clone();
         // WHY: a still of a drawing half arrived, or caught mid-wave, says less than one of all
         // of it as it settles.
@@ -364,8 +368,35 @@ mod tests {
                 height: 9.0,
                 phase: 1.0,
             }),
+            scroll: None,
         };
         assert_eq!(words(arriving), all);
+    }
+
+    #[test]
+    fn a_drawing_on_its_way_out_is_not_on_a_still() {
+        let still_of = |here| {
+            let picture = Picture {
+                layers: vec![circle(30.0, Color32::RED)],
+                background: Color32::TRANSPARENT,
+                effects: vec![crate::effects::Playing {
+                    layer: 0,
+                    drawing: crate::effects::Drawing {
+                        engram: starvizion_model::EngramId::generate(),
+                        nth: 0,
+                    },
+                    effects: crate::effects::Effects::NONE,
+                    here,
+                    window: Vec2::new(200.0, 100.0),
+                }],
+            };
+            let window = WindowSize::new(200.0, 100.0).unwrap();
+            let context = egui::Context::default();
+            let fonts = SystemFonts::none();
+            draw(&context, &fonts, &picture, (window, MOST_ENLARGED))
+        };
+        assert_eq!(pixel(&still_of(true), 132, 66), Color32::RED);
+        assert_eq!(pixel(&still_of(false), 132, 66), Color32::TRANSPARENT);
     }
 
     #[test]

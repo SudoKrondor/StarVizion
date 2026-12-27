@@ -4,7 +4,7 @@
 
 use crate::{
     DeviceIcon, EndCaps, OutlineAlign, OutlineStyle, RowsView, SavedKind, Section, Shape,
-    SignalKind, TextAlignment, TextGrowth, Units, ValueType,
+    SignalKind, SlideFrom, TextAlignment, TextGrowth, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -72,6 +72,13 @@ words!(ValueType {
 words!(Units {
     Units::Fit => "fit",
     Units::Pixels => "pixels",
+});
+
+words!(SlideFrom {
+    SlideFrom::Left => "left",
+    SlideFrom::Right => "right",
+    SlideFrom::Top => "top",
+    SlideFrom::Bottom => "bottom",
 });
 
 words!(RowsView {

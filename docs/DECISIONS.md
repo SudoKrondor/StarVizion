@@ -1355,7 +1355,7 @@ of the next one replacing it at once.
 
 ## D57. A Text has a box: the window or its WrapWidth, its lines aligned and wrapped inside it; a setting a shape gains loads with its default
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)), and the size anchor becomes the Pivot on Kinesis ([D69](#d69-kinesis-placing-and-moving)). The box, its wrapping and alignment stand, for both. *Since Refactor slice 9 (2026-12-25)* Pivot X places the box and Lines grow decides up and down. *Since Refactor slice 12 (2026-12-27)* a Kinesis with Scroll long lines on turns the wrapping off while WrapWidth is 0: a line too long for the box goes by instead.
 
 *Krondor, 2026-12-21, trying the chat box: a long chat message ran off the Vizlet, and "left" set the text's start on
 its X and Y (the window's middle) where he expected the left edge, as in a word processor. Built by Claude,
@@ -1893,7 +1893,7 @@ Alan to change*)
 
 - **TRANSITIONS:** Typewriter (letters a second, 20) and Fade in (seconds, 0.5). **ANIMATIONS:** Wave (pixels, 4) and Wave
   speed (waves a second, 1). The names, units and starting values are the mockup's; in formulas `kinesis.Typewriter`,
-  `kinesis.FadeIn`, `kinesis.Wave`, `kinesis.WaveSpeed`. Slide in, Leave the same way, Shake and Scroll long lines are slice 12.
+  `kinesis.FadeIn`, `kinesis.Wave`, `kinesis.WaveSpeed`. The others came with slice 12, below.
 - **A new Kinesis has every effect off** (Krondor, 2026-12-26), as a new one leaves the drawing as it is. The mockup has
   Typewriter on.
 - **Wave speed has a switch of its own,** as in the mockup and as Glia's second values have (D70): Wave's switch turns the
@@ -1912,6 +1912,32 @@ Alan to change*)
 - **Once they have arrived nothing is drawn again,** unless a Wave moves: a height or a speed of 0 does not redraw.
 - **The Typewriter is not carried over** from a Text made before (Krondor, 2026-12-26: Vizlets so far are test data); the
   upgrade only takes its two settings off, so the Text still loads.
+
+**How the second set of effects is built** (*2026-12-27, Refactor slice 12, Krondor approving the plan and nine picks; our
+picks, for Alan to change*)
+
+- **TRANSITIONS:** Slide in (seconds, 0.5), Slide from (Left, Right, Top or Bottom; Left) and Leave same way (only its switch).
+  **ANIMATIONS:** Shake (pixels, 2) and Scroll long (pixels a second, 60). Names, units and starting values are the mockup's. In
+  formulas `kinesis.SlideIn`, `kinesis.SlideFrom`, `kinesis.Shake`, `kinesis.ScrollLong`; `SlideFrom = Fire ? Right : Left`. All
+  are off on a new Kinesis.
+- **Slide from goes with Slide in** as Wave speed goes with Wave: its own switch only makes it a row in the Synapse.
+- **Slide in** starts with the whole drawing, its shadow too, just outside the window on that side, and slows down as it
+  arrives. A text slides as one piece and keeps its line breaks. It slides again when its words change, but not when they
+  carry on.
+- **Leave the same way** plays the arrival backwards: it un-types, fades out and slides out on the side it came from. It has no
+  row in the Synapse, as it has no value. It plays when Visible goes off, and when a text's words become empty, as a plugin's do
+  when its item ends; then the last words leave. Shown again halfway, a drawing turns round from where it is. With no
+  transition on, it is gone at once.
+- **Gone at once all the same:** a hidden NeuroNode, a Vizlet switched off, and anything taken off the graph.
+- **Shake** jumps to a new place 24 times a second, up and down and sideways, each drawing its own way. At 0 nothing redraws.
+- **Scroll long lines** turns wrapping off while Wrap Width is 0 (it otherwise stands, [D57](#d57-a-text-has-a-box-the-window-or-its-wrapwidth-its-lines-aligned-and-wrapped-inside-it-a-setting-a-shape-gains-loads-with-its-default)).
+  Each line that does not fit its box comes in on the right of the window, goes out on the left, and round again; a line that
+  fits stays put. The box is the window, or less when the text is off its centre. With a Wrap Width, or at a speed of 0, the
+  text wraps.
+- **In a chain of Synapses** Slide in and its side are taken together from the nearest Kinesis that has Slide in on; a later one can
+  add leaving.
+- **Only the window knows how long a line is,** as it lays the words out. It tells the app when a line starts or stops being too
+  long, so nothing redraws while every line fits.
 
 **Replaces:** X, Y and Rotation on the Synapse, `engram.X` (D33, D48), the two anchors (D33), Fit shown as 0 to 1 (D48),
 Typewriter on the Text (D55).

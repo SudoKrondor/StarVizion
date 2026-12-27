@@ -5600,8 +5600,10 @@ mod tests {
             GraphPosition::default(),
             &mut bench.library,
         );
-        // WHY: with every row it is taller than the screen, and its bottom edge out of reach.
+        let kinesis = kinesis.unwrap();
+        // WHY: with every row they are taller than the screen, and their bottom edges out of reach.
         graph.set_rows_view(synapse, RowsView::Filled).unwrap();
+        graph.toggle_section(kinesis, Section::Transform).unwrap();
         let fixed = |node| Endpoint {
             node,
             port: Port::Fixed,
@@ -5610,7 +5612,7 @@ mod tests {
             .plug(fixed(synapse), fixed(neuronode), &bench.library)
             .unwrap();
         graph_view::place_layer(graph, neuronode, 0, &bench.library).unwrap();
-        let nodes = [synapse, engram, neuronode, device, kinesis.unwrap()];
+        let nodes = [synapse, engram, neuronode, device, kinesis];
         for (index, node) in nodes.into_iter().enumerate() {
             let x = 2000.0 * index as f32;
             graph.move_node(node, GraphPosition { x, y: 0.0 }).unwrap();

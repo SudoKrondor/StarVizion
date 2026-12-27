@@ -7,8 +7,8 @@
 use starvizion_input::SignalValue;
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X,
-    FIELD_SHADOW_Y, Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal, Synapse,
-    Text,
+    FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape,
+    Signal, SlideFrom, Synapse, Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -342,7 +342,13 @@ impl Step {
                 continue;
             };
             let place = Placement::of(kinesis, size, driven);
-            let effects = Effects::of(kinesis, driven);
+            let mut from = values.clone();
+            let from = from.find(|(field, _)| field.name() == FIELD_SLIDE_FROM);
+            let driven_from = from.and_then(|(_, value)| match value {
+                Some(Value::Text(option)) => SlideFrom::from_option(option),
+                _ => None,
+            });
+            let effects = Effects::of(kinesis, driven, driven_from);
             match source {
                 EngramSource::Stored(_) => {
                     changed |= assign(&mut out.place, place);
@@ -626,10 +632,14 @@ fn incoming_value<'a>(
     let look = &engram.look;
     let value = match &field.kind {
         FieldKind::Kinesis(name) | FieldKind::Glia(name) => {
-            match (plugged.value(name), plugged.colour(name)) {
-                (Some(number), _) => Value::Number(number),
-                (None, Some(colour)) => Value::Color(starcalc_colour(colour)),
-                (None, None) => return EngramValue::Missing,
+            if let Some(number) = plugged.value(name) {
+                Value::Number(number)
+            } else if let Some(colour) = plugged.colour(name) {
+                Value::Color(starcalc_colour(colour))
+            } else if let Some(option) = plugged.option(name) {
+                Value::Text(option)
+            } else {
+                return EngramValue::Missing;
             }
         }
         FieldKind::Colour => match &look.color {
