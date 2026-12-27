@@ -141,6 +141,12 @@
   .fxchip{font-family:Consolas,monospace;color:var(--only);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .chip{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 4px 0 8px;border-radius:4px;color:#fff;border:1.5px solid;white-space:nowrap;cursor:grab;max-width:100%;overflow:hidden}
   .chip span.n{overflow:hidden;text-overflow:ellipsis}
+  .arw{position:relative;display:inline-flex;align-items:center;justify-self:start;width:max-content}
+  .arlk{position:absolute;left:calc(100% + 4px);top:50%;height:calc(100% + 3px);width:16px;cursor:pointer;color:var(--weak);z-index:1}
+  .arlk::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;border:1.3px solid currentColor;border-left:none;border-radius:0 3px 3px 0}
+  .arlk svg{position:absolute;left:0;top:50%;width:14px;height:14px;margin-top:-7px;background:var(--node);border-radius:3px}
+  .arlk:hover{color:var(--strong)} .arlk.on{color:var(--sel)} .arlk.fxoff{opacity:.45}
+  input.arfollow{opacity:.75;cursor:default}
   .ebtn{background:var(--btn);color:var(--text);border-radius:3px;padding:2px 7px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:none}
   .ebtn:hover{background:var(--btnhi)}
   .ebtn.on{background:var(--sel);color:var(--onsel)}
@@ -860,6 +866,37 @@ y = lerp(StartY, EndY, t) + sin(t * pi) * BendAmount
 // stroke: Thickness, Dashed (DashLength, GapLength)`};
   return hl(F[E.shape]||(E.ed&&SV_SHAPES.formulaOf({...E.ed,settings:E.settings}))||'// this shape is drawn by the app, not by a formula');
 }
+/* aspect lock between Width and Height (Alan 12-27): locked, changing one changes the other in the same proportion; a formula in one box is followed by the other
+   (it becomes "Width * 0.5", the proportion the two had before). Greyed only when each box has its own formula. Circle and Square start locked. */
+const AR_ON=e=>e.arLock??['Circle','Square'].includes(e.preset);
+const arIcon=on=>on?'<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4" y="1.2" width="6" height="5.3" rx="2.6"/><rect x="4" y="7.5" width="6" height="5.3" rx="2.6"/><path d="M7 4.6v4.8"/></svg>'
+  :'<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4" y="0.8" width="6" height="4.6" rx="2.3"/><rect x="4" y="8.6" width="6" height="4.6" rx="2.3"/><path d="M2.5 7h2M9.5 7h2"/></svg>';
+const AR_OTHER={Width:'Height',Height:'Width'};
+const arVal=(e,n)=>{const v=e.settings[n];if(typeof v==='number')return v;const r=SV_SHAPES.settingVals(e).vals[n];return isFinite(r)?r:0;};
+function arFollowRatio(e,n){ // n follows the other box: its text is "Other" or "Other * r"; returns r, else null
+  const v=e.settings[n],o=AR_OTHER[n];if(typeof v!=='string')return null;const m=v.trim().match(new RegExp('^'+o+'(?:\\s*\\*\\s*(-?[\\d.]+))?$'));return m?(m[1]?+m[1]:1):null;}
+const arFollower=e=>AR_ON(e)?(arFollowRatio(e,'Height')!==null&&typeof e.settings.Width==='string'?'Height':arFollowRatio(e,'Width')!==null&&typeof e.settings.Height==='string'?'Width':null):null;
+const arFx=e=>typeof e.settings.Width==='string'&&typeof e.settings.Height==='string'&&!arFollower(e); // each has its own formula
+const arTip=e=>arFx(e)?'Width and Height each have their own formula, so the lock can\'t keep a proportion. Make one of them a number to use it.'
+  :!AR_ON(e)?'Unlocked: Width and Height change on their own. Click to lock their proportion.'
+  :arFollower(e)?`Locked: ${arFollower(e)} follows ${AR_OTHER[arFollower(e)]}'s formula (${e.settings[arFollower(e)]}). Click to unlock and type in it.`
+  :`Locked: Width and Height keep their proportion (${arVal(e,'Height')?+(arVal(e,'Width')/arVal(e,'Height')).toFixed(2):'?'} : 1). Click to unlock.`;
+const arLockHtml=e=>`<span class="arlk ${AR_ON(e)&&!arFx(e)?'on':''} ${arFx(e)?'fxoff':''}" data-arlock="1">${arIcon(AR_ON(e)&&!arFx(e))}</span>`;
+const arFollowText=(lead,r)=>+r.toFixed(4)===1?lead:`${lead} * ${+r.toFixed(4)}`;
+function arScale(e,f,v){ // before Width or Height takes v: the other box follows, when locked
+  if(!(f in AR_OTHER)||!AR_ON(e)||arFx(e))return;const o=AR_OTHER[f],fr=arFollowRatio(e,o);
+  if(f===arFollower(e))return; // the following box is not typed in while locked
+  const oldF=arVal(e,f),oldO=arVal(e,o);if(!oldF||!oldO)return; // a size of 0: only the edited box changes
+  const r=fr!==null&&typeof e.settings[f]==='string'?fr:oldO/oldF;
+  if(typeof v==='string'&&v.trim()!==''&&!isFinite(v))e.settings[o]=arFollowText(f,r); // a formula: the other box follows it
+  else if(isFinite(v)&&v!=='')e.settings[o]=+(Number(v)*r).toFixed(2);}
+function arToggle(e){const on=!AR_ON(e),W=e.settings.Width,H=e.settings.Height;
+  if(on){if(typeof W==='string'&&typeof H==='number'&&arVal(e,'Width'))e.settings.Height=arFollowText('Width',H/arVal(e,'Width'));
+    else if(typeof H==='string'&&typeof W==='number'&&arVal(e,'Height'))e.settings.Width=arFollowText('Height',W/arVal(e,'Height'));}
+  else{const fo=arFollower(e);if(fo)e.settings[fo]=+arVal(e,fo).toFixed(2);} // unlocked: the follower keeps its size as a plain number
+  e.arLock=on;}
+function hookArLock(root,e,redraw){root.querySelectorAll('[data-arlock]').forEach(x=>{tipOn(x,()=>arTip(e));x.addEventListener('pointerdown',ev=>ev.stopPropagation());x.onclick=ev=>{ev.stopPropagation();arToggle(e);hideTip();redraw();};});
+  const fo=arFollower(e);if(fo)root.querySelectorAll(`input[data-k="set.${fo}"]`).forEach(i=>{i.readOnly=true;i.classList.add('arfollow');i.title='';tipOn(i,`Follows ${AR_OTHER[fo]} while the chain is locked: ${e.settings[fo]}. Unlock the chain to type here.`);});}
 function engramBody(b,inPane){
   const E=ENG, W=E.words, sec=(k,t,html)=>`<div class="esec"><div class="ehead" data-open="${k}">${E.open[k]?'⏷':'⏵'} ${t}</div>${E.open[k]?`<div class="ebody">${html}</div>`:''}</div>`;
   const num=(k,v,step)=>`<input class="te enum" data-k="${k}" value="${v}" style="width:64px">`;
@@ -874,7 +911,8 @@ function engramBody(b,inPane){
   const pull=(name)=>inPane?'':`<span class="tgl ${E.enabled.has(name)?'on':''}" data-en="${name}" title="${name==='Canvas'?(E.enabled.has(name)?'On: the canvas is in the Synapse, where a formula makes its text (click to switch)':'Off: the canvas is not in the Synapse, so it stays empty (click to switch)'):(E.enabled.has(name)?'Shown':'Not shown')+' as a row in the Synapse (click to switch)'}"><i></i></span>`;
   const head=inPane?'':'<span></span><span></span><span class="enh">In Synapse</span>';
   const grid=inPane?'eg':'eg eg3';
-  const settingRows=(E.ed&&!isTxt(E)?settingsOf(E).map(([n])=>[n,E.settings[n]]):Object.entries(E.settings)).map(([n,v])=>n==='Canvas'?`<span>Canvas</span><span class="weak">${inPane?'In Synapse: '+(E.enabled.has(n)?'on':'off'):''}</span>${pull(n)}`:`<span class="mono">${n}</span>${typeof v==='string'?`<input class="te etxt" data-k="set.${n}" value="${esc(v)}" style="width:130px" title="${n==='Text'?"The label's words":'A formula. Type a number to replace it'}">`:typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v)}${pull(n)}`).join('');
+  const arWrap=(n,ix,all,html)=>n==='Width'&&(all[ix+1]||[])[0]==='Height'?`<span class="arw">${html}${arLockHtml(E)}</span>`:html;
+  const settingRows=(E.ed&&!isTxt(E)?settingsOf(E).map(([n])=>[n,E.settings[n]]):Object.entries(E.settings)).map(([n,v],ix,all)=>n==='Canvas'?`<span>Canvas</span><span class="weak">${inPane?'In Synapse: '+(E.enabled.has(n)?'on':'off'):''}</span>${pull(n)}`:`<span class="mono">${n}</span>${arWrap(n,ix,all,typeof v==='string'?`<input class="te etxt" data-k="set.${n}" value="${esc(v)}" style="width:130px" title="${n==='Text'?"The label's words":'A formula. Type a number to replace it'}">`:typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v))}${pull(n)}`).join('');
   const wb=(k,v,h,t,c='')=>`<span class="stb wbtn ${W[k]===v||(v===true&&W[k])?'on':''}" data-w="${k}" data-wv="${v}" title="${t}" style="${c}">${h}</span>`,gap=inPane?'':'<span></span>';
   const lines=k=>`<svg width="16" height="12" stroke="currentColor" stroke-width="1.6">${[14,8,11].map((w,i)=>{const x=k==='left'?1:k==='right'?15-w:8-w/2;return `<path d="M${x} ${2+i*4}h${w}"/>`;}).join('')}</svg>`;
   const wordRows=`<span>Style</span><span class="stpick">${wb('b',true,'B','Bold','font-weight:800')+wb('i',true,'I','Italic','font-style:italic')+wb('u',true,'U','Underline','text-decoration:underline')+wb('s',true,'S','Strikethrough','text-decoration:line-through')}</span>${gap}
@@ -890,7 +928,8 @@ function engramBody(b,inPane){
     sec('look','LOOK',`<div class="${grid}">${head}<span>Fill</span>${chk('look.fill',E.look.fill)}${pull('Fill')}<span>Fill colour</span>${colr('look.colour',E.look.colour)}${pull('Colour')}<span title="0 = see-through, 1 = solid">Fill alpha</span>${num('look.alpha',E.look.alpha)}${pull('FillAlpha')}<span>Outline</span>${chk('look.outlineOn',E.look.outlineOn)}${pull('OutlineOn')}<span>Outline thickness</span>${num('look.outline',E.look.outline)}${pull('Outline')}<span title="Where the line sits on the shape's edge">Outline alignment</span>${alignPick(E.look.outlineAlign)}${pull('OutlineAlign')}<span>Outline style</span>${stylePick(E.look.outlineStyle)}${pull('OutlineStyle')}<span title="Gap between dashes or dots, in pixels">Dash spacing</span>${num('look.dashSpacing',E.look.dashSpacing)}${pull('DashSpacing')}<span>Outline colour</span>${colr('look.outlineColour',E.look.outlineColour)}${pull('OutlineColour')}<span title="0 = see-through, 1 = solid">Outline alpha</span>${num('look.outlineAlpha',E.look.outlineAlpha)}${pull('OutlineAlpha')}</div>`)+
     sec('starcalc','STARCALC (read only)',isTxt(E)?'<div class="weak">Text has no shape formula. It is drawn from its words and its font.</div>':`<pre class="sc">${starcalcOf(E)}</pre><div class="weak">The formula behind the ${esc(E.preset)} shape: a Parametric shape, swept by <code>t</code> from 0 to 1. Its settings are the variables (now ${Object.entries(E.settings).filter(([n,v])=>typeof v==='number').map(([n,v])=>n+' = '+v).join(', ')||'none'}). Read only for now. A sketch: preset formulas come with StarCalc slice 6.</div>`)+
     '');;
-  const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set')E.settings[f]=f!=='Text'&&typeof v==='string'&&v.trim()!==''&&isFinite(v)?+v:v;else E[g][f]=v;render();};
+  hookArLock(b,E,()=>render());
+  const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set'){arScale(E,f,typeof v==='string'&&v.trim()!==''&&isFinite(v)?+v:v);}if(g==='set')E.settings[f]=f!=='Text'&&typeof v==='string'&&v.trim()!==''&&isFinite(v)?+v:v;else E[g][f]=v;render();};
   b.querySelectorAll('[data-en]').forEach(t=>t.onclick=()=>{const k=t.dataset.en;if(E.enabled.has(k)){E.enabled.delete(k);S.syns.forEach(s=>{if(k==='Canvas'&&s.rows.Canvas)s.keptText={...s.rows.Canvas};if(s.rows[k])unplug(s,k);});}else{E.enabled.add(k);if(k==='Canvas')S.syns.filter(s=>engsIn(s).includes(E)).forEach(s=>{if(s.keptText)s.rows.Canvas={...s.keptText};s.fxOpen.add('Canvas');if(s.rowsView==='filled')s.rowsView='usual';});}hideTip();render();});
   b.querySelectorAll('[data-w]').forEach(x=>x.onclick=()=>{const k=x.dataset.w,v=x.dataset.wv;W[k]=v==='true'?!W[k]:v;render();});
   b.querySelectorAll('input.etxt').forEach(i=>commitText(i,v=>set(i.dataset.k,v)));
@@ -903,7 +942,7 @@ function engramBody(b,inPane){
   b.querySelectorAll('select.epick').forEach(i=>i.onchange=()=>set(i.dataset.k,i.value));
   b.querySelectorAll('[data-cap]').forEach(i=>i.onchange=()=>{E.endCaps=i.dataset.cap;render();});
   const sel=b.querySelector('select[data-k=preset]');
-  if(sel) sel.onchange=()=>{const was={...E.settings},txt=isTxt(E),old=E.name;if(!(sel.value in SHAPES))return;delete E.ed;E.preset=sel.value;E.shape=SHAPES[sel.value];E.name='New '+sel.value.replace(' b',' B').replace(' c',' C');nns().forEach(n=>n.stack=n.stack.map(k=>k===old?E.name:k));mRename(old,E.name);E.settings={...SET_DEF[E.shape]};if(txt&&isTxt(E)){E.settings.Size=was.Size;E.settings.Width=was.Width;}
+  if(sel) sel.onchange=()=>{const was={...E.settings},txt=isTxt(E),old=E.name;if(!(sel.value in SHAPES))return;delete E.ed;E.preset=sel.value;delete E.arLock;E.shape=SHAPES[sel.value];E.name='New '+sel.value.replace(' b',' B').replace(' c',' C');nns().forEach(n=>n.stack=n.stack.map(k=>k===old?E.name:k));mRename(old,E.name);E.settings={...SET_DEF[E.shape]};if(txt&&isTxt(E)){E.settings.Size=was.Size;E.settings.Width=was.Width;}
     if(E.shape==='canvas')E.enabled.add('Canvas');if(E.shape==='text')E.enabled.add('Text');S.syns.forEach(s=>{s.keptText=null;s.fxOpen.delete('Text');s.fxOpen.add('Canvas');if(s.rowsView==='filled')s.rowsView='usual';});[...E.enabled].forEach(k=>{if(!engramProps(E).some(f=>f[0]===k))E.enabled.delete(k);});S.syns.forEach(pruneRows);render();};
 }
 function renderNeuro(n){

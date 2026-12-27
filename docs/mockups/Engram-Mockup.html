@@ -127,6 +127,12 @@
   .picker .ph{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--strong);margin-top:3px}
   .picker .chips{display:flex;flex-wrap:wrap;gap:3px}
   .pchip{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:9px;border:1.3px solid;font:11px Consolas,monospace;color:#fff;cursor:grab;white-space:nowrap}
+  .arw{position:relative;display:inline-flex;align-items:center;justify-self:start;width:max-content}
+  .arlk{position:absolute;left:calc(100% + 4px);top:50%;height:calc(100% + 3px);width:16px;cursor:pointer;color:var(--weak);z-index:1}
+  .arlk::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;border:1.3px solid currentColor;border-left:none;border-radius:0 3px 3px 0}
+  .arlk svg{position:absolute;left:0;top:50%;width:14px;height:14px;margin-top:-7px;background:var(--node);border-radius:3px}
+  .arlk:hover{color:var(--strong)} .arlk.on{color:var(--sel)} .arlk.fxoff{opacity:.45}
+  input.arfollow{opacity:.75;cursor:default}
   .uvx{color:var(--bad);cursor:pointer;font-family:Inter,sans-serif}
   .pchip:hover{filter:brightness(1.3)}
   .pchip.fn{border-radius:3px;border-color:var(--knob);background:var(--chip);color:var(--soft)}
@@ -171,6 +177,7 @@
     <li><b>Path and Line points are typed under StarCalc</b> (Alan 12-23): one point per line, e.g. <span class="mono">P5 = (0, 100)</span>. Typing moves the point in the preview; dragging a point in the preview changes the list. Adding or deleting a line adds or removes a Path point. <b>Ctrl+click on an edge</b> (Alan 12-23) inserts a point there, in its place in the list; the bend on that stretch is shared between its two halves. A plain click still adds a point at the end. <b>x and y can be formulas</b> (Alan 12-23), on the Engram's settings and VizletWidth / VizletHeight, with conditions: <span class="mono">P5 = (0, VizletHeight / 2)</span>, <span class="mono">End = (VizletWidth > VizletHeight ? 40 : 0, VizletWidth > VizletHeight ? 0 : 40)</span>; change W and H above the preview and it redraws as you type. Such a point shows as a purple square marked ƒ: dragging moves only its number coordinate, and a point with formulas for both x and y can't be dragged. So one Path Engram can draw a throttle I-beam exactly. <b>Bends</b> (Alan 12-23): <span class="mono">Bend3 = 10</span> curves the stretch into P3 (P2 → P3); Bend1 is the closing stretch. A Line's bend is its <span class="mono">BendAmount = 20</span> line. Drag the diamond in the middle of a stretch to bend it, right-click it to straighten.</li>
     <li><b>A setting line can be a formula on the Engram's own settings</b> (Alan 12-23): <span class="mono">Width = Radius * 2</span>; StarCalc shows the result after it (<span class="mono">// = 40</span>) and the node's box shows <span class="mono">ƒ 40</span>. Typing a number in that box replaces the formula. Settings that use each other in a circle give an error. Look values stay plain numbers. <b>Every setting on the node is a piece</b> (Alan 12-23) in the pane right of StarCalc, for every shape. Drop one on an empty line and it becomes <span class="mono">BendAmount = 20</span>, with the node's value now; type a new value and the node's box changes, and the other way round. Dropped inside a formula it puts in just the name. On/off settings are written <span class="mono">on</span> / <span class="mono">off</span>, choices as the word (<span class="mono">OutlineStyle = Dashed</span>), colours as <span class="mono">#4fb3ff</span>, text in quotes. Anything that changes over time or with input still goes through a Synapse. The pane also has the maths functions and the signs (+ − × ÷ ^ ? : and so on) for building shapes. No Signals, time or smooth/rising here: an Engram has no animation, so those belong in the Synapse editor.</li>
     <li>Crosshair, Tick marks, Bracket corners, Text and Grid are drawn natively (their setting lines are still typed) (several strokes or text), so their StarCalc view stays read only. <span class="mono">walkx</span> / <span class="mono">walky</span> (walk along corners) is a mockup helper, not a StarCalc decision.</li>
+    <li><b>Aspect lock</b> (Alan 12-27): the chain between Width and Height. Locked, changing one changes the other in the same proportion; unlocked, they are separate. On every shape with Width and Height; Circle and Square start locked. Locked with a formula in one box, the other follows it in the same proportion (it shows e.g. Width * 0.5 and can't be typed in until you unlock; unlocking turns it back into a plain number). Greyed only when each box has its own formula. If a size is 0, only the edited box changes.</li>
     <li><b>Your own values on Custom formula</b> (Alan 12-23): type a name (Spike, Throttle...) under What it draws and Add: it gets a box, an In Synapse switch and a piece in the StarCalc pane, and the formula uses it by name. The name belongs to the shape; on the Synapse any Signal can drive it. × removes it.</li>
     <li><b>Text box and Text canvas</b> (Alan 12-22) are two shapes. Text box: a label, its words typed here; it can go straight into a NeuroNode. Text canvas: no words here, only a Canvas switch (on by default); a formula in the Synapse makes its text. The other text settings are the same. The typewriter is on Kinesis, with the other transitions.</li>
     <li><b>Preview, three ways:</b> Engram alone; Straight into a NeuroNode (inside a Vizlet window, W and H above the preview); Through a Synapse (demo drivers for properties with In Synapse on).</li>
@@ -204,7 +211,39 @@ const E={name:'New Circle',preset:'Circle',shape:'Ellipse',settings:{...OWN.Elli
   from:null,
   look:{shown:true,fill:true,colour:'#4fb3ff',alpha:1,outlineOn:false,outline:2,outlineAlign:'Centre',outlineStyle:'Solid',dashSpacing:4,outlineColour:'#ffffff',outlineAlpha:1},
   pivot:{x:0,y:0},enabled:new Set(['Colour']),open:'draws'};
+/* aspect lock between Width and Height (Alan 12-27): locked, changing one changes the other in the same proportion; a formula in one box is followed by the other
+   (it becomes "Width * 0.5", the proportion the two had before). Greyed only when each box has its own formula. Circle and Square start locked. */
+const AR_ON=e=>e.arLock??['Circle','Square'].includes(e.preset);
+const arIcon=on=>on?'<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4" y="1.2" width="6" height="5.3" rx="2.6"/><rect x="4" y="7.5" width="6" height="5.3" rx="2.6"/><path d="M7 4.6v4.8"/></svg>'
+  :'<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4" y="0.8" width="6" height="4.6" rx="2.3"/><rect x="4" y="8.6" width="6" height="4.6" rx="2.3"/><path d="M2.5 7h2M9.5 7h2"/></svg>';
+const AR_OTHER={Width:'Height',Height:'Width'};
+const arVal=(e,n)=>{const v=e.settings[n];if(typeof v==='number')return v;const r=SV_SHAPES.settingVals(e).vals[n];return isFinite(r)?r:0;};
+function arFollowRatio(e,n){ // n follows the other box: its text is "Other" or "Other * r"; returns r, else null
+  const v=e.settings[n],o=AR_OTHER[n];if(typeof v!=='string')return null;const m=v.trim().match(new RegExp('^'+o+'(?:\\s*\\*\\s*(-?[\\d.]+))?$'));return m?(m[1]?+m[1]:1):null;}
+const arFollower=e=>AR_ON(e)?(arFollowRatio(e,'Height')!==null&&typeof e.settings.Width==='string'?'Height':arFollowRatio(e,'Width')!==null&&typeof e.settings.Height==='string'?'Width':null):null;
+const arFx=e=>typeof e.settings.Width==='string'&&typeof e.settings.Height==='string'&&!arFollower(e); // each has its own formula
+const arTip=e=>arFx(e)?'Width and Height each have their own formula, so the lock can\'t keep a proportion. Make one of them a number to use it.'
+  :!AR_ON(e)?'Unlocked: Width and Height change on their own. Click to lock their proportion.'
+  :arFollower(e)?`Locked: ${arFollower(e)} follows ${AR_OTHER[arFollower(e)]}'s formula (${e.settings[arFollower(e)]}). Click to unlock and type in it.`
+  :`Locked: Width and Height keep their proportion (${arVal(e,'Height')?+(arVal(e,'Width')/arVal(e,'Height')).toFixed(2):'?'} : 1). Click to unlock.`;
+const arLockHtml=e=>`<span class="arlk ${AR_ON(e)&&!arFx(e)?'on':''} ${arFx(e)?'fxoff':''}" data-arlock="1">${arIcon(AR_ON(e)&&!arFx(e))}</span>`;
+const arFollowText=(lead,r)=>+r.toFixed(4)===1?lead:`${lead} * ${+r.toFixed(4)}`;
+function arScale(e,f,v){ // before Width or Height takes v: the other box follows, when locked
+  if(!(f in AR_OTHER)||!AR_ON(e)||arFx(e))return;const o=AR_OTHER[f],fr=arFollowRatio(e,o);
+  if(f===arFollower(e))return; // the following box is not typed in while locked
+  const oldF=arVal(e,f),oldO=arVal(e,o);if(!oldF||!oldO)return; // a size of 0: only the edited box changes
+  const r=fr!==null&&typeof e.settings[f]==='string'?fr:oldO/oldF;
+  if(typeof v==='string'&&v.trim()!==''&&!isFinite(v))e.settings[o]=arFollowText(f,r); // a formula: the other box follows it
+  else if(isFinite(v)&&v!=='')e.settings[o]=+(Number(v)*r).toFixed(2);}
+function arToggle(e){const on=!AR_ON(e),W=e.settings.Width,H=e.settings.Height;
+  if(on){if(typeof W==='string'&&typeof H==='number'&&arVal(e,'Width'))e.settings.Height=arFollowText('Width',H/arVal(e,'Width'));
+    else if(typeof H==='string'&&typeof W==='number'&&arVal(e,'Height'))e.settings.Width=arFollowText('Height',W/arVal(e,'Height'));}
+  else{const fo=arFollower(e);if(fo)e.settings[fo]=+arVal(e,fo).toFixed(2);} // unlocked: the follower keeps its size as a plain number
+  e.arLock=on;}
+function hookArLock(root,e,redraw){root.querySelectorAll('[data-arlock]').forEach(x=>{tipOn(x,()=>arTip(e));x.addEventListener('pointerdown',ev=>ev.stopPropagation());x.onclick=ev=>{ev.stopPropagation();arToggle(e);hideTip();redraw();};});
+  const fo=arFollower(e);if(fo)root.querySelectorAll(`input[data-k="set.${fo}"]`).forEach(i=>{i.readOnly=true;i.classList.add('arfollow');i.title='';tipOn(i,`Follows ${AR_OTHER[fo]} while the chain is locked: ${e.settings[fo]}. Unlock the chain to type here.`);});}
 function applyPreset(p,e){
+  e.arLock=undefined;
   e.preset=p.name; e.shape=p.shape; e.canvas=!!p.canvas; if(e.canvas&&e.enabled) e.enabled.add('Canvas'); e.settings={...OWN[p.shape],...p.changes};
   e.userNames=[]; e.line=LINE0(); e.path=PATH0(); if(p.grid){e.grid=p.grid;e.gridCells='Count';} e.code=null; e.pivot={x:0,y:0};
 }
@@ -359,7 +398,8 @@ function engramBody(b){
      <span>End</span><span class="pair"><small>X</small><input class="te" data-pt="end.x" value="${ptBox(e.line.end.x)}"><small>Y</small><input class="te" data-pt="end.y" value="${ptBox(e.line.end.y)}"></span>${none('Moving single points from a Synapse comes later')}`;
   if(e.shape==='Path') rows+=`<span>Points</span><span class="weak" style="font-size:12px">${e.path.length}: drag them in the draw area, or type them under StarCalc</span>${none('Moving single points from a Synapse comes later')}`;
   const own=e.userNames||[];
-  visibleSettings(e).forEach(n=>{const v=s[n];rows+=`<span class="mono">${n}${own.includes(n)?` <span class="uvx" data-uvx="${n}" title="Remove ${n}">×</span>`:''}</span>${typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v)}${pull(n)}`;});
+  const VS=visibleSettings(e);
+  VS.forEach((n,ix)=>{const v=s[n],box=typeof v==='boolean'?chk('set.'+n,v):num('set.'+n,v);rows+=`<span class="mono">${n}${own.includes(n)?` <span class="uvx" data-uvx="${n}" title="Remove ${n}">×</span>`:''}</span>${n==='Width'&&VS[ix+1]==='Height'?`<span class="arw">${box}${arLockHtml(e)}</span>`:box}${pull(n)}`;});
   if(e.shape==='Custom') rows+=`<span title="Your own named value: use its name in the formula; switch In Synapse on and any Signal can drive it">Your value</span><span class="pair"><input class="te" id="uvname" placeholder="name, e.g. Spike" style="width:112px"><span class="ebtn" id="uvadd">Add</span></span><span></span>`;
   if(e.shape==='Line') rows+=`<span>End caps</span>${btns('cap',['Flat','Round','Square'],e.endCaps)}${none('Set on the Engram only (D33)')}`;
   if(e.shape==='Custom') rows+=`<span></span><span class="weak">${e.from?`Its formula was edited, so it is a custom shape now. Its ${esc(e.from)} settings stay as the formula's variables.`:'Write x and y under STARCALC, below the preview. Add your own value (Spike, Throttle...) below to use it in the formula; switch its In Synapse on and a Signal can drive it.'}</span><span></span>`;
@@ -379,7 +419,7 @@ function engramBody(b){
   // mini icon of the shape
   const mini=b.querySelector('svg.mini g'); if(mini){const RE=resolved(E);mini.innerHTML=geometry({...RE,settings:{...RE.settings,...(['Line','Path','Crosshair','TickMarks','BracketCorners'].includes(E.shape)?{Thickness:Math.max(4,RE.settings.Thickness*2)}:{})}},{...LOOK_TILE,colour:'#fff'});}
   // events
-  const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set')E.settings[f]=v;else E.look[f]=v;renderAll();};
+  const set=(k,v)=>{const [g,f]=k.split('.');if(g==='set'){arScale(E,f,v);E.settings[f]=v;}else E.look[f]=v;renderAll();};
   const uvAdd=()=>{const i=b.querySelector('#uvname'),n=i.value.trim(),bad=!/^[A-Za-z][A-Za-z0-9_]*$/.test(n)?'Use letters and numbers, starting with a letter':(n in E.settings||n in FN||['t','x','y','pi','VizletWidth','VizletHeight'].includes(n)||allProps(E).includes(n))?`${n} is already a name here`:'';
     if(bad){i.style.borderColor='var(--bad)';tipOn(i,bad);return;}E.settings[n]=0;E.userNames=[...(E.userNames||[]),n];renderAll();};
   const ua=b.querySelector('#uvadd');if(ua){ua.onclick=uvAdd;b.querySelector('#uvname').addEventListener('keydown',ev=>{if(ev.key==='Enter')uvAdd();});}
@@ -399,6 +439,7 @@ function engramBody(b){
   b.querySelectorAll('[data-cap]').forEach(x=>x.onclick=()=>{E.endCaps=x.dataset.cap;renderAll();});
   b.querySelectorAll('[data-text]').forEach(i=>{if(i.tagName==='SELECT')i.onchange=()=>{E.text.font=i.value;renderAll();};else commitText(i,v=>{E.text.content=v;renderAll();});});
   b.querySelectorAll('[data-pt]').forEach(i=>commitText(i,v=>{if(v.trim().startsWith('ƒ')){renderAll();return;}const n=parseFloat(v);const [p,c]=i.dataset.pt.split('.');if(isFinite(n))E.line[p][c]=n;renderAll();}));
+  hookArLock(b,E,renderAll);
 }
 function bindToggles(root){
   root.querySelectorAll('.tgl[data-en]').forEach(t=>{const n=t.dataset.en;
@@ -638,7 +679,7 @@ function pset(n,raw){ // '' when set, else what is wrong
   if(k==='txt'){pput(n,u);return '';}
   if(k==='pick'){const w=u.toLowerCase().replace('center','centre'),o=CHOICE[n].find(c=>c.toLowerCase()===w);if(!o)return `${n} is one of: ${CHOICE[n].join(', ')}`;pput(n,o);return '';}
   const num=Number(v);if(v!==''&&isFinite(num)){pput(n,num);return '';}
-  if(n in E.settings&&typeof E.settings[n]!=='boolean'&&v){const old=E.settings[n];pput(n,v);const er=settingVals(E).errs[n];if(er){pput(n,old);return `${n}: ${er}`;}return '';}
+  if(n in E.settings&&typeof E.settings[n]!=='boolean'&&v){const old=E.settings[n];if(String(old)!==v&&n!==arFollower(E))arScale(E,n,v);pput(n,v);const er=settingVals(E).errs[n];if(er){pput(n,old);return `${n}: ${er}`;}return '';}
   return `${n} takes ${pdesc(n)}. Only the shape's own settings can be formulas; Look values are plain numbers`;}
 function scKind(e){return isPoints(e)?'points':editable(e)?'formula':'fixed';}
 function scPins(e){let ps=(e.scPins||[]).filter(n=>allProps(e).includes(n));if(e.shape==='Line'&&!ps.includes('BendAmount'))ps=['BendAmount',...ps];return e.scPins=ps;}
