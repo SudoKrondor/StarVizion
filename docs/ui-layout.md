@@ -39,6 +39,29 @@ user's own copy.
 what is attached to that Synapse, with Input sources folded to one line above. The right pane is hidden there. Both
 editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-the-05-editors).
 
+**The Engram editor** (*built 2026-12-26, Refactor slice 23a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs); our picks, for Alan to change*)**.**
+
+- **Edit** sits on the line under the Engram node's title, between Visible and the piece. It opens the Engram in a tab just
+  after its Vizlet's, in the same pane, called by the Engram's name. Edit on an Engram already open goes to its tab. The tab
+  closes with its Vizlet's tab, and when its Engram is taken off the graph or undone away. It is kept with the window's
+  layout, so it is open again after a restart. Undo of a change made in it stays on it.
+- **The left pane** is **Shapes**: "⏵ Input sources" on one line at the top, which a click opens there and folds again, then
+  the tiles in three groups, five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT AND FORMULA (Text box, Text
+  canvas, Custom formula, and Bitmap greyed, for later). The grid tiles come with slice 24. Each tile is its preset drawn
+  by the app's own drawing, in one look, light grey at 85%, on the dark of a card in every theme; a text shape shows
+  "Abc". Hovering one names it, with its shape and values for a familiar name ("Bar = Rectangle, Width 100, Height
+  10"). The tile of the Engram's preset is outlined. A click gives the Engram that preset, as the node's shape picker
+  does, and is one Undo step. The mockup's group subtitles and the note under the tiles are left out (D80, rule 2).
+- **In the middle** is the Engram's node: its name and ENGRAM, Visible, then WHAT IT DRAWS, LOOK and STARCALC with the rows
+  Selected Node has, a custom formula typed there. Its sections fold apart from the graph node's, and that is not saved.
+  It is not dragged. Its width is dragged at its edge.
+- **On the right is PREVIEW**, with **Engram alone** and **Straight into a NeuroNode**, and the **W** and **H** of the
+  preview's window, 40 to 4000, starting at the Vizlet's window size and not saved. The editor's boxes work out their
+  formulas for that W and H, and so does the preview. Engram alone fits the Engram into the preview, up to 8 times its
+  size, with a faint cross at its centre. Straight into a NeuroNode draws a window of W × H, never larger than it is, with
+  the Engram in its centre as a NeuroNode it is plugged into draws it, and "Vizlet window 480 × 270, shown at 80%" under
+  it. Through a Synapse, the StarCalc area and placing points come in slices 23b to 23e.
+
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast) and the
 switch for the moving dashes.
 
@@ -287,7 +310,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-24 (Refactor slice 4, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), [D80](DECISIONS.md#d80-rules-for-the-whole-interface)).*
 
-- **Under the title:** Visible on the left, the Engram's piece on the right.
+- **Under the title:** Visible on the left, then Edit, which opens the Engram's editor (*since Refactor slice 23a*), and the
+  Engram's piece on the right.
 - **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Lines align, Lines grow and
   font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps.
 - **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline alignment, Outline style, Dash spacing, Outline colour

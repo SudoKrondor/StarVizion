@@ -20,6 +20,7 @@ use starvizion_starcalc::VizletSize;
 
 use crate::custom_shape::{self, CustomShape};
 use crate::effects::{Drawing, Effects, Playing};
+use crate::engram_formulas;
 use crate::placement::{Moved, Placement};
 
 /// The most sides, points or ticks a shape is drawn with.
@@ -134,6 +135,19 @@ pub fn of_engram(engram: &Engram, size: VizletSize) -> (Picture, WindowSize) {
     };
     let window = WindowSize::new(side, side).expect("a side from 1 to LONGEST is a window's");
     (picture, window)
+}
+
+/// `engram` alone, plugged straight into a NeuroNode of a window of this size: drawn as stored, in
+/// its centre. Its numbers are to be worked out for that size already.
+pub fn straight_in(engram: &Engram, window: WindowSize) -> Picture {
+    let size = engram_formulas::vizlet_size(window);
+    let drawn = DrawnEngram::stored(engram.clone(), size);
+    let half = Vec2::new(window.width(), window.height()) / 2.0;
+    Picture {
+        layers: drawn_layer(&drawn, half).into_iter().collect(),
+        background: Color32::TRANSPARENT,
+        effects: Vec::new(),
+    }
 }
 
 /// How far a layer drawn around 0, 0 gets from there, across or down.

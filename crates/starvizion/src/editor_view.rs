@@ -98,8 +98,7 @@ fn left_pane(
 ) {
     let title = match pane {
         LeftPane::InputSources => "Input sources",
-        #[cfg(test)]
-        LeftPane::Test => "Test",
+        LeftPane::Shapes => "Shapes",
     };
     if shell.left_folded {
         shell.left_folded = !strip(ui, Side::Left, title);
@@ -333,12 +332,13 @@ mod tests {
         bench.shell.right_folded = false;
         let vizlet = VizletId::generate();
         let graph = Some(EditorTab::Vizlet(vizlet));
-        let other = Some(EditorTab::Test { part_of: vizlet });
+        let engram = starvizion_model::EngramId::generate();
+        let other = Some(EditorTab::Engram { vizlet, engram });
         let before = bench.frame(graph, Vec::new());
 
         assert_eq!(
             bench.frame(other, Vec::new()),
-            [EditorPart::Left(LeftPane::Test), EditorPart::Centre]
+            [EditorPart::Left(LeftPane::Shapes), EditorPart::Centre]
         );
 
         assert_eq!(bench.frame(graph, Vec::new()), before);

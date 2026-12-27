@@ -21,8 +21,8 @@ use eframe::egui::{
 };
 use starvizion_input::InputThread;
 use starvizion_model::{
-    Autosave, Database, DatabaseError, Item, ItemId, Library, Loaded, SaveStatus, UserLibrary,
-    Vizlet, VizletId, WholeVizlet,
+    Autosave, Database, DatabaseError, DeviceIdentity, Item, ItemId, Library, Loaded, SaveStatus,
+    UserLibrary, Vizlet, VizletId, WholeVizlet,
 };
 use tracing::Level;
 
@@ -893,17 +893,19 @@ impl StarVizionApp {
         let tab = self.graph_editor.focused_tab();
         let (shell, widths) = (&mut self.shell, &mut self.panel_widths);
         editor_view::show(ui, tab, shell, widths, |ui, part| match part {
-            #[cfg(test)]
-            EditorPart::Left(LeftPane::Test) => {}
+            EditorPart::Left(LeftPane::Shapes) => {
+                if input_sources::line_above_shapes(ui, &mut self.input_sources) {
+                    let sources = (&self.names, &self.signals, &mut self.youtube);
+                    // WHY: there is no graph on this tab to select a device's node on.
+                    input_sources(ui, &mut self.input_sources, sources, input_error);
+                }
+                ui.separator();
+                let (library, fonts) = (&mut self.library, &self.fonts);
+                changed.extend(self.graph_editor.shapes(ui, library, fonts));
+            }
             EditorPart::Left(LeftPane::InputSources) => {
-                let devices = Devices {
-                    names: &self.names,
-                    table: &self.signals,
-                    on_graph: &[],
-                };
-                let state = &mut self.input_sources;
-                let mut plugins: [&mut dyn Control; 1] = [&mut self.youtube];
-                let clicked = input_sources::show(ui, state, devices, input_error, &mut plugins);
+                let sources = (&self.names, &self.signals, &mut self.youtube);
+                let clicked = input_sources(ui, &mut self.input_sources, sources, input_error);
                 if let Some(device) = clicked {
                     self.graph_editor.select_device(&device, &self.signals);
                 }
@@ -963,6 +965,22 @@ impl StarVizionApp {
             self.use_in_editor(&dropped.card, dropped.at);
         }
     }
+}
+
+/// Input sources: the devices, and the plugins StarVizion has. Returns the device clicked.
+fn input_sources(
+    ui: &mut Ui,
+    state: &mut InputSourcesState,
+    (names, table, youtube): (&DeviceNames, &SignalTable, &mut YouTubeChat),
+    input_error: Option<&str>,
+) -> Option<DeviceIdentity> {
+    let devices = Devices {
+        names,
+        table,
+        on_graph: &[],
+    };
+    let mut plugins: [&mut dyn Control; 1] = [youtube];
+    input_sources::show(ui, state, devices, input_error, &mut plugins)
 }
 
 impl StarVizionApp {
@@ -1376,11 +1394,14 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 mod tests {
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
-    use starvizion_model::{Engram, GraphPosition, NodeKind, Preset, Rgba, Saved, SavedKind};
+    use starvizion_model::{
+        Engram, EngramId, GraphPosition, NodeKind, Preset, Rgba, Saved, SavedKind,
+    };
 
     use super::*;
+    use crate::editor_tab::EditorTab;
     use crate::engram_rows::{self, Place};
-    use crate::graph_editor::grip_id;
+    use crate::graph_editor::{engram_editor, grip_id};
     use crate::graph_view::Source;
     use crate::library_panel::PanelAction;
     use crate::settings_file::tests::Folder;
@@ -2101,6 +2122,145 @@ mod tests {
         click(&mut bench, empty);
         assert_ne!(engram(&bench).custom_formula(), before.custom_formula());
         goes_back(&mut bench, &before);
+    }
+
+    /// A Vizlet whose one Engram goes through two Synapses into one shown NeuroNode, its graph's
+    /// tab open. Returns the Vizlet and the Engram.
+    fn an_engram_through_two_synapses(bench: &mut Bench) -> (VizletId, EngramId) {
+        use starvizion_model::{Endpoint, NeuroNode, Port, Synapse};
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let library = &mut bench.app.library;
+        let mut vizlet = library.vizlet(id).unwrap().clone();
+        let engram_node = vizlet.graph.nodes()[0].id;
+        let NodeKind::Engram(engram) = vizlet.graph.nodes()[0].kind else {
+            panic!("not an Engram");
+        };
+        let at = GraphPosition { x: 0.0, y: 600.0 };
+        let mut neuronode = NeuroNode::new("Layer");
+        neuronode.shown = true;
+        let layer_id = NodeKind::NeuroNode(neuronode.id());
+        library.insert_neuronode(neuronode);
+        let layer = vizlet.graph.add_node(layer_id, at, library).unwrap();
+        let end = |node, port| Endpoint { node, port };
+        for name in ["First", "Second"] {
+            let mut synapse = Synapse::new(name);
+            synapse.add_object();
+            let object = Port::Pin(synapse.objects()[0]);
+            let kind = NodeKind::Synapse(synapse.id());
+            library.insert_synapse(synapse);
+            let node = vizlet.graph.add_node(kind, at, library).unwrap();
+            let graph = &mut vizlet.graph;
+            graph
+                .connect(end(engram_node, Port::Fixed), end(node, object), library)
+                .unwrap();
+            graph
+                .connect(end(node, Port::Fixed), end(layer, Port::Fixed), library)
+                .unwrap();
+        }
+        vizlet.graph.set_layers(vec![layer], library).unwrap();
+        bench.app.vizlet_changed(vizlet, By::User);
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        (id, engram)
+    }
+
+    /// Where the widget `id` is on screen.
+    fn on_screen(bench: &Bench, id: Id) -> Pos2 {
+        let widget = bench.context.read_response(id).unwrap();
+        let to_screen = bench.context.layer_transform_to_global(widget.layer_id);
+        to_screen.unwrap_or_default() * widget.rect.center()
+    }
+
+    fn click_at(bench: &mut Bench, at: Pos2) {
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.button(at, true);
+        bench.button(at, false);
+        bench.frame(Vec::new());
+    }
+
+    #[test]
+    fn edit_opens_the_engram_in_a_tab_whose_tiles_change_it_in_both_synapses() {
+        use starvizion_render::Primitive;
+        let mut bench = Bench::new("engram-editor");
+        let (id, engram) = an_engram_through_two_synapses(&mut bench);
+        let shapes = |bench: &Bench| {
+            let picture = bench.app.runtime.picture(id).unwrap();
+            let shape = |layer: &starvizion_render::Layer| match layer.primitive {
+                Primitive::Ellipse { .. } => "ellipse",
+                Primitive::Rectangle { .. } => "rectangle",
+                _ => "other",
+            };
+            picture.layers.iter().map(shape).collect::<Vec<_>>()
+        };
+        assert_eq!(shapes(&bench), ["ellipse", "ellipse"]);
+        let graph_was = bench.app.graph_editor.places().get(&id).copied();
+        let tab = EditorTab::Engram { vizlet: id, engram };
+
+        bench.click("Edit");
+        assert_eq!(bench.app.graph_editor.focused_tab(), Some(tab));
+        assert!(bench.has_text("SHAPES"), "the shapes are in the left pane");
+        assert!(
+            bench.has_text("⏵ Input sources"),
+            "folded to one line above them"
+        );
+        assert!(bench.has_text("Engram alone"), "and the preview is there");
+
+        let square = on_screen(&bench, engram_editor::tile_id("Square"));
+        click_at(&mut bench, square);
+        let engram_now = |bench: &Bench| bench.app.library.engram(engram).unwrap().clone();
+        assert_eq!(engram_now(&bench).preset(), "Square");
+        assert_eq!(
+            shapes(&bench),
+            ["rectangle", "rectangle"],
+            "the window shows it at once"
+        );
+
+        bench.undo();
+        assert_eq!(engram_now(&bench).preset(), "Circle");
+        assert_eq!(
+            bench.app.graph_editor.focused_tab(),
+            Some(tab),
+            "Undo stays on its tab"
+        );
+
+        bench.app.graph_editor.open(id, &bench.app.library);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        assert_eq!(bench.app.graph_editor.places().get(&id).copied(), graph_was);
+        bench.click("Edit");
+        assert_eq!(bench.app.graph_editor.focused_tab(), Some(tab));
+        let layout = bench.app.graph_editor.layout();
+        let open = layout.iter_all_tabs().filter(|(_, open)| **open == tab);
+        assert_eq!(open.count(), 1, "Edit again goes to the open tab");
+    }
+
+    #[test]
+    fn the_preview_window_can_be_made_tall_or_wide_and_input_sources_opens_above_the_shapes() {
+        let mut bench = Bench::new("engram-preview");
+        let (_, engram) = an_engram_through_two_synapses(&mut bench);
+        bench.click("Edit");
+        bench.click("⏵ Input sources");
+        assert!(bench.has_text("⏷ Input sources"));
+        assert!(bench.has_text("DEVICES"));
+
+        bench.click("Straight into a NeuroNode");
+        let editor = engram_editor::editor_id(engram);
+        let width = on_screen(&bench, engram_editor::width_id(editor));
+        click_at(&mut bench, width);
+        bench.press(Modifiers::COMMAND, Key::A);
+        for letter in ["9", "0", "0"] {
+            bench.frame(vec![Event::Text(letter.to_owned())]);
+        }
+        bench.press(Modifiers::NONE, Key::Enter);
+        assert!(
+            bench.has_text("Vizlet window 900 × 300"),
+            "{:?}",
+            bench.texts
+        );
     }
 
     #[test]

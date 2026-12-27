@@ -47,6 +47,8 @@ pub struct InputSourcesState {
     open: Option<String>,
     /// What each plugin's connection remembers, by the plugin's id.
     connections: BTreeMap<String, ConnectionState>,
+    /// Opened from its line above the shapes, on an Engram's tab. Folded at the start (D61).
+    open_above_shapes: bool,
 }
 
 const TILE: Vec2 = vec2(80.0, 78.0);
@@ -128,6 +130,24 @@ fn plugin_tiles(
     let id = plugin.description().id.clone();
     let connection = state.connections.entry(id).or_default();
     plugin_connection::show(ui, &mut **plugin, connection);
+}
+
+/// The one line Input sources is folded to above the shapes, on an Engram's tab (D61). A click
+/// opens it there, or folds it again. Returns whether it is open.
+pub fn line_above_shapes(ui: &mut Ui, state: &mut InputSourcesState) -> bool {
+    let mark = if state.open_above_shapes {
+        "⏷"
+    } else {
+        "⏵"
+    };
+    let line = ui.add(
+        egui::Label::new(RichText::new(format!("{mark} Input sources")).strong())
+            .sense(Sense::click()),
+    );
+    if line.clicked() {
+        state.open_above_shapes = !state.open_above_shapes;
+    }
+    state.open_above_shapes
 }
 
 fn heading(ui: &mut Ui, text: &str) {

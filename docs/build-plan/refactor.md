@@ -46,7 +46,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/number_box.rs` | `show` and `Numbers`: the number box that is dragged, stepped or typed in, for every node | 4 |
 | `crates/starvizion/src/engram_rows.rs` | `EngramRows`: the rows of WHAT IT DRAWS and LOOK, the same on the node and in Selected Node (`Place`) | 4 |
 | `crates/starvizion/src/graph_editor/engram_node.rs` | The Engram's node: Visible, its piece and the folding sections | 4 |
-| `crates/starvizion/src/editor_tab.rs` | `EditorTab` and `LeftPane`: what a tab holds, which Vizlet it belongs to, and the left pane beside it. A test tab, in the tests only, stands in for the Engram and Synapse editors | 26 |
+| `crates/starvizion/src/editor_tab.rs` | `EditorTab` and `LeftPane`: what a tab holds, which Vizlet it belongs to, and the left pane beside it. A test tab, in the tests only, stood in for the Engram and Synapse editors until slice 23a | 26 |
 | `crates/starvizion/src/graph_editor/graph_place.rs` | `GraphView` and `Place`: a graph's zoom and place, the first fit, Fit all, the zoom controls and the scroll bars | 26 |
 | `crates/model/src/device_node.rs`, `database/upgrades/0003__device_nodes.sql` | `DeviceNode`: what a graph keeps of a device; its tables, and the old Signal nodes removed | 3a |
 | `crates/starvizion/src/devices.rs` | `Devices`: a device's name, Signal names, icon and values, whether StarVizion knows it or only its node does; which Signals a node shows | 3a |
@@ -160,6 +160,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_rows.rs` | `item_formula`, `put_in_formula`: what an item's button writes, put into a formula with ` + `; `model_type` is public | 14 |
 | `crates/starvizion/src/synapse_step.rs`, `runtime.rs` | `CanvasNow`, `Step::canvas`, `Runtime::canvas`: what a Synapse's Canvas row gives in the running Vizlet, which `GraphEditor::show` now gets | 14 |
 | `crates/starvizion/src/graph_editor/synapse_node.rs` | `SynapseUi::is_open`, `toggle`, `open`: which ƒ lines are open, the Canvas one from the start | 14 |
+| `crates/starvizion/src/editor_tab.rs` | `EditorTab::Engram`, `LeftPane::Shapes`, `EditorTab::engram`, `is_on`: an Engram's tab, and whether its Engram is still on the graph. Replaces the test tab | 23a |
+| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor`, `Preview`: the Engram's tab, its node and PREVIEW with W and H; `tiles`, `Tile`, `Group`, `shape_tiles`: the shapes pane; `paint_fitted`: a picture drawn into a rectangle on a layer of its own | 23a |
+| `crates/starvizion/src/graph_editor.rs` | `GraphEditor::open_engram`, `shapes`, `close_what_left_the_graph`; `bring_forward` stays on a tab of the same Vizlet | 23a |
+| `crates/starvizion/src/graph_editor/engram_node.rs` | Edit on the line under the title; `engram_changed`: an Engram changed, with the Synapses whose Canvas formula went, on the node, in the editor and from a tile | 23a |
+| `crates/starvizion/src/engram_rows.rs`, `vizlet_picture.rs`, `input_sources.rs` | `Place::Editor`; `straight_in`: an Engram alone in a window of a size; `line_above_shapes`: Input sources folded above the shapes | 23a |
 
 ## Open questions
 
@@ -182,7 +187,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 7 | 33 Undo and Redo, **alone** | | |
 | 8 | 9 Kinesis, then 9a Resizing every node | 22a Formulas on an Engram's values, then 22b Custom formula shape | 28 Library |
 | 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
-| 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
+| 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
 | 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
@@ -206,6 +211,58 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 23a built. Slice 23 was too big for one session, so Krondor split it into 23a to 23e (written under slice
+  23) and approved the sources and the five picks. fmt, clippy and all tests pass. Nobody has looked at the tab, the tiles or
+  the preview on a screen: they were tried only by tests that click them.
+  - **Tell Alan before he starts this build:** nothing to redo. The database is not changed. A window layout saved before
+    still opens. An older build cannot read a layout saved while an Engram's tab was open: it logs that and starts with the
+    built-in layout (the main window's place, the panes and the tabs), as for any layout it cannot read.
+  - Decided while building: "How the Engram's tab is built" under
+    [D59](../DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), and `ui-layout.md`
+    (The 0.5 Layout, The Engram editor; An Engram's Node). **All (ours), so Alan can change it.** Beyond the five picks:
+    the tiles are drawn on the dark of a card in every theme, as light grey would not show on the light theme's pane; a text
+    tile shows "Abc" at 22; Engram alone is enlarged up to 8 times and has a faint centre cross, but **not the mockup's
+    dashed box**, which needs the shape's own box and was left out; Straight into a NeuroNode is never enlarged; the
+    group of the text shapes is TEXT AND FORMULA, with Bitmap in it, until slice 24 adds the grids.
+  - "Done when", by tests: Edit opens it beside the Vizlet's, with SHAPES and "⏵ Input sources" in the left pane and the
+    preview there, a tile changes the Engram and both Synapses it feeds draw it at once, Undo stays on the tab, the graph is
+    where it was, and Edit again goes to the open tab
+    (`edit_opens_the_engram_in_a_tab_whose_tiles_change_it_in_both_synapses`); W typed as 900 with Straight into a NeuroNode,
+    and Input sources opened above the shapes
+    (`the_preview_window_can_be_made_tall_or_wide_and_input_sources_opens_above_the_shapes`); the tab just after the
+    Vizlet's in its pane, once, closing alone and with its Vizlet (`an_engrams_tab_opens_beside_its_vizlets_once_and_closes_with_it`);
+    the Engram taken off the graph (`an_engram_taken_off_the_graph_takes_its_tab`); after a restart, only while its Engram is
+    there (`an_engrams_tab_opens_again_only_while_its_engram_is_on_the_graph`); every tile drawing its preset, in its group,
+    and its hint (`engram_editor.rs`). "Every tile gives a correct preview" is checked as "each is drawn by the app's own
+    drawing and draws something"; that it looks right is for the check by hand.
+  - "Must keep working", how each was checked: the Vizlet's graph and zoom, by `the_vizlets_graph_is_where_it_was_after_its_engrams_tab`
+    and the app test above; the window showing a change at once and an Engram in two Synapses, by the app test above (both
+    layers change); an older layout, by `a_vizlets_tab_is_saved_as_its_id_alone_and_an_engrams_as_both_ids`. The Engram's node
+    on the graph changes through the same `engram_changed` as before, and its tests pass unchanged.
+  - The ways to play: the Vizlet windows and how they are drawn were not changed. Nothing to check there.
+  - **Changed tests:** the test tab went, so `a_tab_that_is_no_graph_opens_beside_a_vizlets_and_closes_with_it` became
+    `an_engrams_tab_opens_beside_its_vizlets_once_and_closes_with_it`, and `editor_view.rs`'s
+    `a_tab_that_is_no_graph_has_its_own_left_pane_and_no_right_pane` uses an Engram's tab. No test was removed otherwise.
+  - **Found:** an Engram's card picture (`card_pictures::drawing_of`) is drawn without working out its formulas first, so a
+    number with a formula shows what it gave when it was typed. Not changed here. `a_colour_saved_to_the_palette_is_there_after_a_restart`
+    failed once more in a full run and passed alone and in the next full run, as slice 14 found.
+  - **Known limits:** words in the preview and on the tiles are a little soft when enlarged, as on the graph above 100%. The
+    preview of a text shape lays out its words for W, so a long Text box wraps there as in the window.
+  - **For slice 23b (StarCalc area):** the bottom of PREVIEW is where the small tabs go, StarCalc first; `EngramEditor::preview`
+    takes all the room under the W and H line now. Rows in the editor are `Place::Editor`, which acts as `Place::Panel`; the
+    custom formula's plain field is there until the StarCalc area replaces it. `EngramEditor::size` is what the text's
+    `VizletWidth` reads.
+  - **For slice 23c:** `paint_fitted` and `Fitted` give the transform from the window to the screen, which dragging points
+    needs the other way round.
+  - **For slice 24 (Grids):** a grid tile is a preset in `PRESETS`; `engram_editor::group_of` puts it in a group, which needs
+    its title changed to TEXT, GRID AND FORMULA.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): Edit on a node, in each theme; the tab's place beside the
+    Vizlet's, also with two Vizlets side by side and one floating; the tiles at the left pane's widths, their outline and hints,
+    and a click on each kind (a Text canvas on a Synapse with a Canvas formula clears it, as the node's picker does); Input
+    sources opened above them; the node's rows and the custom formula's field; Engram alone and Straight into a NeuroNode at
+    a tall and a wide W and H, with a formula on `VizletWidth`; the Vizlet's window following each change; Undo and Redo of
+    a tile; closing the tab, its Vizlet's tab, and deleting the Engram; a restart with the tab open.
 
 - 2026-12-26, slice 14 built, taken before slice 23 at Krondor's request (his chat Vizlet showed nothing, as nothing told him
   the items' names). Krondor approved the sources and eight picks. fmt, clippy and all tests pass. Nobody has looked at the
@@ -1447,7 +1504,10 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, and a property set in the text is the same value as on the node.
 **Depends on:** 22a.
 
-#### 23. Engram editor: **next**
+#### 23. Engram editor: split into 23a, 23b, 23c, 23d and 23e
+
+*Slice 23 was too big for one session, so Krondor split it in five (2026-12-26). The text below is the whole slice; each part
+says which of it is its own.*
 
 **Produces:** the shared StarCalc area in 1.5, offering an Engram's pieces, and the editor in 1.5a around it, in a tab opened by Edit on the node, without the grid tiles.
 **Removes or replaces:** Nothing. The Engram can still be changed on its node and in the panel.
@@ -1455,13 +1515,46 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made both as a custom formula and as a filled Closed outline; the preview's window can be made tall or wide to test formulas; every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks; editing a preset's formula makes a custom shape.
 **Depends on:** 4, 7, 10, 22b, 26.
 
+#### 23a. Engram editor: the tab, the shapes and the preview: **built** 2026-12-26, to be checked by hand
+
+**Produces:** Edit on the Engram's node, on the line under its title. It opens the Engram in a tab beside its Vizlet's, or goes to that tab if it is open. The left pane holds the shape tiles (the 15 shapes, the 20 familiar names, Text box, Text canvas, Custom formula, and Bitmap greyed), with Input sources folded to one line above them. In the middle is the Engram's node, with the rows Selected Node has. On the right is the preview: Engram alone, or Straight into a NeuroNode in a window whose W and H can be typed.
+**Approved with the plan** (Krondor, 2026-12-26; all **(ours)**, Alan can change them): the tab is called by the Engram's name; every tile is drawn in one look, light grey at 85%, and hovering one names it with its values; the mockup's group subtitles and the note under the tiles are left out (D80, rule 2); W and H start at the Vizlet's window size, go from 40 to 4000 and are not saved, and the boxes in the editor work out their formulas for them; the node in the middle is not dragged, and its sections fold apart from the graph node's, without being saved.
+**Removes or replaces:** the test tab, which stood in for the editors in the tests.
+**Must keep working:** The Vizlet's tab, its graph and its zoom. The Vizlet's window shows every change at once. An Engram that feeds two Synapses changes in both. A window layout saved before still opens.
+**Done when:** Edit opens it in a tab beside the Vizlet's, with the shapes in the left pane and Input sources folded above them; the Vizlet's tab still shows the same spot on the graph; pressing Edit again goes to the open tab; every tile gives a correct preview; the preview's window can be made tall or wide; closing the Vizlet's tab closes it, and so does taking the Engram off the graph; Undo of a change made in it stays on it.
+**Depends on:** 4, 7, 10, 22b, 26.
+
+#### 23b. Engram editor: the StarCalc area: **next**
+
+**Produces:** the shared StarCalc area in 1.5, with an Engram's pieces, as the StarCalc tab under the preview: the text and its live result, and the pane of pieces beside it (every property of the shape, `VizletWidth` and `VizletHeight`, functions and signs), dragged in or double-clicked. A piece on an empty line writes `Name = value`, inside a formula only its name. A setting line is the same value as its box both ways, and `Width = Radius * 2` works there. A custom formula is typed here. Editing a preset's formula makes a custom shape, with "Back to" the preset. A Line's two points and its bend are typed here too.
+**Done when:** every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; a flower can be made as a custom formula; editing a preset's formula makes a custom shape.
+**Depends on:** 23a.
+
+#### 23c. Engram editor: placing a Path's points: todo
+
+**Produces:** a Path's and a Line's points dragged in the preview (a coordinate that is a formula stays); a plain click adds a point at the end, Ctrl+click on an edge inserts one between its two ends, right-click takes one away. The points after one added or taken away are renumbered, with their In Synapse switches, Synapse rows and formulas (`P5X`). A Path's points are typed in the StarCalc area, `P5 = (0, VizletHeight / 2)`, with a clear message for a mistyped point.
+**Done when:** an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made as a filled Closed outline.
+**Depends on:** 23b.
+
+#### 23d. Engram editor: bends and breaks in a Path: todo
+
+**Produces:** a bend for each stretch of a Path, dragged at its middle or typed as `Bend3 = 10`, and breaks, a line of their own between two points in the text; both saved (a database upgrade) and drawn.
+**Done when:** one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks.
+**Depends on:** 23c.
+
+#### 23e. Engram editor: through a Synapse: todo
+
+**Produces:** "Through a Synapse" in the preview, and the small tabs Into a Synapse (the mockup's demo drivers for each property switched on) and Into a NeuroNode. The mockup's Into a NeuroNode tab is only explanation and grid recipes, which rule 2 of D80 leaves out, so Alan is asked what it holds first (`docs/decisions/Questions-for-Alan-23e.md`).
+**Done when:** a property switched on In Synapse can be given a demo driver and the preview shows it move.
+**Depends on:** 23b.
+
 #### 24. Grids: todo
 
 **Produces:** the Grid shape in Lines, Dots and Polar, and the four grid tiles.
 **Removes or replaces:** Nothing.
 **Must keep working:** The other shapes and their tiles.
 **Done when:** a grid fills the Vizlet with no Synapse and follows a resize. It is for plain backgrounds; repeating a drawing is the Multiplier's job. Cells can be set by count or by size **(ours)**.
-**Depends on:** 6, 23.
+**Depends on:** 6, 23a, 23b.
 
 #### 25. Synapse editor: todo
 

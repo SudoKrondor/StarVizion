@@ -1,4 +1,4 @@
-//! An Engram's node (Refactor 4): Visible and its piece on one line under the title, then its
+//! An Engram's node (Refactor 4): Visible, Edit (Refactor 23a) and its piece on one line under the title, then its
 //! sections WHAT IT DRAWS, LOOK and STARCALC, which fold. Each property has an In Synapse switch (D66). The
 //! rows are the Selected Node panel's (`engram_rows.rs`), and a change goes into the library at
 //! once, so the panel shows it too.
@@ -7,7 +7,7 @@
 
 use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use egui_snarl::{OutPinId, Snarl};
-use starvizion_model::{Engram, Item, NodeId, NodeKind, Section};
+use starvizion_model::{Engram, Graph, Item, Library, NodeId, NodeKind, Section};
 
 use super::{Edits, Viewer};
 use crate::engram_rows::{EngramRows, Place};
@@ -36,6 +36,9 @@ impl Viewer<'_> {
                     .horizontal(|ui| {
                         EngramRows::new(&engram, Place::Node, self.fonts, self.size())
                             .visible(ui, &mut engram);
+                        if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
+                            self.edits.open_engram = Some(engram.id());
+                        }
                         let most = ui.available_width();
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             self.output_piece(ui, snarl, pin, most)
@@ -50,13 +53,8 @@ impl Viewer<'_> {
             })
             .inner;
         if engram != before {
-            self.library.insert_engram(engram.clone());
-            self.edits.items.push(Item::Engram(engram));
-            let cleared =
-                synapse_rows::clear_canvas_on_shape_change(self.graph, self.library, &before);
-            self.edits
-                .items
-                .extend(cleared.into_iter().map(Item::Synapse));
+            let changed = engram_changed(self.graph, self.library, &before, engram);
+            self.edits.items.extend(changed);
         }
         look
     }
@@ -121,6 +119,24 @@ impl Viewer<'_> {
     }
 }
 
+/// What Edit says on hover.
+const EDIT_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
+
+/// `engram`, changed from `before`, put into the library, with the Synapses whose Canvas formula a
+/// change of shape took away (D68). Returns what changed, to be saved.
+pub(super) fn engram_changed(
+    graph: &Graph,
+    library: &mut Library,
+    before: &Engram,
+    engram: Engram,
+) -> Vec<Item> {
+    library.insert_engram(engram.clone());
+    let mut changed = vec![Item::Engram(engram)];
+    let cleared = synapse_rows::clear_canvas_on_shape_change(graph, library, before);
+    changed.extend(cleared.into_iter().map(Item::Synapse));
+    changed
+}
+
 /// A section's title as it was drawn.
 pub(super) struct Fold {
     pub open: bool,
@@ -144,7 +160,7 @@ pub(super) fn fold_line(ui: &mut Ui, id: egui::Id, open: bool, title: RichText) 
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn title(section: Section) -> &'static str {
+pub(super) fn title(section: Section) -> &'static str {
     match section {
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",

@@ -19,6 +19,7 @@ mod canvas_row;
 mod collapse;
 mod device_match;
 mod device_node;
+pub mod engram_editor;
 mod engram_node;
 mod find;
 mod glia_node;
@@ -50,10 +51,10 @@ use egui_snarl::ui::{
 };
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
-    CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, Glia, Graph, GraphError,
-    GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, Part, PinId, PinType,
-    Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet, VizletId,
-    WindowPosition, WindowSettings, WindowSize, free_name,
+    CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId, Glia, Graph,
+    GraphError, GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, Part,
+    PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet,
+    VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -75,6 +76,7 @@ use crate::vizlet_windows::Readout;
 use crate::{devices, engram_formulas, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use device_match::DeviceUi;
+use engram_editor::{EngramEditor, Group, Tile};
 use find::Finding;
 use graph_place::{GraphView, Place};
 use list_drag::ListDrag;
@@ -113,6 +115,10 @@ pub struct GraphEditor {
     panel_name: Option<(VizletId, String)>,
     /// The dashes on Signal wires run, as set in Settings.
     pub moving_dashes: bool,
+    /// What the tab of each Engram open in its editor keeps between frames.
+    engram_editors: HashMap<EngramId, EngramEditor>,
+    /// The tiles of the shapes pane, drawn the first time they are shown.
+    shape_tiles: Option<Vec<(Group, Tile)>>,
 }
 
 /// A card from the Library, dropped in the middle of the Editor.
@@ -223,6 +229,8 @@ impl Default for GraphEditor {
             finding: None,
             panel_name: None,
             moving_dashes: true,
+            engram_editors: HashMap::new(),
+            shape_tiles: None,
         }
     }
 }
@@ -262,7 +270,10 @@ impl GraphEditor {
             return editor;
         };
         editor.dock = layout;
-        editor.keep_tabs(|tab| library.vizlet(tab.vizlet()).is_some());
+        editor.keep_tabs(|tab| {
+            let vizlet = library.vizlet(tab.vizlet());
+            vizlet.is_some_and(|vizlet| tab.is_on(&vizlet.graph))
+        });
         editor.keep_one_docked();
         // WHY: tabs of Vizlets that are gone were just dropped; the layout saved says so.
         editor.dock_touched = true;
@@ -377,6 +388,7 @@ impl GraphEditor {
         let parts = (devices, fonts, plugins, runtime);
         edits.extend(self.dock_area(ui, library, parts, focused));
         let open = self.close_with_their_graph();
+        self.close_what_left_the_graph();
         self.keep_one_docked();
         for document in &self.documents {
             if let Some(place) = document.view.place() {
@@ -396,6 +408,9 @@ impl GraphEditor {
             }
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
+            }
+            if let Some(engram) = edits.open_engram.take() {
+                self.open_engram(id, engram);
             }
             changed.extend(self.take_edits(id, edits, library));
             let Some(index) = self.document_index(id) else {
@@ -425,6 +440,70 @@ impl GraphEditor {
         let open = self.graphs_in_tabs();
         self.keep_tabs(|tab| open.contains(&tab.vizlet()));
         open
+    }
+
+    /// Closes the tabs of what was taken off its Vizlet's graph, or undone away, and forgets what
+    /// their editors kept.
+    fn close_what_left_the_graph(&mut self) {
+        let documents = &self.documents;
+        let is_gone = |tab: &EditorTab| {
+            documents
+                .iter()
+                .find(|document| document.vizlet.id() == tab.vizlet())
+                .is_some_and(|document| !tab.is_on(&document.vizlet.graph))
+        };
+        let gone: Vec<EditorTab> = self
+            .dock
+            .iter_all_tabs()
+            .map(|(_, tab)| *tab)
+            .filter(is_gone)
+            .collect();
+        self.keep_tabs(|tab| !gone.contains(tab));
+        let open: HashSet<EngramId> = self
+            .dock
+            .iter_all_tabs()
+            .filter_map(|(_, tab)| tab.engram())
+            .collect();
+        self.engram_editors
+            .retain(|engram, _| open.contains(engram));
+    }
+
+    /// Opens an Engram of a Vizlet in its editor, in a tab just after the Vizlet's, or brings its
+    /// tab forward if it is open (D59).
+    fn open_engram(&mut self, vizlet: VizletId, engram: EngramId) {
+        self.dock_touched = true;
+        let tab = EditorTab::Engram { vizlet, engram };
+        if self.focus(tab) {
+            return;
+        }
+        let Some(beside) = self.dock.find_tab(&EditorTab::Vizlet(vizlet)) else {
+            return;
+        };
+        let leaf = self.dock.leaf_mut(beside.node_path());
+        let leaf = leaf.expect("a tab just found is in a leaf");
+        leaf.insert_tab(beside.tab.0 + 1, tab);
+        self.focus(tab);
+    }
+
+    /// The shapes pane of the Engram whose tab is in focus. A tile clicked gives the Engram its
+    /// preset. Returns what changed, to be saved.
+    pub fn shapes(&mut self, ui: &mut Ui, library: &mut Library, fonts: &SystemFonts) -> Vec<Item> {
+        let Some(EditorTab::Engram { vizlet, engram }) = self.focused_tab() else {
+            return Vec::new();
+        };
+        let (Some(before), Some(index)) = (library.engram(engram), self.document_index(vizlet))
+        else {
+            return Vec::new();
+        };
+        let tiles = self.shape_tiles.get_or_insert_with(engram_editor::tiles);
+        let Some(preset) = engram_editor::shape_tiles(ui, tiles, before.preset(), fonts) else {
+            return Vec::new();
+        };
+        let before = before.clone();
+        let mut engram = before.clone();
+        engram.apply_preset(preset);
+        let graph = &self.documents[index].vizlet.graph;
+        engram_node::engram_changed(graph, library, &before, engram)
     }
 
     /// Closes the tabs `keep` says no to.
@@ -488,6 +567,7 @@ impl GraphEditor {
             focused,
             edits: Vec::new(),
             rename: None,
+            engram_editors: &mut self.engram_editors,
         };
         DockArea::new(&mut self.dock)
             .id(Id::unique("vizlet_tabs"))
@@ -761,8 +841,13 @@ impl GraphEditor {
         }
     }
 
-    /// Brings a Vizlet's tab forward and into focus, if it is open.
+    /// Brings a Vizlet's tab forward and into focus, if it is open. A tab of something of that
+    /// Vizlet, such as an Engram's, stays in front if it is.
     pub fn bring_forward(&mut self, id: VizletId) {
+        // WHY: a change undone in an Engram's tab is to be seen there (Refactor 33's note).
+        if self.focused_tab().is_some_and(|tab| tab.vizlet() == id) {
+            return;
+        }
         self.dock_touched |= self.focus(EditorTab::Vizlet(id));
     }
 
@@ -927,6 +1012,8 @@ struct Tabs<'a> {
     edits: Vec<(VizletId, Edits)>,
     /// A tab double-clicked, to rename.
     rename: Option<VizletId>,
+    /// What each Engram's editor keeps.
+    engram_editors: &'a mut HashMap<EngramId, EngramEditor>,
 }
 
 impl TabViewer for Tabs<'_> {
@@ -937,8 +1024,13 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn title(&mut self, tab: &mut EditorTab) -> egui::WidgetText {
-        let Some(id) = tab.graph() else {
-            return "Test".into();
+        let id = match *tab {
+            EditorTab::Vizlet(id) => id,
+            EditorTab::Engram { engram, .. } => {
+                let engram = self.library.engram(engram);
+                let name = engram.map_or("Unnamed", |engram| tab_label(&engram.name));
+                return name.to_owned().into();
+            }
         };
         let name = self
             .documents
@@ -949,8 +1041,9 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut EditorTab) {
-        let Some(id) = tab.graph() else {
-            return;
+        let id = match *tab {
+            EditorTab::Vizlet(id) => id,
+            EditorTab::Engram { vizlet, engram } => return self.engram(ui, vizlet, engram),
         };
         let Some(document) = self
             .documents
@@ -989,6 +1082,33 @@ impl TabViewer for Tabs<'_> {
     fn scroll_bars(&self, _tab: &EditorTab) -> [bool; 2] {
         // WHY: the graph pans and zooms itself.
         [false, false]
+    }
+}
+
+impl Tabs<'_> {
+    /// An Engram's editor. A change goes into the library at once.
+    fn engram(&mut self, ui: &mut Ui, vizlet: VizletId, id: EngramId) {
+        let Some(document) = self.documents.iter().find(|d| d.vizlet.id() == vizlet) else {
+            return;
+        };
+        let Some(before) = self.library.engram(id).cloned() else {
+            return;
+        };
+        let window = document.vizlet.window.size;
+        let editor = (self.engram_editors)
+            .entry(id)
+            .or_insert_with(|| EngramEditor::new(window));
+        let mut engram = before.clone();
+        editor.show(ui, &mut engram, self.fonts);
+        if engram == before {
+            return;
+        }
+        let graph = &document.vizlet.graph;
+        let edits = Edits {
+            items: engram_node::engram_changed(graph, self.library, &before, engram),
+            ..Edits::default()
+        };
+        self.edits.push((vizlet, edits));
     }
 }
 
@@ -1441,6 +1561,8 @@ struct Edits {
     icons: Vec<(NodeId, DeviceIcon)>,
     /// Devices the user said are the same one on another port, as they were and as they are.
     moved: Vec<(DeviceIdentity, DeviceIdentity)>,
+    /// Edit was clicked on this Engram's node: its tab is to open.
+    open_engram: Option<EngramId>,
 }
 
 impl Edits {
@@ -1462,6 +1584,9 @@ impl Edits {
         }
         if other.hint.is_some() {
             self.hint = other.hint;
+        }
+        if other.open_engram.is_some() {
+            self.open_engram = other.open_engram;
         }
     }
 
@@ -3691,33 +3816,134 @@ mod tests {
         assert_eq!(tabs, [EditorTab::Vizlet(left)]);
     }
 
+    /// An Engram on the graph of the open Vizlet `vizlet`.
+    fn engram_on(editor: &mut GraphEditor, library: &mut Library, vizlet: VizletId) -> EngramId {
+        let preset = Preset::named("Circle").unwrap();
+        let engram = Engram::new("Dot", preset, Look::solid(Rgba::WHITE));
+        let id = engram.id();
+        library.insert_engram(engram);
+        let index = editor.document_index(vizlet).unwrap();
+        let graph = &mut editor.documents[index].vizlet.graph;
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        graph.add_node(NodeKind::Engram(id), at, library).unwrap();
+        id
+    }
+
+    fn tabs(editor: &GraphEditor) -> Vec<EditorTab> {
+        editor.dock.iter_all_tabs().map(|(_, tab)| *tab).collect()
+    }
+
     #[test]
-    fn a_tab_that_is_no_graph_opens_beside_a_vizlets_and_closes_with_it() {
+    fn an_engrams_tab_opens_beside_its_vizlets_once_and_closes_with_it() {
         let (mut editor, mut library, [left, right]) = side_by_side();
         let context = egui::Context::default();
-        let test = EditorTab::Test { part_of: right };
-        let open_test = |editor: &mut GraphEditor| {
-            editor.dock.push_to_focused_leaf(test);
-            let path = editor.dock.find_tab(&test).expect("just opened");
-            editor.dock.set_active_tab(path).expect("it is there");
-            editor.dock.set_focused_node_and_surface(path.node_path());
+        let engram = engram_on(&mut editor, &mut library, right);
+        let tab = EditorTab::Engram {
+            vizlet: right,
+            engram,
         };
-        open_test(&mut editor);
         draw(&mut editor, &mut library, &context, Vec::new());
-        assert_eq!(editor.focused_tab(), Some(test));
-        assert_eq!(editor.focused(), None, "nothing can be added to it");
 
-        let path = editor.dock.find_tab(&test).expect("the tab is open");
+        editor.open_engram(right, engram);
+        draw(&mut editor, &mut library, &context, Vec::new());
+        assert_eq!(editor.focused_tab(), Some(tab));
+        assert_eq!(editor.focused(), None, "nothing can be added to it");
+        let beside = editor.dock.find_tab(&EditorTab::Vizlet(right)).unwrap();
+        let path = editor.dock.find_tab(&tab).unwrap();
+        assert_eq!(path.node_path(), beside.node_path(), "in the Vizlet's pane");
+        assert_eq!(path.tab.0, beside.tab.0 + 1, "just after its tab");
+
+        editor.bring_forward(right);
+        assert_eq!(editor.focused_tab(), Some(tab), "Undo stays on it");
+        editor.open(right, &library);
+        editor.open_engram(right, engram);
+        assert_eq!(editor.focused_tab(), Some(tab));
+        assert_eq!(tabs(&editor).len(), 3, "Edit again goes to the open tab");
+
         editor.dock.remove_tab(path);
         draw(&mut editor, &mut library, &context, Vec::new());
         assert_eq!(editor.open_vizlets().count(), 2, "closed on its own");
+        assert!(editor.engram_editors.is_empty(), "and forgotten");
 
-        open_test(&mut editor);
+        editor.open_engram(right, engram);
         let path = editor.dock.find_tab(&EditorTab::Vizlet(right));
         editor.dock.remove_tab(path.expect("the tab is open"));
         draw(&mut editor, &mut library, &context, Vec::new());
-        assert_eq!(editor.dock.find_tab(&test), None, "closed with its Vizlet");
+        assert_eq!(editor.dock.find_tab(&tab), None, "closed with its Vizlet");
         assert_eq!(editor.focused_tab(), Some(EditorTab::Vizlet(left)));
+    }
+
+    #[test]
+    fn an_engram_taken_off_the_graph_takes_its_tab() {
+        let (mut editor, mut library, [_, right]) = side_by_side();
+        let context = egui::Context::default();
+        let engram = engram_on(&mut editor, &mut library, right);
+        editor.open_engram(right, engram);
+        draw(&mut editor, &mut library, &context, Vec::new());
+        assert_eq!(tabs(&editor).len(), 3);
+
+        let index = editor.document_index(right).unwrap();
+        let graph = &mut editor.documents[index].vizlet.graph;
+        let node = graph.nodes()[graph.nodes().len() - 1].id;
+        graph.remove_node(node).unwrap();
+        draw(&mut editor, &mut library, &context, Vec::new());
+
+        assert_eq!(tabs(&editor).len(), 2);
+    }
+
+    #[test]
+    fn an_engrams_tab_opens_again_only_while_its_engram_is_on_the_graph() {
+        let (mut editor, mut library, [left, right]) = side_by_side();
+        let context = egui::Context::default();
+        let engram = engram_on(&mut editor, &mut library, right);
+        let index = editor.document_index(right).unwrap();
+        library.insert_vizlet(editor.documents[index].vizlet.clone());
+        editor.open_engram(right, engram);
+        draw(&mut editor, &mut library, &context, Vec::new());
+        let saved = serde_json::to_string(editor.layout()).expect("the layout saves");
+        let load = || serde_json::from_str(&saved).expect("and loads");
+
+        let editor = GraphEditor::restore(Some(load()), HashMap::new(), &library);
+        let tab = EditorTab::Engram {
+            vizlet: right,
+            engram,
+        };
+        assert!(tabs(&editor).contains(&tab));
+
+        let mut without = library.vizlet(right).unwrap().clone();
+        let node = without.graph.nodes()[without.graph.nodes().len() - 1].id;
+        without.graph.remove_node(node).unwrap();
+        library.insert_vizlet(without);
+        let editor = GraphEditor::restore(Some(load()), HashMap::new(), &library);
+        let mut expected = tabs(&editor);
+        expected.sort_by_key(|tab| tab.vizlet() == right);
+        assert_eq!(
+            expected,
+            [EditorTab::Vizlet(left), EditorTab::Vizlet(right)]
+        );
+    }
+
+    #[test]
+    fn the_vizlets_graph_is_where_it_was_after_its_engrams_tab() {
+        let (mut editor, mut library, [_, right]) = side_by_side();
+        let context = egui::Context::default();
+        let engram = engram_on(&mut editor, &mut library, right);
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+        let before = editor.places().get(&right).copied();
+        assert!(before.is_some(), "fitted, so it has a place");
+
+        editor.open_engram(right, engram);
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+        editor.open(right, &library);
+        for _ in 0..3 {
+            draw(&mut editor, &mut library, &context, Vec::new());
+        }
+
+        assert_eq!(editor.places().get(&right).copied(), before);
     }
 
     /// One Vizlet open, its tab floating, as after dragging it out of the tab bar.

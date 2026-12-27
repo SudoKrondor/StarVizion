@@ -33,6 +33,9 @@ pub enum Place {
     Node,
     /// In the Selected Node panel.
     Panel,
+    /// In the Engram's own editor, which has the panel's rows under ids of its own, so both can be
+    /// seen at once.
+    Editor,
 }
 
 /// The rows of one Engram in one place.
@@ -134,7 +137,7 @@ impl EngramRows<'_> {
     /// a preset, it is only shown.
     pub fn starcalc(&self, ui: &mut Ui, engram: &mut Engram) {
         let is_custom = engram.custom_formula().is_some();
-        if is_custom && self.place == Place::Panel {
+        if is_custom && self.place != Place::Node {
             let mut typed = engram.custom_formula().unwrap_or_default().to_owned();
             let field = TextEdit::multiline(&mut typed)
                 .id(self.id.with("starcalc"))
@@ -146,7 +149,7 @@ impl EngramRows<'_> {
             }
         } else if let Some(formula) = custom_shape::formula(engram.shape()) {
             // WHY: a node is dragged by its empty space, and text that can be selected takes the drag.
-            let selectable = self.place == Place::Panel;
+            let selectable = self.place != Place::Node;
             let text = RichText::new(formula).monospace().size(FORMULA_SIZE);
             ui.add(Label::new(text).wrap().selectable(selectable));
         }
@@ -245,7 +248,7 @@ impl EngramRows<'_> {
         let narrowest = match self.place {
             // WHY: egui makes a column at least as wide as a button, and a switch is narrower.
             Place::Node => 0.0,
-            Place::Panel => ui.spacing().interact_size.x,
+            Place::Panel | Place::Editor => ui.spacing().interact_size.x,
         };
         egui::Grid::new(self.id.with(name))
             .num_columns(3)
@@ -263,7 +266,7 @@ impl EngramRows<'_> {
     /// column is no wider than a switch.
     fn over_switches(&self, ui: &mut Ui) {
         let words = RichText::new("In Synapse").small();
-        if self.place == Place::Panel {
+        if self.place != Place::Node {
             ui.weak(words);
             return;
         }
@@ -418,7 +421,7 @@ impl EngramRows<'_> {
                 let each = (boxes / 2.0).clamp(SMALLEST_BOX, number_box::WIDTH);
                 let typed = match self.place {
                     Place::Node => boxes - each,
-                    Place::Panel => FORMULA_WIDTH,
+                    Place::Panel | Place::Editor => FORMULA_WIDTH,
                 };
                 for axis in ["X", "Y"] {
                     ui.weak(axis);
@@ -577,7 +580,7 @@ impl EngramRows<'_> {
         // WHY: a node is narrower than the panel.
         let same = match self.place {
             Place::Node => "as fill",
-            Place::Panel => "same as fill",
+            Place::Panel | Place::Editor => "same as fill",
         };
         ui.horizontal(|ui| {
             let mut color = look.outline_color.unwrap_or(fill);

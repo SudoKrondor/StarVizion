@@ -1431,6 +1431,16 @@ written. They are not Alan's own decisions, and Alan can change any of them.*
 
 **Replaces:** editing a Synapse, StarCalc included, only in the right panel (D24).
 
+**How the Engram's tab is built** (*2026-12-26, Refactor slice 23a; Krondor split slice 23 into 23a to 23e and approved the
+plan; our picks, for Alan to change*)
+
+- The tab is `EditorTab::Engram`, saved with the window's layout beside the Vizlet tabs, and opened just after its Vizlet's
+  tab. It is called by the Engram's name. Its left pane is the shapes, with Input sources folded to one line above.
+- Every tile is drawn in one look, light grey at 85%; the mockup's group subtitles and its note are left out (D80, rule 2).
+- The preview's W and H start at the Vizlet's window size, go from 40 to 4000, are not saved, and are what the editor's
+  formulas read. The node in the middle is not dragged, and its folds are its own and not saved.
+- Undo of a change made in an Engram's tab stays on that tab. The details are in `ui-layout.md`, The 0.5 Layout.
+
 ## D60. The start screen
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.2).*
