@@ -13,7 +13,7 @@ use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, GLIA_PROPERTIES, Glia, Graph,
     KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint,
-    PluginNode, Port, Rgba, Shadow, SignalKind, Slots, Synapse, Vizlet,
+    PluginNode, Port, Rgba, SignalKind, Slots, Synapse, Vizlet,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -216,7 +216,7 @@ pub fn engram(
         fraction_row(ui, "Edge line", &mut look.edge_line);
         colour_row(ui, "Edge colour", &mut look.edge_color);
         ui.weak("These are base values. A Synapse's slots can change them.");
-        shadow_rows(ui, &mut look.shadow);
+        ui.weak("A drop shadow is on the Glia of a Synapse the Engram is plugged into.");
     });
 }
 
@@ -227,6 +227,7 @@ pub fn glia(ui: &mut Ui, glia: &mut Glia, used_by: &[String]) {
     });
     let rows = GliaRows::new(glia, Place::Panel);
     section(ui, "OPACITY AND BLENDING", |ui| rows.blending(ui, glia));
+    section(ui, "DROP SHADOW", |ui| rows.shadow(ui, glia));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()
@@ -258,33 +259,6 @@ pub fn kinesis(ui: &mut Ui, kinesis: &mut Kinesis, used_by: &[String], size: Viz
         read_only_rows(ui, "kinesis_used_by", &[("Feeds", feeds)]);
         ui.weak("One Kinesis can feed several Synapses, one into each.");
     });
-}
-
-/// The drop shadow: on or off, how far it falls and its colour (D55).
-fn shadow_rows(ui: &mut Ui, shadow: &mut Option<Shadow>) {
-    let mut on = shadow.is_some();
-    if ui.checkbox(&mut on, "Drop shadow").changed() {
-        *shadow = on.then_some(Shadow::DEFAULT);
-    }
-    let Some(shadow) = shadow else {
-        return;
-    };
-    ui.horizontal(|ui| {
-        ui.label("Shadow X");
-        ui.add(
-            egui::DragValue::new(&mut shadow.x)
-                .speed(0.25)
-                .range(-100.0..=100.0),
-        );
-        ui.label("Y");
-        ui.add(
-            egui::DragValue::new(&mut shadow.y)
-                .speed(0.25)
-                .range(-100.0..=100.0),
-        );
-    });
-    colour_row(ui, "Shadow colour", &mut shadow.color);
-    ui.weak("Logical pixels right and down. The colour's alpha sets how dark it is.");
 }
 
 /// A NeuroNode: its name, whether it is shown, its mode and its drawings, top first. `mode` is `None`

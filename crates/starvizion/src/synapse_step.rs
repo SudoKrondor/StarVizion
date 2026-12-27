@@ -6,9 +6,10 @@
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_OPACITY, Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal,
-    Synapse, Text,
+    Engram, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
+    Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape, Signal, Synapse, Text,
 };
+use starvizion_render::Shadow;
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, EngramValue, EvalError, SynapseBuilder, SynapseState, Value,
     ValueType, VizletSize,
@@ -23,7 +24,7 @@ use crate::signal_table::{OnPort, SignalTable};
 use crate::synapse_check::{
     self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
 };
-use crate::vizlet_picture::DrawnEngram;
+use crate::vizlet_picture::{self, DrawnEngram};
 
 /// What inputs read: the devices' Signals and the plugins, as they are now.
 #[derive(Debug, Clone, Copy)]
@@ -314,6 +315,17 @@ impl Step {
             };
             let opacity = incoming.opacity * glia_opacity(plugged.glia, driven);
             changed |= assign(&mut out.opacity, opacity);
+            let driven_colour = |name: &str| {
+                let mut values = values.clone();
+                match values.find(|(field, _)| field.name() == name)?.1 {
+                    Some(Value::Color(Color { r, g, b, a })) => Some(Rgba { r, g, b, a }),
+                    _ => None,
+                }
+            };
+            // WHY: the nearest Glia's shadow wins in a chain (Krondor, 2026-12-26).
+            let shadow =
+                (incoming.shadow).or_else(|| glia_shadow(plugged.glia, driven, driven_colour));
+            changed |= assign(&mut out.shadow, shadow);
             let Some(kinesis) = plugged.kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
                 changed |= assign(&mut out.moved, incoming.moved);
@@ -556,6 +568,23 @@ fn glia_opacity(glia: Option<&Glia>, driven: impl Fn(&str) -> Option<f64>) -> f6
     }
 }
 
+/// The drop shadow `glia` gives a drawing while its Alpha is switched on: each of its values
+/// `driven` (a number) or `driven_colour` if a formula gives one, else the one on the Glia. A driven
+/// Alpha is kept between 0 and 1. `None` without a Glia or with Alpha off.
+fn glia_shadow(
+    glia: Option<&Glia>,
+    driven: impl Fn(&str) -> Option<f64>,
+    driven_colour: impl Fn(&str) -> Option<Rgba>,
+) -> Option<Shadow> {
+    let glia = glia.filter(|glia| glia.shadow_on())?;
+    // WHY: an axis goes from -1 to 1; a shadow is no darker than its colour.
+    let alpha = driven(FIELD_SHADOW_ALPHA).map_or(glia.shadow_alpha, |alpha| alpha.clamp(0.0, 1.0));
+    let x = driven(FIELD_SHADOW_X).unwrap_or(glia.shadow_x);
+    let y = driven(FIELD_SHADOW_Y).unwrap_or(glia.shadow_y);
+    let colour = driven_colour(FIELD_SHADOW_COLOUR).unwrap_or(glia.shadow_colour);
+    Some(vizlet_picture::shadow(x, y, colour, alpha))
+}
+
 /// The value `drawn` comes in with, as a formula reads it; for a field of the Kinesis or the Glia,
 /// the number on that node itself, in its own units, so `PositionX = kinesis.PositionX` never
 /// moves anything.
@@ -567,10 +596,13 @@ fn incoming_value<'a>(
     let engram = &drawn.engram;
     let look = &engram.look;
     let value = match &field.kind {
-        FieldKind::Kinesis(name) | FieldKind::Glia(name) => match plugged.value(name) {
-            Some(number) => Value::Number(number),
-            None => return EngramValue::Missing,
-        },
+        FieldKind::Kinesis(name) | FieldKind::Glia(name) => {
+            match (plugged.value(name), plugged.colour(name)) {
+                (Some(number), _) => Value::Number(number),
+                (None, Some(colour)) => Value::Color(starcalc_colour(colour)),
+                (None, None) => return EngramValue::Missing,
+            }
+        }
         FieldKind::Colour => match &look.color {
             Paint::Solid(color) => Value::Color(starcalc_colour(*color)),
             Paint::Gradient(_) => return EngramValue::Gradient,

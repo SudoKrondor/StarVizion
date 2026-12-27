@@ -201,6 +201,7 @@ mod tests {
     use super::super::{NewNode, add_node};
     use super::*;
     use crate::kinesis_rows::ids;
+    use crate::synapse_rows::NodeValue;
     use crate::synapse_rows::PropertyRow;
 
     /// A graph with a Synapse, a circle on it and one Kinesis on it, and a second one beside it.
@@ -348,7 +349,11 @@ mod tests {
         plugged.click(ids::units(&first, Place::Node, "PositionX"));
         let row = plugged.row("PositionX");
         assert_eq!(row.units, Some(Units::Pixels));
-        assert_eq!(row.on_node.unwrap().value, half / 2.0, "the same place");
+        assert_eq!(
+            row.on_node.unwrap().value,
+            NodeValue::Number(half / 2.0),
+            "the same place"
+        );
         assert_eq!(plugged.row("PositionY").units, Some(Units::Fit));
 
         let vizlet = plugged.bench.document.vizlet.id();
@@ -369,7 +374,10 @@ mod tests {
         assert_eq!((first.pivot_x, first.pivot_y), (-1.0, 1.0));
         let on: Vec<&str> = first.properties_in_synapse().collect();
         assert_eq!(on, ["PositionX", "Rotation"]);
-        assert_eq!(plugged.row("Rotation").on_node.unwrap().value, 0.0);
+        assert_eq!(
+            plugged.row("Rotation").on_node.unwrap().value,
+            NodeValue::Number(0.0)
+        );
     }
 
     #[test]
@@ -428,7 +436,10 @@ mod tests {
         assert!(plugged.enabled("Typewriter") && !plugged.enabled("FadeIn"));
         assert!(plugged.enabled("Wave") && plugged.enabled("WaveSpeed"));
         assert_eq!(plugged.height(), before, "the same length");
-        assert_eq!(plugged.row("Wave").on_node.unwrap().value, 4.0);
+        assert_eq!(
+            plugged.row("Wave").on_node.unwrap().value,
+            NodeValue::Number(4.0)
+        );
     }
 
     #[test]
@@ -441,7 +452,10 @@ mod tests {
         plugged.switch("Wave");
         plugged.switch("WaveSpeed");
         assert!(speed_on(&plugged));
-        assert_eq!(plugged.row("WaveSpeed").on_node.unwrap().value, 1.0);
+        assert_eq!(
+            plugged.row("WaveSpeed").on_node.unwrap().value,
+            NodeValue::Number(1.0)
+        );
 
         plugged.switch("Wave");
         assert!(!speed_on(&plugged), "off with Wave");

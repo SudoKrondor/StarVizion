@@ -69,6 +69,10 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): its switch turns it on, and every Engram on its Synapse is then
   that see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built
   is in [D70](DECISIONS.md#d70-glia-effects).
+- **A Glia's drop shadow** (*built 2026-12-26, Refactor slice 15b*): Alpha's switch turns it on, and every Engram on its Synapse
+  then has the same shadow: the drawing again behind it, in the Glia's colour, Offset X right and Offset Y down. In a chain of
+  Synapses the shadow of the Glia nearest the Engram counts. An Engram has no shadow of its own any more. How it is built is in
+  [D70](DECISIONS.md#d70-glia-effects).
 - **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
   it moving. Each line on the node has its value always showing, grey until its In Synapse switch turns it on. On a text
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
@@ -255,13 +259,13 @@ The Bar primitive's fill can originate from the midpoint (extends outward in bot
 
 ### Text Properties
 
-*Since 2026-12-25 (Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)) there are two shapes for text, **Text box** and **Text canvas**. What follows says "a Text" for both; only a Text box has words of its own. The type-writer went to Kinesis in slice 11 (2026-12-26, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)); for 0.5 the drop shadow goes to Glia (slice 15). Fonts, wrapping, alignment and Lines grow stand for both.*
+*Since 2026-12-25 (Refactor slice 10, [D68](DECISIONS.md#d68-text-box-and-text-canvas)) there are two shapes for text, **Text box** and **Text canvas**. What follows says "a Text" for both; only a Text box has words of its own. The type-writer went to Kinesis in slice 11 (2026-12-26, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)); the drop shadow went to Glia in slice 15b (2026-12-26). Fonts, wrapping, alignment and Lines grow stand for both.*
 
 *D33, 2026-12-06:* a Text Engram is the text's formatting; its words are fixed, or filled by a Synapse's Text slot from a text Signal. Alan adds a **type-writer effect** (on/off, with a speed).
 
 Content (which can itself be a StarCalc expression producing a formatted string), font family, font size, bold, italic, color, and horizontal alignment. StarVizion ships one bundled fallback font used when a Vizlet references a system font not installed on the current machine — the import does not fail; the editor flags which nodes had their font substituted so the user can update them.
 
-*Krondor, 2026-12-21 ([D55](DECISIONS.md#d55-a-text-engram-is-drawn-in-an-installed-font-with-bold-italic-a-drop-shadow-and-a-type-writer)):* the font family is picked from the installed fonts; a font not installed here is drawn in the bundled font and the Selected Node panel says so under the font. Bold and italic use the font's own faces, and are faked where it has none (always for the bundled font). Every Engram can have a drop shadow (offset and colour). The type-writer shows new words a character at a time; words that only add to the old ones carry on, other words start again, and a speed of 0 or less shows the whole text at once.
+*Krondor, 2026-12-21 ([D55](DECISIONS.md#d55-a-text-engram-is-drawn-in-an-installed-font-with-bold-italic-a-drop-shadow-and-a-type-writer)):* the font family is picked from the installed fonts; a font not installed here is drawn in the bundled font and the Selected Node panel says so under the font. Bold and italic use the font's own faces, and are faked where it has none (always for the bundled font). Every Engram could have a drop shadow (offset and colour); *since Refactor slice 15b* it is the Glia's. The type-writer shows new words a character at a time; words that only add to the old ones carry on, other words start again, and a speed of 0 or less shows the whole text at once.
 
 *Krondor, 2026-12-21 ([D56](DECISIONS.md#d56-a-chat-history-field-texts-of-several-lines-and-events-that-last-up-to-ten-minutes)):* a Text draws a line for each line break, each line set by its alignment, and its **Lines grow** (up, both ways, down) says which way more lines go from its X and Y: up keeps the newest line of a chat history in place. A type-writer on a scrolling history types only the new line.
 

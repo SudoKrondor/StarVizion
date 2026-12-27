@@ -29,7 +29,7 @@ use crate::theme;
 /// Where the rows are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Place {
-    /// On the Engram's node, which has no explanations and leaves glow and shadow to the panel.
+    /// On the Engram's node, which has no explanations and leaves glow to the panel.
     Node,
     /// In the Selected Node panel.
     Panel,

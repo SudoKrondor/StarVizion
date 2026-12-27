@@ -307,7 +307,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   up and down keys, or clicked and typed in: Enter or a click elsewhere keeps the number, Escape the old one. A step is 1,
   or 0.05 for fractions; Shift makes it 10 times bigger, Alt 10 times finer.
 - **Selected Node shows the same rows.** It also has what is not on the node: the effects and the gradient's stops. Overall
-  opacity is on the Glia since Refactor slice 15a (2026-12-26).
+  opacity is on the Glia since Refactor slice 15a (2026-12-26), and the drop shadow since slice 15b.
 
 - **Formulas in the boxes** (*built 2026-12-25, Refactor slice 6,
   [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.** The numbers of WHAT IT DRAWS also take a formula on
@@ -338,7 +338,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
-  Kinesis or the Glia has its number box, the same number as on its node.
+  Kinesis or the Glia has its number box, the same number as on its node; the Glia's Shadow colour has its colour box (*slice 15b*).
 - **Filled only,** under the rows, shows only the rows with a Signal, a value or a formula. Clicked again it shows all. A
   piece let go beside the rows brings them all back.
 - **Under the box:** the Engram notches, then "drop an Engram here", then the Kinesis or "drop a Kinesis here", then the Glia or
@@ -362,7 +362,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Glia's Node
 
-*Built 2026-12-26 (Refactor slice 15a, [D70](DECISIONS.md#d70-glia-effects)), with Opacity only.*
+*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow.*
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
@@ -370,6 +370,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **OPACITY AND BLENDING:** Opacity, as a percentage, always showing, grey until its In Synapse switch is on, which turns it on
   and gives the Synapse its row. A new Glia has nothing switched on. Blend mode and Edge fade come in slices 18 and 19. The group
   folds, and says "(in Synapse)" while folded with its switch on.
+- **DROP SHADOW** (*slice 15b*): Alpha (a percentage), then, set in under it, Offset X and Offset Y (px) and Colour (a colour box).
+  Alpha's switch turns the shadow on; the other three are grey, and their switches too, until it is, and their switches then only
+  make them rows. Hovering a grey switch says "Switch Alpha on first". The group starts open and folds as the other does. On a
+  Synapse the rows are called Shadow alpha, Shadow X, Shadow Y and Shadow colour; Shadow colour's row has the Glia's colour box.
 - **A second Glia** let go on a Synapse asks "This Synapse already has a Glia. Reset it to defaults?", Yes or No, as a second
   Kinesis does. Yes puts its numbers back and keeps its switches. The one let go leaves the graph unless another Synapse has it.
 - It can be resized as every node can (D82), saved to the Library as a "Glia" card ("Gives a drawing its effects"), and every
@@ -485,7 +489,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 **How it is built** (Refactor 7c, plan approved by Krondor, 2026-12-26; all **(ours)**, so Alan can change it):
 
 - **Every colour box opens it:** fill, outline, a gradient's stops, the colour picked on a Synapse's colour row, a capture
-  window's background, and in Selected Node the glow, edge and shadow colours, until Glia takes those over.
+  window's background, in Selected Node the glow and edge colours until Glia takes those over, and the Glia's shadow colour
+  (*slice 15b*, on its node, in Selected Node and on its Synapse row).
 - **Nothing changes until OK.** The Vizlet is not changed while a colour is dialled; the dialog shows the new colour over
   the one it had. Escape and a click beside the dialog are Cancel. OK is one step of Undo.
 - **The palette** is a line of saved colours at the top, there even while empty so the dialog does not move when the first
@@ -497,7 +502,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
   hex field takes `#RRGGBB`, with or without `#`.
 - **Alpha:** where a colour has its own alpha box (fill and outline, slice 4, and the capture background, which is opaque),
   the picker leaves the alpha alone and saves colours to the palette without one. A colour with no alpha box (a gradient's
-  stops until slice 17, glow, edge and shadow) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`.
+  stops until slice 17, glow and edge) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`. The Glia's shadow colour has
+  Alpha as its box (*slice 15b*), so the picker leaves its alpha alone.
 - A grey or black keeps the hue that was dialled, so the wheel's marker does not jump.
 
 ## Global Settings

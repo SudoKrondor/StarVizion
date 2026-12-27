@@ -54,10 +54,12 @@ pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
     Custom, EndCaps, Engram, EngramNumber, Gradient, GradientError, GradientStop, LIST_PROPERTIES,
     LOOK_PROPERTIES, Line, Look, OutlineAlign, OutlineStyle, Paint, Path, Setting, SettingError,
-    SettingValue, Shadow, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError,
-    list_options,
+    SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError, list_options,
 };
-pub use glia::{FIELD_OPACITY, GLIA_PROPERTIES, Glia};
+pub use glia::{
+    FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
+    GLIA_PROPERTIES, Glia, glia_effect_of_second,
+};
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
     Port, RowsView, Section, Wire,

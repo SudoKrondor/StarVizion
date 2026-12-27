@@ -16,8 +16,8 @@ use starvizion_model::{
     DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize,
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId,
     NodeKind, OutlineAlign, OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset,
-    Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, Shadow, SignalKind, SignalNaming,
-    Slots, Synapse, Units, ValueType, WholeVizlet, list_options,
+    Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Slots,
+    Synapse, Units, ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -96,9 +96,7 @@ fn everything() -> WholeVizlet {
             .unwrap();
     }
     for preset in PRESETS {
-        let mut look = Look::solid(Rgba::WHITE);
-        look.shadow = Some(Shadow::DEFAULT);
-        let mut engram = Engram::new(preset.name(), preset, look);
+        let mut engram = Engram::new(preset.name(), preset, Look::solid(Rgba::WHITE));
         // WHY: the last option of each, which no new Engram starts on.
         for name in LIST_PROPERTIES {
             engram.set_in_synapse(name, true);
@@ -144,16 +142,24 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
     kinesis
 }
 
-/// Plugs a Glia with its opacity on and set into the first Synapse of `graph`.
+/// Plugs a Glia with its opacity and its shadow on and set into the first Synapse of `graph`, its
+/// DROP SHADOW folded.
 fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     let mut glia = Glia::new("Faint");
     glia.opacity = 0.375;
-    glia.set_in_synapse("Opacity", true);
+    glia.shadow_alpha = 0.25;
+    glia.shadow_x = -3.5;
+    glia.shadow_y = 7.0;
+    glia.shadow_colour = Rgba::opaque(0x12, 0x34, 0x56);
+    for property in ["Opacity", "ShadowAlpha", "ShadowX", "ShadowColour"] {
+        glia.set_in_synapse(property, true);
+    }
     let at = GraphPosition { x: 3.0, y: 4.0 };
     let node = graph
         .add_node(NodeKind::Glia(glia.id()), at, library)
         .unwrap();
     graph.toggle_section(node, Section::Blending).unwrap();
+    graph.toggle_section(node, Section::Shadow).unwrap();
     let mut nodes = graph.nodes().iter();
     let synapse = nodes.find(|node| matches!(node.kind, NodeKind::Synapse(_)));
     let socket = Endpoint {
@@ -406,17 +412,39 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
     assert_eq!(refused, DatabaseError::NewerVersion { app_version });
 }
 
-/// Takes back what the script for Glia did to the tables; the Vizlets saved have none.
+/// Takes back what the script for the Glia's shadow did to the tables; the Engrams saved have no
+/// shadow.
+const BEFORE_SHADOW: &str = "
+    ALTER TABLE engrams ADD COLUMN shadow_x REAL;
+    ALTER TABLE engrams ADD COLUMN shadow_y REAL;
+    ALTER TABLE engrams ADD COLUMN shadow_colour TEXT;
+    ALTER TABLE glias DROP COLUMN shadow_alpha;
+    ALTER TABLE glias DROP COLUMN shadow_x;
+    ALTER TABLE glias DROP COLUMN shadow_y;
+    ALTER TABLE glias DROP COLUMN shadow_colour;
+    DELETE FROM upgrades WHERE name = '0017__glia_shadow';
+";
+
+/// Takes back what the scripts for Glia and its shadow did to the tables; the Vizlets saved have
+/// none.
 const BEFORE_GLIA: &str = "
+    ALTER TABLE engrams ADD COLUMN shadow_x REAL;
+    ALTER TABLE engrams ADD COLUMN shadow_y REAL;
+    ALTER TABLE engrams ADD COLUMN shadow_colour TEXT;
+    DELETE FROM upgrades WHERE name = '0017__glia_shadow';
     DROP TABLE glia_in_synapse;
     DROP TABLE glias;
     ALTER TABLE engrams ADD COLUMN opacity REAL NOT NULL DEFAULT 1;
     DELETE FROM upgrades WHERE name = '0016__glia';
 ";
 
-/// Takes back what the scripts for Glia, Kinesis effects and Plugin nodes did to the tables; the
-/// Vizlets saved have none of them.
+/// Takes back what the scripts for Glia and its shadow, Kinesis effects and Plugin nodes did to the
+/// tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE engrams ADD COLUMN shadow_x REAL;
+    ALTER TABLE engrams ADD COLUMN shadow_y REAL;
+    ALTER TABLE engrams ADD COLUMN shadow_colour TEXT;
+    DELETE FROM upgrades WHERE name = '0017__glia_shadow';
     DROP TABLE glia_in_synapse;
     DROP TABLE glias;
     ALTER TABLE engrams ADD COLUMN opacity REAL NOT NULL DEFAULT 1;
@@ -691,6 +719,32 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let typed = after.slots.glow.as_deref();
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
+}
+
+/// Layout 16: an Engram had a drop shadow of its own, which is now on Glia. It goes, and a Glia
+/// gets a shadow that is off, with the values a new one starts with.
+#[test]
+fn an_engrams_shadow_of_layout_16_goes_and_a_glia_gets_one_that_is_off() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    let fresh = Glia::new("Faint");
+    let glia = &mut whole.glias[0];
+    (glia.shadow_alpha, glia.shadow_x, glia.shadow_y) = (0.6, 2.0, 2.0);
+    glia.shadow_colour = fresh.shadow_colour;
+    glia.set_in_synapse("ShadowAlpha", false);
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_SHADOW).unwrap();
+    connection
+        .execute_batch(
+            "UPDATE engrams SET shadow_x = 2, shadow_y = 2, shadow_colour = '#00000099';
+             DELETE FROM glia_in_synapse WHERE property LIKE 'Shadow%';",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 14: a Text had a typewriter of its own, which is now on Kinesis.

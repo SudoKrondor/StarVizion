@@ -154,6 +154,7 @@ fn title(section: Section) -> &'static str {
         Section::Transitions => "TRANSITIONS",
         Section::Animations => "ANIMATIONS",
         Section::Blending => "OPACITY AND BLENDING",
+        Section::Shadow => "DROP SHADOW",
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",

@@ -271,7 +271,7 @@ into it, straight or through other Synapses, and **Static** otherwise.
 
 ### Engrams and property rows
 
-> **Partly replaced for 0.5** by Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). Since slice 9 (2026-12-25) position and rotation are on the Kinesis, and since slice 15a (2026-12-26) opacity is on the Glia. The Synapse's own Glow still goes; do not build more of it. The rest is how the app works.
+> **Partly replaced for 0.5** by Kinesis ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)) and Glia ([D70](DECISIONS.md#d70-glia-effects)), in slices 9, 15 and 18 of the [refactor brief](build-plan/refactor.md). Since slice 9 (2026-12-25) position and rotation are on the Kinesis, and since slices 15a and 15b (2026-12-26) opacity and the drop shadow are on the Glia. The Synapse's own Glow still goes; do not build more of it. The rest is how the app works.
 
 *Alan, 2026-12-04 ([D26](DECISIONS.md#d26-engrams-what-is-drawn-is-its-own-node-synapses-change-it-a-neuronode-is-a-blank-pane)) and
 2026-12-22 ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)).*
@@ -289,7 +289,10 @@ no input pins. A Synapse is where it is moved and changed:
 - **Glia** (*built 2026-12-26, Refactor slice 15a, [D70](DECISIONS.md#d70-glia-effects)*). One plugs into a Synapse, and one Glia can
   be in several. For now it has only `Opacity`, from 0 to 1, which counts only while its switch is on: on, the drawing is that
   see-through with no Signal; a Signal or formula on the row takes its place, kept between 0 and 1. Every Engram on the Synapse gets
-  the same opacity. In a chain of Synapses the opacities of their Glias multiply (ours, for Alan to change).
+  the same opacity. In a chain of Synapses the opacities of their Glias multiply (ours, for Alan to change). *Since slice 15b* it
+  also has the drop shadow: `ShadowAlpha`, whose switch turns it on, and `ShadowX`, `ShadowY` and `ShadowColour`, whose switches
+  wait for it. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
+  to the colour picked. In a chain the shadow of the Glia nearest the Engram counts (ours).
 - **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has its
   number box.
 - **Signals on a row.** The first Signal gives the row its formula, by the table below. Every further Signal, of any type,

@@ -32,7 +32,7 @@ const MAX_COUNT: f32 = 100.0;
 // which egui cannot tessellate.
 const LONGEST: f64 = 10_000.0;
 
-/// The room around an Engram alone on its card, for its line and its shadow too.
+/// The room around an Engram alone on its card, for its line too.
 const MARGIN: f32 = 1.25;
 
 /// One Vizlet window's contents.
@@ -60,6 +60,8 @@ pub struct DrawnEngram {
     pub effects: Effects,
     /// How solid the Glias of its Synapses leave it, all multiplied: 1 is solid, 0 not seen (D70).
     pub opacity: f64,
+    /// The drop shadow of the nearest of its Synapses' Glias with one on; `None` for none (D70).
+    pub shadow: Option<Shadow>,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
     pub custom: Option<CustomShape>,
 }
@@ -75,6 +77,7 @@ impl DrawnEngram {
             moved: Moved::NOT,
             effects: Effects::NONE,
             opacity: 1.0,
+            shadow: None,
         }
     }
 }
@@ -278,10 +281,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
         outline: look.outline.then(|| outline(look)),
         opacity: to_f32(drawn.opacity),
         transform: None,
-        shadow: look.shadow.map(|shadow| Shadow {
-            offset: Vec2::new(to_f32(shadow.x), to_f32(shadow.y)),
-            color: color32(shadow.color),
-        }),
+        shadow: drawn.shadow,
         motion: Motion::NONE,
     })
 }
@@ -461,14 +461,7 @@ fn outline(look: &Look) -> Outline {
 
 /// `color`, with `alpha` (0 to 1) on top of its own.
 fn paint(color: &Paint, alpha: f64) -> starvizion_render::Paint {
-    let color32 = |color: Rgba| {
-        let a = (f64::from(color.a) * alpha.clamp(0.0, 1.0)).round();
-        // WHY: the cast cannot lose anything: 0 to 255, rounded.
-        color32(Rgba {
-            a: a as u8,
-            ..color
-        })
-    };
+    let color32 = |color: Rgba| color32(with_alpha(color, alpha));
     match color {
         Paint::Solid(color) => starvizion_render::Paint::Solid(color32(*color)),
         Paint::Gradient(gradient) => starvizion_render::Paint::Gradient(
@@ -527,6 +520,26 @@ fn background(vizlet: &Vizlet) -> Color32 {
     match window.capture_background {
         CaptureBackground::Solid(color) if window.capture_window => color32(color),
         CaptureBackground::Solid(_) | CaptureBackground::Transparent => Color32::TRANSPARENT,
+    }
+}
+
+/// `color` with its alpha multiplied by `alpha`, 0 to 1.
+fn with_alpha(color: Rgba, alpha: f64) -> Rgba {
+    let a = (f64::from(color.a) * alpha.clamp(0.0, 1.0)).round();
+    // WHY: the cast cannot lose anything: 0 to 255, rounded.
+    Rgba {
+        a: a as u8,
+        ..color
+    }
+}
+
+/// A drop shadow falling `x` right and `y` down in logical pixels, in `color` whose alpha is
+/// multiplied by `alpha` (D70), as the fill's is by Fill alpha.
+pub fn shadow(x: f64, y: f64, color: Rgba, alpha: f64) -> Shadow {
+    let far = |offset: f64| to_f32(offset.clamp(-LONGEST, LONGEST));
+    Shadow {
+        offset: Vec2::new(far(x), far(y)),
+        color: color32(with_alpha(color, alpha)),
     }
 }
 
@@ -895,8 +908,17 @@ mod tests {
                 };
                 setting.set(value).unwrap();
             }
-            label.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
-            let layer = layer(&stored(label.clone()), CENTER).unwrap();
+            let new = starvizion_model::Glia::new("Shade");
+            let drawn = DrawnEngram {
+                shadow: Some(shadow(
+                    new.shadow_x,
+                    new.shadow_y,
+                    new.shadow_colour,
+                    new.shadow_alpha,
+                )),
+                ..stored(label.clone())
+            };
+            let layer = layer(&drawn, CENTER).unwrap();
             let Primitive::Text { font, .. } = &layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -1050,13 +1072,15 @@ mod tests {
             for degrees in [0.0, 30.0] {
                 let mut engram = engram(preset.name(), Rgba::WHITE);
                 engram.look.outline = true;
-                engram.look.shadow = Some(starvizion_model::Shadow::DEFAULT);
                 if *engram.shape() == Shape::Ellipse {
                     // WHY: an ellipse's outline lay outside its edge then, which is Outside now
                     // (Krondor, 2026-12-26, Refactor 7a).
                     engram.look.outline_align = OutlineAlign::Outside;
                 }
                 let mut drawn = off_centre(engram, degrees);
+                // WHY: the shadow an Engram had then, black at 60% 2 right and down, which a new
+                // Glia's is now (Refactor 15b).
+                drawn.shadow = Some(shadow(2.0, 2.0, Rgba::BLACK, 0.6));
                 if preset.name() == "Bar" {
                     // WHY: a Bar's anchor was its left end; the pivot of its Kinesis is now.
                     drawn.place.pivot_x = -1.0;

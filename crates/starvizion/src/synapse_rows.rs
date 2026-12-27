@@ -142,13 +142,20 @@ impl Picked {
     }
 }
 
-/// The number a row's Kinesis or Glia has, which counts while nothing is on the row.
+/// The value a row's Kinesis or Glia has, which counts while nothing is on the row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OnNode {
     pub of: NodeOf,
     /// The Kinesis's or the Glia's name.
     pub name: String,
-    pub value: f64,
+    pub value: NodeValue,
+}
+
+/// A value on a Kinesis or a Glia: a number, or a colour such as the shadow's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NodeValue {
+    Number(f64),
+    Colour(Rgba),
 }
 
 /// Which node a row's own number is on.
@@ -322,14 +329,19 @@ fn on_node(field: &str, plugged: PluggedNodes) -> Option<OnNode> {
         return Some(OnNode {
             of: NodeOf::Kinesis,
             name: kinesis.name.clone(),
-            value,
+            value: NodeValue::Number(value),
         });
     }
     let glia = plugged.glia?;
+    let value = match (glia.value(field), glia.colour(field)) {
+        (Some(number), _) => NodeValue::Number(number),
+        (None, Some(colour)) => NodeValue::Colour(colour),
+        (None, None) => return None,
+    };
     Some(OnNode {
         of: NodeOf::Glia,
         name: glia.name.clone(),
-        value: glia.value(field)?,
+        value,
     })
 }
 
@@ -401,7 +413,7 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 fn label(field: &str) -> String {
     match field {
         _ if KINESIS_PROPERTIES.contains(&field) => kinesis_rows::label(field),
-        _ if GLIA_PROPERTIES.contains(&field) => glia_rows::label(field),
+        _ if GLIA_PROPERTIES.contains(&field) => glia_rows::row_label(field),
         _ if point_of_coordinate(field).is_some() => axis_label(field),
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
@@ -436,7 +448,7 @@ fn words(name: &str) -> String {
 /// The formula a row gets for its first Signal, `piece` being its type and its input's name: the
 /// value itself; a button as 0 or 1 on a number row and as a word on a text row; an axis as on
 /// above 0 on an on/off row and with two decimals on a text row; and on a colour row either of
-/// them going from the Engram's own colour to `picked`; on a list row a button picking between
+/// them going from the Engram's own colour, or the Glia's, to `picked`; on a list row a button picking between
 /// two options, and nothing else (`docs/signals-and-synapses.md`, Engrams and property rows; D66).
 /// `None` if the row cannot take it.
 fn auto_formula(
@@ -450,6 +462,12 @@ fn auto_formula(
         return (piece == ValueType::Boolean).then(|| picks.formula(name));
     }
     let picked = picked.colour;
+    // WHY: "the node's own colour" is the Glia's for a colour of the Glia, the Engram's otherwise.
+    let owner = if GLIA_PROPERTIES.contains(&field) {
+        "glia"
+    } else {
+        "engram"
+    };
     let value = match (row, piece) {
         (ValueType::Number, ValueType::Number) => name.to_owned(),
         (ValueType::Number, ValueType::Boolean) => format!("({name} ? 1 : 0)"),
@@ -459,10 +477,10 @@ fn auto_formula(
             return Some(format!("{name} ? \"on\" : \"off\""));
         }
         (ValueType::Color, ValueType::Number) => {
-            return Some(format!("lerp(engram.{field}, {picked}, ({name} + 1) / 2)"));
+            return Some(format!("lerp({owner}.{field}, {picked}, ({name} + 1) / 2)"));
         }
         (ValueType::Color, ValueType::Boolean) => {
-            return Some(format!("{name} ? {picked} : engram.{field}"));
+            return Some(format!("{name} ? {picked} : {owner}.{field}"));
         }
         (row, piece) if row == piece => return Some(name.to_owned()),
         _ => return None,
@@ -1378,6 +1396,54 @@ mod tests {
     }
 
     #[test]
+    fn a_signal_on_the_glias_shadow_colour_goes_from_the_glias_colour_to_the_one_picked() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let mut glia = Glia::new("Shade");
+        glia.set_in_synapse("ShadowAlpha", true);
+        glia.set_in_synapse("ShadowColour", true);
+        let kind = NodeKind::Glia(glia.id());
+        bench.library.insert_glia(glia);
+        let at = GraphPosition::default();
+        let node = bench.graph.add_node(kind, at, &bench.library).unwrap();
+        let end = |node, port| Endpoint { node, port };
+        let (from, to) = (end(node, Port::Fixed), end(bench.synapse, Port::Glia));
+        bench.graph.connect(from, to, &bench.library).unwrap();
+
+        let row = bench.row("ShadowColour");
+        assert_eq!(
+            (row.label.as_str(), row.value_type),
+            ("Shadow colour", ValueType::Color)
+        );
+        let own = row.on_node.map(|on| on.value);
+        assert_eq!(
+            own,
+            Some(NodeValue::Colour(Rgba::BLACK)),
+            "the Glia's colour"
+        );
+        assert_eq!(
+            bench.row("ShadowAlpha").on_node.unwrap().value,
+            NodeValue::Number(0.6)
+        );
+
+        let synapse = bench.plug("ShadowColour", bench.button, "Fire").unwrap();
+        let formula = Some("Fire ? #FF0000FF : glia.ShadowColour");
+        assert_eq!(synapse.slots.formula("ShadowColour"), formula);
+        bench.unplug("ShadowColour", 0);
+        let synapse = bench.plug("ShadowColour", bench.axis, "Axis1").unwrap();
+        assert_eq!(
+            synapse.slots.formula("ShadowColour"),
+            Some("lerp(glia.ShadowColour, #FF0000FF, (Axis1 + 1) / 2)")
+        );
+        let row = bench.row("ShadowColour");
+        assert_eq!((row.picked, row.typed), (Some(FIRST_PICKED), false));
+        let blue = Rgba::opaque(0, 0, 0xFF);
+        let mut synapse = bench.synapse().clone();
+        set_picked(&mut synapse, &row, blue);
+        bench.library.insert_synapse(synapse);
+        assert_eq!(bench.row("ShadowColour").picked, Some(blue));
+    }
+
+    #[test]
     fn a_text_row_takes_a_number_and_a_button_as_words() {
         let mut bench = bench(&[("Chat", "Text box")]);
         let synapse = bench.plug("Text", bench.axis, "Axis1").unwrap();
@@ -1761,7 +1827,7 @@ mod tests {
         let own = OnNode {
             of: NodeOf::Kinesis,
             name: "Move".to_owned(),
-            value: -1.0,
+            value: NodeValue::Number(-1.0),
         };
         assert_eq!(bench.row("PivotX").on_node, Some(own));
 

@@ -152,6 +152,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs` | `GliaRows`: OPACITY AND BLENDING, the same on the node and in Selected Node; the Glia's node, where it may be plugged in | 15a |
 | `crates/starvizion/src/graph_editor/second_one.rs` | `SecondOne`, `OneEach`, `plug_one`: a second Kinesis or Glia on a Synapse, and the question. Replaces `SecondKinesis` | 15a |
 | `crates/starvizion/src/pieces.rs`, `theme.rs`, `graph_editor/wires.rs` | `Nib::Glia`, a diamond; `Palette::glia` in the four themes; its wire's dashes | 15a |
+| `crates/model/src/glia.rs`, `database/upgrades/0017__glia_shadow.sql` | `Glia::shadow_alpha`, `shadow_x`, `shadow_y`, `shadow_colour`, `colour`, `colour_mut`, `has`, `can_switch`, `shadow_on`; `FIELD_SHADOW_ALPHA` and the three others in `GLIA_PROPERTIES`; `glia_effect_of_second`: the offsets and colour wait for Alpha; `Section::Shadow`. `Look::shadow` and the model's `Shadow` went | 15b |
+| `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs`, `node_panel.rs` | `GliaRows::shadow`: DROP SHADOW on the node and in Selected Node; `row_label`: a Glia row's name on a Synapse. The Engram's `shadow_rows` went | 15b |
+| `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `NodeValue`: a row's value on its Kinesis or Glia, a number or a colour, with the Glia's colour box on the row; StarVizion's formula on a Glia colour row reads `glia.` | 15b |
+| `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `PluggedNodes::colour`; `glia_shadow`, `DrawnEngram::shadow`, `vizlet_picture::shadow`: the nearest Glia's shadow, with what its Synapse drives | 15b |
 
 ## Open questions
 
@@ -198,6 +202,50 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 15b built. Krondor approved the sources and seven picks, with DROP SHADOW starting open. fmt, clippy and all
+  tests pass. Nobody has looked at DROP SHADOW, its colour boxes or a shadow on a screen: the node was tried only by tests that
+  click it, and the shadow by tests of what each frame draws.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0017__glia_shadow.sql`), after a copy of it is made,
+    and an older build does not open it any more. **An Engram's drop shadow is not carried over:** to give a drawing one, plug a
+    Glia into its Synapse and switch Alpha on in DROP SHADOW. A new shadow is the old one: 2 right, 2 down, black at 60%. A
+    drawing that goes straight into a NeuroNode has no shadow; it needs a Synapse. **No wipe is needed.**
+  - Decided while building: "How the drop shadow is built" in [D70](../DECISIONS.md#d70-glia-effects), and D55's note; also
+    `ui-layout.md` (A Glia's Node, A Synapse's Node, Selected Node, the colour picker), `vizlet-and-node-system.md`,
+    `signals-and-synapses.md` and `starcalc-expression-engine.md` (`glia.ShadowAlpha` and the others). **(ours), so Alan can
+    change it:** DROP SHADOW open at the start (the mockup has it folded); the names Alpha, Offset X, Offset Y, Colour on the node
+    and Shadow alpha, Shadow X, Shadow Y, Shadow colour on a Synapse; how dark is the colour's alpha times Alpha; a driven Alpha
+    kept between 0 and 1, driven offsets not limited by the boxes; in a chain the shadow of the Glia nearest the Engram counts,
+    and a later one gives one only where there is none.
+  - "Done when", by tests: the shadow shows with no Signal once Alpha's switch is on, and its values come from the Glia
+    (`a_glias_shadow_switched_on_shows_with_no_signal_and_its_values_from_the_glia`); two Engrams alike
+    (`one_glia_gives_every_engram_on_its_synapse_the_same_shadow`). Also: the offsets and their switches grey until Alpha is on,
+    Alpha's row, and a number typed on Shadow X's row changing the Glia
+    (`the_shadows_offsets_wait_for_alpha_whose_switch_gives_the_synapse_its_row`); Alpha off taking every shadow row and its
+    formula (`switching_alpha_off_takes_every_row_of_the_shadow_and_their_formulas_off_the_synapse`); Signals driving Alpha, an
+    offset and the colour; the nearest Glia in a chain; the colour row's formulas and picked colour; `glia.ShadowColour` read as a
+    colour; Undo and Redo; the Glia's shadow read back from the database; a database of layout 16 upgrading.
+  - "Must keep working", how it was checked: how a shadow looks, by `every_preset_is_drawn_as_before_kinesis`, which draws every
+    preset with the default shadow (now given through the drawing, not the Engram) and compares it with `drawn_presets.txt`,
+    unchanged, and by `a_new_glias_shadow_is_the_one_an_engram_had`; the render crate's three shadow tests are untouched, and a
+    shadow still fades with the drawing's opacity. Fill alpha and Outline alpha are not touched. **Not checked yet, in any of the
+    ways to play** (Windows VR, borderless, windowed, exclusive fullscreen with the Vizlet on a second monitor, OBS, and Linux):
+    a drop shadow and a half see-through drawing look right, with no box or edge around them, and a Vizlet with a see-through
+    background stays see-through. 15a's check of the opacity is still open too, so both can be looked at together.
+  - **Changed tests:** `every_preset_is_drawn_as_before_kinesis` and `a_texts_font_bold_italic_and_shadow_reach_its_layer` give
+    the shadow to the drawing in place of `look.shadow`; `a_shadow_is_saved_only_when_there_is_one_and_old_files_load_without` in
+    `engram.rs` was **removed**, as the Engram's shadow went; the database test's Engrams have no shadow and its Glia has one, and
+    `BEFORE_GLIA` and `BEFORE_PLUGINS` also take back 0017; six Kinesis and Glia node tests read a row's value as
+    `NodeValue::Number`, as `OnNode::value` became a number or a colour.
+  - **Known limit:** each Engram has its own shadow, so where two Engrams of one Synapse overlap, the top one's shadow falls on the
+    one below. One shadow behind a whole picture needs it drawn apart first (slices 16 and 18).
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): DROP SHADOW on the Glia's node and in Selected Node, in each
+    theme, grey and then not; "Switch Alpha on first" on a grey switch; the Colour box on the node, in Selected Node and on the
+    Synapse's Shadow colour row, all opening the colour picker without an A field; a button on Shadow colour with its picked
+    colour; a shadow on a Text and on a shape; Undo of each. Then the ways to play above.
+  - **For slice 23 (Engram editor):** an Engram has no shadow or opacity any more, so its editor's look shows neither.
+  - **For slice 17 and 18:** a colour of the Glia is `Glia::colour` and `colour_mut` (only `ShadowColour` so far), and an effect's
+    second values are `glia_effect_of_second`; Shadow blur goes in DROP SHADOW and `glia_shadow` in `synapse_step.rs`.
 
 - 2026-12-26, slice 15a built. Krondor split 15 into 15a (Glia with opacity) and 15b (its drop shadow) and approved the
   picks written under slice 15. All tests pass; fmt and clippy are clean. Nobody has looked at the Glia's node, its diamond
@@ -1270,7 +1318,7 @@ and Save to Library, Undo, its tables in the database, and `glia.Opacity` in for
 property row also changes on the Glia; dropping a second Glia asks whether to reset the first, and the second one is gone from
 the graph; one Glia makes two Engrams on a Synapse see-through alike; a Signal can drive the opacity.
 
-#### 15b. Glia's drop shadow: **next**
+#### 15b. Glia's drop shadow: **built** 2026-12-26, to be checked by hand
 
 **Produces:** the DROP SHADOW group: Alpha, its main value, and Offset X, Offset Y and Colour, grey until Alpha is on;
 Shadow colour as a colour property row a Signal drives, as the Engram's colours are; `glia.ShadowAlpha` and the others.
@@ -1355,7 +1403,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, and a property set in the text is the same value as on the node.
 **Depends on:** 22a.
 
-#### 23. Engram editor: todo
+#### 23. Engram editor: **next**
 
 **Produces:** the shared StarCalc area in 1.5, offering an Engram's pieces, and the editor in 1.5a around it, in a tab opened by Edit on the node, without the grid tiles.
 **Removes or replaces:** Nothing. The Engram can still be changed on its node and in the panel.

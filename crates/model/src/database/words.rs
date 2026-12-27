@@ -88,6 +88,7 @@ words!(Section {
     Section::Transitions => "transitions",
     Section::Animations => "animations",
     Section::Blending => "blending",
+    Section::Shadow => "shadow",
     Section::Axes => "axes",
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",

@@ -1376,7 +1376,7 @@ fn level_colour(ui: &Ui, level: Level) -> Color32 {
 mod tests {
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
-    use starvizion_model::{Engram, GraphPosition, NodeKind, Preset, Saved, SavedKind};
+    use starvizion_model::{Engram, GraphPosition, NodeKind, Preset, Rgba, Saved, SavedKind};
 
     use super::*;
     use crate::engram_rows::{self, Place};
@@ -2193,6 +2193,34 @@ mod tests {
         let mut after = before.clone();
         after.set_in_synapse("Opacity", true);
         after.opacity = 0.25;
+        bench.app.gestures.single();
+        bench.app.library.insert_glia(after.clone());
+        bench
+            .app
+            .library_changed(vec![Item::Glia(after.clone())], By::User);
+        bench.frame(Vec::new());
+        bench.app.go(Way::Undo);
+        assert_eq!(glia(&bench), before);
+        bench.app.go(Way::Redo);
+        assert_eq!(glia(&bench), after);
+    }
+
+    #[test]
+    fn a_glias_shadow_its_switches_and_its_colour_are_undone_and_redone() {
+        let mut bench = Bench::new("undo-glia-shadow");
+        let id = bench.vizlet();
+        bench.click("+ Glia");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let glia = |bench: &Bench| {
+            let whole = bench.app.library.whole_vizlet(id).unwrap();
+            whole.glias[0].clone()
+        };
+        let before = glia(&bench);
+        let mut after = before.clone();
+        after.set_in_synapse("ShadowAlpha", true);
+        after.set_in_synapse("ShadowColour", true);
+        after.shadow_x = -4.0;
+        after.shadow_colour = Rgba::opaque(0, 0, 0xFF);
         bench.app.gestures.single();
         bench.app.library.insert_glia(after.clone());
         bench

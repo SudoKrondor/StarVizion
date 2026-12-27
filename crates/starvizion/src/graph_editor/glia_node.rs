@@ -1,5 +1,5 @@
-//! A Glia's node (D70): its piece at the top right, then its group OPACITY AND BLENDING, which
-//! folds. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
+//! A Glia's node (D70): its piece at the top right, then its groups OPACITY AND BLENDING and DROP
+//! SHADOW, which fold. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
 //! at once. Also what happens to a Glia dropped where it does not go; one dropped on a Synapse that
 //! has one asks [`SecondOne`](super::second_one::SecondOne).
 //!
@@ -65,15 +65,20 @@ impl Viewer<'_> {
 
     fn glia_sections(&mut self, ui: &mut Ui, node: NodeId, glia: &mut Glia) {
         let rows = GliaRows::new(glia, Place::Node);
-        let section = Section::Blending;
-        let folded = (self.graph.node(node)).is_some_and(|node| node.folded.contains(&section));
-        let note = if folded && glia_rows::has_rows(glia, section) {
-            " (in Synapse)"
-        } else {
-            ""
-        };
-        if self.section(ui, node, section, note).open {
-            rows.blending(ui, glia);
+        for section in [Section::Blending, Section::Shadow] {
+            let folded = (self.graph.node(node)).is_some_and(|node| node.folded.contains(&section));
+            let note = if folded && glia_rows::has_rows(glia, section) {
+                " (in Synapse)"
+            } else {
+                ""
+            };
+            if !self.section(ui, node, section, note).open {
+                continue;
+            }
+            match section {
+                Section::Shadow => rows.shadow(ui, glia),
+                _ => rows.blending(ui, glia),
+            }
         }
     }
 
@@ -151,7 +156,7 @@ mod tests {
     use super::super::{NewNode, add_node};
     use super::*;
     use crate::glia_rows::ids;
-    use crate::synapse_rows::{NodeOf, PropertyRow};
+    use crate::synapse_rows::{NodeOf, NodeValue, PropertyRow};
 
     /// A graph with a Synapse, a circle on it and one Glia on it, and a second Glia beside it.
     struct Plugged {
@@ -312,7 +317,10 @@ mod tests {
         assert!(plugged.glia(plugged.first).in_synapse(FIELD));
         assert!(plugged.enabled());
         let on_node = plugged.row(FIELD).unwrap().on_node.unwrap();
-        assert_eq!((on_node.of, on_node.value), (NodeOf::Glia, 1.0));
+        assert_eq!(
+            (on_node.of, on_node.value),
+            (NodeOf::Glia, NodeValue::Number(1.0))
+        );
         assert_eq!(on_node.name, "New Glia");
     }
 
@@ -334,7 +342,10 @@ mod tests {
         plugged.bench.press(Key::Enter);
         plugged.bench.frame(Vec::new());
         assert_eq!(plugged.glia(plugged.first).opacity, 0.75);
-        assert_eq!(plugged.row(FIELD).unwrap().on_node.unwrap().value, 0.75);
+        assert_eq!(
+            plugged.row(FIELD).unwrap().on_node.unwrap().value,
+            NodeValue::Number(0.75)
+        );
     }
 
     #[test]
@@ -418,5 +429,78 @@ mod tests {
         assert_eq!(plugged.row(FIELD), None);
         let synapse = plugged.bench.library.synapse(id).unwrap();
         assert_eq!(synapse.slots.formula(FIELD), None, "its formula goes too");
+    }
+
+    /// Whether the part with this id on the first Glia's node can be changed, or is grey.
+    fn enabled_at(plugged: &Plugged, id: Id) -> bool {
+        let response = plugged.bench.context.read_response(id);
+        response.expect("drawn").enabled()
+    }
+
+    #[test]
+    fn the_shadows_offsets_wait_for_alpha_whose_switch_gives_the_synapse_its_row() {
+        let mut plugged = Plugged::new();
+        let first = plugged.glia(plugged.first);
+        let (alpha, x) = ("ShadowAlpha", "ShadowX");
+        assert!(!enabled_at(
+            &plugged,
+            ids::number(&first, Place::Node, alpha)
+        ));
+        assert!(!enabled_at(&plugged, ids::number(&first, Place::Node, x)));
+        assert!(
+            !enabled_at(&plugged, ids::switch(&first, Place::Node, x)),
+            "Alpha first"
+        );
+
+        plugged.click(ids::switch(&first, Place::Node, alpha));
+
+        assert!(plugged.glia(plugged.first).shadow_on());
+        assert!(enabled_at(&plugged, ids::number(&first, Place::Node, x)));
+        assert!(enabled_at(&plugged, ids::switch(&first, Place::Node, x)));
+        let on_node = plugged.row(alpha).unwrap().on_node.unwrap();
+        assert_eq!(on_node.value, NodeValue::Number(0.6));
+        assert_eq!(plugged.row(x), None, "its value comes from the Glia");
+
+        plugged.click(ids::switch(&first, Place::Node, x));
+        assert_eq!(plugged.row(x).unwrap().label, "Shadow X");
+        let vizlet = plugged.bench.document.vizlet.id();
+        plugged.click(Id::unique(("row_number", vizlet, plugged.synapse, x)));
+        plugged.bench.type_text("7");
+        plugged.bench.press(Key::Enter);
+        plugged.bench.frame(Vec::new());
+        assert_eq!(
+            plugged.glia(plugged.first).shadow_x,
+            7.0,
+            "typed on the row"
+        );
+    }
+
+    #[test]
+    fn switching_alpha_off_takes_every_row_of_the_shadow_and_their_formulas_off_the_synapse() {
+        let mut plugged = Plugged::new();
+        let mut glia = plugged.glia(plugged.first);
+        for property in ["ShadowAlpha", "ShadowY", "ShadowColour"] {
+            glia.set_in_synapse(property, true);
+        }
+        plugged.bench.library.insert_glia(glia.clone());
+        plugged.bench.frame(Vec::new());
+        let NodeKind::Synapse(id) = plugged.graph().node(plugged.synapse).unwrap().kind else {
+            unreachable!()
+        };
+        let mut synapse = plugged.bench.library.synapse(id).unwrap().clone();
+        synapse.slots.set_formula("ShadowY", Some("4"));
+        synapse.slots.set_formula("ShadowColour", Some("#FF0000FF"));
+        plugged.bench.library.insert_synapse(synapse);
+        plugged.bench.frame(Vec::new());
+        assert!(plugged.row("ShadowColour").is_some());
+
+        plugged.click(ids::switch(&glia, Place::Node, "ShadowAlpha"));
+
+        for field in ["ShadowAlpha", "ShadowY", "ShadowColour"] {
+            assert_eq!(plugged.row(field), None, "{field}");
+        }
+        let synapse = plugged.bench.library.synapse(id).unwrap();
+        assert_eq!(synapse.slots.formula("ShadowY"), None);
+        assert_eq!(synapse.slots.formula("ShadowColour"), None);
     }
 }

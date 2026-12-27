@@ -20,8 +20,8 @@ use crate::{
     GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition, GraphSize, Group,
     ItemId, Kinesis, KinesisId, Line, Local, Look, ModeVisibility, NeuroNode, NeuroNodeId, Node,
     NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba, RowInput, Saved, SavedKind,
-    SavedPlugin, SavedSummary, Setting, SettingValue, Shadow, Shape, SignalKind, SignalNaming,
-    Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
+    SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind, SignalNaming, Slots,
+    Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet,
     WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
@@ -681,15 +681,23 @@ impl Place<'_> {
             params![self.item, self.node],
             |row| Ok(row.get::<_, String>(0)?),
         )?;
-        let mut glia = self.one("SELECT opacity FROM glias", "node", |row| {
+        let columns = "SELECT opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour FROM glias";
+        let mut glia = self.one(columns, "node", |row| {
             Ok(Glia {
                 id,
                 name: name.to_owned(),
                 opacity: row.get(0)?,
+                shadow_alpha: row.get(1)?,
+                shadow_x: row.get(2)?,
+                shadow_y: row.get(3)?,
+                shadow_colour: colour(row, 4)?,
                 in_synapse: BTreeSet::new(),
             })
         })?;
-        for property in &in_synapse {
+        // WHY: an effect's second value is switched on only while the effect is.
+        let (seconds, mains): (Vec<&String>, Vec<&String>) = (in_synapse.iter())
+            .partition(|property| crate::glia_effect_of_second(property).is_some());
+        for property in mains.into_iter().chain(seconds) {
             glia.set_in_synapse(property, true);
         }
         Ok(glia)
@@ -742,41 +750,31 @@ impl Place<'_> {
             })
         })?;
         let columns = "SELECT fill, outline_thickness, colour, shown, glow, glow_colour, \
-                       edge_fade, edge_line, edge_colour, shadow_x, shadow_y, shadow_colour, \
-                       fill_alpha, outline, outline_colour, outline_alpha, outline_align, \
-                       outline_style, dash_spacing \
+                       edge_fade, edge_line, edge_colour, fill_alpha, outline, outline_colour, \
+                       outline_alpha, outline_align, outline_style, dash_spacing \
                        FROM engrams";
         self.one(columns, "node", |row| {
             let color = match optional_colour(row, 2)? {
                 Some(colour) => Paint::Solid(colour),
                 None => Paint::Gradient(Gradient::new(stops).map_err(invalid)?),
             };
-            let shadow = match optional_colour(row, 11)? {
-                Some(color) => Some(Shadow {
-                    x: row.get(9)?,
-                    y: row.get(10)?,
-                    color,
-                }),
-                None => None,
-            };
             Ok(Look {
                 fill: row.get(0)?,
                 color,
-                fill_alpha: row.get(12)?,
-                outline: row.get(13)?,
+                fill_alpha: row.get(9)?,
+                outline: row.get(10)?,
                 outline_thickness: row.get(1)?,
-                outline_align: word(row, 16)?,
-                outline_style: word(row, 17)?,
-                dash_spacing: row.get(18)?,
-                outline_color: optional_colour(row, 14)?,
-                outline_alpha: row.get(15)?,
+                outline_align: word(row, 13)?,
+                outline_style: word(row, 14)?,
+                dash_spacing: row.get(15)?,
+                outline_color: optional_colour(row, 11)?,
+                outline_alpha: row.get(12)?,
                 shown: row.get(3)?,
                 glow: row.get(4)?,
                 glow_color: colour(row, 5)?,
                 edge_fade: row.get(6)?,
                 edge_line: row.get(7)?,
                 edge_color: colour(row, 8)?,
-                shadow,
             })
         })
     }

@@ -1294,7 +1294,7 @@ Signal socket … go"); to confirm with Alan.*
 
 ## D55. A Text Engram is drawn in an installed font, with bold, italic, a drop shadow and a type-writer
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the drop shadow is on Glia only ([D70](#d70-glia-effects)), the type-writer on Kinesis ([D69](#d69-kinesis-placing-and-moving)), and Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). Fonts, bold and italic, and how the type-writer types stand. *Since Refactor slice 11 (2026-12-26)* the Typewriter is on Kinesis, with its speed as `kinesis.Typewriter`; `TypeWriter` and `TypeWriterSpeed` are gone from the Text.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the drop shadow is on Glia only ([D70](#d70-glia-effects)), the type-writer on Kinesis ([D69](#d69-kinesis-placing-and-moving)), and Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). Fonts, bold and italic, and how the type-writer types stand. *Since Refactor slice 11 (2026-12-26)* the Typewriter is on Kinesis, with its speed as `kinesis.Typewriter`; `TypeWriter` and `TypeWriterSpeed` are gone from the Text. *Since Refactor slice 15b (2026-12-26)* the drop shadow is on the Glia, with its alpha apart from its colour, and a Synapse can drive it; decision 3 stands for how it is drawn.
 
 *Krondor, 2026-12-21, building YouTube chat Vizlets: chat text needs a font that suits the stream, bold and italic,
 and a shadow to stay readable over a game. Built by Claude, 2026-12-21. Decision 2 overlaps the Glia node in Alan's
@@ -1941,6 +1941,27 @@ picks, for Alan to change*)
 - **The second-Glia question** is the second Kinesis's, with Glia in its words. Yes resets the numbers and keeps the switches.
 - **Nothing is carried over** (Krondor, 2026-12-26: Vizlets so far are test data): the upgrade drops the Engram's opacity, and a
   Synapse's Opacity formula stays, without a Glia to read until one is plugged in.
+
+**How the drop shadow is built** (*2026-12-26, Refactor slice 15b, Krondor approving the plan; our picks, for Alan to change*)
+
+- **DROP SHADOW** on the node and in Selected Node, after OPACITY AND BLENDING and open at the start (the mockup has it folded):
+  Alpha, as a percentage, then Offset X and Offset Y in pixels (−100 to 100 in their boxes, as the Engram's were) and Colour.
+  Formulas name them `glia.ShadowAlpha`, `glia.ShadowX`, `glia.ShadowY` and `glia.ShadowColour`; their rows on a Synapse are
+  "Shadow alpha", "Shadow X", "Shadow Y" and "Shadow colour". Shadow blur waits for slice 18.
+- **Alpha's switch turns the shadow on,** with no Signal. A new Glia's shadow falls 2 right and 2 down, black, alpha 0.6, as an
+  Engram's did (D55). The other three are grey, and their switches too, until Alpha is on; each switch then only makes it a row.
+  Alpha off takes their switches, rows and formulas with it, as Wave does Wave speed's (D69).
+- **How dark:** the Colour's own alpha times Alpha, as Fill colour and Fill alpha. The colour picker leaves the colour's alpha
+  alone. A driven Alpha is kept between 0 and 1; driven offsets are not limited by the boxes' range; a driven colour is used as it is.
+- **Shadow colour is the first colour row of a node other than an Engram.** It works as the Engram's colour rows do: StarVizion
+  writes `lerp(glia.ShadowColour, #FF0000FF, (Axis1 + 1) / 2)` for an axis and `Fire ? #FF0000FF : glia.ShadowColour` for a
+  button, with the picked colour beside it. With nothing on the row it has the Glia's colour box: one colour in two places.
+- **In a chain of Synapses the nearest Glia's shadow counts,** the one on the Synapse closest to the Engram with Alpha on. A later
+  Synapse's Glia gives a shadow only to a drawing that has none.
+- **Known limit:** each Engram gets its own shadow, as before. One shadow of a whole picture from a chain, behind all of it,
+  needs the picture drawn apart first, which is for slices 16 and 18.
+- **Nothing is carried over:** the upgrade (`0017__glia_shadow`) drops the Engram's shadow, and gives every Glia a shadow that is
+  off, with a new one's values.
 
 ## D71. One Plugin node, described by the plugin
 

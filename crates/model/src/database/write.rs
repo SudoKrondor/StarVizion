@@ -657,11 +657,10 @@ impl Place<'_> {
             "INSERT INTO engrams \
              (item_id, node, shape, preset, fill, \
               outline_thickness, colour, shown, glow, glow_colour, edge_fade, edge_line, \
-              edge_colour, shadow_x, shadow_y, shadow_colour, end_caps, text, font, alignment, \
-              grows, fill_alpha, outline, outline_colour, outline_alpha, formula, outline_align, \
-              outline_style, dash_spacing) \
+              edge_colour, end_caps, text, font, alignment, grows, fill_alpha, outline, \
+              outline_colour, outline_alpha, formula, outline_align, outline_style, dash_spacing) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
             params![
                 item,
                 node,
@@ -676,9 +675,6 @@ impl Place<'_> {
                 look.edge_fade,
                 look.edge_line,
                 look.edge_color.to_string(),
-                look.shadow.map(|shadow| shadow.x),
-                look.shadow.map(|shadow| shadow.y),
-                look.shadow.map(|shadow| shadow.color.to_string()),
                 line.map(|line| line.end_caps.word()),
                 words,
                 text.and_then(|text| text.font_family.as_ref()),
@@ -758,8 +754,18 @@ impl Place<'_> {
 
     fn glia(&self, glia: &Glia) -> Written {
         self.execute(
-            "INSERT INTO glias (item_id, node, opacity) VALUES (?1, ?2, ?3)",
-            params![self.item, self.node, glia.opacity],
+            "INSERT INTO glias \
+             (item_id, node, opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                self.item,
+                self.node,
+                glia.opacity,
+                glia.shadow_alpha,
+                glia.shadow_x,
+                glia.shadow_y,
+                glia.shadow_colour.to_string(),
+            ],
         )?;
         for property in glia.properties_in_synapse() {
             self.execute(

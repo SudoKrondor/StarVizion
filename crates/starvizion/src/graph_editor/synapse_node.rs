@@ -28,7 +28,7 @@ use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins;
 use crate::synapse_check::{ErrorCache, FormulaErrors};
-use crate::synapse_rows::{self, ListRow, NodeOf, Picks, PropertyRow, SizeRow};
+use crate::synapse_rows::{self, ListRow, NodeOf, NodeValue, Picks, PropertyRow, SizeRow};
 use crate::theme;
 use crate::{glia_rows, kinesis_rows};
 
@@ -673,19 +673,28 @@ impl Viewer<'_> {
     }
 
     /// What a row without a Signal shows: its formula's start, or the number of its Kinesis or
-    /// Glia, which is changed here or there, or the value its Engrams keep.
+    /// Glia (a number, or the shadow's colour), which is changed here or there, or the value its
+    /// Engrams keep.
     fn resting(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
         let (Some(on_node), None) = (&row.on_node, &row.formula) else {
             resting(ui, row);
             return;
         };
-        let mut value = on_node.value;
-        let id = self.row_id("row_number", model, &row.field);
-        let numbers = match on_node.of {
-            NodeOf::Kinesis => kinesis_rows::numbers(&row.field, row.units),
-            NodeOf::Glia => glia_rows::numbers(&row.field),
+        let changed = match on_node.value {
+            NodeValue::Number(mut value) => {
+                let id = self.row_id("row_number", model, &row.field);
+                let numbers = match on_node.of {
+                    NodeOf::Kinesis => kinesis_rows::numbers(&row.field, row.units),
+                    NodeOf::Glia => glia_rows::numbers(&row.field),
+                };
+                let (_, changed) = number_box::show(ui, id, &mut value, &numbers, None);
+                changed.then_some(NodeValue::Number(value))
+            }
+            NodeValue::Colour(mut colour) => {
+                let changed = colour_picker::button(ui, &mut colour, Alpha::OwnBox);
+                changed.then_some(NodeValue::Colour(colour))
+            }
         };
-        let (_, changed) = number_box::show(ui, id, &mut value, &numbers, None);
         if let Some(units) = row.units {
             kinesis_rows::unit_sign(ui, units);
         }
@@ -696,20 +705,26 @@ impl Viewer<'_> {
                  formula, and that counts instead, in this Synapse only.",
                 on_node.name
             ));
-        if !changed {
+        let Some(value) = changed else {
             return;
-        }
-        match on_node.of {
-            NodeOf::Kinesis => self.edit_kinesis_on(model, |kinesis| {
+        };
+        match (on_node.of, value) {
+            (NodeOf::Kinesis, NodeValue::Number(value)) => self.edit_kinesis_on(model, |kinesis| {
                 if let Some(number) = kinesis.value_mut(&row.field) {
                     *number = value;
                 }
             }),
-            NodeOf::Glia => self.edit_glia_on(model, |glia| {
+            (NodeOf::Glia, NodeValue::Number(value)) => self.edit_glia_on(model, |glia| {
                 if let Some(number) = glia.value_mut(&row.field) {
                     *number = value;
                 }
             }),
+            (NodeOf::Glia, NodeValue::Colour(value)) => self.edit_glia_on(model, |glia| {
+                if let Some(colour) = glia.colour_mut(&row.field) {
+                    *colour = value;
+                }
+            }),
+            (NodeOf::Kinesis, NodeValue::Colour(_)) => {}
         }
     }
 

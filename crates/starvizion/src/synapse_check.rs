@@ -9,9 +9,9 @@ use std::collections::{HashMap, HashSet};
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES, Glia,
-    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, SettingValue, Slots,
-    Synapse, ValueType, list_options,
+    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE,
+    GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId,
+    Rgba, SettingValue, Slots, Synapse, ValueType, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -81,8 +81,13 @@ impl<'a> PluggedNodes<'a> {
         if let Some(kinesis) = self.kinesis.filter(|kinesis| kinesis.value(name).is_some()) {
             return Some(kinesis.in_synapse(name));
         }
-        let glia = self.glia.filter(|glia| glia.value(name).is_some())?;
+        let glia = self.glia.filter(|glia| glia.has(name))?;
         Some(glia.in_synapse(name))
+    }
+
+    /// The colour the Glia has for the property called `name`, if it is one of its colours.
+    pub fn colour(&self, name: &str) -> Option<Rgba> {
+        self.glia.and_then(|glia| glia.colour(name))
     }
 
     /// Owned copies, to be kept.
@@ -203,7 +208,14 @@ pub fn engram_fields<'a>(
         .map(|_| KINESIS_PROPERTIES.map(FieldKind::Kinesis));
     let of_kinesis = of_kinesis.into_iter().flatten().map(|kind| (kind, Number));
     let of_glia = plugged.glia.map(|_| GLIA_PROPERTIES.map(FieldKind::Glia));
-    let of_glia = of_glia.into_iter().flatten().map(|kind| (kind, Number));
+    let of_glia = of_glia.into_iter().flatten().map(|kind| {
+        let value_type = if kind.name() == FIELD_SHADOW_COLOUR {
+            Color
+        } else {
+            Number
+        };
+        (kind, value_type)
+    });
     let common = [
         (FieldKind::Colour, Color),
         (FieldKind::Glow, Number),
@@ -704,6 +716,46 @@ mod tests {
         glia.set_in_synapse("Opacity", true);
         assert!(engram_takes("Opacity", &circle, PluggedNodes::glia(&glia)));
         assert!(!engram_takes("Opacity", &circle, PluggedNodes::default()));
+    }
+
+    #[test]
+    fn a_glias_shadow_colour_is_read_as_a_colour_and_its_offsets_as_numbers() {
+        let circle = Engram::new(
+            "Circle",
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let mut glia = Glia::new("Shade");
+        for property in ["ShadowAlpha", "ShadowX", "ShadowColour"] {
+            glia.set_in_synapse(property, true);
+        }
+        let plugged = PluggedNodes::glia(&glia);
+        let fields = engram_fields([&circle], plugged);
+        let type_of = |name: &str| {
+            let field = fields.iter().find(|field| field.kind.name() == name);
+            field.map(|field| field.value_type)
+        };
+        assert_eq!(type_of("ShadowColour"), Some(starcalc::ValueType::Color));
+        assert_eq!(type_of("ShadowY"), Some(starcalc::ValueType::Number));
+        let mut synapse = Synapse::new("Shade");
+        let slots = &mut synapse.slots;
+        slots.set_formula(
+            "ShadowColour",
+            Some("lerp(glia.ShadowColour, #FF0000FF, 0.5)"),
+        );
+        slots.set_formula("ShadowAlpha", Some("glia.ShadowAlpha / 2"));
+        slots.set_formula("ShadowX", Some("glia.ShadowColour"));
+
+        let errors = formula_errors(&synapse, &[&circle], (plugged, &[]));
+
+        let mut wrong: Vec<&String> = errors.fields.iter().collect();
+        wrong.sort();
+        assert_eq!(wrong, ["ShadowX"], "a colour is not an offset");
+        assert!(engram_takes("ShadowColour", &circle, plugged));
+        assert!(
+            !engram_takes("ShadowY", &circle, plugged),
+            "its switch is off"
+        );
     }
 
     #[test]

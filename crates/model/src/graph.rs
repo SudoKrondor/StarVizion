@@ -106,6 +106,8 @@ pub enum Section {
     Animations,
     /// A Glia's OPACITY AND BLENDING.
     Blending,
+    /// A Glia's DROP SHADOW.
+    Shadow,
     /// A device's AXES.
     Axes,
     /// A device's BUTTONS.

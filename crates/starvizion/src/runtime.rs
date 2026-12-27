@@ -433,7 +433,7 @@ mod tests {
         DeviceNode, GLIA_PROPERTIES, GraphPosition, KINESIS_PROPERTIES, Look, NeuroNode, Preset,
         Rgba, SettingValue, Units, ValueType, WindowPosition, WindowSettings,
     };
-    use starvizion_render::{Paint, Primitive};
+    use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
 
     use super::*;
@@ -560,6 +560,12 @@ mod tests {
             let node = self.add(kind);
             self.wire((node, Port::Fixed), (synapse, Port::Glia));
             node
+        }
+
+        /// The drop shadow of each drawing, back to front.
+        fn shadows(&self) -> Vec<Option<Shadow>> {
+            let picture = self.runtime.picture(self.vizlet.id()).unwrap();
+            picture.layers.iter().map(|layer| layer.shadow).collect()
         }
 
         /// How solid each drawing is, back to front.
@@ -1771,6 +1777,121 @@ mod tests {
         }
         bench.frame();
         assert_eq!(bench.opacities(), [0.2]);
+    }
+
+    /// A shadow `x` right and `y` down, in `color` with the alpha `a`.
+    fn shadow(x: f32, y: f32, (r, g, b, a): (u8, u8, u8, u8)) -> Option<Shadow> {
+        Some(Shadow {
+            offset: Vec2::new(x, y),
+            color: Color32::from_rgba_unmultiplied(r, g, b, a),
+        })
+    }
+
+    #[test]
+    fn a_glias_shadow_switched_on_shows_with_no_signal_and_its_values_from_the_glia() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("Shade"), &[]);
+        let glia = bench.glia(nodes[0], |glia| {
+            (glia.shadow_alpha, glia.shadow_x, glia.shadow_y) = (0.5, 5.0, -3.0);
+            glia.shadow_colour = Rgba::opaque(0xFF, 0, 0);
+        });
+        bench.frame();
+        assert_eq!(bench.shadows(), [None], "off until its switch is on");
+
+        let NodeKind::Glia(id) = bench.vizlet.graph.node(glia).unwrap().kind else {
+            unreachable!()
+        };
+        let mut on = bench.library.glia(id).unwrap().clone();
+        on.set_in_synapse("ShadowAlpha", true);
+        bench.library.insert_glia(on);
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(bench.shadows(), [shadow(5.0, -3.0, (0xFF, 0, 0, 128))]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_new_glias_shadow_is_the_one_an_engram_had() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("Shade"), &[]);
+        bench.glia(nodes[0], |glia| glia.set_in_synapse("ShadowAlpha", true));
+        bench.frame();
+        assert_eq!(bench.shadows(), [shadow(2.0, 2.0, (0, 0, 0, 153))]);
+    }
+
+    #[test]
+    fn one_glia_gives_every_engram_on_its_synapse_the_same_shadow() {
+        let mut bench = Bench::new();
+        let mut synapse = changer("Both");
+        synapse.add_object();
+        let node = bench.synapse(&synapse);
+        for object in synapse.objects() {
+            let dot = bench.circle(10.0);
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
+        }
+        bench.glia(node, |glia| {
+            glia.shadow_x = 4.0;
+            glia.set_in_synapse("ShadowAlpha", true);
+        });
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        let alike = shadow(4.0, 2.0, (0, 0, 0, 153));
+        assert_eq!(bench.shadows(), [alike, alike]);
+    }
+
+    #[test]
+    fn signals_drive_the_shadows_alpha_offset_and_colour_its_alpha_never_past_its_colours() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        slots.set_formula("ShadowAlpha", Some("Axis1"));
+        slots.set_formula("ShadowX", Some("Axis1 * 10"));
+        slots.set_formula(
+            "ShadowColour",
+            Some("Axis1 > 0 ? #00FF00FF : glia.ShadowColour"),
+        );
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        for (axis, expected) in [
+            (0.5, shadow(5.0, 2.0, (0, 0xFF, 0, 128))),
+            (1.0, shadow(10.0, 2.0, (0, 0xFF, 0, 255))),
+            (-1.0, shadow(-10.0, 2.0, (0, 0, 0, 0))),
+        ] {
+            bench.move_axis(1, axis);
+            bench.frame();
+            assert_eq!(bench.shadows(), [expected], "{axis}");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn in_a_chain_the_shadow_of_the_glia_nearest_the_engram_counts() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+        for (node, x) in nodes.iter().zip([1.0, 9.0]) {
+            bench.glia(*node, |glia| {
+                glia.shadow_x = x;
+                glia.set_in_synapse("ShadowAlpha", true);
+            });
+        }
+        bench.frame();
+        assert_eq!(bench.shadows(), [shadow(1.0, 2.0, (0, 0, 0, 153))]);
+
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+        bench.glia(nodes[0], |glia| glia.opacity = 0.5);
+        bench.glia(nodes[1], |glia| {
+            glia.shadow_x = 9.0;
+            glia.set_in_synapse("ShadowAlpha", true);
+        });
+        bench.frame();
+        let later = shadow(9.0, 2.0, (0, 0, 0, 153));
+        assert_eq!(
+            bench.shadows(),
+            [later],
+            "a later one adds one where there is none"
+        );
     }
 
     #[test]
