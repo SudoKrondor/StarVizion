@@ -68,17 +68,17 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 - **Its Width and Height can be locked together,** on a shape that has both (*built 2026-12-27, Refactor slice 23f, [D87](DECISIONS.md#d87-a-lock-between-width-and-height-on-an-engram)*). A new
   Circle and a new Square start locked, every other shape unlocked. A Synapse still changes only the one its row names.
 - **With no Kinesis** a drawing sits in the centre and grows from its own centre, the Bar preset too.
-- **From slice 17a** the effects of a Glia and a Kinesis work without their In Synapse switch, and their value turns them off (*Alan,
-  2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*). The three points below are how it works until then.
-- **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): its switch turns it on, and every Engram on its Synapse is then
-  that see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built
+- **The effects of a Glia and a Kinesis work by their value** (*Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse); built in Refactor slice 17a*):
+  0 is off, 100% for Opacity. An In Synapse switch only hands a value to the Synapse. A new Glia or Kinesis has no effect.
+- **A Glia's opacity** (*built 2026-12-26, Refactor slice 15a*): every Engram on its Synapse is that
+  see-through. In a chain of Synapses the opacities multiply. An Engram has no opacity of its own any more. How it is built
   is in [D70](DECISIONS.md#d70-glia-effects).
-- **A Glia's drop shadow** (*built 2026-12-26, Refactor slice 15b*): Alpha's switch turns it on, and every Engram on its Synapse
-  then has the same shadow: the drawing again behind it, in the Glia's colour, Offset X right and Offset Y down. In a chain of
-  Synapses the shadow of the Glia nearest the Engram counts. An Engram has no shadow of its own any more. How it is built is in
+- **A Glia's drop shadow** (*built 2026-12-26, Refactor slice 15b*): with an Alpha above 0, every Engram on its Synapse
+  has the same shadow: the drawing again behind it, in the Glia's colour, Offset X right and Offset Y down. In a chain of
+  Synapses the shadow of the Glia nearest the NeuroNode counts. An Engram has no shadow of its own any more. How it is built is in
   [D70](DECISIONS.md#d70-glia-effects).
 - **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
-  it moving. Each line on the node has its value always showing, grey until its In Synapse switch turns it on. On a text
+  it moving. On a text
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
   and nothing redraws once they have arrived unless a Wave moves. *Refactor slice 12, 2026-12-27:* Slide in brings the whole
   drawing in from outside the window; Leave the same way plays the arrival backwards when Visible goes off or a text runs out of

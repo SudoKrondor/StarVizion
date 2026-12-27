@@ -140,11 +140,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/user_library.rs`, `database/words.rs` | `Part::Plugin`, `SavedPlugin`, `SavedKind::Plugin` (the word `plugin`), `Part::into_item`: a plugin's node saved by itself | 13b |
 | `crates/starvizion/src/graph_editor/plugin_node.rs`, `node_panel.rs` | `groups`, `rows_place`, `not_installed`: a Plugin node's groups and rows, the same on the node and in Selected Node | 13b |
 | `crates/starvizion/src/library_panel.rs` | `LibraryPanel::new`: a template card for each plugin | 13b |
-| `crates/model/src/kinesis.rs`, `database/upgrades/0015__kinesis_effects.sql` | `Kinesis::typewriter`, `fade_in`, `wave`, `wave_speed`; `FIELD_TYPEWRITER` and the three others in `KINESIS_PROPERTIES`; `KINESIS_EFFECTS`, `effect_of_second`, `Kinesis::can_switch`: Wave speed's switch waits for Wave; `Section::Transitions`, `Section::Animations`. The Text's `TypeWriter` and `TypeWriterSpeed` went | 11 |
+| `crates/model/src/kinesis.rs`, `database/upgrades/0015__kinesis_effects.sql` | `Kinesis::typewriter`, `fade_in`, `wave`, `wave_speed`; `FIELD_TYPEWRITER` and the three others in `KINESIS_PROPERTIES`; `Section::Transitions`, `Section::Animations`. The Text's `TypeWriter` and `TypeWriterSpeed` went | 11 |
 | `crates/render/src/layer.rs` | `Letters`, `Arriving`, `LetterWave`: how each letter of a Text shows, see-through and moved letter by letter after layout (in place of `shown`); `Motion` and `Layer::motion`: a whole layer moved and faded | 11 |
-| `crates/starvizion/src/effects.rs` | `Effects`, `Wave`: a drawing's effects with what its Synapse drove, nearest Kinesis first (`Effects::or`); `Player`: each frame, how far each drawing has arrived, kept across a rebuild; `Playing`, `Drawing`: a layer with effects, and which drawing it is. Replaces `typewriter.rs` | 11 |
-| `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows::transitions` and `animations`: the effects' lines, grey until their switch is on; `label`. `engram_rows::Switches::end_row_if`: a switch that waits | 11 |
-| `crates/model/src/glia.rs`, `database/upgrades/0016__glia.sql` | `Glia`: its opacity and switches, `opacity_on`, `reset`; `GLIA_PROPERTIES`, `FIELD_OPACITY`; `NodeKind::Glia`, `Port::Glia`, `PinType::Glia`, `Graph::glia_on`, `synapses_of_glia`, `Section::Blending`, `SavedKind::Glia`, `Part::Glia`, `Item::Glia`. `Look::opacity` and the Synapse's `Slots::opacity` went | 15a |
+| `crates/starvizion/src/effects.rs` | `Effects`, `Wave`: a drawing's effects with what its Synapse drove, down a chain with `Effects::over` (17a); `Player`: each frame, how far each drawing has arrived, kept across a rebuild; `Playing`, `Drawing`: a layer with effects, and which drawing it is. Replaces `typewriter.rs` | 11 |
+| `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows::transitions` and `animations`: the effects' lines; `label` | 11 |
+| `crates/model/src/glia.rs`, `database/upgrades/0016__glia.sql` | `Glia`: its opacity and switches, `reset`; `GLIA_PROPERTIES`, `FIELD_OPACITY`; `NodeKind::Glia`, `Port::Glia`, `PinType::Glia`, `Graph::glia_on`, `synapses_of_glia`, `Section::Blending`, `SavedKind::Glia`, `Part::Glia`, `Item::Glia`. `Look::opacity` and the Synapse's `Slots::opacity` went | 15a |
 | `crates/starcalc/src/lexer.rs`, `error.rs` | `FieldOwner::Glia`: `glia.` before the dot; `CompileErrorKind::NoGlia`, `UnknownGliaField` | 15a |
 | `crates/starvizion/src/synapse_check.rs` | `PluggedNodes`: the Kinesis and the Glia of a Synapse, in place of a lone Kinesis; `FieldKind::Glia` | 15a |
 | `crates/starvizion/src/synapse_rows.rs` | `OnNode`, `NodeOf`: a row's number on its Kinesis or Glia (in place of `OnKinesis`); `glia_on`, `plugged_on` | 15a |
@@ -152,10 +152,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs` | `GliaRows`: OPACITY AND BLENDING, the same on the node and in Selected Node; the Glia's node, where it may be plugged in | 15a |
 | `crates/starvizion/src/graph_editor/second_one.rs` | `SecondOne`, `OneEach`, `plug_one`: a second Kinesis or Glia on a Synapse, and the question. Replaces `SecondKinesis` | 15a |
 | `crates/starvizion/src/pieces.rs`, `theme.rs`, `graph_editor/wires.rs` | `Nib::Glia`, a diamond; `Palette::glia` in the four themes; its wire's dashes | 15a |
-| `crates/model/src/glia.rs`, `database/upgrades/0017__glia_shadow.sql` | `Glia::shadow_alpha`, `shadow_x`, `shadow_y`, `shadow_colour`, `colour`, `colour_mut`, `has`, `can_switch`, `shadow_on`; `FIELD_SHADOW_ALPHA` and the three others in `GLIA_PROPERTIES`; `glia_effect_of_second`: the offsets and colour wait for Alpha; `Section::Shadow`. `Look::shadow` and the model's `Shadow` went | 15b |
+| `crates/model/src/glia.rs`, `database/upgrades/0017__glia_shadow.sql` | `Glia::shadow_alpha`, `shadow_x`, `shadow_y`, `shadow_colour`, `colour`, `colour_mut`, `has`; `FIELD_SHADOW_ALPHA` and the three others in `GLIA_PROPERTIES`; `Section::Shadow`. `Look::shadow` and the model's `Shadow` went | 15b |
 | `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs`, `node_panel.rs` | `GliaRows::shadow`: DROP SHADOW on the node and in Selected Node; `row_label`: a Glia row's name on a Synapse. The Engram's `shadow_rows` went | 15b |
 | `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `NodeValue`: a row's value on its Kinesis or Glia, a number or a colour, with the Glia's colour box on the row; StarVizion's formula on a Glia colour row reads `glia.` | 15b |
-| `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `PluggedNodes::colour`; `glia_shadow`, `DrawnEngram::shadow`, `vizlet_picture::shadow`: the nearest Glia's shadow, with what its Synapse drives | 15b |
+| `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `PluggedNodes::colour`; `glia_shadow`, `DrawnEngram::shadow`, `vizlet_picture::shadow`: the shadow of a Glia, with what its Synapse drives; since 17a the one nearest the NeuroNode | 15b |
 | `crates/starvizion/src/graph_editor/canvas_row.rs` | `Viewer::canvas_buttons`, `canvas_formula`, `drop_item`; `DraggedItem`, `ITEM_GOES`: the buttons of a Synapse's plugin items under its Canvas row, the formula's box that takes one where it is let go, and the live result under it | 14 |
 | `crates/starvizion/src/synapse_rows.rs` | `item_formula`, `put_in_formula`: what an item's button writes, put into a formula with ` + `; `model_type` is public | 14 |
 | `crates/starvizion/src/synapse_step.rs`, `runtime.rs` | `CanvasNow`, `Step::canvas`, `Runtime::canvas`: what a Synapse's Canvas row gives in the running Vizlet, which `GraphEditor::show` now gets | 14 |
@@ -183,7 +183,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/point_handles.rs` | `Dragged`, `bend_id`: the diamond of each stretch, dragged to bend it; a point put on a stretch follows its curve | 23d |
 | `crates/starvizion/src/engram_starcalc.rs` | `Bend3 = 10` and `Break` lines of a Path, and the BENDS AND BREAKS pieces | 23d |
 
-| `crates/model/src/kinesis.rs`, `database/upgrades/0019__kinesis_effects_second.sql` | `Kinesis::slide_in`, `slide_from`, `shake`, `scroll_long`; `SlideFrom`, a list of four; `has`, `option`, `set_option`; `FIELD_LEAVE_SAME_WAY`, only a switch. `list_options` knows `SlideFrom` | 12 |
+| `crates/model/src/kinesis.rs`, `database/upgrades/0019__kinesis_effects_second.sql` | `Kinesis::slide_in`, `slide_from`, `shake`, `scroll_long`; `SlideFrom`, a list of four; `has`, `option`, `set_option`; `list_options` knows `SlideFrom` | 12 |
 | `crates/render/src/layer.rs` | `Slide`, `Side`, `Motion::slide`: a layer moved from outside the window by what it really draws; `LineScroll`, `Letters::scroll`: the lines too long for their room; `paint` says whether there is one | 12 |
 | `crates/starvizion/src/effects.rs` | `SlideIn`, `Effects::leaves`, `shake`, `scroll`; `Stage`: a drawing there, leaving or gone; `Playing::here`; `Player::lines_go_by` | 12 |
 | `crates/starvizion/src/vizlet_windows.rs`, `runtime.rs` | `VizletWindows::lines_go_by`, `Runtime::lines_go_by`: the window says a line is too long, and the main window is woken only when that changes | 12 |
@@ -199,6 +199,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/multiplier.rs` | `Plan`: what each line gives its Engram, or what is wrong with it; `Status`; `box_names`, `follow_names`; what a button writes (`with_block`, `with_word`), `indented` | 20 |
 | `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `with_copies`: a copied Engram comes in once for each copy; `Step::copies_failures`; `DrawnEngram::offset` | 20 |
 | `crates/starvizion/src/graph_editor/copies_box.rs`, `node_panel.rs` | Copies on the node and in Selected Node; `canvas_row::piece_button`, shared with the plugins' items | 20 |
+| `crates/model/src/kinesis.rs`, `glia.rs`, `database/upgrades/0022__effects_by_value.sql` | Effects start at no effect; `Kinesis::leave_same_way`; a switch waits for no other. `Graph` folds a new Glia's groups | 17a |
+| `crates/starvizion/src/effects.rs`, `synapse_step.rs` | `Effects::of` goes by the values; `Effects::over`: the later Synapse's effects, and what goes through from the earlier one; the same for the shadow | 17a |
+| `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `PropertyRow::only_here`, `set_only_here`: a plain value on a Kinesis's or Glia's row, for that Synapse only, with its × | 17a |
 
 ## Open questions
 
@@ -247,6 +250,33 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 17a built. Krondor approved the sources and five picks. fmt, clippy and all tests pass. Nobody has looked at it
+  on a screen.
+  - **Before starting this build:** the database is upgraded (0022), and an older build cannot open it afterwards. Krondor tells Alan
+    to delete the Vizlets there are and test from scratch, as effects that were switched off may show on them.
+  - Decided: "How the rule is built" under [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse), all **(ours)** for Alan to
+    change; `ui-layout.md`, `signals-and-synapses.md` and `vizlet-and-node-system.md` follow it.
+  - "Done when", by tests: with no switch on (`runtime.rs`: `a_glias_shadow_shows_with_no_switch_on_…`; `effects.rs`:
+    `an_effect_plays_by_its_value_…`); new nodes (`runtime.rs`: `a_new_glia_and_a_new_kinesis_change_nothing`); a number on a row
+    (`kinesis_node.rs`: `a_number_typed_on_a_row_stays_in_that_synapse_…`; `synapse_rows.rs`: `a_value_set_on_a_row_is_its_formula_…`);
+    the chain, also at 0 (`runtime.rs`: `in_a_chain_the_shadow_…` and `in_a_chain_the_wave_…`).
+  - "Must keep working", how each was checked: how effects look and play, Engrams, and position, rotation, scale and pivot in a chain,
+    by the tests there were; Fit / Pixels on a row, by the first `kinesis_node.rs` test above; a typed formula kept when a Signal
+    is dropped, by `a_signal_or_a_size_dropped_…` (`synapse_rows.rs`); nothing redraws at 0, by the wave test above.
+  - **The ways to play, not checked yet:** Linux and OBS (Krondor), Windows, OBS and VR (Alan).
+  - **Changed tests:** those that said a switch turns an effect on, that a second value waits, that a row changes its node, or that the
+    Glia or Kinesis nearest the Engram counts now say the new rule. `tests/database.rs`'s `BEFORE_PLUGINS` and `BEFORE_LOCK` also take
+    0022 back.
+  - **Known limit:** while a value is dragged on a row the Synapse is made again each frame, as when a formula is typed, so a
+    `smooth()` on another of its rows starts again.
+  - **For slice 17b:** the gradient's amount starts at 0 on a new Glia, and its group must be added to the folded ones in `Graph`'s adding
+    of a node. In a chain it goes as the shadow does in `write_outgoing` (`synapse_step.rs`).
+  - **For slice 18:** the refactor plan has Glow's switch on in a new Glia. By D88 a switch only makes a row, so ask whether it should
+    start on; D70 has nothing on.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): "only here" and its × on a row, in each theme and on a narrow node, also
+    on a position, which has its unit too; dragging a number on a row and one Undo taking it back; the tick box of Leave same way;
+    raising a shadow's Alpha and a Wave from 0 on the node.
 
 - 2026-12-27, slice 17 planned and split; **no code written.** Alan answered the plan with a rule for every node ([D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). Alan
   answered the four questions that followed (1A 2A 3A 4A), so nothing is open for 17a to 18. All of it is in
@@ -1739,16 +1769,16 @@ a half see-through drawing look right, without a box or an edge around them.
 [Gradient-Answers-2026-12-27.md](../decisions/Gradient-Answers-2026-12-27.md)): a rule for every node, which changes what slices 11, 12,
 15a and 15b built, and a gradient that goes into the Synapse whole. "Depends on 17" elsewhere means all three.*
 
-#### 17a. A node's settings always apply: **next**
+#### 17a. A node's settings always apply: **built** 2026-12-27, to be checked by hand
 
-**Today:** an effect of a Glia or a Kinesis works only with its In Synapse switch on. A number changed on a Synapse's row changes the node. In a chain the shadow nearest the Engram counts.
+**Before:** an effect of a Glia or a Kinesis works only with its In Synapse switch on. A number changed on a Synapse's row changes the node. In a chain the shadow nearest the Engram counts.
 **Produces:** the rule of D88 for what is built: Opacity, Drop shadow, Typewriter, Fade in, Slide in, Wave, Shake and Scroll long work by their value; a new Glia and a new Kinesis start with no effect; Leave same way as a plain on/off setting; a number, colour or side changed on a row kept in that Synapse; in a chain, the shadow of the Glia and the effects of the Kinesis nearest the NeuroNode, where a setting that is In Synapse counts also at 0; second values never grey, their switches free; every group of a new Glia folded.
 **Removes or replaces:** The switch that turns an effect on, second values that wait for it, and one value in two places.
 **Must keep working:** How each effect looks and plays. Engrams, and a Kinesis's position, rotation, scale and pivot, which follow the rule already and add up along a chain as today. Fit / Pixels, one setting for the Kinesis and its rows, which also converts a plain number on a row. Signals and formulas on rows. Nothing redraws while nothing moves. The ways to play (2.1).
 **Done when:** a shadow or a Wave set on its node shows as soon as the node is plugged in, with no switch on; a new Glia and a new Kinesis change nothing; a number changed on a row leaves the node's own and another Synapse's alone; in a chain the later Synapse's shadow shows, and the earlier one's if the later has none, but not when the later's is In Synapse and driven to 0; the same for a Wave.
 **Depends on:** 11, 12, 15.
 
-#### 17b. Gradient on the Glia: todo
+#### 17b. Gradient on the Glia: **next**
 
 **Today:** on the Engram, five stops at most, and no screen can make one.
 **Produces:** the GRADIENT group with its bar as in 1.4, linear and radial, any number of stops, angle and amount, drawn on shapes, lines and words; the Engram's gradient removed.

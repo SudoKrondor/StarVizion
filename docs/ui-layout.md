@@ -400,7 +400,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
-  Kinesis or the Glia has its number box, the same number as on its node; the Glia's Shadow colour has its colour box (*slice 15b*).
+  Kinesis or the Glia has the box of its node: a number box, the Glia's colour box, or the four buttons of Slide from. Changed
+  there, the value counts in this Synapse only (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*):
+  the row then says "only here" instead of "on Move", and a × puts the node's value back. A plain value typed as the formula shows
+  the same way. A Signal, or the Vizlet's width or height, dropped on such a row takes its place.
 - **The Canvas row** (*built 2026-12-26, Refactor slice 14,
   [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)*): under it, a button for each item switched on in
   the plugins plugged in, by its name in formulas and in its type's colour, or "Switch items on in the YouTube node to get their
@@ -422,42 +425,33 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Kinesis's Node
 
-*Changes in slice 17a (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch and 0 turns it off, Leave same way
-becomes a plain on/off setting, and a number changed on a Synapse's row stays in that Synapse. Until then it works as below.
-
 *Built 2026-12-25 (Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)).*
 
 - **Under the title:** its piece, a cross, which goes into a Synapse. Anywhere else it is refused, with a message that says where
   it goes; so is an Engram dropped on a Kinesis.
 - **TRANSFORM:** Position X and Y, each with "%" or "px" and its Fit / Pixels button, Rotation, Scale X and Y.
 - **PIVOT:** nine dots, the pivot's lit, and X and Y to type, also outside the box. Then no dot is lit.
-- **TRANSITIONS** and **ANIMATIONS** (*built 2026-12-26, Refactor slice 11*): Typewriter (letters/s) and Fade in (s); Wave
-  (px) and, under it, Wave speed (per s). Each value always shows, grey until its In Synapse switch is on, which turns the
-  effect on, so the node never changes length. Wave speed's switch is grey until Wave is on, and says so when hovered.
-  Typewriter's name says "Works on text only" when hovered. Each section has a line under it saying what it is for.
-  *Refactor slice 12, 2026-12-27:* under Fade in come Slide in (s), under it Slide from with the buttons L, R, T and B, and Leave
-  same way, which has only its switch; under Wave speed come Shake (px) and Scroll long (px/s), for text only. Slide from waits for
-  Slide in as Wave speed does for Wave. Its row on a Synapse has the same four buttons until a formula drives it.
+- **TRANSITIONS** and **ANIMATIONS** (*built 2026-12-26 and 2026-12-27, Refactor slices 11, 12 and 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*):
+  Typewriter (letters/s), Fade in (s), Slide in (s), under it Slide from with the buttons L, R, T and B, and Leave same way, a
+  tick box with no In Synapse switch; then Wave (px), under it Wave speed (per s), Shake (px) and Scroll long (px/s). An effect
+  works by its value, 0 is off, and nothing is ever grey. Typewriter's and Scroll long's names say they work on text only when
+  hovered. Each section has a line under it saying what it is for.
 - Each number has its In Synapse switch, and the sections fold, as on an Engram's node. Selected Node shows the same rows.
 - **A second Kinesis** let go on a Synapse asks "This Synapse already has a Kinesis. Reset it to defaults?", Yes or No. Escape is No.
 
 ### A Glia's Node
-
-*Changes in slice 17a (Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, by its value; every group of a new
-Glia starts folded; and a number changed on a Synapse's row stays in that Synapse. Until then it works as below.
 
 *Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow.*
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
-- **OPACITY AND BLENDING:** Opacity, as a percentage, always showing, grey until its In Synapse switch is on, which turns it on
-  and gives the Synapse its row. A new Glia has nothing switched on. Blend mode and Edge fade come in slices 18 and 19. The group
-  folds, and says "(in Synapse)" while folded with its switch on.
-- **DROP SHADOW** (*slice 15b*): Alpha (a percentage), then, set in under it, Offset X and Offset Y (px) and Colour (a colour box).
-  Alpha's switch turns the shadow on; the other three are grey, and their switches too, until it is, and their switches then only
-  make them rows. Hovering a grey switch says "Switch Alpha on first". The group starts open and folds as the other does. On a
-  Synapse the rows are called Shadow alpha, Shadow X, Shadow Y and Shadow colour; Shadow colour's row has the Glia's colour box.
+- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Blend mode and Edge fade come in slices 18 and 19.
+- **DROP SHADOW** (*slice 15b*): Alpha (a percentage; 0 is no shadow), then, set in under it, Offset X and Offset Y (px) and Colour
+  (a colour box). On a Synapse the rows are called Shadow alpha, Shadow X, Shadow Y and Shadow colour.
+- **An effect works by its value** (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*),
+  and nothing is ever grey. Each In Synapse switch only gives the Synapse a row. A new Glia has nothing switched on. Both groups
+  start folded, and a folded one says "(in Synapse)" while a switch in it is on.
 - **A second Glia** let go on a Synapse asks "This Synapse already has a Glia. Reset it to defaults?", Yes or No, as a second
   Kinesis does. Yes puts its numbers back and keeps its switches. The one let go leaves the graph unless another Synapse has it.
 - It can be resized as every node can (D82), saved to the Library as a "Glia" card ("Gives a drawing its effects"), and every

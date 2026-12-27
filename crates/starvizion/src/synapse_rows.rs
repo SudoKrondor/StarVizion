@@ -47,6 +47,9 @@ pub struct PropertyRow {
     pub own: Option<String>,
     /// On a row of the Kinesis or the Glia, that node and its number.
     pub on_node: Option<OnNode>,
+    /// On such a row with no Signal and a plain value for its formula: that value, which was set for
+    /// this Synapse only (D88).
+    pub only_here: Option<NodeValue>,
     /// The Signals and values plugged on, the first one the one its formula was made for.
     pub signals: Vec<RowSignal>,
     /// Position X and Y: the first Signal runs the other way.
@@ -163,6 +166,37 @@ pub enum NodeValue {
     Option(&'static str),
 }
 
+impl NodeValue {
+    /// The value of this kind that `formula` is, if it is a plain one, for the row driving `field`.
+    fn written_in(self, field: &str, formula: &str) -> Option<NodeValue> {
+        let formula = formula.trim();
+        match self {
+            NodeValue::Number(_) => {
+                let number = formula.parse::<f64>().ok();
+                number
+                    .filter(|number| number.is_finite())
+                    .map(NodeValue::Number)
+            }
+            NodeValue::Colour(_) => literal_colour(formula).map(NodeValue::Colour),
+            NodeValue::Option(_) => {
+                let mut options = list_options(field)?.iter().copied();
+                options
+                    .find(|&option| option == formula)
+                    .map(NodeValue::Option)
+            }
+        }
+    }
+
+    /// This value as a formula; a number rounded to what nobody can see, so it stays short.
+    fn formula(self) -> String {
+        match self {
+            NodeValue::Number(number) => ((number * 1_000_000.0).round() / 1_000_000.0).to_string(),
+            NodeValue::Colour(colour) => colour.to_string(),
+            NodeValue::Option(option) => option.to_owned(),
+        }
+    }
+}
+
 /// Which node a row's own number is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeOf {
@@ -234,6 +268,12 @@ impl PropertyRow {
     /// Whether something is on the row: a Signal, a value or a formula.
     pub fn in_use(&self) -> bool {
         !self.signals.is_empty() || self.formula.is_some()
+    }
+
+    /// Whether the first Signal, or a Vizlet size, dropped on the row gives it its formula: nothing is
+    /// on it but, at most, a value set for this Synapse, which gives way.
+    fn takes_a_first(&self) -> bool {
+        self.formula.is_none() || self.only_here.is_some()
     }
 
     /// Whether the row shows in `view`.
@@ -316,13 +356,18 @@ fn row(
             .unwrap_or(options[0]),
         picks: made.and_then(|made| made.picks),
     });
+    let on_node = on_node(field, plugged);
+    let only_here = (on_node.as_ref().zip(formula.as_deref()))
+        .filter(|_| signals.is_empty())
+        .and_then(|(on_node, formula)| on_node.value.written_in(field, formula));
     PropertyRow {
         field: field.to_owned(),
         label: label(field),
         value_type,
         only: not_all.then(|| format!("{} only", names.join(", "))),
         own: own_values(field, taking),
-        on_node: on_node(field, plugged),
+        on_node,
+        only_here,
         inverted: signals.first().is_some_and(|(row, _)| row.inverted),
         units: kinesis.and_then(|kinesis| kinesis.units(field)),
         typed: !signals.is_empty() && formula.is_some() && made.is_none(),
@@ -636,8 +681,8 @@ fn synapse_at(graph: &Graph, library: &Library, node: NodeId) -> Result<Synapse,
 }
 
 /// Plugs the piece at `from`, called `label`, onto the row driving `field` of the Synapse at
-/// `node`: a new value input, wired from the piece. A row without a formula gets the one that
-/// reads it; on any other it is one more Signal, which a formula can read. A Signal of the same
+/// `node`: a new value input, wired from the piece. A row without a formula, or with only a value
+/// set there, gets the formula that reads it; on any other it is one more Signal, which a formula can read. A Signal of the same
 /// type whose source has gone is wired again instead. Returns the Synapse, already in the
 /// library.
 ///
@@ -700,7 +745,7 @@ pub fn plug_row(
         Some(input) => input,
         None => {
             let name = suggest_name(label, &synapse);
-            if row.formula.is_none() {
+            if row.takes_a_first() {
                 let target = (field, row.value_type);
                 let Some(formula) = auto_formula(target, (piece, &name), false, Picked::on(&row))
                 else {
@@ -715,9 +760,10 @@ pub fn plug_row(
                 inverted: false,
             };
             // WHY: the formula was made for this one, so it is the row's first.
-            let at = match row.formula {
-                None => 0,
-                Some(_) => synapse.slots.rows.len(),
+            let at = if row.takes_a_first() {
+                0
+            } else {
+                synapse.slots.rows.len()
             };
             synapse.slots.rows.insert(at, on_row);
             input
@@ -738,7 +784,7 @@ pub fn plug_row(
 ///
 /// What to do instead, if something is on the row already.
 pub fn drop_size(synapse: &mut Synapse, row: &PropertyRow, name: &str) -> Result<(), String> {
-    if row.in_use() {
+    if row.in_use() && row.only_here.is_none() {
         return Err(format!(
             "{} is in use already: type {name} into its formula",
             row.label
@@ -1138,6 +1184,14 @@ pub fn set_row_formula(synapse: &mut Synapse, row: &PropertyRow, text: &str) {
     } else {
         synapse.slots.set_formula(&row.field, Some(text));
     }
+}
+
+/// Gives `row`, one of the Kinesis or the Glia, `value` in this Synapse only: it becomes the row's
+/// formula, and the node keeps its own (Alan, 2026-12-27, D88).
+pub fn set_only_here(synapse: &mut Synapse, row: &PropertyRow, value: NodeValue) {
+    synapse
+        .slots
+        .set_formula(&row.field, Some(&value.formula()));
 }
 
 /// What a plugin's item writes into a Canvas formula (D72): its name for a text, and what a Signal
@@ -1619,7 +1673,7 @@ mod tests {
         );
         assert_eq!(
             bench.row("ShadowAlpha").on_node.unwrap().value,
-            NodeValue::Number(0.6)
+            NodeValue::Number(0.0)
         );
 
         let synapse = bench.plug("ShadowColour", bench.button, "Fire").unwrap();
@@ -2008,6 +2062,61 @@ mod tests {
             assert_eq!(slots.formula("PositionX"), Some(x_after));
             assert_eq!(slots.formula("PositionY"), Some("0.5"), "Y has its own");
         }
+    }
+
+    #[test]
+    fn a_value_set_on_a_row_is_its_formula_and_the_node_keeps_its_own() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let mut kinesis = bench.kinesis();
+        kinesis.set_in_synapse("SlideFrom", true);
+        bench.library.insert_kinesis(kinesis.clone());
+        for (field, value, formula) in [
+            ("Rotation", NodeValue::Number(-0.1 - 0.2), "-0.3"),
+            ("SlideFrom", NodeValue::Option("Top"), "Top"),
+        ] {
+            let row = bench.row(field);
+            assert_eq!(row.only_here, None);
+            let mut synapse = bench.synapse().clone();
+            set_only_here(&mut synapse, &row, value);
+            assert_eq!(synapse.slots.formula(field), Some(formula));
+            bench.library.insert_synapse(synapse);
+            let row = bench.row(field);
+            assert!(row.only_here.is_some() && row.shown_in(RowsView::Filled));
+        }
+        assert_eq!(bench.kinesis(), kinesis);
+
+        let mut synapse = bench.synapse().clone();
+        for other in ["time * 90", "Rotation", "inf"] {
+            synapse.slots.set_formula("Rotation", Some(other));
+            bench.library.insert_synapse(synapse.clone());
+            assert_eq!(bench.row("Rotation").only_here, None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_signal_or_a_size_dropped_on_a_row_with_only_its_own_value_takes_over() {
+        let mut bench = bench(&[("New Circle", "Circle")]);
+        let mut synapse = bench.synapse().clone();
+        synapse.slots.set_formula("PositionX", Some("0.5"));
+        synapse.slots.set_formula("PositionY", Some("0.5"));
+        synapse.slots.set_formula("Rotation", Some("time * 90"));
+        let y = bench.row("PositionY");
+        assert!(drop_size(&mut synapse, &y, "VizletWidth").is_ok(), "empty");
+        synapse.slots.set_formula("PositionY", Some("0.5"));
+        bench.library.insert_synapse(synapse.clone());
+        let y = bench.row("PositionY");
+        assert_eq!(drop_size(&mut synapse, &y, "VizletWidth"), Ok(()));
+        assert_eq!(synapse.slots.formula("PositionY"), Some("VizletWidth"));
+
+        let synapse = bench.plug("PositionX", bench.axis, "Axis1").unwrap();
+        assert_eq!(synapse.slots.formula("PositionX"), Some("Axis1"));
+        assert!(!bench.row("PositionX").typed);
+        let synapse = bench.plug("Rotation", bench.axis, "Axis1").unwrap();
+        let typed = synapse.slots.formula("Rotation");
+        assert_eq!(typed, Some("time * 90"), "a typed formula stays");
+
+        let synapse = bench.unplug("PositionX", 0);
+        assert_eq!(synapse.slots.formula("PositionX"), None, "the node's again");
     }
 
     #[test]

@@ -771,6 +771,17 @@ fn a_kinesis_plugs_into_synapses_only_one_into_each() {
 }
 
 #[test]
+fn a_new_glia_opens_with_every_group_folded() {
+    let mut bench = Bench::new();
+    let glia = Glia::new("Look");
+    let kind = NodeKind::Glia(glia.id());
+    bench.library.insert_glia(glia);
+    let id = bench.add(kind);
+    let folded = &bench.graph.node(id).unwrap().folded;
+    assert!(folded.iter().eq([&Section::Blending, &Section::Shadow]));
+}
+
+#[test]
 fn a_glia_plugs_into_synapses_only_one_into_each_and_not_where_a_kinesis_goes() {
     let mut bench = Bench::new();
     let neuronode = bench.neuronode("Layer");

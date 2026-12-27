@@ -99,7 +99,7 @@ impl Viewer<'_> {
         }
     }
 
-    /// Edits the Kinesis plugged into the Synapse at `synapse`, from one of its rows.
+    /// Edits the Kinesis plugged into the Synapse at `synapse`, from the units button of a row.
     pub(super) fn edit_kinesis_on(&mut self, synapse: NodeId, edit: impl FnOnce(&mut Kinesis)) {
         let Some(before) = synapse_rows::kinesis_on(self.graph, synapse, self.library).cloned()
         else {
@@ -401,15 +401,17 @@ mod tests {
             node_rect(&self.bench.context, document, Source::Node(self.first)).height()
         }
 
-        /// Whether the box of `field` on the first Kinesis's node can be changed, or is grey.
-        fn enabled(&self, field: &str) -> bool {
-            let first = self.kinesis(self.first);
-            let id = ids::number(&first, Place::Node, field);
-            self.bench
-                .context
-                .read_response(id)
-                .expect("drawn")
-                .enabled()
+        /// The part `what` of the row of `field` on the Synapse.
+        fn on_row(&self, what: &str, field: &str) -> Id {
+            let vizlet = self.bench.document.vizlet.id();
+            Id::unique((what, vizlet, self.synapse, field))
+        }
+
+        fn type_at(&mut self, id: Id, typed: &str) {
+            self.click(id);
+            self.bench.type_text(typed);
+            self.bench.press(Key::Enter);
+            self.bench.frame(Vec::new());
         }
 
         fn switch(&mut self, field: &str) {
@@ -419,67 +421,53 @@ mod tests {
     }
 
     #[test]
-    fn an_effects_switch_turns_it_on_its_value_is_grey_until_then_and_the_node_keeps_its_length() {
+    fn an_effects_value_can_always_be_changed_and_the_node_keeps_its_length() {
         let mut plugged = Plugged::new();
         let before = plugged.height();
-        for field in [
-            "Typewriter",
-            "FadeIn",
-            "SlideIn",
-            "Wave",
-            "WaveSpeed",
-            "Shake",
-            "ScrollLong",
-        ] {
-            assert!(!plugged.enabled(field), "{field} is grey");
+        let first = plugged.kinesis(plugged.first);
+        for field in ["Typewriter", "FadeIn", "SlideIn", "Shake", "ScrollLong"] {
+            plugged.type_at(ids::number(&first, Place::Node, field), "3");
+            let now = plugged.kinesis(plugged.first);
+            assert_eq!(now.value(field), Some(3.0), "{field}");
+            assert!(!now.in_synapse(field), "{field}");
         }
-        assert!(plugged.enabled("Rotation"), "not an effect");
-
-        plugged.switch("Typewriter");
-        plugged.switch("Wave");
-
-        let on: Vec<String> = (plugged.kinesis(plugged.first).properties_in_synapse())
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(on, ["PositionX", "PositionY", "Typewriter", "Wave"]);
-        assert!(plugged.enabled("Typewriter") && !plugged.enabled("FadeIn"));
-        assert!(plugged.enabled("Wave") && plugged.enabled("WaveSpeed"));
+        plugged.switch("WaveSpeed");
+        let now = plugged.kinesis(plugged.first);
+        assert!(now.in_synapse("WaveSpeed") && !now.in_synapse("Wave"));
         assert_eq!(plugged.height(), before, "the same length");
-        assert_eq!(
-            plugged.row("Wave").on_node.unwrap().value,
-            NodeValue::Number(4.0)
-        );
     }
 
     #[test]
-    fn wave_speeds_switch_works_only_while_wave_is_on_and_goes_off_with_it() {
+    fn a_number_typed_on_a_row_stays_in_that_synapse_and_the_cross_takes_it_off() {
         let mut plugged = Plugged::new();
-        let speed_on = |plugged: &Plugged| plugged.kinesis(plugged.first).in_synapse("WaveSpeed");
-        plugged.switch("WaveSpeed");
-        assert!(!speed_on(&plugged), "Wave is off");
+        let before = plugged.change_first();
+        plugged.type_at(plugged.on_row("row_number", "PositionX"), "20");
+        assert_eq!(plugged.kinesis(plugged.first), before, "keeps its own");
+        let row = plugged.row("PositionX");
+        assert_eq!(row.formula.as_deref(), Some("0.2"));
+        assert_eq!(row.only_here, Some(NodeValue::Number(0.2)));
 
-        plugged.switch("Wave");
-        plugged.switch("WaveSpeed");
-        assert!(speed_on(&plugged));
-        assert_eq!(
-            plugged.row("WaveSpeed").on_node.unwrap().value,
-            NodeValue::Number(1.0)
-        );
+        plugged.type_at(plugged.on_row("row_number", "PositionX"), "30");
+        let row = plugged.row("PositionX");
+        assert_eq!(row.only_here, Some(NodeValue::Number(0.3)), "again");
 
-        plugged.switch("Wave");
-        assert!(!speed_on(&plugged), "off with Wave");
+        let half = f64::from(plugged.bench.document.vizlet.window.size.width()) / 2.0;
+        plugged.click(plugged.on_row("row_units", "PositionX"));
+        let row = plugged.row("PositionX");
+        assert_eq!(row.units, Some(Units::Pixels));
+        let pixels = Some(NodeValue::Number(0.3 * half));
+        assert_eq!(row.only_here, pixels, "the same place");
+
+        plugged.click(plugged.on_row("row_back", "PositionX"));
+        let row = plugged.row("PositionX");
+        assert_eq!((row.formula, row.only_here), (None, None));
     }
 
     #[test]
-    fn slide_from_is_picked_on_the_kinesis_or_on_its_row() {
+    fn slide_from_is_picked_on_the_kinesis_or_for_one_synapse_on_its_row() {
         let mut plugged = Plugged::new();
-        let before = plugged.height();
         let side = |plugged: &Plugged| plugged.kinesis(plugged.first).option("SlideFrom");
         let first = plugged.kinesis(plugged.first);
-        plugged.click(ids::side(&first, Place::Node, "Right"));
-        assert_eq!(side(&plugged), Some("Left"), "grey while Slide in is off");
-
-        plugged.switch("SlideIn");
         plugged.click(ids::side(&first, Place::Node, "Right"));
         assert_eq!(side(&plugged), Some("Right"));
         plugged.switch("SlideFrom");
@@ -487,29 +475,24 @@ mod tests {
         assert_eq!(row.on_node.unwrap().value, NodeValue::Option("Right"));
         assert_eq!(row.list.unwrap().now, "Right");
 
-        let vizlet = plugged.bench.document.vizlet.id();
-        let on_row = Id::unique(("row_option", vizlet, plugged.synapse, "SlideFrom"));
-        plugged.click(on_row.with("Top"));
-        assert_eq!(side(&plugged), Some("Top"));
-        assert_eq!(plugged.height(), before, "the same length");
+        plugged.click(plugged.on_row("row_option", "SlideFrom").with("Top"));
+        assert_eq!(side(&plugged), Some("Right"), "keeps its own");
+        let row = plugged.row("SlideFrom");
+        assert_eq!(row.only_here, Some(NodeValue::Option("Top")));
     }
 
     #[test]
-    fn leave_same_way_is_a_switch_without_a_row_in_the_synapse() {
+    fn leave_same_way_is_ticked_on_the_kinesis() {
         let mut plugged = Plugged::new();
-        plugged.switch("LeaveSameWay");
-        assert!(plugged.kinesis(plugged.first).in_synapse("LeaveSameWay"));
-        let id = {
-            let NodeKind::Synapse(id) = plugged.graph().node(plugged.synapse).unwrap().kind else {
-                panic!("not a Synapse");
-            };
-            id
-        };
-        let library = &plugged.bench.library;
-        let engrams = synapse_rows::engrams_reaching(plugged.graph(), plugged.synapse, library);
-        let on = synapse_rows::plugged_on(plugged.graph(), plugged.synapse, library);
-        let rows = synapse_rows::property_rows(library.synapse(id).unwrap(), &engrams, on);
-        assert!(rows.iter().all(|row| row.field != "LeaveSameWay"));
+        for on in [true, false] {
+            let id = ids::leave(&plugged.kinesis(plugged.first), Place::Node);
+            let data = |data: &eframe::egui::util::IdTypeMap| data.get_temp::<Rect>(id);
+            let tick = plugged.bench.context.data(data).expect("it was drawn");
+            let at = plugged.bench.document.view.to_screen() * tick.center();
+            plugged.bench.click_screen(at);
+            plugged.bench.frame(Vec::new());
+            assert_eq!(plugged.kinesis(plugged.first).leave_same_way, on);
+        }
     }
 
     #[test]

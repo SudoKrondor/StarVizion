@@ -10,9 +10,8 @@
 use std::fmt;
 
 use starvizion_model::{
-    Copies, Engram, EngramId, FIELD_GLOW, FIELD_LEAVE_SAME_WAY, FIELD_POSITION_X, FIELD_POSITION_Y,
-    GLIA_PROPERTIES, Graph, KINESIS_PROPERTIES, Library, NodeId, NodeKind, Port, Synapse,
-    WholeVizlet, free_name,
+    Copies, Engram, EngramId, FIELD_GLOW, FIELD_POSITION_X, FIELD_POSITION_Y, GLIA_PROPERTIES,
+    Graph, KINESIS_PROPERTIES, Library, NodeId, NodeKind, Port, Synapse, WholeVizlet, free_name,
 };
 use starvizion_starcalc::{
     CopiesErrorKind, CopyCount, CopyTarget, SynapseBuilder, copy_blocks, rename_copied,
@@ -235,7 +234,8 @@ fn gives(
         OFFSET_Y => Ok(Gives::OffsetY),
         FIELD_POSITION_X => Err(instead(OFFSET_X)),
         FIELD_POSITION_Y => Err(instead(OFFSET_Y)),
-        FIELD_LEAVE_SAME_WAY => Err("copies leave together".to_owned()),
+        // WHY: a setting of the Kinesis no formula can change, so it has no field name.
+        "LeaveSameWay" => Err("copies leave together".to_owned()),
         FIELD_GLOW => Ok(property()),
         _ if KINESIS_PROPERTIES.contains(&name) => on_node("Kinesis", plugged.kinesis.is_some()),
         _ if GLIA_PROPERTIES.contains(&name) => on_node("Glia", plugged.glia.is_some()),

@@ -1785,20 +1785,10 @@ mod tests {
     }
 
     #[test]
-    fn a_glias_opacity_switched_on_makes_the_drawing_see_through_with_no_signal() {
+    fn a_glias_opacity_makes_the_drawing_see_through_with_no_switch_on() {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &changer("Faint"), &[]);
-        let glia = bench.glia(nodes[0], |glia| glia.opacity = 0.4);
-        bench.frame();
-        assert_eq!(bench.opacities(), [1.0], "off until its switch is on");
-
-        let NodeKind::Glia(id) = bench.vizlet.graph.node(glia).unwrap().kind else {
-            unreachable!()
-        };
-        let mut on = bench.library.glia(id).unwrap().clone();
-        on.set_in_synapse("Opacity", true);
-        bench.library.insert_glia(on);
-        bench.runtime.library_changed();
+        bench.glia(nodes[0], |glia| glia.opacity = 0.4);
         bench.frame();
         assert_eq!(bench.opacities(), [0.4]);
         assert_eq!(bench.problems(), []);
@@ -1814,10 +1804,7 @@ mod tests {
             let dot = bench.circle(10.0);
             bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
         }
-        bench.glia(node, |glia| {
-            glia.opacity = 0.5;
-            glia.set_in_synapse("Opacity", true);
-        });
+        bench.glia(node, |glia| glia.opacity = 0.5);
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
         bench.layers(vec![layer]);
@@ -1843,10 +1830,7 @@ mod tests {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
         for (node, opacity) in nodes.into_iter().zip([0.5, 0.4]) {
-            bench.glia(node, |glia| {
-                glia.opacity = opacity;
-                glia.set_in_synapse("Opacity", true);
-            });
+            bench.glia(node, |glia| glia.opacity = opacity);
         }
         bench.frame();
         assert_eq!(bench.opacities(), [0.2]);
@@ -1861,35 +1845,33 @@ mod tests {
     }
 
     #[test]
-    fn a_glias_shadow_switched_on_shows_with_no_signal_and_its_values_from_the_glia() {
+    fn a_glias_shadow_shows_with_no_switch_on_and_its_values_from_the_glia() {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &changer("Shade"), &[]);
-        let glia = bench.glia(nodes[0], |glia| {
+        bench.glia(nodes[0], |glia| {
             (glia.shadow_alpha, glia.shadow_x, glia.shadow_y) = (0.5, 5.0, -3.0);
             glia.shadow_colour = Rgba::opaque(0xFF, 0, 0);
         });
-        bench.frame();
-        assert_eq!(bench.shadows(), [None], "off until its switch is on");
-
-        let NodeKind::Glia(id) = bench.vizlet.graph.node(glia).unwrap().kind else {
-            unreachable!()
-        };
-        let mut on = bench.library.glia(id).unwrap().clone();
-        on.set_in_synapse("ShadowAlpha", true);
-        bench.library.insert_glia(on);
-        bench.runtime.library_changed();
         bench.frame();
         assert_eq!(bench.shadows(), [shadow(5.0, -3.0, (0xFF, 0, 0, 128))]);
         assert_eq!(bench.problems(), []);
     }
 
     #[test]
-    fn a_new_glias_shadow_is_the_one_an_engram_had() {
+    fn a_new_glia_and_a_new_kinesis_change_nothing() {
         let mut bench = Bench::new();
-        let nodes = chain(&mut bench, &changer("Shade"), &[]);
-        bench.glia(nodes[0], |glia| glia.set_in_synapse("ShadowAlpha", true));
+        let nodes = chain(&mut bench, &changer("Plain"), &[]);
         bench.frame();
-        assert_eq!(bench.shadows(), [shadow(2.0, 2.0, (0, 0, 0, 153))]);
+        let layers = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            (picture.layers.clone(), picture.effects.clone())
+        };
+        let before = layers(&bench);
+        bench.glia(nodes[0], |_| {});
+        bench.kinesis(nodes[0], |_| {});
+        bench.frame();
+        assert_eq!(layers(&bench), before);
+        assert!(!bench.ticks());
     }
 
     #[test]
@@ -1903,8 +1885,7 @@ mod tests {
             bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
         }
         bench.glia(node, |glia| {
-            glia.shadow_x = 4.0;
-            glia.set_in_synapse("ShadowAlpha", true);
+            (glia.shadow_alpha, glia.shadow_x) = (0.6, 4.0);
         });
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
@@ -1929,7 +1910,7 @@ mod tests {
         for (axis, expected) in [
             (0.5, shadow(5.0, 2.0, (0, 0xFF, 0, 128))),
             (1.0, shadow(10.0, 2.0, (0, 0xFF, 0, 255))),
-            (-1.0, shadow(-10.0, 2.0, (0, 0, 0, 0))),
+            (-1.0, None),
         ] {
             bench.move_axis(1, axis);
             bench.frame();
@@ -1939,32 +1920,53 @@ mod tests {
     }
 
     #[test]
-    fn in_a_chain_the_shadow_of_the_glia_nearest_the_engram_counts() {
-        let mut bench = Bench::new();
-        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
-        for (node, x) in nodes.iter().zip([1.0, 9.0]) {
-            bench.glia(*node, |glia| {
-                glia.shadow_x = x;
-                glia.set_in_synapse("ShadowAlpha", true);
+    fn in_a_chain_the_shadow_of_the_glia_nearest_the_neuronode_counts() {
+        let shadows = |alphas: [f64; 2], drives: bool| {
+            let mut later = changer("Second");
+            if drives {
+                later.slots.set_formula("ShadowAlpha", Some("0"));
+            }
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[later]);
+            bench.glia(nodes[0], |glia| {
+                (glia.shadow_alpha, glia.shadow_x) = (alphas[0], 1.0);
             });
-        }
-        bench.frame();
-        assert_eq!(bench.shadows(), [shadow(1.0, 2.0, (0, 0, 0, 153))]);
+            if !drives {
+                bench.glia(nodes[1], |glia| {
+                    (glia.shadow_alpha, glia.shadow_x) = (alphas[1], 9.0);
+                });
+            }
+            bench.frame();
+            assert_eq!(bench.problems(), []);
+            bench.shadows()
+        };
+        let black = (0, 0, 0, 153);
+        assert_eq!(shadows([0.6, 0.6], false), [shadow(9.0, 2.0, black)]);
+        assert_eq!(shadows([0.0, 0.6], false), [shadow(9.0, 2.0, black)]);
+        let through = shadows([0.6, 0.0], false);
+        assert_eq!(through, [shadow(1.0, 2.0, black)], "the later has none");
+        assert_eq!(shadows([0.6, 0.0], true), [None], "driven to 0");
+    }
 
-        let mut bench = Bench::new();
-        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
-        bench.glia(nodes[0], |glia| glia.opacity = 0.5);
-        bench.glia(nodes[1], |glia| {
-            glia.shadow_x = 9.0;
-            glia.set_in_synapse("ShadowAlpha", true);
-        });
-        bench.frame();
-        let later = shadow(9.0, 2.0, (0, 0, 0, 153));
-        assert_eq!(
-            bench.shadows(),
-            [later],
-            "a later one adds one where there is none"
-        );
+    #[test]
+    fn in_a_chain_the_wave_of_the_kinesis_nearest_the_neuronode_counts() {
+        let height = |later: Option<&str>, own: f64| {
+            let mut second = changer("Second");
+            second.slots.set_formula("Wave", later);
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[second]);
+            bench.kinesis(nodes[0], |kinesis| kinesis.wave = 4.0);
+            if later.is_none() {
+                bench.kinesis(nodes[1], |kinesis| kinesis.wave = own);
+            }
+            bench.frame();
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let height = picture.effects[0].effects.wave.unwrap().height;
+            (height, bench.ticks())
+        };
+        assert_eq!(height(None, 7.0), (7.0, true));
+        assert_eq!(height(None, 0.0), (4.0, true), "the later has none");
+        assert_eq!(height(Some("0"), 0.0), (0.0, false), "driven to 0");
     }
 
     #[test]
@@ -2236,7 +2238,6 @@ mod tests {
         let synapse = changer("Types");
         let node = bench.synapse(&synapse);
         bench.kinesis(node, |kinesis| {
-            kinesis.set_in_synapse("Typewriter", true);
             kinesis.typewriter = 25.0;
         });
         bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
@@ -2321,10 +2322,10 @@ mod tests {
     }
 
     #[test]
-    fn a_later_synapses_fade_in_reaches_a_drawing_whose_own_has_none() {
+    fn a_later_synapses_fade_in_reaches_a_drawing_whose_own_synapse_has_none() {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
-        bench.kinesis(nodes[1], |kinesis| kinesis.set_in_synapse("FadeIn", true));
+        bench.kinesis(nodes[1], |kinesis| kinesis.fade_in = 0.5);
         bench.frame();
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
         assert_eq!(picture.effects[0].effects.fade_in, Some(0.5));
@@ -2409,8 +2410,8 @@ mod tests {
     fn drawings_leave_when_visible_goes_off_and_stay_until_they_have_left() {
         let mut bench = Bench::new();
         let [_, layer] = dot_and_words(&mut bench, &[("Visible", "Fire")], |kinesis| {
-            kinesis.set_in_synapse("SlideIn", true);
-            kinesis.set_in_synapse("LeaveSameWay", true);
+            kinesis.slide_in = 0.5;
+            kinesis.leave_same_way = true;
         });
         press(&mut bench, false);
         assert!(motions(&bench).iter().all(|motion| motion.fade == 0.0));
@@ -2456,7 +2457,7 @@ mod tests {
     fn without_leave_the_same_way_a_drawing_is_gone_at_once() {
         let mut bench = Bench::new();
         dot_and_words(&mut bench, &[("Visible", "Fire")], |kinesis| {
-            kinesis.set_in_synapse("SlideIn", true);
+            kinesis.slide_in = 0.5;
         });
         press(&mut bench, true);
         assert_eq!(motions(&bench).len(), 2);
@@ -2473,9 +2474,7 @@ mod tests {
         ];
         let mut bench = Bench::new();
         dot_and_words(&mut bench, &formulas, |kinesis| {
-            for name in ["SlideIn", "SlideFrom"] {
-                kinesis.set_in_synapse(name, true);
-            }
+            kinesis.slide_in = 0.5;
         });
         let side = |bench: &Bench| motions(bench)[0].slide.unwrap().side;
         press(&mut bench, false);
@@ -2503,7 +2502,7 @@ mod tests {
     fn a_long_line_goes_by_while_the_window_says_so() {
         let mut bench = Bench::new();
         dot_and_words(&mut bench, &[], |kinesis| {
-            kinesis.set_in_synapse("ScrollLong", true);
+            kinesis.scroll_long = 60.0;
         });
         let distance = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();

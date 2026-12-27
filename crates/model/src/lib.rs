@@ -59,7 +59,7 @@ pub use engram::{
 };
 pub use glia::{
     FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    GLIA_PROPERTIES, Glia, glia_effect_of_second,
+    GLIA_PROPERTIES, Glia,
 };
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
@@ -67,10 +67,10 @@ pub use graph::{
 };
 pub use id::{EngramId, GliaId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
 pub use kinesis::{
-    FIELD_FADE_IN, FIELD_LEAVE_SAME_WAY, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X,
-    FIELD_POSITION_Y, FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE,
-    FIELD_SLIDE_FROM, FIELD_SLIDE_IN, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED,
-    KINESIS_EFFECTS, KINESIS_PROPERTIES, Kinesis, SlideFrom, Units, effect_of_second,
+    FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
+    FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_FROM,
+    FIELD_SLIDE_IN, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED, KINESIS_PROPERTIES, Kinesis,
+    SlideFrom, Units,
 };
 pub use library::{Item, Library, VizletSummary, WholeVizlet};
 pub use name::{NameError, checked_name, free_name};

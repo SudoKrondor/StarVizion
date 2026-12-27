@@ -1674,7 +1674,7 @@ placeholder Signals (`signals-and-synapses.md`).
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4).*
 
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* a number changed on a Kinesis's or Glia's row counts in that Synapse only, in place of
-one value in two places. The code follows in slice 17a.
+one value in two places. Built in slice 17a.
 
 **Decided**
 
@@ -1851,7 +1851,7 @@ holds for both.
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.4, Kinesis).*
 
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, 0 turns it off, a new Kinesis has every
-effect at 0, Leave the same way is a plain on/off setting, and in a chain the effects of the Kinesis nearest the NeuroNode count. The code follows in slice 17a; until then it works as below.
+effect at 0, Leave the same way is a plain on/off setting, and in a chain the effects of the Kinesis nearest the NeuroNode count. Built in slice 17a: below, what says that a switch turns an effect on, or is waited for, no longer holds, nor do the starting values.
 
 **Decided**
 
@@ -1953,8 +1953,8 @@ Typewriter on the Text (D55).
 *Alan, 2026-12-23 (plan 1.4, Glia).*
 
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, a new Glia has every effect at "no effect"
-and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. The code follows in slice 17a; until
-then it works as below.
+and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. Built in slice 17a: below, what says that a
+switch turns an effect on, or is waited for, no longer holds, nor do the starting values.
 
 **Decided**
 
@@ -2606,8 +2606,8 @@ A user resizing a circle should be able to keep it a circle without entering the
 
 ## D88. A node's settings always apply, and In Synapse hands them to the Synapse
 
-*Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Not built yet: Refactor slices 17a
-to 17c, then 18 and 19. It wins wherever the plan or an older decision says something else.*
+*Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Slice 17a built the rule for what
+there was (below); the gradient follows in 17b and 17c, and the other effects in 18 and 19. It wins wherever the plan or an older decision says something else.*
 
 **Decided, for every node**
 
@@ -2650,6 +2650,25 @@ to 17c, then 18 and 19. It wins wherever the plan or an older decision says some
 - The start and end stay at 0% and 100% in the Synapse too. Their colours can be driven.
 
 **Ours, which Alan is fine with:** how the angle, Radial, the amount and the stops work, listed in the answers file.
+
+**How the rule is built** (*2026-12-27, Refactor slice 17a, Krondor approving the plan and five picks; our picks, for Alan to change*)
+
+- **A new Kinesis** has Typewriter, Fade in, Slide in, Wave, Shake and Scroll long at 0. **A new Glia** has Opacity at 100% and Shadow alpha
+  at 0. Wave speed (1), Slide from (Left) and the shadow's offsets (2, 2) and colour (black) keep their values, so an effect shows as
+  soon as its main value is raised. A new Glia has nothing switched on.
+- **A value changed on a Synapse's row** is written as the row's formula, a plain number, colour or side. The row keeps its box and
+  says "only here", with a × that puts the node's value back. It stays when the node's value changes, also if the two are alike.
+- **A Signal dropped on a row with only such a value takes over,** and so does the Vizlet's width or height. Taken off
+  again, the row has the node's value. Any other typed formula stays, as before. This is for the rows of a Kinesis and a Glia;
+  an Engram's rows have no box and work as they did.
+- **In a chain, an effect's second values go with its main one:** Wave speed with Wave, Slide from with Slide in, and the shadow's
+  offsets and colour with its alpha. Only the main one's In Synapse switch makes the effect the later Synapse's at 0.
+- **Leave same way** counts in a chain if either Kinesis has it on. It is off on a new one, and has no In Synapse switch.
+- **Opacity still multiplies** down a chain (D70).
+- **When an effect plays again:** Typewriter, Fade in and Slide in do when their value goes to 0 or from it, as they did when switched.
+- **Fit / Pixels** converts a plain number on a row, as it did a typed one.
+- **The database** (`0022__effects_by_value`) gets a column for Leave same way, off on every Kinesis there is. Nothing else is
+  converted, so an effect that was switched off may show on a Vizlet made before.
 
 **Replaces:** an effect's In Synapse switch turns it on, and its second values wait for that switch (D69, D70); one value in two
 places on a Kinesis's or Glia's row (D66); the shadow of the Glia nearest the Engram (D70) and the

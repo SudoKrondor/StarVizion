@@ -128,15 +128,9 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
     kinesis.y_units = Units::Pixels;
     kinesis.set_in_synapse("PositionX", false);
     kinesis.set_in_synapse("PivotY", true);
-    for effect in [
-        "FadeIn",
-        "Wave",
-        "WaveSpeed",
-        "SlideIn",
-        "SlideFrom",
-        "LeaveSameWay",
-    ] {
-        kinesis.set_in_synapse(effect, true);
+    kinesis.leave_same_way = true;
+    for property in ["FadeIn", "WaveSpeed", "SlideFrom"] {
+        kinesis.set_in_synapse(property, true);
     }
     let at = GraphPosition { x: 1.0, y: 2.0 };
     let kind = NodeKind::Kinesis(kinesis.id());
@@ -173,7 +167,6 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
         .add_node(NodeKind::Glia(glia.id()), at, library)
         .unwrap();
     graph.toggle_section(node, Section::Blending).unwrap();
-    graph.toggle_section(node, Section::Shadow).unwrap();
     graph.toggle_section(node, Section::Node).unwrap();
     let mut nodes = graph.nodes().iter();
     let synapse = nodes.find(|node| matches!(node.kind, NodeKind::Synapse(_)));
@@ -429,6 +422,8 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for the lock between Width and Height did to the tables.
 const BEFORE_LOCK: &str = "
+    ALTER TABLE kineses DROP COLUMN leave_same_way;
+    DELETE FROM upgrades WHERE name = '0022__effects_by_value';
     ALTER TABLE synapses DROP COLUMN copies_on;
     ALTER TABLE synapses DROP COLUMN copies_text;
     DELETE FROM upgrades WHERE name = '0021__copies';
@@ -468,6 +463,8 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE kineses DROP COLUMN leave_same_way;
+    DELETE FROM upgrades WHERE name = '0022__effects_by_value';
     ALTER TABLE synapses DROP COLUMN copies_on;
     ALTER TABLE synapses DROP COLUMN copies_text;
     DELETE FROM upgrades WHERE name = '0021__copies';
@@ -765,9 +762,9 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
 }
 
 /// Layout 16: an Engram had a drop shadow of its own, which is now on Glia. It goes, and a Glia
-/// gets a shadow that is off, with the values a new one starts with.
+/// gets one with the values a new one started with then.
 #[test]
-fn an_engrams_shadow_of_layout_16_goes_and_a_glia_gets_one_that_is_off() {
+fn an_engrams_shadow_of_layout_16_goes_and_a_glia_gets_one_of_its_own() {
     let folder = TempFolder::new();
     let path = folder.database();
     let mut whole = everything();
@@ -775,7 +772,9 @@ fn an_engrams_shadow_of_layout_16_goes_and_a_glia_gets_one_that_is_off() {
     let glia = &mut whole.glias[0];
     (glia.shadow_alpha, glia.shadow_x, glia.shadow_y) = (0.6, 2.0, 2.0);
     glia.shadow_colour = fresh.shadow_colour;
-    glia.set_in_synapse("ShadowAlpha", false);
+    for property in ["ShadowAlpha", "ShadowX", "ShadowColour"] {
+        glia.set_in_synapse(property, false);
+    }
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_SHADOW).unwrap();

@@ -719,18 +719,54 @@ impl Viewer<'_> {
         Id::unique((what, self.vizlet, model, field))
     }
 
-    /// What a row without a Signal shows: its formula's start, or the value of its Kinesis or Glia
-    /// (a number, the shadow's colour or the side it slides from), which is changed here or there, or
-    /// the value its Engrams keep.
+    /// What a row without a Signal shows: the value of its Kinesis or Glia (a number, the shadow's
+    /// colour or the side it slides from), or the one set here in its place, in a box that sets it for
+    /// this Synapse only (D88); else its formula's start, or the value its Engrams keep.
     fn resting(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow) {
-        let (Some(on_node), None) = (&row.on_node, &row.formula) else {
+        let shown = match (&row.on_node, row.only_here, &row.formula) {
+            (Some(on_node), Some(here), _) => Some((on_node, here)),
+            (Some(on_node), None, None) => Some((on_node, on_node.value)),
+            _ => None,
+        };
+        let Some((on_node, value)) = shown else {
             resting(ui, row);
             return;
         };
-        let changed = match on_node.value {
+        let changed = self.value_box(ui, model, row, (on_node.of, value));
+        if let Some(units) = row.units {
+            kinesis_rows::unit_sign(ui, units);
+        }
+        if row.only_here.is_some() {
+            self.only_here(ui, model, row, &on_node.name);
+        } else {
+            let on = RichText::new(format!("on {}", on_node.name)).italics();
+            ui.add(egui::Label::new(on.small().weak()).truncate())
+                .on_hover_text(format!(
+                    "The value on {}. Changed here, it counts in this Synapse only, and {} keeps \
+                     its own. So does a Signal or a formula.",
+                    on_node.name, on_node.name
+                ));
+        }
+        if let Some(value) = changed {
+            self.edit_synapse(model, |synapse| {
+                synapse_rows::set_only_here(synapse, row, value);
+            });
+        }
+    }
+
+    /// The box of `value` on a row of the Kinesis or the Glia, as on that node. Returns what it was
+    /// changed to.
+    fn value_box(
+        &self,
+        ui: &mut Ui,
+        model: NodeId,
+        row: &PropertyRow,
+        (of, value): (NodeOf, NodeValue),
+    ) -> Option<NodeValue> {
+        match value {
             NodeValue::Number(mut value) => {
                 let id = self.row_id("row_number", model, &row.field);
-                let numbers = match on_node.of {
+                let numbers = match of {
                     NodeOf::Kinesis => kinesis_rows::numbers(&row.field, row.units),
                     NodeOf::Glia => glia_rows::numbers(&row.field),
                 };
@@ -745,41 +781,32 @@ impl Viewer<'_> {
                 let id = self.row_id("row_option", model, &row.field);
                 kinesis_rows::side_buttons(ui, id, now).map(NodeValue::Option)
             }
-        };
-        if let Some(units) = row.units {
-            kinesis_rows::unit_sign(ui, units);
         }
-        let on = RichText::new(format!("on {}", on_node.name)).italics();
-        ui.add(egui::Label::new(on.small().weak()).truncate())
+    }
+
+    /// After a value set on this row only: a × that takes it off, so the row has the value on the
+    /// node called `name` again, and "only here".
+    fn only_here(&mut self, ui: &mut Ui, model: NodeId, row: &PropertyRow, name: &str) {
+        let size = vec2(pieces::CLOSE_SIZE, pieces::CLOSE_SIZE);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let id = self.row_id("row_back", model, &row.field);
+        let back = ui.interact(rect, id, Sense::click());
+        pieces::paint_close(ui.painter(), rect, back.hovered());
+        if back
+            .on_hover_text(format!("Back to the value on {name}"))
+            .clicked()
+        {
+            self.edit_synapse(model, |synapse| {
+                synapse.slots.set_formula(&row.field, None);
+            });
+        }
+        let note = RichText::new("only here")
+            .small()
+            .color(theme::palette(ui.ctx()).note);
+        ui.add(egui::Label::new(note).truncate())
             .on_hover_text(format!(
-                "The same value as on {}: change it here or there. Drop a Signal or type a \
-                 formula, and that counts instead, in this Synapse only.",
-                on_node.name
+                "Set on this row, for this Synapse only. {name} keeps its own value."
             ));
-        let Some(value) = changed else {
-            return;
-        };
-        match (on_node.of, value) {
-            (NodeOf::Kinesis, NodeValue::Number(value)) => self.edit_kinesis_on(model, |kinesis| {
-                if let Some(number) = kinesis.value_mut(&row.field) {
-                    *number = value;
-                }
-            }),
-            (NodeOf::Glia, NodeValue::Number(value)) => self.edit_glia_on(model, |glia| {
-                if let Some(number) = glia.value_mut(&row.field) {
-                    *number = value;
-                }
-            }),
-            (NodeOf::Glia, NodeValue::Colour(value)) => self.edit_glia_on(model, |glia| {
-                if let Some(colour) = glia.colour_mut(&row.field) {
-                    *colour = value;
-                }
-            }),
-            (NodeOf::Kinesis, NodeValue::Option(option)) => {
-                self.edit_kinesis_on(model, |kinesis| kinesis.set_option(&row.field, option));
-            }
-            (NodeOf::Kinesis, NodeValue::Colour(_)) | (NodeOf::Glia, NodeValue::Option(_)) => {}
-        }
     }
 
     /// The row's ƒ line: `PositionX =` and its formula, red when it is wrong (D48, answer 2).

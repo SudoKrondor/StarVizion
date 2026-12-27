@@ -2,19 +2,17 @@
 //! (D69). Its node on the graph and the Selected Node panel both draw these. Each edits the Kinesis
 //! it is given in place.
 //!
-//! An effect's line always shows its value, grey until its In Synapse switch is on, which is what
-//! turns it on, so the node never changes length. Wave speed's and Slide from's own switches only
-//! make them rows in the Synapse, and work while Wave or Slide in is on. Leave the same way has no
-//! value, only its switch.
+//! An effect works by its value, 0 being off, and is never grey (D88). An In Synapse switch only makes
+//! a value a row in the Synapse. Leave the same way has none: it is a plain on/off setting.
 //!
-//! A Synapse's rows show the same numbers, in the same boxes ([`numbers`]).
+//! A Synapse's rows show their numbers in the same boxes ([`numbers`]).
 
 use eframe::egui::{self, Color32, Id, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use starvizion_model::{
-    FIELD_FADE_IN, FIELD_LEAVE_SAME_WAY, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X,
-    FIELD_POSITION_Y, FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE,
-    FIELD_SLIDE_FROM, FIELD_SLIDE_IN, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED,
-    KINESIS_EFFECTS, KINESIS_PROPERTIES, Kinesis, Section, SlideFrom, Units, effect_of_second,
+    FIELD_FADE_IN, FIELD_PIVOT_X, FIELD_PIVOT_Y, FIELD_POSITION_X, FIELD_POSITION_Y,
+    FIELD_ROTATION, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_FROM,
+    FIELD_SLIDE_IN, FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED, KINESIS_PROPERTIES, Kinesis,
+    Section, SlideFrom, Units,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -32,22 +30,22 @@ const TRANSFORM: [&str; 5] = [
     FIELD_SCALE_Y,
 ];
 const PIVOT: [&str; 2] = [FIELD_PIVOT_X, FIELD_PIVOT_Y];
-const TRANSITIONS: [&str; 5] = [
+const TRANSITIONS: [&str; 4] = [
     FIELD_TYPEWRITER,
     FIELD_FADE_IN,
     FIELD_SLIDE_IN,
     FIELD_SLIDE_FROM,
-    FIELD_LEAVE_SAME_WAY,
 ];
+/// The lines of an effect's second value, set in under it.
+const SECOND_VALUES: [&str; 2] = [FIELD_SLIDE_FROM, FIELD_WAVE_SPEED];
 const ANIMATIONS: [&str; 4] = [FIELD_WAVE, FIELD_WAVE_SPEED, FIELD_SHAKE, FIELD_SCROLL_LONG];
 
 /// What an effect's lines are called, and the unit after its value, as in the mockup.
-const EFFECT_LINES: [(&str, &str, &str); 9] = [
+const EFFECT_LINES: [(&str, &str, &str); 8] = [
     (FIELD_TYPEWRITER, "Typewriter", "letters/s"),
     (FIELD_FADE_IN, "Fade in", "s"),
     (FIELD_SLIDE_IN, "Slide in", "s"),
     (FIELD_SLIDE_FROM, "Slide from", ""),
-    (FIELD_LEAVE_SAME_WAY, "Leave same way", ""),
     (FIELD_WAVE, "Wave", "px"),
     (FIELD_WAVE_SPEED, "Wave speed", "per s"),
     (FIELD_SHAKE, "Shake", "px"),
@@ -109,16 +107,15 @@ impl KinesisRows {
     /// How the drawing arrives, and how it leaves.
     pub fn transitions(&self, ui: &mut Ui, kinesis: &mut Kinesis) {
         self.grid(ui, Section::Transitions, kinesis, &TRANSITIONS);
-        let note = "How it arrives, and how it leaves. In Synapse turns one on. They combine. \
-                    Typewriter is for text.";
+        let note = "How it arrives, and how it leaves. 0 is off. They combine. Typewriter is for \
+                    text.";
         ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
     }
 
     /// What it keeps doing while it is on screen.
     pub fn animations(&self, ui: &mut Ui, kinesis: &mut Kinesis) {
         self.grid(ui, Section::Animations, kinesis, &ANIMATIONS);
-        let note = "What it keeps doing while it is on screen. In Synapse turns one on. Scroll \
-                    long is for text.";
+        let note = "What it keeps doing while it is on screen. 0 is off. Scroll long is for text.";
         ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
     }
 
@@ -137,14 +134,16 @@ impl KinesisRows {
                 for field in fields {
                     self.line(ui, &mut switches, section, kinesis, field);
                 }
+                if section == Section::Transitions {
+                    self.leave_same_way(ui, kinesis);
+                }
             });
         if let Some(name) = switches.flipped() {
             kinesis.set_in_synapse(name, !kinesis.in_synapse(name));
         }
     }
 
-    /// The line of the property `field`: its name, its box and its switch. An effect's box is grey
-    /// while the effect is off.
+    /// The line of the property `field`: its name, its box and its switch.
     fn line(
         &self,
         ui: &mut Ui,
@@ -153,11 +152,7 @@ impl KinesisRows {
         kinesis: &mut Kinesis,
         field: &str,
     ) {
-        let effect = match KINESIS_EFFECTS.iter().find(|effect| **effect == field) {
-            Some(effect) => Some(*effect),
-            None => effect_of_second(field),
-        };
-        let Some(effect) = effect else {
+        let Some((_, name, unit)) = EFFECT_LINES.iter().find(|line| line.0 == field) else {
             ui.label(if section == Section::Pivot {
                 field.trim_start_matches("Pivot").to_owned()
             } else {
@@ -167,11 +162,11 @@ impl KinesisRows {
             switches.end_row(ui, field);
             return;
         };
-        let on = kinesis.in_synapse(effect);
-        let indent = if effect == field { 0.0 } else { SECOND_INDENT };
         let name = ui.horizontal(|ui| {
-            ui.add_space(indent);
-            ui.add_enabled(on, egui::Label::new(label(field)))
+            if SECOND_VALUES.contains(&field) {
+                ui.add_space(SECOND_INDENT);
+            }
+            ui.label(*name)
         });
         match field {
             FIELD_TYPEWRITER => {
@@ -186,25 +181,25 @@ impl KinesisRows {
             _ => {}
         }
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(on, |ui| self.value(ui, kinesis, field));
-            let unit = EFFECT_LINES.iter().find(|line| line.0 == field);
-            ui.weak(RichText::new(unit.map_or("", |line| line.2)).small());
+            self.value(ui, kinesis, field);
+            ui.weak(RichText::new(*unit).small());
         });
-        let row = if field == FIELD_LEAVE_SAME_WAY {
-            "it works"
-        } else {
-            "it works, and it is a row in the Synapse"
-        };
-        let tip = match (kinesis.in_synapse(field), kinesis.can_switch(field)) {
-            (_, false) => format!("Switch {} on first", label(effect)),
-            (true, true) if effect == field => {
-                format!("On: {row} (click to switch)")
-            }
-            (false, true) if effect == field => "Off (click to switch)".to_owned(),
-            (true, true) => "A row in the Synapse (click to switch)".to_owned(),
-            (false, true) => "Not a row in the Synapse (click to switch)".to_owned(),
-        };
-        switches.end_row_if(ui, field, kinesis.can_switch(field), &tip);
+        switches.end_row(ui, field);
+    }
+
+    /// The line of Leave same way: its name and its tick box. It has no value a Synapse could change.
+    fn leave_same_way(&self, ui: &mut Ui, kinesis: &mut Kinesis) {
+        let tip = "It leaves as it arrived, played backwards";
+        ui.label("Leave same way").on_hover_text(tip);
+        let tick = ui.checkbox(&mut kinesis.leave_same_way, "");
+        // WHY: where the tick box is, for a test to click it; nothing else reads it.
+        ui.data_mut(|data| data.insert_temp(self.leave_id(), tick.rect));
+        tick.on_hover_text(tip);
+        ui.end_row();
+    }
+
+    fn leave_id(&self) -> Id {
+        self.id.with("leave_same_way")
     }
 
     /// The value of the property `field` to be changed: the four sides of Slide from, or a number.
@@ -399,6 +394,10 @@ pub mod ids {
 
     pub fn units(kinesis: &Kinesis, place: Place, field: &str) -> Id {
         rows(kinesis, place).id.with(("units", field))
+    }
+
+    pub fn leave(kinesis: &Kinesis, place: Place) -> Id {
+        rows(kinesis, place).leave_id()
     }
 
     pub fn dot(kinesis: &Kinesis, place: Place, x: f64, y: f64) -> Id {

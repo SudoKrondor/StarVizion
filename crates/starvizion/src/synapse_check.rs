@@ -8,10 +8,10 @@ use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_LEAVE_SAME_WAY, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
-    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT,
-    FIELD_VISIBLE, GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES,
-    LOOK_PROPERTIES, NodeId, Rgba, SettingValue, Slots, Synapse, ValueType, list_options,
+    FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE,
+    GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId,
+    Rgba, SettingValue, Slots, Synapse, ValueType, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -215,13 +215,10 @@ pub fn engram_fields<'a>(
     let of_kinesis = plugged
         .kinesis
         .map(|_| KINESIS_PROPERTIES.map(FieldKind::Kinesis));
-    // WHY: Leave the same way is only a switch, so there is nothing to read or drive.
-    let of_kinesis = (of_kinesis.into_iter().flatten())
-        .filter(|kind| kind.name() != FIELD_LEAVE_SAME_WAY)
-        .map(|kind| {
-            let is_list = list_options(kind.name()).is_some();
-            (kind, if is_list { Text } else { Number })
-        });
+    let of_kinesis = of_kinesis.into_iter().flatten().map(|kind| {
+        let is_list = list_options(kind.name()).is_some();
+        (kind, if is_list { Text } else { Number })
+    });
     let of_glia = plugged.glia.map(|_| GLIA_PROPERTIES.map(FieldKind::Glia));
     let of_glia = of_glia.into_iter().flatten().map(|kind| {
         let value_type = if kind.name() == FIELD_SHADOW_COLOUR {

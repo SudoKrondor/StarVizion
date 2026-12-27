@@ -2,15 +2,14 @@
 //! only (slice 15a), and DROP SHADOW (slice 15b). Its node on the graph and the Selected Node panel
 //! both draw these. Each edits the Glia it is given in place.
 //!
-//! An effect's line always shows its value, grey until its In Synapse switch is on, which is what
-//! turns it on, so the node never changes length. An effect's other values are grey, and their
-//! switches too, until it is on. A Synapse's rows show the same values, in the same boxes
+//! An effect works by its value, 0 being off (100% for Opacity), and is never grey (D88). An In
+//! Synapse switch only makes a value a row in the Synapse, which shows it in the same box
 //! ([`numbers`]).
 
 use eframe::egui::{self, Id, RichText, Ui};
 use starvizion_model::{
     FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    GLIA_PROPERTIES, Glia, Section, glia_effect_of_second,
+    GLIA_PROPERTIES, Glia, Section,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -24,6 +23,9 @@ const SHADOW: [&str; 4] = [
     FIELD_SHADOW_Y,
     FIELD_SHADOW_COLOUR,
 ];
+
+/// The lines of an effect's second values, set in under it.
+const SECOND_VALUES: [&str; 3] = [FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SHADOW_COLOUR];
 
 /// How far a shadow's box lets it fall, either way, in logical pixels: as far as an Engram's did.
 const FURTHEST: f64 = 100.0;
@@ -46,14 +48,14 @@ impl GliaRows {
 
     /// How see-through the drawing is.
     pub fn blending(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "In Synapse turns it on. A drawing on another Synapse with a Glia gets both.";
+        let note = "100% is solid. In a chain of Synapses the opacities of their Glias multiply.";
         self.group(ui, glia, Section::Blending, &BLENDING, note);
     }
 
     /// The drop shadow: how dark, how far it falls and its colour.
     pub fn shadow(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "A copy behind the drawing, offset in pixels (Y down). Alpha turns it on; the \
-                    nearest Glia's shadow counts.";
+        let note = "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a \
+                    chain of Synapses the Glia nearest the NeuroNode counts.";
         self.group(ui, glia, Section::Shadow, &SHADOW, note);
     }
 
@@ -80,38 +82,25 @@ impl GliaRows {
         ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
     }
 
-    /// The line of the property `field`: its name, its box, grey while its effect is off, and its
-    /// switch, which an effect's second value has only while the effect is on.
+    /// The line of the property `field`: its name, its box and its switch.
     fn line(&self, ui: &mut Ui, switches: &mut Switches, glia: &mut Glia, field: &str) {
-        let effect = glia_effect_of_second(field).unwrap_or(field);
-        let on = glia.in_synapse(effect);
-        let indent = if effect == field { 0.0 } else { SECOND_INDENT };
         ui.horizontal(|ui| {
-            ui.add_space(indent);
-            ui.add_enabled(on, egui::Label::new(label(field)));
+            if SECOND_VALUES.contains(&field) {
+                ui.add_space(SECOND_INDENT);
+            }
+            ui.label(label(field));
         });
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(on, |ui| {
-                if let Some(value) = glia.value_mut(field) {
-                    number_box::show(ui, self.id.with(field), value, &numbers(field), None);
-                } else if let Some(colour) = glia.colour_mut(field) {
-                    colour_picker::button(ui, colour, Alpha::OwnBox);
-                }
-            });
+            if let Some(value) = glia.value_mut(field) {
+                number_box::show(ui, self.id.with(field), value, &numbers(field), None);
+            } else if let Some(colour) = glia.colour_mut(field) {
+                colour_picker::button(ui, colour, Alpha::OwnBox);
+            }
             if matches!(field, FIELD_SHADOW_X | FIELD_SHADOW_Y) {
                 ui.weak(RichText::new("px").small());
             }
         });
-        let tip = match (glia.in_synapse(field), glia.can_switch(field)) {
-            (_, false) => format!("Switch {} on first", label(effect)),
-            (true, true) if effect == field => {
-                "On: it works, and it is a row in the Synapse (click to switch)".to_owned()
-            }
-            (false, true) if effect == field => "Off (click to switch)".to_owned(),
-            (true, true) => "A row in the Synapse (click to switch)".to_owned(),
-            (false, true) => "Not a row in the Synapse (click to switch)".to_owned(),
-        };
-        switches.end_row_if(ui, field, glia.can_switch(field), &tip);
+        switches.end_row(ui, field);
     }
 }
 

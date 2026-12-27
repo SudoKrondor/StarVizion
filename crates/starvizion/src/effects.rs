@@ -1,13 +1,13 @@
 //! A Kinesis's effects (D69): Typewriter, Fade in and Slide in bring a drawing in, and Leave the
-//! same way takes it out as it came; Wave, Shake and Scroll long lines keep it moving. They combine,
-//! and an effect's In Synapse switch is what turns it on.
+//! same way takes it out as it came; Wave, Shake and Scroll long lines keep it moving. They combine.
+//! An effect works by its value, 0 being off, with its In Synapse switch on or off (D88).
 //!
 //! - A text arrives letter by letter: the Typewriter types it at its speed, Fade in fades each letter
 //!   in, one after another, and Wave moves each letter up and down, each a little behind the last.
 //!   A shape fades in and waves as a whole. The Typewriter does nothing to a shape. Slide in and
 //!   Shake move any drawing in one piece.
 //! - They play when a drawing appears, when its words change, and when Typewriter, Fade in or Slide
-//!   in is switched on or off. Words that carry on do not slide in again.
+//!   in goes to 0 or from it. Words that carry on do not slide in again.
 //! - With Leave the same way, a drawing whose Visible goes off, or a text whose words become empty,
 //!   stays until its arrival has played backwards, with the words it had. Back halfway, it turns
 //!   round from where it is.
@@ -18,13 +18,13 @@
 //!   history scrolls. Other words start again. A letter not there yet keeps its place, so the words
 //!   never jump.
 //! - Once they have arrived nothing is drawn again, unless a Wave, a Shake or a long line moves.
-//! - In a chain of Synapses, a drawing has the effects of its own Synapse's Kinesis; a later one adds
-//!   those that one does not have on (ours, 2026-12-26).
+//! - In a chain of Synapses, a drawing has the effects of the Kinesis nearest the NeuroNode; one it
+//!   does not have goes through from the Synapse before (Alan, 2026-12-27, D88).
 
 use eframe::egui::Vec2;
 use starvizion_model::{
-    EngramId, FIELD_FADE_IN, FIELD_LEAVE_SAME_WAY, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_IN,
-    FIELD_TYPEWRITER, FIELD_WAVE, FIELD_WAVE_SPEED, Kinesis, SlideFrom,
+    EngramId, FIELD_FADE_IN, FIELD_SCROLL_LONG, FIELD_SHAKE, FIELD_SLIDE_IN, FIELD_TYPEWRITER,
+    FIELD_WAVE, FIELD_WAVE_SPEED, Kinesis, SlideFrom,
 };
 use starvizion_render::{
     Arriving, Layer, LetterWave, Letters, LineScroll, Motion, Primitive, Side, Slide,
@@ -152,10 +152,11 @@ impl Effects {
         scroll: None,
     };
 
-    /// The effects `kinesis` has switched on, with the value `driven` gives one in place of the
+    /// The effects `kinesis` has, with the value `driven` gives one in place of the
     /// Kinesis's own number, and `driven_from` in place of its Slide from. A typewriter of 0 or less,
     /// or a Fade in or Slide in of no time, shows the drawing at once, and Scroll long lines of 0 or
-    /// less wraps them, as if it were off.
+    /// less wraps them. A Wave or a Shake of 0 is off, but one that is In Synapse stays, held still, so
+    /// a Signal going through 0 does not start it again.
     pub fn of(
         kinesis: &Kinesis,
         driven: impl Fn(&str) -> Option<f64>,
@@ -167,8 +168,8 @@ impl Effects {
             // WHY: a formula can give infinity; nothing could be drawn from it.
             value.is_finite().then_some(value)
         };
-        let on = |name: &str| kinesis.in_synapse(name).then(|| value(name)).flatten();
-        let positive = |name: &str| on(name).filter(|value| *value > 0.0);
+        let on = |name: &str| value(name).filter(|value| *value != 0.0 || kinesis.in_synapse(name));
+        let positive = |name: &str| value(name).filter(|value| *value > 0.0);
         Effects {
             typewriter: positive(FIELD_TYPEWRITER),
             fade_in: positive(FIELD_FADE_IN),
@@ -176,7 +177,7 @@ impl Effects {
                 seconds,
                 from: driven_from.unwrap_or(kinesis.slide_from),
             }),
-            leaves: kinesis.in_synapse(FIELD_LEAVE_SAME_WAY),
+            leaves: kinesis.leave_same_way,
             wave: on(FIELD_WAVE).map(|height| Wave {
                 height,
                 speed: value(FIELD_WAVE_SPEED).unwrap_or_default(),
@@ -186,16 +187,24 @@ impl Effects {
         }
     }
 
-    /// These, with each one that is off taken from `later`, the effects of a later Synapse's Kinesis.
-    pub fn or(self, later: Effects) -> Effects {
+    /// These, which `kinesis` gives, with each one it does not have taken from `earlier`, the effects
+    /// of the Synapse before. One whose In Synapse switch is on is this Synapse's, also at 0, so
+    /// the earlier one does not go through (Alan, 2026-12-27, D88).
+    pub fn over(self, earlier: Effects, kinesis: &Kinesis) -> Effects {
+        let goes_through = |name: &str| !kinesis.in_synapse(name);
+        let number = |own: Option<f64>, earlier: Option<f64>, name: &str| {
+            own.or(earlier.filter(|_| goes_through(name)))
+        };
+        let slide_in = (earlier.slide_in).filter(|_| goes_through(FIELD_SLIDE_IN));
+        let wave = earlier.wave.filter(|_| goes_through(FIELD_WAVE));
         Effects {
-            typewriter: self.typewriter.or(later.typewriter),
-            fade_in: self.fade_in.or(later.fade_in),
-            slide_in: self.slide_in.or(later.slide_in),
-            leaves: self.leaves || later.leaves,
-            wave: self.wave.or(later.wave),
-            shake: self.shake.or(later.shake),
-            scroll: self.scroll.or(later.scroll),
+            typewriter: number(self.typewriter, earlier.typewriter, FIELD_TYPEWRITER),
+            fade_in: number(self.fade_in, earlier.fade_in, FIELD_FADE_IN),
+            slide_in: self.slide_in.or(slide_in),
+            leaves: self.leaves || earlier.leaves,
+            wave: self.wave.or(wave),
+            shake: number(self.shake, earlier.shake, FIELD_SHAKE),
+            scroll: number(self.scroll, earlier.scroll, FIELD_SCROLL_LONG),
         }
     }
 
@@ -579,6 +588,7 @@ fn carried_over(old: &str, new: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Align2, Color32, Pos2};
+    use starvizion_model::KINESIS_PROPERTIES;
     use starvizion_render::{Layer, Paint, TextFont};
 
     use super::*;
@@ -711,12 +721,14 @@ mod tests {
 
     #[test]
     fn a_speed_or_a_fade_of_0_or_less_shows_everything_at_once() {
-        let mut kinesis = Kinesis::new("Move");
-        for name in [FIELD_TYPEWRITER, FIELD_FADE_IN] {
-            kinesis.set_in_synapse(name, true);
-        }
+        let kinesis = Kinesis::new("Move");
         for value in [0.0, -5.0] {
-            let effects = Effects::of(&kinesis, |_| Some(value), None);
+            let ways_in = |name: &str| {
+                [FIELD_TYPEWRITER, FIELD_FADE_IN]
+                    .contains(&name)
+                    .then_some(value)
+            };
+            let effects = Effects::of(&kinesis, ways_in, None);
             assert_eq!((effects.typewriter, effects.fade_in), (None, None));
             let mut player = Player::default();
             let (letters, moving) = frame(&mut player, ("o7", drawing(), effects), 0.0);
@@ -734,47 +746,64 @@ mod tests {
     }
 
     #[test]
-    fn only_switched_on_effects_play_with_the_value_a_synapse_drives() {
+    fn an_effect_plays_by_its_value_with_no_switch_on_and_a_synapse_may_drive_it() {
         let mut kinesis = Kinesis::new("Move");
-        assert!(
-            Effects::of(&kinesis, |_| None, None).is_none(),
-            "a new one has none"
-        );
-        kinesis.set_in_synapse(FIELD_WAVE, true);
-        let driven = |name: &str| (name == FIELD_WAVE).then_some(9.0);
-        let effects = Effects::of(&kinesis, driven, None);
-        let wave = Wave {
-            height: 9.0,
-            speed: 1.0,
+        let own = |kinesis: &Kinesis| Effects::of(kinesis, |_| None, None);
+        assert!(own(&kinesis).is_none(), "a new one has none");
+        kinesis.wave = 4.0;
+        let wave = |height| Effects {
+            wave: Some(Wave { height, speed: 1.0 }),
+            ..Effects::NONE
         };
-        assert_eq!(
-            effects,
-            Effects {
-                wave: Some(wave),
-                ..Effects::NONE
-            }
-        );
+        assert_eq!(own(&kinesis), wave(4.0));
+        let driven = |name: &str| (name == FIELD_WAVE).then_some(9.0);
+        assert_eq!(Effects::of(&kinesis, driven, None), wave(9.0));
         let infinite = Effects::of(&kinesis, |_| Some(f64::INFINITY), None);
         assert_eq!(infinite.wave, None);
     }
 
     #[test]
-    fn a_later_kinesis_adds_only_the_effects_the_nearer_one_has_off() {
-        let nearer = Effects {
+    fn a_later_kinesis_has_the_say_and_what_it_does_not_have_goes_through() {
+        let later = Effects {
             fade_in: Some(1.0),
             ..typing(10.0)
         };
-        let later = Effects {
+        let wave = Some(Wave {
+            height: 2.0,
+            speed: 1.0,
+        });
+        let earlier = Effects {
             fade_in: Some(3.0),
-            wave: Some(Wave {
-                height: 2.0,
-                speed: 1.0,
-            }),
+            wave,
             ..Effects::NONE
         };
-        let both = nearer.or(later);
+        let both = later.over(earlier, &Kinesis::new("Later"));
         assert_eq!((both.typewriter, both.fade_in), (Some(10.0), Some(1.0)));
-        assert_eq!(both.wave, later.wave);
+        assert_eq!(both.wave, wave);
+    }
+
+    #[test]
+    fn an_effect_in_the_later_synapse_is_its_own_also_at_0() {
+        let mut earlier = Kinesis::new("Earlier");
+        for name in KINESIS_PROPERTIES {
+            if let Some(value) = earlier.value_mut(name) {
+                *value = 5.0;
+            }
+        }
+        let own = |kinesis: &Kinesis| Effects::of(kinesis, |_| None, None);
+        let mut later = Kinesis::new("Later");
+        let through = own(&later).over(own(&earlier), &later);
+        assert_eq!(through, own(&earlier));
+
+        for name in KINESIS_PROPERTIES {
+            later.set_in_synapse(name, true);
+        }
+        let held = own(&later).over(own(&earlier), &later);
+        assert_eq!((held.typewriter, held.fade_in), (None, None));
+        assert_eq!((held.slide_in, held.scroll), (None, None));
+        assert_eq!(held.wave.map(|wave| wave.height), Some(0.0));
+        assert_eq!(held.shake, Some(0.0));
+        assert!(!held.keeps_moving());
     }
 
     #[test]
@@ -1102,30 +1131,22 @@ mod tests {
     }
 
     #[test]
-    fn the_nearest_slide_is_taken_with_its_side_and_a_later_one_may_add_leaving() {
-        let mut nearer = Kinesis::new("Near");
-        nearer.set_in_synapse(FIELD_SLIDE_IN, true);
-        nearer.slide_from = SlideFrom::Top;
-        let mut later = Kinesis::new("Far");
-        for name in [
-            FIELD_SLIDE_IN,
-            FIELD_LEAVE_SAME_WAY,
-            FIELD_SHAKE,
-            FIELD_SCROLL_LONG,
-        ] {
-            later.set_in_synapse(name, true);
-        }
-        later.slide_in = 9.0;
+    fn the_later_slide_is_taken_with_its_side_and_either_may_make_it_leave() {
+        let mut earlier = Kinesis::new("Earlier");
+        (earlier.slide_in, earlier.shake) = (9.0, 2.0);
+        earlier.leave_same_way = true;
+        let mut later = Kinesis::new("Later");
+        (later.slide_in, later.slide_from) = (0.5, SlideFrom::Top);
         let own = |kinesis: &Kinesis, from| Effects::of(kinesis, |_| None, from);
-        let both = own(&nearer, None).or(own(&later, None));
+        let both = own(&later, None).over(own(&earlier, None), &later);
         let slide = SlideIn {
             seconds: 0.5,
             from: SlideFrom::Top,
         };
         assert_eq!(both.slide_in, Some(slide));
         assert!(both.leaves);
-        assert_eq!((both.shake, both.scroll), (Some(2.0), Some(60.0)));
-        let driven = own(&nearer, Some(SlideFrom::Bottom)).slide_in.unwrap();
+        assert_eq!(both.shake, Some(2.0));
+        let driven = own(&later, Some(SlideFrom::Bottom)).slide_in.unwrap();
         assert_eq!(driven.from, SlideFrom::Bottom);
     }
 }

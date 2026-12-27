@@ -44,8 +44,8 @@ NeuroNode ──► Vizlet
 - **A Device is one node** and its Signals are the pull-offs on it. **A Plugin is one node** and its items are rows on it.
 - **The In Synapse switch.** Engram, Kinesis, Glia and Plugin nodes list their own properties. One switched on becomes a
   **property row** in the box **Synapse properties**, after Vizlet Width and Vizlet Height, which are always there. One
-  switched off keeps the value on its node, which applies to the drawing. *Alan, 2026-12-27 ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* that goes for the effects
-  of a Kinesis and a Glia too, which today need their switch on, and what the Synapse says counts in that Synapse only. Built in slice 17a.
+  switched off keeps the value on its node, which applies to the drawing. That goes for the effects
+  of a Kinesis and a Glia too, and what the Synapse says counts in that Synapse only (*Alan, 2026-12-27, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse); built in slice 17a*).
 - **Signals are dropped on property rows,** several to a row if a formula needs them: `Rotation = deg(atan2(StickY, StickX))`.
 - **Two Signals with one name,** from two devices, get the device's name in front in a Synapse that has both:
   `LeftStick_Trigger`. A device without a name gets its id there ([D64](DECISIONS.md#d64-a-device-is-one-node)).
@@ -290,15 +290,15 @@ no input pins. A Synapse is where it is moved and changed:
   one Kinesis can be in several. Its properties are `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` and `PivotY`, with
   the same switches. Without one, a drawing is in the centre.
 - **Glia** (*built 2026-12-26, Refactor slice 15a, [D70](DECISIONS.md#d70-glia-effects)*). One plugs into a Synapse, and one Glia can
-  be in several. For now it has only `Opacity`, from 0 to 1, which counts only while its switch is on: on, the drawing is that
+  be in several. For now it has only `Opacity`, from 0 to 1, and the drawing is that
   see-through with no Signal; a Signal or formula on the row takes its place, kept between 0 and 1. Every Engram on the Synapse gets
   the same opacity. In a chain of Synapses the opacities of their Glias multiply (ours, for Alan to change). *Since slice 15b* it
-  also has the drop shadow: `ShadowAlpha`, whose switch turns it on, and `ShadowX`, `ShadowY` and `ShadowColour`, whose switches
-  wait for it. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
-  to the colour picked. In a chain the shadow of the Glia nearest the Engram counts; from slice 17a the one nearest
-  the NeuroNode ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)).
-- **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has its
-  number box.
+  also has the drop shadow: `ShadowAlpha`, 0 being no shadow, and `ShadowX`, `ShadowY` and `ShadowColour`. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
+  to the colour picked. In a chain the shadow of the Glia nearest
+  the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)).
+- **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has the
+  box of its node, and a value changed there becomes the row's formula: it counts in this Synapse only (*slice 17a*). A Signal
+  dropped on a row with only such a plain value takes its place.
 - **Signals on a row.** The first Signal gives the row its formula, by the table below. Every further Signal, of any type,
   is listed under it and changes nothing until the formula uses it. Example: Rotation with two axes,
   `deg(atan2(StickY, StickX))`. × takes one Signal off.

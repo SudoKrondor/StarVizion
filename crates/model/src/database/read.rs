@@ -23,7 +23,6 @@ use crate::{
     RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
     SignalKind, SignalNaming, Size, SizeLock, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet,
     VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
-    effect_of_second,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -664,7 +663,7 @@ impl Place<'_> {
         )?;
         let columns = "SELECT x_units, y_units, position_x, position_y, rotation, scale_x, \
                        scale_y, pivot_x, pivot_y, typewriter, fade_in, wave, wave_speed, \
-                       slide_in, slide_from, shake, scroll_long FROM kineses";
+                       slide_in, slide_from, shake, scroll_long, leave_same_way FROM kineses";
         let mut kinesis = self.one(columns, "node", |row| {
             Ok(Kinesis {
                 id,
@@ -686,13 +685,11 @@ impl Place<'_> {
                 slide_from: word(row, 14)?,
                 shake: row.get(15)?,
                 scroll_long: row.get(16)?,
+                leave_same_way: row.get(17)?,
                 in_synapse: BTreeSet::new(),
             })
         })?;
-        // WHY: a second value's switch, as Slide from's, is refused until its effect's is on.
-        let (seconds, effects): (Vec<&String>, Vec<&String>) =
-            (in_synapse.iter()).partition(|property| effect_of_second(property).is_some());
-        for property in effects.into_iter().chain(seconds) {
+        for property in &in_synapse {
             kinesis.set_in_synapse(property, true);
         }
         Ok(kinesis)
@@ -718,10 +715,7 @@ impl Place<'_> {
                 in_synapse: BTreeSet::new(),
             })
         })?;
-        // WHY: an effect's second value is switched on only while the effect is.
-        let (seconds, mains): (Vec<&String>, Vec<&String>) = (in_synapse.iter())
-            .partition(|property| crate::glia_effect_of_second(property).is_some());
-        for property in mains.into_iter().chain(seconds) {
+        for property in &in_synapse {
             glia.set_in_synapse(property, true);
         }
         Ok(glia)

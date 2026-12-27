@@ -372,9 +372,16 @@ impl Step {
                     _ => None,
                 }
             };
-            // WHY: the nearest Glia's shadow wins in a chain (Krondor, 2026-12-26).
-            let shadow =
-                (incoming.shadow).or_else(|| glia_shadow(plugged.glia, driven, driven_colour));
+            let shadow = match plugged.glia {
+                Some(glia) => {
+                    // WHY: a shadow that is In Synapse is this Synapse's, also at 0 (D88).
+                    let through = incoming
+                        .shadow
+                        .filter(|_| !glia.in_synapse(FIELD_SHADOW_ALPHA));
+                    glia_shadow(glia, driven, driven_colour).or(through)
+                }
+                None => incoming.shadow,
+            };
             changed |= assign(&mut out.shadow, shadow);
             let Some(kinesis) = plugged.kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
@@ -399,7 +406,7 @@ impl Step {
                     let moved = place.of_picture(size).after(&incoming.moved);
                     changed |= assign(&mut out.place, incoming.place);
                     changed |= assign(&mut out.moved, moved);
-                    changed |= assign(&mut out.effects, incoming.effects.or(effects));
+                    changed |= assign(&mut out.effects, effects.over(incoming.effects, kinesis));
                 }
             }
         }
@@ -699,29 +706,28 @@ fn default_value(source: &str, value_type: ValueType) -> HeldValue {
     HeldValue::of(state.output(0))
 }
 
-/// How solid `glia` makes a drawing: its Opacity while that is switched on, `driven` if a formula
-/// gives one, else the number on the Glia; solid without a Glia or with Opacity off.
+/// How solid `glia` makes a drawing: its Opacity, `driven` if a formula gives one, else the number on
+/// the Glia; solid without a Glia.
 fn glia_opacity(glia: Option<&Glia>, driven: impl Fn(&str) -> Option<f64>) -> f64 {
-    match glia {
-        Some(glia) if glia.in_synapse(FIELD_OPACITY) => {
-            // WHY: an axis goes from -1 to 1; a drawing is no more solid than solid.
-            driven(FIELD_OPACITY).map_or(glia.opacity, |opacity| opacity.clamp(0.0, 1.0))
-        }
-        _ => 1.0,
-    }
+    glia.map_or(1.0, |glia| {
+        // WHY: an axis goes from -1 to 1; a drawing is no more solid than solid.
+        driven(FIELD_OPACITY).map_or(glia.opacity, |opacity| opacity.clamp(0.0, 1.0))
+    })
 }
 
-/// The drop shadow `glia` gives a drawing while its Alpha is switched on: each of its values
-/// `driven` (a number) or `driven_colour` if a formula gives one, else the one on the Glia. A driven
-/// Alpha is kept between 0 and 1. `None` without a Glia or with Alpha off.
+/// The drop shadow `glia` gives a drawing: each of its values `driven` (a number) or `driven_colour`
+/// if a formula gives one, else the one on the Glia. A driven Alpha is kept between 0 and 1. `None`
+/// with an Alpha of 0.
 fn glia_shadow(
-    glia: Option<&Glia>,
+    glia: &Glia,
     driven: impl Fn(&str) -> Option<f64>,
     driven_colour: impl Fn(&str) -> Option<Rgba>,
 ) -> Option<Shadow> {
-    let glia = glia.filter(|glia| glia.shadow_on())?;
     // WHY: an axis goes from -1 to 1; a shadow is no darker than its colour.
     let alpha = driven(FIELD_SHADOW_ALPHA).map_or(glia.shadow_alpha, |alpha| alpha.clamp(0.0, 1.0));
+    if alpha <= 0.0 {
+        return None;
+    }
     let x = driven(FIELD_SHADOW_X).unwrap_or(glia.shadow_x);
     let y = driven(FIELD_SHADOW_Y).unwrap_or(glia.shadow_y);
     let colour = driven_colour(FIELD_SHADOW_COLOUR).unwrap_or(glia.shadow_colour);

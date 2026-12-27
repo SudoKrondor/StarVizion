@@ -256,6 +256,7 @@ impl Graph {
         let folded = match kind {
             NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
             NodeKind::Engram(_) => BTreeSet::from([Section::StarCalc]),
+            NodeKind::Glia(_) => BTreeSet::from([Section::Blending, Section::Shadow]),
             _ => BTreeSet::new(),
         };
         self.nodes.push(Node {

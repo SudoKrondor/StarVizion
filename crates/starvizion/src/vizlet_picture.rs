@@ -66,7 +66,7 @@ pub struct DrawnEngram {
     pub effects: Effects,
     /// How solid the Glias of its Synapses leave it, all multiplied: 1 is solid, 0 not seen (D70).
     pub opacity: f64,
-    /// The drop shadow of the nearest of its Synapses' Glias with one on; `None` for none (D70).
+    /// The drop shadow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
     pub shadow: Option<Shadow>,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
     pub custom: Option<CustomShape>,
@@ -1094,14 +1094,8 @@ mod tests {
                 };
                 setting.set(value).unwrap();
             }
-            let new = starvizion_model::Glia::new("Shade");
             let drawn = DrawnEngram {
-                shadow: Some(shadow(
-                    new.shadow_x,
-                    new.shadow_y,
-                    new.shadow_colour,
-                    new.shadow_alpha,
-                )),
+                shadow: Some(shadow(2.0, 2.0, Rgba::BLACK, 0.6)),
                 ..stored(label.clone())
             };
             let layer = layer(&drawn, CENTER).unwrap();
@@ -1264,8 +1258,7 @@ mod tests {
                     engram.look.outline_align = OutlineAlign::Outside;
                 }
                 let mut drawn = off_centre(engram, degrees);
-                // WHY: the shadow an Engram had then, black at 60% 2 right and down, which a new
-                // Glia's is now (Refactor 15b).
+                // WHY: the shadow an Engram had then, black at 60% 2 right and down.
                 drawn.shadow = Some(shadow(2.0, 2.0, Rgba::BLACK, 0.6));
                 if preset.name() == "Bar" {
                     // WHY: a Bar's anchor was its left end; the pivot of its Kinesis is now.
