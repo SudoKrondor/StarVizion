@@ -18,15 +18,15 @@ use starvizion_model::{
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
     FIELD_VISIBLE, GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
-    NodeId, NodeKind, Paint, PinId, PinType, Port, Rgba, RowInput, RowsView, SettingValue, Shape,
-    Synapse, Units, ValueInput, ValueType, list_options, point_of_coordinate,
+    NodeId, NodeKind, Paint, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView,
+    SettingValue, Shape, Synapse, Units, ValueInput, ValueType, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
 use crate::synapse_check::{
     PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
 };
-use crate::{glia_rows, kinesis_rows};
+use crate::{glia_rows, kinesis_rows, pin_names};
 
 /// The colour a Signal on a colour row goes to until another is picked.
 const FIRST_PICKED: Rgba = Rgba::opaque(0xFF, 0x00, 0x00);
@@ -904,6 +904,77 @@ pub fn drop_rows_without_engram(graph: &mut Graph, library: &mut Library) -> Vec
     changed
 }
 
+/// Follows the points of the Path `engram`, just renumbered, on every Synapse of `graph` it reaches
+/// (Refactor 23c): the rows of the points that went are taken off first, with what was plugged onto
+/// them, then the rows of the points that moved take their new names (`P5X` becomes `P6X`), and so
+/// does what any formula there reads of the Engram (`engram.P5X`). Returns every Synapse changed,
+/// already in the library.
+pub fn renumber_points(
+    graph: &mut Graph,
+    library: &mut Library,
+    engram: EngramId,
+    renumbered: &Renumbered,
+) -> Vec<Synapse> {
+    let coordinates = |point: &str| [format!("{point}X"), format!("{point}Y")];
+    let gone: Vec<String> = renumbered
+        .gone
+        .iter()
+        .flat_map(|p| coordinates(p))
+        .collect();
+    let renamed: Vec<(String, String)> = (renumbered.renamed.iter())
+        .flat_map(|(old, new)| coordinates(old).into_iter().zip(coordinates(new)))
+        .collect();
+    let renames: Vec<(&str, &str)> = renamed.iter().map(|(old, new)| (&**old, &**new)).collect();
+    let synapses: Vec<NodeId> = graph
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Synapse(_)))
+        .map(|node| node.id)
+        .filter(|&node| {
+            let reaching = engrams_reaching(graph, node, library);
+            reaching.iter().any(|reached| reached.id() == engram)
+        })
+        .collect();
+    let mut changed = Vec::new();
+    for node in synapses {
+        let Ok(before) = synapse_at(graph, library, node) else {
+            continue;
+        };
+        let mut synapse = before.clone();
+        let shown = shown_fields(graph, library, node, &synapse);
+        let shown: Vec<String> = shown.into_iter().filter(|f| !gone.contains(f)).collect();
+        for field in &gone {
+            clear_row(graph, &mut synapse, node, field, &shown);
+        }
+        rename_fields(&mut synapse, &renames);
+        if synapse != before {
+            library.insert_synapse(synapse.clone());
+            changed.push(synapse);
+        }
+    }
+    changed
+}
+
+/// Gives the rows and slots of `synapse` that drive a field in `renames` its new name, all at once,
+/// and so what its formulas read of the Engram.
+fn rename_fields(synapse: &mut Synapse, renames: &[(&str, &str)]) {
+    let new_name = |name: &str| {
+        let renamed = renames.iter().find(|(old, _)| *old == name);
+        renamed.map(|(_, new)| (*new).to_owned())
+    };
+    for row in &mut synapse.slots.rows {
+        if let Some(new) = new_name(&row.field) {
+            row.field = new;
+        }
+    }
+    for slot in &mut synapse.slots.settings {
+        if let Some(new) = new_name(&slot.name) {
+            slot.name = new;
+        }
+    }
+    pin_names::rename_engram_fields(synapse, renames);
+}
+
 /// The formula of the row driving `field` if it was typed by hand, not made for its first Signal.
 fn typed_formula(synapse: &Synapse, field: &str) -> Option<String> {
     let formula = synapse.slots.formula(field)?;
@@ -1319,6 +1390,52 @@ mod tests {
             [("P2X", "P2 X", Some("0")), ("P2Y", "P2 Y", Some("-10"))]
         );
         assert_eq!(label("StartX"), "Start X");
+    }
+
+    #[test]
+    fn a_point_taken_away_takes_its_rows_and_those_after_it_are_renumbered() {
+        use starvizion_model::Local;
+        let mut bench = bench(&[("Zigzag", "Path")]);
+        bench.switch(0, "P2", true);
+        bench.switch(0, "P3", true);
+        bench.plug("P3X", bench.axis, "Axis1").unwrap();
+        bench.plug("P2X", bench.button, "Button1").unwrap();
+        let mut synapse = bench.synapse().clone();
+        synapse.slots.set_setting("P2Y", "time * 5");
+        synapse.locals.push(Local {
+            name: "Far".to_owned(),
+            expression: "engram.P3X + engram.P2X * 0".to_owned(),
+        });
+        bench.library.insert_synapse(synapse);
+        let mut renumbered = None;
+        bench.edit(0, |engram| {
+            let points = engram.points().to_vec();
+            let kept = [0, 2].map(|was| (Some(was), points[was].clone()));
+            renumbered = Some(engram.set_path_points(kept.to_vec()));
+        });
+        let engram = engrams_reaching(&bench.graph, bench.synapse, &bench.library)[0].id();
+        let (graph, library) = (&mut bench.graph, &mut bench.library);
+        let changed = renumber_points(graph, library, engram, &renumbered.unwrap());
+        assert_eq!(changed.len(), 1);
+
+        let synapse = bench.synapse();
+        let fields: Vec<&str> = synapse
+            .slots
+            .rows
+            .iter()
+            .map(|row| row.field.as_str())
+            .collect();
+        assert_eq!(fields, ["P2X"], "P3's Signal is P2's now, and P2's went");
+        assert_eq!(synapse.slots.setting("P2Y"), None, "with its formula");
+        assert_eq!(synapse.locals[0].expression, "engram.P2X + engram.P2X * 0");
+        assert_eq!(bench.row("P2X").signals.len(), 1);
+        let button = bench.button;
+        let wired = bench
+            .graph
+            .wires()
+            .iter()
+            .filter(|wire| wire.from == button);
+        assert_eq!(wired.count(), 0, "unplugged");
     }
 
     #[test]

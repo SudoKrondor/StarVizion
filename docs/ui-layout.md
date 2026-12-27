@@ -61,7 +61,15 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   formulas for that W and H, and so does the preview. Engram alone fits the Engram into the preview, up to 8 times its
   size, with a faint cross at its centre. Straight into a NeuroNode draws a window of W × H, never larger than it is, with
   the Engram in its centre as a NeuroNode it is plugged into draws it, and "Vizlet window 480 × 270, shown at 80%" under
-  it. Through a Synapse and placing points come in slices 23c to 23e.
+  it. Through a Synapse comes in slice 23e.
+- **Placing points** (*built 2026-12-26, Refactor slice 23c, [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for
+  Alan to change*)**.** In Engram alone, a Line's and a Path's points have handles: a circle on a point of two numbers, a
+  square with ƒ on one with a formula, labelled 1, 2 and on, or S and E on a Line. A handle is dragged, to whole pixels, and
+  only a coordinate that is a number moves; a point of two formulas is not dragged. The preview holds still while a point
+  is dragged. On a Path a plain click adds a point at the end, Ctrl+click on a stretch puts one between its two ends (on
+  the stretch that closes a Closed Path, last), and a right-click takes a point away while there are more than two. The
+  points after one put in or taken away are renumbered, with their In Synapse switches, their Synapse rows and what
+  formulas read of them (`engram.P5X`).
 - **Under PREVIEW is the StarCalc area** (*built 2026-12-26, Refactor slice 23b,
   [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*), under a row of small tabs with only
   STARCALC until slice 23e. Its height is dragged at its top edge. On the left is the text, with what each line's formula
@@ -71,7 +79,13 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   `Width = 40`; dropped inside a formula, and any other piece, only its name. A double-click puts it at the cursor. A line
   and the property's box are one value: typing in either changes the other. A custom shape's text is its formula. For
   another shape it is the lines dropped in, which belong to the tab, over the preset's formula, or a Line's Start, End
-  and BendAmount; changing the preset's formula makes a custom shape from it.
+  and BendAmount, or a Path's P1, P2 and on; changing the preset's formula makes a custom shape from it.
+- **A Path's points in the StarCalc area** (*Refactor slice 23c*)**:** its point lines are its points, in their order.
+  While typing, a line keeps the point it named when typing began, its switch and Synapse rows too; a line with a name
+  the Path did not have, or a name used a second time, is a new point. Taking a point's line away takes the point
+  away, with its rows. A point whose line does not read stays as it was, and the error line says how to write one
+  (`write a point as P2 = (x, y), each a number or a formula`). Text with fewer than two points changes nothing. The
+  names are put in order again once the text loses the cursor.
 
 **Settings.** The gear opens a dialog with the theme first (dark, light, colour-blind friendly, high contrast) and the
 switch for the moving dashes.

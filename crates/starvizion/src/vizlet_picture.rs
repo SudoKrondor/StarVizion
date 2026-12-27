@@ -1222,8 +1222,10 @@ mod tests {
             let mut custom = plain.clone();
             let edited = format!("{formula}\nunused = 1");
             let mut pins = Vec::new();
-            let typed = engram_starcalc::type_text(&mut custom, &mut pins, &edited, (size, &fonts));
-            assert_eq!(typed, None, "{}", preset.name());
+            let mut points = engram_starcalc::PointsTyped::new(&custom);
+            let kept = (&mut pins, &mut points);
+            let typed = engram_starcalc::type_text(&mut custom, kept, &edited, (size, &fonts));
+            assert_eq!(typed.wrong, None, "{}", preset.name());
             assert_eq!(custom.made_from(), Some(preset.name()));
             assert_eq!(
                 custom_shape::error(&custom, size),

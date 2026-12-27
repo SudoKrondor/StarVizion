@@ -171,6 +171,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/custom_shape.rs` | `preset_formula`; a line setting the look is left out of the drawing; `follow_boxes` follows every property, the look's too | 23b |
 | `crates/model/src/engram.rs`, `preset.rs`, `database/` | `Custom::made_from`, `Engram::make_custom`, `made_from`, `back_to_preset`, `CUSTOM_PRESET`; a preset's on/off setting as a custom shape's value; the preset kept in the `preset` column | 23b |
 | `crates/starcalc/src/functions.rs` | `number_functions`: the functions an Engram's formulas may call | 23b |
+| `crates/model/src/engram.rs`, `point.rs` | `Engram::set_path_points`: a Path's points given anew, each with the point it was, its switch moved along; `Renumbered`; `path_point` public | 23c |
+| `crates/starcalc/src/rename.rs` | `rename_fields`: `engram.P5X` renamed, as `rename_names` renames names | 23c |
+| `crates/starvizion/src/graph_editor/point_handles.rs` | `Handles`, `place`, `handle_id`: the handles of a Line's and a Path's points in Engram alone, dragged, added, put in and taken away | 23c |
+| `crates/starvizion/src/graph_editor/engram_editor.rs` | `EngramEditor::show` returns what was renumbered; the fit held while a point is dragged; `preview_id` | 23c |
+| `crates/starvizion/src/engram_starcalc.rs` | A Path's points as lines and pieces; `PointsTyped`, `Typed`: a line keeps the point it named when typing began | 23c |
+| `crates/starvizion/src/synapse_rows.rs`, `pin_names.rs` | `renumber_points`: rows, slots and `engram.P5X` follow a Path's renumbered points; `rename_engram_fields` | 23c |
+| `crates/starvizion/src/graph_editor.rs` | `Tabs::engram` renumbers the Synapses and takes off rows nothing takes, as the graph does | 23c |
 
 ## Open questions
 
@@ -217,6 +224,43 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-26, slice 23c built. Krondor approved the sources and the five picks. fmt, clippy and all tests pass. Nobody has looked at
+  the handles on a screen: they were tried by tests that click, Ctrl+click, right-click and drag them.
+  - **Tell Alan before he starts this build:** nothing to redo. The database is not changed.
+  - Decided while building: "How placing a Path's points is built" in [D76](../DECISIONS.md#d76-starcalc-in-both-editors);
+    `ui-layout.md` (The Engram editor: Placing points, A Path's points in the StarCalc area) and `starcalc-expression-engine.md`
+    (StarCalc in the 0.5 Editors). **All (ours), so Alan can change it:** the five picks. Beyond them: a point typed during one go
+    keeps being the same point from key to key; a point taken away and typed again in the same go comes back without its switch
+    and rows; Ctrl+click reaches 10 points on screen from a stretch, as in the mockup, and a handle 7.
+  - "Done when", by tests: an I-bar drawn as one Path by a plain click (a point at the end), a Ctrl+click between P1 and P2, a drag
+    of P1 and a right-click, then pasted exact with `P4 = (0, VizletHeight / 4)`; a Synapse's `P3X` slot follows to `P4X`; the typing
+    is one Undo step (`an_i_bar_is_drawn_as_one_path_by_placing_points_then_made_exact_by_typing`); a mistyped point's message on
+    screen and a flower of 12 points as a filled Closed outline in the Vizlet's window
+    (`a_mistyped_point_says_how_to_write_one_and_a_flower_is_a_filled_closed_outline`); the messages and keeping points by name
+    (`engram_starcalc.rs`), the stretches found and a formula coordinate staying (`point_handles.rs`), switches moved
+    (`engram.rs`), rows and formulas renumbered and a point's rows taken off with its Signal unplugged (`synapse_rows.rs`),
+    `engram.P5X` renamed (`rename.rs`).
+  - "Must keep working", how each was checked: a Line's points and bend typed, by its 23b test, unchanged; every property of every
+    shape as a piece setting it as it is, now with a Path's points, by its 23b test, unchanged; the Engram on its node and in
+    Selected Node, the Vizlet's window following and both Synapses, by the 23a and 23b app tests, which pass unchanged.
+  - The ways to play: the Vizlet windows and how they are drawn were not changed. Nothing to check there.
+  - **Found and fixed:** a change in the Engram's tab never took off the Synapse rows nothing takes any more, so a switch turned
+    off there left its row and formula until the graph next changed. The tab now does what the graph does
+    (`a_switch_turned_off_in_the_engrams_tab_takes_its_row_off_the_synapses`, which fails without it).
+  - **Changed tests:** `vizlet_picture.rs`'s preset test and `engram_starcalc.rs`'s `typed` helper call the new `type_text`. No test
+    was removed.
+  - **Known limits:** while typing, the `= (x, y)` results and an error beside a point line read the point by its number now, which
+    can be another one until the text loses the cursor. A Synapse that two Paths reach renumbers its one `P5X` row for the Path that
+    changed. A formula that read a point taken away (`engram.P2X`) reads the point that took its number.
+  - **For slice 23d (bends and breaks):** `Engram::set_path_points` is where a bend has to move with its point (a bend belongs to
+    the stretch coming into a point, as in the mockup's `insertPt`, which halves the bend of the stretch a point is put into).
+    `point_handles::Handles::edge_at` measures straight stretches; with bends it must follow the curve. A break is a line of its
+    own in `engram_starcalc::type_points`, which now reads only `Pn = (x, y)` lines for a Path; any other line is an error there.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): drag a point of a Path and of a Line, one with a formula on X,
+    one with formulas on both; click to add, Ctrl+click on a stretch and on the closing stretch of a Closed Path, right-click
+    with three points and with two; a point switched on with a Signal on its row, then a point put in before it; type a Path's
+    points, a mistyped one, and delete a line; Undo and Redo of each; each theme.
 
 - 2026-12-26, slice 23b built. Krondor approved the sources and the seven picks. fmt, clippy and all tests pass. Nobody has looked at
   the area on a screen: it was tried by tests that drag a piece into it, type and use the box.
@@ -1576,13 +1620,13 @@ says which of it is its own.*
 **Done when:** every property of every shape is in the list beside StarCalc, and dragging it in gives its name and value, which then changes the same way from its box and from the text; a flower can be made as a custom formula; editing a preset's formula makes a custom shape.
 **Depends on:** 23a.
 
-#### 23c. Engram editor: placing a Path's points: **next**
+#### 23c. Engram editor: placing a Path's points: **built** 2026-12-26, to be checked by hand
 
 **Produces:** a Path's and a Line's points dragged in the preview (a coordinate that is a formula stays); a plain click adds a point at the end, Ctrl+click on an edge inserts one between its two ends, right-click takes one away. The points after one added or taken away are renumbered, with their In Synapse switches, Synapse rows and formulas (`P5X`). A Path's points are typed in the StarCalc area, `P5 = (0, VizletHeight / 2)`, with a clear message for a mistyped point.
 **Done when:** an I-bar can be drawn as one Path by placing points, then made exact by typing them in the StarCalc area, with a clear message for a mistyped point; Ctrl+click on an edge inserts a point between its two ends, and a plain click adds one at the end; a flower can be made as a filled Closed outline.
 **Depends on:** 23b.
 
-#### 23d. Engram editor: bends and breaks in a Path: todo
+#### 23d. Engram editor: bends and breaks in a Path: **next**
 
 **Produces:** a bend for each stretch of a Path, dragged at its middle or typed as `Bend3 = 10`, and breaks, a line of their own between two points in the text; both saved (a database upgrade) and drawn.
 **Done when:** one stretch of a Path can be bent without the others; one Path with breaks holds an I-bar and its tick marks.

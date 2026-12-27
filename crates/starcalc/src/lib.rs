@@ -40,7 +40,7 @@ pub use error::{
 pub use evaluate::{EngramValue, Value};
 pub use functions::{Arity, number_functions};
 pub use lexer::FieldOwner;
-pub use rename::rename_names;
+pub use rename::{rename_fields, rename_names};
 pub use shape_formula::{
     Outline, ShapeError, ShapeErrorKind, ShapeFailure, ShapeFormula, ShapeLine, shape_lines,
 };

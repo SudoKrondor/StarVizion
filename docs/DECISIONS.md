@@ -2143,8 +2143,8 @@ to change*)
   (`starcalc_area.rs`), which the Synapse editor will use with its own pieces (slice 25).
 - **The text.** For a custom shape it is its formula, which is saved, so lines dropped in are kept. For any other shape it
   is the lines dropped in or typed, which belong to the open tab, over the preset's formula, or a Line's `Start = (x, y)`
-  and `End = (x, y)`. A Line's text always has its `BendAmount`. A Path's points come with slice 23c. A shape the app draws
-  in its own way (Crosshair, Tick marks, Bracket corners, Text, and a Path until 23c) takes only lines that set a property.
+  and `End = (x, y)`, or a Path's `P1 = (x, y)` and on (since 23c, below). A Line's text always has its `BendAmount`. A
+  shape the app draws in its own way (Crosshair, Tick marks, Bracket corners, Text) takes only lines that set a property.
 - **How a value is written:** a number or a formula on a setting; `true` or `false`, as in 22b, not the mockup's on and off;
   an option by its name (`Dashed`); a colour as `#4FB3FF`, and `OutlineColour = Colour` for the fill's; words and a font in
   quotes. The look's numbers stay plain (D67); a formula there is refused with a message. A wrong line names its line and
@@ -2159,12 +2159,34 @@ to change*)
   error line, puts the preset back with the values its settings have now and throws the formula away. The preset is kept in
   the column the preset always was, so the database is not changed.
 - **The pieces:** WHAT IT DRAWS (the settings and the user's values, the shape's own lists, a Text box's words and a Text's
-  font, a Line's points, and `t` where there is a formula), LOOK, VIZLET (`VizletWidth`, `VizletHeight`), FUNCTIONS (the
+  font, a Line's and a Path's points, and `t` where there is a formula), LOOK, VIZLET (`VizletWidth`, `VizletHeight`), FUNCTIONS (the
   ones that give a number and remember nothing, from StarCalc, with `pi` and `e`) and SIGNS. Each is coloured as a Signal
   of its type is; hovering one shows its line. Dropped on an empty line, or below the last one, a property writes
   `Width = 40`; anywhere else, and every other piece, only its name (`sin(`). A double-click puts it at the cursor.
 - **The plain field** for a custom formula stays in Selected Node. The node in the Engram's tab shows STARCALC read only, as
   the graph's node does.
+
+**How placing a Path's points is built** (*2026-12-26, Refactor slice 23c; Krondor approved the plan and these five picks;
+ours, for Alan to change*)
+
+- **A Path's text is its points, in order,** as in the mockup. While typing, each line keeps the point it named when the
+  typing began, with its In Synapse switch and Synapse rows; a line with a new name, or a name used a second time, is a
+  new point, which stays the same one from key to key. Taking a point's line away takes the point away, with its rows. A
+  point line that does not read leaves its point as it was and says how to write one. Fewer than two points changes
+  nothing and says so. The names are put in order again when the text loses the cursor.
+- **Handles only in Engram alone,** as in the mockup: 1, 2 and on, or S and E; a square with ƒ for a point with a formula,
+  which is not dragged when both its coordinates are formulas. Dragging moves to whole pixels, and the preview's fit holds
+  still while a point is dragged.
+- **On a Path only:** a plain click adds a point at the end, Ctrl+click on a stretch (10 points on screen at most) puts one
+  between its two ends, last on the stretch that closes a Closed Path, and a right-click takes one away while there are
+  more than two. A Line keeps its two points.
+- **Renumbering** happens in every Synapse the Engram reaches: the rows of the points that went are taken off first, with
+  what was plugged onto them, then the rows, slots and the `engram.P5X` the formulas read take their new names, all at
+  once (`starcalc::rename_fields`). A Synapse that two Paths reach has one `P5X` row for both, so it follows the Path
+  that was changed.
+- **No hint under the preview** (D80, rule 2), and no most points: the mockup's 100 is for its text only.
+- **A change made in the Engram's tab takes off the Synapse rows that nothing takes any more,** as a change on the graph
+  does. Before, a switch turned off there left its row and formula until the graph next changed.
 
 **Replaces:** `engram.X` and `engram.Glow` (D33, D48), shape formulas that read inputs and time
 (`starcalc-expression-engine.md`), and "editable shape formulas are not needed yet" (D36).

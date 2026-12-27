@@ -28,6 +28,7 @@ mod kinesis_node;
 mod list_drag;
 mod node_resize;
 pub mod plugin_node;
+pub mod point_handles;
 mod second_one;
 mod stack;
 mod synapse_node;
@@ -1086,9 +1087,11 @@ impl TabViewer for Tabs<'_> {
 }
 
 impl Tabs<'_> {
-    /// An Engram's editor. A change goes into the library at once.
+    /// An Engram's editor. A change goes into the library at once. The Synapses follow a Path's
+    /// points renumbered there (Refactor 23c), and, as on the graph, a row that nothing takes any
+    /// more goes, with what was plugged onto it.
     fn engram(&mut self, ui: &mut Ui, vizlet: VizletId, id: EngramId) {
-        let Some(document) = self.documents.iter().find(|d| d.vizlet.id() == vizlet) else {
+        let Some(document) = self.documents.iter_mut().find(|d| d.vizlet.id() == vizlet) else {
             return;
         };
         let Some(before) = self.library.engram(id).cloned() else {
@@ -1099,15 +1102,27 @@ impl Tabs<'_> {
             .entry(id)
             .or_insert_with(|| EngramEditor::new(window));
         let mut engram = before.clone();
-        editor.show(ui, &mut engram, self.fonts);
+        let renumbered = editor.show(ui, &mut engram, self.fonts);
         if engram == before {
             return;
         }
         let graph = &document.vizlet.graph;
-        let edits = Edits {
+        let mut edits = Edits {
             items: engram_node::engram_changed(graph, self.library, &before, engram),
             ..Edits::default()
         };
+        for done in &renumbered {
+            let graph = &mut document.vizlet.graph;
+            let changed = synapse_rows::renumber_points(graph, self.library, id, done);
+            for synapse in changed {
+                edits
+                    .items
+                    .retain(|item| !matches!(item, Item::Synapse(old) if old.id() == synapse.id()));
+                edits.items.push(Item::Synapse(synapse));
+            }
+            edits.graph_changed = true;
+        }
+        document.drop_rows_without_engram(self.library, &mut edits);
         self.edits.push((vizlet, edits));
     }
 }

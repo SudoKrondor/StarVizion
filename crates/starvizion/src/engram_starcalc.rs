@@ -1,14 +1,14 @@
 //! An Engram in the StarCalc area of its editor (Refactor 23b; plan 1.5a, D76): each of its
 //! properties as a line, `Name = value`, a typed line put back into its property, and the text of
 //! the whole area. For a custom shape that text is its formula, which is saved; for any other shape
-//! it is the lines dropped in, which belong to the open tab, over the preset's formula or a Line's
-//! two points.
+//! it is the lines dropped in, which belong to the open tab, over the preset's formula or the points
+//! of a Line or a Path. A Path's point lines are its points, in their order (Refactor 23c).
 
 use starvizion_model::{
     Engram, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE,
-    LIST_PROPERTIES, LOOK_PROPERTIES, Paint, Rgba, Setting, SettingValue, Shape, ValueType,
-    list_options,
+    LIST_PROPERTIES, LOOK_PROPERTIES, Paint, Point, Renumbered, Rgba, Setting, SettingValue, Shape,
+    ValueType, list_options, path_point,
 };
 use starvizion_starcalc::{Arity, VizletSize, number_functions};
 
@@ -38,7 +38,7 @@ pub enum Kind {
     Colour,
     /// Words in quotes: a Text box's words and a Text's font.
     Words,
-    /// A Line's point: `Start = (x, y)`.
+    /// A point of a Line or a Path: `Start = (x, y)`, `P5 = (x, y)`.
     Point,
 }
 
@@ -49,14 +49,14 @@ enum Body {
     Custom,
     /// A preset's formula; editing it makes a custom shape.
     Formula(&'static str),
-    /// A Line's two points.
+    /// The points of a Line or a Path.
     Points,
     /// A shape the app draws in its own way, such as Crosshair or Text: only property lines.
     Native,
 }
 
 /// The properties of `engram` the area writes, by the name formulas read them by: WHAT IT DRAWS
-/// (its settings, its own lists, a Text's words and font, a Line's points), then LOOK.
+/// (its settings, its own lists, a Text's words and font, the points of a Line or a Path), then LOOK.
 pub fn properties(engram: &Engram) -> [(&'static str, Vec<(String, Kind)>); 2] {
     let mut draws: Vec<(String, Kind)> = engram
         .settings()
@@ -74,10 +74,8 @@ pub fn properties(engram: &Engram) -> [(&'static str, Vec<(String, Kind)>); 2] {
     if engram.shape().text().is_some() {
         draws.push((FONT.to_owned(), Kind::Words));
     }
-    if matches!(engram.shape(), Shape::Line(_)) {
-        let points = (0..engram.points().len()).map(|index| engram.point_name(index));
-        draws.extend(points.map(|name| (name, Kind::Point)));
-    }
+    let points = (0..engram.points().len()).map(|index| engram.point_name(index));
+    draws.extend(points.map(|name| (name, Kind::Point)));
     let look = LOOK_PROPERTIES.iter().filter_map(|name| {
         let kind = look_kind(name);
         // WHY: a gradient is not one colour, and is set in Selected Node until it moves to Glia (slice 17).
@@ -227,6 +225,16 @@ fn set_number(
     (name, typed): (&str, &str),
     size: VizletSize,
 ) -> Result<(), String> {
+    set_number_said_as(engram, (name, name, typed), size)
+}
+
+/// [`set_number`] for the number `name`, which the text calls `said_as`: a point's coordinate is
+/// named there as it was when typing began.
+fn set_number_said_as(
+    engram: &mut Engram,
+    (name, said_as, typed): (&str, &str, &str),
+    size: VizletSize,
+) -> Result<(), String> {
     if let Ok(number) = typed.parse::<f64>()
         && number.is_finite()
     {
@@ -236,7 +244,7 @@ fn set_number(
     let shown = engram.number(name).map_or(0.0, |number| number.value);
     engram_formulas::set_formula(engram, (name, typed), shown, size);
     match engram_formulas::worked_out(engram, size).error(name) {
-        Some(error) => Err(format!("`{name}`: {error}")),
+        Some(error) => Err(format!("`{said_as}`: {error}")),
         None => Ok(()),
     }
 }
@@ -362,17 +370,37 @@ fn unquoted(typed: &str) -> Option<String> {
 }
 
 fn set_point(engram: &mut Engram, name: &str, typed: &str, size: VizletSize) -> Result<(), String> {
-    let wrong = || format!("write a point as `{name} = (x, y)`, each a number or a formula");
-    let inside = typed
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
-        .ok_or_else(wrong)?;
-    let [x, y] = split_at_comma(inside).ok_or_else(wrong)?;
-    if x.is_empty() || y.is_empty() {
-        return Err(wrong());
+    set_point_said_as(engram, (name, name, typed), size)
+}
+
+/// [`set_point`] for the point `name`, which the text calls `said_as`.
+fn set_point_said_as(
+    engram: &mut Engram,
+    (name, said_as, typed): (&str, &str, &str),
+    size: VizletSize,
+) -> Result<(), String> {
+    let [x, y] = point_halves(typed).ok_or_else(|| wrong_point(said_as))?;
+    for (axis, typed) in [("X", x), ("Y", y)] {
+        let coordinate = (
+            &*format!("{name}{axis}"),
+            &*format!("{said_as}{axis}"),
+            typed,
+        );
+        set_number_said_as(engram, coordinate, size)?;
     }
-    set_number(engram, (&format!("{name}X"), x), size)?;
-    set_number(engram, (&format!("{name}Y"), y), size)
+    Ok(())
+}
+
+/// The message for a point that does not read as one.
+fn wrong_point(name: &str) -> String {
+    format!("write a point as `{name} = (x, y)`, each a number or a formula")
+}
+
+/// The `x` and the `y` of `typed`, `(x, y)`; `None` if it is not written so.
+fn point_halves(typed: &str) -> Option<[&str; 2]> {
+    let inside = typed.strip_prefix('(')?.strip_suffix(')')?;
+    let [x, y] = split_at_comma(inside)?;
+    (!x.is_empty() && !y.is_empty()).then_some([x, y])
 }
 
 /// `inside` split at its one comma outside brackets and quotes; `None` without exactly one.
@@ -400,7 +428,7 @@ fn body(engram: &Engram) -> Body {
     if engram.custom_formula().is_some() {
         return Body::Custom;
     }
-    if matches!(engram.shape(), Shape::Line(_)) {
+    if matches!(engram.shape(), Shape::Line(_) | Shape::Path(_)) {
         return Body::Points;
     }
     match custom_shape::preset_formula(engram.shape()) {
@@ -410,8 +438,8 @@ fn body(engram: &Engram) -> Body {
 }
 
 /// The text of the area as `engram` is now. For a custom shape it is its formula. For another, a line
-/// for each property in `pins`, then the preset's formula or a Line's points; a Line's always has
-/// its bend.
+/// for each property in `pins`, then the preset's formula or the points; a Line's always has its
+/// bend.
 pub fn text(engram: &Engram, pins: &[String]) -> String {
     let body = body(engram);
     if body == Body::Custom {
@@ -439,8 +467,8 @@ pub fn text(engram: &Engram, pins: &[String]) -> String {
     }
 }
 
-/// The properties `pins` names that `engram` has, a Line's points left out, with a Line's bend first
-/// if it is not among them.
+/// The properties `pins` names that `engram` has, the points left out, with a Line's bend first if it
+/// is not among them.
 fn pinned(engram: &Engram, pins: &[String]) -> Vec<String> {
     let mut pinned: Vec<String> = (pins.iter())
         .filter(|name| kind_of(engram, name).is_some_and(|kind| kind != Kind::Point))
@@ -472,23 +500,73 @@ fn said(text: &str) -> impl Iterator<Item = (usize, &str, Option<(&str, &str)>)>
         })
 }
 
+/// A Path's points as they were when typing in the text began, which its lines name, and which of
+/// them each point is now (ours, Refactor 23c). It lasts as long as the typing.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PointsTyped {
+    before: Vec<Point>,
+    /// For each point now, its place in `before`; `None` for one typed since.
+    now: Vec<Option<usize>>,
+}
+
+impl PointsTyped {
+    /// The points of `engram` as typing in its text begins.
+    pub fn new(engram: &Engram) -> PointsTyped {
+        let before = engram.points().to_vec();
+        let now = (0..before.len()).map(Some).collect();
+        PointsTyped { before, now }
+    }
+}
+
+/// What putting a text into an Engram did.
+#[derive(Debug, Default, PartialEq)]
+pub struct Typed {
+    /// The first thing wrong with a line that sets a property or a point, or with what else a shape
+    /// that is not custom was given; the property keeps its value.
+    pub wrong: Option<String>,
+    /// What renumbering a Path's points did to their names, for the Synapses that name them.
+    pub renumbered: Renumbered,
+}
+
+/// A line of a Path's text that names a point: `P5 = (x, y)`.
+struct PointLine<'a> {
+    /// Which line of the text it is, counted from 0.
+    line: usize,
+    name: &'a str,
+    /// The point of [`PointsTyped`]'s `before` it names, which it may not have.
+    point: usize,
+    value: &'a str,
+}
+
 /// Puts the text `typed` into `engram`: each line that names a property sets it, and `pins` become
 /// those lines, for a shape that is not custom. A custom shape's formula becomes `typed`. A preset's
 /// formula changed in it, and not only taken away, makes the Engram a custom shape made from that
-/// preset, drawn by `typed`.
-/// Returns the first thing wrong with a line that sets a property, or with what else a shape that
-/// is not custom was given; the property keeps its value.
+/// preset, drawn by `typed`. A Path's point lines are its points, in their order, each line the
+/// point of `points` it names.
 pub fn type_text(
     engram: &mut Engram,
-    pins: &mut Vec<String>,
+    (pins, points): (&mut Vec<String>, &mut PointsTyped),
     typed: &str,
     (size, fonts): (VizletSize, &SystemFonts),
-) -> Option<String> {
+) -> Typed {
     let body = body(engram);
+    let is_path = matches!(engram.shape(), Shape::Path(_));
     let mut wrong = None;
     let mut named: Vec<&str> = Vec::new();
     let mut others: Vec<(usize, &str)> = Vec::new();
+    let mut point_lines: Vec<PointLine> = Vec::new();
     for (index, line, halves) in said(typed) {
+        if let Some((name, value)) = halves.filter(|_| is_path)
+            && let Some(point) = path_point(name)
+        {
+            point_lines.push(PointLine {
+                line: index,
+                name,
+                point,
+                value,
+            });
+            continue;
+        }
         let Some((name, value)) = halves.filter(|(name, _)| kind_of(engram, name).is_some()) else {
             others.push((index, line));
             continue;
@@ -524,6 +602,13 @@ pub fn type_text(
             }
             None
         }
+        Body::Points if is_path => others.first().map(|(index, _)| {
+            let next = engram.point_name(point_lines.len());
+            format!(
+                "line {}: a Path is its points: write `{next} = (x, y)`",
+                index + 1
+            )
+        }),
         Body::Points => others.first().map(|(index, _)| {
             format!(
                 "line {}: a Line is its two points: write `End = (x, y)`",
@@ -538,7 +623,82 @@ pub fn type_text(
             )
         }),
     };
-    wrong.or(other)
+    let (wrong_point, renumbered) = match is_path {
+        true => type_points(engram, points, &point_lines, size),
+        false => (None, Renumbered::default()),
+    };
+    Typed {
+        wrong: wrong.or(wrong_point).or(other),
+        renumbered,
+    }
+}
+
+/// Gives a Path the points of `lines`, in their order. A line keeps the point it names, the first
+/// line that names it; any other line that reads as a point is a new one, which stays the same one
+/// while typing goes on. A point whose line does not read stays as it is. With fewer than two points
+/// nothing changes (ours, Refactor 23c).
+fn type_points(
+    engram: &mut Engram,
+    typing: &mut PointsTyped,
+    lines: &[PointLine],
+    size: VizletSize,
+) -> (Option<String>, Renumbered) {
+    let mut wrong = None;
+    let mut taken = vec![false; typing.before.len()];
+    let mut points: Vec<(Option<usize>, &PointLine)> = Vec::new();
+    for line in lines {
+        let was = taken
+            .get_mut(line.point)
+            .filter(|taken| !**taken)
+            .map(|taken| {
+                *taken = true;
+                line.point
+            });
+        // WHY: while a line is being typed there is nothing after its `=` yet.
+        let reads = point_halves(line.value).is_some();
+        if !reads && !line.value.is_empty() {
+            let says = wrong_point(line.name);
+            wrong.get_or_insert(format!("line {}: {says}", line.line + 1));
+        }
+        if reads || was.is_some() {
+            points.push((was, line));
+        }
+    }
+    if points.len() < 2 {
+        let says = "a Path has two points or more: write one on each line, `P1 = (x, y)`";
+        return (wrong.or(Some(says.to_owned())), Renumbered::default());
+    }
+    let now = |was: usize| typing.now.iter().position(|now| *now == Some(was));
+    // WHY: a point typed since typing began is the one typed in the same place among those typed
+    // since, from one key to the next.
+    let mut typed_since = (typing.now.iter().enumerate())
+        .filter(|(_, was)| was.is_none())
+        .map(|(index, _)| index);
+    let placed = points.iter().map(|(was, _)| {
+        let from = match was {
+            Some(was) => now(*was),
+            None => typed_since.next(),
+        };
+        let point = match (from, was) {
+            (Some(from), _) => engram.points()[from].clone(),
+            (None, &Some(was)) => typing.before[was].clone(),
+            (None, None) => Point::new(0.0, 0.0),
+        };
+        (from, point)
+    });
+    let placed: Vec<(Option<usize>, Point)> = placed.collect();
+    let renumbered = engram.set_path_points(placed);
+    typing.now = points.iter().map(|(was, _)| *was).collect();
+    for (index, (_, line)) in points.iter().enumerate() {
+        if line.value.is_empty() || point_halves(line.value).is_none() {
+            continue;
+        }
+        let name = engram.point_name(index);
+        if let Err(error) = set_point_said_as(engram, (&name, line.name, line.value), size) {
+            wrong.get_or_insert(format!("line {}: {error}", line.line + 1));
+        }
+    }
+    (wrong, renumbered)
 }
 
 /// Whether `lines` are those of `formula`, blank ones and spaces at their ends left out.
@@ -754,8 +914,16 @@ mod tests {
         Engram::new("Any", preset, Look::solid(Rgba::WHITE))
     }
 
+    /// `text` typed as one go: typing starts with the Engram as it is.
     fn typed(engram: &mut Engram, pins: &mut Vec<String>, text: &str) -> Option<String> {
-        type_text(engram, pins, text, (SIZE, &SystemFonts::none()))
+        let mut points = PointsTyped::new(engram);
+        type_text(
+            engram,
+            (pins, &mut points),
+            text,
+            (SIZE, &SystemFonts::none()),
+        )
+        .wrong
     }
 
     #[test]
@@ -921,6 +1089,108 @@ mod tests {
             assert!(error.starts_with(says), "{error}");
         }
         assert_eq!(line.number("EndX").unwrap().value, 40.0);
+    }
+
+    #[test]
+    fn an_i_bar_is_made_exact_by_typing_its_points_with_a_clear_message_for_a_mistyped_one() {
+        let mut path = engram("Path");
+        let mut pins = Vec::new();
+        assert_eq!(
+            text(&path, &pins),
+            "P1 = (-30, 10)\nP2 = (0, -10)\nP3 = (30, 10)"
+        );
+        let i_bar = "P1 = (0, 0)\nP2 = (0, VizletHeight / 2)\nP3 = (-10, 100)\nP4 = (10, 100)";
+        assert_eq!(typed(&mut path, &mut pins, i_bar), None);
+        assert_eq!(path.points().len(), 4);
+        assert_eq!(
+            path.number("P2Y").unwrap().formula,
+            Some("VizletHeight / 2")
+        );
+        assert_eq!(path.number("P4X").unwrap().value, 10.0);
+        assert_eq!(text(&path, &pins), i_bar);
+        assert_eq!(
+            check(&path, i_bar, SIZE).results,
+            [(1, "= (0, 100)".to_owned())]
+        );
+
+        let before = path.clone();
+        for (wrong, says) in [
+            (
+                "P1 = (0, 0)\nP2 = (0, \nP3 = (-10, 100)\nP4 = (10, 100)",
+                "line 2: write a point as `P2 = (x, y)`, each a number or a formula",
+            ),
+            (
+                "P1 = (0, 0)\nP2 = 4",
+                "line 2: write a point as `P2 = (x, y)`",
+            ),
+            ("P1 = (0, 0)", "a Path has two points or more"),
+            (
+                "P1 = (0, 0)\nP2 = (1, 1)\nup",
+                "line 3: a Path is its points: write `P3 = (x, y)`",
+            ),
+            ("P1 = (0, Nothing)\nP2 = (1, 1)", "line 1: `P1Y`: "),
+        ] {
+            let mut path = before.clone();
+            let error = typed(&mut path, &mut pins, wrong).unwrap();
+            assert!(error.starts_with(says), "{wrong:?}: {error}");
+        }
+        let mut kept = before.clone();
+        typed(
+            &mut kept,
+            &mut pins,
+            "P1 = (0, 0)\nP2 = (0, \nP3 = (-10, 100)\nP4 = (10, 100)",
+        );
+        assert_eq!(
+            kept, before,
+            "a point whose line does not read stays as it is"
+        );
+    }
+
+    #[test]
+    fn a_paths_line_keeps_its_point_by_the_name_it_had_when_typing_began() {
+        let mut path = engram("Path");
+        path.set_in_synapse("P3", true);
+        let (mut pins, mut points) = (Vec::new(), PointsTyped::new(&path));
+        let fonts = SystemFonts::none();
+        let mut type_in = |path: &mut Engram, text: &str| {
+            type_text(path, (&mut pins, &mut points), text, (SIZE, &fonts))
+        };
+        let names = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            let owned = pairs
+                .iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()));
+            owned.collect()
+        };
+
+        let done = type_in(&mut path, "P1 = (-30, 10)\nP3 = (30, 10)");
+        assert_eq!(done.wrong, None);
+        assert_eq!(done.renumbered.renamed, names(&[("P3", "P2")]));
+        assert_eq!(done.renumbered.gone, ["P2"]);
+        assert!(
+            path.in_synapse("P2") && !path.in_synapse("P3"),
+            "P3's switch went along"
+        );
+
+        let done = type_in(&mut path, "P1 = (-30, 10)\nP3 = (30, 11)");
+        assert!(done.renumbered.is_empty(), "still named P3, it is P2 now");
+        assert_eq!(path.number("P2Y").unwrap().value, 11.0);
+
+        let done = type_in(&mut path, "P1 = (-30, 10)\nP3 = (30, 11)\nP3 = (5, 5)");
+        assert!(
+            done.renumbered.is_empty(),
+            "a name used again is a new point, last"
+        );
+        assert_eq!(path.points().len(), 3);
+        assert_eq!(path.number("P3X").unwrap().value, 5.0);
+
+        let back = "P1 = (-30, 10)\nP2 = (0, -10)\nP3 = (30, 11)\nP3 = (5, 5)";
+        let done = type_in(&mut path, back);
+        assert_eq!(
+            done.renumbered.renamed,
+            names(&[("P2", "P3"), ("P3", "P4")])
+        );
+        assert!(path.in_synapse("P3"), "P3 has its own switch again");
+        assert_eq!(path.points().len(), 4);
     }
 
     #[test]

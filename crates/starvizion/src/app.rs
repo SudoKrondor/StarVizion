@@ -2238,6 +2238,228 @@ mod tests {
         assert_eq!(open.count(), 1, "Edit again goes to the open tab");
     }
 
+    /// Where the handle of the point at `index` of `engram` is in its tab's preview.
+    fn handle(bench: &Bench, engram: EngramId, index: usize) -> Pos2 {
+        use crate::graph_editor::point_handles;
+        let preview = engram_editor::preview_id(engram_editor::editor_id(engram));
+        on_screen(bench, point_handles::handle_id(preview, index))
+    }
+
+    /// A click of `button` at `at` with `modifiers` held.
+    fn click_with(bench: &mut Bench, at: Pos2, button: PointerButton, modifiers: Modifiers) {
+        // WHY: a click just before would make this the second of a double-click.
+        bench.time += 1.0;
+        bench.frame(vec![
+            Event::PointerMoved(at),
+            Event::ModifiersChanged(modifiers),
+        ]);
+        for pressed in [true, false] {
+            bench.frame(vec![Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers,
+            }]);
+        }
+        bench.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    /// The Engram in its tab, made a Path by its tile.
+    fn a_path_in_its_tab(bench: &mut Bench) -> (VizletId, EngramId) {
+        let (id, engram) = an_engram_through_two_synapses(bench);
+        bench.click("Edit");
+        let path = on_screen(bench, engram_editor::tile_id("Path"));
+        click_at(bench, path);
+        (id, engram)
+    }
+
+    /// Puts `text` in place of all of the StarCalc area's of `engram`, as a paste does.
+    fn paste_into_starcalc(bench: &mut Bench, engram: EngramId, text: &str) {
+        use crate::starcalc_area;
+        let area = engram_editor::starcalc_id(engram_editor::editor_id(engram));
+        let field = on_screen(bench, starcalc_area::field_id(area));
+        click_at(bench, field);
+        bench.press(Modifiers::COMMAND, Key::A);
+        bench.frame(vec![Event::Paste(text.to_owned())]);
+        bench.frame(Vec::new());
+    }
+
+    #[test]
+    fn an_i_bar_is_drawn_as_one_path_by_placing_points_then_made_exact_by_typing() {
+        use starvizion_model::Point;
+        let mut bench = Bench::new("engram-points");
+        let (id, engram) = a_path_in_its_tab(&mut bench);
+        let engram_now = |bench: &Bench| bench.app.library.engram(engram).unwrap().clone();
+        let points_now = |bench: &Bench| engram_now(bench).points().to_vec();
+        assert_eq!(engram_now(&bench).preset(), "Path");
+        let first = {
+            let library = &mut bench.app.library;
+            let mut path = library.engram(engram).unwrap().clone();
+            path.set_in_synapse("P3", true);
+            library.insert_engram(path);
+            let graph = &library.vizlet(id).unwrap().graph;
+            let first = graph.nodes().iter().find_map(|node| match node.kind {
+                NodeKind::Synapse(synapse) => Some(synapse),
+                _ => None,
+            });
+            let mut synapse = library.synapse(first.unwrap()).unwrap().clone();
+            synapse.slots.set_setting("P3X", "engram.P3X + 1");
+            library.insert_synapse(synapse.clone());
+            synapse.id()
+        };
+        let slots = |bench: &Bench| {
+            bench
+                .app
+                .library
+                .synapse(first)
+                .unwrap()
+                .slots
+                .settings
+                .clone()
+        };
+        bench.frame(Vec::new());
+        let was = points_now(&bench);
+
+        let end = handle(&bench, engram, 2) + vec2(40.0, 0.0);
+        click_with(&mut bench, end, PointerButton::Primary, Modifiers::NONE);
+        let points = points_now(&bench);
+        assert_eq!(points.len(), 4, "a plain click adds a point at the end");
+        assert!(points[3].x.value() > was[2].x.value());
+        assert_eq!(points[3].y.value(), was[2].y.value());
+
+        let between = handle(&bench, engram, 0).lerp(handle(&bench, engram, 1), 0.5);
+        click_with(&mut bench, between, PointerButton::Primary, Modifiers::CTRL);
+        let points = points_now(&bench);
+        assert_eq!(points.len(), 5, "Ctrl+click on an edge puts one in");
+        assert_eq!(points[1], Point::new(-15.0, 0.0), "between its two ends");
+        assert_eq!((&points[2], &points[3]), (&was[1], &was[2]));
+        assert!(
+            engram_now(&bench).in_synapse("P4"),
+            "P3 is P4 now, with its switch"
+        );
+        let slot = &slots(&bench)[0];
+        assert_eq!(
+            (slot.name.as_str(), slot.formula.as_str()),
+            ("P4X", "engram.P4X + 1")
+        );
+
+        let from = handle(&bench, engram, 0);
+        let to = from + vec2(-30.0, -30.0);
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.button(from, true);
+        for step in [0.3, 0.7, 1.0] {
+            bench.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+        }
+        bench.button(to, false);
+        bench.frame(Vec::new());
+        let dragged = points_now(&bench);
+        assert!(dragged[0].x.value() < was[0].x.value() && dragged[0].y.value() < was[0].y.value());
+        assert_eq!(&dragged[1..], &points[1..], "the others stay");
+
+        let last = handle(&bench, engram, 4);
+        click_with(&mut bench, last, PointerButton::Secondary, Modifiers::NONE);
+        assert_eq!(points_now(&bench).len(), 4, "a right-click takes one away");
+        assert_eq!(
+            slots(&bench)[0].name,
+            "P4X",
+            "those before it keep their names"
+        );
+
+        let i_bar = "P1 = (-10, -50)\nP2 = (10, -50)\nP3 = (0, -50)\nP4 = (0, VizletHeight / 4)\nP5 = (-10, 50)\nP6 = (10, 50)";
+        paste_into_starcalc(&mut bench, engram, i_bar);
+        let exact = engram_now(&bench);
+        assert_eq!(exact.points().len(), 6);
+        assert_eq!(
+            exact.number("P4Y").unwrap().formula,
+            Some("VizletHeight / 4")
+        );
+        assert_eq!(exact.number("P6X").unwrap().value, 10.0);
+        assert!(exact.in_synapse("P4"), "P4 kept its switch");
+        assert_eq!(slots(&bench)[0].name, "P4X");
+
+        bench.press(Modifiers::NONE, Key::Escape);
+        bench.undo();
+        assert_eq!(points_now(&bench).len(), 4, "the typing is one Undo step");
+    }
+
+    #[test]
+    fn a_mistyped_point_says_how_to_write_one_and_a_flower_is_a_filled_closed_outline() {
+        use starvizion_render::Primitive;
+        let mut bench = Bench::new("engram-flower");
+        let (id, engram) = a_path_in_its_tab(&mut bench);
+        paste_into_starcalc(&mut bench, engram, "P1 = (0, 0)\nP2 = (10, \nP3 = (30, 10)");
+        assert!(
+            bench.has_text("line 2: write a point as `P2 = (x, y)`, each a number or a formula"),
+            "{:?}",
+            bench.texts
+        );
+
+        let petals: Vec<String> = (0..12)
+            .map(|step| {
+                let angle = f64::from(step) * std::f64::consts::PI / 6.0;
+                let radius = if step % 2 == 0 { 40.0 } else { 15.0 };
+                let (x, y) = (angle.cos() * radius, angle.sin() * radius);
+                format!("P{} = ({:.0}, {:.0})", step + 1, x, y)
+            })
+            .collect();
+        let flower = format!("Closed = true\n\n{}", petals.join("\n"));
+        paste_into_starcalc(&mut bench, engram, &flower);
+        let path = bench.app.library.engram(engram).unwrap().clone();
+        assert_eq!(path.points().len(), 12);
+        assert!(path.look.fill);
+        let picture = bench.app.runtime.picture(id).unwrap();
+        for layer in &picture.layers {
+            let Primitive::Figure { figure } = &layer.primitive else {
+                panic!("a Path is a figure");
+            };
+            assert!(
+                layer.filled && figure.inside.is_some(),
+                "filled inside its outline"
+            );
+        }
+    }
+
+    #[test]
+    fn a_switch_turned_off_in_the_engrams_tab_takes_its_row_off_the_synapses() {
+        let mut bench = Bench::new("engram-switch");
+        let (id, engram) = an_engram_through_two_synapses(&mut bench);
+        let synapses: Vec<_> = {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            let kinds = graph.nodes().iter().map(|node| &node.kind);
+            kinds
+                .filter_map(|kind| match *kind {
+                    NodeKind::Synapse(synapse) => Some(synapse),
+                    _ => None,
+                })
+                .collect()
+        };
+        for &synapse in &synapses {
+            let library = &mut bench.app.library;
+            let mut with = library.synapse(synapse).unwrap().clone();
+            with.slots.set_formula("Colour", Some("#FF0000"));
+            library.insert_synapse(with);
+        }
+        bench.click("Edit");
+        let engram_now = bench.app.library.engram(engram).unwrap().clone();
+        // WHY: the node's grid takes its widths in the frame after it is first drawn.
+        bench.frame(Vec::new());
+        let switch = engram_rows::switch_id(&engram_now, Place::Editor, "Colour");
+        let switch = on_screen(&bench, switch);
+        click_with(&mut bench, switch, PointerButton::Primary, Modifiers::NONE);
+        assert!(
+            !bench
+                .app
+                .library
+                .engram(engram)
+                .unwrap()
+                .in_synapse("Colour")
+        );
+        for synapse in synapses {
+            let slots = &bench.app.library.synapse(synapse).unwrap().slots;
+            assert_eq!(slots.color, None, "its formula went, as on the graph");
+        }
+    }
+
     #[test]
     fn the_preview_window_can_be_made_tall_or_wide_and_input_sources_opens_above_the_shapes() {
         let mut bench = Bench::new("engram-preview");

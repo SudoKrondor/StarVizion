@@ -10,7 +10,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::point::{self, Coordinate, Point};
+use crate::point::{self, Coordinate, Point, Renumbered};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
@@ -807,6 +807,42 @@ impl Engram {
         self.settings.retain(|setting| setting.name != name);
         self.in_synapse.remove(name);
         true
+    }
+
+    /// Gives a Path the points `points`, each with the place in [`Engram::points`] of the point it
+    /// was before, or `None` for a new one (Refactor 23c). A point that was one keeps its In Synapse
+    /// switch under its new name; the switches of the points that went go with them. Returns what that
+    /// did to their names. Nothing happens on another shape.
+    pub fn set_path_points(&mut self, points: Vec<(Option<usize>, Point)>) -> Renumbered {
+        let Shape::Path(path) = &mut self.shape else {
+            return Renumbered::default();
+        };
+        let before = path.points.len();
+        let mut renumbered = Renumbered::default();
+        let mut switches: BTreeSet<String> = (self.in_synapse.iter())
+            .filter(|name| point::path_point(name).is_none())
+            .cloned()
+            .collect();
+        for (now, (was, _)) in points.iter().enumerate() {
+            let Some(was) = was.filter(|was| *was < before) else {
+                continue;
+            };
+            let (old, new) = (point::path_point_name(was), point::path_point_name(now));
+            if self.in_synapse.contains(&old) {
+                switches.insert(new.clone());
+            }
+            if old != new {
+                renumbered.renamed.push((old, new));
+            }
+        }
+        let kept: BTreeSet<usize> = points.iter().filter_map(|(was, _)| *was).collect();
+        renumbered.gone = (0..before)
+            .filter(|was| !kept.contains(was))
+            .map(point::path_point_name)
+            .collect();
+        path.points = points.into_iter().map(|(_, point)| point).collect();
+        self.in_synapse = switches;
+        renumbered
     }
 
     /// What a Line Engram has besides its settings.
@@ -1607,6 +1643,55 @@ mod tests {
             settings[2].set_formula("VizletWidth"),
             Err(SettingError::WrongType { .. })
         ));
+    }
+
+    #[test]
+    fn a_paths_points_are_renumbered_with_their_switches() {
+        let look = Look::solid(Rgba::WHITE);
+        let mut path = Engram::new("Zigzag", Preset::named("Path").unwrap(), look);
+        path.set_in_synapse("P2", true);
+        path.set_in_synapse("P3", true);
+        let old = path.points().to_vec();
+        let new = Point::new(1.0, 2.0);
+        let renumbered = path.set_path_points(vec![
+            (Some(0), old[0].clone()),
+            (None, new.clone()),
+            (Some(2), old[2].clone()),
+        ]);
+        let names = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            let owned = pairs
+                .iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()));
+            owned.collect()
+        };
+        assert_eq!(renumbered.renamed, names(&[]), "P3 stays P3");
+        assert_eq!(renumbered.gone, ["P2"]);
+        assert_eq!(path.points(), [old[0].clone(), new, old[2].clone()]);
+        assert!(
+            path.in_synapse("P3") && !path.in_synapse("P2"),
+            "a new P2 is off"
+        );
+        assert!(path.in_synapse("Colour"), "other switches stay");
+
+        let renumbered = path.set_path_points(vec![
+            (None, Point::new(5.0, 5.0)),
+            (Some(0), old[0].clone()),
+            (Some(2), old[2].clone()),
+        ]);
+        assert_eq!(renumbered.renamed, names(&[("P1", "P2")]));
+        assert_eq!(renumbered.gone, ["P2"]);
+        assert!(path.in_synapse("P3"));
+
+        let mut line = Engram::new(
+            "Rule",
+            Preset::named("Line").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        assert!(
+            line.set_path_points(Vec::new()).is_empty(),
+            "a Line keeps its two"
+        );
+        assert_eq!(line.points().len(), 2);
     }
 
     #[test]

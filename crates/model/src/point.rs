@@ -19,6 +19,23 @@ pub struct Coordinate {
     pub(crate) formula: Option<String>,
 }
 
+/// What renumbering a Path's points did to their names (Refactor 23c), for the Synapses that
+/// name them: `P5` and `P6`, not their coordinates.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Renumbered {
+    /// Each point that moved: its name before, then its name now. They change all at once.
+    pub renamed: Vec<(String, String)>,
+    /// The names of the points that went, as they were called before.
+    pub gone: Vec<String>,
+}
+
+impl Renumbered {
+    /// Whether no point moved or went.
+    pub fn is_empty(&self) -> bool {
+        self.renamed.is_empty() && self.gone.is_empty()
+    }
+}
+
 /// The names of a Line's two points.
 const LINE_POINTS: [&str; 2] = ["Start", "End"];
 
@@ -65,8 +82,9 @@ pub(crate) fn line_point(name: &str) -> Option<usize> {
     LINE_POINTS.iter().position(|point| *point == name)
 }
 
-/// Which of a Path's points is called `name`, if it has that many.
-pub(crate) fn path_point(name: &str) -> Option<usize> {
+/// Which of a Path's points is called `name`, counted from 0: `P1` is the first. Whether the Path
+/// has that many is not looked at.
+pub fn path_point(name: &str) -> Option<usize> {
     let digits = name.strip_prefix('P')?;
     // WHY: `P05` and `P+5` would otherwise be more names for the point `P5`.
     if digits.starts_with('0') || !digits.bytes().all(|digit| digit.is_ascii_digit()) {

@@ -10,7 +10,7 @@ use starvizion_model::{
     DeviceIdentity, DeviceNode, FormerDevice, Graph, Library, NodeId, NodeKind, OldSignal, PinId,
     Port, SignalKind, Slots, Synapse, Vizlet,
 };
-use starvizion_starcalc::{self as starcalc, Context};
+use starvizion_starcalc::{self as starcalc, Context, FieldOwner};
 
 use crate::devices::{Devices, piece_name};
 use crate::synapse_check::{formula_name, numbered_name};
@@ -209,8 +209,24 @@ pub fn rename_in_formulas(synapse: &mut Synapse, renames: &[(&str, &str)]) {
     if renames.is_empty() {
         return;
     }
+    each_formula(synapse, |text| starcalc::rename_names(text, renames));
+}
+
+/// Renames what every formula of `synapse` reads of its Engrams, `engram.P5X`, as
+/// [`rename_in_formulas`] renames names (Refactor 23c).
+pub fn rename_engram_fields(synapse: &mut Synapse, renames: &[(&str, &str)]) {
+    if renames.is_empty() {
+        return;
+    }
+    each_formula(synapse, |text| {
+        starcalc::rename_fields(text, FieldOwner::Engram, renames)
+    });
+}
+
+/// Puts what `renamed` gives in place of each formula of `synapse` it gives something for.
+fn each_formula(synapse: &mut Synapse, renamed: impl Fn(&str) -> Option<String>) {
     let apply = |text: &mut String| {
-        if let Some(new) = starcalc::rename_names(text, renames) {
+        if let Some(new) = renamed(text) {
             *text = new;
         }
     };
