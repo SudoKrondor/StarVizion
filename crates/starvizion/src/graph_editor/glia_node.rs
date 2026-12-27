@@ -1,5 +1,5 @@
-//! A Glia's node (D70): its piece at the top right, then its groups OPACITY AND BLENDING and DROP
-//! SHADOW, which fold. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
+//! A Glia's node (D70): its piece at the top right, then its groups OPACITY AND BLENDING, DROP
+//! SHADOW and GRADIENT, which fold. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
 //! at once. Also what happens to a Glia dropped where it does not go; one dropped on a Synapse that
 //! has one asks [`SecondOne`](super::second_one::SecondOne).
 //!
@@ -64,7 +64,7 @@ impl Viewer<'_> {
 
     fn glia_sections(&mut self, ui: &mut Ui, node: NodeId, glia: &mut Glia) {
         let rows = GliaRows::new(glia, Place::Node);
-        for section in [Section::Blending, Section::Shadow] {
+        for section in [Section::Blending, Section::Shadow, Section::Gradient] {
             let folded = (self.graph.node(node)).is_some_and(|node| node.folded.contains(&section));
             let note = if folded && glia_rows::has_rows(glia, section) {
                 " (in Synapse)"
@@ -76,6 +76,7 @@ impl Viewer<'_> {
             }
             match section {
                 Section::Shadow => rows.shadow(ui, glia),
+                Section::Gradient => rows.gradient(ui, glia),
                 _ => rows.blending(ui, glia),
             }
         }
@@ -139,13 +140,15 @@ pub(super) fn plug(graph: &mut Graph, library: &Library, from: Endpoint, synapse
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Id, Key, LayerId, Order, Pos2};
-    use starvizion_model::{GraphPosition, Port};
+    use starvizion_model::{GraphPosition, Port, StopAt};
 
     use super::super::second_one::{SecondOne, question_id};
     use super::super::tests::Bench;
     use super::super::{NewNode, add_node};
     use super::*;
+    use crate::colour_picker;
     use crate::glia_rows::ids;
+    use crate::gradient_bar;
     use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow};
 
     /// A graph with a Synapse, a circle on it and one Glia on it, and a second Glia beside it.
@@ -434,5 +437,88 @@ mod tests {
         let synapse = plugged.bench.library.synapse(id).unwrap();
         assert_eq!(synapse.slots.formula("ShadowAlpha"), None);
         assert_eq!(synapse.slots.formula("ShadowX"), Some("4"));
+    }
+
+    /// A bench with the first Glia's GRADIENT open and nothing else on it.
+    fn with_the_bar() -> Plugged {
+        let mut plugged = Plugged::new();
+        let graph = &mut plugged.bench.document.vizlet.graph;
+        for section in [Section::Blending, Section::Shadow, Section::Gradient] {
+            graph.toggle_section(plugged.first, section).unwrap();
+        }
+        for _ in 0..4 {
+            plugged.bench.frame(Vec::new());
+        }
+        plugged
+    }
+
+    /// The places of the first Glia's stops between the ends, in the order they were added.
+    fn middle_stops(plugged: &Plugged) -> Vec<f64> {
+        let stops = plugged.glia(plugged.first).gradient;
+        let middle = stops
+            .stops()
+            .filter(|(at, _)| matches!(at, StopAt::Middle(_)));
+        middle.map(|(_, stop)| stop.position).collect()
+    }
+
+    #[test]
+    fn a_click_on_the_bar_adds_a_stop_and_a_drag_moves_one_past_another_or_off_the_bar() {
+        let mut plugged = with_the_bar();
+        let glia = plugged.glia(plugged.first);
+        let bar = ids::gradient_bar(&glia, Place::Node);
+        assert_eq!(middle_stops(&plugged), [0.3, 0.65]);
+
+        plugged.click(bar);
+        let added = middle_stops(&plugged);
+        assert_eq!(added.len(), 3);
+        assert!((added[2] - 0.5).abs() < 0.01, "in the middle: {added:?}");
+
+        let stop = |index| gradient_bar::ids::stop(bar, StopAt::Middle(index));
+        let (first, second) = (plugged.at(stop(0)), plugged.at(stop(1)));
+        let beyond = second + vec2(second.x - first.x, 0.0) * 0.5;
+        plugged.bench.drag(first, beyond);
+        plugged.bench.frame(Vec::new());
+        let moved = middle_stops(&plugged);
+        assert!((moved[0] - 0.825).abs() < 0.03, "{moved:?}");
+        assert_eq!(moved[1..], added[1..], "the others stay");
+
+        let from = plugged.at(stop(1));
+        plugged.bench.drag(from, from + vec2(0.0, 90.0));
+        plugged.bench.frame(Vec::new());
+        assert_eq!(middle_stops(&plugged), [moved[0], moved[2]]);
+
+        let start = plugged.at(gradient_bar::ids::stop(bar, StopAt::Start));
+        plugged.bench.drag(start, start + vec2(40.0, 90.0));
+        plugged.bench.frame(Vec::new());
+        let gradient = plugged.glia(plugged.first).gradient;
+        assert_eq!(gradient.in_order()[0].position, 0.0);
+        assert_eq!(gradient.in_order().len(), 4);
+    }
+
+    #[test]
+    fn a_click_on_a_stop_opens_the_colour_picker_for_that_stop() {
+        let mut plugged = with_the_bar();
+        let glia = plugged.glia(plugged.first);
+        let bar = ids::gradient_bar(&glia, Place::Node);
+        for at in [StopAt::Start, StopAt::Middle(1), StopAt::End] {
+            let stop = gradient_bar::ids::stop(bar, at);
+            plugged.click(stop);
+            assert!(colour_picker::is_open_for(&plugged.bench.context, stop));
+            plugged.bench.press(Key::Escape);
+            plugged.bench.frame(Vec::new());
+            assert!(!colour_picker::is_open_for(&plugged.bench.context, stop));
+        }
+        assert_eq!(plugged.glia(plugged.first), glia, "nothing until OK");
+    }
+
+    #[test]
+    fn the_amount_is_typed_in_its_box() {
+        let mut plugged = with_the_bar();
+        let glia = plugged.glia(plugged.first);
+        plugged.click(ids::gradient_number(&glia, Place::Node, "Amount"));
+        plugged.bench.type_text("60");
+        plugged.bench.press(Key::Enter);
+        plugged.bench.frame(Vec::new());
+        assert_eq!(plugged.glia(plugged.first).gradient.amount, 0.6);
     }
 }

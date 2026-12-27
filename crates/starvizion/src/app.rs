@@ -2815,7 +2815,7 @@ mod tests {
     }
 
     #[test]
-    fn a_glias_shadow_its_switches_and_its_colour_are_undone_and_redone() {
+    fn a_glias_shadow_its_switches_its_colour_and_its_gradient_are_undone_and_redone() {
         let mut bench = Bench::new("undo-glia-shadow");
         let id = bench.vizlet();
         bench.click("+ Glia");
@@ -2830,6 +2830,8 @@ mod tests {
         after.set_in_synapse("ShadowColour", true);
         after.shadow_x = -4.0;
         after.shadow_colour = Rgba::opaque(0, 0, 0xFF);
+        after.gradient.amount = 1.0;
+        after.gradient.add_stop(0.5);
         bench.app.gestures.single();
         bench.app.library.insert_glia(after.clone());
         bench

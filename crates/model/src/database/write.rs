@@ -8,9 +8,9 @@ use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_TEXT, Glia,
-    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Paint,
-    Part, PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock,
-    Synapse, Vizlet, VizletId, WholeVizlet,
+    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part,
+    PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, Synapse,
+    Vizlet, VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -646,10 +646,6 @@ impl Place<'_> {
     fn engram(&self, engram: &Engram) -> Written {
         let (item, node) = (self.item, self.node);
         let look = &engram.look;
-        let colour = match &look.color {
-            Paint::Solid(colour) => Some(colour.to_string()),
-            Paint::Gradient(_) => None,
-        };
         let line = match engram.shape() {
             Shape::Line(line) => Some(line),
             _ => None,
@@ -680,7 +676,7 @@ impl Place<'_> {
                 engram.made_from().unwrap_or(engram.preset()),
                 look.fill,
                 look.outline_thickness,
-                colour,
+                look.color.to_string(),
                 look.shown,
                 look.glow,
                 look.glow_color.to_string(),
@@ -776,10 +772,12 @@ impl Place<'_> {
     }
 
     fn glia(&self, glia: &Glia) -> Written {
+        let gradient = &glia.gradient;
         self.execute(
             "INSERT INTO glias \
-             (item_id, node, opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (item_id, node, opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
+              gradient_amount, gradient_kind, gradient_angle, gradient_start, gradient_end) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 self.item,
                 self.node,
@@ -788,8 +786,26 @@ impl Place<'_> {
                 glia.shadow_x,
                 glia.shadow_y,
                 glia.shadow_colour.to_string(),
+                gradient.amount,
+                gradient.kind.word(),
+                gradient.angle,
+                gradient.start.to_string(),
+                gradient.end.to_string(),
             ],
         )?;
+        for (position, stop) in gradient.middle.iter().enumerate() {
+            self.execute(
+                "INSERT INTO glia_gradient_stops (item_id, node, position, at, colour) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    self.item,
+                    self.node,
+                    position,
+                    stop.position,
+                    stop.color.to_string()
+                ],
+            )?;
+        }
         for property in glia.properties_in_synapse() {
             self.execute(
                 "INSERT INTO glia_in_synapse (item_id, node, property) VALUES (?1, ?2, ?3)",
@@ -799,7 +815,7 @@ impl Place<'_> {
         Ok(())
     }
 
-    /// The points of a Line or a Path, and the stops of a gradient.
+    /// The points of a Line or a Path.
     fn engram_lists(&self, engram: &Engram) -> Written {
         for (at, point) in engram.points().iter().enumerate() {
             // WHY: a Line's points have none.
@@ -818,22 +834,6 @@ impl Place<'_> {
                     point.y.formula(),
                     join.bend,
                     join.after_break,
-                ],
-            )?;
-        }
-        let Paint::Gradient(gradient) = &engram.look.color else {
-            return Ok(());
-        };
-        for (at, stop) in gradient.stops().iter().enumerate() {
-            self.execute(
-                "INSERT INTO engram_gradient_stops (item_id, node, position, at, colour) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    self.item,
-                    self.node,
-                    at,
-                    stop.position,
-                    stop.color.to_string()
                 ],
             )?;
         }

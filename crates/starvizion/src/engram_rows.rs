@@ -13,7 +13,7 @@ use starvizion_model::{
     EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
-    FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Paint, Setting, SettingValue, Shape,
+    FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Setting, SettingValue, Shape,
     ShapeKind, Size, Text, TextAlignment, TextGrowth, point_of_coordinate,
 };
 
@@ -193,7 +193,9 @@ impl EngramRows<'_> {
                 ui.label("Fill");
                 ui.checkbox(&mut look.fill, "");
                 switches.end_row(ui, FIELD_FILL);
-                self.fill_colour(ui, &mut look.color, switches);
+                ui.label("Fill colour");
+                colour_picker::button(ui, &mut look.color, Alpha::OwnBox);
+                switches.end_row(ui, FIELD_COLOUR);
                 let whole = Numbers::fraction();
                 self.number_row(ui, "Fill alpha", &mut look.fill_alpha, &whole);
                 switches.end_row(ui, FIELD_FILL_ALPHA);
@@ -652,17 +654,13 @@ impl EngramRows<'_> {
     /// The outline's colour: the fill's until another is picked, and again with "same as fill".
     fn outline_colour(&self, ui: &mut Ui, look: &mut Look) {
         ui.label("Outline colour");
-        let fill = match &look.color {
-            Paint::Solid(color) => *color,
-            Paint::Gradient(gradient) => gradient.stops()[0].color,
-        };
         // WHY: a node is narrower than the panel.
         let same = match self.place {
             Place::Node => "as fill",
             Place::Panel | Place::Editor => "same as fill",
         };
         ui.horizontal(|ui| {
-            let mut color = look.outline_color.unwrap_or(fill);
+            let mut color = look.outline_color.unwrap_or(look.color);
             if colour_picker::button(ui, &mut color, Alpha::OwnBox) {
                 look.outline_color = Some(color);
             }
@@ -808,34 +806,6 @@ impl EngramRows<'_> {
                 }
             }
         });
-    }
-
-    /// The fill's colour, or a gradient's stop colours, which only the panel has.
-    fn fill_colour(&self, ui: &mut Ui, paint: &mut Paint, switches: &mut Switches) {
-        match paint {
-            Paint::Solid(color) => {
-                ui.label("Fill colour");
-                colour_picker::button(ui, color, Alpha::OwnBox);
-                switches.end_row(ui, FIELD_COLOUR);
-            }
-            Paint::Gradient(_) if self.place == Place::Node => {
-                ui.label("Fill colour");
-                ui.weak("gradient");
-                switches.end_row(ui, FIELD_COLOUR);
-            }
-            Paint::Gradient(gradient) => {
-                for (index, color) in gradient.colors_mut().enumerate() {
-                    ui.label(format!("Stop {}", index + 1));
-                    ui.push_id(("stop", index), |ui| {
-                        colour_picker::see_through_button(ui, color)
-                    });
-                    if index == 0 {
-                        switches.show(ui, FIELD_COLOUR);
-                    }
-                    ui.end_row();
-                }
-            }
-        }
     }
 }
 

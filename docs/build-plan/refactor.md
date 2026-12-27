@@ -202,6 +202,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/kinesis.rs`, `glia.rs`, `database/upgrades/0022__effects_by_value.sql` | Effects start at no effect; `Kinesis::leave_same_way`; a switch waits for no other. `Graph` folds a new Glia's groups | 17a |
 | `crates/starvizion/src/effects.rs`, `synapse_step.rs` | `Effects::of` goes by the values; `Effects::over`: the later Synapse's effects, and what goes through from the earlier one; the same for the shadow | 17a |
 | `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `PropertyRow::only_here`, `set_only_here`: a plain value on a Kinesis's or Glia's row, for that Synapse only, with its × | 17a |
+| `crates/model/src/gradient.rs`, `glia.rs`, `database/upgrades/0023__glia_gradient.sql` | `Gradient`, `GradientStop`, `GradientKind`, `StopAt`: the Glia's gradient, its middle stops in the order they were added; `Look::color` is one colour | 17b |
+| `crates/starvizion/src/gradient_bar.rs`, `glia_rows.rs` | The bar with its stops; `GliaRows::gradient`; `colour_picker::pick`, the picker for anything drawn | 17b |
+| `crates/render/src/gradient.rs`, `layer.rs` | Linear at any angle, radial, and on words (`apply_to_words`) | 17b |
+| `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `DrawnEngram::gradient`: the one nearest the NeuroNode; `paint` mixes it into the drawing's colour by its amount | 17b |
 
 ## Open questions
 
@@ -250,6 +254,32 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 17b built. Krondor approved the sources, four places where the docs disagreed, and six picks. fmt, clippy and all
+  tests pass. Nobody has looked at it on a screen.
+  - **Tell Alan before starting this build:** the database is upgraded (0023), and an older build cannot open it afterwards.
+  - Decided: "How the gradient on the Glia is built" under [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse), all **(ours)** for Alan to change;
+    `ui-layout.md`, `vizlet-and-node-system.md`, `signals-and-synapses.md` and `starcalc-expression-engine.md` follow it.
+  - "Done when", by tests: added, moved past another and removed on the bar (`glia_node.rs`: `a_click_on_the_bar_adds_a_stop_…`), the picker
+    for a stop (`a_click_on_a_stop_opens_…`), with nothing switched on (`runtime.rs`: `a_glias_gradient_shows_…`), an outline
+    (`vizlet_picture.rs`: `an_outline_has_the_gradient_…`), words (`layer.rs`: `words_are_in_the_gradient_…`). A line has no test of its
+    own: it goes the way of a fill.
+  - "Must keep working", how each was checked: left to right as before, by a test of a whole layer written and passed on the old code
+    first (`layer.rs`: `a_gradient_goes_over_the_fill_…`); an Engram's one colour, by the tests there were.
+  - **The ways to play, not checked yet:** Linux and OBS (Krondor), Windows, OBS and VR (Alan).
+  - **Removed tests,** of the Engram's gradient: `a_gradient_has_two_to_five_stops_…` (`engram.rs`),
+    `a_gradient_stays_with_an_axis_…` (`runtime.rs`), `reading_a_gradient_colour_…` (`crates/starcalc/src/synapse.rs`).
+    **Changed:** `a_gradient_keeps_its_stops` became `a_gradient_is_mixed_into_the_own_colour_…` (`vizlet_picture.rs`); the no-allocation
+    test and the saved Engram of the model's tests have no gradient; the tests of `gradient.rs` and of a new Glia's folds follow the new
+    types; the scripts in `tests/database.rs` also take 0023 back.
+  - **Known limit:** radial is the dearest to draw. In a release build here, 100 copies took about 10 ms a redraw at 120 px across and
+    34 ms at 600 px; linear took 2 to 4 ms.
+  - **For slice 17c:** `StopAt::Middle` is a place in the list, so it shifts when an earlier stop is removed: a name in formulas needs a
+    lasting number for each stop, saved in `glia_gradient_stops`. `Gradient::in_order` already draws a stop past another in its
+    place. The chain is in `synapse_step.rs`, beside the shadow's; there the switch must count at Amount 0 too. `gradient_bar::show` takes
+    any `Gradient`, so the Synapse can use it.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the bar in each theme, on a narrow node and zoomed; dragging a stop, and one
+    Undo taking it back; a see-through stop; both types on a big shape and on words, looking for fine lines where it is cut.
 
 - 2026-12-27, slice 17a built. Krondor approved the sources and five picks. fmt, clippy and all tests pass. Nobody has looked at it
   on a screen.
@@ -1778,7 +1808,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** a shadow or a Wave set on its node shows as soon as the node is plugged in, with no switch on; a new Glia and a new Kinesis change nothing; a number changed on a row leaves the node's own and another Synapse's alone; in a chain the later Synapse's shadow shows, and the earlier one's if the later has none, but not when the later's is In Synapse and driven to 0; the same for a Wave.
 **Depends on:** 11, 12, 15.
 
-#### 17b. Gradient on the Glia: **next**
+#### 17b. Gradient on the Glia: **built** 2026-12-27, to be checked by hand
 
 **Today:** on the Engram, five stops at most, and no screen can make one.
 **Produces:** the GRADIENT group with its bar as in 1.4, linear and radial, any number of stops, angle and amount, drawn on shapes, lines and words; the Engram's gradient removed.
@@ -1787,7 +1817,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** stops can be added, moved, removed and coloured on the bar, and the gradient shows on a shape, a line, an outline that is "same as fill" and words, with nothing switched on.
 **Depends on:** 17a.
 
-#### 17c. The gradient in the Synapse: todo
+#### 17c. The gradient in the Synapse: **next**
 
 **Produces:** one In Synapse switch for the whole gradient; on, its bar on the Synapse, folded into one group, starting as the Glia's; each stop's colour and place, the type, the angle and the amount changed there by hand, with a Signal or with a formula; a name for each stop in formulas that stays when another is added or removed.
 **Must keep working:** The gradient of 17b with the switch off. What is not changed in the Synapse follows the Glia. The Multiplier box and the other rows.

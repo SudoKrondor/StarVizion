@@ -333,7 +333,7 @@ pub struct Look {
     /// Whether areas are filled. Lines and words are drawn either way.
     pub fill: bool,
     /// The fill's, and that of lines and words.
-    pub color: Paint,
+    pub color: Rgba,
     /// 0.0 (invisible) to 1.0, on top of `color`'s own alpha.
     pub fill_alpha: f64,
     /// Whether the edge of areas is drawn, over the fill.
@@ -383,41 +383,6 @@ pub enum OutlineStyle {
     Solid,
     Dashed,
     Dotted,
-}
-
-/// A single colour, or a gradient across the shape. A Synapse never changes a gradient, though
-/// its Colour slot can replace it with a plain colour (D33).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Paint {
-    Solid(Rgba),
-    Gradient(Gradient),
-}
-
-/// A gradient across the shape, left to right: a start stop at 0, an end stop at 1 and up to 3
-/// stops between, in order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<GradientStop>", into = "Vec<GradientStop>")]
-pub struct Gradient {
-    stops: Vec<GradientStop>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct GradientStop {
-    /// 0.0 (left) to 1.0 (right).
-    pub position: f64,
-    pub color: Rgba,
-}
-
-/// Why a list of stops is not a [`Gradient`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GradientError {
-    /// Fewer than 2 or more than [`Gradient::MAX_STOPS`].
-    StopCount(usize),
-    /// The first stop is not at 0 or the last not at 1.
-    Ends,
-    /// A stop lies before the one ahead of it.
-    OutOfOrder,
 }
 
 impl Engram {
@@ -1190,7 +1155,7 @@ impl Look {
     pub fn solid(color: Rgba) -> Look {
         Look {
             fill: true,
-            color: Paint::Solid(color),
+            color,
             fill_alpha: 1.0,
             outline: false,
             outline_thickness: 2.0,
@@ -1206,41 +1171,6 @@ impl Look {
             edge_line: 0.0,
             edge_color: Rgba::BLACK,
         }
-    }
-}
-
-impl Gradient {
-    /// A start, an end and up to 3 stops between (D33).
-    pub const MAX_STOPS: usize = 5;
-
-    /// # Errors
-    ///
-    /// If there are fewer than 2 stops or more than [`Gradient::MAX_STOPS`], the ends are not at 0
-    /// and 1, or the stops are not in order.
-    pub fn new(stops: Vec<GradientStop>) -> Result<Gradient, GradientError> {
-        if !(2..=Gradient::MAX_STOPS).contains(&stops.len()) {
-            return Err(GradientError::StopCount(stops.len()));
-        }
-        let (first, last) = (stops[0].position, stops[stops.len() - 1].position);
-        if first != 0.0 || last != 1.0 {
-            return Err(GradientError::Ends);
-        }
-        if stops
-            .windows(2)
-            .any(|pair| pair[1].position < pair[0].position)
-        {
-            return Err(GradientError::OutOfOrder);
-        }
-        Ok(Gradient { stops })
-    }
-
-    pub fn stops(&self) -> &[GradientStop] {
-        &self.stops
-    }
-
-    /// The stops' colours to edit in place. Their positions stay.
-    pub fn colors_mut(&mut self) -> impl Iterator<Item = &mut Rgba> {
-        self.stops.iter_mut().map(|stop| &mut stop.color)
     }
 }
 
@@ -1366,38 +1296,6 @@ impl TryFrom<StoredEngram> for Engram {
         Ok(engram)
     }
 }
-
-impl TryFrom<Vec<GradientStop>> for Gradient {
-    type Error = GradientError;
-
-    fn try_from(stops: Vec<GradientStop>) -> Result<Gradient, GradientError> {
-        Gradient::new(stops)
-    }
-}
-
-impl From<Gradient> for Vec<GradientStop> {
-    fn from(gradient: Gradient) -> Vec<GradientStop> {
-        gradient.stops
-    }
-}
-
-impl fmt::Display for GradientError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            GradientError::StopCount(count) => write!(
-                f,
-                "a gradient has 2 to {} stops, not {count}",
-                Gradient::MAX_STOPS
-            ),
-            GradientError::Ends => write!(f, "a gradient's first stop is at 0 and its last at 1"),
-            GradientError::OutOfOrder => {
-                write!(f, "a gradient's stops are in order, left to right")
-            }
-        }
-    }
-}
-
-impl std::error::Error for GradientError {}
 
 impl fmt::Display for SettingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1580,36 +1478,6 @@ mod tests {
         assert_eq!(engram.custom_formula(), Some("x = t\ny = t"));
         engram.apply_preset(Preset::named("Star").unwrap());
         assert_eq!(engram.custom_formula(), None);
-    }
-
-    fn stop(position: f64) -> GradientStop {
-        GradientStop {
-            position,
-            color: Rgba::WHITE,
-        }
-    }
-
-    #[test]
-    fn a_gradient_has_two_to_five_stops_from_0_to_1_in_order() {
-        assert!(Gradient::new(vec![stop(0.0), stop(1.0)]).is_ok());
-        let five = vec![stop(0.0), stop(0.2), stop(0.5), stop(0.5), stop(1.0)];
-        assert!(Gradient::new(five).is_ok());
-        assert_eq!(
-            Gradient::new(vec![stop(0.0)]),
-            Err(GradientError::StopCount(1))
-        );
-        assert_eq!(
-            Gradient::new(vec![stop(0.0); 6]),
-            Err(GradientError::StopCount(6))
-        );
-        assert_eq!(
-            Gradient::new(vec![stop(0.1), stop(1.0)]),
-            Err(GradientError::Ends)
-        );
-        assert_eq!(
-            Gradient::new(vec![stop(0.0), stop(0.6), stop(0.4), stop(1.0)]),
-            Err(GradientError::OutOfOrder)
-        );
     }
 
     #[test]

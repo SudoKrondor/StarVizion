@@ -35,9 +35,6 @@ pub enum EngramValue<'a> {
     /// The Engram's shape has no setting of this name. A slot driving it leaves the Engram alone
     /// (D33); a slot reading it fails for this Engram (D41).
     Missing,
-    /// The Engram's colour is a gradient, which StarCalc has no value for. A slot that reads it
-    /// keeps the Engram's own value, gradient included, without failing (D41).
-    Gradient,
 }
 
 /// Why an evaluation stopped without a value.
@@ -45,7 +42,8 @@ pub enum EngramValue<'a> {
 pub(crate) enum Halt {
     /// A runtime failure.
     Failed(EvalError),
-    /// A slot read a gradient colour: the slot keeps the Engram's own value, and nothing failed.
+    /// A line of a copy read one above it that its Engram has nothing for: it keeps the Engram's own
+    /// value too, and nothing failed.
     KeepEngramValue,
 }
 
@@ -271,7 +269,6 @@ impl<'a> Evaluation<'_, 'a> {
                 Some(EngramValue::Missing) => {
                     return Err(EvalError::MissingEngramSetting.into());
                 }
-                Some(EngramValue::Gradient) => return Err(Halt::KeepEngramValue),
                 None => panic!("the frame has a value for every Engram field in the context"),
             },
             Variable::Copy(word) => Value::Number(of_copy(frame).number.word(word)),

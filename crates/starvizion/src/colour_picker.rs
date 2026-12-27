@@ -9,7 +9,7 @@
 use std::f32::consts::TAU;
 
 use eframe::egui::{
-    self, Color32, Id, Mesh, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    self, Color32, Id, Mesh, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use starvizion_model::Rgba;
 
@@ -40,6 +40,12 @@ pub fn button(ui: &mut Ui, color: &mut Rgba, alpha: Alpha) -> bool {
     let size = ui.spacing().interact_size;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     show_swatch(ui, rect, *color, response.hovered());
+    pick(ui, &response, color, alpha)
+}
+
+/// Opens the picker for `color` when the thing drawn at `response` is clicked. Returns whether OK
+/// changed it.
+pub fn pick(ui: &Ui, response: &Response, color: &mut Rgba, alpha: Alpha) -> bool {
     if response.clicked() {
         open(ui.ctx(), response.id, *color, alpha);
     }
@@ -100,6 +106,12 @@ pub fn add_to_palette(context: &egui::Context, color: Rgba) {
         let palette = data.get_temp_mut_or_default::<Palette>(palette_id());
         palette.toggle(color, Alpha::Picked);
     });
+}
+
+/// Whether the picker is open for the colour drawn at the part with the id `button`.
+#[cfg(test)]
+pub fn is_open_for(context: &egui::Context, button: Id) -> bool {
+    dialog_of(context, button).is_some()
 }
 
 /// The saved colours.

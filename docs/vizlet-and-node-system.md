@@ -77,6 +77,10 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
   has the same shadow: the drawing again behind it, in the Glia's colour, Offset X right and Offset Y down. In a chain of
   Synapses the shadow of the Glia nearest the NeuroNode counts. An Engram has no shadow of its own any more. How it is built is in
   [D70](DECISIONS.md#d70-glia-effects).
+- **A Glia's gradient** (*built 2026-12-27, Refactor slice 17b*): with an Amount above 0, every Engram on its Synapse is drawn in it, each
+  by itself: areas, lines, words, and an outline that is "same as fill". It is linear at an angle, or radial, with any number of
+  stops. In a chain the gradient of the Glia nearest the NeuroNode counts. An Engram has one colour. How it is built is in
+  [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse).
 - **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
   it moving. On a text
   they work letter by letter, on a shape on the whole drawing. They play when the drawing appears and when its words change,
@@ -144,7 +148,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 *Since Refactor slice 7a (2026-12-26) the outline also lies inside, on or outside the edge, and is whole, dashed or dotted, with
 the gap between ([D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look), "How the outline is built").*
 
-**Base look:** fill (on/off), outline thickness, colour, opacity (*on the Glia since Refactor slice 15a, 2026-12-26*; before, its resting value, which a Synapse's Opacity slot changed live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
+**Base look:** fill (on/off), outline thickness, colour, opacity (*on the Glia since Refactor slice 15a, 2026-12-26*; before, its resting value, which a Synapse's Opacity slot changed live), shown, and effects: glow (amount and colour), edge fade, edge line (amount and colour). **Colour** is a single colour (*since Refactor slice 17b, 2026-12-27; the gradient is on the Glia*). Before, it was that or a **gradient** across the shape, left to right, with up to 5 stops: a start, an end and up to 3 movable middle stops. In the gradient editor, a stop's arrow is clicked to pick its colour, dragged to move it, and deleted to remove it. The gradient lives on the Engram only: a Synapse never changes it, though its Colour slot can replace it with a plain colour (*Alan, 2026-12-06*).
 
 **Changed by Synapse slots** (*before slice 9; X, Y and Rotation are now the Kinesis's, and Opacity the Glia's since slice 15a*)**:** X, Y, Rotation, Colour, Glow, Opacity and Text on every Synapse, plus the settings of its Engrams' shapes, by name, and `Fill`, which reaches every Engram ([D37](DECISIONS.md#d37-file-format-2-d33s-engram-shapes-and-synapse-slots)). A blank slot keeps the Engram's value. *D33 replaces Krondor's fill slot of 2026-12-05 (Model slice 1) and D29's "size is each shape's main measure".*
 
@@ -152,7 +156,7 @@ the gap between ([D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look),
 
 ### Shape Presets
 
-*For 0.5 the shapes, their settings, starting values and native drawing stand. What changes: the anchors went to Kinesis, so the Bar grows from its centre (slice 9, built 2026-12-25); gradients go to Glia (slice 17); settings picked from a list, such as End caps, can be driven (slice 7); single points can be driven (slice 22a, built 2026-12-25); Grid is built (slice 24).*
+*For 0.5 the shapes, their settings, starting values and native drawing stand. What changes: the anchors went to Kinesis, so the Bar grows from its centre (slice 9, built 2026-12-25); gradients went to Glia (slice 17b, built 2026-12-27); settings picked from a list, such as End caps, can be driven (slice 7); single points can be driven (slice 22a, built 2026-12-25); Grid is built (slice 24).*
 
 *Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).* **Every shape** has Fill (on/off), Outline thickness, Colour, Glow and Anchor X/Y. Fifteen shapes cover the familiar ones through their settings (Alan folded his first list of 31 into 14 the same evening, then split Path from Line):
 
@@ -209,7 +213,7 @@ The familiar names change only what differs: **Circle** (an Ellipse), **Square**
 - **Line:** `BendAmount` moves the curve's middle that many pixels to the left of Start → End (a quadratic curve), so the Curve preset arches upward; a negative bend goes the other way. Each stretch of a Path bends the same way (*Refactor slice 23d, [D76](DECISIONS.md#d76-starcalc-in-both-editors)*). Dashes run along the curve, and the end caps go on every dash, as in SVG. A Path's ends and dashes are flat.
 - **Arc:** `Thickness` runs inward from `Radius` (a pie wedge is the full thickness); a `Sweep` of 360 or more is a full ring, and a negative sweep runs anticlockwise.
 - **Arrow** points right (0°): `Length` from tail to tip, the head `HeadLength` long at the tip. With no shaft it is the head alone, a filled triangle. **Cross:** each arm reaches `ArmLength` from the centre, turned clockwise by `Angle`. **Crosshair:** each arm runs from `CentreGap` to `CentreGap` + `ArmLength`; the centre dot is twice `Thickness` across. **Tick marks** run inward from `Radius` by `TickLength`, spread evenly over `Sweep` with both ends included (with a sweep of 360 or more the last does not repeat the first); a `Count` below 1 draws none. **Trapezoid:** a positive `TopOffset` moves the top edge right. **Bracket corners:** each arm is cut to half its side.
-- **Gradient:** across what is drawn, from its left edge to its right edge, exact at every stop. A Text is still drawn in its gradient's start colour; colouring laid-out glyphs is a later slice.
+- **Gradient** (*a Glia's since Refactor slice 17b*): over the box of what is drawn, at an angle or from its centre out, exact at every stop. Left to right is as it was on the Engram. A Text's letters are cut at the stops as shapes are, so words are drawn in it too.
 - Glow, edge fade and edge line are still not drawn (a later Render slice).
 - *Krondor, 2026-12-12, guards added while building; the count limit set to 100 by Alan the same day:* a count above 100 is drawn as 100; dashes whose dash and gap together are under 1 pixel, or that would cut a line into more than 10,000 dashes, or on a line that is not finite, are drawn as a solid line; so a setting a Synapse drives out of range cannot stall a window's drawing. The Selected Node panel keeps each setting in a range (`ui-layout.md`, Right Panel), and a setting never holds infinity or not-a-number. A closed Path whose edges cross itself fills only the part that can be cut into triangles; its edges are still drawn.
 

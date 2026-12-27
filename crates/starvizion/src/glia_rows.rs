@@ -1,5 +1,5 @@
 //! The rows a Glia's own values are edited in (D70): its groups OPACITY AND BLENDING, with Opacity
-//! only (slice 15a), and DROP SHADOW (slice 15b). Its node on the graph and the Selected Node panel
+//! only (slice 15a), DROP SHADOW (slice 15b) and GRADIENT (slice 17b). Its node on the graph and the Selected Node panel
 //! both draw these. Each edits the Glia it is given in place.
 //!
 //! An effect works by its value, 0 being off (100% for Opacity), and is never grey (D88). An In
@@ -9,11 +9,12 @@
 use eframe::egui::{self, Id, RichText, Ui};
 use starvizion_model::{
     FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    GLIA_PROPERTIES, Glia, Section,
+    GLIA_PROPERTIES, Glia, GradientKind, Section,
 };
 
 use crate::colour_picker::{self, Alpha};
 use crate::engram_rows::{Place, Switches};
+use crate::gradient_bar;
 use crate::number_box::{self, Numbers};
 
 const BLENDING: [&str; 1] = [FIELD_OPACITY];
@@ -57,6 +58,42 @@ impl GliaRows {
         let note = "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a \
                     chain of Synapses the Glia nearest the NeuroNode counts.";
         self.group(ui, glia, Section::Shadow, &SHADOW, note);
+    }
+
+    /// The gradient over the drawing: how much of it, its stops, its type and its angle.
+    // WHY: no In Synapse column. The whole gradient gets one switch, in slice 17c (D88).
+    pub fn gradient(&self, ui: &mut Ui, glia: &mut Glia) {
+        let gradient = &mut glia.gradient;
+        let line = |ui: &mut Ui, name: &str, value: &mut f64, numbers: Numbers| {
+            ui.horizontal(|ui| {
+                ui.label(name);
+                number_box::show(ui, self.id.with(("gradient", name)), value, &numbers, None);
+            });
+        };
+        line(
+            ui,
+            "Amount",
+            &mut gradient.amount,
+            Numbers::percent(0.0..=1.0),
+        );
+        gradient_bar::show(ui, self.id.with("gradient_bar"), gradient);
+        ui.horizontal(|ui| {
+            ui.label("Type");
+            for (kind, name) in [
+                (GradientKind::Linear, "Linear"),
+                (GradientKind::Radial, "Radial"),
+            ] {
+                ui.selectable_value(&mut gradient.kind, kind, name);
+            }
+        });
+        let around = Numbers::within(-360.0..=360.0);
+        line(ui, "Angle", &mut gradient.angle, around);
+        let note = "Laid over each Engram, words too, and over an outline that is \"same as fill\". \
+                    Click the bar to add a stop, drag a stop to move it, drag it down to remove it, \
+                    click it to pick its colour. Angle in degrees (0 right, 90 down); Radial has no \
+                    use for it. Amount 0 is off, 100% the full gradient. In a chain of Synapses the \
+                    Glia nearest the NeuroNode counts.";
+        ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
     }
 
     /// The lines of `fields` in the group `section`, with its In Synapse column and `note` under it.
@@ -159,5 +196,14 @@ pub mod ids {
 
     pub fn switch(glia: &Glia, place: Place, field: &str) -> Id {
         GliaRows::new(glia, place).id.with("in_synapse").with(field)
+    }
+
+    /// The gradient's box called `name`: Amount or Angle.
+    pub fn gradient_number(glia: &Glia, place: Place, name: &str) -> Id {
+        GliaRows::new(glia, place).id.with(("gradient", name))
+    }
+
+    pub fn gradient_bar(glia: &Glia, place: Place) -> Id {
+        GliaRows::new(glia, place).id.with("gradient_bar")
     }
 }

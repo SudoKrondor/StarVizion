@@ -13,11 +13,11 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, Copies, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
-    DeviceNode, Endpoint, Engram, GameModeId, Glia, Graph, GraphPosition, GraphSize, Join,
-    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId,
-    NodeKind, OutlineAlign, OutlineStyle, PRESETS, Paint, Part, PinId, PluginNode, Port, Preset,
-    Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots,
-    Synapse, Units, ValueType, WholeVizlet, list_options,
+    DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind, Graph, GraphPosition,
+    GraphSize, Join, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look,
+    ModeVisibility, NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PinId, PluginNode,
+    Port, Preset, Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming,
+    Size, Slots, StopAt, Synapse, Units, ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -150,7 +150,7 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
     kinesis
 }
 
-/// Plugs a Glia with its opacity and its shadow on and set into the first Synapse of `graph`, its
+/// Plugs a Glia with its opacity and its shadow on and every value set into the first Synapse of `graph`, its
 /// DROP SHADOW folded and the whole node collapsed to its title bar.
 fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     let mut glia = Glia::new("Faint");
@@ -159,6 +159,13 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     glia.shadow_x = -3.5;
     glia.shadow_y = 7.0;
     glia.shadow_colour = Rgba::opaque(0x12, 0x34, 0x56);
+    glia.gradient.amount = 0.875;
+    glia.gradient.kind = GradientKind::Radial;
+    glia.gradient.angle = 45.0;
+    glia.gradient.start = Rgba::WHITE;
+    glia.gradient.end = Rgba::BLACK;
+    glia.gradient.add_stop(0.25);
+    glia.gradient.move_stop(StopAt::Middle(0), 0.75);
     for property in ["Opacity", "ShadowAlpha", "ShadowX", "ShadowColour"] {
         glia.set_in_synapse(property, true);
     }
@@ -434,6 +441,23 @@ const BEFORE_LOCK: &str = "
     DELETE FROM upgrades WHERE name = '0020__size_lock';
 ";
 
+/// Takes back what the script for the Glia's gradient did to the tables.
+const BEFORE_GRADIENT: &str = "
+    ALTER TABLE glias DROP COLUMN gradient_amount;
+    ALTER TABLE glias DROP COLUMN gradient_kind;
+    ALTER TABLE glias DROP COLUMN gradient_angle;
+    ALTER TABLE glias DROP COLUMN gradient_start;
+    ALTER TABLE glias DROP COLUMN gradient_end;
+    DROP TABLE glia_gradient_stops;
+    CREATE TABLE engram_gradient_stops (
+        item_id TEXT NOT NULL, node INTEGER NOT NULL, position INTEGER NOT NULL,
+        at REAL NOT NULL, colour TEXT NOT NULL,
+        PRIMARY KEY (item_id, node, position),
+        FOREIGN KEY (item_id, node) REFERENCES nodes (item_id, number) ON DELETE CASCADE
+    ) STRICT;
+    DELETE FROM upgrades WHERE name = '0023__glia_gradient';
+";
+
 /// Takes back what the script for the Glia's shadow did to the tables; the Engrams saved have no
 /// shadow.
 const BEFORE_SHADOW: &str = "
@@ -532,6 +556,7 @@ const BEFORE_KINESIS: &str = "
 fn save_in_layout_3(path: &Path, whole: &WholeVizlet) {
     save(path, &[whole]);
     let connection = Connection::open(path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -619,7 +644,7 @@ fn an_engram_of_layout_1_looks_the_same_after_the_upgrade_and_a_copy_is_kept() {
 
         let look = &upgraded.engrams[0].look;
         let blue = Rgba::opaque(0x40, 0x90, 0xC0);
-        assert_eq!(look.color, Paint::Solid(blue));
+        assert_eq!(look.color, blue);
         assert_eq!((look.fill, look.outline), (fill, !fill));
         assert_eq!(look.outline_color, None);
         assert_eq!(look.fill_alpha, 128.0 / 255.0);
@@ -789,6 +814,29 @@ fn an_engrams_shadow_of_layout_16_goes_and_a_glia_gets_one_of_its_own() {
     assert_eq!(read(&path, &whole), whole);
 }
 
+/// Layout 22: an Engram could have a gradient, which is now on Glia. It keeps the first colour of it,
+/// and a Glia gets the gradient a new one starts with.
+#[test]
+fn an_engrams_gradient_of_layout_22_goes_and_a_glia_gets_the_starting_one() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    whole.glias[0].gradient = Gradient::new();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO engram_gradient_stops SELECT item_id, node, 0, 0, colour FROM engrams;
+             INSERT INTO engram_gradient_stops SELECT item_id, node, 1, 1, '#0000FFFF' FROM engrams;
+             UPDATE engrams SET colour = NULL;",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
+}
+
 /// Layout 14: a Text had a typewriter of its own, which is now on Kinesis.
 #[test]
 fn a_text_of_layout_14_loses_its_typewriter_and_still_loads() {
@@ -798,6 +846,7 @@ fn a_text_of_layout_14_loses_its_typewriter_and_still_loads() {
     whole.engrams[0].apply_preset(Preset::named("Text box").unwrap());
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_GLIA).unwrap();
     connection
         .execute_batch(
@@ -832,6 +881,7 @@ fn a_youtube_field_of_layout_13_goes_with_its_wire_and_nothing_else_does() {
     let whole = stick.whole();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     let xy = whole.vizlet.graph.nodes()[1].id;
     let input = stick.synapse.inputs()[0].id();
@@ -868,6 +918,7 @@ fn an_outline_of_layout_12_is_a_whole_line_where_it_was_drawn_and_the_new_look_i
         whole.engrams[0].look.outline = true;
         save(&path, &[&whole]);
         let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(BEFORE_GRADIENT).unwrap();
         connection.execute_batch(BEFORE_PLUGINS).unwrap();
         connection
             .execute_batch(
@@ -913,6 +964,7 @@ fn an_engram_of_layout_11_gets_its_starcalc_folded_and_a_custom_shape_keeps_its_
     let mut whole = StickDot::new().whole();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
@@ -986,6 +1038,7 @@ fn a_lock_and_what_follows_read_back_and_an_engram_of_layout_19_stays_unlocked()
     assert_eq!(read(&path, &whole), whole, "locked with a size of 0");
 
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_LOCK).unwrap();
     drop(connection);
     whole.engrams[0].unlock_sizes();
@@ -1007,6 +1060,7 @@ fn the_nodes_of_layout_10_keep_their_sizes_and_the_vizlet_node_fits_what_it_show
     graph.resize_node(node, size).unwrap();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
@@ -1036,6 +1090,7 @@ fn the_points_of_layout_9_stay_where_they_were_and_a_formula_on_one_reads_back()
     whole.engrams[0].set_number("P3X", 42.5);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection
         .execute_batch(
@@ -1092,6 +1147,7 @@ fn a_text_of_layout_6_becomes_a_text_box_with_its_words_and_its_row() {
     whole.synapses[0].slots.text = Some("\"Low\"".to_owned());
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -1162,6 +1218,7 @@ fn a_vizlet_of_layout_5_reads_its_size_by_name_and_has_every_signal_on_a_row() {
     let mut expected = whole.clone();
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection
@@ -1268,6 +1325,7 @@ fn a_synapse_of_layout_8_that_placed_something_gets_a_kinesis_that_does_it_now()
     whole.synapses.extend([pixels, idle]);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_GRADIENT).unwrap();
     connection.execute_batch(BEFORE_PLUGINS).unwrap();
     connection.execute_batch(BEFORE_KINESIS).unwrap();
     connection

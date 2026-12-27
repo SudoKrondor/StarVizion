@@ -19,10 +19,10 @@ use crate::{
     CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint,
     Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition,
     GraphSize, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look, ModeVisibility,
-    NeuroNode, NeuroNodeId, Node, NodeKind, Paint, Part, Path, PluginNode, Point, Port, Rgba,
-    RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
-    SignalKind, SignalNaming, Size, SizeLock, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet,
-    VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port, Rgba, RowInput,
+    Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind,
+    SignalNaming, Size, SizeLock, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId,
+    VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -702,7 +702,15 @@ impl Place<'_> {
             params![self.item, self.node],
             |row| Ok(row.get::<_, String>(0)?),
         )?;
-        let columns = "SELECT opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour FROM glias";
+        let middle = self.list("SELECT at, colour FROM glia_gradient_stops", |row| {
+            Ok(GradientStop {
+                position: row.get(0)?,
+                color: colour(row, 1)?,
+            })
+        })?;
+        let columns = "SELECT opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
+                       gradient_amount, gradient_kind, gradient_angle, gradient_start, \
+                       gradient_end FROM glias";
         let mut glia = self.one(columns, "node", |row| {
             Ok(Glia {
                 id,
@@ -712,6 +720,14 @@ impl Place<'_> {
                 shadow_x: row.get(2)?,
                 shadow_y: row.get(3)?,
                 shadow_colour: colour(row, 4)?,
+                gradient: Gradient {
+                    amount: row.get(5)?,
+                    kind: word(row, 6)?,
+                    angle: row.get(7)?,
+                    start: colour(row, 8)?,
+                    end: colour(row, 9)?,
+                    middle,
+                },
                 in_synapse: BTreeSet::new(),
             })
         })?;
@@ -787,24 +803,14 @@ impl Place<'_> {
     }
 
     fn look(&self) -> Result<Look, RowError> {
-        let stops = self.list("SELECT at, colour FROM engram_gradient_stops", |row| {
-            Ok(GradientStop {
-                position: row.get(0)?,
-                color: colour(row, 1)?,
-            })
-        })?;
         let columns = "SELECT fill, outline_thickness, colour, shown, glow, glow_colour, \
                        edge_fade, edge_line, edge_colour, fill_alpha, outline, outline_colour, \
                        outline_alpha, outline_align, outline_style, dash_spacing \
                        FROM engrams";
         self.one(columns, "node", |row| {
-            let color = match optional_colour(row, 2)? {
-                Some(colour) => Paint::Solid(colour),
-                None => Paint::Gradient(Gradient::new(stops).map_err(invalid)?),
-            };
             Ok(Look {
                 fill: row.get(0)?,
-                color,
+                color: colour(row, 2)?,
                 fill_alpha: row.get(9)?,
                 outline: row.get(10)?,
                 outline_thickness: row.get(1)?,

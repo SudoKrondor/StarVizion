@@ -18,9 +18,8 @@ use starvizion_model::{
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
     FIELD_VISIBLE, GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
-    NodeId, NodeKind, Paint, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView,
-    SettingValue, Shape, Synapse, Units, ValueInput, ValueType, WindowSize, list_options,
-    point_of_coordinate,
+    NodeId, NodeKind, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView, SettingValue,
+    Shape, Synapse, Units, ValueInput, ValueType, WindowSize, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -431,22 +430,18 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
     let look = &engram.look;
     let number = |value: f64| format!("{}", (value * 100.0).round() / 100.0);
     let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
-    let paint = |paint: &Paint| match paint {
-        Paint::Solid(colour) => colour.to_string(),
-        Paint::Gradient(_) => "gradient".to_owned(),
-    };
     Some(match field {
         FIELD_GLOW => number(look.glow),
         FIELD_VISIBLE => on_off(look.shown),
         FIELD_FILL => on_off(look.fill),
-        FIELD_COLOUR => paint(&look.color),
+        FIELD_COLOUR => look.color.to_string(),
         FIELD_FILL_ALPHA => number(look.fill_alpha),
         FIELD_OUTLINE_ON => on_off(look.outline),
         FIELD_OUTLINE => number(look.outline_thickness),
         FIELD_DASH_SPACING => number(look.dash_spacing),
         FIELD_OUTLINE_COLOUR => match look.outline_color {
             Some(colour) => colour.to_string(),
-            None => paint(&look.color),
+            None => look.color.to_string(),
         },
         FIELD_OUTLINE_ALPHA => number(look.outline_alpha),
         FIELD_TEXT => match engram.shape() {

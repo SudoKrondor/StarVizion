@@ -295,7 +295,7 @@ no input pins. A Synapse is where it is moved and changed:
   the same opacity. In a chain of Synapses the opacities of their Glias multiply (ours, for Alan to change). *Since slice 15b* it
   also has the drop shadow: `ShadowAlpha`, 0 being no shadow, and `ShadowX`, `ShadowY` and `ShadowColour`. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
   to the colour picked. In a chain the shadow of the Glia nearest
-  the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)).
+  the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). *Since slice 17b* it has a gradient too, which is not In Synapse until 17c.
 - **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has the
   box of its node, and a value changed there becomes the row's formula: it counts in this Synapse only (*slice 17a*). A Signal
   dropped on a row with only such a plain value takes its place.
@@ -325,8 +325,8 @@ no input pins. A Synapse is where it is moved and changed:
   per Engram.
 - **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A formula runs once for every Engram it changes, and its
   `smooth()` and `rising()` calls remember separately for each. One that reads a setting an Engram does not
-  have fails for that Engram only, with a warning in Problems. Reading a gradient Engram's `engram.Colour` keeps
-  that Engram's own value, gradient included, without a warning.
+  have fails for that Engram only, with a warning in Problems. An Engram has one colour since
+  Refactor slice 17b (2026-12-27), so the rule for reading a gradient's `engram.Colour` is gone.
 - **Position units.** Position X and Position Y have a button each, on the row and on the Kinesis, one setting in two places ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)). **Fit** (the default): 1
   is the window's edge, −1 the opposite edge, 0 the centre, each axis to its own edge, so a window that is not square
   turns a stick's circle into an oval. **Pixels**: 1 is one logical pixel from the centre (`PositionX = Axis1 * 200`).
@@ -336,8 +336,8 @@ no input pins. A Synapse is where it is moved and changed:
 - **The edge is the limit** (*Alan, 2026-12-12, [D42](DECISIONS.md#d42-live-positions-stop-at-the-window-edge-and-engramx-is-in-the-readers-units)).
   After the last Synapse, the pivot, which is the point the position places, stops at the window's edge. Between chained
   Synapses it is not limited.
-- **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient across the shape is the Engram's
-  alone: a Synapse never changes it, but a colour row can replace it with a plain colour.
+- **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient over the shape is the Glia's
+  (*Refactor slice 17b*); from slice 17c a Synapse can change it.
 - **Chains.** The drawing goes to a NeuroNode or into another Synapse: **XY Position** (position and glow) →
   **Edge Warning** (colour) → the Stick Dot NeuroNode. The later one wins, and an empty row changes nothing. A Kinesis on the
   later one moves, turns and scales the whole picture from where it is, around the Vizlet's centre.

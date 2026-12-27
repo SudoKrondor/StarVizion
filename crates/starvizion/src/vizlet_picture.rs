@@ -9,12 +9,12 @@
 
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, EndCaps, Engram, EngramId, Look, OutlineAlign, OutlineStyle, Paint, Point,
-    Rgba, SettingValue, Shape, TextAlignment, TextGrowth, Vizlet, WindowSize,
+    CaptureBackground, EndCaps, Engram, EngramId, Gradient, GradientKind, Look, OutlineAlign,
+    OutlineStyle, Point, Rgba, SettingValue, Shape, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Layer, Letters, LineScroll, Motion, Outline, PathPoint,
-    Primitive, Shadow, TextFont, Transform,
+    Caps, Dashes, Form, GradientStop, Layer, Letters, LineScroll, Motion, Outline, Paint,
+    PathPoint, Primitive, Shadow, Spread, TextFont, Transform,
 };
 
 use crate::custom_shape::{self, CustomShape};
@@ -68,6 +68,8 @@ pub struct DrawnEngram {
     pub opacity: f64,
     /// The drop shadow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
     pub shadow: Option<Shadow>,
+    /// The gradient of the Glia nearest the NeuroNode that has one; `None` for none (D88).
+    pub gradient: Option<Gradient>,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
     pub custom: Option<CustomShape>,
 }
@@ -84,6 +86,7 @@ impl DrawnEngram {
             effects: Effects::NONE,
             opacity: 1.0,
             shadow: None,
+            gradient: None,
         }
     }
 }
@@ -328,7 +331,7 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
 /// shown.
 fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
     let (engram, place) = (&drawn.engram, &drawn.place);
-    let look = &engram.look;
+    let (look, gradient) = (&engram.look, drawn.gradient.as_ref());
     // WHY: a drawing that leaves as it came is still drawn while it does (`effects.rs`).
     if !look.shown && !drawn.effects.leaves {
         return None;
@@ -377,9 +380,9 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
     };
     Some(Layer {
         primitive,
-        paint: paint(&look.color, look.fill_alpha),
+        paint: paint(look.color, look.fill_alpha, gradient),
         filled: look.fill,
-        outline: look.outline.then(|| outline(look)),
+        outline: look.outline.then(|| outline(look, gradient)),
         opacity: to_f32(drawn.opacity),
         transform: None,
         shadow: drawn.shadow,
@@ -554,10 +557,11 @@ fn origin_for(place: &Placement, pivot_at: Pos2, bounds: Rect) -> Pos2 {
     pivot_at - on_box.to_vec2()
 }
 
-fn outline(look: &Look) -> Outline {
+/// The outline of `look`, in `gradient` too unless it has a colour of its own (D88).
+fn outline(look: &Look, gradient: Option<&Gradient>) -> Outline {
     let paint = match look.outline_color {
-        Some(color) => paint(&Paint::Solid(color), look.outline_alpha),
-        None => paint(&look.color, look.outline_alpha),
+        Some(color) => paint(color, look.outline_alpha, None),
+        None => paint(look.color, look.outline_alpha, gradient),
     };
     Outline {
         thickness: to_f32(look.outline_thickness),
@@ -576,22 +580,28 @@ fn outline(look: &Look) -> Outline {
     }
 }
 
-/// `color`, with `alpha` (0 to 1) on top of its own.
-fn paint(color: &Paint, alpha: f64) -> starvizion_render::Paint {
-    let color32 = |color: Rgba| color32(with_alpha(color, alpha));
-    match color {
-        Paint::Solid(color) => starvizion_render::Paint::Solid(color32(*color)),
-        Paint::Gradient(gradient) => starvizion_render::Paint::Gradient(
-            gradient
-                .stops()
-                .iter()
-                .map(|stop| GradientStop {
-                    position: to_f32(stop.position),
-                    color: color32(stop.color),
-                })
-                .collect(),
-        ),
-    }
+/// `color` with as much of `gradient` over it as its amount says, and `alpha` (0 to 1) on top of the
+/// alphas of both.
+fn paint(color: Rgba, alpha: f64, gradient: Option<&Gradient>) -> Paint {
+    let shown = |color: Rgba| color32(with_alpha(color, alpha));
+    let own = shown(color);
+    let Some(gradient) = gradient else {
+        return Paint::Solid(own);
+    };
+    let amount = to_f32(gradient.amount.clamp(0.0, 1.0));
+    let stops = gradient.in_order().into_iter().map(|stop| GradientStop {
+        position: to_f32(stop.position),
+        color: own.lerp_to_gamma(shown(stop.color), amount),
+    });
+    Paint::Gradient(starvizion_render::Gradient {
+        stops: stops.collect(),
+        spread: match gradient.kind {
+            GradientKind::Linear => Spread::Linear {
+                radians: to_f32(gradient.angle % 360.0).to_radians(),
+            },
+            GradientKind::Radial => Spread::Radial,
+        },
+    })
 }
 
 /// A number setting: an angle within one turn either way, so an ever-growing one keeps its
@@ -978,10 +988,7 @@ mod tests {
                 corner_radius: 0.0,
             }
         );
-        assert_eq!(
-            layer.paint,
-            starvizion_render::Paint::Solid(Color32::from_rgb(0, 255, 0))
-        );
+        assert_eq!(layer.paint, Paint::Solid(Color32::from_rgb(0, 255, 0)));
     }
 
     #[test]
@@ -1136,9 +1143,7 @@ mod tests {
 
     #[test]
     fn the_outline_has_the_fills_colour_until_it_has_its_own() {
-        let solid = |r, g, b, a| {
-            starvizion_render::Paint::Solid(Color32::from_rgba_unmultiplied(r, g, b, a))
-        };
+        let solid = |r, g, b, a| Paint::Solid(Color32::from_rgba_unmultiplied(r, g, b, a));
         let mut disc = engram("Circle", Rgba::opaque(0xFF, 0, 0));
         disc.look.outline = true;
         disc.look.fill_alpha = 0.2;
@@ -1149,7 +1154,7 @@ mod tests {
         assert_eq!(drawn.paint, solid(0xFF, 0, 0, 51));
         assert_eq!(drawn.outline.unwrap().paint, solid(0xFF, 0, 0, 102));
 
-        disc.look.color = Paint::Solid(Rgba::opaque(0, 0xFF, 0));
+        disc.look.color = Rgba::opaque(0, 0xFF, 0);
         let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0xFF, 0, 102));
 
@@ -1469,39 +1474,55 @@ mod tests {
     }
 
     #[test]
-    fn a_gradient_keeps_its_stops() {
-        let stops = vec![
-            starvizion_model::GradientStop {
-                position: 0.0,
-                color: Rgba::opaque(255, 0, 0),
-            },
-            starvizion_model::GradientStop {
-                position: 0.5,
-                color: Rgba::WHITE,
-            },
-            starvizion_model::GradientStop {
-                position: 1.0,
-                color: Rgba::opaque(0, 0, 255),
-            },
-        ];
-        let gradient = Paint::Gradient(starvizion_model::Gradient::new(stops).unwrap());
-        assert_eq!(
-            paint(&gradient, 1.0),
-            starvizion_render::Paint::Gradient(vec![
-                GradientStop {
-                    position: 0.0,
-                    color: Color32::RED,
-                },
-                GradientStop {
-                    position: 0.5,
-                    color: Color32::WHITE,
-                },
-                GradientStop {
-                    position: 1.0,
-                    color: Color32::BLUE,
-                },
-            ])
-        );
+    fn a_gradient_is_mixed_into_the_own_colour_by_its_amount_and_fill_alpha_goes_on_top() {
+        let mut gradient = Gradient::new();
+        gradient.amount = 1.0;
+        gradient.start = Rgba::opaque(255, 0, 0);
+        gradient.end = Rgba {
+            a: 0,
+            ..Rgba::BLACK
+        };
+        gradient.remove_stop(starvizion_model::StopAt::Middle(1));
+        gradient.move_stop(starvizion_model::StopAt::Middle(0), 0.5);
+        *gradient
+            .colour_mut(starvizion_model::StopAt::Middle(0))
+            .unwrap() = Rgba::WHITE;
+        let colours = |gradient: &Gradient, alpha| -> Vec<(f32, Color32)> {
+            let Paint::Gradient(gradient) = paint(Rgba::BLACK, alpha, Some(gradient)) else {
+                panic!("not a gradient");
+            };
+            let stops = gradient.stops.iter();
+            stops.map(|stop| (stop.position, stop.color)).collect()
+        };
+        let none = Color32::TRANSPARENT;
+        let all = [(0.0, Color32::RED), (0.5, Color32::WHITE), (1.0, none)];
+        assert_eq!(colours(&gradient, 1.0), all);
+        let half = Color32::from_rgba_unmultiplied(255, 255, 255, 128);
+        assert_eq!(colours(&gradient, 0.5)[1].1, half);
+        gradient.amount = 0.5;
+        let mixed = colours(&gradient, 1.0);
+        assert_eq!(mixed[0].1, Color32::from_rgb(128, 0, 0));
+        assert_eq!(mixed[2].1.a(), 128, "half of the solid black is left");
+    }
+
+    #[test]
+    fn an_outline_has_the_gradient_until_it_has_a_colour_of_its_own() {
+        let mut disc = engram("Circle", Rgba::WHITE);
+        disc.look.outline = true;
+        let mut gradient = Gradient::new();
+        gradient.amount = 1.0;
+        let outline = |engram: &Engram| {
+            let drawn = DrawnEngram {
+                gradient: Some(gradient.clone()),
+                ..DrawnEngram::stored(engram.clone())
+            };
+            let layer = drawn_layer(&drawn, Vec2::splat(50.0)).unwrap();
+            assert!(matches!(layer.paint, Paint::Gradient(_)));
+            layer.outline.unwrap().paint
+        };
+        assert!(matches!(outline(&disc), Paint::Gradient(_)));
+        disc.look.outline_color = Some(Rgba::opaque(0xFF, 0, 0));
+        assert_eq!(outline(&disc), Paint::Solid(Color32::RED));
     }
 
     #[test]

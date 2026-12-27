@@ -2,14 +2,15 @@
 //! each, and may be in several. An effect works by its value, 0 being off (100% for Opacity), and an
 //! In Synapse switch only makes a value a row in the Synapse (D88).
 //!
-//! *Refactor slice 15a* builds Opacity, *15b* the drop shadow. Glow, blur and the rest follow in
+//! *Refactor slice 15a* builds Opacity, *15b* the drop shadow, *17b* the gradient, which has no In
+//! Synapse switch until 17c. Glow, blur and the rest follow in
 //! their slices.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GliaId, Rgba};
+use crate::{GliaId, Gradient, Rgba};
 
 /// The names formulas give a Glia's properties, as `glia.Opacity`.
 pub const FIELD_OPACITY: &str = "Opacity";
@@ -19,7 +20,7 @@ pub const FIELD_SHADOW_X: &str = "ShadowX";
 pub const FIELD_SHADOW_Y: &str = "ShadowY";
 pub const FIELD_SHADOW_COLOUR: &str = "ShadowColour";
 
-/// Every property of a Glia, in the order its node shows them.
+/// Every property of a Glia that can be In Synapse, in the order its node shows them.
 pub const GLIA_PROPERTIES: [&str; 5] = [
     FIELD_OPACITY,
     FIELD_SHADOW_ALPHA,
@@ -42,6 +43,7 @@ pub struct Glia {
     pub shadow_x: f64,
     pub shadow_y: f64,
     pub shadow_colour: Rgba,
+    pub gradient: Gradient,
     /// The properties whose In Synapse switch is on.
     pub(crate) in_synapse: BTreeSet<String>,
 }
@@ -58,6 +60,7 @@ impl Glia {
             shadow_x: 2.0,
             shadow_y: 2.0,
             shadow_colour: Rgba::BLACK,
+            gradient: Gradient::new(),
             in_synapse: BTreeSet::new(),
         }
     }
@@ -148,6 +151,7 @@ mod tests {
         assert_eq!(glia.value("ShadowY"), Some(2.0));
         assert_eq!(glia.colour("ShadowColour"), Some(Rgba::BLACK));
         assert_eq!(glia.value("ShadowColour"), None, "a colour, not a number");
+        assert_eq!(glia.gradient.amount, 0.0);
         assert_eq!(glia.properties_in_synapse().count(), 0);
     }
 
@@ -172,6 +176,8 @@ mod tests {
         glia.opacity = 0.3;
         glia.shadow_x = -5.0;
         glia.shadow_colour = Rgba::WHITE;
+        glia.gradient.amount = 1.0;
+        glia.gradient.add_stop(0.5);
         glia.set_in_synapse("Opacity", true);
         glia.set_in_synapse("ShadowAlpha", true);
         let id = glia.id();
@@ -181,6 +187,7 @@ mod tests {
         assert_eq!((glia.id(), glia.name.as_str()), (id, "Look"));
         assert_eq!(glia.opacity, 1.0);
         assert_eq!((glia.shadow_x, glia.shadow_colour), (2.0, Rgba::BLACK));
+        assert_eq!(glia.gradient, Gradient::new());
         assert!(glia.in_synapse("Opacity") && glia.in_synapse("ShadowAlpha"));
     }
 }

@@ -65,7 +65,8 @@ impl CompiledExpr {
     /// zero, an infinite or NaN result, `clamp` with its minimum above its maximum, a failed local
     /// it reads, an Engram setting the Engram does not have, or `format()` with decimals that are
     /// not a whole number from 0 to 10.
-    /// Returns [`Halt::KeepEngramValue`] when a slot reads a gradient colour.
+    /// Returns [`Halt::KeepEngramValue`] when a line of a copy reads one
+    /// that left the Engram its own value.
     ///
     /// # Panics
     ///

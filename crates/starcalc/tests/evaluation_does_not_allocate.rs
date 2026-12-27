@@ -1,7 +1,7 @@
 //! Evaluating a Synapse again and again allocates nothing, whether its parts succeed or fail,
 //! remember through `smooth()` and `rising()`, keep text, build text with `+` and `format()`, or
-//! run slots for several Engrams and lines for a copy, one of them with a gradient and a missing setting (`docs/CODING_STANDARD.md`, Concurrency and the
-//! Render Loop).
+//! run slots for several Engrams and lines for a copy, one of them with settings missing
+//! (`docs/CODING_STANDARD.md`, Concurrency and the Render Loop).
 
 use starvizion_starcalc::{
     Clock, Color, CompiledSynapse, CopyCount, CopyOf, CopyTarget, EngramSettings, EngramValue,
@@ -115,7 +115,7 @@ fn repeated_evaluation_does_not_allocate() {
         EngramValue::Value(Value::Text("")),
         EngramValue::Value(Value::Number(-10.0)),
         EngramValue::Missing,
-        EngramValue::Gradient,
+        EngramValue::Missing,
         EngramValue::Missing,
     ];
     // WHY: the first evaluation writes the texts into the state's buffers; after that the buffers
@@ -144,7 +144,7 @@ fn repeated_evaluation_does_not_allocate() {
     assert_eq!(state.slot(0, 3), Some(Value::Text("Speed 10.00")));
     assert_eq!(state.slot_failure(0, 1), Some(EvalError::DivisionByZero));
     assert_eq!(state.slot_failure(1, 1), None, "the Engram has no Width");
-    assert_eq!(state.slot(1, 2), None, "its gradient");
+    assert_eq!(state.slot(1, 2), None, "it has no Colour");
     assert_eq!(state.slot(1, 3), None, "it has no Text");
     assert_eq!(state.copy_line(0, 2), Some(Value::Text("Speed3")));
     assert_eq!(state.copy_line(0, 3), Some(Value::Number(75.0)));

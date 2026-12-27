@@ -3,8 +3,8 @@
 //! existing database means.
 
 use crate::{
-    DeviceIcon, EndCaps, OutlineAlign, OutlineStyle, RowsView, SavedKind, Section, Shape,
-    SignalKind, SlideFrom, TextAlignment, TextGrowth, Units, ValueType,
+    DeviceIcon, EndCaps, GradientKind, OutlineAlign, OutlineStyle, RowsView, SavedKind, Section,
+    Shape, SignalKind, SlideFrom, TextAlignment, TextGrowth, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -81,6 +81,11 @@ words!(SlideFrom {
     SlideFrom::Bottom => "bottom",
 });
 
+words!(GradientKind {
+    GradientKind::Linear => "linear",
+    GradientKind::Radial => "radial",
+});
+
 words!(RowsView {
     RowsView::All => "all",
     RowsView::Filled => "filled",
@@ -96,6 +101,7 @@ words!(Section {
     Section::Animations => "animations",
     Section::Blending => "blending",
     Section::Shadow => "shadow",
+    Section::Gradient => "gradient",
     Section::Axes => "axes",
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",

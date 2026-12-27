@@ -247,9 +247,8 @@ on the Object pins:*
 - **Reading a setting the Engram does not have** (`engram.Width` on an Ellipse) fails the slot for that Engram
   only, and Problems shows a warning. A slot *driving* a setting the Engram does not have leaves it alone, with no
   warning (D33).
-- **Reading `engram.Colour` on a gradient Engram** keeps the Engram's own value, gradient included, and is not a
-  failure. StarCalc has no gradient value, so `dark(engram.Colour, 0.3)` leaves a gradient unchanged for now.
-  *Alan, 2026-12-12:* this holds for any slot that reads it, not only Colour.
+- **Reading `engram.Colour`** always gives a colour. *Until Refactor slice 17b (2026-12-27)* an Engram could have a gradient, and
+  reading it kept the Engram's own value; the gradient is on the Glia now, laid over whatever colour the row gives.
 
 ## Program Data
 

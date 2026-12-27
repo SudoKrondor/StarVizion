@@ -14,7 +14,7 @@ mod transform;
 
 pub use figure::{Caps, Dashes, Figure};
 pub use form::{Form, PathPoint, curve};
-pub use gradient::GradientStop;
+pub use gradient::{Gradient, GradientStop, Spread};
 pub use layer::{
     Arriving, Face, Layer, LetterWave, Letters, LineScroll, Motion, Outline, OutlineAlign,
     OutlineStyle, Paint, Primitive, Shadow, Side, Slide, TextFont, paint,

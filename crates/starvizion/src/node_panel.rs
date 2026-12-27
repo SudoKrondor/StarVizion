@@ -12,7 +12,7 @@ use std::num::NonZeroU16;
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
     Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, GLIA_PROPERTIES, Glia, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, Paint,
+    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
     PluginNode, Port, Rgba, SignalKind, Slots, Synapse, Vizlet,
 };
 use starvizion_starcalc::VizletSize;
@@ -202,9 +202,6 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
     });
     section(ui, "LOOK", |ui| {
         rows.look(ui, engram);
-        if matches!(engram.look.color, Paint::Gradient(_)) {
-            ui.weak("A gradient's stops are moved in the Engram editor, which comes later.");
-        }
         rows.visible(ui, engram);
     });
     let look = &mut engram.look;
@@ -215,7 +212,9 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
         fraction_row(ui, "Edge line", &mut look.edge_line);
         colour_row(ui, "Edge colour", &mut look.edge_color);
         ui.weak("These are base values. A Synapse's slots can change them.");
-        ui.weak("A drop shadow is on the Glia of a Synapse the Engram is plugged into.");
+        ui.weak(
+            "A drop shadow and a gradient are on the Glia of a Synapse the Engram is plugged into.",
+        );
     });
 }
 
@@ -227,6 +226,7 @@ pub fn glia(ui: &mut Ui, glia: &mut Glia, used_by: &[String]) {
     let rows = GliaRows::new(glia, Place::Panel);
     section(ui, "OPACITY AND BLENDING", |ui| rows.blending(ui, glia));
     section(ui, "DROP SHADOW", |ui| rows.shadow(ui, glia));
+    section(ui, "GRADIENT", |ui| rows.gradient(ui, glia));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()

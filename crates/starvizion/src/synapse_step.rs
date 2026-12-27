@@ -7,8 +7,8 @@
 use starvizion_input::SignalValue;
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X,
-    FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Kinesis, Paint, PluginNode, Rgba, SettingValue, Shape,
-    Signal, SlideFrom, Synapse, Text,
+    FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal,
+    SlideFrom, Synapse, Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -383,6 +383,15 @@ impl Step {
                 None => incoming.shadow,
             };
             changed |= assign(&mut out.shadow, shadow);
+            let own = plugged.glia.map(|glia| &glia.gradient);
+            let gradient = own
+                .filter(|gradient| gradient.amount > 0.0)
+                .or(incoming.gradient.as_ref());
+            // WHY: its stops are a list, copied only when they changed.
+            if out.gradient.as_ref() != gradient {
+                out.gradient = gradient.cloned();
+                changed = true;
+            }
             let Some(kinesis) = plugged.kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
                 changed |= assign(&mut out.moved, incoming.moved);
@@ -756,10 +765,7 @@ fn incoming_value<'a>(
                 return EngramValue::Missing;
             }
         }
-        FieldKind::Colour => match &look.color {
-            Paint::Solid(color) => Value::Color(starcalc_colour(*color)),
-            Paint::Gradient(_) => return EngramValue::Gradient,
-        },
+        FieldKind::Colour => Value::Color(starcalc_colour(look.color)),
         FieldKind::Glow => Value::Number(look.glow),
         FieldKind::Text => match engram.shape() {
             Shape::TextBox(text) => Value::Text(&text.content),
@@ -776,11 +782,9 @@ fn incoming_value<'a>(
         FieldKind::OutlineThickness => Value::Number(look.outline_thickness),
         FieldKind::DashSpacing => Value::Number(look.dash_spacing),
         // WHY: an outline without a colour of its own is drawn in the fill's.
-        FieldKind::OutlineColour => match (look.outline_color, &look.color) {
-            (Some(color), _) => Value::Color(starcalc_colour(color)),
-            (None, Paint::Solid(color)) => Value::Color(starcalc_colour(*color)),
-            (None, Paint::Gradient(_)) => return EngramValue::Gradient,
-        },
+        FieldKind::OutlineColour => {
+            Value::Color(starcalc_colour(look.outline_color.unwrap_or(look.color)))
+        }
         FieldKind::OutlineAlpha => Value::Number(look.outline_alpha),
         FieldKind::List(name) => match engram.option(name) {
             Some(option) => Value::Text(option),
@@ -828,11 +832,7 @@ fn write_field(
         // WHY: they place and fade the drawing together, once all of them are known.
         FieldKind::Kinesis(_) | FieldKind::Glia(_) => false,
         FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
-        FieldKind::Colour => match colour {
-            Some(colour) => assign(&mut look.color, Paint::Solid(colour)),
-            _ if look.color == stored.color => false,
-            _ => assign(&mut look.color, stored.color.clone()),
-        },
+        FieldKind::Colour => assign(&mut look.color, colour.unwrap_or(stored.color)),
         FieldKind::Visible => assign(&mut look.shown, on.unwrap_or(stored.shown)),
         FieldKind::Fill => assign(&mut look.fill, on.unwrap_or(stored.fill)),
         FieldKind::FillAlpha => assign(&mut look.fill_alpha, number.unwrap_or(stored.fill_alpha)),

@@ -841,7 +841,7 @@ question in `signals-and-synapses.md` on whether NeuroNode locals stay beside Sy
 
 ## D41. Engram slots: memory per Engram, a missing setting fails one Engram, a gradient is kept
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the gradient is on Glia, so the rule about reading `engram.Colour` from an Engram with a gradient has no use any more ([D70](#d70-glia-effects)). Memory for each Engram, and a missing setting failing one Engram, stand.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* the gradient is on Glia, so the rule about reading `engram.Colour` from an Engram with a gradient went with it in Refactor slice 17b (2026-12-27, [D70](#d70-glia-effects)). Memory for each Engram, and a missing setting failing one Engram, stand.
 
 *Alan, 2026-12-11, answering the questions for StarCalc slice 5b
 ([StarCalc-5b-Answers-2026-12-11.md](decisions/StarCalc-5b-Answers-2026-12-11.md), 1A 2A 3B).*
@@ -1772,7 +1772,7 @@ formulas, as in the mockup.
 - **The outline has the fill's colour until another is picked,** also while a Synapse drives the fill colour. "same as
   fill" goes back to that.
 - **Alpha is a number of its own,** 0 to 1, that multiplies the colour's, also a colour a Synapse sets. The colour buttons
-  for fill and outline no longer have an alpha. A gradient's stops keep theirs until slice 17.
+  for fill and outline no longer have an alpha. A gradient's stops have one each, on the Glia since slice 17b.
 - **Lines and words have the fill's colour and alpha,** and are drawn with Fill off too: Line, Path, Crosshair, Tick marks,
   Bracket corners and Text. The outline settings do nothing on them.
 
@@ -2607,7 +2607,7 @@ A user resizing a circle should be able to keep it a circle without entering the
 ## D88. A node's settings always apply, and In Synapse hands them to the Synapse
 
 *Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Slice 17a built the rule for what
-there was (below); the gradient follows in 17b and 17c, and the other effects in 18 and 19. It wins wherever the plan or an older decision says something else.*
+there was, and slice 17b the gradient on the Glia (both below); its place in the Synapse follows in 17c, and the other effects in 18 and 19. It wins wherever the plan or an older decision says something else.*
 
 **Decided, for every node**
 
@@ -2669,6 +2669,26 @@ there was (below); the gradient follows in 17b and 17c, and the other effects in
 - **Fit / Pixels** converts a plain number on a row, as it did a typed one.
 - **The database** (`0022__effects_by_value`) gets a column for Leave same way, off on every Kinesis there is. Nothing else is
   converted, so an effect that was switched off may show on a Vizlet made before.
+
+**How the gradient on the Glia is built** (*2026-12-27, Refactor slice 17b, Krondor approving the plan and six picks; our picks, for Alan to
+change*)
+
+- **GRADIENT** comes after DROP SHADOW: Amount, the bar, Type (Linear or Radial) and Angle (−360 to 360). It has no In Synapse switch
+  until 17c, which gives the whole gradient one.
+- **A new Glia, and one made before,** has the mockup's red, amber (30%), green (65%) and blue, Linear at 0°, with Amount 0.
+- **The bar:** a click adds a stop in the nearest one's colour. A stop between the ends is dragged from 1% to 99%, also past another, and
+  let go more than 40 px under the bar it is gone. A click on any stop opens the colour picker, with its alpha. The start and the end
+  cannot be moved or removed.
+- **It lies over each Engram by itself,** and over each copy. The fill and an outline that is "same as fill" are each measured by
+  themselves, as the Engram's gradient was. It turns with its shape.
+- **Linear** goes over the box of what is drawn, whose farthest corners are the start and the end at a slant. **Radial** goes from the
+  box's centre to its farther side; past that is the end's colour. Angle does nothing on Radial and is not grey.
+- **Words** have one gradient over the whole block. A letter keeps its colour as it waves, types in or goes by. An emoji with colours
+  of its own keeps them.
+- **Amount** mixes the gradient into the drawing's own colour, also one a Synapse gives. Fill alpha and Outline alpha go on top. The
+  shadow keeps its one colour.
+- **In a chain** the gradient goes as the shadow does: the one nearest the NeuroNode, and the earlier one's while its Amount is 0.
+- **The database** (`0023__glia_gradient`): an Engram that had a gradient gets the colour of its first stop.
 
 **Replaces:** an effect's In Synapse switch turns it on, and its second values wait for that switch (D69, D70); one value in two
 places on a Kinesis's or Glia's row (D66); the shadow of the Glia nearest the Engram (D70) and the

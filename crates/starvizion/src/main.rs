@@ -24,6 +24,7 @@ mod engram_starcalc;
 mod folders;
 mod fonts;
 mod glia_rows;
+mod gradient_bar;
 mod graph_editor;
 mod graph_view;
 mod history;

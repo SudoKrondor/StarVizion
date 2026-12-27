@@ -686,8 +686,7 @@ impl Slot {
         });
         match given {
             Ok(value) => kept.store(value),
-            // WHY: a gradient never turns flat by being read; the slot leaves the Engram its own
-            // value and nothing failed (Alan, 2026-12-11, D41).
+            // WHY: what it reads is not there for this Engram, which is no failure (D33).
             Err(Halt::KeepEngramValue) => kept.keep_engram_value(),
             Err(Halt::Failed(error)) => {
                 if kept.failure.is_none() {
@@ -1389,33 +1388,6 @@ mod tests {
             fresh.slot_failure(1, 0),
             Some(EvalError::MissingEngramSetting)
         );
-    }
-
-    #[test]
-    fn reading_a_gradient_colour_keeps_the_engrams_own_without_failing() {
-        let mut synapse = with_engram_fields();
-        synapse
-            .add_slot("Colour", "fire ? #FF0000 : engram.Colour")
-            .unwrap();
-        synapse
-            .add_slot("X", "engram.Colour == #FF0000 ? 1 : 0")
-            .unwrap();
-        let synapse = synapse.build();
-        let mut state = synapse.state(1);
-        let gradient = [
-            EngramValue::Value(Value::Number(0.0)),
-            EngramValue::Missing,
-            EngramValue::Gradient,
-        ];
-
-        synapse.evaluate(&inputs(0.0, 0.0, true), &gradient, STILL, SIZE, &mut state);
-        assert_eq!(state.slot(0, 0), Some(Value::Color(RED)), "firing");
-
-        assert!(synapse.evaluate(&inputs(0.0, 0.0, false), &gradient, STILL, SIZE, &mut state));
-        assert_eq!(state.slot(0, 0), None, "the gradient, not its last red");
-        assert_eq!(state.slot_failure(0, 0), None);
-        assert_eq!(state.slot(0, 1), None, "any slot reading it keeps its own");
-        assert_eq!(state.slot_failure(0, 1), None);
     }
 
     #[test]

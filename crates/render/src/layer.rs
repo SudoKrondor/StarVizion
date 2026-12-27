@@ -14,7 +14,7 @@ use eframe::egui::{
 };
 
 use crate::figure::{EdgeStyle, closed_edge};
-use crate::{Figure, GradientStop, Transform, gradient};
+use crate::{Figure, Gradient, Transform, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
 /// coordinates (egui points). An Engram that is not shown is not given to `render` at all.
@@ -320,12 +320,11 @@ pub enum Primitive {
     Figure { figure: Figure },
 }
 
-/// A layer's colour: one colour, or a gradient across what is drawn, left to right (D33).
+/// A layer's colour: one colour, or a gradient over what is drawn (D70).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Paint {
     Solid(Color32),
-    /// At least two stops, in order, the first at 0 and the last at 1.
-    Gradient(Vec<GradientStop>),
+    Gradient(Gradient),
 }
 
 /// Draws `layer` with `painter`, its shadow first. `face_of` says which face draws a Text's font
@@ -412,9 +411,7 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         halign: alignment.x(),
         wrap: *wrap * detail,
     };
-    // WHY: a Text with a gradient is drawn in its start colour until laid-out glyphs can be
-    // coloured (Alan, 2026-12-12).
-    let color = faded(layer.paint.start_color(), layer.shown_opacity());
+    let color = faded(layer.paint.shape_color(), layer.shown_opacity());
     let mut at = Placed {
         anchor: *anchor,
         alignment: *alignment,
@@ -424,18 +421,25 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         bold: face.fake_bold.then(|| bold_offset(*size)),
     };
     let corner_of = |galley: &Galley| at.corner(galley);
-    let laid_out = |color| {
+    let laid_out = |color, gradient: Option<&Gradient>| {
         let galley = painter.layout_job(words.job(color));
-        if letters.is_plain() {
+        if letters.is_plain() && gradient.is_none() {
             return (galley, None);
         }
         let mut lettered = lettered(&galley, letters, detail);
         let corner = corner_of(&galley).x;
         let longest = (letters.scroll)
             .and_then(|scroll| scroll_lines(&mut lettered, scroll, (corner, detail)));
+        if let Some(gradient) = gradient {
+            gradient::apply_to_words(&mut lettered, &galley, gradient);
+        }
         (Arc::new(lettered), longest)
     };
-    let (galley, longest) = laid_out(color);
+    let gradient = match &layer.paint {
+        Paint::Gradient(gradient) => Some(gradient),
+        Paint::Solid(_) => None,
+    };
+    let (galley, longest) = laid_out(color, gradient);
     let slid = (layer.motion.slide).map_or(Vec2::ZERO, |slide| {
         let mut drawn = at.bounds(&galley);
         if let (Some(longest), Some(scroll)) = (longest, letters.scroll) {
@@ -448,7 +452,7 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
     let offset = layer.motion.offset + slid;
     let shadow = layer.shadow.map(|shadow| {
         let color = faded(shadow.color, layer.shown_opacity());
-        (shadow.offset + offset, laid_out(color).0)
+        (shadow.offset + offset, laid_out(color, None).0)
     });
     if let Some((offset, galley)) = shadow {
         at.offset = offset;
@@ -481,7 +485,9 @@ fn paint_shapes(
             return;
         }
         (Paint::Solid(_), Some(_)) => tessellate(painter, drawn, detail),
-        (Paint::Gradient(stops), _) => gradient::apply(&tessellate(painter, drawn, detail), stops),
+        (Paint::Gradient(gradient), _) => {
+            gradient::apply(&tessellate(painter, drawn, detail), gradient)
+        }
     };
     // WHY: turned after it is coloured, so a gradient turns with its shape.
     if let Some(transform) = layer.transform {
@@ -685,15 +691,7 @@ fn bold_offset(size: f32) -> f32 {
 }
 
 impl Paint {
-    /// The colour, or a gradient's first.
-    pub fn start_color(&self) -> Color32 {
-        match self {
-            Paint::Solid(color) => *color,
-            Paint::Gradient(stops) => stops[0].color,
-        }
-    }
-
-    /// The colour its shapes are made in: a gradient's in white, which the stops then colour.
+    /// The colour its shapes and words are made in: a gradient's in white, which the stops then colour.
     fn shape_color(&self) -> Color32 {
         match self {
             Paint::Solid(color) => *color,
@@ -921,6 +919,7 @@ fn faded(color: Color32, opacity: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{GradientStop, Spread};
 
     const GREEN: Color32 = Color32::from_rgb(0, 255, 0);
 
@@ -939,7 +938,7 @@ mod tests {
 
     /// What `layer`, without its outline, draws with a solid colour.
     fn drawn(layer: &Layer) -> Vec<Shape> {
-        let color = faded(layer.paint.start_color(), layer.opacity);
+        let color = faded(layer.paint.shape_color(), layer.opacity);
         body(&layer.primitive, layer.filled, color, 1.0)
     }
 
@@ -1857,5 +1856,184 @@ mod tests {
         let reach = mesh.calc_bounds().width() / 2.0;
         assert!((499.0..502.0).contains(&reach), "{reach}");
         assert!(mesh.vertices.len() > 200, "smooth: {}", mesh.vertices.len());
+    }
+
+    /// Red, white in the middle, blue: from left to right.
+    fn red_white_blue() -> Paint {
+        let stop = |position, color| GradientStop { position, color };
+        Paint::Gradient(Gradient {
+            stops: vec![
+                stop(0.0, Color32::RED),
+                stop(0.5, Color32::WHITE),
+                stop(1.0, Color32::BLUE),
+            ],
+            spread: Spread::Linear { radians: 0.0 },
+        })
+    }
+
+    /// The colour the last triangle over `point` has there; `None` if none is.
+    fn colour_at(mesh: &Mesh, point: Pos2) -> Option<[f32; 4]> {
+        let mut over = mesh
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter_map(|corners| {
+                let [a, b, c] = corners.map(|index| mesh.vertices[index as usize]);
+                let cross = |u: Vec2, v: Vec2| u.x * v.y - u.y * v.x;
+                let area = cross(b.pos - a.pos, c.pos - a.pos);
+                if area.abs() < 1e-6 {
+                    return None;
+                }
+                let of_b = cross(point - a.pos, c.pos - a.pos) / area;
+                let of_c = cross(b.pos - a.pos, point - a.pos) / area;
+                let parts = [1.0 - of_b - of_c, of_b, of_c];
+                if parts.iter().any(|part| *part < -1e-4) {
+                    return None;
+                }
+                let mut mixed = [0.0; 4];
+                for (vertex, part) in [a, b, c].iter().zip(parts) {
+                    for (sum, channel) in mixed.iter_mut().zip(vertex.color.to_array()) {
+                        *sum += part * f32::from(channel);
+                    }
+                }
+                Some(mixed)
+            });
+        over.next_back()
+    }
+
+    fn assert_colour(mesh: &Mesh, (x, y): (f32, f32), expected: [f32; 4]) {
+        let found = colour_at(mesh, Pos2::new(x, y)).expect("something is drawn there");
+        let alike = found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 3.0);
+        assert!(alike, "{found:?}, not {expected:?}, at {x}, {y}");
+    }
+
+    fn meshes(layer: &Layer) -> Vec<Mesh> {
+        let shapes = painted(layer).into_iter();
+        let mesh = |shape| match shape {
+            Shape::Mesh(mesh) => Arc::unwrap_or_clone(mesh),
+            other => panic!("not a mesh: {other:?}"),
+        };
+        shapes.map(mesh).collect()
+    }
+
+    #[test]
+    fn a_gradient_goes_over_the_fill_and_over_the_outline_and_turns_with_them() {
+        let mut bar = layer(
+            Primitive::Rectangle {
+                rect: Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(100.0, 20.0)),
+                corner_radius: 0.0,
+            },
+            0.5,
+        );
+        bar.paint = red_white_blue();
+        bar.outline = Some(Outline {
+            thickness: 10.0,
+            paint: red_white_blue(),
+            align: OutlineAlign::Outside,
+            style: OutlineStyle::Solid,
+            spacing: 4.0,
+        });
+        let half = 128.0;
+        let quarter = 64.0;
+        for turned in [false, true] {
+            // WHY: a quarter turn around the corner at 0, 0 puts x, y at -y, x.
+            let at = |x: f32, y: f32| if turned { (-y, x) } else { (x, y) };
+            bar.transform =
+                turned.then(|| Transform::turned(std::f32::consts::FRAC_PI_2, Pos2::ZERO));
+            let drawn = meshes(&bar);
+            let [fill, outline] = drawn.as_slice() else {
+                panic!("not a fill and an outline: {}", drawn.len());
+            };
+            for y in [4.0, 16.0] {
+                assert_colour(fill, at(1.0, y), [half, 3.0, 3.0, half]);
+                assert_colour(fill, at(25.0, y), [half, quarter, quarter, half]);
+                assert_colour(fill, at(50.0, y), [half; 4]);
+                assert_colour(fill, at(75.0, y), [quarter, quarter, half, half]);
+                assert_colour(fill, at(99.0, y), [3.0, 3.0, half, half]);
+            }
+            for y in [-5.0, 25.0] {
+                assert_colour(outline, at(-9.0, y), [half, 2.0, 2.0, half]);
+                assert_colour(outline, at(20.0, y), [half, quarter, quarter, half]);
+                assert_colour(outline, at(50.0, y), [half; 4]);
+                assert_colour(outline, at(80.0, y), [quarter, quarter, half, half]);
+            }
+        }
+    }
+
+    /// The words in `drawn`, each vertex where it is and its colour, but for the see-through ones.
+    fn letter_colours(drawn: &[Shape]) -> Vec<(Pos2, Color32)> {
+        let texts = drawn.iter().filter_map(|shape| match shape {
+            Shape::Text(text) => Some(text),
+            _ => None,
+        });
+        let rows = texts.flat_map(|text| {
+            let rows = text.galley.rows.iter();
+            rows.map(|row| (text.pos + row.pos.to_vec2(), row))
+        });
+        let vertices = rows.flat_map(|(corner, row)| {
+            let vertices = row.visuals.mesh.vertices.iter();
+            vertices.map(move |vertex| (corner + vertex.pos.to_vec2(), vertex.color))
+        });
+        vertices.filter(|(_, color)| color.a() > 0).collect()
+    }
+
+    #[test]
+    fn words_are_in_the_gradient_over_all_of_their_lines_and_the_shadow_is_not() {
+        let mut text = words("MMMM\nMM", Letters::default(), f32::INFINITY);
+        text.paint = red_white_blue();
+        let vertices = letter_colours(&painted(&text));
+        let xs = || vertices.iter().map(|(pos, _)| pos.x);
+        let left = xs().fold(f32::INFINITY, f32::min);
+        let right = xs().fold(f32::NEG_INFINITY, f32::max);
+        for (pos, color) in &vertices {
+            let along = (pos.x - left) / (right - left) * 2.0;
+            let expected = if along < 1.0 {
+                Color32::RED.lerp_to_gamma(Color32::WHITE, along)
+            } else {
+                Color32::WHITE.lerp_to_gamma(Color32::BLUE, along - 1.0)
+            };
+            let pairs = color.to_array().into_iter().zip(expected.to_array());
+            for (found, expected) in pairs {
+                assert!(found.abs_diff(expected) <= 3, "{color:?} at {pos:?}");
+            }
+        }
+        assert!(
+            vertices.iter().any(|(_, color)| *color == Color32::WHITE),
+            "cut at the middle stop"
+        );
+
+        text.shadow = Some(Shadow {
+            offset: Vec2::splat(2.0),
+            color: GREEN,
+        });
+        let drawn = painted(&text);
+        assert_eq!(drawn.len(), 2);
+        let shadow = letter_colours(&drawn[..1]);
+        assert!(shadow.iter().all(|(_, color)| *color == GREEN));
+    }
+
+    #[test]
+    fn a_letter_keeps_its_colour_as_it_waves_and_goes_by() {
+        let mut text = words("MMMMMMMM", Letters::default(), f32::INFINITY);
+        text.paint = red_white_blue();
+        let colours = |text: &Layer| -> Vec<Color32> {
+            let vertices = letter_colours(&painted(text)).into_iter();
+            vertices.map(|(_, color)| color).collect()
+        };
+        let still = colours(&text);
+        let Primitive::Text { letters, .. } = &mut text.primitive else {
+            unreachable!()
+        };
+        letters.wave = Some(LetterWave {
+            height: 9.0,
+            phase: 1.0,
+        });
+        assert_eq!(colours(&text), still);
+        let Primitive::Text { letters, .. } = &mut text.primitive else {
+            unreachable!()
+        };
+        *letters = going_by(30.0);
+        assert_eq!(colours(&text), still);
     }
 }

@@ -8,8 +8,8 @@
 use starvizion_model::{
     Engram, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_OUTLINE,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_TEXT, FIELD_VISIBLE, Join,
-    LIST_PROPERTIES, LOOK_PROPERTIES, Paint, Point, Renumbered, Rgba, Setting, SettingValue, Shape,
-    Size, ValueType, list_options, path_point,
+    LIST_PROPERTIES, LOOK_PROPERTIES, Point, Renumbered, Rgba, Setting, SettingValue, Shape, Size,
+    ValueType, list_options, path_point,
 };
 use starvizion_starcalc::{Arity, number_functions};
 
@@ -80,13 +80,8 @@ pub fn properties(engram: &Engram) -> [(&'static str, Vec<(String, Kind)>); 2] {
     }
     let points = (0..engram.points().len()).map(|index| engram.point_name(index));
     draws.extend(points.map(|name| (name, Kind::Point)));
-    let look = LOOK_PROPERTIES.iter().filter_map(|name| {
-        let kind = look_kind(name);
-        // WHY: a gradient is not one colour, and is set in Selected Node until it moves to Glia (slice 17).
-        let is_gradient = matches!(engram.look.color, Paint::Gradient(_));
-        let shown = !(is_gradient && *name == FIELD_COLOUR);
-        shown.then(|| ((*name).to_owned(), kind))
-    });
+    let look = LOOK_PROPERTIES.iter();
+    let look = look.map(|name| ((*name).to_owned(), look_kind(name)));
     [("WHAT IT DRAWS", draws), ("LOOK", look.collect())]
 }
 
@@ -134,10 +129,7 @@ pub fn written(engram: &Engram, name: &str) -> Option<String> {
         FIELD_VISIBLE => look.shown.to_string(),
         FIELD_FILL => look.fill.to_string(),
         FIELD_OUTLINE_ON => look.outline.to_string(),
-        FIELD_COLOUR => match &look.color {
-            Paint::Solid(colour) => colour_written(*colour),
-            Paint::Gradient(_) => return None,
-        },
+        FIELD_COLOUR => colour_written(look.color),
         FIELD_OUTLINE_COLOUR => look
             .outline_color
             .map_or_else(|| FIELD_COLOUR.to_owned(), colour_written),
@@ -324,7 +316,7 @@ fn set_colour(engram: &mut Engram, name: &str, typed: &str) -> Result<(), String
     if is_outline {
         engram.look.outline_color = Some(colour);
     } else {
-        engram.look.color = Paint::Solid(colour);
+        engram.look.color = colour;
     }
     Ok(())
 }
@@ -1221,12 +1213,12 @@ mod tests {
         assert_eq!(typed(&mut text_box, &mut pins, lines), None);
         assert_eq!(
             text_box.look.color,
-            Paint::Solid(Rgba {
+            Rgba {
                 r: 255,
                 g: 0,
                 b: 0,
                 a: 0x80
-            })
+            }
         );
         assert_eq!(text_box.look.outline_color, Some(Rgba::opaque(0, 255, 0)));
         assert_eq!(text_box.shape().text().unwrap().content, "Speed \"now\"");
@@ -1470,7 +1462,7 @@ mod tests {
             star.setting("Steps"),
             Some(SettingValue::Number(STEPS_FROM_A_PRESET))
         );
-        assert_eq!(star.look.color, Paint::Solid(Rgba::opaque(0xFF, 0xCC, 0)));
+        assert_eq!(star.look.color, Rgba::opaque(0xFF, 0xCC, 0));
         assert!(pins.is_empty());
         assert_eq!(
             text(&star, &pins),
@@ -1483,9 +1475,9 @@ mod tests {
             "the look line is not drawn"
         );
 
-        star.look.color = Paint::Solid(Rgba::WHITE);
+        star.look.color = Rgba::WHITE;
         let before = star.clone();
-        star.look.color = Paint::Solid(Rgba::opaque(0, 0, 0xFF));
+        star.look.color = Rgba::opaque(0, 0, 0xFF);
         custom_shape::follow_boxes(&mut star, &before);
         assert!(
             star.custom_formula()

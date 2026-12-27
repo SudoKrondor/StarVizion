@@ -930,39 +930,6 @@ mod tests {
     }
 
     #[test]
-    fn a_gradient_stays_with_an_axis_on_its_colour_and_a_button_replaces_it() {
-        let stop = |position, color| starvizion_model::GradientStop { position, color };
-        let stops = vec![stop(0.0, Rgba::WHITE), stop(1.0, Rgba::opaque(0, 0, 0xFF))];
-        let gradient = starvizion_model::Gradient::new(stops).unwrap();
-        let mut blend = xy_position();
-        blend.slots.color = Some("lerp(engram.Colour, #FF0000FF, (Axis1 + 1) / 2)".to_owned());
-        let mut bench = Bench::new();
-        let nodes = chain(&mut bench, &blend, &[]);
-        let NodeKind::Engram(id) = bench.vizlet.graph.nodes()[2].kind else {
-            panic!("not the Engram");
-        };
-        let mut engram = bench.library.engram(id).unwrap().clone();
-        engram.look.color = starvizion_model::Paint::Gradient(gradient);
-        bench.library.insert_engram(engram);
-        bench.runtime.library_changed();
-        bench.move_axis(1, 0.5);
-        bench.frame();
-        assert!(matches!(colour(&bench), Paint::Gradient(_)));
-        assert_eq!(bench.problems(), [], "kept without a warning (D41)");
-
-        let pressed = "Axis1 > 0 ? #FF0000FF : engram.Colour";
-        bench.edit_synapse(nodes[0], |synapse| {
-            synapse.slots.color = Some(pressed.to_owned());
-        });
-        bench.frame();
-        assert_eq!(colour(&bench), Paint::Solid(Color32::RED));
-        bench.move_axis(1, -0.5);
-        bench.frame();
-        assert!(matches!(colour(&bench), Paint::Gradient(_)));
-        assert_eq!(bench.problems(), []);
-    }
-
-    #[test]
     fn a_property_changes_only_the_engram_it_is_switched_on_in() {
         let mut bench = Bench::new();
         let mut wide = changer("Wide");
@@ -1946,6 +1913,48 @@ mod tests {
         let through = shadows([0.6, 0.0], false);
         assert_eq!(through, [shadow(1.0, 2.0, black)], "the later has none");
         assert_eq!(shadows([0.6, 0.0], true), [None], "driven to 0");
+    }
+
+    #[test]
+    fn a_glias_gradient_shows_with_no_switch_on_mixed_into_the_colour_a_synapse_gives() {
+        let mut red = changer("Red");
+        red.slots.color = Some("#FF0000".to_owned());
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &red, &[]);
+        bench.glia(nodes[0], |glia| {
+            glia.gradient.amount = 0.5;
+            glia.gradient.start = Rgba::opaque(0, 0, 0xFF);
+        });
+        bench.frame();
+        let Paint::Gradient(gradient) = colour(&bench) else {
+            panic!("no gradient");
+        };
+        assert_eq!(gradient.stops.len(), 4);
+        assert_eq!(gradient.stops[0].color, Color32::from_rgb(128, 0, 128));
+        assert_eq!(bench.problems(), []);
+        assert!(!bench.ticks(), "nothing moves");
+    }
+
+    #[test]
+    fn in_a_chain_the_gradient_of_the_glia_nearest_the_neuronode_counts() {
+        let start = |amounts: [f64; 2]| {
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+            let starts = [Rgba::opaque(0xFF, 0, 0), Rgba::opaque(0, 0, 0xFF)];
+            for ((node, amount), start) in nodes.into_iter().zip(amounts).zip(starts) {
+                bench.glia(node, |glia| {
+                    (glia.gradient.amount, glia.gradient.start) = (amount, start);
+                });
+            }
+            bench.frame();
+            match colour(&bench) {
+                Paint::Gradient(gradient) => Some(gradient.stops[0].color),
+                Paint::Solid(_) => None,
+            }
+        };
+        assert_eq!(start([1.0, 1.0]), Some(Color32::BLUE));
+        assert_eq!(start([1.0, 0.0]), Some(Color32::RED), "the later has none");
+        assert_eq!(start([0.0, 0.0]), None);
     }
 
     #[test]

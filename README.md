@@ -1,51 +1,87 @@
 # StarVizion
 
-Live overlays for simulator pilots, on the desktop and in VR: where your stick, throttle and
-pedals sit right now, which buttons are held, and whatever game data you choose to show.
-Built for pilots flying springless HOTAS or HOSAS setups in a headset, who can feel neither a centre
-nor an end stop and cannot see their own hands.
+**Animate anything live.** StarVizion turns live data into animated windows called **Vizlets**: your stick and
+throttle, your stream chat, your game's data. Add them to your stream in OBS, float them over your game, or bring them
+into VR.
 
-StarVizion is read-only. It never sends, intercepts or remaps input, never touches the game's
-files, and never interacts with the game process.
+It is for streamers, gamers and sim pilots, on Windows and Linux. It is not tied to any game, and you don't need to
+play one. It works alongside OBS and does not replace it: StarVizion makes the animated windows, OBS streams them.
 
-StarVizion is a standalone application for Windows and Linux, written in Rust. It is not tied to
-any one game: controller visualization works whatever you are playing.
+StarVizion only watches. It never sends, intercepts or remaps input, never touches a game's files or memory, and never
+interacts with the game process.
 
-**Status:** scaffold; building toward the first runnable prototype, 0.01 (December 2026). Elite Intel 1.2 has shipped; the Elite Intel 2.0 integration ([D4](docs/DECISIONS.md#d4-elite-intel-is-a-bundled-plugin-elite-intel-20-integrates)) follows.
+**Status:** version 0.5, in very active development. There is no download yet: to try it, [build it](#building). When
+0.5 is complete it goes to testers in our [Matrix chat](https://app.element.io/#/room/#krondor:matrix.org), and once
+it is stable it becomes 1.0, the first public release
+([D84](docs/DECISIONS.md#d84-everything-is-in-05-and-05-becomes-10)).
 
-## Standalone, with plugins
+## What it does
 
-StarVizion is useful straight after installing it, with no other software: build Vizlets showing
-your controllers' live state, group them into HoloFrames and show them on the desktop or in VR.
+| | |
+|---|---|
+| **Working now** | Controllers: axes and buttons of sticks, throttles and pedals. YouTube live chat, Super Chats and memberships. The node editor, shapes and text, movement and effects, formulas, and your own library of parts. |
+| **On the way to 1.0** | Twitch chat (being built now). More effects, such as blur, gradients and blending. Ready-made Vizlet templates. HoloFrames, which group Vizlets. Export, import and backups. |
+| **Planned** | Plugins for other games and apps, and the Elite Intel plugin. Keyboard and mouse as input. VR on Linux. |
+| **Ideas for later** | V-Tuber avatars. Controlling OBS. |
 
-Everything beyond that comes in through **providers**: a provider announces the fields it offers
-and streams their values, and Vizlets bind to them like any controller axis. Any developer can write
-one against [`starvizion-provider-api`](crates/provider-api), to bring data from any game or tool
-into StarVizion.
+What is built and what is next, slice by slice, is in the [refactor brief](docs/build-plan/refactor.md).
 
-A third-party plugin is a single `.svplugin` file: a WebAssembly component plus a manifest. Write it
-in Rust ([D15](docs/DECISIONS.md#d15-rust-is-the-plugin-language-python-is-not-supported-in-the-first-release)).
-The same file runs on Windows and Linux. Users add it from the StarVizion UI and approve what it
-asks to access. Its Vizlet templates then appear in the Template Library, ready to use. Plugins send
-data and cards, and StarVizion draws them on the desktop and in VR. See
-[D8](docs/DECISIONS.md#d8-third-party-plugins-are-webassembly-components-starvizion-renders-their-cards).
+## Where a Vizlet can go
 
-**Elite Intel** integration is a first-party plugin for Elite Intel 2.0, built as a `.svplugin` in the same sandbox
-as any third-party plugin and shipped with StarVizion already installed. It stays idle until Elite Intel is running
-([D12](docs/DECISIONS.md#d12-our-game-data-overlays-are-plugins-hardware-visualization-is-built-in)). Neither app needs the other: some pilots will run only one of them.
+A Vizlet is a frameless, see-through window of its own.
+
+- **OBS:** capture it as a source like any other. On Linux, turn on **Capture window** for that Vizlet first.
+- **Over a game:** it stays on top in borderless or windowed mode, and with **Click-through** on, the mouse goes to the
+  game. In exclusive fullscreen, put it on a second monitor.
+- **VR, on Windows:** bring it into the headset with [Desktop+](https://github.com/elvissteinjr/DesktopPlus). VR on
+  Linux is not in the first release.
+
+More in [Vizlet windows, VR and streaming](docs/vr-overlay.md).
+
+## How a Vizlet is built
+
+You build a Vizlet by connecting nodes in the editor:
+
+| Node | What it is |
+|---|---|
+| **Device** | A controller, with its axes and buttons |
+| **Plugin** | Data from a program or service, such as YouTube chat |
+| **Engram** | A shape or a text, and its look |
+| **Kinesis** | Where a drawing sits and how it moves: position, rotation, scale, transitions, animations |
+| **Glia** | Effects, such as opacity and drop shadow |
+| **Synapse** | Where these meet, and live data changes the drawing |
+| **NeuroNode** | A layer that holds any number of drawings |
+| **Vizlet** | The window it all ends up in |
+
+For full control, almost any setting can be a formula in **StarCalc**, StarVizion's expression language. See
+[Vizlets and the node system](docs/vizlet-and-node-system.md) and [StarCalc](docs/starcalc-expression-engine.md).
+
+## Plugins
+
+Controllers and stream chat are built in. Game data is meant to come from plugins, and any developer will be
+able to write one, under any licence. A plugin sends data, and StarVizion draws it.
+
+**There is nothing to build against yet.** Plugins cannot be loaded, and
+[`starvizion-provider-api`](crates/provider-api) is a draft. The plan is one WebAssembly file that runs on Windows and
+Linux and gets only the access the user approves
+([D8](docs/DECISIONS.md#d8-third-party-plugins-are-webassembly-components-starvizion-renders-their-cards)). See
+[Plugin development](docs/plugin-development.md).
+
+The first will be for [Elite Intel](https://github.com/SudoKrondor/EliteIntel), our voice AI co-pilot for Elite
+Dangerous. It will ship with StarVizion and stay idle until Elite Intel runs. Neither app needs the other.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `crates/starvizion` | The application: wires everything together and hosts the editor |
-| `crates/model` | Vizlets, NeuroNodes, HoloFrames, and the database they are saved in |
+| `crates/starvizion` | The application: the editor, the library and the Vizlet windows |
+| `crates/model` | Vizlets and their nodes, and the SQLite database they are saved in |
 | `crates/starcalc` | The StarCalc expression language |
-| `crates/input` | Controllers (SDL3 joystick API), mouse, and opt-in keyboard capture, published as Signals |
-| `crates/render` | Composes a frame and presents it on the desktop |
-| `crates/youtube` | YouTube live chat as a built-in data source: chat lines, Super Chats and memberships ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
-| `crates/provider-api` | The public API for providers and plugins |
-| `plugins/elite-intel` | The bundled Elite Intel plugin |
+| `crates/input` | Controllers, through SDL3's joystick API |
+| `crates/render` | Turns shapes, looks and effects into what a Vizlet window draws |
+| `crates/youtube` | YouTube live chat ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
+| `crates/provider-api` | The API for plugins, a draft |
+| `plugins/elite-intel` | The Elite Intel plugin, a placeholder so far |
 
 ## Building
 
@@ -89,26 +125,21 @@ prints the chat as StarVizion reads it.
 
 ## Built with
 
-Rust; [egui](https://github.com/emilk/egui) through eframe for the UI, [wgpu](https://wgpu.rs) for the main window on Linux,
-and OpenGL for the main window on Windows and for every Vizlet window
-([D32](docs/DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet),
-[D47](docs/DECISIONS.md#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)),
-[egui-snarl](https://github.com/zakarumych/egui-snarl) for the node-graph editor, and
-[SDL3](https://wiki.libsdl.org/SDL3/CategoryJoystick)'s joystick API (the `sdl3` crate) for controllers. Why:
-[D20 and D21](docs/DECISIONS.md#d20-controllers-are-read-through-sdl3s-joystick-layer).
+Rust, [egui](https://github.com/emilk/egui) through eframe for the interface,
+[egui-snarl](https://github.com/zakarumych/egui-snarl) for the node editor,
+[SDL3](https://wiki.libsdl.org/SDL3/CategoryJoystick) for controllers and SQLite for storage. The main window draws with
+[wgpu](https://wgpu.rs) on Linux and OpenGL on Windows; every Vizlet window draws with OpenGL. On Linux, windows open
+through XWayland where it is available, because Wayland gives a window no way to stay on top or place itself
+([D52](docs/DECISIONS.md#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager)).
 
-## Platforms
+Installers will be a setup `.exe` on Windows, and `.deb` and `.rpm` on Linux.
 
-Windows and Linux. Installers: a setup `.exe` on Windows, `.deb` and `.rpm` on Linux.
+## Documentation
 
-## Design
-
-The product design lives in [`docs/`](docs), starting at [docs/overview.md](docs/overview.md).
-Why StarVizion is shaped this way is in [docs/DECISIONS.md](docs/DECISIONS.md).
-
-The design was first written while StarVizion was planned as a feature inside Elite Intel. It has
-been carried over here and revised for StarVizion as a standalone application; the Elite Intel
-repository's `docs/02-features/starvizion/` copy is historical.
+- [Overview](docs/overview.md): the product design, and a map of the other documents
+- [Decisions](docs/DECISIONS.md): why StarVizion is shaped this way
+- [Build plan](docs/build-plan/README.md) and [roadmap](docs/roadmap.md): what is next, and what comes later
+- [Coding standard](docs/CODING_STANDARD.md): read it before you change code
 
 ## Licence
 
