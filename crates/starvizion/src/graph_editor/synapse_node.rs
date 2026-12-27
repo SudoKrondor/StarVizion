@@ -20,7 +20,7 @@ use starvizion_model::{
     ValueType,
 };
 
-use super::{DraggedPiece, Edits, NameField, Viewer, synapse_at};
+use super::{DraggedPiece, Edits, NameField, Viewer, collapse, synapse_at};
 use crate::colour_picker::{self, Alpha};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
@@ -62,12 +62,19 @@ const FACE: Color32 = Color32::from_rgb(0xF4, 0xF5, 0xF7);
 pub struct SynapseUi {
     /// The ƒ lines opened or closed since they were first drawn, by Synapse and field.
     toggled: HashSet<(NodeId, String)>,
-    /// Where each draw piece's nib tip was, from the node's corner.
+    /// Where the nib tip of each piece drawn on a title bar was, from the node's corner: a
+    /// Synapse's draw piece, and a collapsed node's piece.
     draw_pieces: HashMap<NodeId, Vec2>,
     errors: ErrorCache,
 }
 
 impl SynapseUi {
+    /// Where the nib tip of the piece on the title bar of the node at `model` was last drawn,
+    /// from the node's corner.
+    pub(super) fn header_piece(&self, model: NodeId) -> Option<Vec2> {
+        self.draw_pieces.get(&model).copied()
+    }
+
     /// Whether the ƒ line of `field` on the Synapse at `model` is open. The Canvas one starts
     /// open, so it says what to drop there (D72); every other starts closed.
     pub(super) fn is_open(&self, model: NodeId, field: &str) -> bool {
@@ -131,7 +138,7 @@ impl Viewer<'_> {
     }
 
     /// The draw piece in a drawing Synapse's title bar, at its right end: dragged by its name it
-    /// takes the drawing, clicked it renames the Synapse.
+    /// takes the drawing, clicked it renames the Synapse. A collapsed node has its own piece there.
     ///
     /// Also notes how wide the title bar needs to be, from its left at `left`.
     pub(super) fn draw_piece(
@@ -146,10 +153,7 @@ impl Viewer<'_> {
             return;
         };
         let used = ui.cursor().min.x - left;
-        let index = shown
-            .outputs
-            .iter()
-            .position(|pin| pin.role == PinRole::Port(starvizion_model::Port::Fixed));
+        let index = collapse::header_piece(shown, self.is_collapsed(shown));
         let needed = used + index.map_or(0.0, |_| SMALLEST_PIECE);
         self.title_needs(ui, shown.source, needed);
         let Some(index) = index else {
@@ -185,8 +189,11 @@ impl Viewer<'_> {
             let id = self.id("piece", field);
             let (body, look) =
                 pieces::show_within(ui, id, &pin.label, pin.nib, PinState::Piece, width);
-            body.clone()
-                .on_hover_text("Drag onto a NeuroNode, or onto another Synapse's Engram notches");
+            if shown.synapse.is_some() {
+                body.clone().on_hover_text(
+                    "Drag onto a NeuroNode, or onto another Synapse's Engram notches",
+                );
+            }
             if body.clicked()
                 && let Some(of) = pin.name_of.clone()
             {
@@ -349,7 +356,7 @@ impl Viewer<'_> {
         // (`refuse_off_row`).
         let hides_rows = view.has_engram && view.rows_view == RowsView::Filled;
         let released = ui.input(|input| input.pointer.any_released());
-        if row.contains_pointer() && released && !hides_rows {
+        if self.pointer_on(&row) && released && !hides_rows {
             self.refuse_on_size_row(ui.ctx(), size);
         }
         let mut line = ui.new_child(
@@ -529,7 +536,7 @@ impl Viewer<'_> {
         let id = self.id("row", NameField::Slot(pin));
         let response = ui.interact(rect, id, Sense::hover());
         let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
-        let hot = dragging && response.contains_pointer();
+        let hot = dragging && self.pointer_on(&response);
         let fill = if hot {
             theme::palette(ui.ctx()).hot_fill
         } else {
@@ -547,7 +554,7 @@ impl Viewer<'_> {
                 StrokeKind::Outside,
             );
         }
-        if response.contains_pointer() && ui.input(|input| input.pointer.any_released()) {
+        if self.pointer_on(&response) && ui.input(|input| input.pointer.any_released()) {
             self.take_drop_at(ui.ctx(), snarl, pin);
         }
         let mut line = ui.new_child(

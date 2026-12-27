@@ -58,6 +58,11 @@ impl PieceLook {
             hidden: true,
         }
     }
+
+    /// Where dragging starts a wire: a nib-sized box around the anchor.
+    pub fn nib_rect(&self) -> Rect {
+        Rect::from_center_size(self.anchor, vec2(NIB_SIZE, NIB_SIZE))
+    }
 }
 
 /// What the pin is: a piece to plug in, or a slot that takes one.
@@ -103,8 +108,11 @@ impl SnarlPin for PieceLook {
     /// A nib-sized box around the anchor: the wire attaches at its centre, and dragging there
     /// draws a wire.
     fn pin_rect(&self, _x: f32, _y0: f32, _y1: f32, _size: f32) -> Rect {
-        let size = if self.hidden { 0.0 } else { NIB_SIZE };
-        Rect::from_center_size(self.anchor, vec2(size, size))
+        if self.hidden {
+            Rect::from_center_size(self.anchor, egui::Vec2::ZERO)
+        } else {
+            self.nib_rect()
+        }
     }
 
     fn draw(

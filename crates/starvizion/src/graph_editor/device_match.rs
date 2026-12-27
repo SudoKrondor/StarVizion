@@ -553,12 +553,13 @@ impl Viewer<'_> {
         }
     }
 
-    /// Whether the pointer is over `rect`, which is in graph space.
+    /// Whether the pointer is over `rect`, which is in graph space, and no node in front covers it.
     fn is_over(&self, ui: &Ui, rect: Rect) -> bool {
         let pointer = ui.input(|input| input.pointer.interact_pos());
-        pointer.is_some_and(|at| {
-            self.area.contains(at) && rect.contains(self.to_screen.inverse() * at)
-        })
+        self.drawing_in_front()
+            && pointer.is_some_and(|at| {
+                self.area.contains(at) && rect.contains(self.to_screen.inverse() * at)
+            })
     }
 }
 

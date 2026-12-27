@@ -2350,3 +2350,23 @@ with a talk with Alan about where their settings go, as slice 31 says. The new s
 
 **Replaces:** that 0.5 does not wait for HoloFrames, Twitch, export and import, or backups (Alan, 2026-12-22 and 2026-12-23;
 D58, D78, plan 1.8 and 2.8).
+
+## D85. A node collapses to its title bar
+
+*Krondor, 2026-12-26.*
+
+A Vizlet that does little still fills the graph with big nodes, and the setup looks frightening. So:
+
+- **Every node but the Vizlet node collapses to its title bar.** A double-click on the bar collapses it or opens it
+  again, anywhere but on the name, where a double-click still renames (D43). The arrow at the bar's left does the same
+  with one click, so it can be found.
+- **A collapsed node keeps its piece at the right end of its bar,** as a Synapse's draw piece always is. A collapsed
+  Engram, Kinesis, Glia, plugin or NeuroNode still plugs in.
+- **Its wires stay.** Those into it end at the bar's left edge, those out of it start at its right edge.
+- **Something let go on a collapsed node opens it,** and a message says to drop it where it goes, as "Filled only" on
+  a Synapse already does. Nothing is plugged in until it is dropped again.
+- **It stays collapsed:** saved with the Vizlet as one more folded section of the node, the whole node. The database
+  needs no upgrade for it.
+
+**Also fixed with it (ours):** where nodes overlap, only the one in front takes what is let go. Before, the node behind
+was drawn first and took it.

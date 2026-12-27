@@ -130,7 +130,8 @@ impl Viewer<'_> {
             .is_some_and(|piece| matches!(piece.nib, Nib::Engram | Nib::Drawing));
         let pointer = ui.input(|input| input.pointer.interact_pos());
         // WHY: `rect` is in graph space, the pointer in screen space.
-        let over = pointer.is_some_and(|pos| rect.contains(self.to_screen.inverse() * pos));
+        let over = self.drawing_in_front()
+            && pointer.is_some_and(|pos| rect.contains(self.to_screen.inverse() * pos));
         if drawing && over {
             egui::DragAndDrop::clear_payload(ui.ctx());
             self.edits.merge(Edits::refused(NOT_AN_ENGRAM.to_owned()));

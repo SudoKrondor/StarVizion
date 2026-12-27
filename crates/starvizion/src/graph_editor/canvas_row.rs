@@ -161,7 +161,7 @@ impl Viewer<'_> {
     fn take_item_at(&mut self, ui: &Ui, model: NodeId, row: &PropertyRow, drawn: &Drawn) {
         let released = ui.input(|input| input.pointer.any_released());
         let dragging = egui::DragAndDrop::has_payload_of_type::<DraggedItem>(ui.ctx());
-        if !(released && dragging && drawn.response.contains_pointer()) {
+        if !(released && dragging && self.pointer_on(&drawn.response)) {
             return;
         }
         let pointer = ui.input(|input| input.pointer.interact_pos());

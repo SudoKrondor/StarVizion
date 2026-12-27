@@ -16,6 +16,7 @@
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
 mod canvas_row;
+mod collapse;
 mod device_match;
 mod device_node;
 mod engram_node;
@@ -27,6 +28,7 @@ mod list_drag;
 mod node_resize;
 pub mod plugin_node;
 mod second_one;
+mod stack;
 mod synapse_node;
 mod window_controls;
 mod wires;
@@ -80,6 +82,7 @@ use node_resize::Resizing;
 #[cfg(test)]
 pub use node_resize::grip_id;
 use second_one::SecondOne;
+use stack::Stack;
 use synapse_node::{Side, SynapseUi};
 pub use synapse_node::{committed_text, units_button};
 use wires::{Flow, Signal, WireStart};
@@ -166,6 +169,14 @@ struct Document {
     second_one: Option<SecondOne>,
     /// The dashes on the wires.
     flow: Flow,
+    /// The nodes as last drawn, back to front.
+    stack: Stack,
+    /// Each node's frame as last drawn, from the node's corner.
+    frames: HashMap<Source, Rect>,
+    /// Where the nibs that start a wire were last drawn, in graph space.
+    nibs: Vec<Rect>,
+    /// A wire is being dragged from a nib.
+    wiring: bool,
 }
 
 /// The node "Show in graph" or Ctrl+F went to, and where it was last drawn, in graph space.
@@ -998,6 +1009,10 @@ impl Document {
             device_ui: DeviceUi::default(),
             second_one: None,
             flow: Flow::default(),
+            stack: Stack::default(),
+            frames: HashMap::new(),
+            nibs: Vec::new(),
+            wiring: false,
         }
     }
 
@@ -1081,6 +1096,19 @@ impl Document {
         // screen space. The area the graph is given is.
         let frame = graph_place::Frame::of(ui);
         let graph_area = frame.graph;
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let to_graph = self.view.to_screen().inverse();
+        let front = pointer.and_then(|at| self.stack.front_at(to_graph * at));
+        let (pressed, origin) = ui.input(|input| {
+            (
+                input.pointer.primary_pressed(),
+                input.pointer.press_origin(),
+            )
+        });
+        if pressed {
+            let on_nib = |at: Pos2| self.nibs.iter().any(|nib| nib.contains(to_graph * at));
+            self.wiring = origin.is_some_and(on_nib);
+        }
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
             library,
@@ -1112,6 +1140,13 @@ impl Document {
             window: &mut self.vizlet.window,
             wires: None,
             wire_starts: Vec::new(),
+            stack: Stack::default(),
+            front,
+            drawing: None,
+            frames: &mut self.frames,
+            nibs: Vec::new(),
+            wiring: self.wiring,
+            graph_id: id,
         };
         let mut graph_ui = ui.new_child(egui::UiBuilder::new().max_rect(graph_area));
         graph_ui.set_clip_rect(graph_area.intersect(ui.clip_rect()));
@@ -1129,6 +1164,11 @@ impl Document {
         }
         let nodes = viewer.nodes;
         let gone_to = viewer.gone_to;
+        self.stack = viewer.stack;
+        self.nibs = viewer.nibs;
+        if ui.input(|input| !input.pointer.primary_down()) {
+            self.wiring = false;
+        }
         let mut edits = viewer.edits;
         let fitting = self.view.nodes_drawn(nodes);
         if self.bring_into_view(gone_to, fitting) || fitting {
@@ -1819,6 +1859,20 @@ struct Viewer<'a> {
     wires: Option<(Painter, ShapeIdx)>,
     /// Where the wires start, of the outputs drawn so far this frame.
     wire_starts: Vec<WireStart>,
+    /// The nodes drawn so far this frame, back to front.
+    stack: Stack,
+    /// The node in front under the pointer, as last drawn: only it takes what is let go.
+    front: Option<egui_snarl::NodeId>,
+    /// The node being drawn.
+    drawing: Option<egui_snarl::NodeId>,
+    /// Each node's frame as last drawn, from the node's corner.
+    frames: &'a mut HashMap<Source, Rect>,
+    /// Where the nibs that start a wire were drawn this frame, in graph space.
+    nibs: Vec<Rect>,
+    /// A wire is being dragged from a nib.
+    wiring: bool,
+    /// The id the graph is drawn with.
+    graph_id: Id,
 }
 
 impl Viewer<'_> {
@@ -2065,7 +2119,7 @@ impl Viewer<'_> {
     /// Plugs in whatever was dragged and let go over `body`, the slot or socket of `to`.
     fn take_drop(&mut self, body: &Response, snarl: &Snarl<GraphNode>, to: InPinId) {
         let released = body.ctx.input(|input| input.pointer.any_released());
-        if body.contains_pointer()
+        if self.pointer_on(body)
             && released
             && let Some(dropped) = take_dropped(&body.ctx)
         {
@@ -2084,7 +2138,8 @@ impl Viewer<'_> {
         let released = ui.input(|input| input.pointer.any_released());
         let pointer = ui.input(|input| input.pointer.interact_pos());
         // WHY: `rect` is in graph space, the pointer in screen space.
-        let over = pointer.is_some_and(|pos| rect.contains(self.to_screen.inverse() * pos));
+        let over = self.drawing_in_front()
+            && pointer.is_some_and(|pos| rect.contains(self.to_screen.inverse() * pos));
         if released && over && egui::DragAndDrop::has_payload_of_type::<DraggedItem>(ui.ctx()) {
             egui::DragAndDrop::clear_payload(ui.ctx());
             self.edits.merge(Edits::refused(ITEM_GOES.to_owned()));
@@ -2299,6 +2354,60 @@ impl Viewer<'_> {
 }
 
 impl Viewer<'_> {
+    /// What [`SnarlViewer::show_input`] draws: the slot or socket, or for a collapsed node
+    /// nothing, and where its pin is.
+    fn input_look(&mut self, pin: &InPin, ui: &mut Ui, snarl: &Snarl<GraphNode>) -> PieceLook {
+        if self.is_collapsed(&snarl[pin.id.node]) {
+            return self.collapsed_pin(snarl, pin.id.node, Side::In, pin.id.input);
+        }
+        let node = &snarl[pin.id.node];
+        if node.synapse.is_some() {
+            if node.inputs[pin.id.input].role == PinRole::Body {
+                self.synapse_body(ui, snarl, pin.id.node);
+            }
+            return self.placed_pin(snarl, pin.id.node, Side::In, pin.id.input);
+        }
+        let is_line = matches!(
+            node.inputs[pin.id.input].role,
+            PinRole::Drawing(_) | PinRole::Layer(_)
+        );
+        let mut width = self.list_width(ui, node);
+        if is_line && !pin.remotes.is_empty() {
+            width -= synapse_node::remove_width(ui);
+        }
+        if node.source == Source::Vizlet && pin.id.input == 0 {
+            // WHY: the first slot is always there (the socket, when there are no layers), so the
+            // controls drawn with it stay just under the title however many layers there are.
+            return ui
+                .vertical(|ui| {
+                    self.window_controls(ui);
+                    let look = ui
+                        .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
+                        .inner;
+                    if pin.id.input + 1 == snarl[pin.id.node].inputs.len() {
+                        self.size_boxes(ui);
+                    }
+                    look
+                })
+                .inner;
+        }
+        if node.source == Source::Vizlet && pin.id.input + 1 == node.inputs.len() {
+            // WHY: the last slot is always there (the socket), so the size boxes drawn with it
+            // stay at the bottom, below every layer.
+            return ui
+                .vertical(|ui| {
+                    let look = ui
+                        .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
+                        .inner;
+                    self.size_boxes(ui);
+                    look
+                })
+                .inner;
+        }
+        ui.horizontal(|ui| self.slot(ui, snarl, pin.id, width))
+            .inner
+    }
+
     /// A piece: its name box with the nib sticking out, which, dragged by the name, takes the
     /// piece to drop on a slot or socket; clicked, its name is typed in place.
     ///
@@ -2356,6 +2465,9 @@ impl Viewer<'_> {
     /// Draws the output `pin`, or says where its node drew it.
     fn output_look(&mut self, pin: &OutPin, ui: &mut Ui, snarl: &Snarl<GraphNode>) -> PieceLook {
         let node = &snarl[pin.id.node];
+        if self.is_collapsed(node) {
+            return self.collapsed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
+        }
         if node.synapse.is_some() {
             return self.placed_pin(snarl, pin.id.node, Side::Out, pin.id.output);
         }
@@ -2408,6 +2520,19 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         node.title.clone()
     }
 
+    /// Asked first for each node, so it says which node is being drawn.
+    fn node_frame(
+        &mut self,
+        default: egui::Frame,
+        node: egui_snarl::NodeId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        _snarl: &Snarl<GraphNode>,
+    ) -> egui::Frame {
+        self.drawing = Some(node);
+        default
+    }
+
     fn header_frame(
         &mut self,
         default: egui::Frame,
@@ -2429,9 +2554,11 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     ) {
         let shown = &snarl[node];
         let (source, kind, badge) = (shown.source, shown.kind, shown.badge);
-        // WHY: the title bar's left, before egui-snarl's space at its start.
+        // WHY: the title bar's left, before the collapse arrow at its start.
         let left = ui.min_rect().left();
         self.widen_title(ui, shown, left);
+        self.collapse_arrow(ui, snarl, node);
+        let shown = &snarl[node];
         let width = self.node_width(shown).unwrap_or(0.0);
         let field = NameField::Title(source);
         if self.naming_at(field) {
@@ -2477,13 +2604,16 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             }
             self.remove_device(ui, shown);
         }
-        if snarl[node].synapse.is_some() {
+        let collapsed = self.is_collapsed(&snarl[node]);
+        if collapse::header_piece(&snarl[node], collapsed).is_some() {
             self.draw_piece(ui, snarl, node, left);
         } else if kind != Kind::Device {
             // WHY: a device's name is cut to fit its node, so it never holds the node wide.
             let needed = ui.min_rect().right().min(ui.cursor().min.x) - left;
             self.title_needs(ui, source, needed);
         }
+        let bar = ui.min_rect().with_min_x(left);
+        self.double_click_on_bar(ui, (node, &snarl[node]), bar);
     }
 
     fn has_node_style(
@@ -2493,7 +2623,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         _outputs: &[OutPin],
         snarl: &Snarl<GraphNode>,
     ) -> bool {
-        snarl[node].synapse.is_some() || snarl[node].kind == Kind::Device
+        // WHY: a collapsed node draws none of its pins, which would each add the space too.
+        snarl[node].synapse.is_some()
+            || snarl[node].kind == Kind::Device
+            || self.is_collapsed(&snarl[node])
     }
 
     /// A Synapse's node and a device's are drawn by one pin each, and their other pins take no
@@ -2522,52 +2655,11 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         ui: &mut Ui,
         snarl: &mut Snarl<GraphNode>,
     ) -> impl SnarlPin + 'static {
-        let node = &snarl[pin.id.node];
-        if node.synapse.is_some() {
-            if node.inputs[pin.id.input].role == PinRole::Body {
-                self.synapse_body(ui, snarl, pin.id.node);
-            }
-            return self.placed_pin(snarl, pin.id.node, Side::In, pin.id.input);
+        let look = self.input_look(pin, ui, snarl);
+        if !look.hidden {
+            self.nibs.push(look.nib_rect());
         }
-        let is_line = matches!(
-            node.inputs[pin.id.input].role,
-            PinRole::Drawing(_) | PinRole::Layer(_)
-        );
-        let mut width = self.list_width(ui, node);
-        if is_line && !pin.remotes.is_empty() {
-            width -= synapse_node::remove_width(ui);
-        }
-        if node.source == Source::Vizlet && pin.id.input == 0 {
-            // WHY: the first slot is always there (the socket, when there are no layers), so the
-            // controls drawn with it stay just under the title however many layers there are.
-            return ui
-                .vertical(|ui| {
-                    self.window_controls(ui);
-                    let look = ui
-                        .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
-                        .inner;
-                    if pin.id.input + 1 == snarl[pin.id.node].inputs.len() {
-                        self.size_boxes(ui);
-                    }
-                    look
-                })
-                .inner;
-        }
-        if node.source == Source::Vizlet && pin.id.input + 1 == node.inputs.len() {
-            // WHY: the last slot is always there (the socket), so the size boxes drawn with it
-            // stay at the bottom, below every layer.
-            return ui
-                .vertical(|ui| {
-                    let look = ui
-                        .horizontal(|ui| self.slot(ui, snarl, pin.id, width))
-                        .inner;
-                    self.size_boxes(ui);
-                    look
-                })
-                .inner;
-        }
-        ui.horizontal(|ui| self.slot(ui, snarl, pin.id, width))
-            .inner
+        look
     }
 
     fn outputs(&mut self, node: &GraphNode) -> usize {
@@ -2584,6 +2676,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
     ) -> impl SnarlPin + 'static {
         let look = self.output_look(pin, ui, snarl);
         if !look.hidden {
+            self.nibs.push(look.nib_rect());
+        }
+        // WHY: a collapsed node's wires start at its edge, and the dashes run from there.
+        if !look.hidden || self.is_collapsed(&snarl[pin.id.node]) {
             self.wire_starts.push(WireStart {
                 at: look.anchor,
                 nib: look.nib,
@@ -2595,7 +2691,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
 
     /// The summary line, and the room that makes a resized node as tall as it was made.
     fn has_footer(&mut self, node: &GraphNode) -> bool {
-        has_summary(node) || node.size.height.is_some()
+        (has_summary(node) || node.size.height.is_some()) && !self.is_collapsed(node)
     }
 
     fn show_footer(
@@ -2620,6 +2716,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
 
     /// A wire dragged from a nib and let go on a slot or socket plugs that piece in.
     fn connect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<GraphNode>) {
+        // WHY: egui-snarl takes the last pin under the pointer, also one a node in front covers.
+        if !self.in_front(to.id.node) {
+            return;
+        }
         let Some(piece) = graph_view::piece(snarl, from.id) else {
             return;
         };
@@ -2675,6 +2775,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         snarl: &mut Snarl<GraphNode>,
     ) {
         self.nodes = self.nodes.union(rect);
+        self.stack.push(node, rect);
         if self.going_to == Some(snarl[node].source) {
             self.gone_to = Some(rect);
         }
@@ -2683,13 +2784,19 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             let id = Id::unique(("node_frame", self.vizlet, snarl[node].source));
             data.insert_temp(id, rect);
         });
-        self.resize_grips(ui, node, rect, snarl);
         let source = snarl[node].source;
+        let collapsed = self.is_collapsed(&snarl[node]);
+        self.keep_frame(ui, snarl, node, rect);
+        if !collapsed {
+            self.resize_grips(ui, node, rect, snarl);
+        }
         self.drag_line(ui, source, rect);
-        self.refuse_off_row(ui, &snarl[node], rect);
-        self.refuse_on_kinesis(ui, &snarl[node], rect);
-        self.refuse_on_glia(ui, &snarl[node], rect);
-        self.take_device(ui, &snarl[node], rect);
+        if !(collapsed && self.open_on_drop(ui, &snarl[node], rect)) {
+            self.refuse_off_row(ui, &snarl[node], rect);
+            self.refuse_on_kinesis(ui, &snarl[node], rect);
+            self.refuse_on_glia(ui, &snarl[node], rect);
+            self.take_device(ui, &snarl[node], rect);
+        }
         // WHY: `rect` is in graph space, the click in screen space.
         let click = self.click.map(|click| self.to_screen.inverse() * click);
         if click.is_some_and(|click| rect.contains(click)) {
@@ -2733,6 +2840,9 @@ fn graph_style(ui: &Ui) -> SnarlStyle {
         // aside beside it for a pin shape.
         pin_placement: Some(PinPlacement::Outside { margin: 0.0 }),
         pin_size: Some(NIB_SIZE),
+        // WHY: the collapse arrow takes the place egui-snarl keeps empty at the start of a title
+        // bar (D85).
+        header_drag_space: Some(egui::Vec2::ZERO),
         min_scale: Some(graph_place::MIN_ZOOM),
         max_scale: Some(graph_place::MAX_ZOOM),
         // WHY: a double-click on empty space fitted the graph, too easily by accident. Fit all
@@ -2947,7 +3057,7 @@ mod tests {
 
     impl Bench {
         /// Where the piece or slot at `field` was last drawn, on screen.
-        fn piece_rect(&self, field: NameField) -> Rect {
+        pub(super) fn piece_rect(&self, field: NameField) -> Rect {
             let id = Id::unique(("piece", self.document.vizlet.id(), field));
             let rect = self
                 .context
@@ -3052,7 +3162,7 @@ mod tests {
     }
 
     /// A point on a node's header.
-    fn on_header(position: GraphPosition) -> GraphPosition {
+    pub(super) fn on_header(position: GraphPosition) -> GraphPosition {
         GraphPosition {
             x: position.x + 30.0,
             y: position.y + 12.0,
@@ -3279,7 +3389,7 @@ mod tests {
         }
 
         /// The piece of one of the stick's axes, as dragged by its name.
-        fn axis(&mut self, number: u16) -> DraggedPiece {
+        pub(super) fn axis(&mut self, number: u16) -> DraggedPiece {
             DraggedPiece {
                 piece: Piece::Output(axis_of(self.stick_node(), number)),
                 label: "Axis1".to_owned(),
@@ -3991,7 +4101,7 @@ mod tests {
     }
 
     /// The bench's nodes: the first Synapse, the Engram, the NeuroNode, the second Synapse.
-    fn bench_nodes(bench: &Bench) -> [NodeId; 4] {
+    pub(super) fn bench_nodes(bench: &Bench) -> [NodeId; 4] {
         let nodes = bench.document.vizlet.graph.nodes();
         [0, 1, 2, 3].map(|index| nodes[index].id)
     }
@@ -4007,7 +4117,7 @@ mod tests {
         InPinId { node, input }
     }
 
-    fn out_pin(bench: &Bench, source: Source, output: usize) -> egui_snarl::OutPinId {
+    pub(super) fn out_pin(bench: &Bench, source: Source, output: usize) -> egui_snarl::OutPinId {
         let (node, _) = bench
             .document
             .snarl
@@ -4060,6 +4170,13 @@ mod tests {
             window: &mut bench.document.vizlet.window,
             wires: None,
             wire_starts: Vec::new(),
+            stack: Stack::default(),
+            front: None,
+            drawing: None,
+            frames: &mut bench.document.frames,
+            nibs: Vec::new(),
+            wiring: false,
+            graph_id: Id::NULL,
         };
         act(&mut viewer, &snarl);
         let edits = viewer.edits;
@@ -4067,7 +4184,7 @@ mod tests {
         edits
     }
 
-    fn synapse(bench: &Bench, node: NodeId) -> &Synapse {
+    pub(super) fn synapse(bench: &Bench, node: NodeId) -> &Synapse {
         let NodeKind::Synapse(item) = bench.document.vizlet.graph.node(node).unwrap().kind else {
             panic!("not a Synapse");
         };
@@ -4091,7 +4208,7 @@ mod tests {
     }
 
     /// A Synapse's "drop an Engram here".
-    fn engram_socket(bench: &Bench, node: NodeId) -> InPinId {
+    pub(super) fn engram_socket(bench: &Bench, node: NodeId) -> InPinId {
         pin_where(bench, Source::Node(node), |pin| pin.role == PinRole::Socket)
     }
 
@@ -4120,7 +4237,7 @@ mod tests {
     }
 
     /// Drops the bench's Engram on the Synapse at `node`.
-    fn plug_engram(bench: &mut Bench, node: NodeId) {
+    pub(super) fn plug_engram(bench: &mut Bench, node: NodeId) {
         let [_, engram, _, _] = bench_nodes(bench);
         let socket = engram_socket(bench, node);
         let circle = out_pin(bench, Source::Node(engram), 0);
@@ -4463,13 +4580,13 @@ mod tests {
             (neuronode, engrams)
         }
 
-        fn drawings(&self, neuronode: NodeId) -> Vec<NodeId> {
+        pub(super) fn drawings(&self, neuronode: NodeId) -> Vec<NodeId> {
             let graph = &self.document.vizlet.graph;
             graph.drawings(neuronode).map(|from| from.node).collect()
         }
 
         /// Where line `at` of the list on `source` is, on screen.
-        fn line(&self, source: Source, at: usize) -> Rect {
+        pub(super) fn line(&self, source: Source, at: usize) -> Rect {
             self.piece_rect(NameField::Slot(in_pin(self, source, at)))
         }
     }
@@ -4869,6 +4986,44 @@ mod tests {
     }
 
     #[test]
+    fn a_signal_let_go_where_two_synapses_overlap_goes_to_the_top_one_only() {
+        let mut bench = Bench::new();
+        let [xy, _, _, second] = bench_nodes(&bench);
+        plug_engram(&mut bench, xy);
+        bench.frame(Vec::new());
+        let at = bench.row_rect(row(&bench, xy, "PositionY")).center();
+        let header = |bench: &Bench, node| {
+            let position = bench.document.vizlet.graph.node(node).unwrap().position;
+            let on = on_header(position);
+            bench.document.view.to_screen() * pos2(on.x, on.y)
+        };
+        // The second Synapse, with no Engram, dragged by its header over that row: it is on top.
+        let from = header(&bench, second);
+        bench.drag(from, at);
+        let axis = bench.axis(1);
+
+        let refused = bench.drop_at(axis.clone(), at).refused;
+
+        let refused = refused.expect("the top Synapse has no rows to take it");
+        assert!(refused.contains("drop an Engram on it first"), "{refused}");
+        let under = synapse(&bench, xy).slots.formula("PositionY");
+        assert_eq!(under, None, "the Synapse underneath took it too");
+
+        // Dragged a little by its header, the first Synapse comes on top, and its row takes it.
+        let from = header(&bench, xy);
+        bench.drag(from, from + vec2(20.0, 0.0));
+        let at = bench.row_rect(row(&bench, xy, "PositionY")).center();
+
+        let edits = bench.drop_at(axis, at);
+
+        assert!(edits.refused.is_none(), "{:?}", edits.refused);
+        assert_eq!(
+            synapse(&bench, xy).slots.formula("PositionY"),
+            Some("Axis1")
+        );
+    }
+
+    #[test]
     fn a_signal_let_go_on_a_synapse_off_its_rows_is_refused_and_adds_no_node() {
         let mut bench = Bench::new();
         let [xy, _, _, second] = bench_nodes(&bench);
@@ -4950,7 +5105,7 @@ mod tests {
     }
 
     impl Bench {
-        fn double_click(&mut self, at: GraphPosition) {
+        pub(super) fn double_click(&mut self, at: GraphPosition) {
             let pos = self.document.view.to_screen() * pos2(at.x, at.y);
             self.frame(vec![Event::PointerMoved(pos)]);
             for pressed in [true, false, true, false] {

@@ -116,6 +116,8 @@ pub enum Section {
     DeviceInfo,
     /// The MATCH SIGNALS of a device that took another's place (D65).
     MatchSignals,
+    /// The whole node, down to its title bar (D85).
+    Node,
 }
 
 /// Which Synapse property rows a Synapse node shows (Alan, 2026-12-18).

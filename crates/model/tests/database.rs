@@ -143,7 +143,7 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
 }
 
 /// Plugs a Glia with its opacity and its shadow on and set into the first Synapse of `graph`, its
-/// DROP SHADOW folded.
+/// DROP SHADOW folded and the whole node collapsed to its title bar.
 fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     let mut glia = Glia::new("Faint");
     glia.opacity = 0.375;
@@ -160,6 +160,7 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
         .unwrap();
     graph.toggle_section(node, Section::Blending).unwrap();
     graph.toggle_section(node, Section::Shadow).unwrap();
+    graph.toggle_section(node, Section::Node).unwrap();
     let mut nodes = graph.nodes().iter();
     let synapse = nodes.find(|node| matches!(node.kind, NodeKind::Synapse(_)));
     let socket = Endpoint {

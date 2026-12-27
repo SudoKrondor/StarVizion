@@ -93,6 +93,7 @@ words!(Section {
     Section::Buttons => "buttons",
     Section::DeviceInfo => "device_info",
     Section::MatchSignals => "match_signals",
+    Section::Node => "node",
 });
 
 words!(EndCaps {
