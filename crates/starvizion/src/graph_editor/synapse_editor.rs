@@ -95,7 +95,10 @@ impl SynapseEditor {
             .default_size(NODE_WIDTH)
             .show(ui, |ui| {
                 let node = |ui: &mut Ui| self.node(ui, (&mut *document, node), library, parts);
-                egui::ScrollArea::vertical().show(ui, node).inner
+                // WHY: the node is a little narrower than the pane, which would shrink to it
+                // every frame.
+                let scrolled = egui::ScrollArea::vertical().auto_shrink([false, true]);
+                scrolled.show(ui, node).inner
             });
         let typed = egui::CentralPanel::default().show(ui, |ui| {
             let run = (plugins, self.preview.runtime(), runtime.revision());
@@ -728,5 +731,47 @@ mod tests {
         let wide = edits(&mut bench);
         bench.set_width(first, Some(180.0));
         assert_eq!(edits(&mut bench), wide - 1);
+    }
+
+    /// How wide the pane with the node is after `frames` of the editor of the Synapse at `node`.
+    fn pane_width(bench: &mut Bench, editor: &mut SynapseEditor, node: NodeId, frames: u32) -> f32 {
+        let of = bench.document.vizlet.id();
+        let mut width = 0.0;
+        for _ in 0..frames {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+                ..egui::RawInput::default()
+            };
+            let devices = Devices {
+                names: &bench.names,
+                table: &bench.table,
+                on_graph: &[],
+            };
+            let fonts = SystemFonts::none();
+            let mut output = bench.context.run_ui(input, |ui| {
+                let on = (&mut bench.document, node);
+                let parts = (devices, &*fonts, Plugins::new(&[]), &bench.runtime);
+                editor.show(ui, on, &mut bench.library, parts);
+                let pane = ui
+                    .scope_id()
+                    .with_salt(egui::IdSalt::new(editor_id(of, node).with("node")));
+                let state = egui::PanelState::load(ui.ctx(), pane);
+                width = state.expect("the pane was drawn").size().x;
+            });
+            output.textures_delta.clear();
+        }
+        width
+    }
+
+    #[test]
+    fn the_node_keeps_its_width_while_the_editor_is_open() {
+        let mut bench = Bench::new();
+        let [synapse, _, _, _] = bench_nodes(&bench);
+        plug_engram(&mut bench, synapse);
+        let mut editor = SynapseEditor::default();
+        let at_first = pane_width(&mut bench, &mut editor, synapse, 1);
+        assert!(at_first >= NODE_WIDTH, "{at_first}");
+        let later = pane_width(&mut bench, &mut editor, synapse, 40);
+        assert!((later - at_first).abs() < 1.0, "{at_first}, then {later}");
     }
 }
