@@ -1222,7 +1222,9 @@ stay on top. Changes [D16](#d16-linux-desktop-overlays-target-wayland-on-kde-pla
   taskbar. StarVizion drags it itself, asking the X server where the pointer is while the left button is held
   (`screen_pointer.rs`); Locked still stops the drag. Its position is saved and it reopens there.
 - **A capture window, or a window not on top, stays a managed X11 window**, so OBS and Desktop+ can list it. The
-  window manager drags it, and keeps it above other windows if Always on top is on.
+  window manager drags it, and keeps it above other windows if Always on top is on. A focused game that fills the
+  screen still covers it, a borderless one too: Proton marks that window as fullscreen (found by Krondor,
+  2026-12-28). The Vizlet Window tab and the Vizlet node say so.
 - **Switching Always on top or Capture window remakes the window** where it is, because X11 sets override-redirect
   only when a window is made.
 - **Without XWayland, native Wayland as before**, with a warning in the Output Log: the windows cannot stay on top,
@@ -1236,8 +1238,9 @@ overlay is already an override-redirect window under XWayland on KDE. Only the o
 renders as before. The cost: an XWayland window can look slightly soft at fractional display scaling; pilots on
 KDE can let applications scale themselves (System Settings, Display, Legacy Applications).
 
-**Tested** by Krondor on KDE Plasma (Wayland), 2026-12-20: the overlay drags and stays on top. **Not yet tested:**
-on GNOME, which stays best effort (D16), and over a game in fullscreen.
+**Tested** by Krondor on KDE Plasma (Wayland): the overlay drags and stays on top (2026-12-20), also over Elite
+Dangerous in borderless mode at full resolution, with Capture window off (2026-12-28). Exclusive fullscreen is not a
+target (D16). **Not yet tested:** on GNOME, which stays best effort (D16).
 
 ## D53. Data source fields are Signals on the graph; an event lasts through `age` and `showing`
 

@@ -12,6 +12,7 @@ use starvizion_model::{
 use crate::colour_picker::{self, Alpha};
 use crate::graph_editor::committed_text;
 use crate::number_box::{self, Numbers};
+use crate::own_window;
 use crate::vizlet_windows::Readout;
 
 /// The largest size and the farthest place a window can be given, in points. Far more than any
@@ -158,6 +159,13 @@ fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
 fn capture(ui: &mut Ui, window: &mut WindowSettings) {
     ui.checkbox(&mut window.capture_window, "Capture window")
         .on_hover_text("For OBS and Desktop+, which show this window in their own picture.");
+    if window.always_on_top && own_window::game_covers(window) {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            "⚠ A game that fills the screen, borderless too, covers this window while Capture \
+             window is on. Turn it off to keep the window above the game.",
+        );
+    }
     ui.add_enabled_ui(window.capture_window, |ui| {
         ui.horizontal(|ui| {
             ui.label("Background");

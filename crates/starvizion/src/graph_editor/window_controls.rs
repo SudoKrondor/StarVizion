@@ -13,6 +13,7 @@ use starvizion_model::WindowSettings;
 use starvizion_model::{WindowPosition, WindowSize};
 
 use super::synapse_node::{ROUND, committed_text, paint_round};
+use crate::own_window;
 
 /// Space between two switches, and between a number box and the next label.
 const GAP: f32 = 6.0;
@@ -46,9 +47,13 @@ impl Switch {
         }
     }
 
-    /// What it does, as the Vizlet Window tab says it.
-    fn meaning(self) -> &'static str {
+    /// What it does for `window`, as the Vizlet Window tab says it.
+    fn meaning(self, window: &WindowSettings) -> &'static str {
         match self {
+            Switch::OnTop if own_window::game_covers(window) => {
+                "The window stays above other windows, but a game that fills the screen, \
+                 borderless too, covers it while Capture window is on (Vizlet Window tab)."
+            }
             Switch::OnTop => "The window stays above the game.",
             Switch::ClickThrough => {
                 "The mouse passes through the window to the game. Turn it off to drag or \
@@ -201,7 +206,8 @@ fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
         ui.spacing_mut().item_spacing.x = GAP;
         for switch in Switch::ALL {
             let on = *switch.setting(window);
-            if button(ui, switch.id(row), switch, on).clicked() {
+            let meaning = switch.meaning(window);
+            if button(ui, switch.id(row), switch, on, meaning).clicked() {
                 let setting = switch.setting(window);
                 *setting = !*setting;
                 flipped = true;
@@ -211,15 +217,16 @@ fn switches(ui: &mut Ui, row: Id, window: &mut WindowSettings) -> bool {
     flipped
 }
 
-/// A switch's round button, dark while it is on; its tooltip names it and says on or off.
-fn button(ui: &mut Ui, id: Id, switch: Switch, on: bool) -> Response {
+/// A switch's round button, dark while it is on; its tooltip names it, says on or off, and
+/// gives its `meaning`.
+fn button(ui: &mut Ui, id: Id, switch: Switch, on: bool, meaning: &str) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ROUND, ROUND), Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
     paint_round(ui, rect, &response, on, |painter, icon, ink| {
         switch.paint(painter, icon, ink, on);
     });
     let state = if on { "on" } else { "off" };
-    response.on_hover_text(format!("{}: {state}\n{}", switch.name(), switch.meaning()))
+    response.on_hover_text(format!("{}: {state}\n{}", switch.name(), meaning))
 }
 
 /// A bar along the top with an arrow up to it: above everything else.

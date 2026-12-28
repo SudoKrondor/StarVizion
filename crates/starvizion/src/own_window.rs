@@ -39,7 +39,7 @@ use glutin::display::{GetGlDisplay as _, GlDisplay as _};
 use glutin::surface::{GlSurface as _, Surface, SwapInterval, WindowSurface};
 use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
-use starvizion_model::VizletId;
+use starvizion_model::{VizletId, WindowSettings};
 
 use crate::gpu_effects::{self, GpuEffects};
 use crate::screen_pointer::ScreenPointer;
@@ -208,6 +208,15 @@ fn earliest(a: Option<Instant>, b: Instant) -> Option<Instant> {
 /// A capture window stays managed: OBS and Desktop+ list only windows a window manager knows.
 fn above_everything(x11: bool, wanted: &Wanted) -> bool {
     x11 && wanted.builder.window_level == Some(egui::WindowLevel::AlwaysOnTop) && !wanted.capture
+}
+
+/// Whether a game that fills the screen covers the window even while it is always on top: a
+/// capture window on Linux, which the window manager keeps ([`above_everything`]).
+///
+/// WHY: borderless counts too. Proton marks a borderless game's window as fullscreen, and KWin
+/// puts such a window, while it has focus, above "keep above" windows.
+pub fn game_covers(window: &WindowSettings) -> bool {
+    cfg!(target_os = "linux") && window.capture_window
 }
 
 #[cfg(target_os = "linux")]
@@ -922,6 +931,25 @@ mod tests {
             true,
             &wanted(egui::WindowLevel::AlwaysOnTop, true)
         ));
+    }
+
+    #[test]
+    fn a_game_covers_only_a_capture_window_and_only_on_linux() {
+        let mut window = WindowSettings {
+            size: starvizion_model::WindowSize::new(300.0, 100.0).unwrap(),
+            position: starvizion_model::WindowPosition::default(),
+            always_on_top: true,
+            click_through: false,
+            locked: false,
+            overlay: true,
+            capture_window: false,
+            capture_background: starvizion_model::CaptureBackground::Transparent,
+            open_at_start: false,
+        };
+        assert!(!game_covers(&window));
+
+        window.capture_window = true;
+        assert_eq!(game_covers(&window), cfg!(target_os = "linux"));
     }
 
     #[test]
