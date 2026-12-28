@@ -2,15 +2,22 @@
 //! painted by the code of the Vizlet's window, in a window of the size set here. It runs apart from
 //! the Vizlet, so it also shows a Synapse of a Vizlet that is off, or one that no layer shows.
 
-use eframe::egui::{self, Button, Id, Rect, Sense, StrokeKind, Ui, UiBuilder, Vec2, vec2};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use eframe::egui::{
+    self, Button, ColorImage, Id, Rect, Sense, StrokeKind, TextureHandle, TextureOptions, Ui,
+    UiBuilder, Vec2, vec2,
+};
 use starvizion_model::{Library, NodeId, Vizlet, WindowSize};
 
 use super::engram_editor::{Fitted, MARGIN, MOST_ENLARGED, centre_cross, paint_part, say_scale};
 use crate::fonts::SystemFonts;
 use crate::number_box::{self, Numbers};
+use crate::off_screen::{self, OffScreen};
 use crate::runtime::Runtime;
 use crate::synapse_step::Readings;
-use crate::{theme, vizlet_picture};
+use crate::theme;
+use crate::vizlet_picture::{self, Picture};
 
 /// The preview of one Synapse.
 #[derive(Default)]
@@ -26,6 +33,116 @@ pub struct Preview {
     view: View,
     /// How much of the window Close up showed last.
     close_up: Vec2,
+    softened: Softened,
+}
+
+/// The picture with its soft effects, which `off_screen.rs` draws: here a little later than it is asked for.
+#[derive(Default)]
+struct Softened {
+    /// `None` if there is nothing to draw it with.
+    off_screen: Option<OffScreen>,
+    /// What was asked for last.
+    asked: Option<Asked>,
+    /// Gives the image of that; `None` once it is here. The next one is asked for only then, so they never
+    /// queue up.
+    coming: Option<Receiver<Option<ColorImage>>>,
+    /// The last one that came, until a picture has no soft effects.
+    image: Option<TextureHandle>,
+    /// One could not be drawn, so none is asked for any more.
+    failed: bool,
+}
+
+#[derive(PartialEq)]
+struct Asked {
+    picture: Picture,
+    view: off_screen::View,
+    /// Whether the installed fonts were found: before that a Text is in the bundled one.
+    fonts_found: bool,
+}
+
+impl Softened {
+    /// The newest image there is of `picture`, which has soft effects, and has the next one drawn if that is
+    /// of something else.
+    fn image(
+        &mut self,
+        context: &egui::Context,
+        picture: &Picture,
+        view: off_screen::View,
+        fonts_found: bool,
+    ) -> Option<&TextureHandle> {
+        self.take_in(context);
+        let same = |asked: &Asked| {
+            asked.picture == *picture && asked.view == view && asked.fonts_found == fonts_found
+        };
+        if self.can_draw() && self.coming.is_none() && !self.asked.as_ref().is_some_and(same) {
+            self.ask(context, picture, view, fonts_found);
+        }
+        self.image.as_ref()
+    }
+
+    fn can_draw(&self) -> bool {
+        self.off_screen.is_some() && !self.failed
+    }
+
+    /// Takes in the image asked for, if it has come.
+    fn take_in(&mut self, context: &egui::Context) {
+        let Some(coming) = &self.coming else {
+            return;
+        };
+        let image = match coming.try_recv() {
+            Ok(image) => image,
+            Err(TryRecvError::Empty) => return,
+            // WHY: the thread has ended without drawing it.
+            Err(TryRecvError::Disconnected) => None,
+        };
+        self.coming = None;
+        let Some(image) = image else {
+            self.failed = true;
+            self.image = None;
+            return;
+        };
+        match &mut self.image {
+            Some(texture) => texture.set(image, TextureOptions::LINEAR),
+            None => {
+                let texture = context.load_texture("preview", image, TextureOptions::LINEAR);
+                self.image = Some(texture);
+            }
+        }
+    }
+
+    fn ask(
+        &mut self,
+        context: &egui::Context,
+        picture: &Picture,
+        view: off_screen::View,
+        fonts_found: bool,
+    ) {
+        let Some(off_screen) = &self.off_screen else {
+            return;
+        };
+        let (give, coming) = mpsc::channel();
+        let context = context.clone();
+        let then = move |image| {
+            // WHY: a preview closed meanwhile takes no image.
+            if give.send(image).is_ok() {
+                context.request_repaint();
+            }
+        };
+        off_screen.draw(picture.clone(), view, Box::new(then));
+        self.coming = Some(coming);
+        self.asked = Some(Asked {
+            picture: picture.clone(),
+            view,
+            fonts_found,
+        });
+    }
+
+    /// The picture has no soft effects now: what is here is of an earlier one.
+    fn clear(&mut self) {
+        self.asked = None;
+        self.coming = None;
+        self.image = None;
+    }
 }
 
 /// The Vizlet is previewed again when one of these changes.
@@ -53,10 +170,24 @@ const SIDES: std::ops::RangeInclusive<f64> = 40.0..=4000.0;
 /// mockup.
 const AROUND: f32 = 1.25;
 const AROUND_MORE: f32 = 30.0;
+/// What the preview says of a picture whose soft effects it cannot show.
+const LEFT_OUT: &str =
+    "Glows, blur and soft edges cannot be drawn here, only in the Vizlet's window";
 /// How much of its size Close up keeps from one frame to the next as the drawing gets smaller.
 const SHRINKS: f32 = 0.98;
 
 impl Preview {
+    /// One whose soft effects `off_screen` draws.
+    pub fn new(off_screen: Option<OffScreen>) -> Preview {
+        Preview {
+            softened: Softened {
+                off_screen,
+                ..Softened::default()
+            },
+            ..Preview::default()
+        }
+    }
+
     /// Brings it up to date with the Synapse at `node` of `vizlet`, and asks for the next frame if it
     /// moves by itself. `shown` is the `Runtime` of the shown Vizlets, which knows when the library
     /// changes. Returns how many Synapses were evaluated.
@@ -184,21 +315,35 @@ impl Preview {
                 self.close_up(ui.ctx(), drawn.unwrap_or(window), area)
             }
         };
-        let mut soft = false;
+        let mut left_out = false;
         if let Some(picture) = self.runtime.picture(vizlet) {
-            let goes_by = paint_part(ui, id.with("picture"), (picture, shown), fitted, fonts);
-            soft = !picture.soft.is_empty();
+            let mut image = None;
+            if picture.soft.is_empty() {
+                self.softened.clear();
+            } else {
+                let context = ui.ctx();
+                let view = view_of(context.pixels_per_point(), shown, fitted);
+                let fonts_found = fonts.families().is_some();
+                image = (self.softened).image(context, picture, view, fonts_found);
+            }
+            // WHY: with an image it is laid out all the same, only not seen: whether a line goes by, and that
+            // a font is still looked for, is found out here.
+            let onto = (id.with("picture"), image.is_none());
+            let goes_by = paint_part(ui, onto, (picture, shown), fitted, fonts);
+            if let Some(image) = image {
+                paint_image(ui, image, fitted.on_screen);
+            }
+            left_out = !picture.soft.is_empty() && !self.softened.can_draw();
             self.runtime.lines_go_by(vizlet, goes_by);
         }
         say_scale(ui, area, fitted.scale);
-        if soft {
-            // WHY: they are drawn by the Vizlet's own window; this one gets them in Refactor 18c.
+        if left_out {
             let at = area.left_bottom() + vec2(6.0, -4.0);
             let (font, colour) = (
                 egui::TextStyle::Small.resolve(ui.style()),
                 ui.visuals().weak_text_color(),
             );
-            let words = "Glows, blur and soft edges show in the Vizlet's window, not here yet";
+            let words = LEFT_OUT;
             (ui.painter()).text(at, egui::Align2::LEFT_BOTTOM, words, font, colour);
         }
     }
@@ -221,7 +366,158 @@ impl Preview {
     }
 }
 
+/// The part `shown` of a picture, as large as `fitted` puts it on a screen of so many pixels to a point.
+fn view_of(pixels_per_point: f32, shown: Rect, fitted: Fitted) -> off_screen::View {
+    let size = fitted.on_screen.size() * pixels_per_point;
+    // WHY: casting a float to u32 cuts it to 0 or more; an image has a pixel at least.
+    let size = [size.x, size.y].map(|side| (side.ceil() as u32).max(1));
+    off_screen::View {
+        size,
+        pixels_per_point,
+        shown,
+        enlarged: fitted.scale,
+    }
+}
+
+/// Paints `image` where the picture it is of would be, a pixel of it on one of the screen.
+fn paint_image(ui: &Ui, image: &TextureHandle, on_screen: Rect) {
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let corner = (on_screen.min.to_vec2() * pixels_per_point).round() / pixels_per_point;
+    let rect = Rect::from_min_size(corner.to_pos2(), image.size_vec2() / pixels_per_point);
+    let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+    let painter = ui
+        .painter()
+        .with_clip_rect(on_screen.intersect(ui.clip_rect()));
+    painter.image(image.id(), rect, whole, egui::Color32::WHITE);
+}
+
 /// The id of the box of the side `name`, W or H, in the editor `editor`.
 pub fn side_id(editor: Id, name: &str) -> Id {
     editor.with(("side", name))
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Color32, Context, Pos2, RawInput};
+
+    use super::*;
+    use crate::off_screen::tests::{Asked as ToDraw, glowing, stand_in};
+
+    const VIEW: off_screen::View = off_screen::View {
+        size: [20, 10],
+        pixels_per_point: 1.0,
+        shown: Rect::from_min_max(Pos2::ZERO, egui::pos2(20.0, 10.0)),
+        enlarged: 1.0,
+    };
+
+    fn softened() -> (Softened, ToDraw) {
+        let (off_screen, to_draw) = stand_in();
+        let softened = Softened {
+            off_screen: Some(off_screen),
+            ..Softened::default()
+        };
+        (softened, to_draw)
+    }
+
+    fn image() -> Option<ColorImage> {
+        Some(ColorImage::filled([20, 10], Color32::RED))
+    }
+
+    #[test]
+    fn a_picture_that_does_not_change_is_drawn_once() {
+        let (mut softened, to_draw) = softened();
+        let (context, picture) = (Context::default(), glowing());
+        assert!(softened.image(&context, &picture, VIEW, true).is_none());
+        let (_, _, then) = to_draw.next().expect("it is asked for");
+        then(image());
+        for _ in 0..3 {
+            assert!(softened.image(&context, &picture, VIEW, true).is_some());
+            assert!(to_draw.next().is_none());
+        }
+        // The fonts were found, so a Text may look different.
+        softened.image(&context, &picture, VIEW, false);
+        assert!(to_draw.next().is_some());
+    }
+
+    #[test]
+    fn only_the_newest_picture_is_drawn_after_the_one_being_drawn() {
+        let (mut softened, to_draw) = softened();
+        let context = Context::default();
+        let mut picture = glowing();
+        softened.image(&context, &picture, VIEW, true);
+        let (_, _, then) = to_draw.next().unwrap();
+        for opacity in [0.9, 0.8, 0.7] {
+            picture.layers[0].opacity = opacity;
+            softened.image(&context, &picture, VIEW, true);
+            assert!(to_draw.next().is_none(), "one at a time");
+        }
+        then(image());
+        assert!(softened.image(&context, &picture, VIEW, true).is_some());
+        assert_eq!(to_draw.next().unwrap().0, picture);
+
+        softened.clear();
+        assert!(softened.image(&context, &picture, VIEW, true).is_none());
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_drawn_is_not_asked_for_again() {
+        let (context, picture) = (Context::default(), glowing());
+        for thread_ended in [false, true] {
+            let (mut softened, to_draw) = softened();
+            softened.image(&context, &picture, VIEW, true);
+            let (_, _, then) = to_draw.next().unwrap();
+            if thread_ended {
+                drop(then);
+            } else {
+                then(None);
+            }
+            assert!(softened.image(&context, &picture, VIEW, true).is_none());
+            assert!(!softened.can_draw());
+            assert!(to_draw.next().is_none());
+        }
+        assert!(!Softened::default().can_draw());
+    }
+
+    #[test]
+    fn a_long_line_goes_by_also_when_an_image_shows_in_its_place() {
+        use starvizion_render::{Letters, Primitive, TextFont};
+        let mut picture = glowing();
+        picture.layers[0].primitive = Primitive::Text {
+            anchor: Pos2::new(10.0, 5.0),
+            alignment: egui::Align2::CENTER_CENTER,
+            content: "far too long for such a narrow box".to_owned(),
+            size: 10.0,
+            font: TextFont::default(),
+            letters: Letters {
+                scroll: Some(starvizion_render::LineScroll {
+                    left: 0.0,
+                    right: 20.0,
+                    room: 20.0,
+                    distance: 10.0,
+                }),
+                ..Letters::default()
+            },
+            wrap: f32::INFINITY,
+        };
+        let fonts = SystemFonts::none();
+        let into = VIEW.shown;
+        for seen in [true, false] {
+            let mut goes_by = false;
+            let context = Context::default();
+            let mut output = context.run_ui(RawInput::default(), |ui| {
+                let fitted = Fitted::of(into.size(), into, 1.0);
+                goes_by = paint_part(
+                    ui,
+                    (Id::unique("part"), seen),
+                    (&picture, into),
+                    fitted,
+                    &fonts,
+                );
+            });
+            output.textures_delta.clear();
+            assert!(goes_by, "seen: {seen}");
+            let nothing = |shape: &egui::epaint::ClippedShape| shape.shape == egui::Shape::Noop;
+            assert_eq!(output.shapes.iter().all(nothing), !seen);
+        }
+    }
 }

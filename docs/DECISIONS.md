@@ -1075,6 +1075,8 @@ logged once, and tried again when its window is switched off and on.
 *Amended by Krondor, 2026-12-27 (Refactor slice 18a):* a second module may make `unsafe` OpenGL calls, `gpu_effects.rs`, which draws
 what egui cannot: a Glia's glow, and since slice 18b its inner glow, edge fade and blurs ([D70](#d70-glia-effects)). `deny(unsafe_code)` stays for every other module.
 
+*Since Refactor slice 18c (2026-12-28)* the event loop also has one window that is never shown, whose OpenGL `off_screen.rs` draws previews and cards with. It needed no third module with `unsafe` code.
+
 *Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* on Linux the windows open through XWayland, not as Wayland
 windows. winit 0.30.13 implements click-through on X11 (an empty input shape), so issue 3509 no longer applies.
 
@@ -1475,7 +1477,8 @@ plan; our picks, for Alan to change*)
   ([D77](#d77-everything-the-user-makes-is-in-one-database)). After a crash the card has the picture before.
 - **It is drawn separately,** by the processor on a thread of its own, from what the window draws. It is not read back from
   the Vizlet's window, so a card changes nothing about the windows that VR and OBS capture. It shows the whole window, see-through
-  parts too, on a dark background that is the same in every theme. It is a PNG of 264 pixels at most each way.
+  parts too, on a dark background that is the same in every theme. It is a PNG of 264 pixels at most each way. *Since Refactor slice 18c
+  (2026-12-28)* the graphics card draws one with a Glia's glows or blurs, also apart from the window ([D70](#d70-glia-effects)).
 - **A click selects a card,** and a click on the selected one selects none. EDITOR opens the selected Vizlet; with none
   selected it is as it was left.
 - **Duplicate** makes a separate Vizlet with parts of its own ([D44](#d44-nothing-is-shared-live-between-vizlets)), called "Throttle 2". It is switched off and
@@ -2038,7 +2041,7 @@ our picks, for Alan to change*)
 - **How it is drawn:** as the trial did ([glow-blur-trial.md](glow-blur-trial.md)), in `gpu_effects.rs`, in each Vizlet's own window. A
   window in which nothing glows draws the way it did. If the graphics card cannot do it, the drawing shows without its glow and the
   Output Log says so once for that window.
-- **Until slice 18c** the Synapse editor's preview says that the glow shows in the Vizlet's window, and Library cards show none.
+- **In the preview and on cards:** since slice 18c, below.
 - **Nothing is carried over:** the upgrade (`0025__glia_glow`) drops the Engram's glow, edge fade and edge line with their colours, none
   of which was ever drawn, and gives every Glia a glow that is off.
 
@@ -2063,8 +2066,21 @@ how the inner glow is measured; our picks, for Alan to change*)
 - **A new Glia** has Shadow blur 4, as in the mockup. One made before has 0, so its shadow stays as sharp as it was.
 - **In a chain** each effect is that of the Glia nearest the NeuroNode that has it. Inner glow's Size and Colour go with its Amount, and
   Shadow blur with Shadow alpha, also when it is 0.
-- **Until slice 18c** the Synapse editor's preview says that these show in the Vizlet's window, and Library cards show none.
 - **The database** (`0026__glia_soft_effects`) gives every Glia the new values, off.
+
+**How the preview and the cards show them** (*2026-12-28, Refactor slice 18c, Krondor approving the plan and the picks; our picks, for
+Alan to change*)
+
+- **The same code as in the Vizlet's window** (`gpu_effects.rs`) draws them off screen, with OpenGL on a thread of its own
+  (`off_screen.rs`), and the finished picture is read back. So it does not matter that the main window is wgpu on Linux
+  ([D32](#d32-opengl-on-windows-one-window-per-vizlet)), and a new effect is drawn once for all three.
+- **The OpenGL belongs to a window that is never shown,** made as a Vizlet's window is, when StarVizion starts. A context on Windows needs a window.
+- **Only a picture with a glow, an edge fade or a blur** is drawn that way. Every other one is drawn as before.
+- **The preview's picture comes a frame or so late.** One is drawn at a time, always the newest. Until the first is there, the
+  drawing shows without its effects.
+- **Sizes go with the picture:** a glow of 8 px is about 2 px on the card of a window 1000 px wide.
+- **If the graphics card cannot do it,** the preview says so and cards show the drawing without them, and the Output Log says so.
+- **Pictures already on cards** get their effects the next time they are taken.
 
 ## D71. One Plugin node, described by the plugin
 

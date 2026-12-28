@@ -1,6 +1,6 @@
 //! What a Glia does to a drawing that egui cannot draw (D70, D89, D92): its outer and inner glow, its edge
 //! fade and blur, and the blur of its shadow. A Vizlet's own window draws them on the graphics card with
-//! OpenGL (`own_window.rs`), by the method the trial found (`docs/glow-blur-trial.md`): a shape goes into a
+//! OpenGL (`own_window.rs`), and so does `off_screen.rs` for the main window, by the method the trial found (`docs/glow-blur-trial.md`): a shape goes into a
 //! picture off screen, the card blurs that, and the light of it goes into the window.
 //!
 //! Each Engram has its own glows, which go by its shape and not by its pixels: the outer one shines from its
@@ -21,11 +21,11 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    ClippedPrimitive, PaintCallback, Pos2, Rect, Shape,
+    ClippedPrimitive, Color32, ColorImage, PaintCallback, Pos2, Rect, Shape,
     epaint::{Primitive, Vertex},
 };
 use eframe::egui_glow::{self, ShaderVersion};
-use eframe::glow::{self, HasContext as _, PixelUnpackData};
+use eframe::glow::{self, HasContext as _, PixelPackData, PixelUnpackData};
 
 use starvizion_model::Rgba;
 
@@ -199,6 +199,149 @@ fn batches<'a>(
     batches
 }
 
+/// What draws the soft effects of a window, or of a [`Target`].
+pub enum Effects {
+    /// Nothing had any yet.
+    NotNeeded,
+    Ready(GpuEffects),
+    /// The graphics card cannot do it.
+    Failed,
+}
+
+impl Effects {
+    /// Paints `runs`, back to front, each with its soft effects, into the window, or into `target` if there is
+    /// one, which has so many pixels, and so many to a point. The painter's context is current.
+    ///
+    /// # Errors
+    ///
+    /// The first time the graphics card cannot do it. The drawings are then painted without, as they are from
+    /// then on.
+    pub fn paint(
+        &mut self,
+        painter: &mut egui_glow::Painter,
+        (size, pixels_per_point): ([u32; 2], f32),
+        runs: &[Run],
+        target: Option<&Target>,
+    ) -> Result<(), String> {
+        let needs = runs.iter().filter_map(|run| run.soft);
+        let needs = needs.map(|soft| Needs::of(&soft)).reduce(Needs::and);
+        let ready = needs.map_or(Ok(()), |needs| self.ready(painter.gl(), size, needs));
+        let onto = target.map(|target| target.0.framebuffer);
+        // SAFETY: the caller has this context current, as for every call in this module.
+        unsafe { (painter.gl()).bind_framebuffer(glow::FRAMEBUFFER, onto) };
+        if let Effects::Ready(effects) = self {
+            effects.onto = onto;
+        }
+        for Run { soft, drawings } in runs {
+            match (&*self, soft) {
+                (Effects::Ready(effects), Some(soft)) => {
+                    effects.draw(painter, (drawings, *soft), pixels_per_point);
+                }
+                // WHY: a drawing without its effects beats none at all.
+                _ => {
+                    for drawing in drawings {
+                        painter.paint_primitives(size, pixels_per_point, drawing.shapes);
+                    }
+                }
+            }
+        }
+        ready
+    }
+
+    /// Makes what draws them, again if the window is not `size` any more or `needs` are new.
+    fn ready(
+        &mut self,
+        gl: &Arc<glow::Context>,
+        size: [u32; 2],
+        mut needs: Needs,
+    ) -> Result<(), String> {
+        match self {
+            Effects::Failed => return Ok(()),
+            Effects::Ready(effects) => {
+                // WHY: what was needed once is kept, so effects that take turns do not make it over and over.
+                needs = needs.and(effects.needs());
+                if effects.size() == size && effects.needs() == needs {
+                    return Ok(());
+                }
+            }
+            Effects::NotNeeded => {}
+        }
+        self.free();
+        let made = GpuEffects::new(Arc::clone(gl), size, needs);
+        let (effects, made) = match made {
+            Ok(effects) => (Effects::Ready(effects), Ok(())),
+            Err(error) => (Effects::Failed, Err(error)),
+        };
+        *self = effects;
+        made
+    }
+
+    /// Frees what they hold; the context is current.
+    pub fn free(&mut self) {
+        if let Effects::Ready(effects) = std::mem::replace(self, Effects::NotNeeded) {
+            effects.destroy();
+        }
+    }
+}
+
+/// A picture to draw into in place of a window, and to read back. As in [`GpuEffects`], every method needs the
+/// context current, always the same.
+pub struct Target(Picture);
+
+impl Target {
+    /// One of `size` pixels.
+    ///
+    /// # Errors
+    ///
+    /// If the graphics card cannot make it.
+    pub fn new(gl: &glow::Context, size: [u32; 2]) -> Result<Target, String> {
+        // WHY: 8 bits a channel, as a window has.
+        let format = (glow::RGBA8, glow::UNSIGNED_BYTE);
+        picture_of(gl, size.map(|side| side as i32), format).map(Target)
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.0.size.map(|side| side as u32)
+    }
+
+    /// Empties it, and has what egui paints go into it.
+    pub fn begin(&self, gl: &glow::Context) {
+        // SAFETY: as in `GpuEffects::make`.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.0.framebuffer));
+            gl.disable(glow::SCISSOR_TEST);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+        }
+    }
+
+    pub fn read(&self, gl: &glow::Context) -> ColorImage {
+        let [width, height] = self.0.size;
+        let size = [width as usize, height as usize];
+        let mut bytes = vec![0; size[0] * size[1] * 4];
+        // SAFETY: as in `GpuEffects::make`; `bytes` has room for every pixel, 4 bytes each.
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.0.framebuffer));
+            let into = PixelPackData::Slice(Some(&mut bytes));
+            gl.read_pixels(0, 0, width, height, glow::RGBA, glow::UNSIGNED_BYTE, into);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+        // WHY: OpenGL starts with the lowest row, an image with the highest.
+        let rows = bytes.chunks_exact(size[0] * 4).rev();
+        let pixels = rows.flat_map(|row| row.as_chunks::<4>().0);
+        let colour = |&[r, g, b, a]: &[u8; 4]| Color32::from_rgba_premultiplied(r, g, b, a);
+        ColorImage::new(size, pixels.map(colour).collect())
+    }
+
+    pub fn destroy(self, gl: &glow::Context) {
+        // SAFETY: as in `GpuEffects::make`; nothing uses it any more.
+        unsafe {
+            gl.delete_framebuffer(self.0.framebuffer);
+            gl.delete_texture(self.0.texture);
+        }
+    }
+}
+
 /// Which pictures the effects of a window take besides those of a blur.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Needs {
@@ -359,6 +502,8 @@ pub struct GpuEffects {
     objects: Objects,
     size: [u32; 2],
     needs: Needs,
+    /// What the drawings go into in the end; `None` for the window.
+    onto: Option<glow::Framebuffer>,
 }
 
 /// The glows of a run, each with how it is blurred.
@@ -443,6 +588,7 @@ impl GpuEffects {
             objects: Objects::default(),
             size,
             needs,
+            onto: None,
         };
         match effects.make() {
             Ok(()) => Ok(effects),
@@ -786,7 +932,7 @@ impl GpuEffects {
         let [width, height] = self.objects.levels[0].drawing.size;
         // SAFETY: as in `make`.
         unsafe {
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, self.onto);
             self.gl.viewport(0, 0, width, height);
         }
         self.only(region);
@@ -922,21 +1068,30 @@ fn blend_onto_what_is_there(gl: &glow::Context) {
     }
 }
 
+/// One to work in.
 fn picture(gl: &glow::Context, size: [i32; 2]) -> Result<Picture, String> {
+    // WHY: 16 bits a channel, because a wide, faint glow shows steps with 8.
+    picture_of(gl, size, (glow::RGBA16F, glow::HALF_FLOAT))
+}
+
+fn picture_of(
+    gl: &glow::Context,
+    size: [i32; 2],
+    (format, channel): (u32, u32),
+) -> Result<Picture, String> {
     // SAFETY: as in `GpuEffects::make`.
     unsafe {
         let texture = gl.create_texture()?;
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-        // WHY: 16 bits a channel, because a wide, faint glow shows steps with 8.
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
-            glow::RGBA16F as i32,
+            format as i32,
             size[0],
             size[1],
             0,
             glow::RGBA,
-            glow::HALF_FLOAT,
+            channel,
             PixelUnpackData::Slice(None),
         );
         for (setting, value) in [
@@ -1156,7 +1311,7 @@ void main() {
 }";
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use eframe::egui::{Color32, Context, Painter, RawInput, Vec2, pos2, vec2};
     use starvizion_model::SynapseId;
     use starvizion_render::{Face, Layer, Motion, Paint, Primitive};
@@ -1170,7 +1325,7 @@ mod tests {
     const ORANGE: Color32 = Color32::from_rgb(0xFF, 0x70, 0);
     const BLUE: Rgba = Rgba::opaque(0, 0, 0xFF);
 
-    fn glow(size: f32, colour: Option<Rgba>) -> Option<Glow> {
+    pub(crate) fn glow(size: f32, colour: Option<Rgba>) -> Option<Glow> {
         Some(Glow {
             from: SynapseId::generate(),
             amount: FULL,
@@ -1179,7 +1334,7 @@ mod tests {
         })
     }
 
-    fn inner_glow(size: f32, colour: Rgba) -> Option<InnerGlow> {
+    pub(crate) fn inner_glow(size: f32, colour: Rgba) -> Option<InnerGlow> {
         Some(InnerGlow {
             from: SynapseId::generate(),
             amount: FULL,
@@ -1188,7 +1343,7 @@ mod tests {
         })
     }
 
-    fn soft(size: f32) -> Option<Soft> {
+    pub(crate) fn soft(size: f32) -> Option<Soft> {
         let from = SynapseId::generate();
         Some(Soft { from, size })
     }
@@ -1206,7 +1361,7 @@ mod tests {
         }
     }
 
-    fn square(from: f32, to: f32, colour: Color32) -> Layer {
+    pub(crate) fn square(from: f32, to: f32, colour: Color32) -> Layer {
         let rect = Rect::from_min_max(pos2(from, from), pos2(to, to));
         let corner_radius = 0.0;
         layer(
@@ -1223,7 +1378,7 @@ mod tests {
         layer(Primitive::Ellipse { center: at, radius }, colour)
     }
 
-    fn picture_of(layers: Vec<Layer>, soft: SoftEffects) -> vizlet_picture::Picture {
+    pub(crate) fn picture_of(layers: Vec<Layer>, soft: SoftEffects) -> vizlet_picture::Picture {
         vizlet_picture::Picture {
             soft: vec![(0..layers.len(), soft)],
             layers,
@@ -1356,15 +1511,15 @@ mod tests {
 
     /// What the graphics card draws, off screen. Linux only: there a context needs no window.
     #[cfg(target_os = "linux")]
-    mod on_the_card {
+    pub(crate) mod on_the_card {
         use eframe::egui::Align2;
         use starvizion_render::{Form, Letters, Outline, OutlineAlign, OutlineStyle, TextFont};
 
         use super::*;
 
         /// A window's worth of OpenGL without a window, on the first graphics card that gives one.
-        struct OffScreen {
-            painter: egui_glow::Painter,
+        pub(crate) struct OffScreen {
+            pub(crate) painter: egui_glow::Painter,
             size: [u32; 2],
             // WHY: only kept: the painter draws while they live.
             _surface: glutin::api::egl::surface::Surface<glutin::surface::PbufferSurface>,
@@ -1372,7 +1527,7 @@ mod tests {
         }
 
         impl OffScreen {
-            fn new(size: [u32; 2]) -> OffScreen {
+            pub(crate) fn new(size: [u32; 2]) -> OffScreen {
                 use glutin::api::egl::{device::Device, display::Display};
                 use glutin::config::{ConfigSurfaceTypes, ConfigTemplateBuilder};
                 use glutin::context::{ContextAttributesBuilder, NotCurrentGlContext as _};
@@ -1427,7 +1582,7 @@ mod tests {
             }
 
             /// Draws `picture` as a Vizlet's window does, one pixel to a point.
-            fn draw(&mut self, effects: &GpuEffects, picture: &vizlet_picture::Picture) {
+            pub(crate) fn draw(&mut self, effects: &GpuEffects, picture: &vizlet_picture::Picture) {
                 let context = Context::default();
                 let [width, height] = self.size.map(|side| side as f32);
                 let window = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
@@ -1463,7 +1618,7 @@ mod tests {
             }
 
             /// The colour at `x` right and `y` down.
-            fn pixel(&self, x: i32, y: i32) -> [u8; 4] {
+            pub(crate) fn pixel(&self, x: i32, y: i32) -> [u8; 4] {
                 let mut pixel = [0; 4];
                 let up = self.size[1] as i32 - 1 - y;
                 let into = glow::PixelPackData::Slice(Some(&mut pixel));

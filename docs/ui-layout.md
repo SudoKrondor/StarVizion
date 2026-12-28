@@ -54,7 +54,8 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   it where it is in a window of W by H. **Close up** fits what is drawn into the preview. W and H start at the Vizlet's size, are
   not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()` and effects there
   are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
-  of the bottom bar.
+  of the bottom bar. *Since Refactor slice 18c, 2026-12-28 ([D70](DECISIONS.md#d70-glia-effects)),* it shows the Glia's glows, edge fade and
+  blurs as the window does.
 - **Under PREVIEW is STARCALC:** the whole Synapse as [one text](starcalc-expression-engine.md#starcalc-in-the-05-editors), with what each
   line gives beside it, the first thing wrong under it with its line, and the pieces at the right. Pieces are dragged in or double-clicked:
   CHOICES (the options of the list the cursor's line sets), SIGNALS, PLUGINS, VARIABLES, ENGRAM, KINESIS, GLIA, COPIES, VIZLET AND TIME,
@@ -181,7 +182,7 @@ The landing page, in three equal columns: Vizlets, HoloFrames, Library.
 
 **+ New Vizlet** at the top, then one poster card per Vizlet, by name:
 
-- **Picture:** what the Vizlet last drew. It is a still, taken when the Vizlet is switched off, when LIBRARY is opened and when StarVizion closes.
+- **Picture:** what the Vizlet last drew. It is a still, taken when the Vizlet is switched off, when LIBRARY is opened and when StarVizion closes. It has the Glia's glows, edge fade and blurs too (Refactor slice 18c, [D70](DECISIONS.md#d70-glia-effects)).
 - **Badge** (top left): **ON** or **OFF**.
 - **"···"** (top right): **Rename…**, **Duplicate**, **Save to Library** and **Delete…**, which asks first. Rename turns the name into a field with the name selected: Enter or a click elsewhere keeps the new name, Escape keeps the old one.
 - **Play** (bottom right): switches the Vizlet's window on, or off when it is on.

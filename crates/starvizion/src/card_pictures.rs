@@ -15,6 +15,7 @@ use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use starvizion_model::{Autosave, Engram, ItemId, WindowSize};
 
 use crate::fonts::SystemFonts;
+use crate::off_screen::OffScreen;
 use crate::still;
 use crate::vizlet_picture::{self, Picture};
 
@@ -88,9 +89,14 @@ struct Done {
 }
 
 impl CardPictures {
-    /// Starts the thread, which draws Texts in `fonts` and wakes `context` for each picture.
-    pub fn start(context: &egui::Context, fonts: Arc<SystemFonts>) -> CardPictures {
-        let artist = Artist::start(context.clone(), fonts)
+    /// Starts the thread, which draws Texts in `fonts` and wakes `context` for each picture. Without
+    /// `off_screen` they have no soft effects.
+    pub fn start(
+        context: &egui::Context,
+        fonts: Arc<SystemFonts>,
+        off_screen: Option<OffScreen>,
+    ) -> CardPictures {
+        let artist = Artist::start(context.clone(), fonts, off_screen)
             // WHY: a card without its picture still does everything else.
             .inspect_err(|error| tracing::error!(%error, "cards have no pictures"))
             .ok();
@@ -367,7 +373,11 @@ fn drawing_of(engram: &Engram) -> Drawing {
 }
 
 impl Artist {
-    fn start(context: egui::Context, fonts: Arc<SystemFonts>) -> std::io::Result<Artist> {
+    fn start(
+        context: egui::Context,
+        fonts: Arc<SystemFonts>,
+        off_screen: Option<OffScreen>,
+    ) -> std::io::Result<Artist> {
         let (jobs, to_do) = mpsc::channel();
         let (finished, done) = mpsc::channel();
         let thread = thread::Builder::new()
@@ -376,7 +386,8 @@ impl Artist {
                 // WHY: kept from one picture to the next, with the fonts already in it.
                 let canvas = egui::Context::default();
                 for (id, job) in to_do {
-                    if finished.send(work(&canvas, &fonts, id, job)).is_err() {
+                    let with = (&canvas, &*fonts, off_screen.as_ref());
+                    if finished.send(work(with, id, job)).is_err() {
                         return;
                     }
                     context.request_repaint();
@@ -386,11 +397,17 @@ impl Artist {
     }
 }
 
-fn work(canvas: &egui::Context, fonts: &SystemFonts, id: ItemId, job: Job) -> Done {
+fn work(
+    (canvas, fonts, off_screen): (&egui::Context, &SystemFonts, Option<&OffScreen>),
+    id: ItemId,
+    job: Job,
+) -> Done {
     match job {
         Job::Draw(drawn) => {
             let size = (drawn.window, drawn.most_enlarged);
-            let image = still::draw(canvas, fonts, &drawn.picture, size);
+            let image = off_screen
+                .and_then(|off_screen| still::draw_soft(off_screen, &drawn.picture, size))
+                .unwrap_or_else(|| still::draw(canvas, fonts, &drawn.picture, size));
             let png = still::to_png(&image)
                 .inspect_err(|error| tracing::error!(%error, "a card's picture was not saved"))
                 .ok();
@@ -441,7 +458,7 @@ mod tests {
             std::fs::create_dir(&folder).unwrap();
             let context = egui::Context::default();
             let mut bench = Bench {
-                pictures: CardPictures::start(&context, SystemFonts::none()),
+                pictures: CardPictures::start(&context, SystemFonts::none(), None),
                 context,
                 library: Library::default(),
                 vizlet: VizletId::generate(),
@@ -468,7 +485,7 @@ mod tests {
                 retry: Duration::from_secs(3600),
             };
             self.autosave = Some(Autosave::start(database, delays, |_| {}).unwrap());
-            self.pictures = CardPictures::start(&self.context, SystemFonts::none());
+            self.pictures = CardPictures::start(&self.context, SystemFonts::none(), None);
         }
 
         fn autosave(&self) -> &Autosave {
@@ -646,5 +663,28 @@ mod tests {
         thread::sleep(Duration::from_millis(200));
         bench.pictures.update(bench.autosave.as_ref());
         assert!(!is_drawn(&bench.pictures, id));
+    }
+
+    #[test]
+    fn a_glowing_picture_taken_as_starvizion_closes_is_saved_with_or_without_its_glow() {
+        use crate::off_screen::tests::{glowing, stand_in};
+        for glow in [Some(Color32::GREEN), None] {
+            let mut bench = Bench::new();
+            let (off_screen, asked) = stand_in();
+            let drawing = thread::spawn(move || asked.answer_all(glow));
+            let fonts = SystemFonts::none();
+            bench.pictures = CardPictures::start(&bench.context, fonts, Some(off_screen));
+            let window = WindowSize::new(200.0, 200.0).unwrap();
+            bench.pictures.take(bench.vizlet, &glowing(), window);
+            bench.close();
+            drawing.join().unwrap();
+
+            let database = Database::open(&bench.folder.join("starvizion.db")).unwrap();
+            let png = database.picture(bench.vizlet).unwrap().unwrap();
+            let image = still::from_png(&png).unwrap();
+            let orange = Color32::from_rgb(0xFF, 0x70, 0);
+            let middle = image.pixels[image.width() * image.height() / 2 + image.width() / 2];
+            assert_eq!(middle, glow.unwrap_or(orange));
+        }
     }
 }

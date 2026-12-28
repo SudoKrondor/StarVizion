@@ -14,6 +14,7 @@ mod user_library;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -40,6 +41,7 @@ use crate::input_sources::{self, InputSourcesState};
 use crate::library_panel::LibraryPanel;
 use crate::library_view::{LibraryAction, LibraryView};
 use crate::multiplier;
+use crate::off_screen::{OffScreen, OffScreenLink};
 use crate::output_log::OutputLog;
 use crate::own_window::{MonitorsLink, OwnWindowsLink};
 use crate::per_second::PerSecond;
@@ -106,6 +108,8 @@ pub struct StarVizionApp {
     library_panel: LibraryPanel,
     /// The still pictures on the Vizlets' cards.
     card_pictures: CardPictures,
+    /// What draws previews and cards with soft effects, and its thread.
+    off_screen: Option<(OffScreen, JoinHandle<()>)>,
     /// The last frame showed the LIBRARY: the pictures are taken as it opens.
     library_showed: bool,
     /// The windows of the Vizlets switched on.
@@ -146,6 +150,10 @@ struct PinNameSources {
     loaded: Vec<VizletId>,
 }
 
+/// What the app shares with the event loop: the Vizlets' windows, the monitors and the OpenGL off screen,
+/// `None` for none at all, as in a test.
+type Links = (OwnWindowsLink, MonitorsLink, Option<OffScreenLink>);
+
 /// Who made a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum By {
@@ -162,7 +170,7 @@ impl StarVizionApp {
         output_log: OutputLog,
         folders: Folders,
         (layout_file, layout): (LayoutFile, UiLayout),
-        (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
+        (own_windows, monitors, off_screen): Links,
     ) -> StarVizionApp {
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
@@ -172,7 +180,7 @@ impl StarVizionApp {
             error.to_string()
         });
         let layout = (layout_file, layout);
-        let links = (own_windows, monitors);
+        let links = (own_windows, monitors, off_screen);
         StarVizionApp::with_input(context, input, output_log, folders, layout, links)
     }
 
@@ -182,7 +190,7 @@ impl StarVizionApp {
         output_log: OutputLog,
         folders: Folders,
         (layout_file, layout): (LayoutFile, UiLayout),
-        (own_windows, monitors): (OwnWindowsLink, MonitorsLink),
+        (own_windows, monitors, off_screen): Links,
     ) -> StarVizionApp {
         theme::shared_look(context);
         let settings = SettingsDialog::load(&folders);
@@ -194,6 +202,15 @@ impl StarVizionApp {
             .flat_map(|tabs| tabs.iter_all_tabs().map(|(_, tab)| tab.vizlet()))
             .collect();
         let fonts = SystemFonts::search();
+        let off_screen = off_screen.and_then(|link| {
+            OffScreen::start(Arc::clone(&fonts), link)
+                // WHY: only previews and cards go without their soft effects.
+                .inspect_err(|error| tracing::error!(%error, "nothing is drawn off screen"))
+                .ok()
+        });
+        let to_draw = off_screen
+            .as_ref()
+            .map(|(off_screen, _)| off_screen.clone());
         let youtube = YouTubeChat::load(&folders);
         let library_panel = LibraryPanel::new(&[Control::description(&youtube)]);
         let mut app = StarVizionApp {
@@ -225,7 +242,8 @@ impl StarVizionApp {
             graph_editor: GraphEditor::default(),
             library_view: LibraryView::default(),
             library_panel,
-            card_pictures: CardPictures::start(context, Arc::clone(&fonts)),
+            card_pictures: CardPictures::start(context, Arc::clone(&fonts), to_draw),
+            off_screen,
             library_showed: false,
             windows: VizletWindows::new(own_windows, Arc::clone(&fonts)),
             fonts,
@@ -252,6 +270,7 @@ impl StarVizionApp {
                 GraphEditor::restore(layout.tabs, places, &app.library)
             };
         }
+        app.graph_editor.off_screen = (app.off_screen.as_ref()).map(|(to_draw, _)| to_draw.clone());
         app
     }
 
@@ -1244,6 +1263,13 @@ impl eframe::App for StarVizionApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.take_pictures();
         self.card_pictures.finish(self.autosave.as_ref().ok());
+        // WHY: after the cards, whose pictures it draws, and before the event loop takes its window away.
+        if let Some((off_screen, thread)) = self.off_screen.take() {
+            off_screen.end();
+            if thread.join().is_err() {
+                tracing::error!("the thread that draws off screen had failed");
+            }
+        }
     }
 
     /// Fully transparent, so the Vizlet window shows only its layer. The main window's panels
@@ -1473,7 +1499,7 @@ mod tests {
         let folders = folders(folder.file());
         let layout = LayoutFile::load(&folders);
         let input = Err("no controllers in a test".to_owned());
-        let links = (OwnWindowsLink::default(), MonitorsLink::default());
+        let links = (OwnWindowsLink::default(), MonitorsLink::default(), None);
         StarVizionApp::with_input(context, input, OutputLog::default(), folders, layout, links)
     }
 

@@ -28,6 +28,7 @@ use super::{Document, DrawnIn, Edits, Naming, Viewer};
 use crate::devices::Devices;
 use crate::fonts::SystemFonts;
 use crate::graph_view::{self, GraphNode, Kind, Nib, PinRole, Source};
+use crate::off_screen::OffScreen;
 use crate::pieces;
 use crate::plugins::Plugins;
 use crate::runtime::Runtime;
@@ -63,6 +64,14 @@ const EDIT_HINT: &str = "Open this Synapse in a tab of its own, beside the Vizle
 const EDIT_ENGRAM_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
 
 impl SynapseEditor {
+    /// One whose preview has its soft effects drawn by `off_screen`.
+    pub(super) fn new(off_screen: Option<OffScreen>) -> SynapseEditor {
+        SynapseEditor {
+            preview: Preview::new(off_screen),
+            ..SynapseEditor::default()
+        }
+    }
+
     /// The tab: the node of the Synapse at `node`, then the preview, with Try it and the StarCalc area under it.
     /// Returns what was done, and how many Synapses the preview evaluated.
     pub(super) fn show(
@@ -627,7 +636,13 @@ fn tile_icon(ui: &Ui, id: Id, tile: &Tile, into: Rect, (library, fonts): (&Libra
         let (picture, window) = vizlet_picture::of_engram(&engram_editor::previewed(engram));
         let shown = Rect::from_min_size(Pos2::ZERO, vec2(window.width(), window.height()));
         let fitted = Fitted::of(shown.size(), into, MOST_ENLARGED);
-        engram_editor::paint_part(ui, id.with("picture"), (&picture, shown), fitted, fonts);
+        engram_editor::paint_part(
+            ui,
+            (id.with("picture"), true),
+            (&picture, shown),
+            fitted,
+            fonts,
+        );
         return;
     }
     let colour = pieces::colour(ui.ctx(), tile.nib);

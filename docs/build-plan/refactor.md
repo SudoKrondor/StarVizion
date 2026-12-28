@@ -231,6 +231,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/vizlet_windows.rs` | `paint_picture`: a picture with the marks that `gpu_effects.rs` needs | 18e |
 | `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `Mark`, `mark`, `split` into `Run`s of `Drawing`s; `batches`: Engrams whose light does not meet; `Needs`: which pictures the effects need, in place of `needs_edges`; `Together`: glows with an edge fade or a blur | 18e |
 | `crates/starvizion/src/engram_rows.rs` | `FILL_ALPHA_HELP`, the tooltip of Fill alpha | 18e |
+| `crates/starvizion/src/off_screen.rs` | `OffScreen`: a thread that draws pictures with soft effects and gives them back as images; `View`, which part of a picture and how large | 18c |
+| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `Effects`, moved from `own_window.rs`, with `paint` for a window or a `Target`, a picture that is read back; `Host::open_hidden`, the window never shown; `Gl::with_current` | 18c |
+| `crates/starvizion/src/graph_editor/synapse_preview.rs`, `still.rs`, `vizlet_picture.rs` | `Softened`: the preview's image, one drawn at a time; `draw_soft`, a card's; `SoftEffects::enlarged` | 18c |
 
 ## Open questions
 
@@ -283,6 +286,30 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 18c built, and with it slice 18. Krondor approved the sources and five picks. fmt, clippy and all tests pass, and so do the
+  tests that need a graphics card on Krondor's Linux machine. Nobody has looked at a preview or a card with a glow on a screen, and
+  **none of it has run on Windows.**
+  - Decided: "How the preview and the cards show them" under [D70](../DECISIONS.md#d70-glia-effects), **(ours)** for Alan to change; `ui-layout.md` follows it. The
+    database is not changed.
+  - **Changed while building:** the plan was OpenGL without any window, by an EGL device on Linux and a pbuffer on Windows. On Windows a context
+    needs a window with the same pixel format, so both systems have a small window that is never shown. The code is the same on both, and
+    no third module needs `unsafe` (D47).
+  - "Done when", by pixel tests (`off_screen.rs`): a square with both glows, an edge fade and a blur is the same off screen as in its window, within
+    1 of 255; at twice and half the size its light is as much larger or smaller. `own_window.rs` tests the hidden window and the thread together. They are
+    `#[ignore]`d: `cargo test --release -p starvizion -- --ignored --nocapture --test-threads=1`.
+  - By other tests: a preview that does not change is drawn once, and the newest picture is next (`synapse_preview.rs`); a picture taken as StarVizion
+    closes is saved with its glow, and without it if it cannot be drawn (`card_pictures.rs`).
+  - "Must keep working": the 16 pixel tests of `gpu_effects.rs` pass unchanged. The app was started and closed once with an empty database: no warning, and
+    the extra window was not shown. No test was changed, but for the arguments of `CardPictures::start` and the app's links.
+  - **What it costs** on that machine (RTX 3090): starting takes 80 ms longer. An image of 200 × 200 takes the thread 0.7 ms, one of 800 × 600 1.4. The main
+    window then takes the image in, 0.7 ms at 800 × 600, measured with OpenGL; with wgpu it was not measured. Many glowing copies cost as in 18e, off the main thread.
+  - **Known limit:** the preview shows a moving drawing with effects a frame or so late.
+  - **For slice 19:** what is added to `gpu_effects.rs` and `SoftEffects` shows in previews and on cards by itself. A new size goes into `SoftEffects::enlarged`. Pulse and
+    flicker move, so `still.rs` (`settled`) has to say which moment a card shows.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): a glow, a blur and a blurred shadow in the preview beside the Vizlet's window, in both views, moving and
+    still; words with a glow; the pane resized; the card after LIBRARY is opened and after a restart; the Output Log without a warning; on Windows, no
+    extra window in the taskbar, Alt+Tab or OBS's list.
 
 - 2026-12-28, slice 18e built. Alan said yes to the nine picks of its plan. fmt, clippy and all tests pass, and so do the pixel tests on Krondor's
   Linux machine. Nobody has looked at it in a Vizlet's window.
@@ -2071,7 +2098,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** each looks right on a shape, a line and text, and a Signal can drive it. **To check on screen, in all the ways to play:** a blur and a faded edge look right, without a box or an edge around them.
 **Depends on:** 18a.
 
-#### 18c. The effects in the preview and on Library cards: **next**
+#### 18c. The effects in the preview and on Library cards: **built** 2026-12-28, to be checked by hand
 
 **Produces:** what 18a, 18b and 18e draw, also in the Synapse editor's preview and on Library cards. The main window is wgpu on Linux and OpenGL on Windows ([D32](../DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)), so `gpu_effects.rs` cannot simply be used there.
 **Removes or replaces:** The preview's note that the glow shows in the Vizlet's window.
@@ -2251,7 +2278,7 @@ says which of it is its own.*
 
 **Depends on:** 22a, 23b.
 
-#### 24. Grids: todo
+#### 24. Grids: **next**
 
 **Produces:** the Grid shape in Lines, Dots and Polar, with the choice Fill or Pixels ([D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)), and the four grid tiles.
 **Removes or replaces:** Nothing.

@@ -13,6 +13,8 @@
 //! above everything, a fullscreen game included, and never takes the keyboard; StarVizion drags
 //! it itself (D52, [`above_everything`]).
 //!
+//! One more window is never shown: the OpenGL of `off_screen.rs` belongs to it.
+//!
 //! The `unsafe` calls OpenGL needs are all in [`create_gl`].
 
 use std::collections::{HashMap, HashSet};
@@ -24,7 +26,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Rect, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo};
 use eframe::{EframeWinitApplication, UserEvent, egui_glow, glow};
 use egui_winit::winit::application::ApplicationHandler;
-use egui_winit::winit::dpi::{LogicalPosition, PhysicalPosition};
+use egui_winit::winit::dpi::{LogicalPosition, PhysicalPosition, PhysicalSize};
 use egui_winit::winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, StartCause, WindowEvent,
 };
@@ -41,7 +43,8 @@ use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
 use starvizion_model::{VizletId, WindowSettings};
 
-use crate::gpu_effects::{self, GpuEffects, Needs, Run};
+use crate::gpu_effects::{self, Effects};
+use crate::off_screen::OffScreenLink;
 use crate::screen_pointer::ScreenPointer;
 use crate::vizlet_windows::{self, Shared};
 
@@ -71,6 +74,10 @@ pub struct Host<'app> {
     link: OwnWindowsLink,
     monitors: MonitorsLink,
     windows: HashMap<VizletId, OwnWindow>,
+    off_screen: OffScreenLink,
+    /// The window that OpenGL off screen belongs to, never shown; `None` before the start and if it could not
+    /// be made.
+    hidden: Option<Window>,
     /// Vizlets whose window could not be opened or lost its OpenGL context. They are not tried
     /// again until the pilot switches the window off, so the failure is logged once, not on
     /// every pass of the event loop.
@@ -82,12 +89,15 @@ impl<'app> Host<'app> {
         eframe: EframeWinitApplication<'app>,
         link: OwnWindowsLink,
         monitors: MonitorsLink,
+        off_screen: OffScreenLink,
     ) -> Host<'app> {
         Host {
             eframe,
             link,
             monitors,
             windows: HashMap::new(),
+            off_screen,
+            hidden: None,
             failed: HashSet::new(),
         }
     }
@@ -145,6 +155,26 @@ impl<'app> Host<'app> {
         }
     }
 
+    /// Makes the OpenGL that `off_screen.rs` draws with, and the window it needs, which is never shown.
+    ///
+    /// WHY: here and not on the thread that uses it: winit makes windows only here, and on Windows a context
+    /// needs one. It is made as a Vizlet window's is, so where those work it works.
+    fn open_hidden(&mut self, event_loop: &ActiveEventLoop) {
+        match hidden_window(event_loop) {
+            Ok((window, gl)) => {
+                self.hidden = Some(window);
+                *lock_off_screen(&self.off_screen) = Some(gl);
+            }
+            Err(error) => {
+                // WHY: only previews and cards go without their soft effects; the Vizlets have them.
+                tracing::warn!(
+                    %error,
+                    "previews and cards cannot show the glows and blurs of Glias"
+                );
+            }
+        }
+    }
+
     /// Draws every window that is due, and returns when the next one will be. A window whose
     /// OpenGL context is lost is closed (see [`Host::failed`]).
     fn draw_due(&mut self) -> Option<Instant> {
@@ -184,6 +214,33 @@ impl<'app> Host<'app> {
         }
         next
     }
+}
+
+fn lock_off_screen(link: &OffScreenLink) -> std::sync::MutexGuard<'_, Option<Gl>> {
+    link.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A window that is never shown, and its OpenGL.
+fn hidden_window(event_loop: &ActiveEventLoop) -> Result<(Window, Gl), String> {
+    let attributes = Window::default_attributes()
+        .with_title("StarVizion off screen")
+        .with_visible(false)
+        .with_decorations(false)
+        .with_inner_size(PhysicalSize::new(16, 16));
+    // WHY: on Linux EGL, not GLX, which would share the main window's connection between two threads.
+    let preference = if cfg!(target_os = "linux") {
+        ApiPreference::PreferEgl
+    } else {
+        ApiPreference::FallbackEgl
+    };
+    let (window, config) = DisplayBuilder::new()
+        .with_preference(preference)
+        .with_window_attributes(Some(attributes))
+        .build(event_loop, config_template(), pick_config)
+        .map_err(|error| format!("no OpenGL configuration: {error}"))?;
+    let window = window.ok_or("glutin made no window")?;
+    let gl = Gl::new(&window, &config)?;
+    Ok((window, gl))
 }
 
 /// When a window may draw next: not before something is due, and not sooner than
@@ -271,9 +328,15 @@ impl ApplicationHandler<UserEvent> for Host<'_> {
         // WHY: before eframe opens the main window, so the app's first frame can check it.
         self.monitors.get_or_init(|| monitor_areas(event_loop));
         self.eframe.resumed(event_loop);
+        if self.hidden.is_none() {
+            self.open_hidden(event_loop);
+        }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.hidden.as_ref().is_some_and(|hidden| hidden.id() == id) {
+            return;
+        }
         match self.owner(id) {
             Some(vizlet) => {
                 if let Some(own) = self.windows.get_mut(&vizlet) {
@@ -320,6 +383,9 @@ impl ApplicationHandler<UserEvent> for Host<'_> {
         // WHY: our GL contexts go before eframe's, while the event loop still runs.
         self.windows.clear();
         self.eframe.exiting(event_loop);
+        // WHY: the app has ended the thread that draws with it by now. Its OpenGL goes before the window.
+        drop(lock_off_screen(&self.off_screen).take());
+        self.hidden = None;
     }
 
     fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
@@ -354,20 +420,11 @@ struct OwnWindow {
 }
 
 /// A window's OpenGL: its surface, its context (current only while drawing), and egui's painter.
-struct Gl {
+pub struct Gl {
     surface: Surface<WindowSurface>,
     context: Option<NotCurrentContext>,
     painter: egui_glow::Painter,
     effects: Effects,
-}
-
-/// What draws the soft effects of a window.
-enum Effects {
-    /// Nothing had any yet.
-    NotNeeded,
-    Ready(GpuEffects),
-    /// The graphics card cannot do it, which was logged.
-    Failed,
 }
 
 /// Takes away what Windows draws around a frameless window: egui-winit asks for the drop shadow on
@@ -740,7 +797,20 @@ impl Gl {
                 primitives,
                 &mut textures,
             ),
-            Some(runs) => self.paint_runs(size, pixels_per_point, &runs, textures),
+            Some(runs) => {
+                for (id, deltas) in textures.set.drain() {
+                    for delta in deltas {
+                        self.painter.set_texture(id, &delta);
+                    }
+                }
+                let window = (size, pixels_per_point);
+                if let Err(error) = self.effects.paint(&mut self.painter, window, &runs, None) {
+                    tracing::warn!(%error, "a Vizlet window cannot draw the glows and blurs of its Glias");
+                }
+                for id in textures.free.drain() {
+                    self.painter.free_texture(id);
+                }
+            }
         }
         let swapped = self.surface.swap_buffers(&current);
         self.context = Some(not_current(current)?);
@@ -749,70 +819,19 @@ impl Gl {
 }
 
 impl Gl {
-    /// Paints `runs`, back to front, each with its soft effects, into the frame begun; the context is current.
-    fn paint_runs(
+    /// Has `act` draw with egui's painter and the soft effects while the context is current, for what goes
+    /// into no window (`off_screen.rs`).
+    pub fn with_current<T>(
         &mut self,
-        size: [u32; 2],
-        pixels_per_point: f32,
-        runs: &[Run],
-        mut textures: egui::TexturesDelta,
-    ) {
-        for (id, deltas) in textures.set.drain() {
-            for delta in deltas {
-                self.painter.set_texture(id, &delta);
-            }
-        }
-        let needs = runs.iter().filter_map(|run| run.soft);
-        if let Some(needs) = needs.map(|soft| Needs::of(&soft)).reduce(Needs::and) {
-            self.ready_effects(size, needs);
-        }
-        for Run { soft, drawings } in runs {
-            match (&self.effects, soft) {
-                (Effects::Ready(effects), Some(soft)) => {
-                    effects.draw(&mut self.painter, (drawings, *soft), pixels_per_point);
-                }
-                // WHY: a drawing without its effects beats none at all.
-                _ => {
-                    for drawing in drawings {
-                        let shapes = drawing.shapes;
-                        self.painter
-                            .paint_primitives(size, pixels_per_point, shapes);
-                    }
-                }
-            }
-        }
-        for id in textures.free.drain() {
-            self.painter.free_texture(id);
-        }
-    }
-
-    /// Makes what draws the soft effects, again if the window is not `size` any more or `needs` are new.
-    fn ready_effects(&mut self, size: [u32; 2], mut needs: Needs) {
-        match &self.effects {
-            Effects::Failed => return,
-            Effects::Ready(effects) => {
-                // WHY: what was needed once is kept, so effects that take turns do not make it over and over.
-                needs = needs.and(effects.needs());
-                if effects.size() == size && effects.needs() == needs {
-                    return;
-                }
-            }
-            Effects::NotNeeded => {}
-        }
-        self.free_effects();
-        self.effects = match GpuEffects::new(Arc::clone(self.painter.gl()), size, needs) {
-            Ok(effects) => Effects::Ready(effects),
-            Err(error) => {
-                tracing::warn!(%error, "a Vizlet window cannot draw the glows and blurs of its Glias");
-                Effects::Failed
-            }
-        };
-    }
-
-    fn free_effects(&mut self) {
-        if let Effects::Ready(effects) = std::mem::replace(&mut self.effects, Effects::NotNeeded) {
-            effects.destroy();
-        }
+        act: impl FnOnce(&mut egui_glow::Painter, &mut Effects) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let context = self.context.take().ok_or("no OpenGL context")?;
+        let current = context
+            .make_current(&self.surface)
+            .map_err(|error| format!("the context could not be made current: {error}"))?;
+        let done = act(&mut self.painter, &mut self.effects);
+        self.context = Some(not_current(current)?);
+        done
     }
 }
 
@@ -822,7 +841,7 @@ impl Drop for Gl {
         if let Some(context) = self.context.take()
             && let Ok(current) = context.make_current(&self.surface)
         {
-            self.free_effects();
+            self.effects.free();
             self.painter.destroy();
             let _ = current.make_not_current();
         }
@@ -988,5 +1007,59 @@ mod tests {
         let drawn = Instant::now();
         let due = drawn + Duration::from_millis(500);
         assert_eq!(draw_time(Some(due), Some(drawn)), Some(due));
+    }
+
+    /// Opens the hidden window as [`Host`] does, and has a thread draw with its OpenGL.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a graphics card and a desktop, which the build server has none of"]
+    fn a_thread_draws_with_the_opengl_of_the_hidden_window() {
+        use crate::fonts::SystemFonts;
+        use crate::off_screen::{OffScreen, View, tests::glowing};
+        use egui_winit::winit::event_loop::EventLoop;
+        use egui_winit::winit::platform::x11::EventLoopBuilderExtX11 as _;
+
+        struct Once(Option<(Window, Gl)>);
+        impl ApplicationHandler for Once {
+            fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+                let started = Instant::now();
+                self.0 = Some(hidden_window(event_loop).unwrap());
+                println!("the hidden window and its OpenGL: {:?}", started.elapsed());
+                event_loop.exit();
+            }
+            fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+        }
+        let mut event_loop = EventLoop::builder();
+        // WHY: a test is not on the main thread.
+        event_loop.with_x11().with_any_thread(true);
+        let mut once = Once(None);
+        event_loop.build().unwrap().run_app(&mut once).unwrap();
+        let (_window, gl) = once.0.unwrap();
+
+        let link = Arc::new(Mutex::new(Some(gl)));
+        let (off_screen, thread) = OffScreen::start(SystemFonts::none(), link).unwrap();
+        for size in [[200, 200], [800, 600]] {
+            let view = View {
+                size,
+                pixels_per_point: 1.0,
+                shown: Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 200.0)),
+                enlarged: size[1] as f32 / 200.0,
+            };
+            let mut started = Instant::now();
+            for frame in 0..60 {
+                if frame == 10 {
+                    started = Instant::now();
+                }
+                let (give, image) = std::sync::mpsc::channel();
+                let then = move |image| give.send(image).unwrap();
+                off_screen.draw(glowing(), view, Box::new(then));
+                let image = image.recv().unwrap().expect("it is drawn");
+                let middle = image.pixels[image.pixels.len() / 2 + size[1] as usize / 2];
+                assert!(middle.r() > 200, "{middle:?}");
+            }
+            println!("{size:?}: {:?} an image", started.elapsed() / 50);
+        }
+        off_screen.end();
+        thread.join().unwrap();
     }
 }

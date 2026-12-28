@@ -4,7 +4,7 @@
 //!
 //! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
 //! drawn natively (Render slice 12), and so are a drop shadow and a Text's font, bold and italic
-//! (D55). A Glia's glows, blurs and edge fade are drawn by `gpu_effects.rs` in the Vizlet's own window (D70). What a Kinesis's effects do to it each frame
+//! (D55). A Glia's glows, blurs and edge fade are drawn by `gpu_effects.rs`, in the Vizlet's own window (D70) and off screen. What a Kinesis's effects do to it each frame
 //! is `effects.rs`'s work.
 
 use std::ops::Range;
@@ -79,6 +79,29 @@ impl SoftEffects {
 
     pub fn is_none(&self) -> bool {
         *self == SoftEffects::NONE
+    }
+
+    /// The same for a drawing drawn `times` as large.
+    pub fn enlarged(self, times: f32) -> SoftEffects {
+        let soft = |soft: Option<Soft>| {
+            soft.map(|soft| Soft {
+                size: soft.size * times,
+                ..soft
+            })
+        };
+        SoftEffects {
+            glow: self.glow.map(|glow| Glow {
+                size: glow.size * times,
+                ..glow
+            }),
+            inner_glow: self.inner_glow.map(|inner| InnerGlow {
+                size: inner.size * times,
+                ..inner
+            }),
+            edge_fade: soft(self.edge_fade),
+            blur: soft(self.blur),
+            shadow_blur: soft(self.shadow_blur),
+        }
     }
 
     /// Whether it has an outer or an inner glow.

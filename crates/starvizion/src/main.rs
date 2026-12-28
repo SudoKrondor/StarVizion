@@ -38,6 +38,7 @@ mod multiplier;
 mod node_panel;
 mod notice;
 mod number_box;
+mod off_screen;
 mod output_log;
 mod own_window;
 mod per_second;
@@ -73,6 +74,7 @@ use std::io::IsTerminal;
 
 use app::StarVizionApp;
 use folders::Folders;
+use off_screen::OffScreenLink;
 use output_log::OutputLog;
 use std::sync::Arc;
 use tracing_subscriber::filter::LevelFilter;
@@ -134,18 +136,20 @@ fn main() -> eframe::Result {
     let app_link = Arc::clone(&link);
     let monitors = MonitorsLink::default();
     let app_monitors = Arc::clone(&monitors);
+    let off_screen = OffScreenLink::default();
+    let app_off_screen = Arc::clone(&off_screen);
     let eframe = eframe::create_native(
         "StarVizion",
         options,
         Box::new(move |creation| {
             let layout = (layout_file, layout);
-            let links = (app_link, app_monitors);
+            let links = (app_link, app_monitors, Some(app_off_screen));
             let app = StarVizionApp::new(&creation.egui_ctx, output_log, folders, layout, links);
             Ok(Box::new(app))
         }),
         &event_loop,
     );
-    event_loop.run_app(&mut Host::new(eframe, link, monitors))?;
+    event_loop.run_app(&mut Host::new(eframe, link, monitors, off_screen))?;
     Ok(())
 }
 

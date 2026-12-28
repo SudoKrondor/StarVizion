@@ -74,6 +74,7 @@ use crate::graph_view::{
     self, Badge, DropEdit, GraphNode, Kind, NameOf, Nib, Piece, PinRole, Source, Tint, Unwire,
 };
 use crate::input_sources::DraggedInput;
+use crate::off_screen::OffScreen;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins::{self, Plugins};
 use crate::runtime::Runtime;
@@ -127,6 +128,8 @@ pub struct GraphEditor {
     panel_name: Option<(VizletId, String)>,
     /// The dashes on Signal wires run, as set in Settings.
     pub moving_dashes: bool,
+    /// What draws the previews with soft effects; without it they have none.
+    pub off_screen: Option<OffScreen>,
     /// What the tab of each Engram open in its editor keeps between frames.
     engram_editors: HashMap<EngramId, EngramEditor>,
     /// What the tab of each Synapse open in its editor keeps between frames.
@@ -245,6 +248,7 @@ impl Default for GraphEditor {
             finding: None,
             panel_name: None,
             moving_dashes: true,
+            off_screen: None,
             engram_editors: HashMap::new(),
             synapse_editors: HashMap::new(),
             evaluated: 0,
@@ -555,7 +559,8 @@ impl GraphEditor {
         let Some(node) = tab.node_on(&document.vizlet.graph) else {
             return Vec::new();
         };
-        let editor = self.synapse_editors.entry(tab).or_default();
+        let editor = (self.synapse_editors.entry(tab))
+            .or_insert_with(|| SynapseEditor::new(self.off_screen.clone()));
         let mut edits = Edits::default();
         let mut settings = Vec::new();
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -654,6 +659,7 @@ impl GraphEditor {
             rename: None,
             engram_editors: &mut self.engram_editors,
             synapse_editors: &mut self.synapse_editors,
+            off_screen: self.off_screen.as_ref(),
             evaluated: &mut self.evaluated,
         };
         DockArea::new(&mut self.dock)
@@ -1036,6 +1042,7 @@ struct Tabs<'a> {
     engram_editors: &'a mut HashMap<EngramId, EngramEditor>,
     /// What each Synapse's editor keeps.
     synapse_editors: &'a mut HashMap<EditorTab, SynapseEditor>,
+    off_screen: Option<&'a OffScreen>,
     /// Goes up by how many Synapses the previews evaluate.
     evaluated: &'a mut u32,
 }
@@ -1160,7 +1167,8 @@ impl Tabs<'_> {
         let Some(node) = tab.node_on(&document.vizlet.graph) else {
             return;
         };
-        let editor = self.synapse_editors.entry(tab).or_default();
+        let editor = (self.synapse_editors.entry(tab))
+            .or_insert_with(|| SynapseEditor::new(self.off_screen.cloned()));
         let parts = (self.devices, self.fonts, self.plugins, self.runtime);
         let (edits, evaluated) = editor.show(ui, (document, node), self.library, parts);
         *self.evaluated += evaluated;

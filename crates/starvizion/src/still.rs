@@ -4,9 +4,11 @@
 //! `starvizion_render::paint` as the window, and not read back from the window: a Vizlet's window
 //! is what VR and OBS capture, so nothing about it may depend on a card. egui makes the triangles,
 //! and [`Canvas`] fills them in as its painters do: colours premultiplied, blended as they are.
+//! One with soft effects is drawn by `off_screen.rs`, as only the graphics card can ([`draw_soft`]).
 
 use std::fmt;
 use std::io::Cursor;
+use std::sync::mpsc;
 
 use eframe::egui::{
     self, Color32, ColorImage, Pos2, RawInput, Rect, Vec2, ViewportId,
@@ -16,6 +18,7 @@ use starvizion_model::WindowSize;
 use starvizion_render::{Letters, Motion, Primitive as Drawn};
 
 use crate::fonts::{self, SystemFonts};
+use crate::off_screen::{OffScreen, View};
 use crate::vizlet_picture::Picture;
 
 /// The longer side of a still, in pixels: twice a card's, so it is sharp on a screen at 200%.
@@ -39,15 +42,15 @@ pub enum StillError {
 }
 
 /// Draws `picture`, of a window of `window` points enlarged at most so much, see-through where the
-/// window is.
+/// window is. Its soft effects, which take the graphics card, are left out ([`draw_soft`]).
 pub fn draw(
     context: &egui::Context,
     fonts: &SystemFonts,
     picture: &Picture,
     (window, most_enlarged): (WindowSize, f32),
 ) -> ColorImage {
-    let size = Vec2::new(window.width(), window.height());
-    let scale = (LONGEST_SIDE as f32 / size.max_elem()).min(most_enlarged);
+    let picture = settled(picture);
+    let (size, scale, pixels) = measured(window, most_enlarged);
     let mut drawn = Vec::new();
     for _ in 0..PASSES {
         let mut input = RawInput {
@@ -60,14 +63,13 @@ pub fn draw(
             .entry(ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(scale);
-        let mut output = context.run_ui(input, |ui| paint(ui, fonts, picture));
+        let mut output = context.run_ui(input, |ui| paint(ui, fonts, &picture));
         output.textures_delta.clear();
         drawn = output.shapes;
     }
     let atlas = context.fonts(|fonts| fonts.image());
-    let pixels = |side: f32| ((side * scale).round() as usize).clamp(1, LONGEST_SIDE);
     let mut canvas = Canvas {
-        image: ColorImage::filled([pixels(size.x), pixels(size.y)], Color32::TRANSPARENT),
+        image: ColorImage::filled(pixels, Color32::TRANSPARENT),
         atlas,
         scale,
     };
@@ -79,23 +81,65 @@ pub fn draw(
     canvas.image
 }
 
-fn paint(ui: &egui::Ui, fonts: &SystemFonts, picture: &Picture) {
-    let painter = ui.painter();
-    painter.rect_filled(ui.max_rect(), 0.0, picture.background);
-    let face_of = |font: &_| fonts::face(ui.ctx(), fonts, font);
-    for (at, layer) in picture.layers.iter().enumerate() {
-        // WHY: it is on its way out, or gone.
-        if (picture.effects.iter()).any(|play| play.layer == at && !play.here) {
-            continue;
-        }
-        let mut layer = layer.clone();
-        // WHY: a still of a drawing half arrived, or caught mid-wave, says less than one of all
-        // of it as it settles.
+/// The same still of a `picture` that has soft effects, with them; `None` if it has none, or if they cannot be
+/// drawn. Waits for it.
+pub fn draw_soft(
+    off_screen: &OffScreen,
+    picture: &Picture,
+    (window, most_enlarged): (WindowSize, f32),
+) -> Option<ColorImage> {
+    if picture.soft.is_empty() {
+        return None;
+    }
+    let (size, scale, pixels) = measured(window, most_enlarged);
+    let view = View {
+        size: pixels.map(|side| side as u32),
+        pixels_per_point: scale,
+        shown: Rect::from_min_size(Pos2::ZERO, size),
+        enlarged: 1.0,
+    };
+    let (give, image) = mpsc::channel();
+    let then = move |image| {
+        // WHY: it is waited for below.
+        let _ = give.send(image);
+    };
+    off_screen.draw(settled(picture), view, Box::new(then));
+    // WHY: an error is a thread that has ended without drawing it.
+    image.recv().ok().flatten()
+}
+
+/// The window's size in points, how many pixels of a still a point has, and the still's size in pixels.
+fn measured(window: WindowSize, most_enlarged: f32) -> (Vec2, f32, [usize; 2]) {
+    let size = Vec2::new(window.width(), window.height());
+    let scale = (LONGEST_SIDE as f32 / size.max_elem()).min(most_enlarged);
+    let pixels = |side: f32| ((side * scale).round() as usize).clamp(1, LONGEST_SIDE);
+    (size, scale, [pixels(size.x), pixels(size.y)])
+}
+
+/// `picture` with every drawing there as it settles, and those on their way out gone.
+///
+/// WHY: a still of a drawing half arrived, or caught mid-wave, says less than one of all of it.
+fn settled(picture: &Picture) -> Picture {
+    let mut picture = picture.clone();
+    for layer in &mut picture.layers {
         if let Drawn::Text { letters, .. } = &mut layer.primitive {
             *letters = Letters::default();
         }
         layer.motion = Motion::NONE;
-        starvizion_render::paint(painter, &layer, &face_of);
+    }
+    for play in picture.effects.iter().filter(|play| !play.here) {
+        // WHY: not taken out, as `soft` counts the layers.
+        picture.layers[play.layer].opacity = 0.0;
+    }
+    picture
+}
+
+fn paint(ui: &egui::Ui, fonts: &SystemFonts, picture: &Picture) {
+    let painter = ui.painter();
+    painter.rect_filled(ui.max_rect(), 0.0, picture.background);
+    let face_of = |font: &_| fonts::face(ui.ctx(), fonts, font);
+    for layer in &picture.layers {
+        starvizion_render::paint(painter, layer, &face_of);
     }
 }
 
@@ -440,5 +484,35 @@ mod tests {
         let too_large = ColorImage::filled([LONGEST_SIDE + 1, 1], Color32::RED);
         let too_large = to_png(&too_large).unwrap();
         assert!(matches!(from_png(&too_large), Err(StillError::NotAStill)));
+    }
+
+    #[test]
+    fn a_still_with_soft_effects_is_asked_for_as_the_drawing_settles() {
+        use crate::off_screen::tests::{glowing, stand_in};
+        let window = (WindowSize::new(200.0, 100.0).unwrap(), MOST_ENLARGED);
+        let (off_screen, asked) = stand_in();
+        let mut picture = glowing();
+        picture.layers[0].motion.offset = Vec2::new(9.0, 0.0);
+        let moving = picture.clone();
+        let asking = std::thread::spawn(move || draw_soft(&off_screen, &moving, window));
+        let (drawn, view, then) = loop {
+            if let Some(next) = asked.next() {
+                break next;
+            }
+            std::thread::yield_now();
+        };
+        assert_eq!(drawn.soft, picture.soft);
+        assert_eq!(drawn.layers[0].motion, Motion::NONE);
+        assert_eq!(view.size, [LONGEST_SIDE as u32, LONGEST_SIDE as u32 / 2]);
+        let image = ColorImage::filled([2, 2], Color32::RED);
+        then(Some(image.clone()));
+        assert_eq!(asking.join().unwrap(), Some(image));
+
+        let (off_screen, asked) = stand_in();
+        picture.soft.clear();
+        assert_eq!(draw_soft(&off_screen, &picture, window), None);
+        assert!(asked.next().is_none(), "the processor draws it");
+        drop(asked);
+        assert_eq!(draw_soft(&off_screen, &glowing(), window), None);
     }
 }

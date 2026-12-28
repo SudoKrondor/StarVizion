@@ -325,14 +325,15 @@ fn paint_fitted(
     fonts: &SystemFonts,
 ) {
     let whole = Rect::from_min_size(Pos2::ZERO, vec2(window.width(), window.height()));
-    paint_part(ui, id, (picture, whole), fitted, fonts);
+    paint_part(ui, (id, true), (picture, whole), fitted, fonts);
 }
 
 /// Paints the part `shown` of `picture`, in the points of its window, where `fitted` puts it, as
-/// [`paint_fitted`]. Returns whether a line of text in it goes by.
+/// [`paint_fitted`]. Returns whether a line of text in it goes by, which it also tells if it is not `seen`.
+/// Its soft effects are left out.
 pub(super) fn paint_part(
     ui: &Ui,
-    id: Id,
+    (id, seen): (Id, bool),
     (picture, shown): (&Picture, Rect),
     fitted: Fitted,
     fonts: &SystemFonts,
@@ -344,7 +345,10 @@ pub(super) fn paint_part(
     context.set_sublayer(ui.layer_id(), layer);
     context.set_transform_layer(layer, to_screen);
     let clip = shown.intersect(to_screen.inverse().mul_rect(ui.clip_rect()));
-    let painter = context.layer_painter(layer).with_clip_rect(clip);
+    let mut painter = context.layer_painter(layer).with_clip_rect(clip);
+    if !seen {
+        painter.set_invisible();
+    }
     let face_of = |font: &_| fonts::face(context, fonts, font);
     let mut goes_by = false;
     for drawn in &picture.layers {
