@@ -11,9 +11,9 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, KINESIS_PROPERTIES, Kinesis,
-    Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PluginNode, Port, SignalKind,
-    Slots, Synapse, Vizlet, is_glia_property,
+    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, GLIA_GROUPS, Glia, GliaProperty, Graph,
+    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
+    PluginNode, Port, SignalKind, Slots, Synapse, Vizlet, is_glia_property,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -22,7 +22,7 @@ use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place};
 use crate::fonts::SystemFonts;
 use crate::glia_rows::GliaRows;
-use crate::graph_editor::{copies_box, plugin_node, units_button};
+use crate::graph_editor::{self, copies_box, plugin_node, units_button};
 use crate::kinesis_rows::KinesisRows;
 use crate::multiplier::Status;
 use crate::plugins::Plugin;
@@ -214,12 +214,11 @@ pub fn glia(ui: &mut Ui, glia: &mut Glia, used_by: &[String]) {
         name_field(ui, &mut glia.name);
     });
     let rows = GliaRows::new(glia, Place::Panel);
-    section(ui, "GLOW", |ui| rows.glow(ui, glia));
-    section(ui, "OPACITY AND BLENDING", |ui| rows.blending(ui, glia));
-    section(ui, "INNER GLOW", |ui| rows.inner_glow(ui, glia));
-    section(ui, "DROP SHADOW", |ui| rows.shadow(ui, glia));
-    section(ui, "BLUR", |ui| rows.blur(ui, glia));
-    section(ui, "GRADIENT", |ui| rows.gradient(ui, glia));
+    for (group, _) in GLIA_GROUPS {
+        section(ui, graph_editor::title(group), |ui| {
+            rows.group(ui, glia, group)
+        });
+    }
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()
@@ -512,7 +511,11 @@ fn glia_slots(ui: &mut Ui, slots: &mut Slots, glia: Option<&Glia>, check: &Synap
     let errors = slot_errors(slots, check);
     let mut names: Vec<String> = Vec::new();
     if let Some(glia) = glia {
-        names.extend(glia.properties().filter(|name| glia.in_synapse(name)));
+        names.extend(
+            glia.properties()
+                .map(GliaProperty::name)
+                .filter(|name| glia.in_synapse(name)),
+        );
     }
     let stored = filled_slots(slots).into_iter().map(|(name, _)| name);
     let stored: Vec<&str> = stored

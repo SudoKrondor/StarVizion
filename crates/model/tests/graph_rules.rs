@@ -779,12 +779,13 @@ fn a_new_glia_opens_with_every_group_folded() {
     let id = bench.add(kind);
     let folded = &bench.graph.node(id).unwrap().folded;
     assert!(folded.iter().eq([
-        &Section::Glow,
         &Section::Blending,
+        &Section::OuterGlow,
         &Section::InnerGlow,
         &Section::Shadow,
         &Section::Blur,
-        &Section::Gradient
+        &Section::Gradient,
+        &Section::EdgeFade
     ]));
 }
 

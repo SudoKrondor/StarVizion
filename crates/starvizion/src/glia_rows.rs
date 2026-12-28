@@ -1,7 +1,6 @@
-//! The rows a Glia's own values are edited in (D70): its groups GLOW (slice 18a), OPACITY AND BLENDING
-//! (slice 15a, its Edge fade 18b), INNER GLOW (slice 18b), DROP SHADOW (slice 15b, its Blur 18b), BLUR
-//! (slice 18b) and GRADIENT (slices 17b and 17c). Its node on the graph and the Selected Node panel both
-//! draw these. Each edits the Glia it is given in place.
+//! The rows a Glia's own values are edited in (D70), group by group as [`GLIA_GROUPS`] orders them (D89).
+//! Its node on the graph and the Selected Node panel both draw these. Each edits the Glia it is given in
+//! place.
 //!
 //! An effect works by its value, 0 being off (100% for Opacity), and is never grey (D88). An In
 //! Synapse switch only makes a value a row in the Synapse, which shows it in the same box
@@ -11,11 +10,11 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Id, RichText, Sense, Ui};
 use starvizion_model::{
-    FIELD_BLUR, FIELD_EDGE_FADE, FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE, FIELD_GRADIENT,
-    FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR,
-    FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
-    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, Glia, GradientKind, GradientProperty,
-    Rgba, Section, StopAt, is_glia_property,
+    FIELD_BLUR, FIELD_EDGE_FADE, FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE,
+    FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR, FIELD_INNER_GLOW_SIZE, FIELD_OUTER_GLOW,
+    FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, GLIA_GROUPS, Glia, GradientKind,
+    GradientProperty, Rgba, Section, StopAt, is_glia_property,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -23,27 +22,10 @@ use crate::engram_rows::{Place, Switches};
 use crate::gradient_bar::{self, Editing};
 use crate::number_box::{self, Numbers};
 
-const GLOW: [&str; 3] = [FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE];
-const BLENDING: [&str; 2] = [FIELD_OPACITY, FIELD_EDGE_FADE];
-const INNER_GLOW: [&str; 3] = [
-    FIELD_INNER_GLOW,
-    FIELD_INNER_GLOW_COLOUR,
-    FIELD_INNER_GLOW_SIZE,
-];
-const SHADOW: [&str; 5] = [
-    FIELD_SHADOW_ALPHA,
-    FIELD_SHADOW_X,
-    FIELD_SHADOW_Y,
-    FIELD_SHADOW_BLUR,
-    FIELD_SHADOW_COLOUR,
-];
-
-const BLUR: [&str; 1] = [FIELD_BLUR];
-
 /// The lines of an effect's second values, set in under it.
 const SECOND_VALUES: [&str; 8] = [
-    FIELD_GLOW_COLOUR,
-    FIELD_GLOW_SIZE,
+    FIELD_OUTER_GLOW_COLOUR,
+    FIELD_OUTER_GLOW_SIZE,
     FIELD_INNER_GLOW_COLOUR,
     FIELD_INNER_GLOW_SIZE,
     FIELD_SHADOW_X,
@@ -54,7 +36,7 @@ const SECOND_VALUES: [&str; 8] = [
 
 /// The values in logical pixels, which say so after their box.
 const IN_PIXELS: [&str; 7] = [
-    FIELD_GLOW_SIZE,
+    FIELD_OUTER_GLOW_SIZE,
     FIELD_EDGE_FADE,
     FIELD_INNER_GLOW_SIZE,
     FIELD_SHADOW_X,
@@ -63,8 +45,8 @@ const IN_PIXELS: [&str; 7] = [
     FIELD_BLUR,
 ];
 
-/// How strong a glow may be, also the inner one.
-pub const GLOW_AMOUNTS: RangeInclusive<f64> = 0.0..=4.0;
+/// How strong a glow may be, also the inner one: a true percentage (Alan, D89).
+pub const GLOW_AMOUNTS: RangeInclusive<f64> = 0.0..=1.0;
 /// How far a glow, a fade or a blur may reach, in logical pixels.
 pub const SOFT_SIZES: RangeInclusive<f64> = 0.0..=100.0;
 
@@ -87,45 +69,18 @@ impl GliaRows {
         }
     }
 
-    /// The light around the drawing: how strong, its colour and how far it reaches.
-    pub fn glow(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "A soft light around the outside; size in pixels. Amount 0 is off. It is cut off at \
-                    the window's edge. In a chain of Synapses the Glia nearest the NeuroNode counts.";
-        self.group(ui, glia, Section::Glow, &GLOW, note);
-    }
-
-    /// How see-through the drawing is, and how soft its edges are.
-    pub fn blending(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "100% is solid. In a chain of Synapses the opacities of their Glias multiply. Edge \
-                    fade softens the edges inwards, in pixels, 0 is off; the one of the Glia nearest \
-                    the NeuroNode counts.";
-        self.group(ui, glia, Section::Blending, &BLENDING, note);
-    }
-
-    /// The light along the inside of the edges: how strong, its colour and how far it reaches in.
-    pub fn inner_glow(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "Light along the inside of the edge; size in pixels. Amount 0 is off. In a chain \
-                    of Synapses the Glia nearest the NeuroNode counts.";
-        self.group(ui, glia, Section::InnerGlow, &INNER_GLOW, note);
-    }
-
-    /// How blurred the whole drawing is.
-    pub fn blur(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "Blurs the whole drawing, in pixels, but not its glow and its shadow. 0 is off. In \
-                    a chain of Synapses the Glia nearest the NeuroNode counts.";
-        self.group(ui, glia, Section::Blur, &BLUR, note);
-    }
-
-    /// The drop shadow: how dark, how far it falls, how blurred it is and its colour.
-    pub fn shadow(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a \
-                    chain of Synapses the Glia nearest the NeuroNode counts.";
-        self.group(ui, glia, Section::Shadow, &SHADOW, note);
+    /// Everything in `group`, one of [`GLIA_GROUPS`], under its title.
+    pub fn group(&self, ui: &mut Ui, glia: &mut Glia, group: Section) {
+        if group == Section::Gradient {
+            self.gradient(ui, glia);
+        } else {
+            self.lines(ui, glia, group);
+        }
     }
 
     /// The gradient over the drawing: how much of it, its stops, its type and its angle.
     /// One In Synapse switch hands all of it to the Synapse (D88).
-    pub fn gradient(&self, ui: &mut Ui, glia: &mut Glia) {
+    fn gradient(&self, ui: &mut Ui, glia: &mut Glia) {
         let mut switches = self.switches(glia);
         ui.horizontal(|ui| {
             ui.weak(RichText::new("The whole gradient In Synapse").small());
@@ -174,22 +129,22 @@ impl GliaRows {
         ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
     }
 
-    /// The lines of `fields` in the group `section`, with its In Synapse column and `note` under it.
-    fn group(&self, ui: &mut Ui, glia: &mut Glia, section: Section, fields: &[&str], note: &str) {
+    /// A line for each property of `group`, with the In Synapse column and what the group does under it.
+    fn lines(&self, ui: &mut Ui, glia: &mut Glia, group: Section) {
         let mut switches = self.switches(glia);
-        egui::Grid::new(self.id.with(section))
+        egui::Grid::new(self.id.with(group))
             .num_columns(3)
             .show(ui, |ui| {
                 ui.label("");
                 ui.label("");
                 ui.weak(RichText::new("In Synapse").small());
                 ui.end_row();
-                for field in fields {
+                for field in properties_of(group) {
                     self.line(ui, &mut switches, glia, field);
                 }
             });
         flip(glia, &switches);
-        ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+        ui.add(egui::Label::new(RichText::new(explained(group)).small().weak()).wrap());
     }
 
     fn switches(&self, glia: &Glia) -> Switches {
@@ -208,8 +163,12 @@ impl GliaRows {
             ui.label(label(field));
         });
         ui.horizontal(|ui| {
-            if field == FIELD_GLOW_COLOUR {
-                glow_colour(ui, self.id.with("glow_as_drawn"), &mut glia.glow_colour);
+            if field == FIELD_OUTER_GLOW_COLOUR {
+                outer_glow_colour(
+                    ui,
+                    self.id.with("glow_as_drawn"),
+                    &mut glia.outer_glow_colour,
+                );
             } else if let Some(value) = glia.value_mut(field) {
                 number_box::show(ui, self.id.with(field), value, &numbers(field), None);
             } else if let Some(colour) = glia.colour_mut(field) {
@@ -223,8 +182,47 @@ impl GliaRows {
     }
 }
 
+/// The properties of `group` with a switch of their own.
+fn properties_of(group: Section) -> &'static [&'static str] {
+    let mut groups = GLIA_GROUPS.into_iter();
+    groups
+        .find(|(own, _)| *own == group)
+        .map_or(&[], |(_, properties)| properties)
+}
+
+/// What `group` does, said under its lines.
+fn explained(group: Section) -> &'static str {
+    match group {
+        Section::Blending => {
+            "100% is solid. In a chain of Synapses the opacities of their Glias multiply."
+        }
+        Section::OuterGlow => {
+            "A soft light around the outside; size in pixels. Amount 0 is off, 100% the strongest. It \
+             is cut off at the window's edge. In a chain of Synapses the Glia nearest the NeuroNode \
+             counts."
+        }
+        Section::InnerGlow => {
+            "Light along the inside of the edge; size in pixels. Amount 0 is off, 100% the strongest. \
+             In a chain of Synapses the Glia nearest the NeuroNode counts."
+        }
+        Section::Shadow => {
+            "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a chain of \
+             Synapses the Glia nearest the NeuroNode counts."
+        }
+        Section::Blur => {
+            "Blurs the whole drawing, in pixels, but not its outer glow and its shadow. 0 is off. In a \
+             chain of Synapses the Glia nearest the NeuroNode counts."
+        }
+        Section::EdgeFade => {
+            "Softens the edges inwards, in pixels. 0 is off. In a chain of Synapses the Glia nearest \
+             the NeuroNode counts."
+        }
+        _ => "",
+    }
+}
+
 /// The glow's colour: that of what is drawn until one is picked, and again with "as Engram" (D88).
-fn glow_colour(ui: &mut Ui, back: Id, colour: &mut Option<Rgba>) {
+fn outer_glow_colour(ui: &mut Ui, back: Id, colour: &mut Option<Rgba>) {
     let Some(own) = colour else {
         let mut picked = Rgba::WHITE;
         if colour_picker::button(ui, &mut picked, Alpha::Picked) {
@@ -249,7 +247,7 @@ fn glow_colour(ui: &mut Ui, back: Id, colour: &mut Option<Rgba>) {
 /// Where the alpha of the colour `field` of a Synapse's row is set: a glow's has no box of its own, nor
 /// has the inner one's.
 pub fn alpha(field: &str) -> Alpha {
-    if matches!(field, FIELD_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR) {
+    if matches!(field, FIELD_OUTER_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR) {
         Alpha::Picked
     } else {
         Alpha::OwnBox
@@ -277,17 +275,12 @@ pub fn type_buttons(ui: &mut Ui, id: Id, now: &str) -> Option<&'static str> {
     picked
 }
 
-/// Whether a switch of `section` is on, which its title says while it is folded.
-pub fn has_rows(glia: &Glia, section: Section) -> bool {
-    match section {
-        Section::Glow => GLOW.iter().any(|field| glia.in_synapse(field)),
-        Section::Blending => BLENDING.iter().any(|field| glia.in_synapse(field)),
-        Section::InnerGlow => INNER_GLOW.iter().any(|field| glia.in_synapse(field)),
-        Section::Shadow => SHADOW.iter().any(|field| glia.in_synapse(field)),
-        Section::Blur => BLUR.iter().any(|field| glia.in_synapse(field)),
-        Section::Gradient => glia.in_synapse(FIELD_GRADIENT),
-        _ => false,
+/// Whether a switch of `group` is on, which its title says while it is folded.
+pub fn has_rows(glia: &Glia, group: Section) -> bool {
+    if group == Section::Gradient {
+        return glia.in_synapse(FIELD_GRADIENT);
     }
+    (properties_of(group).iter()).any(|field| glia.in_synapse(field))
 }
 
 /// The numbers the box of the Glia property `field` takes: an offset or a size in pixels, an angle in degrees, or
@@ -298,7 +291,6 @@ pub fn numbers(field: &str) -> Numbers {
         return Numbers::percent(0.01..=0.99);
     }
     match field {
-        FIELD_GLOW | FIELD_INNER_GLOW => Numbers::percent(GLOW_AMOUNTS),
         FIELD_GRADIENT_ANGLE => Numbers::within(-360.0..=360.0),
         FIELD_SHADOW_X | FIELD_SHADOW_Y => Numbers::within(-FURTHEST..=FURTHEST),
         _ if IN_PIXELS.contains(&field) => Numbers::within(SOFT_SIZES),
@@ -312,14 +304,13 @@ pub fn label(field: &str) -> String {
         return gradient_label(part);
     }
     match field {
-        FIELD_GLOW | FIELD_INNER_GLOW | FIELD_BLUR => "Amount",
-        FIELD_GLOW_SIZE | FIELD_INNER_GLOW_SIZE => "Size",
-        FIELD_EDGE_FADE => "Edge fade",
+        FIELD_OUTER_GLOW | FIELD_INNER_GLOW | FIELD_BLUR | FIELD_EDGE_FADE => "Amount",
+        FIELD_OUTER_GLOW_SIZE | FIELD_INNER_GLOW_SIZE => "Size",
         FIELD_SHADOW_BLUR => "Blur",
         FIELD_SHADOW_ALPHA => "Alpha",
         FIELD_SHADOW_X => "Offset X",
         FIELD_SHADOW_Y => "Offset Y",
-        FIELD_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR | FIELD_SHADOW_COLOUR => "Colour",
+        FIELD_OUTER_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR | FIELD_SHADOW_COLOUR => "Colour",
         _ => field,
     }
     .to_owned()
@@ -344,8 +335,9 @@ pub fn row_label(field: &str) -> String {
         return format!("Gradient {}", gradient_label(part).to_lowercase());
     }
     match field {
-        FIELD_GLOW_COLOUR => "Glow colour",
-        FIELD_GLOW_SIZE => "Glow size",
+        FIELD_OUTER_GLOW => "Outer glow",
+        FIELD_OUTER_GLOW_COLOUR => "Outer glow colour",
+        FIELD_OUTER_GLOW_SIZE => "Outer glow size",
         FIELD_EDGE_FADE => "Edge fade",
         FIELD_INNER_GLOW => "Inner glow",
         FIELD_INNER_GLOW_COLOUR => "Inner glow colour",

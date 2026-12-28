@@ -15,12 +15,12 @@ use std::collections::HashSet;
 
 use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
-    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
-    FIELD_VISIBLE, Glia, Gradient, GradientProperty, Graph, KINESIS_PROPERTIES, Kinesis, Library,
-    Node, NodeId, NodeKind, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView,
-    SettingValue, Shape, Synapse, Units, ValueInput, ValueType, WindowSize, is_glia_property,
-    list_options, point_of_coordinate,
+    FIELD_FILL_ALPHA, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X,
+    FIELD_POSITION_Y, FIELD_TEXT, FIELD_VISIBLE, Glia, Gradient, GradientProperty, Graph,
+    KINESIS_PROPERTIES, Kinesis, Library, Node, NodeId, NodeKind, PinId, PinType, Port, Renumbered,
+    Rgba, RowInput, RowsView, SettingValue, Shape, Synapse, Units, ValueInput, ValueType,
+    WindowSize, is_glia_property, list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -404,7 +404,9 @@ fn on_node(field: &str, plugged: PluggedNodes, engrams: &[&Engram]) -> Option<On
     }
     let glia = plugged.glia?;
     let as_drawn = || {
-        let first = engrams.first().filter(|_| field == FIELD_GLOW_COLOUR)?;
+        let first = engrams
+            .first()
+            .filter(|_| field == FIELD_OUTER_GLOW_COLOUR)?;
         Some(first.look.color)
     };
     let colour = || glia.colour(field).or_else(as_drawn);
@@ -2395,6 +2397,25 @@ mod tests {
                 "{formula:?} at {at:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_glias_rows_are_in_the_order_of_its_groups_the_edge_fade_after_the_gradient() {
+        let circle = engram("Circle", "Circle");
+        let mut glia = Glia::new("Look");
+        for name in starvizion_model::glia_properties() {
+            glia.set_in_synapse(name, true);
+        }
+        glia.set_in_synapse(starvizion_model::FIELD_GRADIENT, true);
+        let rows = property_rows(&Synapse::new("All"), &[&circle], PluggedNodes::glia(&glia));
+        let rows = rows.iter().map(|row| row.field.as_str());
+        let of_glia: Vec<&str> = rows.filter(|field| is_glia_property(field)).collect();
+        let expected: Vec<String> = (glia.properties())
+            .map(starvizion_model::GliaProperty::name)
+            .collect();
+        assert_eq!(of_glia, expected);
+        assert_eq!((of_glia[0], of_glia[1]), ("Opacity", "OuterGlow"));
+        assert_eq!(of_glia.last(), Some(&"EdgeFade"));
     }
 
     #[test]

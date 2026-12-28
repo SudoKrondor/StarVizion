@@ -154,9 +154,9 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
 /// DROP SHADOW folded and the whole node collapsed to its title bar.
 fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     let mut glia = Glia::new("Faint");
-    glia.glow = 1.5;
-    glia.glow_colour = Some(Rgba::opaque(0x65, 0x43, 0x21));
-    glia.glow_size = 12.5;
+    glia.outer_glow = 0.625;
+    glia.outer_glow_colour = Some(Rgba::opaque(0x65, 0x43, 0x21));
+    glia.outer_glow_size = 12.5;
     glia.opacity = 0.375;
     glia.edge_fade = 3.25;
     glia.inner_glow = 0.75;
@@ -461,6 +461,12 @@ const BEFORE_LOCK: &str = "
 /// Takes back what the scripts for the Glia's gradient, its glow and its soft effects did to the tables; the
 /// Glias saved have no glow and no soft effects.
 const BEFORE_GRADIENT: &str = "
+    DELETE FROM folded_sections WHERE section = 'edge_fade';
+    UPDATE folded_sections SET section = 'glow' WHERE section = 'outer_glow';
+    ALTER TABLE glias RENAME COLUMN outer_glow TO glow;
+    ALTER TABLE glias RENAME COLUMN outer_glow_colour TO glow_colour;
+    ALTER TABLE glias RENAME COLUMN outer_glow_size TO glow_size;
+    DELETE FROM upgrades WHERE name = '0027__outer_glow';
     DELETE FROM folded_sections WHERE section IN ('inner_glow', 'blur');
     ALTER TABLE glias DROP COLUMN edge_fade;
     ALTER TABLE glias DROP COLUMN inner_glow;
@@ -863,7 +869,11 @@ fn an_engrams_gradient_and_glow_of_layout_22_go_and_a_glia_gets_the_starting_one
     let mut whole = everything();
     let glia = &mut whole.glias[0];
     glia.gradient = Gradient::new();
-    (glia.glow, glia.glow_colour, glia.glow_size) = (0.0, None, 8.0);
+    (
+        glia.outer_glow,
+        glia.outer_glow_colour,
+        glia.outer_glow_size,
+    ) = (0.0, None, 8.0);
     without_soft_effects(glia);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
@@ -885,6 +895,32 @@ fn without_soft_effects(glia: &mut Glia) {
     (glia.edge_fade, glia.blur, glia.shadow_blur) = (0.0, 0.0, 0.0);
     (glia.inner_glow, glia.inner_glow_size) = (0.0, 4.0);
     glia.inner_glow_colour = Rgba::WHITE;
+}
+
+/// Layout 26: Outer glow was called Glow, both glows went up to 4, and Edge fade had no group of its own.
+#[test]
+fn a_glow_of_layout_26_keeps_its_number_up_to_1_and_loses_its_switch() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "DELETE FROM folded_sections WHERE section = 'edge_fade';
+             UPDATE folded_sections SET section = 'glow' WHERE section = 'outer_glow';
+             ALTER TABLE glias RENAME COLUMN outer_glow TO glow;
+             ALTER TABLE glias RENAME COLUMN outer_glow_colour TO glow_colour;
+             ALTER TABLE glias RENAME COLUMN outer_glow_size TO glow_size;
+             DELETE FROM upgrades WHERE name = '0027__outer_glow';
+             UPDATE glias SET inner_glow = 2.5;
+             INSERT INTO glia_in_synapse SELECT item_id, node, 'GlowSize' FROM glias;",
+        )
+        .unwrap();
+    drop(connection);
+
+    whole.glias[0].inner_glow = 1.0;
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 23: a stop of a gradient had no number, and a Synapse had no group for one.

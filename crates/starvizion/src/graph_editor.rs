@@ -87,6 +87,7 @@ use canvas_row::{DraggedItem, ITEM_GOES};
 use copies_box::DraggedCopy;
 use device_match::DeviceUi;
 use engram_editor::{EngramEditor, Group, Tile};
+pub use engram_node::title;
 use find::Finding;
 use graph_place::{GraphView, Place};
 use list_drag::ListDrag;

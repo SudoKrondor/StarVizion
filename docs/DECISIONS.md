@@ -1955,8 +1955,9 @@ Typewriter on the Text (D55).
 
 *Alan, 2026-12-23 (plan 1.4, Glia).*
 
-*Partly replaced by Alan, 2026-12-27 ([D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), to be built in Refactor slices 18d and 18e:* Glow is
-called Outer glow, both glows go from 0 to 100% and light one side each, and the groups have another order.
+*Partly replaced by Alan, 2026-12-27 ([D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), the sides to be built in Refactor slice 18e:* Glow is
+called Outer glow, both glows go from 0 to 100% and light one side each, and the groups have another order. Built in slice 18d but for the one
+side each; below, the names, the limits of 400%, inner glow's Size 4 and the order no longer hold.
 
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, a new Glia has every effect at "no effect"
 and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. Built in slice 17a: below, what says that a
@@ -2219,7 +2220,7 @@ ending `.svcortex` for export.
   point at the end, Ctrl+click on an edge inserts one.
 - **Synapse editor:** a value changed here changes what this Synapse draws, not the Engram's own box. There is an All
   formulas tab. The left pane shows only what is attached.
-- **Names:** a value set on a node is written with the node's kind: `kinesis.PositionX`, `glia.Glow`. The Engram's stay
+- **Names:** a value set on a node is written with the node's kind: `kinesis.PositionX`, `glia.OuterGlow`. The Engram's stay
   `engram.Width`.
 
 **Chosen for the plan**
@@ -2817,8 +2818,8 @@ gradient's amount and angle (the plan and the mockup).
 
 ## D89. Outer glow and inner glow: one side each, 0 to 100%, and the order of the Glia
 
-*Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). To be built in Refactor slices 18d and 18e; until
-then the app works as D70 says.*
+*Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). Slice 18d built the names, the
+percentage and the order (below); each glow's own side comes in slice 18e, and until then they light what D70 says.*
 
 **Decided**
 
@@ -2844,6 +2845,17 @@ then the app works as D70 says.*
 - The names in formulas follow: `glia.OuterGlow`, and so `glia.OuterGlowColour` and `glia.OuterGlowSize`.
 - Other effects come after Gradient, in the order they had: Edge fade, then tint, pulse and flicker (slice 19). A Synapse's rows of the Glia
   have the same order.
+
+**How the names, the percentage and the order are built** (*2026-12-27, Refactor slice 18d, Krondor approving the plan and the picks; our
+picks, for Alan to change*)
+
+- **Opacity and Blend mode are one group,** OPACITY AND BLENDING, as before. **Edge fade is a group of its own,** EDGE FADE, with one line,
+  Amount, as BLUR has. On a Synapse its row comes after the group GRADIENT.
+- **100%** is what 400% was for each glow by itself. So at the same Amount the inner glow is still twice as strong at a shape's edge as the
+  outer one. Slice 18e settles that.
+- **One list,** `GLIA_GROUPS`, gives the order to the node, Selected Node, a Synapse's rows and the Synapse editor.
+- **The database** (`0027__outer_glow`): a glow made before keeps its number, so it is four times as strong, and one above 100% is at 100%. Its In
+  Synapse switches are off. A formula with an old name is an error in Problems.
 
 **Replaces:** Glow on both sides of an outline, an inner glow that only colours the outline, Amounts up to 400%, the names `glia.Glow…`, inner
 glow's Size 4, and the order of the groups with Edge fade beside Opacity (D70, the plan and the mockups).

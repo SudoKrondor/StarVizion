@@ -17,9 +17,9 @@ use std::num::NonZeroU16;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DeviceIdentity, DeviceNode, EngramId, GliaId, KinesisId, Library, NeuroNodeId, OldSignalId,
-    PinId, PluginNode, Replacement, Signal, SignalKind, SynapseId, SynapsePin, ValueType,
-    replacement,
+    DeviceIdentity, DeviceNode, EngramId, GLIA_GROUPS, GliaId, KinesisId, Library, NeuroNodeId,
+    OldSignalId, PinId, PluginNode, Replacement, Signal, SignalKind, SynapseId, SynapsePin,
+    ValueType, replacement,
 };
 
 /// The graph of one Vizlet. The Vizlet node itself is implied: its layer pins are [`Graph::layers`].
@@ -104,10 +104,10 @@ pub enum Section {
     Transitions,
     /// A Kinesis's ANIMATIONS: what it keeps doing.
     Animations,
-    /// A Glia's GLOW.
-    Glow,
     /// A Glia's OPACITY AND BLENDING.
     Blending,
+    /// A Glia's OUTER GLOW.
+    OuterGlow,
     /// A Glia's INNER GLOW.
     InnerGlow,
     /// A Glia's DROP SHADOW.
@@ -116,6 +116,8 @@ pub enum Section {
     Blur,
     /// A Glia's GRADIENT, and a Synapse's group of its rows, both folded at the start.
     Gradient,
+    /// A Glia's EDGE FADE.
+    EdgeFade,
     /// A device's AXES.
     Axes,
     /// A device's BUTTONS.
@@ -265,14 +267,7 @@ impl Graph {
             NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
             NodeKind::Engram(_) => BTreeSet::from([Section::StarCalc]),
             NodeKind::Synapse(_) => BTreeSet::from([Section::Gradient]),
-            NodeKind::Glia(_) => BTreeSet::from([
-                Section::Glow,
-                Section::Blending,
-                Section::InnerGlow,
-                Section::Shadow,
-                Section::Blur,
-                Section::Gradient,
-            ]),
+            NodeKind::Glia(_) => GLIA_GROUPS.into_iter().map(|(group, _)| group).collect(),
             _ => BTreeSet::new(),
         };
         self.nodes.push(Node {

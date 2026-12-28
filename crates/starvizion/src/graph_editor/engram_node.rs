@@ -162,7 +162,7 @@ pub(super) fn fold_line(ui: &mut Ui, id: egui::Id, open: bool, title: RichText) 
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub(super) fn title(section: Section) -> &'static str {
+pub fn title(section: Section) -> &'static str {
     match section {
         Section::Draws => "WHAT IT DRAWS",
         Section::Look => "LOOK",
@@ -171,12 +171,13 @@ pub(super) fn title(section: Section) -> &'static str {
         Section::Pivot => "PIVOT",
         Section::Transitions => "TRANSITIONS",
         Section::Animations => "ANIMATIONS",
-        Section::Glow => "GLOW",
         Section::Blending => "OPACITY AND BLENDING",
+        Section::OuterGlow => "OUTER GLOW",
         Section::InnerGlow => "INNER GLOW",
         Section::Shadow => "DROP SHADOW",
         Section::Blur => "BLUR",
         Section::Gradient => "GRADIENT",
+        Section::EdgeFade => "EDGE FADE",
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",

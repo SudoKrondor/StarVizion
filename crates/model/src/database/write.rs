@@ -767,7 +767,7 @@ impl Place<'_> {
             "INSERT INTO glias \
              (item_id, node, opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
               gradient_amount, gradient_kind, gradient_angle, gradient_start, gradient_end, \
-              glow, glow_colour, glow_size, edge_fade, inner_glow, inner_glow_colour, \
+              outer_glow, outer_glow_colour, outer_glow_size, edge_fade, inner_glow, inner_glow_colour, \
               inner_glow_size, shadow_blur, blur) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
                      ?17, ?18, ?19, ?20, ?21)",
@@ -784,9 +784,9 @@ impl Place<'_> {
                 gradient.angle,
                 gradient.start.to_string(),
                 gradient.end.to_string(),
-                glia.glow,
-                glia.glow_colour.map(|colour| colour.to_string()),
-                glia.glow_size,
+                glia.outer_glow,
+                glia.outer_glow_colour.map(|colour| colour.to_string()),
+                glia.outer_glow_size,
                 glia.edge_fade,
                 glia.inner_glow,
                 glia.inner_glow_colour.to_string(),

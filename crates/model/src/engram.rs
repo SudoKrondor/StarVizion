@@ -1361,7 +1361,7 @@ mod tests {
             "Size",
             "Steps",
             "Colour",
-            "Glow",
+            "OuterGlow",
             "Canvas",
             "PositionX",
             "P5",

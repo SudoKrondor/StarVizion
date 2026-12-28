@@ -4,24 +4,26 @@
 //!
 //! *Refactor slice 15a* builds Opacity, *15b* the drop shadow, *17b* the gradient, *17c*
 //! its one In Synapse switch, *18a* the glow, and *18b* the inner glow, the edge fade, the blur and the
-//! shadow's blur. Blend modes, tint, pulse and flicker follow in slice 19.
+//! shadow's blur, and *18d* makes the amounts of the glows a percentage and orders the groups. Blend modes, tint, pulse and flicker follow in slice 19.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{FIELD_GRADIENT, FIELD_GRADIENT_TYPE, GliaId, Gradient, GradientProperty, Rgba};
+use crate::{
+    FIELD_GRADIENT, FIELD_GRADIENT_TYPE, GliaId, Gradient, GradientProperty, Rgba, Section,
+};
 
 /// The names formulas give a Glia's properties, as `glia.Opacity`.
 ///
-/// How strong the glow is, 0 (none) upwards, 1 being a drawing's own colour just blurred: its main value.
-pub const FIELD_GLOW: &str = "Glow";
-pub const FIELD_GLOW_COLOUR: &str = "GlowColour";
-pub const FIELD_GLOW_SIZE: &str = "GlowSize";
+/// How strong the light around the drawing is, 0 (none) to 1 (the strongest there is): its main value.
+pub const FIELD_OUTER_GLOW: &str = "OuterGlow";
+pub const FIELD_OUTER_GLOW_COLOUR: &str = "OuterGlowColour";
+pub const FIELD_OUTER_GLOW_SIZE: &str = "OuterGlowSize";
 pub const FIELD_OPACITY: &str = "Opacity";
 /// How far the drawing fades out towards its edges, in logical pixels; 0 is not.
 pub const FIELD_EDGE_FADE: &str = "EdgeFade";
-/// How strong the light along the inside of the edges is, 0 (none) upwards: its main value.
+/// How strong the light along the inside of the edges is, 0 (none) to 1 (the strongest there is): its main value.
 pub const FIELD_INNER_GLOW: &str = "InnerGlow";
 pub const FIELD_INNER_GLOW_COLOUR: &str = "InnerGlowColour";
 pub const FIELD_INNER_GLOW_SIZE: &str = "InnerGlowSize";
@@ -34,28 +36,75 @@ pub const FIELD_SHADOW_COLOUR: &str = "ShadowColour";
 /// How blurred the whole drawing is, in logical pixels; 0 is sharp.
 pub const FIELD_BLUR: &str = "Blur";
 
-/// Every property of a Glia with an In Synapse switch of its own, in the order its node shows them.
-/// The parts of its gradient, which share one, are [`GradientProperty`]s.
-pub const GLIA_PROPERTIES: [&str; 14] = [
-    FIELD_GLOW,
-    FIELD_GLOW_COLOUR,
-    FIELD_GLOW_SIZE,
-    FIELD_OPACITY,
-    FIELD_EDGE_FADE,
-    FIELD_INNER_GLOW,
-    FIELD_INNER_GLOW_COLOUR,
-    FIELD_INNER_GLOW_SIZE,
-    FIELD_SHADOW_ALPHA,
-    FIELD_SHADOW_X,
-    FIELD_SHADOW_Y,
-    FIELD_SHADOW_BLUR,
-    FIELD_SHADOW_COLOUR,
-    FIELD_BLUR,
+/// The groups of a Glia with the properties in each, in the one order its node, the Selected Node panel, a
+/// Synapse's rows and formulas all have them (Alan, D89). [`Section::Gradient`] has none here: its
+/// parts depend on its stops, and are [`GradientProperty`]s.
+pub const GLIA_GROUPS: [(Section, &[&str]); 7] = [
+    (Section::Blending, &[FIELD_OPACITY]),
+    (
+        Section::OuterGlow,
+        &[
+            FIELD_OUTER_GLOW,
+            FIELD_OUTER_GLOW_COLOUR,
+            FIELD_OUTER_GLOW_SIZE,
+        ],
+    ),
+    (
+        Section::InnerGlow,
+        &[
+            FIELD_INNER_GLOW,
+            FIELD_INNER_GLOW_COLOUR,
+            FIELD_INNER_GLOW_SIZE,
+        ],
+    ),
+    (
+        Section::Shadow,
+        &[
+            FIELD_SHADOW_ALPHA,
+            FIELD_SHADOW_X,
+            FIELD_SHADOW_Y,
+            FIELD_SHADOW_BLUR,
+            FIELD_SHADOW_COLOUR,
+        ],
+    ),
+    (Section::Blur, &[FIELD_BLUR]),
+    (Section::Gradient, &[]),
+    (Section::EdgeFade, &[FIELD_EDGE_FADE]),
 ];
+
+/// A property a Synapse can change on a Glia.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GliaProperty {
+    /// One with an In Synapse switch of its own.
+    Own(&'static str),
+    /// A part of the gradient, which share one.
+    Gradient(GradientProperty),
+}
+
+impl GliaProperty {
+    /// The name formulas give it.
+    pub fn name(self) -> String {
+        match self {
+            GliaProperty::Own(name) => name.to_owned(),
+            GliaProperty::Gradient(part) => part.name(),
+        }
+    }
+}
+
+/// The name of every property with an In Synapse switch of its own, in the order of [`GLIA_GROUPS`].
+pub fn glia_properties() -> impl Iterator<Item = &'static str> {
+    GLIA_GROUPS
+        .into_iter()
+        .flat_map(|(_, properties)| properties.iter().copied())
+}
 
 /// Whether a Glia can have a property called `name`, one of its gradient's too.
 pub fn is_glia_property(name: &str) -> bool {
-    GLIA_PROPERTIES.contains(&name) || GradientProperty::named(name).is_some()
+    is_own_property(name) || GradientProperty::named(name).is_some()
+}
+
+fn is_own_property(name: &str) -> bool {
+    glia_properties().any(|own| own == name)
 }
 
 /// One Glia. It belongs to one Vizlet (D77).
@@ -63,17 +112,17 @@ pub fn is_glia_property(name: &str) -> bool {
 pub struct Glia {
     pub(crate) id: GliaId,
     pub name: String,
-    /// How strong the light around the drawing is; 0 is none.
-    pub glow: f64,
+    /// How strong the light around the drawing is, 0 (none) to 1.
+    pub outer_glow: f64,
     /// `None` while the glow has the colour of what is drawn, whatever changes that (D88).
-    pub glow_colour: Option<Rgba>,
+    pub outer_glow_colour: Option<Rgba>,
     /// How far the glow reaches, in logical pixels.
-    pub glow_size: f64,
+    pub outer_glow_size: f64,
     /// How solid the whole drawing is, 0 (see-through) to 1.
     pub opacity: f64,
     /// How far the drawing fades out towards its edges, in logical pixels; 0 is not.
     pub edge_fade: f64,
-    /// How strong the light along the inside of the edges is; 0 is none.
+    /// How strong the light along the inside of the edges is, 0 (none) to 1.
     pub inner_glow: f64,
     pub inner_glow_colour: Rgba,
     /// How far that light reaches in, in logical pixels.
@@ -102,14 +151,14 @@ impl Glia {
         Glia {
             id: GliaId::generate(),
             name: name.to_owned(),
-            glow: 0.0,
-            glow_colour: None,
-            glow_size: 8.0,
+            outer_glow: 0.0,
+            outer_glow_colour: None,
+            outer_glow_size: 8.0,
             opacity: 1.0,
             edge_fade: 0.0,
             inner_glow: 0.0,
             inner_glow_colour: Rgba::WHITE,
-            inner_glow_size: 4.0,
+            inner_glow_size: 8.0,
             shadow_alpha: 0.0,
             shadow_x: 2.0,
             shadow_y: 2.0,
@@ -138,22 +187,27 @@ impl Glia {
     /// Whether it has a property called `name`: a number, a colour or the gradient's type. The stops of
     /// its gradient say which of theirs it has.
     pub fn has(&self, name: &str) -> bool {
-        GLIA_PROPERTIES.contains(&name)
+        is_own_property(name)
             || GradientProperty::named(name).is_some_and(|part| self.gradient.has(part))
     }
 
-    /// The names of every property it has, in the order a Synapse shows them.
-    pub fn properties(&self) -> impl Iterator<Item = String> {
-        let gradient = self.gradient.properties().into_iter();
-        let own = GLIA_PROPERTIES.into_iter().map(str::to_owned);
-        own.chain(gradient.map(GradientProperty::name))
+    /// Every property it has, in the order of [`GLIA_GROUPS`].
+    pub fn properties(&self) -> impl Iterator<Item = GliaProperty> {
+        GLIA_GROUPS.into_iter().flat_map(|(group, own)| {
+            let gradient = match group {
+                Section::Gradient => self.gradient.properties(),
+                _ => Vec::new(),
+            };
+            let own = own.iter().copied().map(GliaProperty::Own);
+            own.chain(gradient.into_iter().map(GliaProperty::Gradient))
+        })
     }
 
     /// The number of the property called `name`, as formulas read it, if it is a number.
     pub fn value(&self, name: &str) -> Option<f64> {
         match name {
-            FIELD_GLOW => Some(self.glow),
-            FIELD_GLOW_SIZE => Some(self.glow_size),
+            FIELD_OUTER_GLOW => Some(self.outer_glow),
+            FIELD_OUTER_GLOW_SIZE => Some(self.outer_glow_size),
             FIELD_OPACITY => Some(self.opacity),
             FIELD_EDGE_FADE => Some(self.edge_fade),
             FIELD_INNER_GLOW => Some(self.inner_glow),
@@ -170,8 +224,8 @@ impl Glia {
     /// The number of the property called `name`, to be changed; not one of its gradient's.
     pub fn value_mut(&mut self, name: &str) -> Option<&mut f64> {
         match name {
-            FIELD_GLOW => Some(&mut self.glow),
-            FIELD_GLOW_SIZE => Some(&mut self.glow_size),
+            FIELD_OUTER_GLOW => Some(&mut self.outer_glow),
+            FIELD_OUTER_GLOW_SIZE => Some(&mut self.outer_glow_size),
             FIELD_OPACITY => Some(&mut self.opacity),
             FIELD_EDGE_FADE => Some(&mut self.edge_fade),
             FIELD_INNER_GLOW => Some(&mut self.inner_glow),
@@ -189,7 +243,7 @@ impl Glia {
     /// drawing's own.
     pub fn colour(&self, name: &str) -> Option<Rgba> {
         match name {
-            FIELD_GLOW_COLOUR => self.glow_colour,
+            FIELD_OUTER_GLOW_COLOUR => self.outer_glow_colour,
             FIELD_INNER_GLOW_COLOUR => Some(self.inner_glow_colour),
             FIELD_SHADOW_COLOUR => Some(self.shadow_colour),
             _ => self.gradient.colour(GradientProperty::named(name)?),
@@ -203,7 +257,7 @@ impl Glia {
     }
 
     /// The colour of the property called `name`, to be changed; not one of its gradient's, nor
-    /// the glow's, which may be none ([`Glia::glow_colour`]).
+    /// the glow's, which may be none ([`Glia::outer_glow_colour`]).
     pub fn colour_mut(&mut self, name: &str) -> Option<&mut Rgba> {
         match name {
             FIELD_INNER_GLOW_COLOUR => Some(&mut self.inner_glow_colour),
@@ -232,7 +286,7 @@ impl Glia {
     pub fn set_in_synapse(&mut self, name: &str, on: bool) {
         if !on {
             self.in_synapse.remove(name);
-        } else if GLIA_PROPERTIES.contains(&name) || name == FIELD_GRADIENT {
+        } else if is_own_property(name) || name == FIELD_GRADIENT {
             self.in_synapse.insert(name.to_owned());
         }
     }
@@ -245,22 +299,18 @@ mod tests {
     #[test]
     fn a_new_glia_has_no_effect_and_nothing_in_the_synapse() {
         let glia = Glia::new("Look");
-        assert_eq!(glia.value("Glow"), Some(0.0));
-        assert_eq!(glia.value("GlowSize"), Some(8.0));
-        assert_eq!(glia.colour("GlowColour"), None, "the drawing's own");
+        assert_eq!(glia.value("OuterGlow"), Some(0.0));
+        assert_eq!(glia.value("OuterGlowSize"), Some(8.0));
+        assert_eq!(glia.colour("OuterGlowColour"), None, "the drawing's own");
         assert_eq!(glia.value("Opacity"), Some(1.0));
         assert_eq!(glia.value("ShadowAlpha"), Some(0.0));
         assert_eq!(glia.value("ShadowX"), Some(2.0));
         assert_eq!(glia.value("ShadowY"), Some(2.0));
         assert_eq!(glia.colour("ShadowColour"), Some(Rgba::BLACK));
         assert_eq!(glia.value("ShadowColour"), None, "a colour, not a number");
-        for (effect, size) in [
-            ("InnerGlow", "InnerGlowSize"),
-            ("ShadowAlpha", "ShadowBlur"),
-        ] {
-            assert_eq!(glia.value(effect), Some(0.0), "{effect}");
-            assert_eq!(glia.value(size), Some(4.0), "{size}");
-        }
+        assert_eq!(glia.value("InnerGlow"), Some(0.0));
+        assert_eq!(glia.value("InnerGlowSize"), Some(8.0));
+        assert_eq!(glia.value("ShadowBlur"), Some(4.0));
         assert_eq!(glia.colour("InnerGlowColour"), Some(Rgba::WHITE));
         assert_eq!(
             (glia.value("EdgeFade"), glia.value("Blur")),
@@ -268,6 +318,26 @@ mod tests {
         );
         assert_eq!(glia.gradient.amount, 0.0);
         assert_eq!(glia.properties_in_synapse().count(), 0);
+    }
+
+    #[test]
+    fn its_properties_are_in_alans_order_with_the_gradients_among_them() {
+        let glia = Glia::new("Look");
+        let names: Vec<String> = glia.properties().map(GliaProperty::name).collect();
+        let place = |name: &str| names.iter().position(|own| own == name).unwrap();
+        let mains = [
+            "Opacity",
+            "OuterGlow",
+            "InnerGlow",
+            "ShadowAlpha",
+            "Blur",
+            "GradientAmount",
+            "GradientEndColour",
+            "EdgeFade",
+        ];
+        assert!(mains.map(place).is_sorted(), "{names:?}");
+        assert!(names.iter().all(|name| glia.has(name)));
+        assert!(!is_glia_property("Glow"), "its name before");
     }
 
     #[test]

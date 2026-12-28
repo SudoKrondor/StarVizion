@@ -1,13 +1,15 @@
-//! A Glia's node (D70): its piece at the top right, then its groups GLOW, OPACITY AND BLENDING, INNER
-//! GLOW, DROP SHADOW, BLUR and GRADIENT, which fold. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
-//! at once. Also what happens to a Glia dropped where it does not go; one dropped on a Synapse that
+//! A Glia's node (D70): its piece at the top right, then its groups, which fold, in the order of
+//! [`GLIA_GROUPS`]. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the
+//! library at once. Also what happens to a Glia dropped where it does not go; one dropped on a Synapse that
 //! has one asks [`SecondOne`](super::second_one::SecondOne).
 //!
 //! egui-snarl draws the node's one output; that draws all of this.
 
 use eframe::egui::{self, Align, Layout, Rect, Ui, vec2};
 use egui_snarl::{OutPinId, Snarl};
-use starvizion_model::{Endpoint, Glia, Graph, Item, Library, NodeId, NodeKind, PinType, Section};
+use starvizion_model::{
+    Endpoint, GLIA_GROUPS, Glia, Graph, Item, Library, NodeId, NodeKind, PinType,
+};
 
 use super::second_one::{OneEach, plug_one};
 use super::{DraggedPiece, Edits, Viewer};
@@ -64,30 +66,15 @@ impl Viewer<'_> {
 
     fn glia_sections(&mut self, ui: &mut Ui, node: NodeId, glia: &mut Glia) {
         let rows = GliaRows::new(glia, Place::Node);
-        for section in [
-            Section::Glow,
-            Section::Blending,
-            Section::InnerGlow,
-            Section::Shadow,
-            Section::Blur,
-            Section::Gradient,
-        ] {
+        for (section, _) in GLIA_GROUPS {
             let folded = (self.graph.node(node)).is_some_and(|node| node.folded.contains(&section));
             let note = if folded && glia_rows::has_rows(glia, section) {
                 " (in Synapse)"
             } else {
                 ""
             };
-            if !self.section(ui, node, section, note).open {
-                continue;
-            }
-            match section {
-                Section::Glow => rows.glow(ui, glia),
-                Section::InnerGlow => rows.inner_glow(ui, glia),
-                Section::Shadow => rows.shadow(ui, glia),
-                Section::Blur => rows.blur(ui, glia),
-                Section::Gradient => rows.gradient(ui, glia),
-                _ => rows.blending(ui, glia),
+            if self.section(ui, node, section, note).open {
+                rows.group(ui, glia, section);
             }
         }
     }
@@ -150,7 +137,7 @@ pub(super) fn plug(graph: &mut Graph, library: &Library, from: Endpoint, synapse
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Id, Key, LayerId, Order, Pos2};
-    use starvizion_model::{GraphPosition, Port, StopAt};
+    use starvizion_model::{GraphPosition, Port, Section, StopAt};
 
     use super::super::second_one::{SecondOne, question_id};
     use super::super::tests::Bench;
@@ -200,7 +187,7 @@ mod tests {
             assert_eq!(circle.refused, None);
             let edits = plug(graph, &bench.library, fixed(first), synapse);
             assert!(edits.graph_changed, "{:?}", edits.refused);
-            for section in [Section::Glow, Section::Blending, Section::Shadow] {
+            for section in [Section::OuterGlow, Section::Blending, Section::Shadow] {
                 graph.toggle_section(first, section).unwrap();
             }
             for _ in 0..4 {
@@ -453,43 +440,61 @@ mod tests {
     fn a_glow_has_the_engrams_colour_until_one_is_picked_and_again_after_the_button() {
         let mut plugged = Plugged::new();
         let mut first = plugged.glia(plugged.first);
-        first.set_in_synapse("GlowColour", true);
+        first.set_in_synapse("OuterGlowColour", true);
         plugged.bench.library.insert_glia(first.clone());
         plugged.bench.frame(Vec::new());
         let orange = NodeValue::Colour(starvizion_model::Rgba::opaque(0xFF, 0x71, 0x00));
-        let shown = |plugged: &Plugged| plugged.row("GlowColour").unwrap().on_node.unwrap().value;
+        let shown = |plugged: &Plugged| {
+            plugged
+                .row("OuterGlowColour")
+                .unwrap()
+                .on_node
+                .unwrap()
+                .value
+        };
         assert_eq!(shown(&plugged), orange, "as the Engram is filled");
 
         let red = starvizion_model::Rgba::opaque(0xFF, 0, 0);
-        first.glow_colour = Some(red);
+        first.outer_glow_colour = Some(red);
         plugged.bench.library.insert_glia(first.clone());
         plugged.bench.frame(Vec::new());
         assert_eq!(shown(&plugged), NodeValue::Colour(red));
 
         plugged.click(ids::glow_as_drawn(&first, Place::Node));
-        assert_eq!(plugged.glia(plugged.first).glow_colour, None);
+        assert_eq!(plugged.glia(plugged.first).outer_glow_colour, None);
         assert_eq!(shown(&plugged), orange);
     }
 
     #[test]
-    fn the_inner_glow_the_fade_and_the_blurs_are_typed_on_the_node_and_their_rows_say_what_they_are()
-     {
+    fn the_glows_the_fade_and_the_blurs_are_typed_on_the_node_and_their_rows_say_what_they_are() {
         let mut plugged = Plugged::new();
         let first = plugged.first;
-        let graph = &mut plugged.bench.document.vizlet.graph;
-        for section in [Section::Glow, Section::InnerGlow, Section::Blur] {
+        let toggle = |plugged: &mut Plugged, section| {
+            let graph = &mut plugged.bench.document.vizlet.graph;
             graph.toggle_section(first, section).unwrap();
+            for _ in 0..4 {
+                plugged.bench.frame(Vec::new());
+            }
+        };
+        for open in [Section::OuterGlow, Section::Blending, Section::Shadow] {
+            toggle(&mut plugged, open);
         }
-        for _ in 0..4 {
-            plugged.bench.frame(Vec::new());
-        }
-        for (field, typed, value, label) in [
-            ("EdgeFade", "6", 6.0, "Edge fade"),
-            ("InnerGlow", "150", 1.5, "Inner glow"),
-            ("InnerGlowSize", "250", 100.0, "Inner glow size"),
-            ("ShadowBlur", "9", 9.0, "Shadow blur"),
-            ("Blur", "3", 3.0, "Blur"),
+        for (section, field, typed, value, label) in [
+            (Section::OuterGlow, "OuterGlow", "62.5", 0.625, "Outer glow"),
+            (Section::InnerGlow, "InnerGlow", "150", 1.0, "Inner glow"),
+            (
+                Section::InnerGlow,
+                "InnerGlowSize",
+                "250",
+                100.0,
+                "Inner glow size",
+            ),
+            (Section::Shadow, "ShadowBlur", "9", 9.0, "Shadow blur"),
+            (Section::Blur, "Blur", "3", 3.0, "Blur"),
+            (Section::EdgeFade, "EdgeFade", "6", 6.0, "Edge fade"),
         ] {
+            // WHY: with every group open, the last ones are below the screen.
+            toggle(&mut plugged, section);
             let glia = plugged.glia(first);
             plugged.click(ids::number(&glia, Place::Node, field));
             plugged.bench.type_text(typed);
@@ -500,6 +505,7 @@ mod tests {
             let row = plugged.row(field).unwrap();
             assert_eq!(row.label, label);
             assert_eq!(row.on_node.unwrap().value, NodeValue::Number(value));
+            toggle(&mut plugged, section);
         }
     }
 
@@ -508,7 +514,7 @@ mod tests {
         let mut plugged = Plugged::new();
         let graph = &mut plugged.bench.document.vizlet.graph;
         for section in [
-            Section::Glow,
+            Section::OuterGlow,
             Section::Blending,
             Section::Shadow,
             Section::Gradient,

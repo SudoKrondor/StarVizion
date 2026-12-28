@@ -9,9 +9,9 @@ use std::ops::RangeInclusive;
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_BLUR, FIELD_CANVAS, FIELD_EDGE_FADE, FIELD_GLOW, FIELD_GLOW_COLOUR,
-    FIELD_GLOW_SIZE, FIELD_GRADIENT, FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR,
-    FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
+    Engram, FIELD_BLUR, FIELD_CANVAS, FIELD_EDGE_FADE, FIELD_GRADIENT, FIELD_INNER_GLOW,
+    FIELD_INNER_GLOW_COLOUR, FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_OUTER_GLOW,
+    FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Gradient,
     GradientKind, GradientProperty, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal,
     SlideFrom, Synapse, SynapseId, Text,
@@ -859,7 +859,7 @@ fn nearest_soft_effects(glia: &Glia, own: SoftEffects, incoming: SoftEffects) ->
         own.or(incoming.filter(|_| !glia.in_synapse(name)))
     }
     SoftEffects {
-        glow: nearest(glia, FIELD_GLOW, own.glow, incoming.glow),
+        glow: nearest(glia, FIELD_OUTER_GLOW, own.glow, incoming.glow),
         inner_glow: nearest(glia, FIELD_INNER_GLOW, own.inner_glow, incoming.inner_glow),
         edge_fade: nearest(glia, FIELD_EDGE_FADE, own.edge_fade, incoming.edge_fade),
         blur: nearest(glia, FIELD_BLUR, own.blur, incoming.blur),
@@ -871,6 +871,9 @@ fn nearest_soft_effects(glia: &Glia, own: SoftEffects, incoming: SoftEffects) ->
         ),
     }
 }
+
+/// What a glow's light is multiplied by at 100%, its strongest (Alan, D89).
+const STRONGEST_GLOW: f32 = 4.0;
 
 /// The soft effects `glia` gives the drawings of the Synapse `from`, its values as [`glia_shadow`] takes them. A
 /// driven amount and size are kept within what their boxes take. One at 0 is `None`.
@@ -885,10 +888,13 @@ fn glia_soft_effects(
         let value = driven(name).map_or(on_glia, |value| value.clamp(*range.start(), *range.end()));
         (value > 0.0).then_some(value as f32)
     };
-    let amount = |name, on_glia| above_0(name, on_glia, glia_rows::GLOW_AMOUNTS);
+    let amount = |name, on_glia| {
+        above_0(name, on_glia, glia_rows::GLOW_AMOUNTS).map(|amount| amount * STRONGEST_GLOW)
+    };
     let size = |name, on_glia| above_0(name, on_glia, glia_rows::SOFT_SIZES);
     let soft = |name, on_glia| size(name, on_glia).map(|size| Soft { from, size });
-    let glow = amount(FIELD_GLOW, glia.glow).zip(size(FIELD_GLOW_SIZE, glia.glow_size));
+    let glow = amount(FIELD_OUTER_GLOW, glia.outer_glow)
+        .zip(size(FIELD_OUTER_GLOW_SIZE, glia.outer_glow_size));
     let inner_glow = amount(FIELD_INNER_GLOW, glia.inner_glow)
         .zip(size(FIELD_INNER_GLOW_SIZE, glia.inner_glow_size));
     SoftEffects {
@@ -896,7 +902,7 @@ fn glia_soft_effects(
             from,
             amount,
             size,
-            colour: driven_colour(FIELD_GLOW_COLOUR).or(glia.glow_colour),
+            colour: driven_colour(FIELD_OUTER_GLOW_COLOUR).or(glia.outer_glow_colour),
         }),
         inner_glow: inner_glow.map(|(amount, size)| InnerGlow {
             from,
@@ -955,7 +961,7 @@ fn incoming_value<'a>(
                 Value::Color(starcalc_colour(colour))
             } else if let Some(option) = plugged.option(name) {
                 Value::Text(option)
-            } else if *name == FIELD_GLOW_COLOUR {
+            } else if *name == FIELD_OUTER_GLOW_COLOUR {
                 // WHY: a glow without a colour of its own has that of what is drawn.
                 Value::Color(starcalc_colour(look.color))
             } else {

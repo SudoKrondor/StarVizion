@@ -23,7 +23,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
 
 - **A line sets a property:** `Width = Radius * 2`. In a Synapse, any other name makes a **Variable**, which is what the
   app calls a local today.
-- **Values from nodes:** `engram.Width`, `kinesis.PositionX`, `glia.Glow`.
+- **Values from nodes:** `engram.Width`, `kinesis.PositionX`, `glia.OuterGlow`.
 - **Options of a list** are written by name, without quotation marks: `OutlineStyle = Fire ? Dashed : Solid`.
   *Built 2026-12-26, Refactor slice 7b ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)):*
   to StarCalc an option is text, and only the formula of its own row knows the names bare. An input or a Variable of the
@@ -141,7 +141,7 @@ Type errors are found as the expression is typed, not while it runs.
 - *Settled by Krondor, 2026-12-12, StarCalc slice 5b:* `engram.<name>` exists only in a slot; in a local or an
   output it is an error, since those run once per Synapse. `engram` on its own is an error that asks for a name.
   `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as
-  `Colour`, or a shape setting; Glow is `glia.Glow` since Refactor slice 18a); otherwise it is an error. It may share a name with a function: `engram.Length`
+  `Colour`, or a shape setting; the glow is `glia.OuterGlow` since Refactor slice 18d); otherwise it is an error. It may share a name with a function: `engram.Length`
   is not `length()`.
 - *Refactor slice 9, 2026-12-25 ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)):* `kinesis.<name>` is the number on the Kinesis of the Synapse:
   `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` or `PivotY`. The rules for `engram.<name>` hold for it. Without a Kinesis on the

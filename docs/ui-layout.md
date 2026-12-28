@@ -480,27 +480,29 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) the glow (slice 18a), the inner glow, the edge fade and the blurs (slice 18b).*
 
-*To change (Alan, 2026-12-27, [D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia); slices 18d and 18e):* GLOW is called OUTER GLOW, and both glows go from 0 to 100%. The
-order is Opacity, Blend mode, Outer glow, Inner glow, Drop shadow, Blur, Gradient, then Edge fade and what follows it. The outer glow lights
-only the outside of a shape and the inner glow only the inside. Until then the node is as below.
+*The names, percentages and order are Alan's of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), built the same day (slice 18d). To change in slice 18e:* the outer glow lights
+only the outside of a shape and the inner glow only the inside. A Synapse's rows of the Glia have the order of the groups below.
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
-- **GLOW** (*slice 18a*): Amount (a percentage up to 400%; 0 is no glow), Colour and Size (px). Colour says "as Engram" until one is
-  picked in its box, and the button "as Engram" goes back to that. On a Synapse the rows are called Glow, Glow colour and Glow size.
-- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid; and Edge fade (px, *slice 18b*), 0 is none. Blend mode comes in slice 19.
-- **INNER GLOW** (*slice 18b*): Amount (a percentage up to 400%; 0 is none), Colour (a colour box, with its alpha) and Size (px). On a
+- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Blend mode comes in slice 19.
+- **OUTER GLOW** (*slice 18a, as GLOW*): Amount (0 to 100%; 0 is no glow), Colour and Size (px). Colour says "as Engram" until one is
+  picked in its box, and the button "as Engram" goes back to that. On a Synapse the rows are called Outer glow, Outer glow colour and
+  Outer glow size.
+- **INNER GLOW** (*slice 18b*): Amount (0 to 100%; 0 is none), Colour (a colour box, with its alpha) and Size (px). On a
   Synapse the rows are called Inner glow, Inner glow colour and Inner glow size.
 - **DROP SHADOW** (*slice 15b*): Alpha (a percentage; 0 is no shadow), then, set in under it, Offset X and Offset Y (px), Blur
   (px, *slice 18b*; 0 is sharp) and Colour (a colour box). On a Synapse the rows are called Shadow alpha, Shadow X, Shadow Y,
   Shadow blur and Shadow colour.
-- **BLUR** (*slice 18b*): Amount (px; 0 is sharp), for the whole drawing but not its glow and its shadow. On a Synapse the row is
+- **BLUR** (*slice 18b*): Amount (px; 0 is sharp), for the whole drawing but not its outer glow and its shadow. On a Synapse the row is
   called Blur.
 - **GRADIENT** (*slice 17b*): Amount (a percentage; 0 is no gradient), the bar with its stops, Type (Linear, Radial) and Angle in degrees. A
   click on the bar adds a stop; a stop is dragged to move it, dragged down off the bar to remove it, and clicked to pick its
   colour. The start and the end stay. One In Synapse switch at the top
   of the group hands all of it to the Synapse (*slice 17c*). On hover a stop says its number, which formulas name it by.
+- **EDGE FADE** (*slice 18b, its own group since 18d*): Amount (px; 0 is none). On a Synapse the row is called Edge fade, after the
+  group GRADIENT.
 - **An effect works by its value** (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*),
   and nothing is ever grey. Each In Synapse switch only gives the Synapse a row. A new Glia has nothing switched on. All groups
   start folded, and a folded one says "(in Synapse)" while a switch in it is on.

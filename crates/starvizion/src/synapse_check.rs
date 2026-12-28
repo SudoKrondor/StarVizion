@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW_COLOUR, FIELD_INNER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_INNER_GLOW_COLOUR, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE,
-    FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES, Glia, GradientProperty,
+    FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE, Glia, GliaProperty, GradientProperty,
     KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, Rgba, SettingValue,
     Slots, Synapse, ValueType, is_glia_property, list_options,
 };
@@ -121,7 +121,7 @@ pub struct EngramField {
 pub enum FieldKind {
     /// One of [`KINESIS_PROPERTIES`].
     Kinesis(&'static str),
-    /// One of [`GLIA_PROPERTIES`].
+    /// One with an In Synapse switch of its own.
     Glia(&'static str),
     /// A part of the Glia's gradient, with its name: `GradientStop2Place`.
     Gradient(GradientProperty, String),
@@ -224,32 +224,26 @@ pub fn engram_fields<'a>(
         let is_list = list_options(kind.name()).is_some();
         (kind, if is_list { Text } else { Number })
     });
-    let of_glia = plugged.glia.map(|_| GLIA_PROPERTIES.map(FieldKind::Glia));
-    let of_glia = of_glia.into_iter().flatten().map(|kind| {
-        let value_type = if [
-            FIELD_GLOW_COLOUR,
-            FIELD_INNER_GLOW_COLOUR,
-            FIELD_SHADOW_COLOUR,
-        ]
-        .contains(&kind.name())
-        {
-            Color
-        } else {
-            Number
-        };
-        (kind, value_type)
-    });
-    let of_gradient = plugged.glia.map(|glia| glia.gradient.properties());
-    let of_gradient = of_gradient.into_iter().flatten().map(|part| {
-        let value_type = match part {
-            GradientProperty::Kind => Text,
-            GradientProperty::Colour(_) => Color,
-            GradientProperty::Amount | GradientProperty::Angle | GradientProperty::Place(_) => {
-                Number
+    let of_glia = plugged.glia.map(|glia| glia.properties());
+    let of_glia = of_glia
+        .into_iter()
+        .flatten()
+        .map(|property| match property {
+            GliaProperty::Own(
+                name @ (FIELD_OUTER_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR | FIELD_SHADOW_COLOUR),
+            ) => (FieldKind::Glia(name), Color),
+            GliaProperty::Own(name) => (FieldKind::Glia(name), Number),
+            GliaProperty::Gradient(part) => {
+                let value_type = match part {
+                    GradientProperty::Kind => Text,
+                    GradientProperty::Colour(_) => Color,
+                    GradientProperty::Amount
+                    | GradientProperty::Angle
+                    | GradientProperty::Place(_) => Number,
+                };
+                (FieldKind::Gradient(part, part.name()), value_type)
             }
-        };
-        (FieldKind::Gradient(part, part.name()), value_type)
-    });
+        });
     let common = [
         (FieldKind::Colour, Color),
         (FieldKind::Text, Text),
@@ -267,7 +261,6 @@ pub fn engram_fields<'a>(
     ];
     let mut fields: Vec<EngramField> = of_kinesis
         .chain(of_glia)
-        .chain(of_gradient)
         .chain(common)
         .map(|(kind, value_type)| EngramField { kind, value_type })
         .collect();

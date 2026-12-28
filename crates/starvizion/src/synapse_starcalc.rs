@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_GLOW_COLOUR, FIELD_OUTLINE_COLOUR, FIELD_TEXT, Graph,
+    Engram, FIELD_CANVAS, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE_COLOUR, FIELD_TEXT, Graph,
     KINESIS_PROPERTIES, LOOK_PROPERTIES, Library, Local, NodeId, Synapse, ValueType,
     is_glia_property,
 };
@@ -217,8 +217,8 @@ pub fn own(row: &PropertyRow, on: &On) -> String {
         return String::new();
     }
     // WHY: a glow without a colour of its own has that of each Engram, which no one value says.
-    let glows_as_drawn = row.field == FIELD_GLOW_COLOUR
-        && (on.plugged.glia).is_some_and(|glia| glia.glow_colour.is_none());
+    let glows_as_drawn = row.field == FIELD_OUTER_GLOW_COLOUR
+        && (on.plugged.glia).is_some_and(|glia| glia.outer_glow_colour.is_none());
     if let Some(on_node) = row.on_node.as_ref().filter(|_| !glows_as_drawn) {
         return on_node.value.formula();
     }

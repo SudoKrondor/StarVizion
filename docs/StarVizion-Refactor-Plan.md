@@ -1146,7 +1146,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 18. Glow, inner glow, blur and edge fade: todo
 
-*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18d and 18e are Alan's changes to the glows of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), and win over what follows.*
+*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18a, 18b and 18d are built. 18d and 18e are Alan's changes to the glows of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), and win over what follows.*
 
 **Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
 **Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.

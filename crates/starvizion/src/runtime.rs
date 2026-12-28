@@ -599,9 +599,9 @@ mod tests {
     use eframe::egui::{Color32, Pos2, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        DeviceNode, FIELD_GRADIENT, GLIA_PROPERTIES, GradientProperty, GraphPosition,
-        KINESIS_PROPERTIES, Look, NeuroNode, Preset, Rgba, SettingValue, Units, ValueType,
-        WindowPosition, WindowSettings,
+        DeviceNode, FIELD_GRADIENT, GradientProperty, GraphPosition, KINESIS_PROPERTIES, Look,
+        NeuroNode, Preset, Rgba, SettingValue, Units, ValueType, WindowPosition, WindowSettings,
+        glia_properties,
     };
     use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -712,7 +712,7 @@ mod tests {
                     }
                 });
             }
-            let mut driven: Vec<&str> = GLIA_PROPERTIES.into_iter().filter(drives).collect();
+            let mut driven: Vec<&str> = glia_properties().filter(drives).collect();
             let mut slots = synapse.slots.settings.iter();
             if slots.any(|slot| GradientProperty::named(&slot.name).is_some()) {
                 driven.push(FIELD_GRADIENT);
@@ -2147,12 +2147,14 @@ mod tests {
             let dot = bench.circle(10.0);
             bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
         }
-        bench.glia(node, |glia| (glia.glow, glia.glow_size) = (1.5, 12.0));
+        bench.glia(node, |glia| {
+            (glia.outer_glow, glia.outer_glow_size) = (0.625, 12.0)
+        });
         let layer = bench.neuronode(true);
         bench.draw(node, layer);
         bench.layers(vec![layer]);
         bench.frame();
-        assert_eq!(bench.glows(), [(0..2, 1.5, 12.0, None)]);
+        assert_eq!(bench.glows(), [(0..2, 2.5, 12.0, None)], "as 250% was");
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
         let runs: Vec<_> = (picture.runs())
             .map(|(soft, layers)| (soft.is_some(), layers.len()))
@@ -2166,16 +2168,22 @@ mod tests {
     fn signals_drive_the_glows_amount_colour_and_size_within_their_boxes() {
         let mut synapse = xy_position();
         let slots = &mut synapse.slots;
-        slots.set_formula("Glow", Some("Axis1 * 10"));
-        slots.set_formula("GlowSize", Some("Axis1 * 1000"));
+        slots.set_formula("OuterGlow", Some("Axis1 * 2"));
+        slots.set_formula("OuterGlowSize", Some("Axis1 * 1000"));
         slots.set_formula(
-            "GlowColour",
-            Some("Axis1 > 0.2 ? #00FF00FF : glia.GlowColour"),
+            "OuterGlowColour",
+            Some("Axis1 > 0.2 ? #00FF00FF : glia.OuterGlowColour"),
         );
         let mut bench = Bench::new();
         chain(&mut bench, &synapse, &[]);
         let green = Some(Rgba::opaque(0, 0xFF, 0));
-        for (axis, expected) in [(0.25, vec![(0..1, 2.5, 100.0, green)]), (-1.0, vec![])] {
+        for (axis, expected) in [
+            (0.25, vec![(0..1, 2.0, 100.0, green)]),
+            (0.5, vec![(0..1, 4.0, 100.0, green)]),
+            // 200% is no stronger than 100%.
+            (1.0, vec![(0..1, 4.0, 100.0, green)]),
+            (-1.0, vec![]),
+        ] {
             bench.move_axis(1, axis);
             bench.frame();
             assert_eq!(bench.glows(), expected, "{axis}");
@@ -2188,15 +2196,31 @@ mod tests {
         let mut red = changer("Red");
         red.slots.color = Some("#FF0000FF".to_owned());
         let mut glows = changer("Glows");
-        let formula = Some("glia.GlowColour");
-        glows.slots.set_formula("GlowColour", formula);
-        glows.slots.set_formula("Glow", Some("1"));
+        let formula = Some("glia.OuterGlowColour");
+        glows.slots.set_formula("OuterGlowColour", formula);
+        glows.slots.set_formula("OuterGlow", Some("1"));
         let mut bench = Bench::new();
         chain(&mut bench, &red, &[glows]);
         bench.frame();
         let red = Some(Rgba::opaque(0xFF, 0, 0));
-        assert_eq!(bench.glows(), [(0..1, 1.0, 8.0, red)]);
+        assert_eq!(bench.glows(), [(0..1, 4.0, 8.0, red)]);
         assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_formula_with_a_glows_old_name_is_a_problem_on_its_row_and_as_a_row() {
+        for (field, formula) in [("OuterGlow", "glia.Glow / 2"), ("Glow", "0.5")] {
+            let mut synapse = changer("Old");
+            synapse.slots.set_formula(field, Some(formula));
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &synapse, &[]);
+            if field == "Glow" {
+                bench.glia(nodes[0], |_| {});
+            }
+            bench.frame();
+            assert_eq!(bench.problems().len(), 1, "{field}: {:?}", bench.problems());
+            assert_eq!(bench.glows(), [], "{field}");
+        }
     }
 
     #[test]
@@ -2204,26 +2228,26 @@ mod tests {
         let glows = |amounts: [f64; 2], drives: bool| {
             let mut later = changer("Second");
             if drives {
-                later.slots.set_formula("Glow", Some("0"));
+                later.slots.set_formula("OuterGlow", Some("0"));
             }
             let mut bench = Bench::new();
             let nodes = chain(&mut bench, &changer("First"), &[later]);
             bench.glia(nodes[0], |glia| {
-                (glia.glow, glia.glow_size) = (amounts[0], 1.0)
+                (glia.outer_glow, glia.outer_glow_size) = (amounts[0], 1.0)
             });
             if !drives {
                 bench.glia(nodes[1], |glia| {
-                    (glia.glow, glia.glow_size) = (amounts[1], 9.0)
+                    (glia.outer_glow, glia.outer_glow_size) = (amounts[1], 9.0)
                 });
             }
             bench.frame();
             assert_eq!(bench.problems(), []);
             bench.glows()
         };
-        assert_eq!(glows([1.0, 2.0], false), [(0..1, 2.0, 9.0, None)]);
-        let through = glows([1.0, 0.0], false);
+        assert_eq!(glows([0.25, 0.5], false), [(0..1, 2.0, 9.0, None)]);
+        let through = glows([0.25, 0.0], false);
         assert_eq!(through, [(0..1, 1.0, 1.0, None)], "the later has none");
-        assert_eq!(glows([1.0, 0.0], true), [], "driven to 0");
+        assert_eq!(glows([0.25, 0.0], true), [], "driven to 0");
     }
 
     /// The soft effects of the one run of drawings that has any; `NONE` if none has.
@@ -2242,7 +2266,7 @@ mod tests {
         let mut synapse = xy_position();
         let slots = &mut synapse.slots;
         for (field, formula) in [
-            ("InnerGlow", "Axis1 * 10"),
+            ("InnerGlow", "Axis1 * 2"),
             ("InnerGlowSize", "Axis1 * 20"),
             ("InnerGlowColour", "Axis1 > 0.2 ? #00FF00FF : #FF0000FF"),
             ("EdgeFade", "Axis1 * 1000"),
@@ -2258,7 +2282,7 @@ mod tests {
         bench.frame();
         let soft = soft_of(&bench);
         let inner = soft.inner_glow.unwrap();
-        assert_eq!((inner.amount, inner.size), (2.5, 5.0));
+        assert_eq!((inner.amount, inner.size), (2.0, 5.0));
         assert_eq!(inner.colour, Rgba::opaque(0, 0xFF, 0));
         assert_eq!(size_of(soft.edge_fade), 100.0, "no further than its box");
         assert_eq!((size_of(soft.blur), size_of(soft.shadow_blur)), (2.0, 3.0));
@@ -2291,7 +2315,7 @@ mod tests {
         };
         let both = soft(false);
         assert_eq!((size_of(both.blur), size_of(both.edge_fade)), (1.0, 9.0));
-        assert_eq!(both.inner_glow.unwrap().size, 4.0);
+        assert_eq!(both.inner_glow.unwrap().size, 8.0);
         let driven = soft(true);
         assert_eq!(driven.blur, None, "driven to 0");
         assert_eq!(size_of(driven.edge_fade), 2.0);

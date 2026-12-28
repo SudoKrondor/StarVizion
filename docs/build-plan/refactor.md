@@ -144,7 +144,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/render/src/layer.rs` | `Letters`, `Arriving`, `LetterWave`: how each letter of a Text shows, see-through and moved letter by letter after layout (in place of `shown`); `Motion` and `Layer::motion`: a whole layer moved and faded | 11 |
 | `crates/starvizion/src/effects.rs` | `Effects`, `Wave`: a drawing's effects with what its Synapse drove, down a chain with `Effects::over` (17a); `Player`: each frame, how far each drawing has arrived, kept across a rebuild; `Playing`, `Drawing`: a layer with effects, and which drawing it is. Replaces `typewriter.rs` | 11 |
 | `crates/starvizion/src/kinesis_rows.rs` | `KinesisRows::transitions` and `animations`: the effects' lines; `label` | 11 |
-| `crates/model/src/glia.rs`, `database/upgrades/0016__glia.sql` | `Glia`: its opacity and switches, `reset`; `GLIA_PROPERTIES`, `FIELD_OPACITY`; `NodeKind::Glia`, `Port::Glia`, `PinType::Glia`, `Graph::glia_on`, `synapses_of_glia`, `Section::Blending`, `SavedKind::Glia`, `Part::Glia`, `Item::Glia`. `Look::opacity` and the Synapse's `Slots::opacity` went | 15a |
+| `crates/model/src/glia.rs`, `database/upgrades/0016__glia.sql` | `Glia`: its opacity and switches, `reset`; `FIELD_OPACITY`; `NodeKind::Glia`, `Port::Glia`, `PinType::Glia`, `Graph::glia_on`, `synapses_of_glia`, `Section::Blending`, `SavedKind::Glia`, `Part::Glia`, `Item::Glia`. `Look::opacity` and the Synapse's `Slots::opacity` went | 15a |
 | `crates/starcalc/src/lexer.rs`, `error.rs` | `FieldOwner::Glia`: `glia.` before the dot; `CompileErrorKind::NoGlia`, `UnknownGliaField` | 15a |
 | `crates/starvizion/src/synapse_check.rs` | `PluggedNodes`: the Kinesis and the Glia of a Synapse, in place of a lone Kinesis; `FieldKind::Glia` | 15a |
 | `crates/starvizion/src/synapse_rows.rs` | `OnNode`, `NodeOf`: a row's number on its Kinesis or Glia (in place of `OnKinesis`); `glia_on`, `plugged_on` | 15a |
@@ -152,8 +152,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs` | `GliaRows`: OPACITY AND BLENDING, the same on the node and in Selected Node; the Glia's node, where it may be plugged in | 15a |
 | `crates/starvizion/src/graph_editor/second_one.rs` | `SecondOne`, `OneEach`, `plug_one`: a second Kinesis or Glia on a Synapse, and the question. Replaces `SecondKinesis` | 15a |
 | `crates/starvizion/src/pieces.rs`, `theme.rs`, `graph_editor/wires.rs` | `Nib::Glia`, a diamond; `Palette::glia` in the four themes; its wire's dashes | 15a |
-| `crates/model/src/glia.rs`, `database/upgrades/0017__glia_shadow.sql` | `Glia::shadow_alpha`, `shadow_x`, `shadow_y`, `shadow_colour`, `colour`, `colour_mut`, `has`; `FIELD_SHADOW_ALPHA` and the three others in `GLIA_PROPERTIES`; `Section::Shadow`. `Look::shadow` and the model's `Shadow` went | 15b |
-| `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs`, `node_panel.rs` | `GliaRows::shadow`: DROP SHADOW on the node and in Selected Node; `row_label`: a Glia row's name on a Synapse. The Engram's `shadow_rows` went | 15b |
+| `crates/model/src/glia.rs`, `database/upgrades/0017__glia_shadow.sql` | `Glia::shadow_alpha`, `shadow_x`, `shadow_y`, `shadow_colour`, `colour`, `colour_mut`, `has`; `FIELD_SHADOW_ALPHA` and the three others; `Section::Shadow`. `Look::shadow` and the model's `Shadow` went | 15b |
+| `crates/starvizion/src/glia_rows.rs`, `graph_editor/glia_node.rs`, `node_panel.rs` | DROP SHADOW on the node and in Selected Node; `row_label`: a Glia row's name on a Synapse. The Engram's `shadow_rows` went | 15b |
 | `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `NodeValue`: a row's value on its Kinesis or Glia, a number or a colour, with the Glia's colour box on the row; StarVizion's formula on a Glia colour row reads `glia.` | 15b |
 | `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `PluggedNodes::colour`; `glia_shadow`, `DrawnEngram::shadow`, `vizlet_picture::shadow`: the shadow of a Glia, with what its Synapse drives; since 17a the one nearest the NeuroNode | 15b |
 | `crates/starvizion/src/graph_editor/canvas_row.rs` | `Viewer::canvas_buttons`, `canvas_formula`, `drop_item`; `DraggedItem`, `ITEM_GOES`: the buttons of a Synapse's plugin items under its Canvas row, the formula's box that takes one where it is let go, and the live result under it | 14 |
@@ -203,7 +203,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/effects.rs`, `synapse_step.rs` | `Effects::of` goes by the values; `Effects::over`: the later Synapse's effects, and what goes through from the earlier one; the same for the shadow | 17a |
 | `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `PropertyRow::only_here`, `set_only_here`: a plain value on a Kinesis's or Glia's row, for that Synapse only, with its × | 17a |
 | `crates/model/src/gradient.rs`, `glia.rs`, `database/upgrades/0023__glia_gradient.sql` | `Gradient`, `GradientStop`, `GradientKind`, `StopAt`: the Glia's gradient, its middle stops in the order they were added; `Look::color` is one colour | 17b |
-| `crates/starvizion/src/gradient_bar.rs`, `glia_rows.rs` | The bar with its stops; `GliaRows::gradient`; `colour_picker::pick`, the picker for anything drawn | 17b |
+| `crates/starvizion/src/gradient_bar.rs`, `glia_rows.rs` | The bar with its stops; GRADIENT on the Glia; `colour_picker::pick`, the picker for anything drawn | 17b |
 | `crates/render/src/gradient.rs`, `layer.rs` | Linear at any angle, radial, and on words (`apply_to_words`) | 17b |
 | `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `DrawnEngram::gradient`: the one nearest the NeuroNode; `paint` mixes it into the drawing's colour by its amount | 17b |
 | `crates/model/src/gradient.rs`, `glia.rs`, `database/upgrades/0024__gradient_in_synapse.sql` | `GradientProperty`: each part by its name in formulas; a stop's lasting number (`StopAt::Middle`); `FIELD_GRADIENT`, the one switch; `is_glia_property`, `Glia::properties` | 17c |
@@ -218,13 +218,15 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/try_it.rs`, `signal_table.rs`, `synapse_step.rs`, `plugins.rs`, `youtube_chat.rs` | `TryIt`; `TriedSignals`, `Readings::tried`; `Trial`, a plugin apart from the real one; `Chat` | 25c |
 | `crates/starvizion/src/runtime.rs`, `vizlet_picture.rs` | `Runtime::play_again`, `hide`, `is_hidden`; `Picture::hide` | 25c |
 | `crates/starvizion/src/input_sources.rs`, `devices.rs`, `graph_editor.rs`, `synapse_rows.rs`, `pieces.rs` | `show_with_signals`, `DraggedInput::Signal`; `node_of`; `drop_input` for a Signal, `drop_formula`; `put_piece`; `button`, moved from `canvas_row.rs` | 25c |
-| `crates/model/src/glia.rs`, `database/upgrades/0025__glia_glow.sql` | `Glia::glow`, `glow_colour` (`None` is the drawing's own), `glow_size`; `FIELD_GLOW`, `FIELD_GLOW_COLOUR`, `FIELD_GLOW_SIZE`; `Section::Glow`. The glow and edge fields of `Look` and `Slots::glow` went | 18a |
+| `crates/model/src/glia.rs`, `database/upgrades/0025__glia_glow.sql` | `Glia::outer_glow`, `outer_glow_colour` (`None` is the drawing's own), `outer_glow_size`; `FIELD_OUTER_GLOW`, `FIELD_OUTER_GLOW_COLOUR`, `FIELD_OUTER_GLOW_SIZE`; `Section::OuterGlow` (named so since 18d). The glow and edge fields of `Look` and `Slots::glow` went | 18a |
 | `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `begin`, `end`, `split`: which shapes have soft effects; `GpuEffects`: those effects on the graphics card, OpenGL; `needs_edges`: which need more pictures. `Effects` in `own_window.rs` makes it when something first has any | 18a, 18b |
 | `crates/render/src/layer.rs` | `Part`, `paint_part`: a layer's shadow and its drawing apart | 18a |
 | `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `glia_soft_effects`, `nearest_soft_effects`; `SoftEffects` with `Glow`, `InnerGlow` and `Soft`, `DrawnEngram::soft`, `Picture::soft`, `Picture::runs`: the drawings that share them | 18a, 18b |
-| `crates/starvizion/src/glia_rows.rs` | `GliaRows::glow`; `alpha`: where a colour row's alpha is set | 18a |
+| `crates/starvizion/src/glia_rows.rs` | `alpha`: where a colour row's alpha is set | 18a |
 | `crates/model/src/glia.rs`, `database/upgrades/0026__glia_soft_effects.sql` | `Glia::edge_fade`, `inner_glow` with its colour and size, `shadow_blur`, `blur` and their `FIELD_` names; `Section::InnerGlow`, `Section::Blur` | 18b |
-| `crates/starvizion/src/glia_rows.rs` | `GliaRows::inner_glow`, `GliaRows::blur`; `SOFT_SIZES` | 18b |
+| `crates/starvizion/src/glia_rows.rs` | `SOFT_SIZES` | 18b |
+| `crates/model/src/glia.rs`, `database/upgrades/0027__outer_glow.sql` | `GLIA_GROUPS`: the groups and their properties in the one order; `glia_properties`, `GliaProperty`; `Section::EdgeFade`. `GLIA_PROPERTIES` went | 18d |
+| `crates/starvizion/src/glia_rows.rs`, `synapse_step.rs` | `GliaRows::group`: any group, in place of a function for each; `GLOW_AMOUNTS` ends at 1; `STRONGEST_GLOW` | 18d |
 
 ## Open questions
 
@@ -273,6 +275,24 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 18d built. Krondor approved the sources and the picks. fmt, clippy and all tests pass. Nobody has looked at it on a screen.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0027__outer_glow.sql`), and an older build cannot open it after
+    that. Glows made before are four times as strong, up to 100%. Krondor knows and will start the database over.
+  - Decided: "How the names, the percentage and the order are built" under [D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia), all **(ours)** for Alan to
+    change; `ui-layout.md` follows it.
+  - "Done when", by tests: 62.5% gives the graphics card what 250% did, and 1 and 2 from a Signal both 100% (`runtime.rs`); the names and rows
+    (`glia_node.rs`); the order (`glia.rs`, `synapse_rows.rs`); an old name is a problem, in a formula and as a row (`runtime.rs`); the upgrade
+    (`tests/database.rs`).
+  - "Must keep working": `gpu_effects.rs` was not touched, and its pixel tests pass on Krondor's Linux machine. The tests of the chain, "as
+    Engram", the switches and the other effects pass.
+  - **Tests changed,** none removed: those of the glows for the new names, range and Size; `a_new_glia_opens_with_every_group_folded` for the
+    order; the one that types the values on the node opens one group at a time, as EDGE FADE was below the screen. `BEFORE_GRADIENT` also
+    takes back 0027.
+  - **For a new effect (slice 19):** its place is in `GLIA_GROUPS`. Its box, label and note are in `glia_rows.rs`.
+  - **For slice 18e:** the two glows are not equally strong at the same Amount; `STRONGEST_GLOW` in `synapse_step.rs` is the 4 for both. What
+    words get from the inner glow, and what is inside when Engrams lie on each other, wait for Alan.
+  - **To check by hand:** both glows at 25%, 62.5% and 100%, and the order on the node, in Selected Node and on a Synapse.
 
 - 2026-12-27, slice 18b built. Krondor approved the sources and the picks. fmt, clippy and all tests pass. Nobody has looked at it in a
   Vizlet's window; Krondor asks Alan to test it on Windows and in VR.
@@ -2004,7 +2024,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** a glow in the preview and on a card looks as it does in the window.
 **Depends on:** 18a, 18b, 18d, 18e.
 
-#### 18d. The glows as a percentage, their names and the order on the Glia: **next**
+#### 18d. The glows as a percentage, their names and the order on the Glia: **built** 2026-12-27, to be checked by hand
 
 *Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)). Alan's points 2 and 4; point 3 is slice 18e, a session of its own **(ours)**.*
 
@@ -2016,7 +2036,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **For the plan of this slice:** the two glows are not equally strong at the same Amount today: at a shape's edge the inner one is twice the outer one. Alan wants both "as strong as 400% is now" and "the two to act the same". Keep the first here, and settle the second in 18e, where the inner glow is drawn anew.
 **Depends on:** 18a, 18b.
 
-#### 18e. Outer glow outside, inner glow inside: todo, after 18d
+#### 18e. Outer glow outside, inner glow inside: **next**
 
 *Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), point 3.*
 
