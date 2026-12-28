@@ -794,6 +794,7 @@ mod tests {
     use starvizion_model::SynapseId;
 
     use super::*;
+    #[cfg(target_os = "linux")]
     use crate::vizlet_picture::{InnerGlow, Soft};
 
     fn glow(size: f32) -> Glow {
@@ -812,11 +813,13 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn soft(size: f32) -> Option<Soft> {
         let from = SynapseId::generate();
         Some(Soft { from, size })
     }
 
+    #[cfg(target_os = "linux")]
     fn inner_glow(size: f32, colour: Rgba) -> Option<InnerGlow> {
         Some(InnerGlow {
             from: SynapseId::generate(),

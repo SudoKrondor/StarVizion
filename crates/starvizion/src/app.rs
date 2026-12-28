@@ -1464,9 +1464,13 @@ mod tests {
         texts: Vec<(String, Pos2)>,
     }
 
+    fn folders(data: PathBuf) -> Folders {
+        let arguments = ["--data-folder".into(), data.into_os_string()];
+        Folders::from_arguments(arguments.into_iter()).unwrap()
+    }
+
     fn started(context: &egui::Context, folder: &Folder) -> StarVizionApp {
-        let arguments = ["--data-folder".into(), folder.file().into_os_string()];
-        let folders = Folders::from_arguments(arguments.into_iter()).unwrap();
+        let folders = folders(folder.file());
         let layout = LayoutFile::load(&folders);
         let input = Err("no controllers in a test".to_owned());
         let links = (OwnWindowsLink::default(), MonitorsLink::default());
@@ -1490,10 +1494,20 @@ mod tests {
 
         /// StarVizion is closed and started again.
         fn restart(&mut self) {
-            // WHY: the database is closed first, so everything is saved in it.
-            self.app.autosave = Err(DatabaseError::Failed("closed".to_owned()));
+            self.close();
             self.app = started(&self.context, &self.folder);
             self.frame(Vec::new());
+        }
+
+        /// Closes the database and the settings files, with everything saved in them.
+        fn close(&mut self) {
+            self.app.autosave = Err(DatabaseError::Failed("closed".to_owned()));
+            // WHY: a settings file is written on a thread of its own, which only dropping what
+            // saves it waits for. The next start would read the file before that.
+            let nowhere = folders(self.folder.file().with_file_name("closed"));
+            self.app.settings = SettingsDialog::load(&nowhere);
+            self.app.layout_file = LayoutFile::load(&nowhere).0;
+            self.app.youtube = YouTubeChat::load(&nowhere);
         }
 
         fn frame(&mut self, events: Vec<Event>) {
@@ -1644,7 +1658,7 @@ mod tests {
         /// What is in the Library now, read from the database.
         fn saved(&mut self) -> Vec<Saved> {
             let ids: Vec<ItemId> = self.app.user_library.saved().iter().map(|s| s.id).collect();
-            self.app.autosave = Err(DatabaseError::Failed("closed".to_owned()));
+            self.close();
             let mut database = Database::open(&self.app.database_path).unwrap();
             let read = ids.iter().map(|&id| database.read_saved(id).unwrap().saved);
             let read = read.collect();
