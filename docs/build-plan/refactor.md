@@ -234,7 +234,7 @@ Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.
 
 ## The order
 
-**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slices 18 and 25 are three sessions each: a, b and c.
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions, a to c. Slice 18 is five, and 18c comes last, after 18d and 18e, so that it draws the glows as they will be.
 
 The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
 
@@ -251,8 +251,8 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
-| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a to 18c Glow and blur |
-| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it | 19 Blend modes and the rest |
+| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
+| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -294,7 +294,10 @@ Hand-off notes, newest first:
   - **For slice 18c:** the shaders are in `gpu_effects.rs`; `Picture::runs` and `SoftEffects::of_shadows` / `of_drawings` say what to draw in which order.
     The preview's note is in `synapse_preview.rs`. A shadow is shown sharp there and on cards until then.
   - **For slice 19:** the tint comes before the inner glow in the mockup, and the glow is then the tinted drawing's.
-  - **Still open from the trial:** Alan's word that Blur and Edge fade were seen on Windows, and the cost with Elite Dangerous running.
+  - **Alan tried it,** 2026-12-27: blur, drop shadow and opacity work. Glow and inner glow work too, but at first neither was
+    seen, and both had to be turned up a lot. With only an outline, Glow lights both sides and Inner glow only colours the outline. Alan's answer to
+    both is [D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia), built in slices 18d and 18e. Edge fade was not mentioned, nor what the effects were tried over.
+  - **Still open from the trial:** Alan's word that Edge fade was seen on Windows, and the cost with Elite Dangerous running.
   - **To check by hand,** on Linux (Krondor) and Windows (Alan), over a game, click-through and in OBS: each of the four on a shape, a line and
     text, small and large, with no box or dark edge; with a glow, a gradient, Opacity at 50% and Fade in; a blurred shadow behind text; a
     Vizlet made before, whose shadow is still sharp; the window resized. In the headset (Alan).
@@ -1993,21 +1996,57 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** each looks right on a shape, a line and text, and a Signal can drive it. **To check on screen, in all the ways to play:** a blur and a faded edge look right, without a box or an edge around them.
 **Depends on:** 18a.
 
-#### 18c. The effects in the preview and on Library cards: **next**
+#### 18c. The effects in the preview and on Library cards: todo, after 18d and 18e
 
-**Produces:** what 18a and 18b draw, also in the Synapse editor's preview and on Library cards. The main window is wgpu on Linux and OpenGL on Windows ([D32](../DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)), so `gpu_effects.rs` cannot simply be used there.
+**Produces:** what 18a, 18b and 18e draw, also in the Synapse editor's preview and on Library cards. The main window is wgpu on Linux and OpenGL on Windows ([D32](../DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)), so `gpu_effects.rs` cannot simply be used there.
 **Removes or replaces:** The preview's note that the glow shows in the Vizlet's window.
 **Must keep working:** The main window's speed. The Vizlet windows.
 **Done when:** a glow in the preview and on a card looks as it does in the window.
+**Depends on:** 18a, 18b, 18d, 18e.
+
+#### 18d. The glows as a percentage, their names and the order on the Glia: **next**
+
+*Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)). Alan's points 2 and 4; point 3 is slice 18e, a session of its own **(ours)**.*
+
+**Today:** Glow and Inner glow go to 400%. The groups are GLOW, OPACITY AND BLENDING with Edge fade, INNER GLOW, DROP SHADOW, BLUR, GRADIENT.
+**Produces:** both Amounts from 0 to 100%, 100% as strong as 400% is now; Glow called Outer glow on the Glia, on a Synapse's rows and in formulas (`glia.OuterGlow`, `glia.OuterGlowColour`, `glia.OuterGlowSize`); Size 8 for the inner glow of a new Glia; the groups in Alan's order: Opacity (with Blend mode from slice 19), Outer glow, Inner glow, Drop shadow, Blur, Gradient, then Edge fade. The rows on a Synapse, Selected Node, the Synapse editor and the StarCalc pieces have the same order, from one list, so a new effect is added in one place.
+**Removes or replaces:** Amounts above 100%, the names `glia.Glow…`, and Edge fade beside Opacity.
+**Must keep working:** The other effects look the same. The chain, "as Engram", the In Synapse switches, Signals on the rows, copies with a glow of their own, Undo. Older Vizlets open: their glows are not converted, but a value above 1 stays at 100%, and a formula with an old name is an error in Problems.
+**Done when:** a glow at 62.5% looks as 250% did; 1 from a Signal is 100% and 2 is too; the rows and the formulas have the new names; the order is the same everywhere.
+**For the plan of this slice:** the two glows are not equally strong at the same Amount today: at a shape's edge the inner one is twice the outer one. Alan wants both "as strong as 400% is now" and "the two to act the same". Keep the first here, and settle the second in 18e, where the inner glow is drawn anew.
 **Depends on:** 18a, 18b.
+
+#### 18e. Outer glow outside, inner glow inside: todo, after 18d
+
+*Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), point 3.*
+
+**Today:** both are worked out from the pixels drawn. So with only an outline, Glow lights both sides of it, and Inner glow only colours it.
+**Produces:** the outer glow only outside the shape and the inner glow only inside it, with a fill or with only an outline, as D89 says for the outline, a see-through fill, a Line, an open Path and words.
+**Removes or replaces:** Glow on the inside of an outline. The outline taking the inner glow's colour. An inner glow on Lines and open Paths.
+**Must keep working:** A filled shape with only the outer glow looks as it does now. Edge fade, Blur, the shadow and the gradient with each glow. Fade in and Opacity. Drawings that share one glow, and copies. What it costs, or say what it costs now. The ways to play (2.1).
+**Done when:** with only an outline, each glow by itself lights its own side, both together light both, and the outline keeps its colour; a fill at 35% shows no outer glow inside, and its inner glow is as strong as on a solid one; with fill and outline off there is no glow. **To check on screen, in all the ways to play:** against Alan's screenshots, on a shape, a line and words.
+**Alan's screenshots** are in `docs/decisions/glow-screenshots-2026-12-27/`: an orange rounded rectangle of 200 × 200 with an outline of 5 on its edge. Glow is yellow, Size 10; Inner glow is blue, Size 25; each at 400% by itself, so 100% on the new scale.
+
+| Screenshot | Today | After this slice |
+|---|---|---|
+| 1. Fill and outline, Glow | Light outside only | The same |
+| 2. Fill, Glow | Light outside only | The same |
+| 3. Fill, Inner glow | A solid blue band inwards from the edge, then a soft end | Inside only, as now |
+| 4. Outline, Inner glow | The outline is blue, nothing inside | An orange outline with blue light inwards from its inside edge |
+| 5. Fill and outline, Inner glow | The outline is blue too, as part of the band | An orange outline, the band starting at its inside edge. Alan did not list this one; it follows from the outline keeping its colour, a suggestion of Alan's Claude |
+| 6. Outline, Glow | Yellow on both sides | Yellow outside only. With Inner glow on as well, light on both sides again |
+
+**Ask Alan if the plan needs it:** what words get from Inner glow (today it colours small ones altogether; Alan's answers name only the outer glow), and what counts as inside when several Engrams of one Synapse lie on each other (today they are one drawing, D70).
+**For the plan of this slice:** the pixels of an outline do not say where its inside is. The shape's own area has to be drawn as well, into a picture of its own, for closed shapes without a fill too, also dashed and dotted ones. `Part` in `crates/render/src/layer.rs` already draws parts of a layer apart; `GpuEffects::draw` puts the pictures together.
+**Depends on:** 18d.
 
 #### 19. Blend modes, tint, pulse and flicker: todo
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value; Blend mode starts at Normal.*
 
-**Produces:** the rest of Glia.
+**Produces:** the rest of Glia. Blend mode is just under Opacity; tint, pulse and flicker come after Gradient and Edge fade ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)).
 **Removes or replaces:** Nothing.
-**Must keep working:** The effects of slices 15, 17, 18a and 18b, alone and combined. Opacity. The ways to play (2.1).
+**Must keep working:** The effects of slices 15, 17 and 18, alone and combined. Opacity. The ways to play (2.1).
 **Done when:** each works alone and with a glow, and an idle Vizlet with no pulse does not redraw. **To check on screen, in all the ways to play:** a blend mode, a tint and a pulse look right. A blend mode blends only with what is in the same Vizlet, and never with the game behind it **(ours)**.
 **Depends on:** 16, 18b.
 
@@ -2179,6 +2218,28 @@ says which of it is its own.*
 **Must keep working:** The list of problems and the count on its button. The zoom and place of every other graph.
 **Done when:** a formula error appears in Problems and "Show in graph" selects its node, also in a Vizlet that is not open and for a node far outside the view; Ctrl+F finds a node by a part of its name.
 **Depends on:** 26, 26a.
+
+#### 26c. New Vizlets easy to find: todo
+
+*Added by Alan, 2026-12-27 ([D90](../DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)).*
+
+**Today:** a new Vizlet opens at 200, 200, over the graph, always on top. It is empty, so nothing shows that it is there.
+**Produces:**
+- **The place:** a new Vizlet opens at the top right of the main monitor, 10 pixels down and its right edge 10 pixels in, wherever StarVizion's own window is. While a new one is still there, the next opens a little further down and to the left (Alan's Claude's suggestion). It is clear of a taskbar or panel there (the same).
+- **The outline:** a thin line just inside the window's edge, on top of everything in it (the same), on for a new Vizlet and saved with it. It changes neither the Vizlet's size nor its drawing. The still picture on a card does not have it **(ours)**.
+- **Its switch:** a fifth round button on the Vizlet node, right after "Open when StarVizion starts", its icon a circle with a square on it, its tooltip "Show outline". Also a checkbox in the Vizlet Window tab, as for the other switches **(ours)**.
+
+**Removes or replaces:** The place 200, 200 for a new Vizlet (Krondor, 2026-12-05, `ui-layout.md`).
+**Must keep working:** A Vizlet that was moved comes back where it was left. Vizlets that already exist look the same: their outline is off. A duplicate has the original's setting. Dragging, click-through, Locked and Always on top. An idle Vizlet does not redraw. The ways to play (2.1).
+**Done when:** a new Vizlet opens in the corner with its outline showing; two made one after the other do not hide each other; the button turns the outline off and on at once, and the choice is still there after a restart; a moved Vizlet comes back where it was left. **To check on screen:** the outline can be seen over a light and a dark game, also with a filled drawing up to the edge.
+**Answered by Alan** (2026-12-27): `docs/decisions/Questions-for-Alan-26c.md`.
+**For the plan of this slice:**
+- The settings are `WindowSettings` in `crates/model/src/vizlet.rs`, with a new column in `windows` by the next numbered script, off for the Vizlets there are. A new Vizlet's values are in `new_vizlet` in `graph_editor.rs`, the buttons in `graph_editor/window_controls.rs`, and the window's drawing in `vizlet_windows.rs`.
+- `MonitorsLink` in `own_window.rs` has the monitors' areas from the start of StarVizion, in physical pixels, with the taskbar's part included. A Vizlet's position is in egui points, and the main monitor need not start at 0, 0 on Linux.
+- **The area without a taskbar** is not in winit. Windows needs a call of its own, so a new dependency or `unsafe` code, to be approved in the sources table. On Linux the X server may say it (`x11rb` is there already); what Linux does is Krondor's to decide (D79).
+- Slice 30 settles whether a Vizlet made from a template starts with the outline.
+
+**Depends on:** 26.
 
 ### Stage D. Library and start screen
 

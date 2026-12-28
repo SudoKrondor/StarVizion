@@ -1955,6 +1955,9 @@ Typewriter on the Text (D55).
 
 *Alan, 2026-12-23 (plan 1.4, Glia).*
 
+*Partly replaced by Alan, 2026-12-27 ([D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), to be built in Refactor slices 18d and 18e:* Glow is
+called Outer glow, both glows go from 0 to 100% and light one side each, and the groups have another order.
+
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, a new Glia has every effect at "no effect"
 and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. Built in slice 17a: below, what says that a
 switch turns an effect on, or is waited for, no longer holds, nor do the starting values.
@@ -2811,3 +2814,51 @@ Alan to change*)
 places on a Kinesis's or Glia's row (D66); the shadow of the Glia nearest the Engram (D70) and the
 effects of the Kinesis nearest it (D69) count; a glow takes the Engram's colour until Glow Colour's switch is on (D70); separate switches for a
 gradient's amount and angle (the plan and the mockup).
+
+## D89. Outer glow and inner glow: one side each, 0 to 100%, and the order of the Glia
+
+*Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). To be built in Refactor slices 18d and 18e; until
+then the app works as D70 says.*
+
+**Decided**
+
+- **"Glow" is called "Outer glow".**
+- **The Amount of both glows is a true percentage, 0 to 100%.** 100% is as strong as 400% was, and the maximum. The user should know what
+  the number means, and the two should act the same. Glows made before are not converted.
+- **The outer glow lights only the outside of the shape,** and **the inner glow only the inside,** from its edge inwards, each with a fill
+  or with only an outline.
+- **Both on, with only an outline,** gives light on both sides, as Glow alone gave before.
+- **With no fill and no outline** there is no glow.
+- **The order on the Glia,** from the top: Opacity, Blend mode, Outer glow, Inner glow, Drop shadow, Blur, Gradient. More effects will
+  probably follow, so the list stays easy to add to.
+
+**Suggested by Alan's Claude, for Alan to change**
+
+- With an outline, the outer glow starts at its outside edge and the inner glow at its inside edge. The outline keeps its colour and lies on
+  top of both. With a fill and no outline both start at the shape's edge, and the inner glow lies over the fill.
+- The fill's alpha changes neither: no outer glow shows through a see-through fill, and the inner glow is not weaker.
+- A shape with no inside, such as a Line or an open Path, has the outer glow all around its stroke and no inner glow. Words have the outer
+  glow around each letter.
+- Inner glow starts at Size 8 on a new Glia. Both Amounts start at 0 (D88).
+- In a formula or from a Signal 1 is 100%, and more stays at 100%.
+- The names in formulas follow: `glia.OuterGlow`, and so `glia.OuterGlowColour` and `glia.OuterGlowSize`.
+- Other effects come after Gradient, in the order they had: Edge fade, then tint, pulse and flicker (slice 19). A Synapse's rows of the Glia
+  have the same order.
+
+**Replaces:** Glow on both sides of an outline, an inner glow that only colours the outline, Amounts up to 400%, the names `glia.Glow…`, inner
+glow's Size 4, and the order of the groups with Edge fade beside Opacity (D70, the plan and the mockups).
+
+## D90. A new Vizlet opens at the top right, with an outline
+
+*Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). To be built in Refactor slice 26c.*
+
+A new Vizlet is empty, opened over the graph and was easy to lose.
+
+- **It opens at the top right of the main monitor,** 10 pixels down and 10 in from the right edge, wherever StarVizion's own window is.
+  It is always the main monitor, so it never opens off the screen. One that was moved comes back where it was left.
+- **It has an outline around its window's edge,** on for a new Vizlet, switched by a button on the Vizlet node next to "Open when
+  StarVizion starts". OBS and the headset show it too, which Alan wants.
+- *Suggested by Alan's Claude:* while a new Vizlet is still there, the next opens a little further down and to the left. It is clear of a
+  taskbar. The outline is thin, inside the edge, on top of everything, saved with the Vizlet, and off for Vizlets there were before.
+
+**Replaces:** the place 200, 200 (Krondor, 2026-12-05).

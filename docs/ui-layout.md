@@ -336,7 +336,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **A new Vizlet** is called "New Vizlet 1", "New Vizlet 2" and so on, taking the lowest number no Vizlet has yet
   (*Krondor, 2026-12-05*), with a 300 × 300 window at (200, 200), always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
-  Settings exist.
+  Settings exist. *To change (Alan, 2026-12-27, [D90](DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline); Refactor slice 26c):* it opens at the top right of the main
+  monitor, 10 pixels in, with an outline that a button on the Vizlet node switches off.
 - **The toolbar's starting points:** **+ Synapse** is an empty Synapse (*since Render 13c; it replaced + Sensory
   Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across); **+ NeuroNode**
   is a shown, blank NeuroNode. New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
@@ -478,6 +479,10 @@ The text below describes what slice 3 built; where it differs, the list above ho
 ### A Glia's Node
 
 *Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) the glow (slice 18a), the inner glow, the edge fade and the blurs (slice 18b).*
+
+*To change (Alan, 2026-12-27, [D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia); slices 18d and 18e):* GLOW is called OUTER GLOW, and both glows go from 0 to 100%. The
+order is Opacity, Blend mode, Outer glow, Inner glow, Drop shadow, Blur, Gradient, then Edge fade and what follows it. The outer glow lights
+only the outside of a shape and the inner glow only the inside. Until then the node is as below.
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a

@@ -260,7 +260,10 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
   - The effect's other values, such as Glow Size, come along from the Glia. Each gets a property row of its own only when its own switch is on (Alan, 2026-12-23).
   - A glow uses the Engram's own colour unless Glow Colour is switched on (Alan, 2026-12-23).
   - Every other effect follows the same pattern **(ours)**. The main values are, as in the mockup: Glow, Opacity, Blend mode, Edge fade, Inner glow, the shadow's alpha, Blur, the tint's amount, the gradient's amount, the pulse's amount, and Flicker.
-- Groups, each folding: Glow; Opacity and blending (opacity, blend mode, edge fade); Inner glow; Drop shadow; Blur; Colour tint; Gradient; Pulse and flicker.
+- Groups, each folding, in this order (Alan, 2026-12-27, [D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia); the mockups have the older one): Opacity and Blend mode; Outer glow; Inner glow; Drop shadow; Blur; Gradient; then Edge fade; Colour tint; Pulse and flicker. More effects will probably be added.
+- **Outer glow and inner glow** (Alan, 2026-12-27, D89). "Glow" is now called "Outer glow", also where this plan still says Glow.
+  - The Amount of both goes from 0 to 100%, and 100% is the strongest there is. In a formula 1 is 100%.
+  - The outer glow lights only the outside of a shape and the inner glow only the inside, with a fill or with only an outline. Both on, with only an outline, light both sides. With neither fill nor outline there is no glow.
 - **Drop shadow is only on Glia.** In the app today it is on the Engram. It is removed there when Glia is built.
 - **Gradient is only on Glia:** start, end and any number of middle stops on a bar (click adds, drag moves, drag down removes, click picks the colour), linear or radial, angle, amount.
   - *Alan, 2026-12-27 ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* one In Synapse switch for the whole gradient. On, every stop's colour and place, the type, the angle and the amount are in the Synapse, starting as on the Glia. An outline that is "same as fill" and words get the gradient. What is not changed in the Synapse follows the Glia. In a chain of Synapses the Glia nearest the NeuroNode counts, for the shadow too, and the Kinesis nearest it for its effects.
@@ -495,7 +498,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 - **The left pane shows only what is attached to this Synapse** (Alan, 2026-12-23): a tile for each Signal, Engram, Kinesis, Glia and Plugin. Below the tiles are the settings of the one that is picked, with their In Synapse switches. An earlier version of the mockup also had tiles for things that were not attached. Those are not in the app.
 - **Input sources is folded to one line at the top of that pane.** It opens, and a Signal can be dragged from it onto a property row (Alan, 2026-12-23). Picking a device there shows its Signals, because the graph is not in view **(ours)**. The Signal is then attached, so it gets a tile. If its device is not on the graph yet, its node appears there too **(ours)**.
 - Try it has sliders for the Signals, test chat lines, Super Chats and memberships, Play again and Hide **(ours)**.
-- **A value set on a node is written with the node's kind and the property row's full name, without the space** (Alan, 2026-12-23): `kinesis.PositionX`, `kinesis.ScaleX`. A plain `X` would not say whether it is the position or the scale. The mockups show the exact name of every property row. So a Position X that the throttle pushes further is `PositionX = kinesis.PositionX + Throttle / 2` in Fit, or `+ Throttle * 100` in Pixels. Glia works the same way, such as `glia.Glow`, and so does the name on the left of a line **(ours)**. The Engram's own values stay `engram.Width`.
+- **A value set on a node is written with the node's kind and the property row's full name, without the space** (Alan, 2026-12-23): `kinesis.PositionX`, `kinesis.ScaleX`. A plain `X` would not say whether it is the position or the scale. The mockups show the exact name of every property row. So a Position X that the throttle pushes further is `PositionX = kinesis.PositionX + Throttle / 2` in Fit, or `+ Throttle * 100` in Pixels. Glia works the same way, such as `glia.OuterGlow`, and so does the name on the left of a line **(ours)**. The Engram's own values stay `engram.Width`.
 - A Signal on a colour property row goes between the Engram's colour and a colour the user picks: a button switches from one to the other, and an axis blends between them. The mockup always uses red as the second colour. In the app the user picks it. A plugin may also send a colour, which sets it directly.
 - Property rows for a setting picked from a list can be driven too, with the option's name in the formula (section 1.4).
 
@@ -785,7 +788,7 @@ These wait on purpose. Version 0.5 does not wait for HoloFrames or Twitch, nor f
 | Everything about a Synapse is edited in the right panel's Selected Node tab, StarCalc included | D24, `roadmap.md` | On the node, and in the Synapse's own tab |
 | Three kinds of Synapse: plain, Motor and Sensory | D43, D48 | One, in the Library and on the node |
 | A number box in Fit shows 0 to 1 | D48, `signals-and-synapses.md` | It shows a percentage, 0% to 100%. In formulas 1 is still the edge |
-| `engram.X` and `engram.Glow` in formulas | D33, D48 | `kinesis.PositionX`, `glia.Glow` |
+| `engram.X` and `engram.Glow` in formulas | D33, D48 | `kinesis.PositionX`, `glia.OuterGlow` |
 | Anything picked from a list cannot be driven by a formula | D33 | It can, by the option's name |
 | Unplugging a device closes the windows of the Vizlets that use it, and the user turns them on again by hand | `vizlet-and-node-system.md`, Device Disconnect Behaviour; Render 5b | The drawing freezes and carries on when the device is back. The windows stay open |
 | A shared Vizlet's Signals become empty placeholders | `signals-and-synapses.md`, Placeholder Signals | The device's node stays with its information, marked as missing |
@@ -940,8 +943,8 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
-| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur |
-| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it | 19 Blend modes and the rest |
+| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur: a, b, d, e, then c |
+| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | |
 | 15 | 35 Cortexes in the Library | 30 New from template | |
 
@@ -1143,6 +1146,8 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 18. Glow, inner glow, blur and edge fade: todo
 
+*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18d and 18e are Alan's changes to the glows of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), and win over what follows.*
+
 **Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
 **Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.
 **Must keep working:** Shapes without a Glia look the same and cost the same to draw as before. The ways to play (2.1).
@@ -1252,6 +1257,10 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Must keep working:** The list of problems and the count on its button. The zoom and place of every other graph.
 **Done when:** a formula error appears in Problems and "Show in graph" selects its node, also in a Vizlet that is not open and for a node far outside the view; Ctrl+F finds a node by a part of its name.
 **Depends on:** 26, 26a.
+
+#### 26c. New Vizlets easy to find: todo
+
+*Added by Alan, 2026-12-27 ([D90](DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)).* A new Vizlet opens at the top right of the main monitor, 10 pixels in, with an outline that a button on the Vizlet node switches off. [The brief](build-plan/refactor.md) has the whole slice.
 
 ### Stage D. Library and start screen
 

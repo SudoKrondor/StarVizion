@@ -55,7 +55,7 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
 | **Plugin** | Data from a program, its items as rows; the plugin describes the node | a Synapse |
 | **Engram** | Only a shape and its look (fill, outline, their colours and alphas). No position, pivot or effects | a Synapse or a NeuroNode |
 | **Kinesis** | Position, Rotation, Scale, Pivot, transitions and animations | a Synapse, one each |
-| **Glia** | Glow, opacity and blending, inner glow, drop shadow, blur, tint, gradient, pulse and flicker | a Synapse, one each |
+| **Glia** | Opacity, blend mode, outer glow, inner glow, drop shadow, blur, gradient, edge fade, tint, pulse and flicker | a Synapse, one each |
 | **Synapse** | Where they come together and are changed | a NeuroNode or another Synapse |
 | **NeuroNode** | A canvas with any number of Engrams and Synapses, in one list, top in front | the Vizlet |
 | **Vizlet** | The window, with its NeuroNodes in a list | nothing |
