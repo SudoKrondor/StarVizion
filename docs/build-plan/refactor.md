@@ -219,7 +219,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/runtime.rs`, `vizlet_picture.rs` | `Runtime::play_again`, `hide`, `is_hidden`; `Picture::hide` | 25c |
 | `crates/starvizion/src/input_sources.rs`, `devices.rs`, `graph_editor.rs`, `synapse_rows.rs`, `pieces.rs` | `show_with_signals`, `DraggedInput::Signal`; `node_of`; `drop_input` for a Signal, `drop_formula`; `put_piece`; `button`, moved from `canvas_row.rs` | 25c |
 | `crates/model/src/glia.rs`, `database/upgrades/0025__glia_glow.sql` | `Glia::outer_glow`, `outer_glow_colour` (`None` is the drawing's own), `outer_glow_size`; `FIELD_OUTER_GLOW`, `FIELD_OUTER_GLOW_COLOUR`, `FIELD_OUTER_GLOW_SIZE`; `Section::OuterGlow` (named so since 18d). The glow and edge fields of `Look` and `Slots::glow` went | 18a |
-| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `begin`, `end`, `split`: which shapes have soft effects; `GpuEffects`: those effects on the graphics card, OpenGL; `needs_edges`: which need more pictures. `Effects` in `own_window.rs` makes it when something first has any | 18a, 18b |
+| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `split`: which shapes have soft effects; `GpuEffects`: those effects on the graphics card, OpenGL (*the marks and the glows anew in 18e*). `Effects` in `own_window.rs` makes it when something first has any | 18a, 18b |
 | `crates/render/src/layer.rs` | `Part`, `paint_part`: a layer's shadow and its drawing apart | 18a |
 | `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `glia_soft_effects`, `nearest_soft_effects`; `SoftEffects` with `Glow`, `InnerGlow` and `Soft`, `DrawnEngram::soft`, `Picture::soft`, `Picture::runs`: the drawings that share them | 18a, 18b |
 | `crates/starvizion/src/glia_rows.rs` | `alpha`: where a colour row's alpha is set | 18a |
@@ -227,10 +227,16 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/glia_rows.rs` | `SOFT_SIZES` | 18b |
 | `crates/model/src/glia.rs`, `database/upgrades/0027__outer_glow.sql` | `GLIA_GROUPS`: the groups and their properties in the one order; `glia_properties`, `GliaProperty`; `Section::EdgeFade`. `GLIA_PROPERTIES` went | 18d |
 | `crates/starvizion/src/glia_rows.rs`, `synapse_step.rs` | `GliaRows::group`: any group, in place of a function for each; `GLOW_AMOUNTS` ends at 1; `STRONGEST_GLOW` | 18d |
+| `crates/render/src/layer.rs`, `figure.rs` | `Part::Silhouette`, `Part::Inside`: the shape the glows go by; `Layer::shown_opacity`; `Figure::inside`, `whole_lines`, `has_lines` | 18e |
+| `crates/starvizion/src/vizlet_windows.rs` | `paint_picture`: a picture with the marks that `gpu_effects.rs` needs | 18e |
+| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `Mark`, `mark`, `split` into `Run`s of `Drawing`s; `batches`: Engrams whose light does not meet; `Needs`: which pictures the effects need, in place of `needs_edges`; `Together`: glows with an edge fade or a blur | 18e |
+| `crates/starvizion/src/engram_rows.rs` | `FILL_ALPHA_HELP`, the tooltip of Fill alpha | 18e |
 
 ## Open questions
 
-None on the glows (slice 18e) any more: Alan answered both on 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
+**On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
+
+None on the glows (slice 18e) any more: Alan answered both, and the nine picks of its plan, on 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
 
 None on the Grid (slice 24) any more: Alan answered both on 2026-12-28 ([D91](../DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).
 
@@ -256,7 +262,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
-| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
+| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -277,6 +283,46 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 18e built. Alan said yes to the nine picks of its plan. fmt, clippy and all tests pass, and so do the pixel tests on Krondor's
+  Linux machine. Nobody has looked at it in a Vizlet's window.
+  - **No change to the database.** Glows look different, though: an inner glow is half as strong as before, and nothing lights both sides of an outline
+    by itself.
+  - Decided: Alan's answers, and how it is built, are under [D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both); the picks in full are in
+    [Glow-Answers-2026-12-28.md](../decisions/Glow-Answers-2026-12-28.md).
+  - "Done when", by pixel tests in `gpu_effects.rs` (`on_the_card`): Alan's six pictures and both glows at once; a fill at 35%; neither fill nor outline;
+    a letter and the hole in an "O"; a Line and a closed Path; dashes and dots; two Engrams on each other; Opacity and Fade in; a shadow; Edge fade and
+    Blur with a glow. They are `#[ignore]`d, as they need a graphics card:
+    `cargo test --release -p starvizion gpu_effects -- --ignored --nocapture --test-threads=1`.
+  - **Tests changed,** as the slice changes on purpose what they looked at or how the shapes are marked:
+    - `what_glows_is_found_between_its_marks_in_its_place` is now `each_engram_that_glows_is_found_with_its_own_parts_in_its_place`.
+    - `a_glow_is_light_around_the_drawing_in_its_colour_or_the_one_picked` is now `a_glow_is_even_all_round_in_its_colour_or_the_drawings_own`. It checks the same.
+    - `an_inner_glow_a_fade_and_a_blur_go_by_the_edges_however_solid_the_drawing_is` is now `a_fade_and_a_blur_go_by_…`, with the same numbers for those two. The
+      inner glow's part is in `a_see_through_fill_changes_neither_glow_and_what_is_not_seen_has_none`, with its new strength.
+    - `thin_lines_and_words_stay_with_every_effect_and_nothing_is_brighter_than_it_is_solid` and the others in that file paint layers in place of
+      egui's own shapes. `what_glows_cost` has new layouts, below.
+    - `one_glia_gives_its_synapses_drawings_one_glow_with_no_switch_on` (`runtime.rs`) has only a new name: "…all its synapses drawings the same glow…".
+    - `a_blurred_shadow_is_drawn_apart_from_its_drawing_and_before_it` in `vizlet_windows.rs` reads the new `Run`.
+  - **What it costs** on that machine (RTX 3090), no game running, one frame at 300 × 300, sizes of 8 px. The same day before this slice, 100 dots with one
+    shared glow took 0.52 ms and with all four effects 0.63.
+
+    | | No effects | Outer glow | Both glows | Both, Edge fade and Blur |
+    |---|---|---|---|---|
+    | 1 dot | 0.27 | 0.31 | 0.46 | 0.69 |
+    | 100 dots, 10 by 10 | 0.37 | 4.5 | 6.8 | 7.0 |
+    | 20 dots on each other | 0.20 | 2.5 | 4.2 | 4.4 |
+    | 100 dots on each other | 0.30 | 10.8 | 17.1 | 17.5 |
+
+    An outer glow of 100 px on the 10 by 10 takes 12.9. At 1920 × 1080 the 10 by 10 has more room between the dots, so it is cheaper: 2.1 and 3.0.
+  - **Known limit:** many glowing copies close together are now dear. 100 on each other with both glows take more than the 11 ms a headset at 90 Hz has
+    for a frame, on a fast card. Nothing warns the user. If Alan runs into it, the ways out are fewer copies, smaller glows, or one glow for all copies as a choice.
+  - **Known limit:** a glow is cut off at the window's edge, as before.
+  - **For slice 18c:** `paint_picture` paints a whole picture with its marks, and `split` gives the runs with each Engram's silhouette, inside and drawing.
+    The shaders and their order are in `gpu_effects.rs`. The preview's note is still in `synapse_preview.rs`.
+  - **For slice 19:** a tint has to colour the drawing and, with "as Engram", its silhouette too, as the outer light takes its colour from that.
+  - **`spin()`, a request of Alan's** that came with the answer, is slice 22c, not built. It waits for three answers.
+  - **To check by hand,** on Linux (Krondor) and on Windows, in VR and in OBS (Alan): the six pictures of the slice; words with both glows, large and small; two
+    Engrams that overlap; copies with a glow, and whether the game stays smooth; Edge fade and Blur with a glow; the tooltip of Fill alpha.
 
 - 2026-12-28, bug fixed: the shape tiles in the Engram editor were not equally wide (reported by Alan, with a screenshot). Each tile took a
   fifth of the room left in its row, not of the whole row, so they got narrower from left to right. No slice of its own.
@@ -2025,7 +2071,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** each looks right on a shape, a line and text, and a Signal can drive it. **To check on screen, in all the ways to play:** a blur and a faded edge look right, without a box or an edge around them.
 **Depends on:** 18a.
 
-#### 18c. The effects in the preview and on Library cards: todo, after 18d and 18e
+#### 18c. The effects in the preview and on Library cards: **next**
 
 **Produces:** what 18a, 18b and 18e draw, also in the Synapse editor's preview and on Library cards. The main window is wgpu on Linux and OpenGL on Windows ([D32](../DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)), so `gpu_effects.rs` cannot simply be used there.
 **Removes or replaces:** The preview's note that the glow shows in the Vizlet's window.
@@ -2045,7 +2091,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **For the plan of this slice:** the two glows are not equally strong at the same Amount today: at a shape's edge the inner one is twice the outer one. Alan wants both "as strong as 400% is now" and "the two to act the same". Keep the first here, and settle the second in 18e, where the inner glow is drawn anew.
 **Depends on:** 18a, 18b.
 
-#### 18e. Outer glow outside, inner glow inside: **next**
+#### 18e. Outer glow outside, inner glow inside: **built** 2026-12-28, to be checked by hand
 
 *Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), point 3, and 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).*
 
@@ -2067,7 +2113,8 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 
 **Answered by Alan** (2026-12-28, [D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)): words have the inner glow too, and every Engram has its own inside and its own glows. The answers and two pictures of buttons are in [Glow-Answers-2026-12-28.md](../decisions/Glow-Answers-2026-12-28.md).
 **For the plan of this slice:** the pixels of an outline do not say where its inside is. The shape's own area has to be drawn as well, into a picture of its own, for closed shapes without a fill too, also dashed and dotted ones. `Part` in `crates/render/src/layer.rs` already draws parts of a layer apart; `GpuEffects::draw` puts the pictures together.
-**Also for the plan,** as D92 does not say:
+**Settled with the plan:** Alan said yes to nine picks on 2026-12-28, among them the four below ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)): each copy has its own glows, the shadows stay under everything, Edge fade and Blur stay on the whole picture, and a Glia on a later Synapse gives each Engram in the drawing its own glows.
+**What the plan had to settle,** as it was written before:
 
 - **Cost.** One glow for each Engram costs more than one shared: slice 18a measured 0.26 ms for 100 dots with one glow, 1.2 with 20 different ones and 4.2 with 100. Whether each copy (slice 20) also has its own is to be settled with that in mind.
 - **The shadow.** Today every shadow lies under the glow, and the glow under every drawing. With each Engram drawn with its glows, the place of the shadows has to be said.
@@ -2125,6 +2172,19 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Must keep working:** All presets look the same before and after. Formulas on Synapses and on an Engram's own numbers work as before.
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, and a property set in the text is the same value as on the node.
 **Depends on:** 22a.
+
+#### 22c. `spin()`: waiting for Alan's answers
+
+*Asked for by Alan, 2026-12-28 ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)). Its place, in round 13 before 26c, is **(ours)**: it needs nothing that is not built, and Alan can have it earlier.*
+
+**Today:** Rotation can only follow a stick's position. `time * Roll` jumps whenever the stick moves.
+**Produces:** `spin(value, speed)` in StarCalc, as D93 says, with its argument names, its place among the functions beside the Synapse's StarCalc text, and its help. With answer 2A also `deadband(value, size)`.
+**Removes or replaces:** Nothing.
+**Must keep working:** `smooth()` and `rising()`, for each Engram and each copy. A formula without `spin()` costs what it did.
+**Done when:** with `Rotation = spin(Roll, 180)` full stick turns 180 degrees a second at 60 and at 144 frames a second, half stick 90, a negative value turns the other way, and at 0 the angle stays; each Engram and each copy turns by itself; `spin(smooth(Roll, Lag), 180)` works, also in the Multiplier box; after hours of turning nothing jumps; in an Engram it is refused with a message. **To check on screen:** Alan's tunnel of squares.
+**Waits for:** [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md).
+**For the plan of this slice:** the memory is `Memory` in `crates/starcalc/src/evaluate.rs`, a slot for each call, given out in `compile.rs`. The argument names are in `synapse_starcalc.rs`. `placement.rs` already takes any angle within one turn. A Synapse that is changed gets new memory in `synapse_step.rs`.
+**Depends on:** 20, 25b.
 
 #### 23. Engram editor: split into 23a, 23b, 23c, 23d and 23e
 

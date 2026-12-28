@@ -41,9 +41,8 @@ use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
 use starvizion_model::{VizletId, WindowSettings};
 
-use crate::gpu_effects::{self, GpuEffects};
+use crate::gpu_effects::{self, GpuEffects, Needs, Run};
 use crate::screen_pointer::ScreenPointer;
-use crate::vizlet_picture::SoftEffects;
 use crate::vizlet_windows::{self, Shared};
 
 /// The fastest a window drawn here redraws: 120 frames a second. A window with nothing new draws
@@ -755,7 +754,7 @@ impl Gl {
         &mut self,
         size: [u32; 2],
         pixels_per_point: f32,
-        runs: &[(Option<SoftEffects>, &[egui::ClippedPrimitive])],
+        runs: &[Run],
         mut textures: egui::TexturesDelta,
     ) {
         for (id, deltas) in textures.set.drain() {
@@ -763,17 +762,23 @@ impl Gl {
                 self.painter.set_texture(id, &delta);
             }
         }
-        let soft = || runs.iter().filter_map(|(soft, _)| *soft);
-        if soft().next().is_some() {
-            self.ready_effects(size, soft().any(|soft| gpu_effects::needs_edges(&soft)));
+        let needs = runs.iter().filter_map(|run| run.soft);
+        if let Some(needs) = needs.map(|soft| Needs::of(&soft)).reduce(Needs::and) {
+            self.ready_effects(size, needs);
         }
-        for &(soft, run) in runs {
+        for Run { soft, drawings } in runs {
             match (&self.effects, soft) {
                 (Effects::Ready(effects), Some(soft)) => {
-                    effects.draw(&mut self.painter, (run, soft), pixels_per_point);
+                    effects.draw(&mut self.painter, (drawings, *soft), pixels_per_point);
                 }
                 // WHY: a drawing without its effects beats none at all.
-                _ => self.painter.paint_primitives(size, pixels_per_point, run),
+                _ => {
+                    for drawing in drawings {
+                        let shapes = drawing.shapes;
+                        self.painter
+                            .paint_primitives(size, pixels_per_point, shapes);
+                    }
+                }
             }
         }
         for id in textures.free.drain() {
@@ -781,20 +786,21 @@ impl Gl {
         }
     }
 
-    /// Makes what draws the soft effects, again if the window is not `size` any more; with `edges`, also what
-    /// an inner glow and an edge fade need.
-    fn ready_effects(&mut self, size: [u32; 2], edges: bool) {
+    /// Makes what draws the soft effects, again if the window is not `size` any more or `needs` are new.
+    fn ready_effects(&mut self, size: [u32; 2], mut needs: Needs) {
         match &self.effects {
             Effects::Failed => return,
-            Effects::Ready(effects)
-                if effects.size() == size && (effects.has_edges() || !edges) =>
-            {
-                return;
+            Effects::Ready(effects) => {
+                // WHY: what was needed once is kept, so effects that take turns do not make it over and over.
+                needs = needs.and(effects.needs());
+                if effects.size() == size && effects.needs() == needs {
+                    return;
+                }
             }
-            _ => {}
+            Effects::NotNeeded => {}
         }
         self.free_effects();
-        self.effects = match GpuEffects::new(Arc::clone(self.painter.gl()), size, edges) {
+        self.effects = match GpuEffects::new(Arc::clone(self.painter.gl()), size, needs) {
             Ok(effects) => Effects::Ready(effects),
             Err(error) => {
                 tracing::warn!(%error, "a Vizlet window cannot draw the glows and blurs of its Glias");

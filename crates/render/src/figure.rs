@@ -70,15 +70,42 @@ impl Figure {
     /// The egui shapes that draw it in `color`, without its outline: its areas if `filled`, and
     /// its lines. It is drawn `detail` times as big as it is here.
     pub(crate) fn body(&self, filled: bool, color: Color32, detail: f32) -> Vec<Shape> {
-        let mut shapes = Vec::new();
-        if filled {
-            let areas = self.areas.iter().chain(&self.inside);
-            shapes.extend(areas.map(|area| Shape::mesh(area.fill(color, FEATHER / detail))));
-        }
+        let mut shapes = if filled {
+            self.inside(color, detail)
+        } else {
+            Vec::new()
+        };
         for stroke in &self.strokes {
             stroke.shapes(color, &mut shapes);
         }
         shapes
+    }
+
+    /// The inside of its areas and of a closed Path in `color`, filled or not.
+    pub(crate) fn inside(&self, color: Color32, detail: f32) -> Vec<Shape> {
+        let areas = self.areas.iter().chain(&self.inside);
+        areas
+            .map(|area| Shape::mesh(area.fill(color, FEATHER / detail)))
+            .collect()
+    }
+
+    /// Its lines in `color`, a closed one whole though it is dashed: that is the edge of an inside.
+    pub(crate) fn whole_lines(&self, color: Color32) -> Vec<Shape> {
+        let mut shapes = Vec::new();
+        for stroke in &self.strokes {
+            let dashes = stroke.dashes.filter(|_| !stroke.closed);
+            let whole = Polyline {
+                dashes,
+                ..stroke.clone()
+            };
+            whole.shapes(color, &mut shapes);
+        }
+        shapes
+    }
+
+    /// Whether it has a line thick enough to be drawn.
+    pub(crate) fn has_lines(&self) -> bool {
+        self.strokes.iter().any(|stroke| stroke.thickness > 0.0)
     }
 
     /// The edges of its areas, each moved `by` points outward, or inward when negative.

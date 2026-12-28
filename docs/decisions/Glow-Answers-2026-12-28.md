@@ -24,3 +24,25 @@ Two came with the message, without a word on what they show. They are in [glow-s
 2. The same two with an orange fill, a red outline and a yellow glow around the rectangle. There is no glow around the words.
 
 By the answer above, words that are to stay without a glow, as in the second picture, need a Synapse other than the one with the Glia.
+
+## The nine picks for slice 18e
+
+Our picks where the answers above say nothing, sent to Alan with the plan of the slice. Krondor passed on Alan's answer the same day:
+**"yes to all"**. So these are Alan's decisions.
+
+1. **Strength.** The inner glow gets the outer glow's strength, so at the same Amount both are equally strong at a shape's edge. The outer
+   glow stays as it is. In screenshot 3 of 2026-12-27 (Size 25) the solid band goes from about 14 px to about 8 px.
+2. **Chains.** A Glia on a later Synapse gives each Engram in the drawing its own glows. Its Edge fade and Blur stay on the whole picture.
+3. **Copies.** Each copy has its own glows. Engrams too far apart to touch each other's light are drawn in one go, with the same result.
+4. **Shadows** stay as they are: under all the glows and drawings that share the effects.
+5. **Dashed and dotted outlines** count as a whole line, so the light follows the shape's edge and not each dash.
+6. **Opacity and Fade in** dim the light as much as the drawing.
+7. **Fill alpha at exactly 0** is no fill.
+8. **Edge fade or Blur with an outer glow:** the light goes on under the softened edge, so there is no dark ring.
+9. **Shapes that are only a stroke** (Crosshair, Tick marks, Bracket corners) are as a Line: an outer glow only. The hole in a full Arc is
+   outside, as the hole in an "O" is.
+
+With the answer came:
+
+- On 1: "the two glows act the same, so the inner glow gets the outer one's strength. The outer glow stays as it is now."
+- On 7: "fine. Our suggestion: say in the Fill alpha tooltip that at 0 the shape has no fill, so without an outline it has no glow."

@@ -264,7 +264,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - **Outer glow and inner glow** (Alan, 2026-12-27, D89). "Glow" is now called "Outer glow", also where this plan still says Glow.
   - The Amount of both goes from 0 to 100%, and 100% is the strongest there is. In a formula 1 is 100%.
   - The outer glow lights only the outside of a shape and the inner glow only the inside, with a fill or with only an outline. Both on, with only an outline, light both sides. With neither fill nor outline there is no glow.
-  - Every Engram has its own outer and inner glow, also when Engrams of one Synapse overlap. Words have both: each letter is a filled shape, and the hole in an "O" is outside (Alan, 2026-12-28, [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
+  - Every Engram has its own outer and inner glow, also when Engrams of one Synapse overlap. Words have both: each letter is a filled shape, and the hole in an "O" is outside (Alan, 2026-12-28, [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). Copies each have their own too, and so do the Engrams of a drawing that comes from another Synapse. Both glows are equally strong at the same Amount.
 - **Drop shadow is only on Glia.** In the app today it is on the Engram. It is removed there when Glia is built.
 - **Gradient is only on Glia:** start, end and any number of middle stops on a bar (click adds, drag moves, drag down removes, click picks the colour), linear or radial, angle, amount.
   - *Alan, 2026-12-27 ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* one In Synapse switch for the whole gradient. On, every stop's colour and place, the type, the angle and the amount are in the Synapse, starting as on the Glia. An outline that is "same as fill" and words get the gradient. What is not changed in the Synapse follows the Glia. In a chain of Synapses the Glia nearest the NeuroNode counts, for the shadow too, and the Kinesis nearest it for its effects.
@@ -316,7 +316,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
   - A property row left empty in Synapse 2 changes nothing: what Synapse 1 made of that setting goes through.
   - When both set the same setting, Synapse 2 wins, because it comes later. In its formulas, `engram.Colour` is the fill colour as it came from Synapse 1, so Synapse 2 can also build on it. The docs have it this way (`signals-and-synapses.md`, "Formula names").
   - In the same way, "the Engram's own colour" on a colour property row in Synapse 2 is the colour that came from Synapse 1 **(ours)**.
-  - Synapse 2's own Kinesis and Glia work on the whole drawing as one picture. Its Kinesis moves the picture from where Synapse 1 put it, and does not replace that place **(ours)**.
+  - Synapse 2's own Kinesis and Glia work on the whole drawing as one picture. Its Kinesis moves the picture from where Synapse 1 put it, and does not replace that place **(ours)**. The two glows are the exception: its Glia gives each Engram in the drawing its own (Alan, 2026-12-28, [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
   - The mockup shows this too.
 - The **Edit** button is in the title bar, to the left of the pull-off piece for the drawing.
 
@@ -468,7 +468,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 | Signals and plugin items | No | Yes, those plugged in |
 | Time | No | Yes |
 | Maths functions, such as sin, cos, tan, atan2, deg | Yes, to bend and twist shapes | Yes |
-| `smooth()` and `rising()` | No, they need time or input **(ours)** | Yes |
+| `smooth()` and `rising()`, and `spin()` from slice 22c | No, they need time or input **(ours)** | Yes |
 | Signs | Yes | Yes |
 
 ## 1.5a Engram editor
@@ -821,7 +821,7 @@ Still standing: a drawing is moved off the centre only by a Synapse (D26, D33), 
 
 ## 1.10 What is open
 
-**For Alan:** nothing on the glows any more: both questions were answered on 2026-12-28 ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). Nothing on the Grid either: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
+**For Alan:** three questions on `spin()`, slice 22c ([Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md)). Nothing on the glows any more: both questions and the nine picks were answered on 2026-12-28 ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). Nothing on the Grid either: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
 
 What is left for Krondor to decide is how the database is built (section 1.6a), in slice 3, and how YouTube is shown (section 1.4, Plugin), in slice 21. Krondor also decides the Linux side (section 1.7a).
 
@@ -945,7 +945,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur: a, b, d, e, then c |
-| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
+| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | |
 | 15 | 35 Cortexes in the Library | 30 New from template | |
 
@@ -1147,7 +1147,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 18. Glow, inner glow, blur and edge fade: todo
 
-*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18a, 18b and 18d are built. 18d and 18e are Alan's changes to the glows of 2026-12-27 and 2026-12-28 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia), [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)), and win over what follows.*
+*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18a, 18b, 18d and 18e are built. 18d and 18e are Alan's changes to the glows of 2026-12-27 and 2026-12-28 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia), [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)), and win over what follows.*
 
 **Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
 **Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.
@@ -1193,6 +1193,11 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Must keep working:** All presets look the same before and after. Formulas on Synapses, with time, `smooth()` and `rising()`, work as before.
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a stick moves one point of a Path and leaves the others, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, a Path's points can switch from an upright to a lying layout, and a property set in the text is the same value as on the node.
 **Depends on:** 5, 6.
+
+#### 22c. `spin()`: waiting for Alan
+
+*Asked for by Alan, 2026-12-28 ([D93](DECISIONS.md#d93-spin-adds-up-over-time)). [The brief](build-plan/refactor.md) has the slice, and
+[Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md) three questions.*
 
 #### 23. Engram editor: todo
 

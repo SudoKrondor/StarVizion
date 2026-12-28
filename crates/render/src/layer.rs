@@ -14,7 +14,7 @@ use eframe::egui::{
 };
 
 use crate::figure::{EdgeStyle, closed_edge};
-use crate::{Figure, Gradient, Transform, gradient};
+use crate::{Figure, Gradient, GradientStop, Transform, gradient};
 
 /// One Engram as a Vizlet window draws it, with its values already worked out, in window
 /// coordinates (egui points). An Engram that is not shown is not given to `render` at all.
@@ -40,8 +40,22 @@ pub struct Layer {
 
 impl Layer {
     /// How see-through it is drawn: its opacity, and how far it has faded in.
-    fn shown_opacity(&self) -> f32 {
+    pub fn shown_opacity(&self) -> f32 {
         self.opacity * self.motion.fade
+    }
+
+    /// What there is to be seen of it, however see-through; `None` if it draws nothing.
+    fn seen(&self) -> Option<Seen> {
+        let own = self.paint.opaque();
+        let lines = match &self.primitive {
+            Primitive::Figure { figure } if figure.has_lines() => own.clone(),
+            _ => None,
+        };
+        let outline = self.outline.as_ref().and_then(Outline::whole);
+        let fill = own.filter(|_| self.filled);
+        let body = lines.or(fill);
+        let body = body.or_else(|| outline.as_ref().map(|outline| outline.paint.clone()))?;
+        Some(Seen { body, outline })
     }
 
     /// Everything it can touch in the window but for sliding, when it fills `bounds` before its
@@ -71,6 +85,14 @@ impl Layer {
         };
         all.expand2(self.motion.offset.abs() + Vec2::splat(wave + SOFT_EDGE))
     }
+}
+
+/// A shape as the light around it and in it goes by (D89): solid, with an inside though its fill is off, and
+/// its outline whole though it is dashed.
+struct Seen {
+    /// The colour of its inside and its lines: the outline's if it has neither a fill nor lines.
+    body: Paint,
+    outline: Option<Outline>,
 }
 
 /// How far the soft edge of what is drawn may reach past it, in points.
@@ -327,8 +349,7 @@ pub enum Paint {
     Gradient(Gradient),
 }
 
-/// Which parts of a layer to draw. What goes between its shadow and its drawing, a glow, is not drawn
-/// here.
+/// Which parts of a layer to draw. The light of a glow is not drawn here, but what it goes by is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     /// All of it, its shadow first.
@@ -336,6 +357,13 @@ pub enum Part {
     Shadow,
     /// All but its shadow.
     Drawing,
+    /// All that its edge goes around, solid and in its own colours: what light around it shines from. Its
+    /// opacity and its fill's alpha change nothing, nor whether it is filled, as long as something of it is
+    /// seen. A letter still arriving is as see-through as it is drawn.
+    Silhouette,
+    /// Its inside in white, with its outline over it in black, both as solid as in [`Part::Silhouette`]: where
+    /// light in it goes. Nothing for what has no inside, such as a Line.
+    Inside,
 }
 
 /// Draws all of `layer`, as [`paint_part`] does.
@@ -369,6 +397,10 @@ fn paint_shape(painter: &Painter, layer: &Layer, part: Part) {
         slide.offset(layer.reaches(shape_bounds(layer, detail)))
     });
     let offset = layer.motion.offset + slid;
+    if matches!(part, Part::Silhouette | Part::Inside) {
+        paint_seen(painter, layer, part, offset);
+        return;
+    }
     if let Some(shadow) = layer.shadow.filter(|_| part != Part::Drawing) {
         let color = faded(shadow.color, layer.shown_opacity());
         let mut shapes = body(&layer.primitive, layer.filled, color, detail);
@@ -386,14 +418,54 @@ fn paint_shape(painter: &Painter, layer: &Layer, part: Part) {
     if part == Part::Shadow {
         return;
     }
-    paint_shapes(painter, layer, (&layer.paint, offset), |color| {
+    let place = Place::of(layer, offset);
+    paint_shapes(painter, &place, &layer.paint, |color| {
         body(&layer.primitive, layer.filled, color, detail)
     });
     if let Some(outline) = &layer.outline {
-        paint_shapes(painter, layer, (&outline.paint, offset), |color| {
+        paint_shapes(painter, &place, &outline.paint, |color| {
             edge(&layer.primitive, outline, color, detail)
         });
     }
+}
+
+/// Draws [`Part::Silhouette`] or [`Part::Inside`] of any `layer` but a Text, moved by `offset`.
+fn paint_seen(painter: &Painter, layer: &Layer, part: Part, offset: Vec2) {
+    let Some(seen) = layer.seen() else {
+        return;
+    };
+    let primitive = &layer.primitive;
+    let detail = layer.transform.map_or(1.0, Transform::detail);
+    let place = Place {
+        opacity: 1.0,
+        ..Place::of(layer, offset)
+    };
+    if part == Part::Silhouette {
+        paint_shapes(painter, &place, &seen.body, |color| {
+            let mut shapes = inside(primitive, color, detail);
+            shapes.extend(whole_lines(primitive, color));
+            shapes
+        });
+        if let Some(outline) = &seen.outline {
+            paint_shapes(painter, &place, &outline.paint, |color| {
+                edge(primitive, outline, color, detail)
+            });
+        }
+        return;
+    }
+    if inside(primitive, Color32::WHITE, detail).is_empty() {
+        return;
+    }
+    paint_shapes(painter, &place, &Paint::Solid(Color32::WHITE), |color| {
+        inside(primitive, color, detail)
+    });
+    paint_shapes(painter, &place, &Paint::Solid(Color32::BLACK), |color| {
+        let mut shapes = whole_lines(primitive, color);
+        if let Some(outline) = &seen.outline {
+            shapes.extend(edge(primitive, outline, color, detail));
+        }
+        shapes
+    });
 }
 
 /// What a `layer` that is not a Text fills, before its transform and without its shadow.
@@ -440,7 +512,20 @@ fn paint_text(
         halign: alignment.x(),
         wrap: *wrap * detail,
     };
-    let color = faded(layer.paint.shape_color(), layer.shown_opacity());
+    let paint = match part {
+        // WHY: a letter is a shape with a fill and nothing else, so its inside is all of it (D92).
+        Part::Inside => layer.paint.opaque().map(|_| Paint::Solid(Color32::WHITE)),
+        Part::Silhouette => layer.paint.opaque(),
+        Part::Whole | Part::Shadow | Part::Drawing => Some(layer.paint.clone()),
+    };
+    let Some(paint) = paint else {
+        return false;
+    };
+    let opacity = match part {
+        Part::Inside | Part::Silhouette => 1.0,
+        Part::Whole | Part::Shadow | Part::Drawing => layer.shown_opacity(),
+    };
+    let color = faded(paint.shape_color(), opacity);
     let mut at = Placed {
         anchor: *anchor,
         alignment: *alignment,
@@ -464,7 +549,7 @@ fn paint_text(
         }
         (Arc::new(lettered), longest)
     };
-    let gradient = match &layer.paint {
+    let gradient = match &paint {
         Paint::Gradient(gradient) => Some(gradient),
         Paint::Solid(_) => None,
     };
@@ -479,7 +564,7 @@ fn paint_text(
         slide.offset(layer.reaches(drawn))
     });
     let offset = layer.motion.offset + slid;
-    let shadow = layer.shadow.filter(|_| part != Part::Drawing);
+    let shadow = (layer.shadow).filter(|_| matches!(part, Part::Whole | Part::Shadow));
     let shadow = shadow.map(|shadow| {
         let color = faded(shadow.color, layer.shown_opacity());
         (shadow.offset + offset, laid_out(color, None).0)
@@ -495,20 +580,39 @@ fn paint_text(
     longest.is_some()
 }
 
-/// Paints what `shapes` makes of one colour in `paint`, with `layer`'s opacity and transform, moved
-/// by `offset`.
+/// How the shapes of a layer are put in the window.
+struct Place {
+    opacity: f32,
+    transform: Option<Transform>,
+    /// How far they are moved after that.
+    offset: Vec2,
+}
+
+impl Place {
+    /// Where and how see-through `layer` is, moved by `offset`.
+    fn of(layer: &Layer, offset: Vec2) -> Place {
+        Place {
+            opacity: layer.shown_opacity(),
+            transform: layer.transform,
+            offset,
+        }
+    }
+}
+
+/// Paints what `shapes` makes of one colour in `paint`, at `place`.
 fn paint_shapes(
     painter: &Painter,
-    layer: &Layer,
-    (paint, offset): (&Paint, Vec2),
+    place: &Place,
+    paint: &Paint,
     shapes: impl Fn(Color32) -> Vec<Shape>,
 ) {
-    let mut drawn = shapes(faded(paint.shape_color(), layer.shown_opacity()));
+    let mut drawn = shapes(faded(paint.shape_color(), place.opacity));
     if drawn.is_empty() {
         return;
     }
-    let detail = layer.transform.map_or(1.0, Transform::detail);
-    let mut mesh = match (paint, layer.transform) {
+    let offset = place.offset;
+    let detail = place.transform.map_or(1.0, Transform::detail);
+    let mut mesh = match (paint, place.transform) {
         (Paint::Solid(_), None) => {
             for shape in &mut drawn {
                 shape.translate(offset);
@@ -522,7 +626,7 @@ fn paint_shapes(
         }
     };
     // WHY: turned after it is coloured, so a gradient turns with its shape.
-    if let Some(transform) = layer.transform {
+    if let Some(transform) = place.transform {
         transform.apply(&mut mesh);
     }
     mesh.translate(offset);
@@ -730,6 +834,32 @@ impl Paint {
             Paint::Gradient(_) => Color32::WHITE,
         }
     }
+
+    /// The same colours, none of them see-through; `None` if nothing of them is seen.
+    fn opaque(&self) -> Option<Paint> {
+        let solid = |color: Color32| {
+            let [r, g, b, a] = color.to_srgba_unmultiplied();
+            (a > 0).then(|| Color32::from_rgb(r, g, b))
+        };
+        let gradient = match self {
+            Paint::Solid(color) => return solid(*color).map(Paint::Solid),
+            Paint::Gradient(gradient) => gradient,
+        };
+        // WHY: a stop that is not seen has no colour left, so it takes that of the one before it, or the
+        // first there is.
+        let mut last = gradient.stops.iter().find_map(|stop| solid(stop.color))?;
+        let stops = gradient.stops.iter().map(|stop| {
+            last = solid(stop.color).unwrap_or(last);
+            GradientStop {
+                color: last,
+                ..*stop
+            }
+        });
+        Some(Paint::Gradient(Gradient {
+            stops: stops.collect(),
+            spread: gradient.spread,
+        }))
+    }
 }
 
 /// `shapes` as one mesh, anti-aliased as egui would draw them `detail` times as big.
@@ -769,6 +899,22 @@ fn body(primitive: &Primitive, filled: bool, color: Color32, detail: f32) -> Vec
         Primitive::Ellipse { .. } | Primitive::Rectangle { .. } | Primitive::Text { .. } => {
             Vec::new()
         }
+    }
+}
+
+/// The shapes that fill what `primitive`'s edge goes around, filled or not; none for a Text.
+fn inside(primitive: &Primitive, color: Color32, detail: f32) -> Vec<Shape> {
+    match primitive {
+        Primitive::Figure { figure } => figure.inside(color, detail),
+        _ => body(primitive, true, color, detail),
+    }
+}
+
+/// The shapes that draw `primitive`'s own lines, those that close whole.
+fn whole_lines(primitive: &Primitive, color: Color32) -> Vec<Shape> {
+    match primitive {
+        Primitive::Figure { figure } => figure.whole_lines(color),
+        _ => Vec::new(),
     }
 }
 
@@ -840,6 +986,16 @@ fn edge(primitive: &Primitive, outline: &Outline, color: Color32, detail: f32) -
 }
 
 impl Outline {
+    /// The same line without gaps and not see-through; `None` if nothing of it is seen.
+    fn whole(&self) -> Option<Outline> {
+        let paint = self.paint.opaque().filter(|_| self.thickness > 0.0)?;
+        Some(Outline {
+            paint,
+            style: OutlineStyle::Solid,
+            ..*self
+        })
+    }
+
     /// How far the middle of the line lies outside the edge; inside it when negative.
     fn outward(&self) -> f32 {
         let half = self.thickness.max(0.0) / 2.0;
@@ -951,7 +1107,7 @@ fn faded(color: Color32, opacity: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{GradientStop, Spread};
+    use crate::Spread;
 
     const GREEN: Color32 = Color32::from_rgb(0, 255, 0);
 
@@ -1511,6 +1667,148 @@ mod tests {
             assert!(!shadow.is_empty() && shadow.len() < whole.len());
             assert_eq!(shadow, whole[..shadow.len()]);
         }
+    }
+
+    /// The colours in what `part` of `layer` draws, each once, without the see-through ones of soft edges.
+    fn colours(layer: &Layer, part: Part) -> Vec<Color32> {
+        let context = eframe::egui::Context::default();
+        let shapes = painted_parts(layer, &[part]).into_iter();
+        let clipped = shapes.map(|shape| eframe::egui::epaint::ClippedShape {
+            clip_rect: Rect::EVERYTHING,
+            shape,
+            transform_after_tessellation: eframe::egui::emath::TSTransform::IDENTITY,
+        });
+        // WHY: a context has its fonts from its first frame on.
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        let mut colours: Vec<Color32> = Vec::new();
+        for primitive in context.tessellate(clipped.collect(), 1.0) {
+            if let eframe::egui::epaint::Primitive::Mesh(mesh) = primitive.primitive {
+                for vertex in mesh.vertices {
+                    if vertex.color.a() > 0 && !colours.contains(&vertex.color) {
+                        colours.push(vertex.color);
+                    }
+                }
+            }
+        }
+        colours
+    }
+
+    #[test]
+    fn the_silhouette_is_solid_whatever_is_filled_and_none_if_nothing_is_seen() {
+        let red = Color32::RED;
+        let mut shape = layer(disc(20.0), 0.5);
+        shape.paint = Paint::Solid(GREEN.gamma_multiply(0.35));
+        shape.outline = Some(outline(OutlineAlign::Centre, OutlineStyle::Dashed));
+        assert_eq!(colours(&shape, Part::Silhouette), [GREEN, red]);
+        assert_eq!(
+            colours(&shape, Part::Inside),
+            [Color32::WHITE, Color32::BLACK]
+        );
+
+        for (filled, alpha) in [(false, 1.0), (true, 0.0)] {
+            shape.filled = filled;
+            shape.paint = Paint::Solid(GREEN.gamma_multiply(alpha));
+            assert_eq!(
+                colours(&shape, Part::Silhouette),
+                [red],
+                "only an outline is seen, so its inside has its colour"
+            );
+            let bare = Layer {
+                outline: None,
+                ..shape.clone()
+            };
+            for part in [Part::Silhouette, Part::Inside] {
+                assert!(painted_parts(&bare, &[part]).is_empty(), "nothing is seen");
+            }
+        }
+        shape.opacity = 0.0;
+        assert!(painted_parts(&shape, &[Part::Silhouette]).is_empty());
+    }
+
+    #[test]
+    fn only_what_closes_has_an_inside_and_its_dashes_count_as_a_whole_line() {
+        let corners = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0)];
+        let path = |closed: bool| {
+            let points = corners.map(|(x, y)| crate::PathPoint {
+                at: Pos2::new(x, y),
+                bend: 0.0,
+            });
+            let form = crate::Form::Path {
+                parts: vec![points.to_vec()],
+                thickness: 2.0,
+                closed,
+                dashes: Some(crate::Dashes {
+                    dash: 4.0,
+                    gap: 4.0,
+                }),
+            };
+            let figure = form.figure(Pos2::ZERO);
+            let mut path = layer(Primitive::Figure { figure }, 1.0);
+            path.filled = false;
+            path
+        };
+        let (open, closed) = (path(false), path(true));
+        assert!(painted_parts(&open, &[Part::Inside]).is_empty());
+        let open_line = painted_parts(&open, &[Part::Silhouette]);
+        assert_eq!(open_line, painted(&open), "as it is drawn, dashes too");
+
+        let inside = colours(&closed, Part::Inside);
+        assert_eq!(inside, [Color32::WHITE, Color32::BLACK]);
+        assert_eq!(colours(&closed, Part::Silhouette), [GREEN]);
+        assert_eq!(
+            painted_parts(&closed, &[Part::Silhouette]).len(),
+            2,
+            "its inside and one whole line"
+        );
+        assert!(painted(&closed).len() > 10, "its dashes");
+    }
+
+    #[test]
+    fn a_letter_is_all_inside_and_as_solid_as_it_has_arrived() {
+        let letters = Letters {
+            arriving: Some(Arriving {
+                reached: 1.5,
+                soft: 1.0,
+            }),
+            ..Letters::default()
+        };
+        let mut text = words("IIII", letters, f32::INFINITY);
+        text.opacity = 0.5;
+        let half = |colour: Color32| colour.gamma_multiply(0.5);
+        for (part, colour) in [(Part::Silhouette, GREEN), (Part::Inside, Color32::WHITE)] {
+            let shapes = painted_parts(&text, &[part]);
+            let [Shape::Text(shape)] = shapes.as_slice() else {
+                panic!("not one text: {shapes:?}");
+            };
+            let row = &shape.galley.rows[0].row;
+            let mut seen: Vec<Color32> = Vec::new();
+            for vertex in &row.visuals.mesh.vertices {
+                if vertex.color.a() > 0 && !seen.contains(&vertex.color) {
+                    seen.push(vertex.color);
+                }
+            }
+            assert_eq!(seen, [colour, half(colour)], "{part:?}");
+        }
+        text.paint = Paint::Solid(Color32::TRANSPARENT);
+        assert!(painted_parts(&text, &[Part::Silhouette]).is_empty());
+    }
+
+    #[test]
+    fn a_gradient_that_ends_in_nothing_shines_in_its_last_colour() {
+        let stop = |position, color| GradientStop { position, color };
+        let paint = |colors: [Color32; 2]| {
+            Paint::Gradient(Gradient {
+                stops: vec![stop(0.0, colors[0]), stop(1.0, colors[1])],
+                spread: Spread::Radial,
+            })
+        };
+        let faint = Color32::RED.gamma_multiply(0.2);
+        assert_eq!(
+            paint([faint, Color32::TRANSPARENT]).opaque(),
+            Some(paint([Color32::RED; 2]))
+        );
+        assert_eq!(paint([Color32::TRANSPARENT; 2]).opaque(), None);
     }
 
     #[test]

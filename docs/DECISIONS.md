@@ -1958,12 +1958,11 @@ Typewriter on the Text (D55).
 
 *Alan, 2026-12-23 (plan 1.4, Glia).*
 
-*Partly replaced by Alan, 2026-12-27 ([D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), the sides to be built in Refactor slice 18e:* Glow is
-called Outer glow, both glows go from 0 to 100% and light one side each, and the groups have another order. Built in slice 18d but for the one
-side each; below, the names, the limits of 400%, inner glow's Size 4 and the order no longer hold.
+*Partly replaced by Alan, 2026-12-27 ([D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), the sides built in Refactor slice 18e:* Glow is
+called Outer glow, both glows go from 0 to 100% and light one side each, and the groups have another order. Built in slices 18d and 18e; below, the names, the limits of 400%, inner glow's Size 4 and the order no longer hold.
 
-*Partly replaced by Alan, 2026-12-28 ([D92](#d92-every-engram-has-its-own-glows-and-words-have-both)), to be built in Refactor slice 18e:* every Engram has its own outer and inner
-glow. Below, "One glow for a picture", and "One picture" for the inner glow, hold until then.
+*Partly replaced by Alan, 2026-12-28 ([D92](#d92-every-engram-has-its-own-glows-and-words-have-both)), built the same day in Refactor slice 18e:* every Engram has its own outer and inner
+glow. Below, "One glow for a picture", "One picture" for the inner glow, how the inner glow is measured, and the glow under every drawing no longer hold.
 
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, a new Glia has every effect at "no effect"
 and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. Built in slice 17a: below, what says that a
@@ -2826,7 +2825,7 @@ gradient's amount and angle (the plan and the mockup).
 ## D89. Outer glow and inner glow: one side each, 0 to 100%, and the order of the Glia
 
 *Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). Slice 18d built the names, the
-percentage and the order (below); each glow's own side comes in slice 18e, and until then they light what D70 says. [D92](#d92-every-engram-has-its-own-glows-and-words-have-both)
+percentage and the order (below), and slice 18e, 2026-12-28, each glow's own side. [D92](#d92-every-engram-has-its-own-glows-and-words-have-both)
 says what words get, and what is inside when Engrams overlap.*
 
 **Decided**
@@ -2859,8 +2858,8 @@ picks, for Alan to change*)
 
 - **Opacity and Blend mode are one group,** OPACITY AND BLENDING, as before. **Edge fade is a group of its own,** EDGE FADE, with one line,
   Amount, as BLUR has. On a Synapse its row comes after the group GRADIENT.
-- **100%** is what 400% was for each glow by itself. So at the same Amount the inner glow is still twice as strong at a shape's edge as the
-  outer one. Slice 18e settles that.
+- **100%** is what 400% was for each glow by itself. The inner glow was then still twice as strong at a shape's edge as the
+  outer one. Since slice 18e it has the outer one's strength (Alan, 2026-12-28, D92).
 - **One list,** `GLIA_GROUPS`, gives the order to the node, Selected Node, a Synapse's rows and the Synapse editor.
 - **The database** (`0027__outer_glow`): a glow made before keeps its number, so it is four times as strong, and one above 100% is at 100%. Its In
   Synapse switches are off. A formula with an old name is an error in Problems.
@@ -2903,7 +2902,7 @@ Fill; every other shape keeps its proportions.
 
 ## D92. Every Engram has its own glows, and words have both
 
-*Alan, 2026-12-28, in [Glow-Answers-2026-12-28.md](decisions/Glow-Answers-2026-12-28.md). To be built in Refactor slice 18e, with the sides of
+*Alan, 2026-12-28, in [Glow-Answers-2026-12-28.md](decisions/Glow-Answers-2026-12-28.md). Built the same day in Refactor slice 18e, with the sides of
 [D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia).*
 
 **Decided**
@@ -2922,3 +2921,48 @@ Fill; every other shape keeps its proportions.
   behind it, and the one in front covers the glow of the one behind.
 
 **Replaces:** one glow shared by the Engrams of a Synapse that lie on each other, and an inner glow only at the edges of the whole (D70).
+
+**Decided with the plan of slice 18e** (*Alan, 2026-12-28: "yes to all" to nine picks, in the same file*)
+
+- **Strength:** the inner glow gets the outer glow's, so the two act the same. The outer glow stays as it was.
+- **In a chain** a Glia on a later Synapse gives each Engram in the drawing its own glows. Edge fade and Blur stay on the whole picture.
+- **Each copy** has its own glows.
+- **Shadows** stay under all the glows and drawings that share the effects.
+- **A dashed or dotted outline** counts as a whole line: the light follows the shape's edge and not each dash.
+- **Opacity and Fade in** dim the light as much as the drawing. Before, a strong glow hardly dimmed.
+- **Fill alpha at exactly 0** is no fill, so without an outline there is no glow. The tooltip of Fill alpha says so.
+- **With Edge fade or Blur** the outer light goes on under the softened edge, so there is no dark ring. The light itself neither fades nor blurs.
+- **Shapes that are only a stroke** (Crosshair, Tick marks, Bracket corners) are as a Line: an outer glow only. The hole in a full Arc is outside.
+
+**How it is built** (*2026-12-28, Refactor slice 18e*)
+
+- **By the shape, not by its pixels.** `layer.rs` draws two more parts of a layer: `Part::Silhouette`, everything inside its edge and
+  solid, which the outer light shines from, and `Part::Inside`, what lies inside its outline, which the inner light stays in. So how
+  see-through a fill is changes neither.
+- **For each Engram:** its outer light, its drawing, its inner light over the fill, then the next Engram in front.
+- **Engrams whose light does not meet** are drawn in one go, if they are equally see-through. That is what keeps many small copies cheap; many
+  that lie on each other cost the most. The numbers are in the hand-off note of slice 18e in the [refactor brief](build-plan/refactor.md).
+
+## D93. `spin()` adds up over time
+
+*Alan, 2026-12-28, passed on by Krondor. To be built in Refactor slice 22c. Three questions are open:
+[Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md).*
+
+**Asked for by Alan:** a way in StarCalc to keep turning while a stick is held. Alan is building a Vizlet with a tunnel of squares that shows
+pitch, yaw and roll; while roll is held the tunnel should keep rolling, not lean to an angle and stop.
+
+**Why it cannot be done well today:** Rotation can only follow the stick's position, and `time * Roll` jumps whenever the stick moves, because
+time is a large number by then.
+
+**Suggested by Alan's Claude, for Alan to change**
+
+- **`spin(value, speed)`** adds up over time. `speed` is in degrees per second when `value` is 1: with `spin(Roll, 180)` full stick turns 180
+  degrees a second, half stick 90, and a negative value turns the other way. At 0 it stops and stays at the angle it reached.
+- It starts at 0 when the Vizlet opens, and goes by the real time between frames, so it is as fast at any frame rate.
+- **It remembers its angle inside the function,** as `smooth()` and `rising()` do. Variables still remember nothing (D33). Each Engram and each
+  copy has its own memory (D41, D73).
+- It wraps around by itself without a visible jump, so it can run for hours.
+- **For Synapses only,** in property rows and in the Multiplier box, also around `smooth()`: `Rotation = spin(smooth(Roll, Lag), 180)`.
+
+**Fits** D33, which keeps memory in built-in functions. **Open:** whether its number wraps at 360 or only the drawing does, what a stick that
+does not rest at exactly 0 does, and what happens to the angle when the Synapse is changed.

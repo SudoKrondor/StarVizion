@@ -417,7 +417,7 @@ the bottom bar shows Synapse evaluations and window redraws per second; both are
 ## Open
 
 - Which further stateful helpers ship (`deadband`, `hysteresis`, `falling`, `hold`, `rate`, `average`). `rising` is
-  decided and `toggle` is dropped (D33).
+  decided and `toggle` is dropped (D33). `spin()` is planned as Refactor slice 22c ([D93](DECISIONS.md#d93-spin-adds-up-over-time)), and one of its questions to Alan is whether `deadband` comes with it.
 - Whether every typed Synapse must convert to a graph and back without loss.
 - Each shape preset's settings (Alan, D33), and how far Formula shapes go: Alan expects them to draw much more than
   the fixed shapes; worked out as StarCalc grows.

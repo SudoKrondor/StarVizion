@@ -55,8 +55,8 @@ pub struct Picture {
 }
 
 /// What Glias do to a drawing that takes the graphics card (D70), each from the one nearest the NeuroNode
-/// that has it (D88). The drawings of one Synapse that lie on each other and have the same are one
-/// picture: they have one glow behind them all, and their edges are those of the whole.
+/// that has it (D88). Each drawing has its own glows (D92). For the edge fade and the blurs, the drawings of
+/// one Synapse that lie on each other and have the same are one picture, whose edges are those of the whole.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SoftEffects {
     pub glow: Option<Glow>,
@@ -79,6 +79,11 @@ impl SoftEffects {
 
     pub fn is_none(&self) -> bool {
         *self == SoftEffects::NONE
+    }
+
+    /// Whether it has an outer or an inner glow.
+    pub fn has_glows(&self) -> bool {
+        self.glow.is_some() || self.inner_glow.is_some()
     }
 
     /// What the drawings have, painted without their shadows; `None` for nothing.
@@ -108,24 +113,24 @@ pub struct Soft {
     pub size: f32,
 }
 
-/// The light of a Glia along the inside of a drawing's edges.
+/// The light of a Glia inside a drawing, along its edges.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InnerGlow {
     /// The Synapse that gives it.
     pub from: SynapseId,
-    /// How strong it is, above 0; at 1 the edge itself has its colour.
+    /// How strong it is, above 0; at 1 half as strong as its colour at the edge itself.
     pub amount: f32,
     /// How far it reaches in, in logical pixels, above 0.
     pub size: f32,
     pub colour: Rgba,
 }
 
-/// The light of a Glia around a drawing.
+/// The light of a Glia around a drawing, outside it only.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Glow {
     /// The Synapse that gives it.
     pub from: SynapseId,
-    /// How strong it is, above 0; at 1 the drawing's own colour, just blurred.
+    /// How strong it is, above 0; at 1 half as strong as its colour at the edge itself, as the inner one.
     pub amount: f32,
     /// How far it reaches, in logical pixels, above 0.
     pub size: f32,

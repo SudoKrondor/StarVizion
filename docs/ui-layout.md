@@ -482,8 +482,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 *Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) the glow (slice 18a), the inner glow, the edge fade and the blurs (slice 18b).*
 
-*The names, percentages and order are Alan's of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), built the same day (slice 18d). To change in slice 18e:* the outer glow lights
-only the outside of a shape and the inner glow only the inside, and every Engram has its own two, words too ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). A Synapse's rows of the Glia have the order of the groups below.
+*The names, percentages and order are Alan's of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), built the same day (slice 18d).* The outer glow lights
+only the outside of a shape and the inner glow only the inside, and every Engram has its own two, words too ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both); *built 2026-12-28, slice 18e*). A Line, and a shape that is only a stroke, has no inner glow. The tooltip of Fill alpha on the Engram says that at 0 the shape has no fill, so without an outline it has no glow. A Synapse's rows of the Glia have the order of the groups below.
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a

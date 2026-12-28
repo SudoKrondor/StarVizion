@@ -197,7 +197,8 @@ impl EngramRows<'_> {
                 colour_picker::button(ui, &mut look.color, Alpha::OwnBox);
                 switches.end_row(ui, FIELD_COLOUR);
                 let whole = Numbers::fraction();
-                self.number_row(ui, "Fill alpha", &mut look.fill_alpha, &whole);
+                self.number_row(ui, "Fill alpha", &mut look.fill_alpha, &whole)
+                    .on_hover_text(FILL_ALPHA_HELP);
                 switches.end_row(ui, FIELD_FILL_ALPHA);
                 ui.label("Outline");
                 ui.checkbox(&mut look.outline, "");
@@ -297,9 +298,16 @@ impl EngramRows<'_> {
             .text(at, egui::Align2::RIGHT_CENTER, words.text(), font, colour);
     }
 
-    fn number_row(&self, ui: &mut Ui, label: &str, value: &mut f64, numbers: &Numbers) {
-        ui.label(label);
-        number_box::show(ui, self.id.with(label), value, numbers, None);
+    fn number_row(
+        &self,
+        ui: &mut Ui,
+        label: &str,
+        value: &mut f64,
+        numbers: &Numbers,
+    ) -> egui::Response {
+        let name = ui.label(label);
+        let (number, _) = number_box::show(ui, self.id.with(label), value, numbers, None);
+        name.union(number)
     }
 
     /// The row of the setting at `index`, by the name formulas read it by. The Style row has Bold
@@ -1023,6 +1031,10 @@ fn set(setting: &mut Setting, value: SettingValue) {
         tracing::warn!("{error}; the setting keeps its value");
     }
 }
+
+/// What Fill alpha says when hovered.
+const FILL_ALPHA_HELP: &str = "How solid the fill is: 1 is solid. At 0 the shape has no fill, so \
+                               without an outline it has no glow.";
 
 /// What a setting's field says when hovered; most say nothing more than their name.
 fn setting_help(name: &str) -> Option<&'static str> {

@@ -324,6 +324,8 @@ In addition to the standard math functions above, StarCalc provides:
 | `walky(t, x1, y1, x2, y2, ...)` | The Y of the same place |
 | `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, VizletWidth)` spaces columns over the Vizlet (*Refactor slice 20, 2026-12-27*) |
 
+*Planned, Refactor slice 22c (Alan, 2026-12-28, [D93](DECISIONS.md#d93-spin-adds-up-over-time)):* `spin(value, speed)`, an angle that adds up over time, `speed` degrees a second when `value` is 1. For Synapses only.
+
 *`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
 `rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula
 can neither read nor set that memory. It is true for exactly one frame, the frame the value turns on.

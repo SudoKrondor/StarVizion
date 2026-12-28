@@ -12,22 +12,23 @@
 //! hands each one what to draw through shared state, and the window hands back what the pilot
 //! did there.
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, PointerButton, Pos2, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    self, PointerButton, Pos2, Rect, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
     WindowLevel,
 };
 
 use crate::own_window::{OwnWindowsLink, Wanted};
 use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
-use starvizion_render::{Face, Part, TextFont};
+use starvizion_render::{Face, Layer, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
-use crate::gpu_effects;
+use crate::gpu_effects::{self, Mark};
 use crate::runtime::Runtime;
 use crate::vizlet_picture::Picture;
 
@@ -333,31 +334,7 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         Some(installed) => fonts::face(context, installed, font),
         None => Face::bundled(font),
     };
-    let mut lines_go_by = false;
-    for (soft, layers) in frame.picture.runs() {
-        let mut draw = |part| {
-            for layer in layers {
-                lines_go_by |= starvizion_render::paint_part(painter, layer, part, &face_of);
-            }
-        };
-        let Some(soft) = soft else {
-            draw(Part::Whole);
-            continue;
-        };
-        // WHY: every shadow is under the glow, which is under every drawing (D70).
-        for (part, soft) in [
-            (Part::Shadow, soft.of_shadows()),
-            (Part::Drawing, soft.of_drawings()),
-        ] {
-            let Some(soft) = soft else {
-                draw(part);
-                continue;
-            };
-            painter.add(gpu_effects::begin(whole_window, soft));
-            draw(part);
-            painter.add(gpu_effects::end(whole_window));
-        }
-    }
+    let lines_go_by = paint_picture(painter, whole_window, &frame.picture, &face_of);
     shared.report_lines(lines_go_by);
     let response = ui.interact(
         whole_window,
@@ -368,6 +345,60 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
     response.context_menu(|ui| menu(ui, shared, frame.locked));
+}
+
+/// Paints the layers of `picture`, with a mark at each place `gpu_effects.rs` needs one. Returns whether a line of
+/// text goes by.
+pub(crate) fn paint_picture(
+    painter: &egui::Painter,
+    whole_window: Rect,
+    picture: &Picture,
+    face_of: &dyn Fn(&TextFont) -> Face,
+) -> bool {
+    let lines_go_by = Cell::new(false);
+    let paint = |layer: &Layer, part| {
+        if starvizion_render::paint_part(painter, layer, part, face_of) {
+            lines_go_by.set(true);
+        }
+    };
+    for (soft, layers) in picture.runs() {
+        let draw = |part| layers.iter().for_each(|layer| paint(layer, part));
+        let Some(soft) = soft else {
+            draw(Part::Whole);
+            continue;
+        };
+        // WHY: every shadow is under every glow and every drawing (D70).
+        for (part, soft) in [
+            (Part::Shadow, soft.of_shadows()),
+            (Part::Drawing, soft.of_drawings()),
+        ] {
+            let Some(soft) = soft else {
+                draw(part);
+                continue;
+            };
+            let mark = |mark| painter.add(gpu_effects::mark(whole_window, mark));
+            mark(Mark::Begin(soft));
+            if soft.has_glows() {
+                for layer in layers {
+                    let opacity = layer.shown_opacity().clamp(0.0, 1.0);
+                    mark(Mark::Silhouette { opacity });
+                    if soft.glow.is_some() {
+                        paint(layer, Part::Silhouette);
+                    }
+                    if soft.inner_glow.is_some() {
+                        mark(Mark::Inside);
+                        paint(layer, Part::Inside);
+                    }
+                    mark(Mark::Drawing);
+                    paint(layer, part);
+                }
+            } else {
+                draw(part);
+            }
+            mark(Mark::End);
+        }
+    }
+    lines_go_by.get()
 }
 
 fn menu(ui: &mut Ui, shared: &Shared, locked: bool) {
@@ -455,7 +486,7 @@ mod tests {
             output.textures_delta.clear();
             let primitives = context.tessellate(output.shapes, 1.0);
             gpu_effects::split(&primitives).map(|runs| {
-                let marked = runs.iter().filter_map(|(soft, _)| *soft);
+                let marked = runs.iter().filter_map(|run| run.soft);
                 marked.map(|soft| soft.blur).collect::<Vec<_>>()
             })
         };

@@ -197,13 +197,14 @@ fn explained(group: Section) -> &'static str {
             "100% is solid. In a chain of Synapses the opacities of their Glias multiply."
         }
         Section::OuterGlow => {
-            "A soft light around the outside; size in pixels. Amount 0 is off, 100% the strongest. It \
-             is cut off at the window's edge. In a chain of Synapses the Glia nearest the NeuroNode \
-             counts."
+            "A soft light around the outside of each Engram and each letter; size in pixels. Amount 0 is \
+             off, 100% the strongest. It is cut off at the window's edge. In a chain of Synapses the \
+             Glia nearest the NeuroNode counts."
         }
         Section::InnerGlow => {
-            "Light along the inside of the edge; size in pixels. Amount 0 is off, 100% the strongest. \
-             In a chain of Synapses the Glia nearest the NeuroNode counts."
+            "Light inside each Engram and each letter, from its edge or its outline inwards; size in \
+             pixels. Amount 0 is off, 100% the strongest. A Line has no inside. In a chain of Synapses \
+             the Glia nearest the NeuroNode counts."
         }
         Section::Shadow => {
             "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a chain of \

@@ -70,6 +70,8 @@ This is a fast card with no game running. The numbers from Alan's computer, with
 - *Slice 18b, 2026-12-27:* the app blurs last, as the mockup does, and takes the glow from the sharp drawing; the trial blurs first. The
   trial's inner glow lights a see-through drawing all over; the app's measures how solid the drawing is, so it does not
   ([D70](DECISIONS.md#d70-glia-effects)).
+- *Slice 18e, 2026-12-28:* the glows go by the Engram's shape and no longer by its pixels, each on its own side of the edge, and every Engram has
+  its own ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). A thin line has no inner glow any more.
 
 ## To check on screen
 

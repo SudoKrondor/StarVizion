@@ -2138,7 +2138,7 @@ mod tests {
     }
 
     #[test]
-    fn one_glia_gives_its_synapses_drawings_one_glow_with_no_switch_on() {
+    fn one_glia_gives_all_its_synapses_drawings_the_same_glow_with_no_switch_on() {
         let mut bench = Bench::new();
         let mut synapse = changer("Both");
         synapse.add_object();
