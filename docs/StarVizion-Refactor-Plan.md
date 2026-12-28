@@ -264,6 +264,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - **Outer glow and inner glow** (Alan, 2026-12-27, D89). "Glow" is now called "Outer glow", also where this plan still says Glow.
   - The Amount of both goes from 0 to 100%, and 100% is the strongest there is. In a formula 1 is 100%.
   - The outer glow lights only the outside of a shape and the inner glow only the inside, with a fill or with only an outline. Both on, with only an outline, light both sides. With neither fill nor outline there is no glow.
+  - Every Engram has its own outer and inner glow, also when Engrams of one Synapse overlap. Words have both: each letter is a filled shape, and the hole in an "O" is outside (Alan, 2026-12-28, [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
 - **Drop shadow is only on Glia.** In the app today it is on the Engram. It is removed there when Glia is built.
 - **Gradient is only on Glia:** start, end and any number of middle stops on a bar (click adds, drag moves, drag down removes, click picks the colour), linear or radial, angle, amount.
   - *Alan, 2026-12-27 ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* one In Synapse switch for the whole gradient. On, every stop's colour and place, the type, the angle and the amount are in the Synapse, starting as on the Glia. An outline that is "same as fill" and words get the gradient. What is not changed in the Synapse follows the Glia. In a chain of Synapses the Glia nearest the NeuroNode counts, for the shadow too, and the Kinesis nearest it for its effects.
@@ -820,7 +821,7 @@ Still standing: a drawing is moved off the centre only by a Synapse (D26, D33), 
 
 ## 1.10 What is open
 
-**For Alan:** nothing on the Grid any more: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
+**For Alan:** nothing on the glows any more: both questions were answered on 2026-12-28 ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)). Nothing on the Grid either: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
 
 What is left for Krondor to decide is how the database is built (section 1.6a), in slice 3, and how YouTube is shown (section 1.4, Plugin), in slice 21. Krondor also decides the Linux side (section 1.7a).
 
@@ -1146,7 +1147,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 #### 18. Glow, inner glow, blur and edge fade: todo
 
-*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18a, 18b and 18d are built. 18d and 18e are Alan's changes to the glows of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), and win over what follows.*
+*Split into 18a to 18e; [the brief](build-plan/refactor.md) has them. 18a, 18b and 18d are built. 18d and 18e are Alan's changes to the glows of 2026-12-27 and 2026-12-28 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia), [D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)), and win over what follows.*
 
 **Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
 **Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.

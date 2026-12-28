@@ -1962,6 +1962,9 @@ Typewriter on the Text (D55).
 called Outer glow, both glows go from 0 to 100% and light one side each, and the groups have another order. Built in slice 18d but for the one
 side each; below, the names, the limits of 400%, inner glow's Size 4 and the order no longer hold.
 
+*Partly replaced by Alan, 2026-12-28 ([D92](#d92-every-engram-has-its-own-glows-and-words-have-both)), to be built in Refactor slice 18e:* every Engram has its own outer and inner
+glow. Below, "One glow for a picture", and "One picture" for the inner glow, hold until then.
+
 *Partly replaced by Alan, 2026-12-27 ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)):* an effect works without its In Synapse switch, a new Glia has every effect at "no effect"
 and every group folded, and in a chain the shadow of the Glia nearest the NeuroNode counts. Built in slice 17a: below, what says that a
 switch turns an effect on, or is waited for, no longer holds, nor do the starting values.
@@ -2823,7 +2826,8 @@ gradient's amount and angle (the plan and the mockup).
 ## D89. Outer glow and inner glow: one side each, 0 to 100%, and the order of the Glia
 
 *Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). Slice 18d built the names, the
-percentage and the order (below); each glow's own side comes in slice 18e, and until then they light what D70 says.*
+percentage and the order (below); each glow's own side comes in slice 18e, and until then they light what D70 says. [D92](#d92-every-engram-has-its-own-glows-and-words-have-both)
+says what words get, and what is inside when Engrams overlap.*
 
 **Decided**
 
@@ -2843,7 +2847,7 @@ percentage and the order (below); each glow's own side comes in slice 18e, and u
   top of both. With a fill and no outline both start at the shape's edge, and the inner glow lies over the fill.
 - The fill's alpha changes neither: no outer glow shows through a see-through fill, and the inner glow is not weaker.
 - A shape with no inside, such as a Line or an open Path, has the outer glow all around its stroke and no inner glow. Words have the outer
-  glow around each letter.
+  glow around each letter, and the inner glow in it (Alan, D92).
 - Inner glow starts at Size 8 on a new Glia. Both Amounts start at 0 (D88).
 - In a formula or from a Signal 1 is 100%, and more stays at 100%.
 - The names in formulas follow: `glia.OuterGlow`, and so `glia.OuterGlowColour` and `glia.OuterGlowSize`.
@@ -2896,3 +2900,25 @@ This is the one exception to "a circle is never stretched into an oval" by the w
 Fill; every other shape keeps its proportions.
 
 **Replaces:** the mockups' choice of cells by Count or Size.
+
+## D92. Every Engram has its own glows, and words have both
+
+*Alan, 2026-12-28, in [Glow-Answers-2026-12-28.md](decisions/Glow-Answers-2026-12-28.md). To be built in Refactor slice 18e, with the sides of
+[D89](#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia).*
+
+**Decided**
+
+- **Words have the inner glow too.** Each letter is a shape with a fill: the light starts at the letter's edge and fades in towards the
+  middle of its strokes, on top of the letter's colour. On thin or small letters the light from both edges may meet in the middle.
+- **The hole in a letter** such as "O" is outside, so it has the outer glow.
+- **Every Engram has its own inside and its own glows,** outer and inner, with a fill or with only an outline. One Synapse does the same
+  thing to every Engram in it (D72), so a Glia on it gives each of them both.
+- **Overlapping does not change what is inside.** The layers stay as they are, in a Synapse and in a NeuroNode, and their order decides
+  what covers what.
+
+**The reading of Alan's Claude, for Alan to change**
+
+- Each Engram is drawn together with its glows before the next one in front. So the outer glow of the one in front falls on the one
+  behind it, and the one in front covers the glow of the one behind.
+
+**Replaces:** one glow shared by the Engrams of a Synapse that lie on each other, and an inner glow only at the edges of the whole (D70).

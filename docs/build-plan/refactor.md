@@ -230,6 +230,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 ## Open questions
 
+None on the glows (slice 18e) any more: Alan answered both on 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
+
 None on the Grid (slice 24) any more: Alan answered both on 2026-12-28 ([D91](../DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).
 
 Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
@@ -298,7 +300,7 @@ Hand-off notes, newest first:
     takes back 0027.
   - **For a new effect (slice 19):** its place is in `GLIA_GROUPS`. Its box, label and note are in `glia_rows.rs`.
   - **For slice 18e:** the two glows are not equally strong at the same Amount; `STRONGEST_GLOW` in `synapse_step.rs` is the 4 for both. What
-    words get from the inner glow, and what is inside when Engrams lie on each other, wait for Alan.
+    words get from the inner glow, and what is inside when Engrams lie on each other, Alan answered on 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
   - **To check by hand:** both glows at 25%, 62.5% and 100%, and the order on the node, in Selected Node and on a Synapse.
 
 - 2026-12-27, slice 18b built. Krondor approved the sources and the picks. fmt, clippy and all tests pass. Nobody has looked at it in a
@@ -2045,13 +2047,13 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 
 #### 18e. Outer glow outside, inner glow inside: **next**
 
-*Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), point 3.*
+*Alan, 2026-12-27 ([D89](../DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), point 3, and 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).*
 
-**Today:** both are worked out from the pixels drawn. So with only an outline, Glow lights both sides of it, and Inner glow only colours it.
-**Produces:** the outer glow only outside the shape and the inner glow only inside it, with a fill or with only an outline, as D89 says for the outline, a see-through fill, a Line, an open Path and words.
-**Removes or replaces:** Glow on the inside of an outline. The outline taking the inner glow's colour. An inner glow on Lines and open Paths.
-**Must keep working:** A filled shape with only the outer glow looks as it does now. Edge fade, Blur, the shadow and the gradient with each glow. Fade in and Opacity. Drawings that share one glow, and copies. What it costs, or say what it costs now. The ways to play (2.1).
-**Done when:** with only an outline, each glow by itself lights its own side, both together light both, and the outline keeps its colour; a fill at 35% shows no outer glow inside, and its inner glow is as strong as on a solid one; with fill and outline off there is no glow. **To check on screen, in all the ways to play:** against Alan's screenshots, on a shape, a line and words.
+**Today:** both are worked out from the pixels drawn. So with only an outline, Glow lights both sides of it, and Inner glow only colours it. Engrams of one Synapse that lie on each other share one glow.
+**Produces:** the outer glow only outside the shape and the inner glow only inside it, with a fill or with only an outline, as D89 says for the outline, a see-through fill, a Line and an open Path. Words have both, each letter as a filled shape, and the hole in an "O" is outside. Every Engram has its own two glows, also when Engrams of one Synapse overlap, each drawn with its glows before the next one in front (D92).
+**Removes or replaces:** Glow on the inside of an outline. The outline taking the inner glow's colour. An inner glow on Lines and open Paths. One glow shared by the Engrams of a Synapse (D70).
+**Must keep working:** A filled shape with only the outer glow looks as it does now. Edge fade, Blur, the shadow and the gradient with each glow. Fade in and Opacity. The order of the layers. Copies. What it costs, or say what it costs now. The ways to play (2.1).
+**Done when:** with only an outline, each glow by itself lights its own side, both together light both, and the outline keeps its colour; a fill at 35% shows no outer glow inside, and its inner glow is as strong as on a solid one; with fill and outline off there is no glow; each letter of a word has light inwards from its edge, and the hole in an "O" has the outer glow; of two overlapping Engrams in one Synapse each has both glows, and the one in front covers the glow of the one behind. **To check on screen, in all the ways to play:** against Alan's screenshots, on a shape, a line and words.
 **Alan's screenshots** are in `docs/decisions/glow-screenshots-2026-12-27/`: an orange rounded rectangle of 200 × 200 with an outline of 5 on its edge. Glow is yellow, Size 10; Inner glow is blue, Size 25; each at 400% by itself, so 100% on the new scale.
 
 | Screenshot | Today | After this slice |
@@ -2063,8 +2065,14 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 | 5. Fill and outline, Inner glow | The outline is blue too, as part of the band | An orange outline, the band starting at its inside edge. Alan did not list this one; it follows from the outline keeping its colour, a suggestion of Alan's Claude |
 | 6. Outline, Glow | Yellow on both sides | Yellow outside only. With Inner glow on as well, light on both sides again |
 
-**Ask Alan if the plan needs it:** what words get from Inner glow (today it colours small ones altogether; Alan's answers name only the outer glow), and what counts as inside when several Engrams of one Synapse lie on each other (today they are one drawing, D70).
+**Answered by Alan** (2026-12-28, [D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)): words have the inner glow too, and every Engram has its own inside and its own glows. The answers and two pictures of buttons are in [Glow-Answers-2026-12-28.md](../decisions/Glow-Answers-2026-12-28.md).
 **For the plan of this slice:** the pixels of an outline do not say where its inside is. The shape's own area has to be drawn as well, into a picture of its own, for closed shapes without a fill too, also dashed and dotted ones. `Part` in `crates/render/src/layer.rs` already draws parts of a layer apart; `GpuEffects::draw` puts the pictures together.
+**Also for the plan,** as D92 does not say:
+
+- **Cost.** One glow for each Engram costs more than one shared: slice 18a measured 0.26 ms for 100 dots with one glow, 1.2 with 20 different ones and 4.2 with 100. Whether each copy (slice 20) also has its own is to be settled with that in mind.
+- **The shadow.** Today every shadow lies under the glow, and the glow under every drawing. With each Engram drawn with its glows, the place of the shadows has to be said.
+- **Edge fade and Blur** are not in Alan's answer, so they stay on the whole picture (D70), after the glows.
+- **A chain.** A Glia on Synapse 2 works on the drawing of Synapse 1 as one picture (plan 1.4, **(ours)**). Whether its glows go to each Engram in that drawing is not said.
 **Depends on:** 18d.
 
 #### 19. Blend modes, tint, pulse and flicker: todo
