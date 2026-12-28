@@ -491,6 +491,7 @@ fn kinesis_slots(
     let width = (ui.available_width() - labels - UNITS_WIDTH - 2.0 * spacing).max(MIN_FIELD_WIDTH);
     egui::Grid::new("kinesis_slots")
         .num_columns(3)
+        .min_col_width(NO_MIN_COLUMN)
         .show(ui, |ui| {
             for name in names {
                 ui.monospace(name);
@@ -527,7 +528,8 @@ fn glia_slots(ui: &mut Ui, slots: &mut Slots, glia: Option<&Glia>, check: &Synap
     let spacing = ui.spacing().item_spacing.x;
     let labels = widest(ui, names.iter().copied(), egui::TextStyle::Monospace);
     let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
-    egui::Grid::new("glia_slots").num_columns(2).show(ui, |ui| {
+    let grid = egui::Grid::new("glia_slots").num_columns(2);
+    grid.min_col_width(NO_MIN_COLUMN).show(ui, |ui| {
         for name in names {
             ui.monospace(name);
             let mut formula = slots.formula(name).map(str::to_owned);
@@ -595,6 +597,7 @@ fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck)
     let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
     egui::Grid::new("setting_slots")
         .num_columns(2)
+        .min_col_width(NO_MIN_COLUMN)
         .show(ui, |ui| {
             for name in names {
                 ui.monospace(&name);
@@ -610,6 +613,12 @@ fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck)
 
 /// How wide the Fit / Pixels button after a position is.
 const UNITS_WIDTH: f32 = 20.0;
+
+/// For a grid whose formula fields are given the width its other columns leave.
+// WHY: a column is otherwise never narrower than `interact_size`, so one with a short label or the
+// units button made the grid wider than the panel, and a resizable panel widens to fit what it
+// holds: it grew every frame until it filled the window.
+const NO_MIN_COLUMN: f32 = 0.0;
 
 /// What an empty formula field says.
 const KEEPS_ENGRAM: &str = "keeps Engram value";
@@ -792,6 +801,82 @@ mod tests {
         let first = widths[0];
         assert!(widths.iter().all(|&width| width == first), "{widths:?}");
         assert!(first < 400.0, "{widths:?}");
+    }
+
+    /// How wide the right pane is on each of 20 frames, with the whole panel of `synapse` in it.
+    fn widths_with(
+        synapse: &mut Synapse,
+        mut kinesis: Option<Kinesis>,
+        taken: &[String],
+    ) -> Vec<f32> {
+        let (_, check) = crate::synapse_check::build(synapse, &[], &[]);
+        let context = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
+        let tab = Some(EditorTab::Vizlet(VizletId::generate()));
+        let size = VizletSize {
+            width: 400.0,
+            height: 300.0,
+        };
+        let glia = Glia::new("Glia");
+        let mut shell = Shell::default();
+        shell.right_folded = false;
+        let mut panes = PanelWidths::default();
+        let mut widths = Vec::new();
+        for _ in 0..20 {
+            let input = RawInput {
+                screen_rect: Some(screen),
+                ..RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                editor_view::show(ui, tab, &mut shell, &mut panes, |ui, part| {
+                    if part == EditorPart::SelectedNode {
+                        widths.push(ui.max_rect().width());
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            let plugged = (kinesis.as_mut(), Some(&glia));
+                            let status = Status::default();
+                            super::synapse(ui, synapse, plugged, (&check, &status), taken, size);
+                        });
+                    }
+                });
+            });
+            output.textures_delta.clear();
+        }
+        widths
+    }
+
+    #[test]
+    fn a_synapse_never_keeps_widening_the_panel() {
+        let mut moved = Kinesis::new("Kinesis");
+        for name in KINESIS_PROPERTIES {
+            moved.set_in_synapse(name, true);
+        }
+        let taken =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() };
+        let cases = [
+            ("nothing plugged in", None, taken(&[]), None),
+            ("a Kinesis", Some(moved), taken(&[]), None),
+            ("a short property", None, taken(&["Text"]), None),
+            ("a Glia formula", None, taken(&[]), Some(GLIA_PROPERTIES[0])),
+            ("a wrong formula", None, taken(&["Text"]), Some("Text")),
+        ];
+        for (case, kinesis, taken, formula) in cases {
+            let mut synapse = Synapse::new("Sensory");
+            synapse.add_object();
+            synapse.copies.on = true;
+            if let Some(name) = formula {
+                synapse
+                    .slots
+                    .set_formula(name, Some("no_such_name * vizlet_width + 1"));
+            }
+            let widths = widths_with(&mut synapse, kinesis, &taken);
+            // WHY: a long text may widen it once, as the grids settle; it must then stay.
+            let settled = widths[4];
+            assert!(
+                widths[4..].iter().all(|&width| width == settled),
+                "{case}: {widths:?}"
+            );
+            assert!(settled < 400.0, "{case}: {widths:?}");
+        }
     }
 
     #[test]
