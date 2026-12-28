@@ -477,16 +477,21 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Glia's Node
 
-*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) and the glow (slice 18a).*
+*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) the glow (slice 18a), the inner glow, the edge fade and the blurs (slice 18b).*
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
 - **GLOW** (*slice 18a*): Amount (a percentage up to 400%; 0 is no glow), Colour and Size (px). Colour says "as Engram" until one is
   picked in its box, and the button "as Engram" goes back to that. On a Synapse the rows are called Glow, Glow colour and Glow size.
-- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Edge fade comes in slice 18b, Blend mode in 19.
-- **DROP SHADOW** (*slice 15b*): Alpha (a percentage; 0 is no shadow), then, set in under it, Offset X and Offset Y (px) and Colour
-  (a colour box). On a Synapse the rows are called Shadow alpha, Shadow X, Shadow Y and Shadow colour.
+- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid; and Edge fade (px, *slice 18b*), 0 is none. Blend mode comes in slice 19.
+- **INNER GLOW** (*slice 18b*): Amount (a percentage up to 400%; 0 is none), Colour (a colour box, with its alpha) and Size (px). On a
+  Synapse the rows are called Inner glow, Inner glow colour and Inner glow size.
+- **DROP SHADOW** (*slice 15b*): Alpha (a percentage; 0 is no shadow), then, set in under it, Offset X and Offset Y (px), Blur
+  (px, *slice 18b*; 0 is sharp) and Colour (a colour box). On a Synapse the rows are called Shadow alpha, Shadow X, Shadow Y,
+  Shadow blur and Shadow colour.
+- **BLUR** (*slice 18b*): Amount (px; 0 is sharp), for the whole drawing but not its glow and its shadow. On a Synapse the row is
+  called Blur.
 - **GRADIENT** (*slice 17b*): Amount (a percentage; 0 is no gradient), the bar with its stops, Type (Linear, Radial) and Angle in degrees. A
   click on the bar adds a stop; a stop is dragged to move it, dragged down off the bar to remove it, and clicked to pick its
   colour. The start and the end stay. One In Synapse switch at the top
@@ -609,7 +614,7 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 **How it is built** (Refactor 7c, plan approved by Krondor, 2026-12-26; all **(ours)**, so Alan can change it):
 
 - **Every colour box opens it:** fill, outline, the stops of a Glia's gradient, the colour picked on a Synapse's colour row, a capture
-  window's background, and the Glia's glow colour (*slice 18a*) and shadow colour (*slice 15b*), on its node, in Selected Node and on
+  window's background, and the Glia's glow colour (*slice 18a*), inner glow colour (*slice 18b*) and shadow colour (*slice 15b*), on its node, in Selected Node and on
   their Synapse rows.
 - **Nothing changes until OK.** The Vizlet is not changed while a colour is dialled; the dialog shows the new colour over
   the one it had. Escape and a click beside the dialog are Cancel. OK is one step of Undo.
@@ -622,7 +627,7 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
   hex field takes `#RRGGBB`, with or without `#`.
 - **Alpha:** where a colour has its own alpha box (fill and outline, slice 4, and the capture background, which is opaque),
   the picker leaves the alpha alone and saves colours to the palette without one. A colour with no alpha box (the stops of a
-  Glia's gradient, and its glow) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`. The Glia's shadow colour has
+  Glia's gradient, its glow and its inner glow) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`. The Glia's shadow colour has
   Alpha as its box (*slice 15b*), so the picker leaves its alpha alone.
 - A grey or black keeps the hue that was dialled, so the wheel's marker does not jump.
 

@@ -219,10 +219,12 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/runtime.rs`, `vizlet_picture.rs` | `Runtime::play_again`, `hide`, `is_hidden`; `Picture::hide` | 25c |
 | `crates/starvizion/src/input_sources.rs`, `devices.rs`, `graph_editor.rs`, `synapse_rows.rs`, `pieces.rs` | `show_with_signals`, `DraggedInput::Signal`; `node_of`; `drop_input` for a Signal, `drop_formula`; `put_piece`; `button`, moved from `canvas_row.rs` | 25c |
 | `crates/model/src/glia.rs`, `database/upgrades/0025__glia_glow.sql` | `Glia::glow`, `glow_colour` (`None` is the drawing's own), `glow_size`; `FIELD_GLOW`, `FIELD_GLOW_COLOUR`, `FIELD_GLOW_SIZE`; `Section::Glow`. The glow and edge fields of `Look` and `Slots::glow` went | 18a |
-| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `begin`, `end`, `split`: which shapes glow; `GpuEffects`: the glow on the graphics card, OpenGL. `Effects` in `own_window.rs` makes it when something first glows | 18a |
+| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `begin`, `end`, `split`: which shapes have soft effects; `GpuEffects`: those effects on the graphics card, OpenGL; `needs_edges`: which need more pictures. `Effects` in `own_window.rs` makes it when something first has any | 18a, 18b |
 | `crates/render/src/layer.rs` | `Part`, `paint_part`: a layer's shadow and its drawing apart | 18a |
-| `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `glia_glow`; `Glow`, `DrawnEngram::glow`, `Picture::glows`, `Picture::runs`: the drawings that share a glow | 18a |
+| `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `glia_soft_effects`, `nearest_soft_effects`; `SoftEffects` with `Glow`, `InnerGlow` and `Soft`, `DrawnEngram::soft`, `Picture::soft`, `Picture::runs`: the drawings that share them | 18a, 18b |
 | `crates/starvizion/src/glia_rows.rs` | `GliaRows::glow`; `alpha`: where a colour row's alpha is set | 18a |
+| `crates/model/src/glia.rs`, `database/upgrades/0026__glia_soft_effects.sql` | `Glia::edge_fade`, `inner_glow` with its colour and size, `shadow_blur`, `blur` and their `FIELD_` names; `Section::InnerGlow`, `Section::Blur` | 18b |
+| `crates/starvizion/src/glia_rows.rs` | `GliaRows::inner_glow`, `GliaRows::blur`; `SOFT_SIZES` | 18b |
 
 ## Open questions
 
@@ -271,6 +273,31 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 18b built. Krondor approved the sources and the picks. fmt, clippy and all tests pass. Nobody has looked at it in a
+  Vizlet's window; Krondor asks Alan to test it on Windows and in VR.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0026__glia_soft_effects.sql`), and an older build cannot open it
+    after that.
+  - Decided: "How the inner glow, the edge fade and the blurs are built" under [D70](../DECISIONS.md#d70-glia-effects), all **(ours)** for Alan to
+    change; `ui-layout.md` follows it.
+  - **Changed while building:** the plan was to measure the inner glow as the edge fade is. On words that lit only the ends of the
+    strokes, so Krondor picked the trial's way, corrected for how solid the drawing is.
+  - "Done when", by tests: Signals drive all of them, the chain, and a shadow's blur goes with the shadow (`runtime.rs`); the node's boxes and the
+    Synapse's rows (`glia_node.rs`); a shadow and its drawing are marked apart (`vizlet_windows.rs`). On Krondor's Linux machine
+    (NVIDIA RTX 3090), off screen, tests read the pixels of a square, a line and words, solid and see-through. They are `#[ignore]`d as they
+    need a graphics card: `cargo test --release -p starvizion gpu_effects -- --ignored --nocapture --test-threads=1`.
+  - "Must keep working": the glow's own pixel test passes unchanged, and it costs what it did. A window without effects is still not split.
+  - **What it costs** there, no game running, one frame of 100 dots at 300 × 300, effects of 8 px, as one picture / as 20: inner glow 0.25 / 1.4
+    ms, edge fade 0.29 / 1.7, blur 0.24 / 1.2, all of them with a glow 0.47 / 2.8. At 1920 × 1080 all four are 1.3 / 3.5.
+  - **Known limit:** at a large size an edge fade takes off the ends of a letter's strokes, and an inner glow colours small words altogether.
+  - **Known limit:** a blur is cut off at the window's edge, as a glow is.
+  - **For slice 18c:** the shaders are in `gpu_effects.rs`; `Picture::runs` and `SoftEffects::of_shadows` / `of_drawings` say what to draw in which order.
+    The preview's note is in `synapse_preview.rs`. A shadow is shown sharp there and on cards until then.
+  - **For slice 19:** the tint comes before the inner glow in the mockup, and the glow is then the tinted drawing's.
+  - **Still open from the trial:** Alan's word that Blur and Edge fade were seen on Windows, and the cost with Elite Dangerous running.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), over a game, click-through and in OBS: each of the four on a shape, a line and
+    text, small and large, with no box or dark edge; with a glow, a gradient, Opacity at 50% and Fade in; a blurred shadow behind text; a
+    Vizlet made before, whose shadow is still sharp; the window resized. In the headset (Alan).
 
 - 2026-12-27, slice 18a built. Krondor approved the sources, the picks, the split of 18 into 18a, 18b and 18c, and a second module with
   `unsafe` OpenGL code (D47). fmt, clippy and all tests pass. Nobody has looked at it on a screen.
@@ -1956,7 +1983,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** a glow looks right on a shape, a line and text, one with no colour of its own takes the Engram's colour, and a Signal can drive it. **To check on screen, in all the ways to play:** a glow without a box or an edge around it.
 **Depends on:** 15, 16.
 
-#### 18b. Inner glow, blur, edge fade and shadow blur: **next**
+#### 18b. Inner glow, blur, edge fade and shadow blur: **built** 2026-12-27, to be checked by hand
 
 *To the same rule: each works by its value, 0 is off.*
 
@@ -1966,7 +1993,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** each looks right on a shape, a line and text, and a Signal can drive it. **To check on screen, in all the ways to play:** a blur and a faded edge look right, without a box or an edge around them.
 **Depends on:** 18a.
 
-#### 18c. The effects in the preview and on Library cards: todo
+#### 18c. The effects in the preview and on Library cards: **next**
 
 **Produces:** what 18a and 18b draw, also in the Synapse editor's preview and on Library cards. The main window is wgpu on Linux and OpenGL on Windows ([D32](../DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)), so `gpu_effects.rs` cannot simply be used there.
 **Removes or replaces:** The preview's note that the glow shows in the Vizlet's window.

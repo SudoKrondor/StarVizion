@@ -781,7 +781,9 @@ fn a_new_glia_opens_with_every_group_folded() {
     assert!(folded.iter().eq([
         &Section::Glow,
         &Section::Blending,
+        &Section::InnerGlow,
         &Section::Shadow,
+        &Section::Blur,
         &Section::Gradient
     ]));
 }

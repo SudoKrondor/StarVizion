@@ -67,6 +67,10 @@ This is a fast card with no game running. The numbers from Alan's computer, with
 - A drawing without an effect does not need the extra picture. The trial uses it for all, so the row "None" above is not
   what the app costs today.
 
+- *Slice 18b, 2026-12-27:* the app blurs last, as the mockup does, and takes the glow from the sharp drawing; the trial blurs first. The
+  trial's inner glow lights a see-through drawing all over; the app's measures how solid the drawing is, so it does not
+  ([D70](DECISIONS.md#d70-glia-effects)).
+
 ## To check on screen
 
 Look for a box, a dark or a hard edge, a window that stops moving, and a game that stutters. Try 1 and 10 windows.

@@ -1,5 +1,5 @@
-//! A Glia's node (D70): its piece at the top right, then its groups GLOW, OPACITY AND BLENDING, DROP
-//! SHADOW and GRADIENT, which fold. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
+//! A Glia's node (D70): its piece at the top right, then its groups GLOW, OPACITY AND BLENDING, INNER
+//! GLOW, DROP SHADOW, BLUR and GRADIENT, which fold. The rows are the Selected Node panel's (`glia_rows.rs`), and a change goes into the library
 //! at once. Also what happens to a Glia dropped where it does not go; one dropped on a Synapse that
 //! has one asks [`SecondOne`](super::second_one::SecondOne).
 //!
@@ -67,7 +67,9 @@ impl Viewer<'_> {
         for section in [
             Section::Glow,
             Section::Blending,
+            Section::InnerGlow,
             Section::Shadow,
+            Section::Blur,
             Section::Gradient,
         ] {
             let folded = (self.graph.node(node)).is_some_and(|node| node.folded.contains(&section));
@@ -81,7 +83,9 @@ impl Viewer<'_> {
             }
             match section {
                 Section::Glow => rows.glow(ui, glia),
+                Section::InnerGlow => rows.inner_glow(ui, glia),
                 Section::Shadow => rows.shadow(ui, glia),
+                Section::Blur => rows.blur(ui, glia),
                 Section::Gradient => rows.gradient(ui, glia),
                 _ => rows.blending(ui, glia),
             }
@@ -465,6 +469,38 @@ mod tests {
         plugged.click(ids::glow_as_drawn(&first, Place::Node));
         assert_eq!(plugged.glia(plugged.first).glow_colour, None);
         assert_eq!(shown(&plugged), orange);
+    }
+
+    #[test]
+    fn the_inner_glow_the_fade_and_the_blurs_are_typed_on_the_node_and_their_rows_say_what_they_are()
+     {
+        let mut plugged = Plugged::new();
+        let first = plugged.first;
+        let graph = &mut plugged.bench.document.vizlet.graph;
+        for section in [Section::Glow, Section::InnerGlow, Section::Blur] {
+            graph.toggle_section(first, section).unwrap();
+        }
+        for _ in 0..4 {
+            plugged.bench.frame(Vec::new());
+        }
+        for (field, typed, value, label) in [
+            ("EdgeFade", "6", 6.0, "Edge fade"),
+            ("InnerGlow", "150", 1.5, "Inner glow"),
+            ("InnerGlowSize", "250", 100.0, "Inner glow size"),
+            ("ShadowBlur", "9", 9.0, "Shadow blur"),
+            ("Blur", "3", 3.0, "Blur"),
+        ] {
+            let glia = plugged.glia(first);
+            plugged.click(ids::number(&glia, Place::Node, field));
+            plugged.bench.type_text(typed);
+            plugged.bench.press(Key::Enter);
+            plugged.bench.frame(Vec::new());
+            assert_eq!(plugged.glia(first).value(field), Some(value), "{field}");
+            plugged.click(ids::switch(&glia, Place::Node, field));
+            let row = plugged.row(field).unwrap();
+            assert_eq!(row.label, label);
+            assert_eq!(row.on_node.unwrap().value, NodeValue::Number(value));
+        }
     }
 
     /// A bench with the first Glia's GRADIENT open and nothing else on it.

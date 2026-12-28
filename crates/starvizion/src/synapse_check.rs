@@ -8,11 +8,11 @@ use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
-    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT,
-    FIELD_VISIBLE, GLIA_PROPERTIES, Glia, GradientProperty, KINESIS_PROPERTIES, Kinesis,
-    LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, Rgba, SettingValue, Slots, Synapse, ValueType,
-    is_glia_property, list_options,
+    FIELD_GLOW_COLOUR, FIELD_INNER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE,
+    FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES, Glia, GradientProperty,
+    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, Rgba, SettingValue,
+    Slots, Synapse, ValueType, is_glia_property, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -226,7 +226,13 @@ pub fn engram_fields<'a>(
     });
     let of_glia = plugged.glia.map(|_| GLIA_PROPERTIES.map(FieldKind::Glia));
     let of_glia = of_glia.into_iter().flatten().map(|kind| {
-        let value_type = if [FIELD_GLOW_COLOUR, FIELD_SHADOW_COLOUR].contains(&kind.name()) {
+        let value_type = if [
+            FIELD_GLOW_COLOUR,
+            FIELD_INNER_GLOW_COLOUR,
+            FIELD_SHADOW_COLOUR,
+        ]
+        .contains(&kind.name())
+        {
             Color
         } else {
             Number

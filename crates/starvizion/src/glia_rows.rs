@@ -1,6 +1,7 @@
-//! The rows a Glia's own values are edited in (D70): its groups GLOW (slice 18a), OPACITY AND BLENDING,
-//! with Opacity only (slice 15a), DROP SHADOW (slice 15b) and GRADIENT (slices 17b and 17c). Its node on the graph and the Selected Node panel
-//! both draw these. Each edits the Glia it is given in place.
+//! The rows a Glia's own values are edited in (D70): its groups GLOW (slice 18a), OPACITY AND BLENDING
+//! (slice 15a, its Edge fade 18b), INNER GLOW (slice 18b), DROP SHADOW (slice 15b, its Blur 18b), BLUR
+//! (slice 18b) and GRADIENT (slices 17b and 17c). Its node on the graph and the Selected Node panel both
+//! draw these. Each edits the Glia it is given in place.
 //!
 //! An effect works by its value, 0 being off (100% for Opacity), and is never grey (D88). An In
 //! Synapse switch only makes a value a row in the Synapse, which shows it in the same box
@@ -10,9 +11,11 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Id, RichText, Sense, Ui};
 use starvizion_model::{
-    FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE, FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT,
-    FIELD_GRADIENT_ANGLE, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X,
-    FIELD_SHADOW_Y, Glia, GradientKind, GradientProperty, Rgba, Section, StopAt, is_glia_property,
+    FIELD_BLUR, FIELD_EDGE_FADE, FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE, FIELD_GRADIENT,
+    FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR,
+    FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, Glia, GradientKind, GradientProperty,
+    Rgba, Section, StopAt, is_glia_property,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -21,26 +24,49 @@ use crate::gradient_bar::{self, Editing};
 use crate::number_box::{self, Numbers};
 
 const GLOW: [&str; 3] = [FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE];
-const BLENDING: [&str; 1] = [FIELD_OPACITY];
-const SHADOW: [&str; 4] = [
+const BLENDING: [&str; 2] = [FIELD_OPACITY, FIELD_EDGE_FADE];
+const INNER_GLOW: [&str; 3] = [
+    FIELD_INNER_GLOW,
+    FIELD_INNER_GLOW_COLOUR,
+    FIELD_INNER_GLOW_SIZE,
+];
+const SHADOW: [&str; 5] = [
     FIELD_SHADOW_ALPHA,
     FIELD_SHADOW_X,
     FIELD_SHADOW_Y,
+    FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR,
 ];
+
+const BLUR: [&str; 1] = [FIELD_BLUR];
 
 /// The lines of an effect's second values, set in under it.
-const SECOND_VALUES: [&str; 5] = [
+const SECOND_VALUES: [&str; 8] = [
     FIELD_GLOW_COLOUR,
     FIELD_GLOW_SIZE,
+    FIELD_INNER_GLOW_COLOUR,
+    FIELD_INNER_GLOW_SIZE,
     FIELD_SHADOW_X,
     FIELD_SHADOW_Y,
+    FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR,
 ];
 
-/// How strong a glow may be, and how far it may reach in logical pixels.
+/// The values in logical pixels, which say so after their box.
+const IN_PIXELS: [&str; 7] = [
+    FIELD_GLOW_SIZE,
+    FIELD_EDGE_FADE,
+    FIELD_INNER_GLOW_SIZE,
+    FIELD_SHADOW_X,
+    FIELD_SHADOW_Y,
+    FIELD_SHADOW_BLUR,
+    FIELD_BLUR,
+];
+
+/// How strong a glow may be, also the inner one.
 pub const GLOW_AMOUNTS: RangeInclusive<f64> = 0.0..=4.0;
-pub const GLOW_SIZES: RangeInclusive<f64> = 0.0..=100.0;
+/// How far a glow, a fade or a blur may reach, in logical pixels.
+pub const SOFT_SIZES: RangeInclusive<f64> = 0.0..=100.0;
 
 /// How far a shadow's box lets it fall, either way, in logical pixels: as far as an Engram's did.
 const FURTHEST: f64 = 100.0;
@@ -68,13 +94,29 @@ impl GliaRows {
         self.group(ui, glia, Section::Glow, &GLOW, note);
     }
 
-    /// How see-through the drawing is.
+    /// How see-through the drawing is, and how soft its edges are.
     pub fn blending(&self, ui: &mut Ui, glia: &mut Glia) {
-        let note = "100% is solid. In a chain of Synapses the opacities of their Glias multiply.";
+        let note = "100% is solid. In a chain of Synapses the opacities of their Glias multiply. Edge \
+                    fade softens the edges inwards, in pixels, 0 is off; the one of the Glia nearest \
+                    the NeuroNode counts.";
         self.group(ui, glia, Section::Blending, &BLENDING, note);
     }
 
-    /// The drop shadow: how dark, how far it falls and its colour.
+    /// The light along the inside of the edges: how strong, its colour and how far it reaches in.
+    pub fn inner_glow(&self, ui: &mut Ui, glia: &mut Glia) {
+        let note = "Light along the inside of the edge; size in pixels. Amount 0 is off. In a chain \
+                    of Synapses the Glia nearest the NeuroNode counts.";
+        self.group(ui, glia, Section::InnerGlow, &INNER_GLOW, note);
+    }
+
+    /// How blurred the whole drawing is.
+    pub fn blur(&self, ui: &mut Ui, glia: &mut Glia) {
+        let note = "Blurs the whole drawing, in pixels, but not its glow and its shadow. 0 is off. In \
+                    a chain of Synapses the Glia nearest the NeuroNode counts.";
+        self.group(ui, glia, Section::Blur, &BLUR, note);
+    }
+
+    /// The drop shadow: how dark, how far it falls, how blurred it is and its colour.
     pub fn shadow(&self, ui: &mut Ui, glia: &mut Glia) {
         let note = "A copy behind the drawing, offset in pixels (Y down). Alpha 0 is off. In a \
                     chain of Synapses the Glia nearest the NeuroNode counts.";
@@ -171,9 +213,9 @@ impl GliaRows {
             } else if let Some(value) = glia.value_mut(field) {
                 number_box::show(ui, self.id.with(field), value, &numbers(field), None);
             } else if let Some(colour) = glia.colour_mut(field) {
-                colour_picker::button(ui, colour, Alpha::OwnBox);
+                colour_picker::button(ui, colour, alpha(field));
             }
-            if matches!(field, FIELD_GLOW_SIZE | FIELD_SHADOW_X | FIELD_SHADOW_Y) {
+            if IN_PIXELS.contains(&field) {
                 ui.weak(RichText::new("px").small());
             }
         });
@@ -204,9 +246,10 @@ fn glow_colour(ui: &mut Ui, back: Id, colour: &mut Option<Rgba>) {
     }
 }
 
-/// Where the alpha of the colour `field` of a Synapse's row is set: a glow's has no box of its own.
+/// Where the alpha of the colour `field` of a Synapse's row is set: a glow's has no box of its own, nor
+/// has the inner one's.
 pub fn alpha(field: &str) -> Alpha {
-    if field == FIELD_GLOW_COLOUR {
+    if matches!(field, FIELD_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR) {
         Alpha::Picked
     } else {
         Alpha::OwnBox
@@ -239,7 +282,9 @@ pub fn has_rows(glia: &Glia, section: Section) -> bool {
     match section {
         Section::Glow => GLOW.iter().any(|field| glia.in_synapse(field)),
         Section::Blending => BLENDING.iter().any(|field| glia.in_synapse(field)),
+        Section::InnerGlow => INNER_GLOW.iter().any(|field| glia.in_synapse(field)),
         Section::Shadow => SHADOW.iter().any(|field| glia.in_synapse(field)),
+        Section::Blur => BLUR.iter().any(|field| glia.in_synapse(field)),
         Section::Gradient => glia.in_synapse(FIELD_GRADIENT),
         _ => false,
     }
@@ -253,10 +298,10 @@ pub fn numbers(field: &str) -> Numbers {
         return Numbers::percent(0.01..=0.99);
     }
     match field {
-        FIELD_GLOW => Numbers::percent(GLOW_AMOUNTS),
-        FIELD_GLOW_SIZE => Numbers::within(GLOW_SIZES),
+        FIELD_GLOW | FIELD_INNER_GLOW => Numbers::percent(GLOW_AMOUNTS),
         FIELD_GRADIENT_ANGLE => Numbers::within(-360.0..=360.0),
         FIELD_SHADOW_X | FIELD_SHADOW_Y => Numbers::within(-FURTHEST..=FURTHEST),
+        _ if IN_PIXELS.contains(&field) => Numbers::within(SOFT_SIZES),
         _ => Numbers::percent(0.0..=1.0),
     }
 }
@@ -267,12 +312,14 @@ pub fn label(field: &str) -> String {
         return gradient_label(part);
     }
     match field {
-        FIELD_GLOW => "Amount",
-        FIELD_GLOW_SIZE => "Size",
+        FIELD_GLOW | FIELD_INNER_GLOW | FIELD_BLUR => "Amount",
+        FIELD_GLOW_SIZE | FIELD_INNER_GLOW_SIZE => "Size",
+        FIELD_EDGE_FADE => "Edge fade",
+        FIELD_SHADOW_BLUR => "Blur",
         FIELD_SHADOW_ALPHA => "Alpha",
         FIELD_SHADOW_X => "Offset X",
         FIELD_SHADOW_Y => "Offset Y",
-        FIELD_GLOW_COLOUR | FIELD_SHADOW_COLOUR => "Colour",
+        FIELD_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR | FIELD_SHADOW_COLOUR => "Colour",
         _ => field,
     }
     .to_owned()
@@ -299,6 +346,11 @@ pub fn row_label(field: &str) -> String {
     match field {
         FIELD_GLOW_COLOUR => "Glow colour",
         FIELD_GLOW_SIZE => "Glow size",
+        FIELD_EDGE_FADE => "Edge fade",
+        FIELD_INNER_GLOW => "Inner glow",
+        FIELD_INNER_GLOW_COLOUR => "Inner glow colour",
+        FIELD_INNER_GLOW_SIZE => "Inner glow size",
+        FIELD_SHADOW_BLUR => "Shadow blur",
         FIELD_SHADOW_ALPHA => "Shadow alpha",
         FIELD_SHADOW_X => "Shadow X",
         FIELD_SHADOW_Y => "Shadow Y",

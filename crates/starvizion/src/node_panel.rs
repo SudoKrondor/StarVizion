@@ -204,7 +204,7 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
         rows.visible(ui, engram);
     });
     ui.weak(
-        "A glow, a drop shadow and a gradient are on the Glia of a Synapse the Engram is plugged into.",
+        "A glow, a blur, a drop shadow and a gradient are on the Glia of a Synapse the Engram is plugged into.",
     );
 }
 
@@ -216,7 +216,9 @@ pub fn glia(ui: &mut Ui, glia: &mut Glia, used_by: &[String]) {
     let rows = GliaRows::new(glia, Place::Panel);
     section(ui, "GLOW", |ui| rows.glow(ui, glia));
     section(ui, "OPACITY AND BLENDING", |ui| rows.blending(ui, glia));
+    section(ui, "INNER GLOW", |ui| rows.inner_glow(ui, glia));
     section(ui, "DROP SHADOW", |ui| rows.shadow(ui, glia));
+    section(ui, "BLUR", |ui| rows.blur(ui, glia));
     section(ui, "GRADIENT", |ui| rows.gradient(ui, glia));
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {

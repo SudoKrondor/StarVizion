@@ -108,8 +108,12 @@ pub enum Section {
     Glow,
     /// A Glia's OPACITY AND BLENDING.
     Blending,
+    /// A Glia's INNER GLOW.
+    InnerGlow,
     /// A Glia's DROP SHADOW.
     Shadow,
+    /// A Glia's BLUR.
+    Blur,
     /// A Glia's GRADIENT, and a Synapse's group of its rows, both folded at the start.
     Gradient,
     /// A device's AXES.
@@ -264,7 +268,9 @@ impl Graph {
             NodeKind::Glia(_) => BTreeSet::from([
                 Section::Glow,
                 Section::Blending,
+                Section::InnerGlow,
                 Section::Shadow,
+                Section::Blur,
                 Section::Gradient,
             ]),
             _ => BTreeSet::new(),

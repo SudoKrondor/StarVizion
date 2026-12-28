@@ -158,6 +158,12 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     glia.glow_colour = Some(Rgba::opaque(0x65, 0x43, 0x21));
     glia.glow_size = 12.5;
     glia.opacity = 0.375;
+    glia.edge_fade = 3.25;
+    glia.inner_glow = 0.75;
+    glia.inner_glow_colour = Rgba::opaque(0x24, 0x68, 0xAC);
+    glia.inner_glow_size = 6.5;
+    glia.shadow_blur = 9.5;
+    glia.blur = 1.75;
     glia.shadow_alpha = 0.25;
     glia.shadow_x = -3.5;
     glia.shadow_y = 7.0;
@@ -452,9 +458,17 @@ const BEFORE_LOCK: &str = "
     DELETE FROM upgrades WHERE name = '0020__size_lock';
 ";
 
-/// Takes back what the scripts for the Glia's gradient and its glow did to the tables; the Glias saved have
-/// no glow.
+/// Takes back what the scripts for the Glia's gradient, its glow and its soft effects did to the tables; the
+/// Glias saved have no glow and no soft effects.
 const BEFORE_GRADIENT: &str = "
+    DELETE FROM folded_sections WHERE section IN ('inner_glow', 'blur');
+    ALTER TABLE glias DROP COLUMN edge_fade;
+    ALTER TABLE glias DROP COLUMN inner_glow;
+    ALTER TABLE glias DROP COLUMN inner_glow_colour;
+    ALTER TABLE glias DROP COLUMN inner_glow_size;
+    ALTER TABLE glias DROP COLUMN shadow_blur;
+    ALTER TABLE glias DROP COLUMN blur;
+    DELETE FROM upgrades WHERE name = '0026__glia_soft_effects';
     DELETE FROM folded_sections WHERE section = 'glow';
     ALTER TABLE glias DROP COLUMN glow;
     ALTER TABLE glias DROP COLUMN glow_colour;
@@ -850,6 +864,7 @@ fn an_engrams_gradient_and_glow_of_layout_22_go_and_a_glia_gets_the_starting_one
     let glia = &mut whole.glias[0];
     glia.gradient = Gradient::new();
     (glia.glow, glia.glow_colour, glia.glow_size) = (0.0, None, 8.0);
+    without_soft_effects(glia);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
@@ -863,6 +878,13 @@ fn an_engrams_gradient_and_glow_of_layout_22_go_and_a_glia_gets_the_starting_one
     drop(connection);
 
     assert_eq!(read(&path, &whole), whole);
+}
+
+/// Gives `glia` what one made before layout 26 gets: no soft effects, and a shadow as sharp as it was.
+fn without_soft_effects(glia: &mut Glia) {
+    (glia.edge_fade, glia.blur, glia.shadow_blur) = (0.0, 0.0, 0.0);
+    (glia.inner_glow, glia.inner_glow_size) = (0.0, 4.0);
+    glia.inner_glow_colour = Rgba::WHITE;
 }
 
 /// Layout 23: a stop of a gradient had no number, and a Synapse had no group for one.

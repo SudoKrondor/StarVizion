@@ -334,21 +334,29 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         None => Face::bundled(font),
     };
     let mut lines_go_by = false;
-    for (glow, layers) in frame.picture.runs() {
+    for (soft, layers) in frame.picture.runs() {
         let mut draw = |part| {
             for layer in layers {
                 lines_go_by |= starvizion_render::paint_part(painter, layer, part, &face_of);
             }
         };
-        let Some(glow) = glow else {
+        let Some(soft) = soft else {
             draw(Part::Whole);
             continue;
         };
         // WHY: every shadow is under the glow, which is under every drawing (D70).
-        draw(Part::Shadow);
-        painter.add(gpu_effects::begin(whole_window, glow));
-        draw(Part::Drawing);
-        painter.add(gpu_effects::end(whole_window));
+        for (part, soft) in [
+            (Part::Shadow, soft.of_shadows()),
+            (Part::Drawing, soft.of_drawings()),
+        ] {
+            let Some(soft) = soft else {
+                draw(part);
+                continue;
+            };
+            painter.add(gpu_effects::begin(whole_window, soft));
+            draw(part);
+            painter.add(gpu_effects::end(whole_window));
+        }
     }
     shared.report_lines(lines_go_by);
     let response = ui.interact(
@@ -425,6 +433,47 @@ mod tests {
 
         assert_eq!(shared.readout().frames, 1);
         assert_eq!(lock(&shared.frames).len(), 1, "the old frame was dropped");
+    }
+
+    #[test]
+    fn a_blurred_shadow_is_drawn_apart_from_its_drawing_and_before_it() {
+        use crate::vizlet_picture::{Soft, SoftEffects, of_engram, shadow};
+        use starvizion_model::{Engram, Look, Preset, Rgba, SynapseId};
+
+        let look = Look::solid(Rgba::WHITE);
+        let engram = Engram::new("Dot", Preset::named("Circle").unwrap(), look);
+        let (mut picture, _) = of_engram(&engram);
+        picture.layers[0].shadow = Some(shadow(2.0, 2.0, Rgba::BLACK, 1.0));
+        let from = SynapseId::generate();
+        let [shadow_blur, blur] = [6.0, 3.0].map(|size| Some(Soft { from, size }));
+        let soft_of_window = |picture: Picture| {
+            let shared = Shared::default();
+            let locked = false;
+            *lock(&shared.frame) = Some(Frame { picture, locked });
+            let context = egui::Context::default();
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| draw(ui, &shared));
+            output.textures_delta.clear();
+            let primitives = context.tessellate(output.shapes, 1.0);
+            gpu_effects::split(&primitives).map(|runs| {
+                let marked = runs.iter().filter_map(|(soft, _)| *soft);
+                marked.map(|soft| soft.blur).collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(soft_of_window(picture.clone()), None, "nothing soft");
+
+        let sharp = SoftEffects {
+            blur,
+            ..SoftEffects::NONE
+        };
+        picture.soft = vec![(0..1, sharp)];
+        assert_eq!(soft_of_window(picture.clone()), Some(vec![blur]));
+
+        let both = SoftEffects {
+            shadow_blur,
+            ..sharp
+        };
+        picture.soft = vec![(0..1, both)];
+        assert_eq!(soft_of_window(picture), Some(vec![shadow_blur, blur]));
     }
 
     fn window() -> starvizion_model::WindowSettings {

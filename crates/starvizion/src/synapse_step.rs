@@ -9,10 +9,12 @@ use std::ops::RangeInclusive;
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE, FIELD_GRADIENT,
-    FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    FIELD_SLIDE_FROM, Glia, Gradient, GradientKind, GradientProperty, Kinesis, PluginNode, Rgba,
-    SettingValue, Shape, Signal, SlideFrom, Synapse, SynapseId, Text,
+    Engram, FIELD_BLUR, FIELD_CANVAS, FIELD_EDGE_FADE, FIELD_GLOW, FIELD_GLOW_COLOUR,
+    FIELD_GLOW_SIZE, FIELD_GRADIENT, FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR,
+    FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Gradient,
+    GradientKind, GradientProperty, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal,
+    SlideFrom, Synapse, SynapseId, Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -31,7 +33,7 @@ use crate::signal_table::{OnPort, SignalTable, TriedSignals};
 use crate::synapse_check::{
     self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
 };
-use crate::vizlet_picture::{self, DrawnEngram, Glow};
+use crate::vizlet_picture::{self, DrawnEngram, Glow, InnerGlow, Soft, SoftEffects};
 
 /// What inputs read: the devices' Signals and the plugins, as they are now.
 #[derive(Debug, Clone, Copy)]
@@ -390,27 +392,32 @@ impl Step {
                     _ => None,
                 }
             };
+            let own_shadow =
+                (plugged.glia).and_then(|glia| glia_shadow(glia, driven, driven_colour));
             let shadow = match plugged.glia {
                 Some(glia) => {
                     // WHY: a shadow that is In Synapse is this Synapse's, also at 0 (D88).
                     let through = incoming
                         .shadow
                         .filter(|_| !glia.in_synapse(FIELD_SHADOW_ALPHA));
-                    glia_shadow(glia, driven, driven_colour).or(through)
+                    own_shadow.or(through)
                 }
                 None => incoming.shadow,
             };
             changed |= assign(&mut out.shadow, shadow);
-            let glow = match plugged.glia {
-                Some(glia) => {
-                    // WHY: a glow that is In Synapse is this Synapse's, also at 0 (D88).
-                    let through = incoming.glow.filter(|_| !glia.in_synapse(FIELD_GLOW));
-                    let from = self.synapse.id();
-                    glia_glow(glia, from, driven, driven_colour).or(through)
+            let soft = plugged.glia.map_or(incoming.soft, |glia| {
+                let mut own = glia_soft_effects(glia, self.synapse.id(), driven, driven_colour);
+                if own_shadow.is_none() {
+                    own.shadow_blur = None;
                 }
-                None => incoming.glow,
-            };
-            changed |= assign(&mut out.glow, glow);
+                let mut soft = nearest_soft_effects(glia, own, incoming.soft);
+                // WHY: a shadow's blur goes with it, also when it has none (D88).
+                if own_shadow.is_some() {
+                    soft.shadow_blur = own.shadow_blur;
+                }
+                soft
+            });
+            changed |= assign(&mut out.soft, soft);
             let parts = values.clone().filter_map(|(field, value)| match field {
                 FieldKind::Gradient(part, _) => Some((*part, value?)),
                 _ => None,
@@ -845,29 +852,62 @@ fn glia_shadow(
     Some(vizlet_picture::shadow(x, y, colour, alpha))
 }
 
-/// The glow `glia` gives the drawings of the Synapse `from`, its values as [`glia_shadow`] takes them. A
-/// driven amount and size are kept within what their boxes take. `None` with an amount of 0.
-fn glia_glow(
+/// The soft effects `own`, given by `glia`, and for each it does not have the one that came in.
+fn nearest_soft_effects(glia: &Glia, own: SoftEffects, incoming: SoftEffects) -> SoftEffects {
+    // WHY: an effect that is In Synapse is this Synapse's, also at 0 (D88).
+    fn nearest<T>(glia: &Glia, name: &str, own: Option<T>, incoming: Option<T>) -> Option<T> {
+        own.or(incoming.filter(|_| !glia.in_synapse(name)))
+    }
+    SoftEffects {
+        glow: nearest(glia, FIELD_GLOW, own.glow, incoming.glow),
+        inner_glow: nearest(glia, FIELD_INNER_GLOW, own.inner_glow, incoming.inner_glow),
+        edge_fade: nearest(glia, FIELD_EDGE_FADE, own.edge_fade, incoming.edge_fade),
+        blur: nearest(glia, FIELD_BLUR, own.blur, incoming.blur),
+        shadow_blur: nearest(
+            glia,
+            FIELD_SHADOW_ALPHA,
+            own.shadow_blur,
+            incoming.shadow_blur,
+        ),
+    }
+}
+
+/// The soft effects `glia` gives the drawings of the Synapse `from`, its values as [`glia_shadow`] takes them. A
+/// driven amount and size are kept within what their boxes take. One at 0 is `None`.
+fn glia_soft_effects(
     glia: &Glia,
     from: SynapseId,
     driven: impl Fn(&str) -> Option<f64>,
     driven_colour: impl Fn(&str) -> Option<Rgba>,
-) -> Option<Glow> {
+) -> SoftEffects {
     // WHY: an axis goes below 0, and a runaway size would cost the game its frames.
-    let within = |name, range: RangeInclusive<f64>| {
-        driven(name).map(|value| value.clamp(*range.start(), *range.end()))
+    let above_0 = |name, on_glia: f64, range: RangeInclusive<f64>| {
+        let value = driven(name).map_or(on_glia, |value| value.clamp(*range.start(), *range.end()));
+        (value > 0.0).then_some(value as f32)
     };
-    let amount = within(FIELD_GLOW, glia_rows::GLOW_AMOUNTS).unwrap_or(glia.glow);
-    let size = within(FIELD_GLOW_SIZE, glia_rows::GLOW_SIZES).unwrap_or(glia.glow_size);
-    if amount <= 0.0 || size <= 0.0 {
-        return None;
+    let amount = |name, on_glia| above_0(name, on_glia, glia_rows::GLOW_AMOUNTS);
+    let size = |name, on_glia| above_0(name, on_glia, glia_rows::SOFT_SIZES);
+    let soft = |name, on_glia| size(name, on_glia).map(|size| Soft { from, size });
+    let glow = amount(FIELD_GLOW, glia.glow).zip(size(FIELD_GLOW_SIZE, glia.glow_size));
+    let inner_glow = amount(FIELD_INNER_GLOW, glia.inner_glow)
+        .zip(size(FIELD_INNER_GLOW_SIZE, glia.inner_glow_size));
+    SoftEffects {
+        glow: glow.map(|(amount, size)| Glow {
+            from,
+            amount,
+            size,
+            colour: driven_colour(FIELD_GLOW_COLOUR).or(glia.glow_colour),
+        }),
+        inner_glow: inner_glow.map(|(amount, size)| InnerGlow {
+            from,
+            amount,
+            size,
+            colour: driven_colour(FIELD_INNER_GLOW_COLOUR).unwrap_or(glia.inner_glow_colour),
+        }),
+        edge_fade: soft(FIELD_EDGE_FADE, glia.edge_fade),
+        blur: soft(FIELD_BLUR, glia.blur),
+        shadow_blur: soft(FIELD_SHADOW_BLUR, glia.shadow_blur),
     }
-    Some(Glow {
-        from,
-        amount: amount as f32,
-        size: size as f32,
-        colour: driven_colour(FIELD_GLOW_COLOUR).or(glia.glow_colour),
-    })
 }
 
 /// The gradient on `glia`, with each of `driven` in the place of its own. A driven amount and place are

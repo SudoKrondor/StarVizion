@@ -43,7 +43,7 @@ use starvizion_model::VizletId;
 
 use crate::gpu_effects::{self, GpuEffects};
 use crate::screen_pointer::ScreenPointer;
-use crate::vizlet_picture::Glow;
+use crate::vizlet_picture::SoftEffects;
 use crate::vizlet_windows::{self, Shared};
 
 /// The fastest a window drawn here redraws: 120 frames a second. A window with nothing new draws
@@ -353,9 +353,9 @@ struct Gl {
     effects: Effects,
 }
 
-/// What draws the glows of a window.
+/// What draws the soft effects of a window.
 enum Effects {
-    /// Nothing glowed yet.
+    /// Nothing had any yet.
     NotNeeded,
     Ready(GpuEffects),
     /// The graphics card cannot do it, which was logged.
@@ -741,12 +741,12 @@ impl Gl {
 }
 
 impl Gl {
-    /// Paints `runs`, back to front, each with its glow, into the frame begun; the context is current.
+    /// Paints `runs`, back to front, each with its soft effects, into the frame begun; the context is current.
     fn paint_runs(
         &mut self,
         size: [u32; 2],
         pixels_per_point: f32,
-        runs: &[(Option<Glow>, &[egui::ClippedPrimitive])],
+        runs: &[(Option<SoftEffects>, &[egui::ClippedPrimitive])],
         mut textures: egui::TexturesDelta,
     ) {
         for (id, deltas) in textures.set.drain() {
@@ -754,15 +754,16 @@ impl Gl {
                 self.painter.set_texture(id, &delta);
             }
         }
-        if runs.iter().any(|(glow, _)| glow.is_some()) {
-            self.ready_effects(size);
+        let soft = || runs.iter().filter_map(|(soft, _)| *soft);
+        if soft().next().is_some() {
+            self.ready_effects(size, soft().any(|soft| gpu_effects::needs_edges(&soft)));
         }
-        for &(glow, run) in runs {
-            match (&self.effects, glow) {
-                (Effects::Ready(effects), Some(glow)) => {
-                    effects.draw(&mut self.painter, (run, glow), pixels_per_point);
+        for &(soft, run) in runs {
+            match (&self.effects, soft) {
+                (Effects::Ready(effects), Some(soft)) => {
+                    effects.draw(&mut self.painter, (run, soft), pixels_per_point);
                 }
-                // WHY: a drawing without its glow beats none at all.
+                // WHY: a drawing without its effects beats none at all.
                 _ => self.painter.paint_primitives(size, pixels_per_point, run),
             }
         }
@@ -771,18 +772,23 @@ impl Gl {
         }
     }
 
-    /// Makes what draws the glows, again if the window is not `size` any more.
-    fn ready_effects(&mut self, size: [u32; 2]) {
+    /// Makes what draws the soft effects, again if the window is not `size` any more; with `edges`, also what
+    /// an inner glow and an edge fade need.
+    fn ready_effects(&mut self, size: [u32; 2], edges: bool) {
         match &self.effects {
             Effects::Failed => return,
-            Effects::Ready(effects) if effects.size() == size => return,
+            Effects::Ready(effects)
+                if effects.size() == size && (effects.has_edges() || !edges) =>
+            {
+                return;
+            }
             _ => {}
         }
         self.free_effects();
-        self.effects = match GpuEffects::new(Arc::clone(self.painter.gl()), size) {
+        self.effects = match GpuEffects::new(Arc::clone(self.painter.gl()), size, edges) {
             Ok(effects) => Effects::Ready(effects),
             Err(error) => {
-                tracing::warn!(%error, "a Vizlet window cannot draw the glow of its Glias");
+                tracing::warn!(%error, "a Vizlet window cannot draw the glows and blurs of its Glias");
                 Effects::Failed
             }
         };

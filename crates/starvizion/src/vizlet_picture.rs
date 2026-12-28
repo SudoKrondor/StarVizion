@@ -4,7 +4,7 @@
 //!
 //! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
 //! drawn natively (Render slice 12), and so are a drop shadow and a Text's font, bold and italic
-//! (D55). A Glia's glow is drawn by `gpu_effects.rs` in the Vizlet's own window (D70). What a Kinesis's effects do to it each frame
+//! (D55). A Glia's glows, blurs and edge fade are drawn by `gpu_effects.rs` in the Vizlet's own window (D70). What a Kinesis's effects do to it each frame
 //! is `effects.rs`'s work.
 
 use std::ops::Range;
@@ -50,12 +50,77 @@ pub struct Picture {
     pub background: Color32,
     /// The layers with a Kinesis's effects on.
     pub effects: Vec<Playing>,
-    /// The runs of layers that share one glow, back to front; every other layer has none.
-    pub glows: Vec<(Range<usize>, Glow)>,
+    /// The runs of layers that share their soft effects, back to front; every other layer has none.
+    pub soft: Vec<(Range<usize>, SoftEffects)>,
 }
 
-/// The light of a Glia around a drawing (D70). The drawings of one Synapse that lie on each other and
-/// glow alike have one glow behind them all.
+/// What Glias do to a drawing that takes the graphics card (D70), each from the one nearest the NeuroNode
+/// that has it (D88). The drawings of one Synapse that lie on each other and have the same are one
+/// picture: they have one glow behind them all, and their edges are those of the whole.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SoftEffects {
+    pub glow: Option<Glow>,
+    pub inner_glow: Option<InnerGlow>,
+    /// How far the drawing fades out towards its edges.
+    pub edge_fade: Option<Soft>,
+    pub blur: Option<Soft>,
+    /// How blurred the drop shadow is.
+    pub shadow_blur: Option<Soft>,
+}
+
+impl SoftEffects {
+    pub const NONE: SoftEffects = SoftEffects {
+        glow: None,
+        inner_glow: None,
+        edge_fade: None,
+        blur: None,
+        shadow_blur: None,
+    };
+
+    pub fn is_none(&self) -> bool {
+        *self == SoftEffects::NONE
+    }
+
+    /// What the drawings have, painted without their shadows; `None` for nothing.
+    pub fn of_drawings(&self) -> Option<SoftEffects> {
+        let of_drawings = SoftEffects {
+            shadow_blur: None,
+            ..*self
+        };
+        Some(of_drawings).filter(|effects| !effects.is_none())
+    }
+
+    /// What their shadows have, painted alone; `None` for nothing.
+    pub fn of_shadows(&self) -> Option<SoftEffects> {
+        self.shadow_blur.map(|blur| SoftEffects {
+            blur: Some(blur),
+            ..SoftEffects::NONE
+        })
+    }
+}
+
+/// A fade or a blur of a Glia.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Soft {
+    /// The Synapse that gives it.
+    pub from: SynapseId,
+    /// In logical pixels, above 0.
+    pub size: f32,
+}
+
+/// The light of a Glia along the inside of a drawing's edges.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InnerGlow {
+    /// The Synapse that gives it.
+    pub from: SynapseId,
+    /// How strong it is, above 0; at 1 the edge itself has its colour.
+    pub amount: f32,
+    /// How far it reaches in, in logical pixels, above 0.
+    pub size: f32,
+    pub colour: Rgba,
+}
+
+/// The light of a Glia around a drawing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Glow {
     /// The Synapse that gives it.
@@ -87,8 +152,7 @@ pub struct DrawnEngram {
     pub opacity: f64,
     /// The drop shadow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
     pub shadow: Option<Shadow>,
-    /// The glow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
-    pub glow: Option<Glow>,
+    pub soft: SoftEffects,
     /// The gradient of the Glia nearest the NeuroNode that has one; `None` for none (D88).
     pub gradient: Option<Gradient>,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
@@ -107,7 +171,7 @@ impl DrawnEngram {
             effects: Effects::NONE,
             opacity: 1.0,
             shadow: None,
-            glow: None,
+            soft: SoftEffects::NONE,
             gradient: None,
         }
     }
@@ -119,7 +183,7 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let mut layers = Vec::new();
     let mut effects = Vec::new();
-    let mut glows: Vec<(Range<usize>, Glow)> = Vec::new();
+    let mut soft: Vec<(Range<usize>, SoftEffects)> = Vec::new();
     let mut drawn_before: Vec<EngramId> = Vec::new();
     for drawn in engrams {
         let engram = drawn.engram.id();
@@ -137,11 +201,11 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
                 window: half * 2.0,
             });
         }
-        if let Some(glow) = drawn.glow {
+        if !drawn.soft.is_none() {
             let at = layers.len();
-            match glows.last_mut() {
-                Some((run, same)) if run.end == at && *same == glow => run.end = at + 1,
-                _ => glows.push((at..at + 1, glow)),
+            match soft.last_mut() {
+                Some((run, same)) if run.end == at && *same == drawn.soft => run.end = at + 1,
+                _ => soft.push((at..at + 1, drawn.soft)),
             }
         }
         layers.push(layer);
@@ -150,26 +214,23 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
         layers,
         background: background(vizlet),
         effects,
-        glows,
+        soft,
     }
 }
 
 impl Picture {
-    /// Its layers, back to front: each run that shares a glow with it, and those between without one.
-    pub fn runs(&self) -> impl Iterator<Item = (Option<Glow>, &[Layer])> {
+    /// Its layers, back to front: each run that shares its soft effects with them, and those between without
+    /// any.
+    pub fn runs(&self) -> impl Iterator<Item = (Option<SoftEffects>, &[Layer])> {
         let mut at = 0;
         let ends = std::iter::once((self.layers.len()..self.layers.len(), None));
-        let glows = self
-            .glows
-            .iter()
-            .map(|(run, glow)| (run.clone(), Some(*glow)));
-        glows
-            .chain(ends)
-            .flat_map(move |(run, glow)| {
+        let soft = (self.soft.iter()).map(|(run, soft)| (run.clone(), Some(*soft)));
+        soft.chain(ends)
+            .flat_map(move |(run, soft)| {
                 let before = std::mem::replace(&mut at, run.end)..run.start;
-                [(None, before), (glow, run)]
+                [(None, before), (soft, run)]
             })
-            .map(|(glow, run)| (glow, &self.layers[run]))
+            .map(|(soft, run)| (soft, &self.layers[run]))
             .filter(|(_, layers)| !layers.is_empty())
     }
 
@@ -217,7 +278,7 @@ pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
             .collect(),
         background: Color32::TRANSPARENT,
         effects: Vec::new(),
-        glows: Vec::new(),
+        soft: Vec::new(),
     };
     let window =
         WindowSize::new(side, side).expect("every length is kept to LONGEST, so a side is finite");

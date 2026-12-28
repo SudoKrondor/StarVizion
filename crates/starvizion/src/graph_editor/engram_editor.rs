@@ -413,7 +413,7 @@ pub fn tiles() -> Vec<(Group, Tile)> {
             layers: Vec::new(),
             background: Color32::TRANSPARENT,
             effects: Vec::new(),
-            glows: Vec::new(),
+            soft: Vec::new(),
         },
         window: WindowSize::new(1.0, 1.0).expect("a window of one point is one"),
     };

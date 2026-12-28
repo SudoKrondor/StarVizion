@@ -1,11 +1,13 @@
-//! What a Glia does to a drawing that egui cannot draw: its glow (D70). A Vizlet's own window draws it on
-//! the graphics card with OpenGL (`own_window.rs`), by the method the trial found
-//! (`docs/glow-blur-trial.md`): the drawing goes into a picture off screen, the card blurs that, and both
-//! go into the window, the light under the drawing.
+//! What a Glia does to a drawing that egui cannot draw (D70): its glow, inner glow, edge fade and blur, and
+//! the blur of its shadow. A Vizlet's own window draws them on the graphics card with OpenGL
+//! (`own_window.rs`), by the method the trial found (`docs/glow-blur-trial.md`): the drawing goes into a
+//! picture off screen, the card blurs that, and both go into the window, the light under the drawing. The
+//! inner glow, the edge fade and the blur are done in that order, and the glow is that of the drawing
+//! before them.
 //!
 //! [`vizlet_windows::draw`](crate::vizlet_windows::draw) puts a mark before and after the shapes of a drawing
-//! that glows ([`begin`], [`end`]); [`split`] finds them again among what egui made of the shapes. A
-//! window in which nothing glows makes no picture and draws as if none of this were here.
+//! that has any ([`begin`], [`end`]); [`split`] finds them again among what egui made of the shapes. A
+//! window in which nothing has makes no picture and draws as if none of this were here.
 //!
 //! Every picture holds premultiplied colour, so a see-through edge never darkens.
 #![expect(
@@ -22,18 +24,20 @@ use eframe::egui::{
 use eframe::egui_glow::{self, ShaderVersion};
 use eframe::glow::{self, HasContext as _, PixelUnpackData};
 
-use crate::vizlet_picture::Glow;
+use starvizion_model::Rgba;
+
+use crate::vizlet_picture::{Glow, SoftEffects};
 
 /// A place among a window's shapes.
 enum Mark {
-    /// What follows glows.
-    Begin(Glow),
+    /// What follows has these.
+    Begin(SoftEffects),
     End,
 }
 
-/// The shape that says that those after it glow. `window` is all of the window.
-pub fn begin(window: Rect, glow: Glow) -> Shape {
-    mark(window, Mark::Begin(glow))
+/// The shape that says what those after it have. `window` is all of the window.
+pub fn begin(window: Rect, soft: SoftEffects) -> Shape {
+    mark(window, Mark::Begin(soft))
 }
 
 /// The shape that ends what [`begin`] began.
@@ -50,30 +54,37 @@ fn mark(window: Rect, mark: Mark) -> Shape {
     })
 }
 
-/// What a window draws, back to front, cut at the marks: the glow of each run, if it has one. `None` if
-/// there are no marks.
-pub fn split(primitives: &[ClippedPrimitive]) -> Option<Vec<(Option<Glow>, &[ClippedPrimitive])>> {
+/// What a window draws, back to front, cut at the marks: the soft effects of each run, if it has any.
+/// `None` if there are no marks.
+pub fn split(
+    primitives: &[ClippedPrimitive],
+) -> Option<Vec<(Option<SoftEffects>, &[ClippedPrimitive])>> {
     let mark_of = |primitive: &ClippedPrimitive| match &primitive.primitive {
         Primitive::Callback(callback) => match callback.callback.downcast_ref()? {
-            Mark::Begin(glow) => Some(Some(*glow)),
+            Mark::Begin(soft) => Some(Some(*soft)),
             Mark::End => Some(None),
         },
         Primitive::Mesh(_) => None,
     };
     let mut runs = Vec::new();
-    let (mut glow, mut from) = (None, 0);
+    let (mut soft, mut from) = (None, 0);
     for (at, primitive) in primitives.iter().enumerate() {
         if let Some(next) = mark_of(primitive) {
-            runs.push((glow, &primitives[from..at]));
-            (glow, from) = (next, at + 1);
+            runs.push((soft, &primitives[from..at]));
+            (soft, from) = (next, at + 1);
         }
     }
     if from == 0 {
         return None;
     }
-    runs.push((glow, &primitives[from..]));
+    runs.push((soft, &primitives[from..]));
     runs.retain(|(_, run)| !run.is_empty());
     Some(runs)
+}
+
+/// Whether `soft` has an effect that needs a [`GpuEffects`] made with `edges`.
+pub fn needs_edges(soft: &SoftEffects) -> bool {
+    soft.inner_glow.is_some() || soft.edge_fade.is_some()
 }
 
 /// The most a blur's sigma may be, in pixels of the picture it runs on: larger blurs run on a picture
@@ -83,14 +94,36 @@ const MOST_HALVINGS: usize = 4;
 /// Pictures are a multiple of this many pixels wide and high, so each halving is exact.
 const ALIGN: i32 = 1 << MOST_HALVINGS;
 
-/// How a glow is blurred: how often the picture is halved first, and the sigma there.
-fn halvings(mut sigma: f32) -> (usize, f32) {
-    let mut halvings = 0;
-    while sigma > MAX_SIGMA && halvings < MOST_HALVINGS {
-        halvings += 1;
-        sigma /= 2.0;
+/// How a picture is blurred.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Blur {
+    /// How often it is halved first.
+    halvings: usize,
+    /// The sigma there.
+    sigma: f32,
+    /// How far around it a pixel is looked for, in pixels of the whole picture, for each of the two ways.
+    reach: i32,
+}
+
+impl Blur {
+    /// For a size in pixels.
+    fn of(size: f32) -> Blur {
+        // WHY: the mockup's size is a CSS blur radius, twice the sigma. Next to none is kept above 0, by
+        // whose square a weight is divided.
+        let mut sigma = (size / 2.0).max(0.01);
+        let mut halvings = 0;
+        while sigma > MAX_SIGMA && halvings < MOST_HALVINGS {
+            halvings += 1;
+            sigma /= 2.0;
+        }
+        // WHY: the last term is for the pixels around that a halving and its smoothing take in.
+        let reach = ((3.0 * sigma).ceil() as i32 + 4) << halvings;
+        Blur {
+            halvings,
+            sigma,
+            reach,
+        }
     }
-    (halvings, sigma)
 }
 
 /// A part of a picture in its pixels, from the bottom left as OpenGL counts: left, bottom, right, top.
@@ -176,21 +209,29 @@ struct Objects {
     blur: Option<glow::Program>,
     glow: Option<glow::Program>,
     levels: Vec<Level>,
+    // For an inner glow and an edge fade only.
+    weigh: Option<glow::Program>,
+    solid: Option<glow::Program>,
+    inner: Option<glow::Program>,
+    fade: Option<glow::Program>,
+    /// What is blurred to find the drawing's edges, and the drawing after an effect.
+    edges: Vec<Picture>,
 }
 
 impl GpuEffects {
-    /// For a window of `size` pixels, whose context `gl` is.
+    /// For a window of `size` pixels, whose context `gl` is. Without `edges` it cannot draw what
+    /// [`needs_edges`].
     ///
     /// # Errors
     ///
     /// If the graphics card cannot do it.
-    pub fn new(gl: Arc<glow::Context>, size: [u32; 2]) -> Result<GpuEffects, String> {
+    pub fn new(gl: Arc<glow::Context>, size: [u32; 2], edges: bool) -> Result<GpuEffects, String> {
         let mut effects = GpuEffects {
             gl,
             objects: Objects::default(),
             size,
         };
-        match effects.make() {
+        match effects.make(edges) {
             Ok(()) => Ok(effects),
             Err(error) => {
                 effects.destroy();
@@ -203,7 +244,11 @@ impl GpuEffects {
         self.size
     }
 
-    fn make(&mut self) -> Result<(), String> {
+    pub fn has_edges(&self) -> bool {
+        self.objects.weigh.is_some()
+    }
+
+    fn make(&mut self, edges: bool) -> Result<(), String> {
         let (gl, objects) = (&*self.gl, &mut self.objects);
         // SAFETY: the caller has this context current, as for every call in this module.
         objects.vertices = Some(unsafe { gl.create_vertex_array() }?);
@@ -221,40 +266,102 @@ impl GpuEffects {
                 blurred: picture()?,
             });
         }
+        if edges {
+            objects.weigh = Some(program(gl, WEIGH)?);
+            objects.solid = Some(program(gl, SOLID)?);
+            objects.inner = Some(program(gl, INNER)?);
+            objects.fade = Some(program(gl, FADE)?);
+            for _ in 0..2 {
+                objects.edges.push(picture(gl, aligned)?);
+            }
+        }
         Ok(())
     }
 
-    /// Draws `primitives` into the window with `glow` around them, over what is there. `scale` is how many
+    /// Draws `primitives` into the window with the effects `soft`, over what is there. `scale` is how many
     /// pixels a point has.
     pub fn draw(
         &self,
         painter: &mut egui_glow::Painter,
-        (primitives, glow): (&[ClippedPrimitive], Glow),
+        (primitives, soft): (&[ClippedPrimitive], SoftEffects),
         scale: f32,
     ) {
         let size = self.size.map(|side| side as i32);
         let Some(drawn) = Region::drawn(primitives, size, scale) else {
             return;
         };
-        let levels = &self.objects.levels;
-        let whole = levels[0].drawing.size;
-        // WHY: the mockup's size is a CSS blur radius, twice the sigma.
-        let (halvings, sigma) = halvings(glow.size * scale / 2.0);
-        // WHY: the last term is for the pixels around that a halving and its smoothing take in.
-        let reach = ((3.0 * sigma).ceil() as i32 + 4) << halvings;
-        // WHY: the pictures still hold the drawing before outside of `work`. Nothing of that gets into the
-        // glow, which reads at most `reach` further for each of its two passes.
-        let work = drawn.grown(3 * reach, whole);
+        let blur_of = |size: f32| Blur::of(size * scale);
+        let glow = soft.glow.map(|glow| (glow, blur_of(glow.size)));
+        let inner = soft.inner_glow.map(|inner| (inner, blur_of(inner.size)));
+        let fade = soft.edge_fade.map(|fade| blur_of(fade.size));
+        let blur = soft.blur.map(|blur| blur_of(blur.size));
+        let blurs = [glow.map(|(_, blur)| blur), inner.map(|(_, blur)| blur)];
+        let blurs = blurs.into_iter().chain([fade, blur]).flatten();
+        let reach = blurs.map(|blur| blur.reach).max().unwrap_or(0);
+        let sharp = &self.objects.levels[0].drawing;
+        // WHY: the pictures still hold the drawing before outside of `work`. Nothing of that gets into a
+        // blur of this one, which reads at most its `reach` further for each of its two passes. What an
+        // inner glow and an edge fade leave is empty again wherever the drawing is.
+        let work = drawn.grown(3 * reach, sharp.size);
 
-        self.clear(&levels[0].drawing, work);
+        self.clear(sharp, work);
         painter.paint_primitives(self.size, scale, primitives);
+        let only_glows = inner.is_none() && fade.is_none() && blur.is_none();
+        if let Some((glow, blur)) = glow {
+            let around = self.blurred(sharp, blur, work);
+            let region = drawn.grown(blur.reach, size);
+            self.show_glow((sharp, around), glow, only_glows, region);
+        }
+        if !only_glows {
+            let mut drawing = sharp;
+            if let Some((inner, blur)) = inner {
+                let colour = unit(inner.colour);
+                drawing = self.lit_inside(drawing, blur, work, |gl, at| {
+                    let [r, g, b, a] = colour;
+                    // SAFETY: as in `make`.
+                    unsafe {
+                        gl.uniform_1_f32(at("amount").as_ref(), inner.amount * a);
+                        gl.uniform_3_f32(at("light").as_ref(), r, g, b);
+                    }
+                });
+            }
+            if let Some(blur) = fade {
+                drawing = self.faded(drawing, blur, work);
+            }
+            match blur {
+                Some(blur) => {
+                    let blurred = self.blurred(drawing, blur, work);
+                    self.show(blurred, drawn.grown(blur.reach, size));
+                }
+                None => self.show(drawing, drawn),
+            }
+        }
+        // WHY: an attribute array left bound would be egui's to trip over.
+        // SAFETY: as in `make`.
+        unsafe {
+            self.gl.bind_vertex_array(None);
+            self.gl.disable(glow::SCISSOR_TEST);
+        }
+    }
+
+    /// `picture`, one of the whole window's size, blurred in `work`: halved until the blur is small, then
+    /// blurred across and down. The next blur takes its place.
+    fn blurred(&self, picture: &Picture, blur: Blur, work: Region) -> &Picture {
+        let Blur {
+            halvings, sigma, ..
+        } = blur;
+        let levels = &self.objects.levels;
+        let halved = |level: usize| match level {
+            0 => picture,
+            _ => &levels[level].drawing,
+        };
         // WHY: past the window's edge the drawing goes on as it is at the edge; the picture is a little
         // larger than the window, and empty there.
-        let inside = [0, 1].map(|side| (size[side] as f32 - 0.5) / whole[side] as f32);
+        let inside = [0, 1].map(|side| (self.size[side] as f32 - 0.5) / picture.size[side] as f32);
         let limit = |level: usize| if level == 0 { inside } else { [1.0; 2] };
         for level in 1..=halvings {
-            let (from, to) = (&levels[level - 1].drawing, &levels[level].drawing);
-            self.target(to, work.halved(level));
+            self.target(halved(level), work.halved(level));
+            let from = halved(level - 1);
             self.pass(self.objects.copy, &[("picture", from)], |gl, at| {
                 let [x, y] = limit(level - 1);
                 // SAFETY: as in `make`.
@@ -263,7 +370,7 @@ impl GpuEffects {
         }
         let level = &levels[halvings];
         for (from, to, direction, limit) in [
-            (&level.drawing, &level.across, [1.0, 0.0], limit(halvings)),
+            (halved(halvings), &level.across, [1.0, 0.0], limit(halvings)),
             (&level.across, &level.blurred, [0.0, 1.0], [1.0; 2]),
         ] {
             self.target(to, work.halved(halvings));
@@ -277,47 +384,102 @@ impl GpuEffects {
                 }
             });
         }
-        self.show(
-            &levels[0].drawing,
-            &level.blurred,
-            glow,
-            drawn.grown(reach, size),
-        );
+        &level.blurred
     }
 
-    /// Puts the light of `around` and then `drawing` over what the window has in `region`.
-    fn show(&self, drawing: &Picture, around: &Picture, glow: Glow, region: Region) {
-        // SAFETY: as in `make`.
-        unsafe {
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-            // WHY: as large as the pictures, which a window can be a little smaller than, so that a
-            // pixel of theirs is a pixel of the window.
-            let [width, height] = drawing.size;
-            self.gl.viewport(0, 0, width, height);
-        }
-        self.only(region);
+    /// `drawing` after an inner glow whose light goes as far in as `blur` reaches.
+    fn lit_inside<'a>(
+        &'a self,
+        drawing: &'a Picture,
+        blur: Blur,
+        work: Region,
+        uniforms: impl FnOnce(&glow::Context, &dyn Fn(&str) -> Option<glow::UniformLocation>),
+    ) -> &'a Picture {
+        let [solid, to] = &self.objects.edges[..] else {
+            debug_assert!(false, "made without what an edge needs");
+            return drawing;
+        };
+        self.target(solid, work);
+        self.pass(self.objects.solid, &[("drawing", drawing)], |_, _| {});
+        let around = self.blurred(solid, blur, work);
+        self.target(to, work);
+        let pictures = [("drawing", drawing), ("around", around)];
+        self.pass(self.objects.inner, &pictures, uniforms);
+        to
+    }
+
+    /// `drawing` faded out towards its edges, as far in as `blur` reaches.
+    fn faded<'a>(&'a self, drawing: &'a Picture, blur: Blur, work: Region) -> &'a Picture {
+        let sharp = &self.objects.levels[0].drawing;
+        let [weighed, other] = &self.objects.edges[..] else {
+            debug_assert!(false, "made without what an edge needs");
+            return drawing;
+        };
+        let to = if std::ptr::eq(drawing, sharp) {
+            other
+        } else {
+            sharp
+        };
+        let once = self.blurred(drawing, blur, work);
+        self.target(weighed, work);
+        let pictures = [("drawing", drawing), ("once", once)];
+        self.pass(self.objects.weigh, &pictures, |_, _| {});
+        let nearby = self.blurred(weighed, blur, work);
+        self.target(to, work);
+        let pictures = [
+            ("drawing", drawing),
+            ("weighed", weighed),
+            ("nearby", nearby),
+        ];
+        self.pass(self.objects.fade, &pictures, |_, _| {});
+        to
+    }
+
+    /// Puts the light of `around`, and with `both` then also `drawing`, over what the window has in
+    /// `region`.
+    fn show_glow(
+        &self,
+        (drawing, around): (&Picture, &Picture),
+        glow: Glow,
+        both: bool,
+        region: Region,
+    ) {
+        self.target_window(region);
         let pictures = [("drawing", drawing), ("around", around)];
         self.pass(self.objects.glow, &pictures, |gl, at| {
-            let colour = glow.colour.map_or([0.0, 0.0, 0.0, 1.0], |colour| {
-                [colour.r, colour.g, colour.b, colour.a].map(|channel| f32::from(channel) / 255.0)
-            });
-            let [r, g, b, a] = colour;
+            let [r, g, b, a] = glow.colour.map_or([0.0, 0.0, 0.0, 1.0], unit);
             // SAFETY: as in `make`.
             unsafe {
                 gl.uniform_1_f32(at("amount").as_ref(), glow.amount * a);
                 gl.uniform_3_f32(at("picked").as_ref(), r, g, b);
                 gl.uniform_1_i32(at("own").as_ref(), i32::from(glow.colour.is_none()));
-                gl.enable(glow::BLEND);
-                gl.blend_equation(glow::FUNC_ADD);
-                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+                gl.uniform_1_i32(at("both").as_ref(), i32::from(both));
             }
+            blend_over(gl);
         });
-        // WHY: an attribute array left bound would be egui's to trip over.
+    }
+
+    /// Puts `picture` over what the window has in `region`.
+    fn show(&self, picture: &Picture, region: Region) {
+        self.target_window(region);
+        self.pass(self.objects.copy, &[("picture", picture)], |gl, at| {
+            // SAFETY: as in `make`.
+            unsafe { gl.uniform_2_f32(at("limit").as_ref(), 1.0, 1.0) }
+            blend_over(gl);
+        });
+    }
+
+    /// Makes the window what is drawn into, only in `region`.
+    fn target_window(&self, region: Region) {
+        // WHY: as large as the pictures, which a window can be a little smaller than, so that a
+        // pixel of theirs is a pixel of the window.
+        let [width, height] = self.objects.levels[0].drawing.size;
         // SAFETY: as in `make`.
         unsafe {
-            self.gl.bind_vertex_array(None);
-            self.gl.disable(glow::SCISSOR_TEST);
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            self.gl.viewport(0, 0, width, height);
         }
+        self.only(region);
     }
 
     /// Makes `picture` what is drawn into, only in `region`.
@@ -388,13 +550,36 @@ impl GpuEffects {
                     gl.delete_texture(picture.texture);
                 }
             }
-            for program in [objects.copy, objects.blur, objects.glow] {
+            for picture in objects.edges {
+                gl.delete_framebuffer(picture.framebuffer);
+                gl.delete_texture(picture.texture);
+            }
+            let edges = [objects.weigh, objects.solid, objects.inner, objects.fade];
+            for program in [objects.copy, objects.blur, objects.glow]
+                .into_iter()
+                .chain(edges)
+            {
                 program.inspect(|&program| gl.delete_program(program));
             }
             objects
                 .vertices
                 .inspect(|&vertices| gl.delete_vertex_array(vertices));
         }
+    }
+}
+
+/// The channels of `colour`, 0 to 1.
+fn unit(colour: Rgba) -> [f32; 4] {
+    [colour.r, colour.g, colour.b, colour.a].map(|channel| f32::from(channel) / 255.0)
+}
+
+/// Lays what is drawn next over what is there, both premultiplied.
+fn blend_over(gl: &glow::Context) {
+    // SAFETY: as in `GpuEffects::make`.
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
     }
 }
 
@@ -526,21 +711,81 @@ void main() {
     colour = sum / weights;
 }";
 
-/// The drawing over its light.
+/// The light, and with `both` the drawing over it.
 const GLOW: &str = "
 uniform sampler2D drawing;
 uniform sampler2D around;
 uniform float amount;
 uniform vec3 picked;
 uniform int own;
+uniform int both;
+in vec2 uv;
+out vec4 colour;
+void main() {
+    vec4 top = both == 1 ? texture(drawing, uv) : vec4(0.0);
+    vec4 soft = texture(around, uv);
+    float strength = min(soft.a * amount, 1.0);
+    vec3 light = own == 1 ? (soft.a > 0.0 ? soft.rgb / soft.a : vec3(0.0)) : picked;
+    colour = top + vec4(light * strength, strength) * (1.0 - top.a);
+}";
+
+/// How much of the drawing is around each of its points (red), and that weighed by how solid it is there
+/// (alpha).
+const WEIGH: &str = "
+uniform sampler2D drawing;
+uniform sampler2D once;
+in vec2 uv;
+out vec4 colour;
+void main() {
+    float around = texture(once, uv).a;
+    colour = vec4(around, 0.0, 0.0, texture(drawing, uv).a * around);
+}";
+
+/// How solid the drawing is (alpha) and that squared (red), to be blurred for [`INNER`].
+const SOLID: &str = "
+uniform sampler2D drawing;
+in vec2 uv;
+out vec4 colour;
+void main() {
+    float solid = texture(drawing, uv).a;
+    colour = vec4(solid * solid, 0.0, 0.0, solid);
+}";
+
+/// The light where a point has little of the drawing around it, all of a thin line's.
+///
+/// WHY: the squares over the plain is how solid the drawing around is, so a see-through one is lit at its
+/// edges as a solid one is, not all over.
+const INNER: &str = "
+uniform sampler2D drawing;
+uniform sampler2D around;
+uniform float amount;
+uniform vec3 light;
 in vec2 uv;
 out vec4 colour;
 void main() {
     vec4 top = texture(drawing, uv);
     vec4 soft = texture(around, uv);
-    float strength = min(soft.a * amount, 1.0);
-    vec3 light = own == 1 ? (soft.a > 0.0 ? soft.rgb / soft.a : vec3(0.0)) : picked;
-    colour = top + vec4(light * strength, strength) * (1.0 - top.a);
+    float filled = min(soft.a * soft.a / max(soft.r, 0.000001), 1.0);
+    // At a straight edge half of what is around is filled.
+    float strength = min(amount * 2.0 * (1.0 - filled), 1.0);
+    colour = vec4(mix(top.rgb, light * top.a, strength), top.a);
+}";
+
+/// WHY: near an edge a point has less around it than its neighbours further in, whatever the thickness and
+/// however see-through the drawing is. Fading by the plain blur, or shrinking the shape first as the mockup
+/// does, wipes out thin lines and words.
+const FADE: &str = "
+uniform sampler2D drawing;
+uniform sampler2D weighed;
+uniform sampler2D nearby;
+in vec2 uv;
+out vec4 colour;
+// At a straight edge a point has two thirds of what its neighbours have.
+const float EDGE = 0.667;
+void main() {
+    float around = texture(weighed, uv).r;
+    float neighbours = max(texture(nearby, uv).a, 0.000001);
+    colour = texture(drawing, uv) * smoothstep(EDGE, 1.0, around * around / neighbours);
 }";
 
 #[cfg(test)]
@@ -549,6 +794,7 @@ mod tests {
     use starvizion_model::SynapseId;
 
     use super::*;
+    use crate::vizlet_picture::{InnerGlow, Soft};
 
     fn glow(size: f32) -> Glow {
         Glow {
@@ -557,6 +803,27 @@ mod tests {
             size,
             colour: None,
         }
+    }
+
+    fn only(glow: Glow) -> SoftEffects {
+        SoftEffects {
+            glow: Some(glow),
+            ..SoftEffects::NONE
+        }
+    }
+
+    fn soft(size: f32) -> Option<Soft> {
+        let from = SynapseId::generate();
+        Some(Soft { from, size })
+    }
+
+    fn inner_glow(size: f32, colour: Rgba) -> Option<InnerGlow> {
+        Some(InnerGlow {
+            from: SynapseId::generate(),
+            amount: 1.0,
+            size,
+            colour,
+        })
     }
 
     const SIDE: f32 = 200.0;
@@ -592,16 +859,20 @@ mod tests {
         let light = glow(8.0);
         let (primitives, _) = made(1.0, |painter, window| {
             square(painter, 10.0, 20.0);
-            painter.add(begin(window, light));
+            painter.add(begin(window, only(light)));
             square(painter, 30.0, 40.0);
             painter.add(end(window));
-            painter.add(begin(window, light));
+            painter.add(begin(window, only(light)));
             painter.add(end(window));
             square(painter, 50.0, 60.0);
         });
         let runs = split(&primitives).unwrap();
-        let glows: Vec<Option<Glow>> = runs.iter().map(|(glow, _)| *glow).collect();
-        assert_eq!(glows, [None, Some(light), None], "nothing drawn, no run");
+        let soft: Vec<Option<SoftEffects>> = runs.iter().map(|(soft, _)| *soft).collect();
+        assert_eq!(
+            soft,
+            [None, Some(only(light)), None],
+            "nothing drawn, no run"
+        );
         let drawn = Region::drawn(runs[1].1, [200, 200], 1.0).unwrap();
         let Region([left, bottom, right, top]) = drawn;
         assert!((28..=30).contains(&left) && (40..=42).contains(&right));
@@ -623,9 +894,10 @@ mod tests {
 
     #[test]
     fn a_large_glow_is_blurred_on_a_smaller_picture() {
-        assert_eq!(halvings(4.0), (0, 4.0));
-        assert_eq!(halvings(10.0), (2, 2.5));
-        assert_eq!(halvings(200.0), (4, 12.5), "no smaller than that");
+        let halvings = |size| (Blur::of(size).halvings, Blur::of(size).sigma);
+        assert_eq!(halvings(8.0), (0, 4.0));
+        assert_eq!(halvings(20.0), (2, 2.5));
+        assert_eq!(halvings(400.0), (4, 12.5), "no smaller than that");
         let region = Region([3, 5, 17, 20]);
         assert_eq!(region.halved(2), Region([0, 1, 5, 5]));
         assert_eq!(region.grown(10, [24, 200]), Region([0, 0, 24, 30]));
@@ -705,9 +977,9 @@ mod tests {
                 }
             }
             output.textures_delta.clear();
-            for (glow, run) in split(&primitives).unwrap() {
-                match glow {
-                    Some(glow) => effects.draw(&mut self.painter, (run, glow), 1.0),
+            for (soft, run) in split(&primitives).unwrap() {
+                match soft {
+                    Some(soft) => effects.draw(&mut self.painter, (run, soft), 1.0),
                     None => self.painter.paint_primitives(self.size, 1.0, run),
                 }
             }
@@ -741,7 +1013,7 @@ mod tests {
     fn a_glow_is_light_around_the_drawing_in_its_colour_or_the_one_picked() {
         // WHY: not a multiple of 16, so the pictures are larger than the window.
         let mut screen = OffScreen::new([203, 201]);
-        let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), screen.size).unwrap();
+        let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), screen.size, false).unwrap();
         let red = |painter: &Painter| {
             let rect = Rect::from_min_max(pos2(80.0, 80.0), pos2(120.0, 120.0));
             painter.rect_filled(rect, 0.0, Color32::RED);
@@ -754,7 +1026,7 @@ mod tests {
                     ..glow(size)
                 };
                 screen.draw(&effects, |painter, window| {
-                    painter.add(begin(window, light));
+                    painter.add(begin(window, only(light)));
                     red(painter);
                     painter.add(end(window));
                 });
@@ -783,7 +1055,7 @@ mod tests {
 
         // At the window's edge the light is as strong as in the middle of a drawing.
         screen.draw(&effects, |painter, window| {
-            painter.add(begin(window, glow(8.0)));
+            painter.add(begin(window, only(glow(8.0))));
             let rect = Rect::from_min_max(pos2(100.0, -20.0), pos2(300.0, 50.0));
             painter.rect_filled(rect, 0.0, Color32::RED);
             painter.add(end(window));
@@ -794,7 +1066,7 @@ mod tests {
         // Two that glow one after the other: the second has nothing left of the first.
         screen.draw(&effects, |painter, window| {
             for (at, light) in [(40.0, glow(8.0)), (150.0, glow(8.0))] {
-                painter.add(begin(window, light));
+                painter.add(begin(window, only(light)));
                 let rect = Rect::from_center_size(pos2(at, 100.0), vec2(20.0, 20.0));
                 painter.rect_filled(rect, 0.0, Color32::RED);
                 painter.add(end(window));
@@ -806,13 +1078,127 @@ mod tests {
         effects.destroy();
     }
 
+    /// A square from 60 to 140 in red as solid as `alpha`, with `soft`, in the middle of the window.
+    #[cfg(target_os = "linux")]
+    fn red_square(screen: &mut OffScreen, effects: &GpuEffects, alpha: u8, soft: SoftEffects) {
+        screen.draw(effects, |painter, window| {
+            painter.add(begin(window, soft));
+            let rect = Rect::from_min_max(pos2(60.0, 60.0), pos2(140.0, 140.0));
+            let red = Color32::from_rgba_unmultiplied(0xFF, 0, 0, alpha);
+            painter.rect_filled(rect, 0.0, red);
+            painter.add(end(window));
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a graphics card, which the build server has none of"]
+    fn an_inner_glow_a_fade_and_a_blur_go_by_the_edges_however_solid_the_drawing_is() {
+        let mut screen = OffScreen::new([203, 201]);
+        let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), screen.size, true).unwrap();
+        let blue = Rgba::opaque(0, 0, 0xFF);
+        let inner = SoftEffects {
+            inner_glow: inner_glow(12.0, blue),
+            ..SoftEffects::NONE
+        };
+        let fade = SoftEffects {
+            edge_fade: soft(12.0),
+            ..SoftEffects::NONE
+        };
+        let blur = SoftEffects {
+            blur: soft(12.0),
+            ..SoftEffects::NONE
+        };
+        for alpha in [255, 100] {
+            let share = |of: u8| f32::from(of) / f32::from(alpha);
+            let middle = [alpha, 0, 0, alpha];
+
+            red_square(&mut screen, &effects, alpha, inner);
+            let (edge, further) = (screen.pixel(61, 100), screen.pixel(66, 100));
+            assert!(share(edge[2]) > 0.7 && edge[3] == alpha, "{edge:?}");
+            assert!(further[2] < edge[2] && further[2] > 0, "{further:?}");
+            assert_eq!(screen.pixel(100, 100), middle, "no light far inside");
+            assert_eq!(screen.pixel(57, 100), [0; 4], "nor outside");
+
+            red_square(&mut screen, &effects, alpha, fade);
+            let (edge, further) = (screen.pixel(61, 100), screen.pixel(66, 100));
+            assert!(share(edge[3]) < 0.4, "{edge:?}");
+            assert!(further[3] > edge[3], "{further:?} {edge:?}");
+            assert!(further[0].abs_diff(further[3]) <= 1, "premultiplied");
+            assert!(screen.pixel(100, 100)[3].abs_diff(alpha) <= 1);
+            assert_eq!(screen.pixel(57, 100), [0; 4]);
+
+            red_square(&mut screen, &effects, alpha, blur);
+            let (inside, outside) = (screen.pixel(62, 100), screen.pixel(57, 100));
+            assert!(share(inside[3]) > 0.5 && share(inside[3]) < 0.8);
+            assert!(share(outside[3]) > 0.2 && share(outside[3]) < 0.5);
+            assert!(outside[0].abs_diff(outside[3]) <= 1, "premultiplied");
+            assert!(screen.pixel(100, 100)[3].abs_diff(alpha) <= 1);
+            assert_eq!(screen.pixel(20, 100), [0; 4], "nothing far away");
+        }
+
+        // A drawing that goes on past the window's edge has no edge there.
+        for soft in [inner, fade, blur] {
+            screen.draw(&effects, |painter, window| {
+                painter.add(begin(window, soft));
+                let rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(300.0, 150.0));
+                painter.rect_filled(rect, 0.0, Color32::RED);
+                painter.add(end(window));
+            });
+            let [r, _, b, a] = screen.pixel(202, 100);
+            assert!(r >= 254 && b <= 1 && a >= 254, "{r} {b} {a}");
+        }
+        effects.destroy();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a graphics card, which the build server has none of"]
+    fn thin_lines_and_words_stay_with_every_effect_and_nothing_is_brighter_than_it_is_solid() {
+        let mut screen = OffScreen::new([203, 201]);
+        let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), screen.size, true).unwrap();
+        let blue = Rgba::opaque(0, 0, 0xFF);
+        let all = SoftEffects {
+            glow: Some(glow(8.0)),
+            inner_glow: inner_glow(4.0, blue),
+            edge_fade: soft(4.0),
+            blur: soft(2.0),
+            shadow_blur: None,
+        };
+        let fade = SoftEffects {
+            edge_fade: soft(12.0),
+            ..SoftEffects::NONE
+        };
+        for soft in [fade, all] {
+            screen.draw(&effects, |painter, window| {
+                painter.add(begin(window, soft));
+                let line = [pos2(30.0, 40.0), pos2(30.0, 160.0)];
+                painter.line_segment(line, (3.0, Color32::WHITE));
+                let font = eframe::egui::FontId::proportional(24.0);
+                let at = eframe::egui::Align2::LEFT_CENTER;
+                painter.text(pos2(60.0, 100.0), at, "HILL", font, Color32::WHITE);
+                painter.add(end(window));
+            });
+            assert!(screen.pixel(30, 100)[3] > 150, "the line");
+            let row = (60..130).map(|x| screen.pixel(x, 100));
+            let mut strongest = 0;
+            for [r, g, b, a] in row {
+                assert!(r.max(g).max(b) <= a.saturating_add(1), "premultiplied");
+                strongest = strongest.max(a);
+            }
+            assert!(strongest > 150, "the words: {strongest}");
+            assert_eq!(screen.pixel(190, 10), [0; 4], "nothing far away");
+        }
+        effects.destroy();
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "measures how long the graphics card takes; run it with --release and --nocapture"]
     fn what_glows_cost() {
         for size in [[300, 300], [1920, 1080]] {
             let mut screen = OffScreen::new(size);
-            let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), size).unwrap();
+            let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), size, false).unwrap();
             for (glows, reach) in [
                 (0, 8.0),
                 (1, 8.0),
@@ -825,7 +1211,7 @@ mod tests {
                     painter.add(end(window));
                     for number in 0..100 {
                         if number < glows {
-                            painter.add(begin(window, glow(reach)));
+                            painter.add(begin(window, only(glow(reach))));
                         }
                         let at = pos2((number % 10) as f32, (number / 10) as f32) / 10.0;
                         let at = at.to_vec2() * window.size() + vec2(15.0, 15.0);
@@ -846,6 +1232,57 @@ mod tests {
                 }
                 let each = started.elapsed().as_secs_f64() * 1000.0 / 50.0;
                 println!("{size:?}, {glows} glows of {reach} px: {each:.2} ms a frame");
+            }
+            effects.destroy();
+
+            let effects = GpuEffects::new(Arc::clone(screen.painter.gl()), size, true).unwrap();
+            let with = |change: &dyn Fn(&mut SoftEffects)| {
+                let mut soft = SoftEffects::NONE;
+                change(&mut soft);
+                soft
+            };
+            let (white, reach) = (Rgba::WHITE, 8.0);
+            for (name, all) in [
+                (
+                    "inner glow",
+                    with(&|s| s.inner_glow = inner_glow(reach, white)),
+                ),
+                ("edge fade", with(&|s| s.edge_fade = soft(reach))),
+                ("blur", with(&|s| s.blur = soft(reach))),
+                (
+                    "all four",
+                    SoftEffects {
+                        glow: Some(glow(reach)),
+                        inner_glow: inner_glow(reach, white),
+                        edge_fade: soft(reach),
+                        blur: soft(reach),
+                        shadow_blur: None,
+                    },
+                ),
+            ] {
+                for pictures in [1, 20] {
+                    let dots = |painter: &Painter, window: Rect| {
+                        for picture in 0..pictures {
+                            painter.add(begin(window, all));
+                            for number in (picture..100).step_by(pictures) {
+                                let at = pos2((number % 10) as f32, (number / 10) as f32) / 10.0;
+                                let at = at.to_vec2() * window.size() + vec2(15.0, 15.0);
+                                painter.circle_filled(at.to_pos2(), 10.0, Color32::RED);
+                            }
+                            painter.add(end(window));
+                        }
+                    };
+                    let mut started = std::time::Instant::now();
+                    for frame in 0..60 {
+                        if frame == 10 {
+                            started = std::time::Instant::now();
+                        }
+                        screen.draw(&effects, dots);
+                        screen.pixel(0, 0);
+                    }
+                    let each = started.elapsed().as_secs_f64() * 1000.0 / 50.0;
+                    println!("{size:?}, {name} on {pictures} pictures: {each:.2} ms a frame");
+                }
             }
             effects.destroy();
         }

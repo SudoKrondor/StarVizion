@@ -595,6 +595,7 @@ fn is_shown_neuronode(graph: &Graph, node: NodeId, library: &Library) -> bool {
 mod tests {
     use std::num::NonZeroU16;
 
+    use crate::vizlet_picture::{Soft, SoftEffects};
     use eframe::egui::{Color32, Pos2, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
@@ -746,10 +747,11 @@ mod tests {
         /// The runs of drawings that glow, back to front: which, how strong, how far and in what colour.
         fn glows(&self) -> Vec<(std::ops::Range<usize>, f32, f32, Option<Rgba>)> {
             let picture = self.runtime.picture(self.vizlet.id()).unwrap();
-            let glows = picture.glows.iter().cloned();
-            glows
-                .map(|(run, glow)| (run, glow.amount, glow.size, glow.colour))
-                .collect()
+            let glows = picture.soft.iter().filter_map(|(run, soft)| {
+                let glow = soft.glow?;
+                Some((run.clone(), glow.amount, glow.size, glow.colour))
+            });
+            glows.collect()
         }
 
         /// How solid each drawing is, back to front.
@@ -2153,7 +2155,7 @@ mod tests {
         assert_eq!(bench.glows(), [(0..2, 1.5, 12.0, None)]);
         let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
         let runs: Vec<_> = (picture.runs())
-            .map(|(glow, layers)| (glow.is_some(), layers.len()))
+            .map(|(soft, layers)| (soft.is_some(), layers.len()))
             .collect();
         assert_eq!(runs, [(true, 2)]);
         assert_eq!(bench.problems(), []);
@@ -2224,6 +2226,96 @@ mod tests {
         assert_eq!(glows([1.0, 0.0], true), [], "driven to 0");
     }
 
+    /// The soft effects of the one run of drawings that has any; `NONE` if none has.
+    fn soft_of(bench: &Bench) -> SoftEffects {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        assert!(picture.soft.len() <= 1, "{:?}", picture.soft);
+        (picture.soft.first()).map_or(SoftEffects::NONE, |(_, soft)| *soft)
+    }
+
+    fn size_of(soft: Option<Soft>) -> f32 {
+        soft.map_or(0.0, |soft| soft.size)
+    }
+
+    #[test]
+    fn signals_drive_the_inner_glow_the_fade_and_the_blurs_within_their_boxes() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        for (field, formula) in [
+            ("InnerGlow", "Axis1 * 10"),
+            ("InnerGlowSize", "Axis1 * 20"),
+            ("InnerGlowColour", "Axis1 > 0.2 ? #00FF00FF : #FF0000FF"),
+            ("EdgeFade", "Axis1 * 1000"),
+            ("Blur", "Axis1 * 8"),
+            ("ShadowAlpha", "1"),
+            ("ShadowBlur", "Axis1 * 12"),
+        ] {
+            slots.set_formula(field, Some(formula));
+        }
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        bench.move_axis(1, 0.25);
+        bench.frame();
+        let soft = soft_of(&bench);
+        let inner = soft.inner_glow.unwrap();
+        assert_eq!((inner.amount, inner.size), (2.5, 5.0));
+        assert_eq!(inner.colour, Rgba::opaque(0, 0xFF, 0));
+        assert_eq!(size_of(soft.edge_fade), 100.0, "no further than its box");
+        assert_eq!((size_of(soft.blur), size_of(soft.shadow_blur)), (2.0, 3.0));
+        assert_eq!(soft.of_shadows().unwrap().blur, soft.shadow_blur);
+        assert_eq!(soft.of_drawings().unwrap().shadow_blur, None);
+        bench.move_axis(1, -1.0);
+        bench.frame();
+        assert_eq!(soft_of(&bench), SoftEffects::NONE);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn in_a_chain_each_soft_effect_is_that_of_the_glia_nearest_the_neuronode_that_has_it() {
+        let soft = |drives: bool| {
+            let mut later = changer("Second");
+            if drives {
+                later.slots.set_formula("Blur", Some("0"));
+            }
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[later]);
+            bench.glia(nodes[0], |glia| {
+                (glia.blur, glia.edge_fade, glia.inner_glow) = (1.0, 2.0, 1.0);
+            });
+            if !drives {
+                bench.glia(nodes[1], |glia| glia.edge_fade = 9.0);
+            }
+            bench.frame();
+            assert_eq!(bench.problems(), []);
+            soft_of(&bench)
+        };
+        let both = soft(false);
+        assert_eq!((size_of(both.blur), size_of(both.edge_fade)), (1.0, 9.0));
+        assert_eq!(both.inner_glow.unwrap().size, 4.0);
+        let driven = soft(true);
+        assert_eq!(driven.blur, None, "driven to 0");
+        assert_eq!(size_of(driven.edge_fade), 2.0);
+    }
+
+    #[test]
+    fn a_shadows_blur_goes_with_the_shadow_that_counts() {
+        let blur = |alphas: [f64; 2], blurs: [f64; 2]| {
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+            for (node, (alpha, blur)) in nodes.into_iter().zip(alphas.into_iter().zip(blurs)) {
+                bench.glia(node, |glia| {
+                    (glia.shadow_alpha, glia.shadow_blur) = (alpha, blur);
+                });
+            }
+            bench.frame();
+            size_of(soft_of(&bench).shadow_blur)
+        };
+        assert_eq!(blur([0.6, 0.6], [5.0, 7.0]), 7.0);
+        assert_eq!(blur([0.6, 0.0], [5.0, 7.0]), 5.0, "the later has no shadow");
+        assert_eq!(blur([0.6, 0.6], [5.0, 0.0]), 0.0, "the later's is sharp");
+        assert_eq!(blur([0.0, 0.0], [5.0, 7.0]), 0.0, "no shadow, no blur");
+    }
+
     #[test]
     fn a_new_glia_and_a_new_kinesis_change_nothing() {
         let mut bench = Bench::new();
@@ -2231,8 +2323,8 @@ mod tests {
         bench.frame();
         let layers = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
-            let glows = picture.glows.clone();
-            (picture.layers.clone(), picture.effects.clone(), glows)
+            let soft = picture.soft.clone();
+            (picture.layers.clone(), picture.effects.clone(), soft)
         };
         let before = layers(&bench);
         bench.glia(nodes[0], |_| {});

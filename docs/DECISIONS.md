@@ -1073,7 +1073,7 @@ background and a warning in the Output Log, instead of stopping StarVizion. A wi
 logged once, and tried again when its window is switched off and on.
 
 *Amended by Krondor, 2026-12-27 (Refactor slice 18a):* a second module may make `unsafe` OpenGL calls, `gpu_effects.rs`, which draws
-what egui cannot: a Glia's glow ([D70](#d70-glia-effects)). `deny(unsafe_code)` stays for every other module.
+what egui cannot: a Glia's glow, and since slice 18b its inner glow, edge fade and blurs ([D70](#d70-glia-effects)). `deny(unsafe_code)` stays for every other module.
 
 *Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* on Linux the windows open through XWayland, not as Wayland
 windows. winit 0.30.13 implements click-through on X11 (an empty input shape), so issue 3509 no longer applies.
@@ -2009,7 +2009,7 @@ picks, for Alan to change*)
 - **In a chain of Synapses the nearest Glia's shadow counts,** the one on the Synapse closest to the Engram with Alpha on. A later
   Synapse's Glia gives a shadow only to a drawing that has none.
 - **Known limit:** each Engram gets its own shadow, as before. One shadow of a whole picture from a chain, behind all of it,
-  needs the picture drawn apart first, which is for slices 16 and 18b.
+  needs the picture drawn apart first. Slice 18b does that for a blurred shadow only (below); a sharp one stays each Engram's own.
 - **Nothing is carried over:** the upgrade (`0017__glia_shadow`) drops the Engram's shadow, and gives every Glia a shadow that is
   off, with a new one's values.
 
@@ -2032,6 +2032,30 @@ our picks, for Alan to change*)
 - **Until slice 18c** the Synapse editor's preview says that the glow shows in the Vizlet's window, and Library cards show none.
 - **Nothing is carried over:** the upgrade (`0025__glia_glow`) drops the Engram's glow, edge fade and edge line with their colours, none
   of which was ever drawn, and gives every Glia a glow that is off.
+
+**How the inner glow, the edge fade and the blurs are built** (*2026-12-27, Refactor slice 18b, Krondor approving the plan, the picks and
+how the inner glow is measured; our picks, for Alan to change*)
+
+- **INNER GLOW** comes after OPACITY AND BLENDING: Amount (0 to 400%, 0 is off), Colour (white on a new one, its alpha makes it weaker) and
+  Size (4). **Edge fade** is in OPACITY AND BLENDING, **Blur** is the last line but one of DROP SHADOW, and **BLUR** is a group
+  after DROP SHADOW with Amount. All sizes are 0 to 100 px, measured as the glow's. Driven values are kept within that.
+- **The names in formulas:** `glia.EdgeFade`, `glia.InnerGlow`, `glia.InnerGlowColour`, `glia.InnerGlowSize`, `glia.ShadowBlur` and
+  `glia.Blur`. A custom shape cannot have a value with one of these names.
+- **The order** is the mockup's, not the trial's: the inner glow, then the edge fade, then the blur. The glow and the shadow are those of
+  the sharp drawing, and lie under it.
+- **One picture:** as for the glow, the drawings of one Synapse that lie on each other and have the same effects are one picture, and their edges
+  are those of the whole. A dot inside a filled panel has no inner glow of its own unless it has a Synapse of its own. The
+  mockup does each Engram by itself.
+- **The inner glow** is measured as in the trial and the mockup, so small words and thin lines take its colour altogether. Krondor
+  picked this over the way the edge fade is measured, which lit only the ends of a letter's strokes.
+- **The edge fade** is the trial's: a thin line keeps its middle.
+- **How solid the drawing is changes neither:** one at 50% or fading in is lit and faded at its edges as a solid one is.
+- **A blurred shadow** lies under all the drawings that share it. A sharp one is as before.
+- **A new Glia** has Shadow blur 4, as in the mockup. One made before has 0, so its shadow stays as sharp as it was.
+- **In a chain** each effect is that of the Glia nearest the NeuroNode that has it. Inner glow's Size and Colour go with its Amount, and
+  Shadow blur with Shadow alpha, also when it is 0.
+- **Until slice 18c** the Synapse editor's preview says that these show in the Vizlet's window, and Library cards show none.
+- **The database** (`0026__glia_soft_effects`) gives every Glia the new values, off.
 
 ## D71. One Plugin node, described by the plugin
 
@@ -2681,7 +2705,7 @@ A user resizing a circle should be able to keep it a circle without entering the
 ## D88. A node's settings always apply, and In Synapse hands them to the Synapse
 
 *Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Slice 17a built the rule for what
-there was, slice 17b the gradient on the Glia, slice 17c its place in the Synapse (all below) and slice 18a the glow ([D70](#d70-glia-effects)); the other effects follow in 18b and 19. It wins wherever the plan or an older decision says something else.*
+there was, slice 17b the gradient on the Glia, slice 17c its place in the Synapse (all below), slice 18a the glow and slice 18b the inner glow, the edge fade and the blurs ([D70](#d70-glia-effects)); the other effects follow in 19. It wins wherever the plan or an older decision says something else.*
 
 **Decided, for every node**
 
