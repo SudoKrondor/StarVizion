@@ -2300,6 +2300,10 @@ mod tests {
     /// the Synapse's node.
     fn a_synapse_in_its_tab(bench: &mut Bench) -> (VizletId, EngramId, NodeId) {
         let (id, engram) = an_engram_through_two_synapses(bench);
+        let mut faint = bench.app.library.engram(engram).unwrap().clone();
+        faint.set_in_synapse("FillAlpha", true);
+        bench.app.library.insert_engram(faint.clone());
+        (bench.app).library_changed(vec![Item::Engram(faint)], By::User);
         bench.click("Fit all");
         for _ in 0..3 {
             bench.frame(Vec::new());
@@ -2375,7 +2379,7 @@ mod tests {
         assert_eq!(setting, starvizion_model::SettingValue::Number(70.0));
 
         let mut brighter = now(&bench);
-        brighter.look.glow = 0.75;
+        brighter.look.fill_alpha = 0.75;
         bench.app.library.insert_engram(brighter.clone());
         bench
             .app
@@ -2383,7 +2387,7 @@ mod tests {
         bench.frame(Vec::new());
         bench.frame(Vec::new());
         let shown = bench.texts.iter().filter(|(text, _)| text == "0.75");
-        // WHY: the node's value under the tiles, the same on the Glow row, and that row's value now.
+        // WHY: the node's value under the tiles, the same on the Fill alpha row, and that row's value now.
         assert_eq!(shown.count(), 3);
     }
 
@@ -2543,17 +2547,17 @@ mod tests {
         bench.click("Gladiator");
         assert!(bench.has_text("SIGNALS OF Gladiator"));
 
-        drag_axis(&mut bench, &stick, 1, "Glow");
+        drag_axis(&mut bench, &stick, 1, "Fill alpha");
         assert_eq!(
-            formula(&bench, (id, node), "Glow").as_deref(),
+            formula(&bench, (id, node), "FillAlpha").as_deref(),
             Some("Axis1")
         );
         assert_eq!(devices_on(&bench, id), 1);
         assert!(!bench.has_text("None yet"), "it has a tile");
 
-        drag_axis(&mut bench, &stick, 2, "Glow");
+        drag_axis(&mut bench, &stick, 2, "Fill alpha");
         assert_eq!(devices_on(&bench, id), 1, "the same node");
-        drag_axis(&mut bench, &stick, 2, "Glow");
+        drag_axis(&mut bench, &stick, 2, "Fill alpha");
         let wires = |bench: &Bench| {
             let graph = &bench.app.library.vizlet(id).unwrap().graph;
             graph.wires().len()
@@ -2585,7 +2589,7 @@ mod tests {
         assert!(!bench.has_text("TRY IT"), "nothing to try yet");
         bench.click("⏵ Input sources");
         bench.click("Gladiator");
-        drag_axis(&mut bench, &stick, 1, "Glow");
+        drag_axis(&mut bench, &stick, 1, "Fill alpha");
         bench.click("⏷ Input sources");
         assert!(bench.has_text("TRY IT"));
         assert!(
@@ -2595,7 +2599,7 @@ mod tests {
         );
         assert!(!bench.has_text("Back to real"));
         let real = |bench: &Bench| {
-            let row = bench.app.runtime.row(id, node, "Glow").unwrap();
+            let row = bench.app.runtime.row(id, node, "FillAlpha").unwrap();
             let picture = bench.app.runtime.picture(id).unwrap().clone();
             let axes = bench.app.signals.devices()[0].axes.clone();
             (format!("{:?}", row.value), picture, axes)
@@ -2640,22 +2644,25 @@ mod tests {
         assert!(bench.has_text("Variable = time"), "{:?}", bench.texts);
 
         bench.click("ALL FORMULAS");
-        let glow = entry_id(area, &Is::Row("Glow".to_owned()));
+        let fill = entry_id(area, &Is::Row("FillAlpha".to_owned()));
         let variable = starcalc_area::piece_id(area, "VARIABLES", "Variable");
-        let (from, to) = (on_screen(&bench, variable), on_screen(&bench, glow));
+        let (from, to) = (on_screen(&bench, variable), on_screen(&bench, fill));
         drag_from(&mut bench, from, to);
-        assert_eq!(formula(&bench, at, "Glow").as_deref(), Some("Variable"));
+        assert_eq!(
+            formula(&bench, at, "FillAlpha").as_deref(),
+            Some("Variable")
+        );
         let time = starcalc_area::piece_id(area, "VIZLET AND TIME", "time");
-        let (from, to) = (on_screen(&bench, time), on_screen(&bench, glow));
+        let (from, to) = (on_screen(&bench, time), on_screen(&bench, fill));
         drag_from(&mut bench, from, to);
         let both = Some("Variable + time");
-        assert_eq!(formula(&bench, at, "Glow").as_deref(), both);
+        assert_eq!(formula(&bench, at, "FillAlpha").as_deref(), both);
 
         click_at(&mut bench, to);
         bench.frame(vec![Event::Text(" * 2".to_owned())]);
         bench.frame(Vec::new());
         let typed = Some("Variable + time * 2");
-        assert_eq!(formula(&bench, at, "Glow").as_deref(), typed);
+        assert_eq!(formula(&bench, at, "FillAlpha").as_deref(), typed);
 
         bench.click("ALL FORMULAS");
         let close = entry_id(area, &Is::Variable(0)).with("close");
@@ -2663,7 +2670,7 @@ mod tests {
         click_at(&mut bench, close);
         bench.frame(Vec::new());
         assert!(!bench.has_text("Variable ="), "{:?}", bench.texts);
-        assert_eq!(formula(&bench, at, "Glow").as_deref(), typed);
+        assert_eq!(formula(&bench, at, "FillAlpha").as_deref(), typed);
     }
 
     #[test]
@@ -2675,9 +2682,12 @@ mod tests {
         let area = synapse_text::starcalc_id(synapse_editor::editor_id(id, node));
         let time = starcalc_area::piece_id(area, "VIZLET AND TIME", "time");
         let from = on_screen(&bench, time);
-        let to = row_of_the_node(&bench, "Glow");
+        let to = row_of_the_node(&bench, "Fill alpha");
         drag_from(&mut bench, from, to);
-        assert_eq!(formula(&bench, (id, node), "Glow").as_deref(), Some("time"));
+        assert_eq!(
+            formula(&bench, (id, node), "FillAlpha").as_deref(),
+            Some("time")
+        );
     }
 
     #[test]

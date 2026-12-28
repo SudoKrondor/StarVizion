@@ -9,8 +9,9 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_GLOW, FIELD_OUTLINE_COLOUR, FIELD_TEXT, Graph, KINESIS_PROPERTIES,
-    LOOK_PROPERTIES, Library, Local, NodeId, Synapse, ValueType, is_glia_property,
+    Engram, FIELD_CANVAS, FIELD_GLOW_COLOUR, FIELD_OUTLINE_COLOUR, FIELD_TEXT, Graph,
+    KINESIS_PROPERTIES, LOOK_PROPERTIES, Library, Local, NodeId, Synapse, ValueType,
+    is_glia_property,
 };
 use starvizion_starcalc::{
     Color, LocalError, VIZLET_HEIGHT, VIZLET_WIDTH, Value, functions, shape_lines,
@@ -215,7 +216,10 @@ pub fn own(row: &PropertyRow, on: &On) -> String {
         // WHY: a Text canvas has no words of its own (D68).
         return String::new();
     }
-    if let Some(on_node) = &row.on_node {
+    // WHY: a glow without a colour of its own has that of each Engram, which no one value says.
+    let glows_as_drawn = row.field == FIELD_GLOW_COLOUR
+        && (on.plugged.glia).is_some_and(|glia| glia.glow_colour.is_none());
+    if let Some(on_node) = row.on_node.as_ref().filter(|_| !glows_as_drawn) {
         return on_node.value.formula();
     }
     let mut values: Vec<Option<String>> = Vec::new();
@@ -238,9 +242,6 @@ pub fn own(row: &PropertyRow, on: &On) -> String {
 /// What the property `field` of `engram`, its formulas worked out, is now; `None` if no plain value
 /// says it.
 fn value_of(engram: &Engram, field: &str) -> Option<String> {
-    if field == FIELD_GLOW {
-        return Some(engram.look.glow.to_string());
-    }
     if field == FIELD_OUTLINE_COLOUR && engram.look.outline_color.is_none() {
         return None;
     }
@@ -395,8 +396,7 @@ fn sets(
 /// Why the property `name`, which has no row, cannot be set; `None` if it is no property.
 fn refusal(name: &str, on: &On) -> Option<String> {
     let of_node = KINESIS_PROPERTIES.contains(&name) || is_glia_property(name);
-    let of_any =
-        LOOK_PROPERTIES.contains(&name) || [FIELD_GLOW, FIELD_TEXT, FIELD_CANVAS].contains(&name);
+    let of_any = LOOK_PROPERTIES.contains(&name) || [FIELD_TEXT, FIELD_CANVAS].contains(&name);
     let having = on
         .reaching
         .iter()

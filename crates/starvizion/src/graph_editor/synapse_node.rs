@@ -22,7 +22,7 @@ use starvizion_model::{
 
 use super::engram_node::section_id;
 use super::{DraggedPiece, Edits, NameField, Viewer, collapse, synapse_at};
-use crate::colour_picker::{self, Alpha};
+use crate::colour_picker;
 use crate::gradient_bar::{self, Editing};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
@@ -712,7 +712,7 @@ impl Viewer<'_> {
                 }
             }
             if let Some(mut picked) = row.picked
-                && colour_picker::button(ui, &mut picked, Alpha::OwnBox)
+                && colour_picker::button(ui, &mut picked, glia_rows::alpha(&row.field))
             {
                 self.edit_synapse(model, |synapse| {
                     synapse_rows::set_picked(synapse, row, picked);
@@ -878,7 +878,8 @@ impl Viewer<'_> {
                 changed.then_some(NodeValue::Number(value))
             }
             NodeValue::Colour(mut colour) => {
-                let changed = colour_picker::button(ui, &mut colour, Alpha::OwnBox);
+                let alpha = glia_rows::alpha(&row.field);
+                let changed = colour_picker::button(ui, &mut colour, alpha);
                 changed.then_some(NodeValue::Colour(colour))
             }
             NodeValue::Option(now) => {

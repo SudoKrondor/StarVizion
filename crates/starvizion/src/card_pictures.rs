@@ -485,6 +485,7 @@ mod tests {
                 layers: Vec::new(),
                 background,
                 effects: Vec::new(),
+                glows: Vec::new(),
             };
             let window = WindowSize::new(100.0, 50.0).unwrap();
             self.pictures.take(id, &picture, window);

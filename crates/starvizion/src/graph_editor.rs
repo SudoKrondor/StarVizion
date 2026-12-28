@@ -1985,9 +1985,7 @@ fn synapse_at<'a>(graph: &Graph, library: &'a Library, node: NodeId) -> Option<&
 /// An orange Engram of a shape in the shape picker.
 pub fn new_engram(name: &str, preset: &Preset) -> Engram {
     let orange = Rgba::opaque(0xFF, 0x71, 0x00);
-    let mut look = Look::solid(orange);
-    look.glow = 0.5;
-    Engram::new(name, preset, look)
+    Engram::new(name, preset, Look::solid(orange))
 }
 
 /// What can be dropped on a slot, a socket or a row.
@@ -6720,7 +6718,7 @@ mod tests {
         drop_axis(&mut bench, 1, x_row);
         bench.frame(Vec::new());
         let shown = |bench: &Bench| {
-            ["PositionX", "PositionY", "Glow"].map(|field| bench.row_shown(xy, field))
+            ["PositionX", "PositionY", "Colour"].map(|field| bench.row_shown(xy, field))
         };
         assert_eq!(shown(&bench), [true, true, true]);
 

@@ -11,13 +11,12 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, Glia, Graph,
-    KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
-    PluginNode, Port, Rgba, SignalKind, Slots, Synapse, Vizlet, is_glia_property,
+    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, KINESIS_PROPERTIES, Kinesis,
+    Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PluginNode, Port, SignalKind,
+    Slots, Synapse, Vizlet, is_glia_property,
 };
 use starvizion_starcalc::VizletSize;
 
-use crate::colour_picker;
 use crate::device_names::DeviceNames;
 use crate::devices::{self, Devices};
 use crate::engram_rows::{EngramRows, Place};
@@ -204,18 +203,9 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
         rows.look(ui, engram);
         rows.visible(ui, engram);
     });
-    let look = &mut engram.look;
-    section(ui, "EFFECTS", |ui| {
-        fraction_row(ui, "Glow", &mut look.glow);
-        colour_row(ui, "Glow colour", &mut look.glow_color);
-        fraction_row(ui, "Edge fade", &mut look.edge_fade);
-        fraction_row(ui, "Edge line", &mut look.edge_line);
-        colour_row(ui, "Edge colour", &mut look.edge_color);
-        ui.weak("These are base values. A Synapse's slots can change them.");
-        ui.weak(
-            "A drop shadow and a gradient are on the Glia of a Synapse the Engram is plugged into.",
-        );
-    });
+    ui.weak(
+        "A glow, a drop shadow and a gradient are on the Glia of a Synapse the Engram is plugged into.",
+    );
 }
 
 /// A Glia: the effects it gives a drawing, and what it feeds (D70).
@@ -224,6 +214,7 @@ pub fn glia(ui: &mut Ui, glia: &mut Glia, used_by: &[String]) {
         name_field(ui, &mut glia.name);
     });
     let rows = GliaRows::new(glia, Place::Panel);
+    section(ui, "GLOW", |ui| rows.glow(ui, glia));
     section(ui, "OPACITY AND BLENDING", |ui| rows.blending(ui, glia));
     section(ui, "DROP SHADOW", |ui| rows.shadow(ui, glia));
     section(ui, "GRADIENT", |ui| rows.gradient(ui, glia));
@@ -569,7 +560,7 @@ fn error_row(ui: &mut Ui, errors: &[(String, String)], slot: &str) {
     }
 }
 
-/// One formula field per slot, blank keeping the Engram's value: the Synapse's own Glow, then a field
+/// One formula field per slot, blank keeping the Engram's value: a field
 /// per Engram property in `taken`, and for any other that holds a
 /// formula, so a stored formula never disappears. A slot's error shows on the row below it.
 fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck) {
@@ -577,18 +568,7 @@ fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck)
     // WHY: a grid gives a field only last frame's column width, so a field asking for all the
     // room stays as narrow as it first was; each is given the room left after the labels.
     let spacing = ui.spacing().item_spacing.x;
-    // WHY: a grid's column is never narrower than `interact_size`, wider than "Glow".
-    let labels = widest(ui, ["Glow"], egui::TextStyle::Body).max(ui.spacing().interact_size.x);
-    let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
-    egui::Grid::new("slots").num_columns(2).show(ui, |ui| {
-        ui.label("Glow");
-        formula_field(ui, &mut slots.glow, width, KEEPS_ENGRAM);
-        ui.end_row();
-        error_row(ui, &errors, "Glow");
-    });
-    let own = |name: &str| {
-        name == FIELD_GLOW || KINESIS_PROPERTIES.contains(&name) || is_glia_property(name)
-    };
+    let own = |name: &str| KINESIS_PROPERTIES.contains(&name) || is_glia_property(name);
     let stored = filled_slots(slots)
         .into_iter()
         .map(|(name, _)| name.to_owned())
@@ -717,25 +697,13 @@ fn error_line(ui: &mut Ui, error: Option<&impl ToString>) {
     }
 }
 
-fn fraction_row(ui: &mut Ui, label: &str, value: &mut f64) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(egui::Slider::new(value, 0.0..=1.0));
-    });
-}
-
-fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        colour_picker::see_through_button(ui, color);
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Pos2, RawInput, Rect, Vec2};
     use starvizion_model::FIELD_OPACITY;
-    use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset, ValueType, VizletId};
+    use starvizion_model::{
+        Endpoint, GraphPosition, Look, PinId, Preset, Rgba, ValueType, VizletId,
+    };
 
     use super::*;
     use crate::editor_tab::EditorTab;
@@ -770,7 +738,7 @@ mod tests {
                 .map(|widget| widget.rect)
                 .collect()
         });
-        assert_eq!(fields.len(), 3, "Glow, and the two taken");
+        assert_eq!(fields.len(), 2, "the two taken");
         for field in &fields {
             assert!(field.width() > 200.0, "too narrow: {field:?}");
             assert!(field.right() <= 400.0, "wider than the panel: {field:?}");

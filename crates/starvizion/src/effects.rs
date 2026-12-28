@@ -641,6 +641,7 @@ mod tests {
                 here: true,
                 window: Vec2::new(300.0, 200.0),
             }],
+            glows: Vec::new(),
         }
     }
 

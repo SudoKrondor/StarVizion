@@ -338,7 +338,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
   Settings exist.
 - **The toolbar's starting points:** **+ Synapse** is an empty Synapse (*since Render 13c; it replaced + Sensory
-  Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across) with glow 0.5; **+ NeuroNode**
+  Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across); **+ NeuroNode**
   is a shown, blank NeuroNode. New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
   (*Krondor, 2026-12-24, Refactor slice 2*). Renaming a node to a name another node has is allowed. A node is added in the middle of the visible graph; a Signal where it is dropped.
 - **The Vizlet node's pins are its layers**, top first, plus one free pin. Wiring a NeuroNode's Layer output into a
@@ -477,12 +477,14 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Glia's Node
 
-*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 (slices 17b and 17c) with the gradient.*
+*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) and the glow (slice 18a).*
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
-- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Blend mode and Edge fade come in slices 18 and 19.
+- **GLOW** (*slice 18a*): Amount (a percentage up to 400%; 0 is no glow), Colour and Size (px). Colour says "as Engram" until one is
+  picked in its box, and the button "as Engram" goes back to that. On a Synapse the rows are called Glow, Glow colour and Glow size.
+- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Edge fade comes in slice 18b, Blend mode in 19.
 - **DROP SHADOW** (*slice 15b*): Alpha (a percentage; 0 is no shadow), then, set in under it, Offset X and Offset Y (px) and Colour
   (a colour box). On a Synapse the rows are called Shadow alpha, Shadow X, Shadow Y and Shadow colour.
 - **GRADIENT** (*slice 17b*): Amount (a percentage; 0 is no gradient), the bar with its stops, Type (Linear, Radial) and Angle in degrees. A
@@ -505,7 +507,7 @@ Edits whatever is selected on the graph:
 
 - **Signal:** read-only. Source, Signal number, type, range (−1..1 or off/on) and live value.
 - **Synapse:** *since 2026-12-25 (Refactor slice 5):* its name, its **Variables**, and one formula field for each property row. The lists of pins are gone. *Before:* a Synapse with an Object pin has **What it changes**: one formula field each for X and Y (*on the Kinesis since Refactor slice 9*; each with a Units dropdown: Normalised or Pixels; *called Fit and Pixels, a button on the X and Y rows, from Render 13e, D48*), Rotation, Colour, Glow, Opacity and Text, then one for each setting of the shapes on its Object pins (*D33, 2026-12-06*), showing "keeps Engram value" while blank. *Krondor, 2026-12-21:* Text is a field only while a Text Engram reaches the Synapse (or its slot holds a formula); otherwise the row says that only a Text Engram draws words. On the Synapse node, a Text Engram's Text row is a main row after X, Y and Colour, never behind "+ More". Below it, an optional **Script**, run before the slots. Both follow [Expression Editing Design](#expression-editing-design) below. **Double-clicking a Synapse** opens the **Synapse editor** for longer scripts (the Synapse's locals, D29); simple formulas stay typed on the node or in this panel. *Alan, 2026-12-06 ([D34](DECISIONS.md#d34-panels-dock-tab-or-tear-off-the-synapse-editor-is-script-only)):* the Synapse editor is **script only** (no Visual mode). It shows the inputs with their live values, the locals and slot formulas in large boxes with syntax colouring and error marks, the live result of each line, and a side list of **blocks** (functions and snippets with short descriptions); double-clicking a block or dragging it in inserts it at the text cursor with fill-in placeholders (`clamp(value, min, max)`).
-- **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins.
+- **Engram:** **What it draws** (shape, picked from the preset library, with its settings and, for advanced users, its formula; a Path's points placed in a small drawing area: *D33, 2026-12-06*), **Used by** (the Synapses it feeds, read-only), **Look** (fill, outline thickness, colour or a gradient, opacity, shown; the gradient editor is a bar with up to 5 stops, whose arrows are clicked to pick a colour, dragged to move and deleted to remove: *D33*) and **Effects** (glow, glow colour, edge fade, edge line, edge colour). These are base values; it has no pins. *Since Refactor slice 18a (2026-12-27)* there are no Effects here: they are on the Glia.
 - **Plugin** (*Refactor slice 13b, 2026-12-26*): the plugin's name and version, then the same groups and rows as on its node (each item's value live, a Showing's seconds or a history's lines, and its In Synapse switch), changed there too, and **Save to Library**. A plugin StarVizion does not have says it is not installed.
 - **NeuroNode:** the Live/Static mode (read-only), shown, and **Drawn by** (its drawings, top to bottom). It is a blank pane with no shape or look of its own.
 - **Vizlet node:** its name (editable), its layers top to bottom, and a link to the Vizlet Window tab.
@@ -607,8 +609,8 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
 **How it is built** (Refactor 7c, plan approved by Krondor, 2026-12-26; all **(ours)**, so Alan can change it):
 
 - **Every colour box opens it:** fill, outline, the stops of a Glia's gradient, the colour picked on a Synapse's colour row, a capture
-  window's background, in Selected Node the glow and edge colours until Glia takes those over, and the Glia's shadow colour
-  (*slice 15b*, on its node, in Selected Node and on its Synapse row).
+  window's background, and the Glia's glow colour (*slice 18a*) and shadow colour (*slice 15b*), on its node, in Selected Node and on
+  their Synapse rows.
 - **Nothing changes until OK.** The Vizlet is not changed while a colour is dialled; the dialog shows the new colour over
   the one it had. Escape and a click beside the dialog are Cancel. OK is one step of Undo.
 - **The palette** is a line of saved colours at the top, there even while empty so the dialog does not move when the first
@@ -620,7 +622,7 @@ Colours are stored as `#RRGGBBAA` (D29); the picker hides that.
   hex field takes `#RRGGBB`, with or without `#`.
 - **Alpha:** where a colour has its own alpha box (fill and outline, slice 4, and the capture background, which is opaque),
   the picker leaves the alpha alone and saves colours to the palette without one. A colour with no alpha box (the stops of a
-  Glia's gradient, glow and edge) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`. The Glia's shadow colour has
+  Glia's gradient, and its glow) gets an A field, 0 to 255, and the hex takes `#RRGGBBAA`. The Glia's shadow colour has
   Alpha as its box (*slice 15b*), so the picker leaves its alpha alone.
 - A grey or black keeps the hue that was dialled, so the wheel's marker does not jump.
 

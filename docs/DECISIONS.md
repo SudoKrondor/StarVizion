@@ -1072,6 +1072,9 @@ for a transparent OpenGL configuration without requiring one: a system without o
 background and a warning in the Output Log, instead of stopping StarVizion. A window whose OpenGL fails is closed and
 logged once, and tried again when its window is switched off and on.
 
+*Amended by Krondor, 2026-12-27 (Refactor slice 18a):* a second module may make `unsafe` OpenGL calls, `gpu_effects.rs`, which draws
+what egui cannot: a Glia's glow ([D70](#d70-glia-effects)). `deny(unsafe_code)` stays for every other module.
+
 *Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* on Linux the windows open through XWayland, not as Wayland
 windows. winit 0.30.13 implements click-through on X11 (an empty input shape), so issue 3509 no longer applies.
 
@@ -1700,7 +1703,7 @@ Glow, Opacity and Text (D33, D48), one Signal per row (D43, D48), list settings 
 
 - The switches are kept with the Engram. A new Engram has its Fill colour on, and a Text also its words. The Synapse's own
   X, Y, Rotation, Glow and Opacity are always rows until their slices. *Since slice 9* only Glow and Opacity are, and *since
-  slice 15a* only Glow: Opacity is the Glia's (D70).
+  slice 15a* only Glow: Opacity is the Glia's (D70). *Since slice 18a* none is: Glow is the Glia's too.
 - On a Vizlet saved before, every property a Synapse changed gets its switch on. A Signal plugged onto a row whose switch
   goes off is unplugged, and the row's formula goes too. A Text canvas keeps a typed one ([D68](#d68-text-box-and-text-canvas)).
 - StarVizion writes the row's formula for the first Signal. On a colour row it goes from `engram.Colour` to the colour picked
@@ -2006,9 +2009,29 @@ picks, for Alan to change*)
 - **In a chain of Synapses the nearest Glia's shadow counts,** the one on the Synapse closest to the Engram with Alpha on. A later
   Synapse's Glia gives a shadow only to a drawing that has none.
 - **Known limit:** each Engram gets its own shadow, as before. One shadow of a whole picture from a chain, behind all of it,
-  needs the picture drawn apart first, which is for slices 16 and 18.
+  needs the picture drawn apart first, which is for slices 16 and 18b.
 - **Nothing is carried over:** the upgrade (`0017__glia_shadow`) drops the Engram's shadow, and gives every Glia a shadow that is
   off, with a new one's values.
+
+**How the glow is built** (*2026-12-27, Refactor slice 18a, Krondor approving the plan, its split into 18a, 18b and 18c, and the picks;
+our picks, for Alan to change*)
+
+- **GLOW** is the first group of the Glia: Amount (0 to 400%, 0 is off), Colour and Size (0 to 100 px, 8 on a new one). Size is what the
+  mockup's is, twice the trial's number. Formulas name them `glia.Glow`, `glia.GlowColour` and `glia.GlowSize`; their rows on a
+  Synapse are "Glow", "Glow colour" and "Glow size". Driven values are kept within the same limits.
+- **Colour** says "as Engram" until one is picked, and a button puts that back. The glow then has the colours of what is drawn, a
+  gradient's too. A picked colour's alpha makes the glow weaker. In a formula, `glia.GlowColour` is then the colour the drawing comes
+  into the Synapse with, before that Synapse's own Colour row.
+- **One glow for a picture:** the Engrams and copies of one Synapse that lie on each other and glow alike have one glow behind them
+  all. Copies with a glow of their own each have one.
+- **Back to front:** every shadow, the glow, the drawings. The shadow does not glow, and the glow has no shadow.
+- **In a chain** Size and Colour go with Amount, as the shadow's do with its Alpha (D88).
+- **How it is drawn:** as the trial did ([glow-blur-trial.md](glow-blur-trial.md)), in `gpu_effects.rs`, in each Vizlet's own window. A
+  window in which nothing glows draws the way it did. If the graphics card cannot do it, the drawing shows without its glow and the
+  Output Log says so once for that window.
+- **Until slice 18c** the Synapse editor's preview says that the glow shows in the Vizlet's window, and Library cards show none.
+- **Nothing is carried over:** the upgrade (`0025__glia_glow`) drops the Engram's glow, edge fade and edge line with their colours, none
+  of which was ever drawn, and gives every Glia a glow that is off.
 
 ## D71. One Plugin node, described by the plugin
 
@@ -2658,7 +2681,7 @@ A user resizing a circle should be able to keep it a circle without entering the
 ## D88. A node's settings always apply, and In Synapse hands them to the Synapse
 
 *Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Slice 17a built the rule for what
-there was, slice 17b the gradient on the Glia and slice 17c its place in the Synapse (all below); the other effects follow in 18 and 19. It wins wherever the plan or an older decision says something else.*
+there was, slice 17b the gradient on the Glia, slice 17c its place in the Synapse (all below) and slice 18a the glow ([D70](#d70-glia-effects)); the other effects follow in 18b and 19. It wins wherever the plan or an older decision says something else.*
 
 **Decided, for every node**
 

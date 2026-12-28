@@ -154,6 +154,9 @@ fn with_a_kinesis(graph: &mut Graph, library: &Library) -> Kinesis {
 /// DROP SHADOW folded and the whole node collapsed to its title bar.
 fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     let mut glia = Glia::new("Faint");
+    glia.glow = 1.5;
+    glia.glow_colour = Some(Rgba::opaque(0x65, 0x43, 0x21));
+    glia.glow_size = 12.5;
     glia.opacity = 0.375;
     glia.shadow_alpha = 0.25;
     glia.shadow_x = -3.5;
@@ -449,8 +452,19 @@ const BEFORE_LOCK: &str = "
     DELETE FROM upgrades WHERE name = '0020__size_lock';
 ";
 
-/// Takes back what the script for the Glia's gradient did to the tables.
+/// Takes back what the scripts for the Glia's gradient and its glow did to the tables; the Glias saved have
+/// no glow.
 const BEFORE_GRADIENT: &str = "
+    DELETE FROM folded_sections WHERE section = 'glow';
+    ALTER TABLE glias DROP COLUMN glow;
+    ALTER TABLE glias DROP COLUMN glow_colour;
+    ALTER TABLE glias DROP COLUMN glow_size;
+    ALTER TABLE engrams ADD COLUMN glow REAL NOT NULL DEFAULT 0.5;
+    ALTER TABLE engrams ADD COLUMN glow_colour TEXT NOT NULL DEFAULT '#FFFFFFFF';
+    ALTER TABLE engrams ADD COLUMN edge_fade REAL NOT NULL DEFAULT 0;
+    ALTER TABLE engrams ADD COLUMN edge_line REAL NOT NULL DEFAULT 0;
+    ALTER TABLE engrams ADD COLUMN edge_colour TEXT NOT NULL DEFAULT '#000000FF';
+    DELETE FROM upgrades WHERE name = '0025__glia_glow';
     DELETE FROM folded_sections
     WHERE section = 'gradient' AND (item_id, node) IN (SELECT item_id, node FROM synapses);
     DELETE FROM upgrades WHERE name = '0024__gradient_in_synapse';
@@ -715,7 +729,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     let slots = &mut size.slots;
     slots.set_setting("Width", "Wide");
     slots.set_formula("Opacity", Some("(Speed ? 1 : 0)"));
-    slots.glow = Some("Turn * 90".to_owned());
+    slots.set_formula("Glow", Some("Turn * 90"));
     slots.rows = vec![
         on_row("Width", inputs[0]),
         on_row("Opacity", inputs[1]),
@@ -792,7 +806,7 @@ fn a_vizlet_of_layout_3_gets_the_switches_it_uses_on_and_loses_what_outputs_fed(
     assert_eq!(after.slots.rows, [on_row("Width", inputs[0])]);
     assert_eq!(after.slots.setting("Width"), Some("Wide"));
     assert_eq!(after.slots.formula("Opacity"), None, "StarVizion made it");
-    let typed = after.slots.glow.as_deref();
+    let typed = after.slots.formula("Glow");
     assert_eq!(typed, Some("Turn * 90"), "the user typed it");
     assert_eq!(upgraded.synapses[1], shape);
 }
@@ -826,13 +840,16 @@ fn an_engrams_shadow_of_layout_16_goes_and_a_glia_gets_one_of_its_own() {
 }
 
 /// Layout 22: an Engram could have a gradient, which is now on Glia. It keeps the first colour of it,
-/// and a Glia gets the gradient a new one starts with.
+/// and a Glia gets the gradient a new one starts with. Its glow, never drawn, goes too, and a Glia gets
+/// none (layout 24).
 #[test]
-fn an_engrams_gradient_of_layout_22_goes_and_a_glia_gets_the_starting_one() {
+fn an_engrams_gradient_and_glow_of_layout_22_go_and_a_glia_gets_the_starting_ones() {
     let folder = TempFolder::new();
     let path = folder.database();
     let mut whole = everything();
-    whole.glias[0].gradient = Gradient::new();
+    let glia = &mut whole.glias[0];
+    glia.gradient = Gradient::new();
+    (glia.glow, glia.glow_colour, glia.glow_size) = (0.0, None, 8.0);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();

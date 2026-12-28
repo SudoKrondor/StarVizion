@@ -714,11 +714,14 @@ impl Place<'_> {
         )?;
         let columns = "SELECT opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
                        gradient_amount, gradient_kind, gradient_angle, gradient_start, \
-                       gradient_end FROM glias";
+                       gradient_end, glow, glow_colour, glow_size FROM glias";
         let mut glia = self.one(columns, "node", |row| {
             Ok(Glia {
                 id,
                 name: name.to_owned(),
+                glow: row.get(10)?,
+                glow_colour: optional_colour(row, 11)?,
+                glow_size: row.get(12)?,
                 opacity: row.get(0)?,
                 shadow_alpha: row.get(1)?,
                 shadow_x: row.get(2)?,
@@ -807,28 +810,23 @@ impl Place<'_> {
     }
 
     fn look(&self) -> Result<Look, RowError> {
-        let columns = "SELECT fill, outline_thickness, colour, shown, glow, glow_colour, \
-                       edge_fade, edge_line, edge_colour, fill_alpha, outline, outline_colour, \
+        let columns = "SELECT fill, outline_thickness, colour, shown, \
+                       fill_alpha, outline, outline_colour, \
                        outline_alpha, outline_align, outline_style, dash_spacing \
                        FROM engrams";
         self.one(columns, "node", |row| {
             Ok(Look {
                 fill: row.get(0)?,
                 color: colour(row, 2)?,
-                fill_alpha: row.get(9)?,
-                outline: row.get(10)?,
+                fill_alpha: row.get(4)?,
+                outline: row.get(5)?,
                 outline_thickness: row.get(1)?,
-                outline_align: word(row, 13)?,
-                outline_style: word(row, 14)?,
-                dash_spacing: row.get(15)?,
-                outline_color: optional_colour(row, 11)?,
-                outline_alpha: row.get(12)?,
+                outline_align: word(row, 8)?,
+                outline_style: word(row, 9)?,
+                dash_spacing: row.get(10)?,
+                outline_color: optional_colour(row, 6)?,
+                outline_alpha: row.get(7)?,
                 shown: row.get(3)?,
-                glow: row.get(4)?,
-                glow_color: colour(row, 5)?,
-                edge_fade: row.get(6)?,
-                edge_line: row.get(7)?,
-                edge_color: colour(row, 8)?,
             })
         })
     }

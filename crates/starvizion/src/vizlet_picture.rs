@@ -4,13 +4,16 @@
 //!
 //! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
 //! drawn natively (Render slice 12), and so are a drop shadow and a Text's font, bold and italic
-//! (D55); glow, edge fade and edge line are not yet. What a Kinesis's effects do to it each frame
+//! (D55). A Glia's glow is drawn by `gpu_effects.rs` in the Vizlet's own window (D70). What a Kinesis's effects do to it each frame
 //! is `effects.rs`'s work.
+
+use std::ops::Range;
 
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     CaptureBackground, EndCaps, Engram, EngramId, Gradient, GradientKind, Look, OutlineAlign,
-    OutlineStyle, Point, Rgba, SettingValue, Shape, TextAlignment, TextGrowth, Vizlet, WindowSize,
+    OutlineStyle, Point, Rgba, SettingValue, Shape, SynapseId, TextAlignment, TextGrowth, Vizlet,
+    WindowSize,
 };
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Layer, Letters, LineScroll, Motion, Outline, Paint,
@@ -47,6 +50,22 @@ pub struct Picture {
     pub background: Color32,
     /// The layers with a Kinesis's effects on.
     pub effects: Vec<Playing>,
+    /// The runs of layers that share one glow, back to front; every other layer has none.
+    pub glows: Vec<(Range<usize>, Glow)>,
+}
+
+/// The light of a Glia around a drawing (D70). The drawings of one Synapse that lie on each other and
+/// glow alike have one glow behind them all.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glow {
+    /// The Synapse that gives it.
+    pub from: SynapseId,
+    /// How strong it is, above 0; at 1 the drawing's own colour, just blurred.
+    pub amount: f32,
+    /// How far it reaches, in logical pixels, above 0.
+    pub size: f32,
+    /// `None`: the colour of what is drawn.
+    pub colour: Option<Rgba>,
 }
 
 /// An Engram on its way to a window, as the Synapses before it left it: its stored values with
@@ -68,6 +87,8 @@ pub struct DrawnEngram {
     pub opacity: f64,
     /// The drop shadow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
     pub shadow: Option<Shadow>,
+    /// The glow of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
+    pub glow: Option<Glow>,
     /// The gradient of the Glia nearest the NeuroNode that has one; `None` for none (D88).
     pub gradient: Option<Gradient>,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
@@ -86,6 +107,7 @@ impl DrawnEngram {
             effects: Effects::NONE,
             opacity: 1.0,
             shadow: None,
+            glow: None,
             gradient: None,
         }
     }
@@ -97,6 +119,7 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let mut layers = Vec::new();
     let mut effects = Vec::new();
+    let mut glows: Vec<(Range<usize>, Glow)> = Vec::new();
     let mut drawn_before: Vec<EngramId> = Vec::new();
     for drawn in engrams {
         let engram = drawn.engram.id();
@@ -114,16 +137,42 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
                 window: half * 2.0,
             });
         }
+        if let Some(glow) = drawn.glow {
+            let at = layers.len();
+            match glows.last_mut() {
+                Some((run, same)) if run.end == at && *same == glow => run.end = at + 1,
+                _ => glows.push((at..at + 1, glow)),
+            }
+        }
         layers.push(layer);
     }
     Picture {
         layers,
         background: background(vizlet),
         effects,
+        glows,
     }
 }
 
 impl Picture {
+    /// Its layers, back to front: each run that shares a glow with it, and those between without one.
+    pub fn runs(&self) -> impl Iterator<Item = (Option<Glow>, &[Layer])> {
+        let mut at = 0;
+        let ends = std::iter::once((self.layers.len()..self.layers.len(), None));
+        let glows = self
+            .glows
+            .iter()
+            .map(|(run, glow)| (run.clone(), Some(*glow)));
+        glows
+            .chain(ends)
+            .flat_map(move |(run, glow)| {
+                let before = std::mem::replace(&mut at, run.end)..run.start;
+                [(None, before), (glow, run)]
+            })
+            .map(|(glow, run)| (glow, &self.layers[run]))
+            .filter(|(_, layers)| !layers.is_empty())
+    }
+
     /// Nothing in it is to be seen any more: what has effects leaves by them, the rest is gone.
     pub fn hide(&mut self) {
         for (at, layer) in self.layers.iter_mut().enumerate() {
@@ -168,6 +217,7 @@ pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
             .collect(),
         background: Color32::TRANSPARENT,
         effects: Vec::new(),
+        glows: Vec::new(),
     };
     let window =
         WindowSize::new(side, side).expect("every length is kept to LONGEST, so a side is finite");

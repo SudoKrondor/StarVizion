@@ -3,7 +3,7 @@
 //! In Synapse switch only makes a value a row in the Synapse (D88).
 //!
 //! *Refactor slice 15a* builds Opacity, *15b* the drop shadow, *17b* the gradient, *17c*
-//! its one In Synapse switch. Glow, blur and the rest follow in their slices.
+//! its one In Synapse switch and *18a* the glow. Blur and the rest follow in their slices.
 
 use std::collections::BTreeSet;
 
@@ -12,6 +12,11 @@ use serde::{Deserialize, Serialize};
 use crate::{FIELD_GRADIENT, FIELD_GRADIENT_TYPE, GliaId, Gradient, GradientProperty, Rgba};
 
 /// The names formulas give a Glia's properties, as `glia.Opacity`.
+///
+/// How strong the glow is, 0 (none) upwards, 1 being a drawing's own colour just blurred: its main value.
+pub const FIELD_GLOW: &str = "Glow";
+pub const FIELD_GLOW_COLOUR: &str = "GlowColour";
+pub const FIELD_GLOW_SIZE: &str = "GlowSize";
 pub const FIELD_OPACITY: &str = "Opacity";
 /// How dark the drop shadow is, 0 to 1: its main value. At 0 there is none.
 pub const FIELD_SHADOW_ALPHA: &str = "ShadowAlpha";
@@ -21,7 +26,10 @@ pub const FIELD_SHADOW_COLOUR: &str = "ShadowColour";
 
 /// Every property of a Glia with an In Synapse switch of its own, in the order its node shows them.
 /// The parts of its gradient, which share one, are [`GradientProperty`]s.
-pub const GLIA_PROPERTIES: [&str; 5] = [
+pub const GLIA_PROPERTIES: [&str; 8] = [
+    FIELD_GLOW,
+    FIELD_GLOW_COLOUR,
+    FIELD_GLOW_SIZE,
     FIELD_OPACITY,
     FIELD_SHADOW_ALPHA,
     FIELD_SHADOW_X,
@@ -39,6 +47,12 @@ pub fn is_glia_property(name: &str) -> bool {
 pub struct Glia {
     pub(crate) id: GliaId,
     pub name: String,
+    /// How strong the light around the drawing is; 0 is none.
+    pub glow: f64,
+    /// `None` while the glow has the colour of what is drawn, whatever changes that (D88).
+    pub glow_colour: Option<Rgba>,
+    /// How far the glow reaches, in logical pixels.
+    pub glow_size: f64,
     /// How solid the whole drawing is, 0 (see-through) to 1.
     pub opacity: f64,
     /// How dark the drop shadow is, 0 (none) to 1: [`Glia::shadow_colour`]'s
@@ -55,11 +69,15 @@ pub struct Glia {
 
 impl Glia {
     /// A new Glia, which leaves a drawing as it is: every effect is at no effect (D88).
-    // WHY: the shadow's offsets start as an Engram's did (D55), so it shows once Alpha is raised.
+    // WHY: the shadow's offsets start as an Engram's did (D55), and the glow has a size, so each shows
+    // once its main value is raised.
     pub fn new(name: &str) -> Glia {
         Glia {
             id: GliaId::generate(),
             name: name.to_owned(),
+            glow: 0.0,
+            glow_colour: None,
+            glow_size: 8.0,
             opacity: 1.0,
             shadow_alpha: 0.0,
             shadow_x: 2.0,
@@ -101,6 +119,8 @@ impl Glia {
     /// The number of the property called `name`, as formulas read it, if it is a number.
     pub fn value(&self, name: &str) -> Option<f64> {
         match name {
+            FIELD_GLOW => Some(self.glow),
+            FIELD_GLOW_SIZE => Some(self.glow_size),
             FIELD_OPACITY => Some(self.opacity),
             FIELD_SHADOW_ALPHA => Some(self.shadow_alpha),
             FIELD_SHADOW_X => Some(self.shadow_x),
@@ -112,6 +132,8 @@ impl Glia {
     /// The number of the property called `name`, to be changed; not one of its gradient's.
     pub fn value_mut(&mut self, name: &str) -> Option<&mut f64> {
         match name {
+            FIELD_GLOW => Some(&mut self.glow),
+            FIELD_GLOW_SIZE => Some(&mut self.glow_size),
             FIELD_OPACITY => Some(&mut self.opacity),
             FIELD_SHADOW_ALPHA => Some(&mut self.shadow_alpha),
             FIELD_SHADOW_X => Some(&mut self.shadow_x),
@@ -120,12 +142,14 @@ impl Glia {
         }
     }
 
-    /// The colour of the property called `name`, if it is a colour.
+    /// The colour of the property called `name`, if it is a colour; `None` too for a glow's that is the
+    /// drawing's own.
     pub fn colour(&self, name: &str) -> Option<Rgba> {
-        if name == FIELD_SHADOW_COLOUR {
-            return Some(self.shadow_colour);
+        match name {
+            FIELD_GLOW_COLOUR => self.glow_colour,
+            FIELD_SHADOW_COLOUR => Some(self.shadow_colour),
+            _ => self.gradient.colour(GradientProperty::named(name)?),
         }
-        self.gradient.colour(GradientProperty::named(name)?)
     }
 
     /// The option of the property called `name`, as formulas name it, if it is picked from a list: the
@@ -134,7 +158,8 @@ impl Glia {
         (name == FIELD_GRADIENT_TYPE).then(|| self.gradient.kind.option_name())
     }
 
-    /// The colour of the property called `name`, to be changed; not one of its gradient's.
+    /// The colour of the property called `name`, to be changed; not one of its gradient's, nor
+    /// the glow's, which may be none ([`Glia::glow_colour`]).
     pub fn colour_mut(&mut self, name: &str) -> Option<&mut Rgba> {
         (name == FIELD_SHADOW_COLOUR).then_some(&mut self.shadow_colour)
     }
@@ -172,6 +197,9 @@ mod tests {
     #[test]
     fn a_new_glia_has_no_effect_and_nothing_in_the_synapse() {
         let glia = Glia::new("Look");
+        assert_eq!(glia.value("Glow"), Some(0.0));
+        assert_eq!(glia.value("GlowSize"), Some(8.0));
+        assert_eq!(glia.colour("GlowColour"), None, "the drawing's own");
         assert_eq!(glia.value("Opacity"), Some(1.0));
         assert_eq!(glia.value("ShadowAlpha"), Some(0.0));
         assert_eq!(glia.value("ShadowX"), Some(2.0));

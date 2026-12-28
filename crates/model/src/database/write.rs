@@ -7,10 +7,10 @@ use rusqlite::{Transaction, params};
 use super::words::{self, Word};
 use crate::graph::NodeId;
 use crate::{
-    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_GLOW, FIELD_TEXT, Glia,
-    GraphPosition, GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part,
-    PluginNode, Port, RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, Synapse,
-    Vizlet, VizletId, WholeVizlet,
+    CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, GraphPosition,
+    GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part, PluginNode, Port,
+    RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, Synapse, Vizlet, VizletId,
+    WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -607,11 +607,7 @@ impl Place<'_> {
     /// The formula of every property the Synapse drives, and what is plugged onto its rows.
     fn synapse_properties(&self, synapse: &Synapse) -> Written {
         let slots = &synapse.slots;
-        let fields = [
-            (FIELD_COLOUR, &slots.color),
-            (FIELD_GLOW, &slots.glow),
-            (FIELD_TEXT, &slots.text),
-        ];
+        let fields = [(FIELD_COLOUR, &slots.color), (FIELD_TEXT, &slots.text)];
         let fields = fields
             .into_iter()
             .filter_map(|(name, formula)| Some((name, formula.as_deref()?)));
@@ -661,12 +657,11 @@ impl Place<'_> {
         self.execute(
             "INSERT INTO engrams \
              (item_id, node, shape, preset, fill, \
-              outline_thickness, colour, shown, glow, glow_colour, edge_fade, edge_line, \
-              edge_colour, end_caps, text, font, alignment, grows, fill_alpha, outline, \
+              outline_thickness, colour, shown, end_caps, text, font, alignment, grows, fill_alpha, outline, \
               outline_colour, outline_alpha, formula, outline_align, outline_style, dash_spacing, \
               sizes_locked, locked_width, locked_height, following_size) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 item,
                 node,
@@ -678,11 +673,6 @@ impl Place<'_> {
                 look.outline_thickness,
                 look.color.to_string(),
                 look.shown,
-                look.glow,
-                look.glow_color.to_string(),
-                look.edge_fade,
-                look.edge_line,
-                look.edge_color.to_string(),
                 line.map(|line| line.end_caps.word()),
                 words,
                 text.and_then(|text| text.font_family.as_ref()),
@@ -776,8 +766,9 @@ impl Place<'_> {
         self.execute(
             "INSERT INTO glias \
              (item_id, node, opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
-              gradient_amount, gradient_kind, gradient_angle, gradient_start, gradient_end) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+              gradient_amount, gradient_kind, gradient_angle, gradient_start, gradient_end, \
+              glow, glow_colour, glow_size) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 self.item,
                 self.node,
@@ -791,6 +782,9 @@ impl Place<'_> {
                 gradient.angle,
                 gradient.start.to_string(),
                 gradient.end.to_string(),
+                glia.glow,
+                glia.glow_colour.map(|colour| colour.to_string()),
+                glia.glow_size,
             ],
         )?;
         for (position, (number, stop)) in gradient.middle.iter().enumerate() {

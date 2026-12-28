@@ -15,11 +15,10 @@ use crate::point::{self, Coordinate, Join, Point, Renumbered};
 use crate::size_lock::{Size, SizeLock};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_GRADIENT_TYPE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
-    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE,
-    GradientKind, KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, is_glia_property,
-    preset::CUSTOM_PRESET,
+    FIELD_FILL_ALPHA, FIELD_GRADIENT_TYPE, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
+    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
+    FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GradientKind,
+    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, is_glia_property, preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -356,11 +355,6 @@ pub struct Look {
     /// 0.0 (invisible) to 1.0.
     pub outline_alpha: f64,
     pub shown: bool,
-    pub glow: f64,
-    pub glow_color: Rgba,
-    pub edge_fade: f64,
-    pub edge_line: f64,
-    pub edge_color: Rgba,
 }
 
 /// Where an outline lies on the edge of a shape (plan 1.4, LOOK). The outline of every Engram made
@@ -990,7 +984,7 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
     if !starts || !letters.all(|letter| letter.is_ascii_alphanumeric() || letter == '_') {
         return Err(ValueNameError::NotAName(name.to_owned()));
     }
-    let common = [FIELD_GLOW, FIELD_TEXT, FIELD_CANVAS];
+    let common = [FIELD_TEXT, FIELD_CANVAS];
     let in_the_formula = ["x", "y", "t"];
     let is_point = point::line_point(name).is_some() || point::path_point(name).is_some();
     // WHY: a Synapse has one row for all its Engrams' properties of a name, and a number cannot share
@@ -1167,11 +1161,6 @@ impl Look {
             outline_color: None,
             outline_alpha: 1.0,
             shown: true,
-            glow: 0.0,
-            glow_color: color,
-            edge_fade: 0.0,
-            edge_line: 0.0,
-            edge_color: Rgba::BLACK,
         }
     }
 }

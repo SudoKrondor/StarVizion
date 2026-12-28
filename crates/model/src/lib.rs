@@ -59,8 +59,8 @@ pub use engram::{
     TextAlignment, TextGrowth, ValueNameError, list_options,
 };
 pub use glia::{
-    FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    GLIA_PROPERTIES, Glia, is_glia_property,
+    FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE, FIELD_OPACITY, FIELD_SHADOW_ALPHA,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, GLIA_PROPERTIES, Glia, is_glia_property,
 };
 pub use gradient::{
     FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_GRADIENT_END,
@@ -90,10 +90,10 @@ pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
 pub use synapse::{
     Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots,
-    Synapse, SynapsePin, ValueInput, ValueType,
+    FIELD_FILL_ALPHA, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
+    FIELD_VISIBLE, Local, PinId, RowInput, SettingSlot, Slots, Synapse, SynapsePin, ValueInput,
+    ValueType,
 };
 pub use user_library::{Part, Saved, SavedKind, SavedPlugin, SavedSummary, UserLibrary};
 pub use vizlet::{

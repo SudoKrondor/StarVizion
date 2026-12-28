@@ -184,11 +184,23 @@ impl Preview {
                 self.close_up(ui.ctx(), drawn.unwrap_or(window), area)
             }
         };
+        let mut glows = false;
         if let Some(picture) = self.runtime.picture(vizlet) {
             let goes_by = paint_part(ui, id.with("picture"), (picture, shown), fitted, fonts);
+            glows = !picture.glows.is_empty();
             self.runtime.lines_go_by(vizlet, goes_by);
         }
         say_scale(ui, area, fitted.scale);
+        if glows {
+            // WHY: the glow is drawn by the Vizlet's own window; this one gets it in Refactor 18c.
+            let at = area.left_bottom() + vec2(6.0, -4.0);
+            let (font, colour) = (
+                egui::TextStyle::Small.resolve(ui.style()),
+                ui.visuals().weak_text_color(),
+            );
+            let words = "The glow shows in the Vizlet's window, not here yet";
+            (ui.painter()).text(at, egui::Align2::LEFT_BOTTOM, words, font, colour);
+        }
     }
 
     /// The part of the window around `drawn` that fills `area`, and where it goes: `area`. It gets

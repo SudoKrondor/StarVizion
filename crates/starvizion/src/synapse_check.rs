@@ -8,11 +8,11 @@ use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
-    FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
-    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE,
-    GLIA_PROPERTIES, Glia, GradientProperty, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES,
-    LOOK_PROPERTIES, NodeId, Rgba, SettingValue, Slots, Synapse, ValueType, is_glia_property,
-    list_options,
+    FIELD_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT,
+    FIELD_VISIBLE, GLIA_PROPERTIES, Glia, GradientProperty, KINESIS_PROPERTIES, Kinesis,
+    LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, Rgba, SettingValue, Slots, Synapse, ValueType,
+    is_glia_property, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -126,7 +126,6 @@ pub enum FieldKind {
     /// A part of the Glia's gradient, with its name: `GradientStop2Place`.
     Gradient(GradientProperty, String),
     Colour,
-    Glow,
     /// A Text box's words; no other shape has it.
     Text,
     /// A Text canvas's words; no other shape has it.
@@ -187,7 +186,6 @@ impl FieldKind {
             FieldKind::Kinesis(name) | FieldKind::Glia(name) | FieldKind::List(name) => name,
             FieldKind::Gradient(_, name) => name,
             FieldKind::Colour => FIELD_COLOUR,
-            FieldKind::Glow => FIELD_GLOW,
             FieldKind::Text => FIELD_TEXT,
             FieldKind::Canvas => FIELD_CANVAS,
             FieldKind::Visible => FIELD_VISIBLE,
@@ -228,7 +226,7 @@ pub fn engram_fields<'a>(
     });
     let of_glia = plugged.glia.map(|_| GLIA_PROPERTIES.map(FieldKind::Glia));
     let of_glia = of_glia.into_iter().flatten().map(|kind| {
-        let value_type = if kind.name() == FIELD_SHADOW_COLOUR {
+        let value_type = if [FIELD_GLOW_COLOUR, FIELD_SHADOW_COLOUR].contains(&kind.name()) {
             Color
         } else {
             Number
@@ -248,7 +246,6 @@ pub fn engram_fields<'a>(
     });
     let common = [
         (FieldKind::Colour, Color),
-        (FieldKind::Glow, Number),
         (FieldKind::Text, Text),
         (FieldKind::Canvas, Text),
         (FieldKind::Visible, Boolean),
@@ -311,11 +308,10 @@ fn own_fields(engram: &Engram) -> impl Iterator<Item = EngramField> {
 }
 
 /// Whether a Synapse with `plugged` plugged in may change the field a formula names `field` on
-/// `engram`: its glow, which is the Synapse's own, and each property of the Kinesis, the Glia or
+/// `engram`: each property of the Kinesis, the Glia or
 /// the Engram whose In Synapse switch is on (D66).
 pub fn engram_takes(field: &str, engram: &Engram, plugged: PluggedNodes) -> bool {
     match field {
-        FIELD_GLOW => true,
         field if KINESIS_PROPERTIES.contains(&field) || is_glia_property(field) => {
             plugged.in_synapse(field).unwrap_or(false)
         }
@@ -452,13 +448,9 @@ impl ErrorCache {
 
 /// The slots that hold a formula, each with the name of the field it drives.
 pub fn filled_slots(slots: &Slots) -> Vec<(&str, &str)> {
-    let common = [
-        ("Colour", &slots.color),
-        ("Glow", &slots.glow),
-        ("Text", &slots.text),
-    ]
-    .into_iter()
-    .filter_map(|(name, formula)| Some((name, formula.as_deref()?)));
+    let common = [("Colour", &slots.color), ("Text", &slots.text)]
+        .into_iter()
+        .filter_map(|(name, formula)| Some((name, formula.as_deref()?)));
     let settings = slots
         .settings
         .iter()
@@ -656,7 +648,7 @@ mod tests {
             name: "outside".to_owned(),
             expression: "abs(x) > 0.05".to_owned(),
         });
-        synapse.slots.glow = Some("outside ? x : 0".to_owned());
+        synapse.slots.color = Some("outside ? #FF0000 : #00FF00".to_owned());
 
         let (_, check) = build(&synapse, &engram_fields([], PluggedNodes::default()), &[]);
 
@@ -679,7 +671,7 @@ mod tests {
             name: "half".to_owned(),
             expression: "y /".to_owned(),
         });
-        synapse.slots.glow = Some("half".to_owned());
+        synapse.slots.color = Some("half".to_owned());
         synapse.slots.text = Some("\"y\"".to_owned());
 
         let (_, check) = build(&synapse, &engram_fields([], PluggedNodes::default()), &[]);
@@ -705,7 +697,7 @@ mod tests {
         );
         let mut synapse = Synapse::new("Slots");
         synapse.add_input("Axis1", ValueType::Number);
-        synapse.slots.glow = Some("Axis1".to_owned());
+        synapse.slots.color = Some("Axis1 > 0 ? #FF0000 : #00FF00".to_owned());
         synapse.slots.text = Some("Axis2".to_owned());
         synapse.slots.set_setting("Width", "engram.Width * 2");
         synapse.slots.set_setting("Radius", "5");
@@ -717,7 +709,7 @@ mod tests {
             .into_iter()
             .map(|(name, _)| name)
             .collect();
-        assert_eq!(names, ["Glow", "Text", "Width", "Radius"]);
+        assert_eq!(names, ["Colour", "Text", "Width", "Radius"]);
         assert_eq!(check.slots[0], None);
         assert!(matches!(check.slots[1], Some(SlotError::Compile(_))));
         assert_eq!(check.slots[2], None);

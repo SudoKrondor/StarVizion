@@ -68,16 +68,6 @@ pub fn pick(ui: &Ui, response: &Response, color: &mut Rgba, alpha: Alpha) -> boo
     changed
 }
 
-/// A [`button`] for a colour with no alpha box of its own, with the colour written beside it.
-pub fn see_through_button(ui: &mut Ui, color: &mut Rgba) -> bool {
-    ui.horizontal(|ui| {
-        let changed = button(ui, color, Alpha::Picked);
-        ui.monospace(color.to_string());
-        changed
-    })
-    .inner
-}
-
 /// Gives the picker the palette as saved.
 pub fn set_palette(context: &egui::Context, colours: Vec<Rgba>) {
     let palette = Palette {

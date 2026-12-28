@@ -104,6 +104,8 @@ pub enum Section {
     Transitions,
     /// A Kinesis's ANIMATIONS: what it keeps doing.
     Animations,
+    /// A Glia's GLOW.
+    Glow,
     /// A Glia's OPACITY AND BLENDING.
     Blending,
     /// A Glia's DROP SHADOW.
@@ -259,9 +261,12 @@ impl Graph {
             NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
             NodeKind::Engram(_) => BTreeSet::from([Section::StarCalc]),
             NodeKind::Synapse(_) => BTreeSet::from([Section::Gradient]),
-            NodeKind::Glia(_) => {
-                BTreeSet::from([Section::Blending, Section::Shadow, Section::Gradient])
-            }
+            NodeKind::Glia(_) => BTreeSet::from([
+                Section::Glow,
+                Section::Blending,
+                Section::Shadow,
+                Section::Gradient,
+            ]),
             _ => BTreeSet::new(),
         };
         self.nodes.push(Node {

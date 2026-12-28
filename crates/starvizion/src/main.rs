@@ -3,8 +3,9 @@
 
 // WHY: a release build on Windows is a GUI app; without this, a console window opens beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// WHY: `deny`, not `forbid`, so `own_window::create_gl` alone may make the unsafe calls OpenGL
-// needs: glutin's context and surface creation and glow's function loading (D47).
+// WHY: `deny`, not `forbid`, so that two places may make the unsafe calls OpenGL needs, and no other:
+// `own_window::create_gl`, for the context, its surface and its functions (D47), and `gpu_effects`, which
+// draws with it (D70).
 #![deny(unsafe_code)]
 
 mod app;
@@ -24,6 +25,7 @@ mod engram_starcalc;
 mod folders;
 mod fonts;
 mod glia_rows;
+mod gpu_effects;
 mod gradient_bar;
 mod graph_editor;
 mod graph_view;

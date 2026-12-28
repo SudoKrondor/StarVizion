@@ -24,9 +24,10 @@ use eframe::egui::{
 
 use crate::own_window::{OwnWindowsLink, Wanted};
 use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
-use starvizion_render::{Face, TextFont};
+use starvizion_render::{Face, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
+use crate::gpu_effects;
 use crate::runtime::Runtime;
 use crate::vizlet_picture::Picture;
 
@@ -333,8 +334,21 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         None => Face::bundled(font),
     };
     let mut lines_go_by = false;
-    for layer in &frame.picture.layers {
-        lines_go_by |= starvizion_render::paint(painter, layer, &face_of);
+    for (glow, layers) in frame.picture.runs() {
+        let mut draw = |part| {
+            for layer in layers {
+                lines_go_by |= starvizion_render::paint_part(painter, layer, part, &face_of);
+            }
+        };
+        let Some(glow) = glow else {
+            draw(Part::Whole);
+            continue;
+        };
+        // WHY: every shadow is under the glow, which is under every drawing (D70).
+        draw(Part::Shadow);
+        painter.add(gpu_effects::begin(whole_window, glow));
+        draw(Part::Drawing);
+        painter.add(gpu_effects::end(whole_window));
     }
     shared.report_lines(lines_go_by);
     let response = ui.interact(

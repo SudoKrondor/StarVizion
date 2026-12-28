@@ -5,13 +5,14 @@
 //! The same Synapse in two Vizlets is two steps, as each Vizlet wires it differently.
 
 use std::borrow::Cow;
+use std::ops::RangeInclusive;
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_GRADIENT, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR,
-    FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Gradient, GradientKind,
-    GradientProperty, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal, SlideFrom, Synapse,
-    Text,
+    Engram, FIELD_CANVAS, FIELD_GLOW, FIELD_GLOW_COLOUR, FIELD_GLOW_SIZE, FIELD_GRADIENT,
+    FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
+    FIELD_SLIDE_FROM, Glia, Gradient, GradientKind, GradientProperty, Kinesis, PluginNode, Rgba,
+    SettingValue, Shape, Signal, SlideFrom, Synapse, SynapseId, Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -22,6 +23,7 @@ use starvizion_starcalc::{
 use crate::custom_shape::CustomShape;
 use crate::effects::Effects;
 use crate::engram_formulas::EngramFormulas;
+use crate::glia_rows;
 use crate::multiplier::{Block, Gives, Plan};
 use crate::placement::Placement;
 use crate::plugins::{Plugins, ReadItem};
@@ -29,7 +31,7 @@ use crate::signal_table::{OnPort, SignalTable, TriedSignals};
 use crate::synapse_check::{
     self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
 };
-use crate::vizlet_picture::{self, DrawnEngram};
+use crate::vizlet_picture::{self, DrawnEngram, Glow};
 
 /// What inputs read: the devices' Signals and the plugins, as they are now.
 #[derive(Debug, Clone, Copy)]
@@ -399,6 +401,16 @@ impl Step {
                 None => incoming.shadow,
             };
             changed |= assign(&mut out.shadow, shadow);
+            let glow = match plugged.glia {
+                Some(glia) => {
+                    // WHY: a glow that is In Synapse is this Synapse's, also at 0 (D88).
+                    let through = incoming.glow.filter(|_| !glia.in_synapse(FIELD_GLOW));
+                    let from = self.synapse.id();
+                    glia_glow(glia, from, driven, driven_colour).or(through)
+                }
+                None => incoming.glow,
+            };
+            changed |= assign(&mut out.glow, glow);
             let parts = values.clone().filter_map(|(field, value)| match field {
                 FieldKind::Gradient(part, _) => Some((*part, value?)),
                 _ => None,
@@ -833,6 +845,31 @@ fn glia_shadow(
     Some(vizlet_picture::shadow(x, y, colour, alpha))
 }
 
+/// The glow `glia` gives the drawings of the Synapse `from`, its values as [`glia_shadow`] takes them. A
+/// driven amount and size are kept within what their boxes take. `None` with an amount of 0.
+fn glia_glow(
+    glia: &Glia,
+    from: SynapseId,
+    driven: impl Fn(&str) -> Option<f64>,
+    driven_colour: impl Fn(&str) -> Option<Rgba>,
+) -> Option<Glow> {
+    // WHY: an axis goes below 0, and a runaway size would cost the game its frames.
+    let within = |name, range: RangeInclusive<f64>| {
+        driven(name).map(|value| value.clamp(*range.start(), *range.end()))
+    };
+    let amount = within(FIELD_GLOW, glia_rows::GLOW_AMOUNTS).unwrap_or(glia.glow);
+    let size = within(FIELD_GLOW_SIZE, glia_rows::GLOW_SIZES).unwrap_or(glia.glow_size);
+    if amount <= 0.0 || size <= 0.0 {
+        return None;
+    }
+    Some(Glow {
+        from,
+        amount: amount as f32,
+        size: size as f32,
+        colour: driven_colour(FIELD_GLOW_COLOUR).or(glia.glow_colour),
+    })
+}
+
 /// The gradient on `glia`, with each of `driven` in the place of its own. A driven amount and place are
 /// kept within what their boxes take.
 fn glia_gradient<'a>(
@@ -878,6 +915,9 @@ fn incoming_value<'a>(
                 Value::Color(starcalc_colour(colour))
             } else if let Some(option) = plugged.option(name) {
                 Value::Text(option)
+            } else if *name == FIELD_GLOW_COLOUR {
+                // WHY: a glow without a colour of its own has that of what is drawn.
+                Value::Color(starcalc_colour(look.color))
             } else {
                 return EngramValue::Missing;
             }
@@ -897,7 +937,6 @@ fn incoming_value<'a>(
             }
         }
         FieldKind::Colour => Value::Color(starcalc_colour(look.color)),
-        FieldKind::Glow => Value::Number(look.glow),
         FieldKind::Text => match engram.shape() {
             Shape::TextBox(text) => Value::Text(&text.content),
             _ => return EngramValue::Missing,
@@ -962,7 +1001,6 @@ fn write_field(
     match field {
         // WHY: they place and fade the drawing together, once all of them are known.
         FieldKind::Kinesis(_) | FieldKind::Glia(_) | FieldKind::Gradient(..) => false,
-        FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
         FieldKind::Colour => assign(&mut look.color, colour.unwrap_or(stored.color)),
         FieldKind::Visible => assign(&mut look.shown, on.unwrap_or(stored.shown)),
         FieldKind::Fill => assign(&mut look.fill, on.unwrap_or(stored.fill)),

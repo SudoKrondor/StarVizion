@@ -17,6 +17,6 @@ pub use form::{Form, PathPoint, curve};
 pub use gradient::{Gradient, GradientStop, Spread};
 pub use layer::{
     Arriving, Face, Layer, LetterWave, Letters, LineScroll, Motion, Outline, OutlineAlign,
-    OutlineStyle, Paint, Primitive, Shadow, Side, Slide, TextFont, paint,
+    OutlineStyle, Paint, Part, Primitive, Shadow, Side, Slide, TextFont, paint, paint_part,
 };
 pub use transform::Transform;

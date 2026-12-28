@@ -285,7 +285,7 @@ no input pins. A Synapse is where it is moved and changed:
 - **Engram notches.** A Synapse takes one or more Engrams, or drawings of other Synapses. The first is drawn on top.
 - **In Synapse switches.** Each property of an Engram has a switch. On, it is a **property row** in the box Synapse
   properties, and the Synapse may change it. Off, the Engram's own value applies. A row changes only the Engrams whose
-  switch is on. Glow is the Synapse's own and always a row; its Opacity went to the Glia in slice 15a.
+  switch is on. The Synapse has no row of its own any more: its Opacity went to the Glia in slice 15a, and its Glow in slice 18a.
 - **Kinesis** (*built 2026-12-25, Refactor slice 9, [D69](DECISIONS.md#d69-kinesis-placing-and-moving)*). One plugs into a Synapse, and
   one Kinesis can be in several. Its properties are `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` and `PivotY`, with
   the same switches. Without one, a drawing is in the centre.

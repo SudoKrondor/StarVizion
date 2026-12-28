@@ -299,6 +299,7 @@ mod tests {
             layers,
             background,
             effects: Vec::new(),
+            glows: Vec::new(),
         };
         let window = WindowSize::new(200.0, 100.0).unwrap();
         draw(
@@ -389,6 +390,7 @@ mod tests {
                     here,
                     window: Vec2::new(200.0, 100.0),
                 }],
+                glows: Vec::new(),
             };
             let window = WindowSize::new(200.0, 100.0).unwrap();
             let context = egui::Context::default();
@@ -405,6 +407,7 @@ mod tests {
             layers: vec![circle(500.0, Color32::GREEN)],
             background: Color32::TRANSPARENT,
             effects: Vec::new(),
+            glows: Vec::new(),
         };
         for (width, height, expected) in [
             (20.0, 10.0, [40, 20]),

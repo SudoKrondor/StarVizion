@@ -41,7 +41,9 @@ use glutin_winit::{ApiPreference, DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle as _;
 use starvizion_model::VizletId;
 
+use crate::gpu_effects::{self, GpuEffects};
 use crate::screen_pointer::ScreenPointer;
+use crate::vizlet_picture::Glow;
 use crate::vizlet_windows::{self, Shared};
 
 /// The fastest a window drawn here redraws: 120 frames a second. A window with nothing new draws
@@ -348,6 +350,16 @@ struct Gl {
     surface: Surface<WindowSurface>,
     context: Option<NotCurrentContext>,
     painter: egui_glow::Painter,
+    effects: Effects,
+}
+
+/// What draws the glows of a window.
+enum Effects {
+    /// Nothing glowed yet.
+    NotNeeded,
+    Ready(GpuEffects),
+    /// The graphics card cannot do it, which was logged.
+    Failed,
 }
 
 /// Takes away what Windows draws around a frameless window: egui-winit asks for the drop shadow on
@@ -687,6 +699,7 @@ impl Gl {
             surface,
             context,
             painter,
+            effects: Effects::NotNeeded,
         })
     }
 
@@ -712,20 +725,83 @@ impl Gl {
             self.surface.resize(&current, width, height);
         }
         self.painter.clear(size, [0.0, 0.0, 0.0, 0.0]);
-        self.painter
-            .paint_and_update_textures(size, pixels_per_point, primitives, &mut textures);
+        match gpu_effects::split(primitives) {
+            None => self.painter.paint_and_update_textures(
+                size,
+                pixels_per_point,
+                primitives,
+                &mut textures,
+            ),
+            Some(runs) => self.paint_runs(size, pixels_per_point, &runs, textures),
+        }
         let swapped = self.surface.swap_buffers(&current);
         self.context = Some(not_current(current)?);
         swapped.map_err(|error| format!("the frame could not be shown: {error}"))
     }
 }
 
+impl Gl {
+    /// Paints `runs`, back to front, each with its glow, into the frame begun; the context is current.
+    fn paint_runs(
+        &mut self,
+        size: [u32; 2],
+        pixels_per_point: f32,
+        runs: &[(Option<Glow>, &[egui::ClippedPrimitive])],
+        mut textures: egui::TexturesDelta,
+    ) {
+        for (id, deltas) in textures.set.drain() {
+            for delta in deltas {
+                self.painter.set_texture(id, &delta);
+            }
+        }
+        if runs.iter().any(|(glow, _)| glow.is_some()) {
+            self.ready_effects(size);
+        }
+        for &(glow, run) in runs {
+            match (&self.effects, glow) {
+                (Effects::Ready(effects), Some(glow)) => {
+                    effects.draw(&mut self.painter, (run, glow), pixels_per_point);
+                }
+                // WHY: a drawing without its glow beats none at all.
+                _ => self.painter.paint_primitives(size, pixels_per_point, run),
+            }
+        }
+        for id in textures.free.drain() {
+            self.painter.free_texture(id);
+        }
+    }
+
+    /// Makes what draws the glows, again if the window is not `size` any more.
+    fn ready_effects(&mut self, size: [u32; 2]) {
+        match &self.effects {
+            Effects::Failed => return,
+            Effects::Ready(effects) if effects.size() == size => return,
+            _ => {}
+        }
+        self.free_effects();
+        self.effects = match GpuEffects::new(Arc::clone(self.painter.gl()), size) {
+            Ok(effects) => Effects::Ready(effects),
+            Err(error) => {
+                tracing::warn!(%error, "a Vizlet window cannot draw the glow of its Glias");
+                Effects::Failed
+            }
+        };
+    }
+
+    fn free_effects(&mut self) {
+        if let Effects::Ready(effects) = std::mem::replace(&mut self.effects, Effects::NotNeeded) {
+            effects.destroy();
+        }
+    }
+}
+
 impl Drop for Gl {
     fn drop(&mut self) {
-        // WHY: egui's painter frees its GL objects only with its context current.
+        // WHY: egui's painter and ours free their GL objects only with their context current.
         if let Some(context) = self.context.take()
             && let Ok(current) = context.make_current(&self.surface)
         {
+            self.free_effects();
             self.painter.destroy();
             let _ = current.make_not_current();
         }
@@ -737,7 +813,7 @@ impl Drop for Gl {
 ///
 /// WHY: an OpenGL context and surface hold the window's raw handle, and loaded functions belong
 /// to one context, so Rust cannot check them; drawing outside eframe needs them (D47). They are
-/// kept in this one function, so the rest of StarVizion has no `unsafe`.
+/// kept in this one function. The only other `unsafe` drawing is in `gpu_effects.rs`.
 #[expect(
     unsafe_code,
     reason = "glutin's context and surface creation and glow's function loading are unsafe"

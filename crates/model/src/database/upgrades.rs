@@ -112,6 +112,10 @@ const UPGRADES: &[Upgrade] = &[
         name: "0024__gradient_in_synapse",
         sql: include_str!("upgrades/0024__gradient_in_synapse.sql"),
     },
+    Upgrade {
+        name: "0025__glia_glow",
+        sql: include_str!("upgrades/0025__glia_glow.sql"),
+    },
 ];
 
 /// What the name of every copy starts with.

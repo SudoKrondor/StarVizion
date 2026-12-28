@@ -218,6 +218,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/try_it.rs`, `signal_table.rs`, `synapse_step.rs`, `plugins.rs`, `youtube_chat.rs` | `TryIt`; `TriedSignals`, `Readings::tried`; `Trial`, a plugin apart from the real one; `Chat` | 25c |
 | `crates/starvizion/src/runtime.rs`, `vizlet_picture.rs` | `Runtime::play_again`, `hide`, `is_hidden`; `Picture::hide` | 25c |
 | `crates/starvizion/src/input_sources.rs`, `devices.rs`, `graph_editor.rs`, `synapse_rows.rs`, `pieces.rs` | `show_with_signals`, `DraggedInput::Signal`; `node_of`; `drop_input` for a Signal, `drop_formula`; `put_piece`; `button`, moved from `canvas_row.rs` | 25c |
+| `crates/model/src/glia.rs`, `database/upgrades/0025__glia_glow.sql` | `Glia::glow`, `glow_colour` (`None` is the drawing's own), `glow_size`; `FIELD_GLOW`, `FIELD_GLOW_COLOUR`, `FIELD_GLOW_SIZE`; `Section::Glow`. The glow and edge fields of `Look` and `Slots::glow` went | 18a |
+| `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `begin`, `end`, `split`: which shapes glow; `GpuEffects`: the glow on the graphics card, OpenGL. `Effects` in `own_window.rs` makes it when something first glows | 18a |
+| `crates/render/src/layer.rs` | `Part`, `paint_part`: a layer's shadow and its drawing apart | 18a |
+| `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `glia_glow`; `Glow`, `DrawnEngram::glow`, `Picture::glows`, `Picture::runs`: the drawings that share a glow | 18a |
+| `crates/starvizion/src/glia_rows.rs` | `GliaRows::glow`; `alpha`: where a colour row's alpha is set | 18a |
 
 ## Open questions
 
@@ -227,7 +232,7 @@ Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.
 
 ## The order
 
-**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions: 25a, 25b and 25c.
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slices 18 and 25 are three sessions each: a, b and c.
 
 The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
 
@@ -244,7 +249,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
-| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur |
+| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a to 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
@@ -266,6 +271,33 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 18a built. Krondor approved the sources, the picks, the split of 18 into 18a, 18b and 18c, and a second module with
+  `unsafe` OpenGL code (D47). fmt, clippy and all tests pass. Nobody has looked at it on a screen.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0025__glia_glow.sql`), and an older build cannot open it after
+    that. The glow and edge values on Engrams, which were never drawn, are gone.
+  - Decided: "How the glow is built" under [D70](../DECISIONS.md#d70-glia-effects), all **(ours)** for Alan to change; `ui-layout.md` follows it.
+  - "Done when", by tests: a Signal drives it, the chain, one glow for a picture (`runtime.rs`, `…glow…`); the Engram's colour until
+    one is picked (`glia_node.rs`, `a_glow_has_…`). On Krondor's Linux machine (NVIDIA RTX 3090), off screen, a test reads the pixels: the light is in
+    the right colour, even on all sides, premultiplied, with nothing far away and no dim strip at the window's edge. It is
+    `#[ignore]`d as it needs a graphics card: `cargo test -p starvizion a_glow_is_light -- --ignored`. It draws a square; a line and text
+    are still to be looked at.
+  - **What it costs** on that machine, no game running, one frame of 100 dots at 300 × 300 (`what_glows_cost`, a release build): 0.24 ms
+    without a glow, 0.26 with one glow, 1.2 with 20 different ones, 4.2 with 100 (5.6 at 100 px). At 1920 × 1080 about the same.
+  - **Known limit:** copies with a glow of their own cost about 0.04 ms each there, so 100 of them in a moving Vizlet are heavy. Copies
+    that glow alike share one glow and cost no more than one.
+  - **Known limit:** two drawings of one Synapse share a glow only when they lie on each other in the layers, with nothing in between.
+  - **Known limit:** a glow is cut off at the window's edge.
+  - **Known limit:** the pictures off screen are as large as the window and stay until it closes, also after the glow is turned off.
+  - Tests that used the Synapse's always-there Glow row now use Fill alpha or another property. No test was removed. `tests/database.rs`'s
+    `BEFORE_GRADIENT` also takes back 0025.
+  - **For slice 18b:** an effect needs its own values beside `Glow` in `vizlet_picture.rs`, and its step in `GpuEffects::draw`, which has the drawing
+    and its blurred picture already. `begin` marks what glows; a drawing with any effect will need that mark. Shadow blur needs the
+    shadows in a picture of their own, which `Part::Shadow` allows.
+  - **Still open from the trial:** the cost with Elite Dangerous running, Alan's word on every effect, and Linux over a game.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), over a game, click-through and in OBS: a glow on a shape, a line and text,
+    small and large, with no box around it; a picked colour and "as Engram", also with a gradient; a glow with a shadow; a glow with
+    Fade in and Leave the same way; the window resized while it glows; several Vizlets glowing. In the headset (Alan).
 
 - 2026-12-27, slice 25c built, and with it slice 25. Krondor approved the sources and eight picks. fmt, clippy and all tests pass.
   Nobody has looked at it on a screen. The database is not changed.
@@ -1912,16 +1944,35 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** an axis moves one stop back and forth while the rest stays put, also past another stop, and an axis can drive the amount.
 **Depends on:** 17b.
 
-#### 18. Glow, inner glow, blur and edge fade: **next**
+#### 18a. Glow: **built** 2026-12-27, to be checked by hand
 
-*Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value, 0 is off. Glow colour is
-"same as Engram", as drawn, until one is picked, with a button to go back.*
+*Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): it works by its value, 0 is off.
+Slice 18 was split in three with Krondor, 2026-12-27.*
 
-**Produces:** those four on Glia, built the way slice 16 found best. The Synapse's own Glow property row goes.
-**Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which can be set today but were never drawn. Edge line and edge colour do not come back.
+**Produces:** the drawing step in the Vizlet windows, built the way slice 16 found best, and Glow on the Glia: Amount, Colour and Size. Colour is
+"as Engram", as drawn, until one is picked, with a button to go back.
+**Removes or replaces:** The Synapse's own Glow property row and the name `engram.Glow`. Glow, edge fade, edge line and edge colour on the Engram, which could be set but were never drawn. Edge line and edge colour do not come back.
 **Must keep working:** Shapes without a Glia look the same and cost the same to draw as before. The ways to play (2.1).
-**Done when:** each looks right on a shape, a line and text, a glow with no colour of its own takes the Engram's colour, and a Signal can drive the glow. **To check on screen, in all the ways to play:** a glow, a blur and a faded edge look right, without a box or an edge around them.
+**Done when:** a glow looks right on a shape, a line and text, one with no colour of its own takes the Engram's colour, and a Signal can drive it. **To check on screen, in all the ways to play:** a glow without a box or an edge around it.
 **Depends on:** 15, 16.
+
+#### 18b. Inner glow, blur, edge fade and shadow blur: **next**
+
+*To the same rule: each works by its value, 0 is off.*
+
+**Produces:** those four on Glia, drawn by `gpu_effects.rs`, with a database script of their own. Edge fade as the trial does it, not as the mockup: there thin lines and text disappear.
+**Removes or replaces:** Nothing.
+**Must keep working:** Glow, alone and with each of these. Drawings without effects look and cost the same. The ways to play (2.1).
+**Done when:** each looks right on a shape, a line and text, and a Signal can drive it. **To check on screen, in all the ways to play:** a blur and a faded edge look right, without a box or an edge around them.
+**Depends on:** 18a.
+
+#### 18c. The effects in the preview and on Library cards: todo
+
+**Produces:** what 18a and 18b draw, also in the Synapse editor's preview and on Library cards. The main window is wgpu on Linux and OpenGL on Windows ([D32](../DECISIONS.md#d32-opengl-on-windows-one-window-per-vizlet)), so `gpu_effects.rs` cannot simply be used there.
+**Removes or replaces:** The preview's note that the glow shows in the Vizlet's window.
+**Must keep working:** The main window's speed. The Vizlet windows.
+**Done when:** a glow in the preview and on a card looks as it does in the window.
+**Depends on:** 18a, 18b.
 
 #### 19. Blend modes, tint, pulse and flicker: todo
 
@@ -1929,9 +1980,9 @@ a half see-through drawing look right, without a box or an edge around them.
 
 **Produces:** the rest of Glia.
 **Removes or replaces:** Nothing.
-**Must keep working:** The effects of slices 15, 17 and 18, alone and combined. Opacity. The ways to play (2.1).
+**Must keep working:** The effects of slices 15, 17, 18a and 18b, alone and combined. Opacity. The ways to play (2.1).
 **Done when:** each works alone and with a glow, and an idle Vizlet with no pulse does not redraw. **To check on screen, in all the ways to play:** a blend mode, a tint and a pulse look right. A blend mode blends only with what is in the same Vizlet, and never with the game behind it **(ours)**.
-**Depends on:** 16, 18.
+**Depends on:** 16, 18b.
 
 #### 20. Copies and the Multiplier: **built** 2026-12-27, to be checked by hand
 

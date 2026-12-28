@@ -743,6 +743,15 @@ mod tests {
             picture.layers.iter().map(|layer| layer.shadow).collect()
         }
 
+        /// The runs of drawings that glow, back to front: which, how strong, how far and in what colour.
+        fn glows(&self) -> Vec<(std::ops::Range<usize>, f32, f32, Option<Rgba>)> {
+            let picture = self.runtime.picture(self.vizlet.id()).unwrap();
+            let glows = picture.glows.iter().cloned();
+            glows
+                .map(|(run, glow)| (run, glow.amount, glow.size, glow.colour))
+                .collect()
+        }
+
         /// How solid each drawing is, back to front.
         fn opacities(&self) -> Vec<f32> {
             let picture = self.runtime.picture(self.vizlet.id()).unwrap();
@@ -1762,7 +1771,9 @@ mod tests {
         let before = bench.dot().x;
         assert!(before > 150.0 && before < 300.0, "on its way: {before}");
 
-        bench.edit_synapse(nodes[1], |after| after.slots.glow = Some("0.5".to_owned()));
+        bench.edit_synapse(nodes[1], |after| {
+            after.slots.set_formula("Rotation", Some("5"))
+        });
         bench.frame();
         let after = bench.dot().x;
         assert!(after > before && after < 300.0, "{before} then {after}");
@@ -2125,13 +2136,103 @@ mod tests {
     }
 
     #[test]
+    fn one_glia_gives_its_synapses_drawings_one_glow_with_no_switch_on() {
+        let mut bench = Bench::new();
+        let mut synapse = changer("Both");
+        synapse.add_object();
+        let node = bench.synapse(&synapse);
+        for object in synapse.objects() {
+            let dot = bench.circle(10.0);
+            bench.wire((dot, Port::Fixed), (node, Port::Pin(*object)));
+        }
+        bench.glia(node, |glia| (glia.glow, glia.glow_size) = (1.5, 12.0));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        bench.frame();
+        assert_eq!(bench.glows(), [(0..2, 1.5, 12.0, None)]);
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let runs: Vec<_> = (picture.runs())
+            .map(|(glow, layers)| (glow.is_some(), layers.len()))
+            .collect();
+        assert_eq!(runs, [(true, 2)]);
+        assert_eq!(bench.problems(), []);
+        assert!(!bench.ticks(), "nothing moves");
+    }
+
+    #[test]
+    fn signals_drive_the_glows_amount_colour_and_size_within_their_boxes() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        slots.set_formula("Glow", Some("Axis1 * 10"));
+        slots.set_formula("GlowSize", Some("Axis1 * 1000"));
+        slots.set_formula(
+            "GlowColour",
+            Some("Axis1 > 0.2 ? #00FF00FF : glia.GlowColour"),
+        );
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        let green = Some(Rgba::opaque(0, 0xFF, 0));
+        for (axis, expected) in [(0.25, vec![(0..1, 2.5, 100.0, green)]), (-1.0, vec![])] {
+            bench.move_axis(1, axis);
+            bench.frame();
+            assert_eq!(bench.glows(), expected, "{axis}");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_formula_on_a_glow_without_a_colour_of_its_own_starts_from_the_drawings_as_it_comes_in() {
+        let mut red = changer("Red");
+        red.slots.color = Some("#FF0000FF".to_owned());
+        let mut glows = changer("Glows");
+        let formula = Some("glia.GlowColour");
+        glows.slots.set_formula("GlowColour", formula);
+        glows.slots.set_formula("Glow", Some("1"));
+        let mut bench = Bench::new();
+        chain(&mut bench, &red, &[glows]);
+        bench.frame();
+        let red = Some(Rgba::opaque(0xFF, 0, 0));
+        assert_eq!(bench.glows(), [(0..1, 1.0, 8.0, red)]);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn in_a_chain_the_glow_of_the_glia_nearest_the_neuronode_counts() {
+        let glows = |amounts: [f64; 2], drives: bool| {
+            let mut later = changer("Second");
+            if drives {
+                later.slots.set_formula("Glow", Some("0"));
+            }
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[later]);
+            bench.glia(nodes[0], |glia| {
+                (glia.glow, glia.glow_size) = (amounts[0], 1.0)
+            });
+            if !drives {
+                bench.glia(nodes[1], |glia| {
+                    (glia.glow, glia.glow_size) = (amounts[1], 9.0)
+                });
+            }
+            bench.frame();
+            assert_eq!(bench.problems(), []);
+            bench.glows()
+        };
+        assert_eq!(glows([1.0, 2.0], false), [(0..1, 2.0, 9.0, None)]);
+        let through = glows([1.0, 0.0], false);
+        assert_eq!(through, [(0..1, 1.0, 1.0, None)], "the later has none");
+        assert_eq!(glows([1.0, 0.0], true), [], "driven to 0");
+    }
+
+    #[test]
     fn a_new_glia_and_a_new_kinesis_change_nothing() {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &changer("Plain"), &[]);
         bench.frame();
         let layers = |bench: &Bench| {
             let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
-            (picture.layers.clone(), picture.effects.clone())
+            let glows = picture.glows.clone();
+            (picture.layers.clone(), picture.effects.clone(), glows)
         };
         let before = layers(&bench);
         bench.glia(nodes[0], |_| {});
@@ -3067,7 +3168,7 @@ mod tests {
         tall.add_input("Axis1", ValueType::Number);
         tall.slots.set_setting("Height", "Axis1 * 100");
         let mut wide = changer("Wide");
-        wide.slots.glow = Some("0.5".to_owned());
+        wide.slots.set_formula("Rotation", Some("5"));
         let (first, second) = (bench.synapse(&tall), bench.synapse(&wide));
         bench.wire(axis, (first, Port::Pin(tall.inputs()[0].id())));
         let object = |synapse: &Synapse| Port::Pin(synapse.objects()[0]);

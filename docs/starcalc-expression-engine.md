@@ -140,8 +140,8 @@ Type errors are found as the expression is typed, not while it runs.
   value as it came in on the Engram the Synapse is changing (`engram.Colour`, `engram.Radius`). Names are one word with capitals, like input variables: a setting labelled "Outer radius" is `engram.OuterRadius` (*Alan, 2026-12-06*).
 - *Settled by Krondor, 2026-12-12, StarCalc slice 5b:* `engram.<name>` exists only in a slot; in a local or an
   output it is an error, since those run once per Synapse. `engram` on its own is an error that asks for a name.
-  `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as `Glow` or
-  `Colour`, or a shape setting); otherwise it is an error. It may share a name with a function: `engram.Length`
+  `engram.<name>` must name something at least one Engram on the Object pins has (a common slot such as
+  `Colour`, or a shape setting; Glow is `glia.Glow` since Refactor slice 18a); otherwise it is an error. It may share a name with a function: `engram.Length`
   is not `length()`.
 - *Refactor slice 9, 2026-12-25 ([D69](DECISIONS.md#d69-kinesis-placing-and-moving)):* `kinesis.<name>` is the number on the Kinesis of the Synapse:
   `PositionX`, `PositionY`, `Rotation`, `ScaleX`, `ScaleY`, `PivotX` or `PivotY`. The rules for `engram.<name>` hold for it. Without a Kinesis on the

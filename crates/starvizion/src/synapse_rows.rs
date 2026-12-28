@@ -1,5 +1,5 @@
 //! The rows of a Synapse node (D48, Mockup E; D66): one row in the Synapse properties box for each
-//! property the Synapse may change: its own Glow, and each property of the Kinesis, the Glia
+//! property the Synapse may change: each property of the Kinesis, the Glia
 //! and an Engram plugged in whose In Synapse switch is on (D69, D70). What each row shows is worked out here from
 //! the model, and what is done on a row is turned into a model edit here, so both are tested
 //! without a window.
@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_FILL_ALPHA, FIELD_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
     FIELD_VISIBLE, Glia, Gradient, GradientProperty, Graph, KINESIS_PROPERTIES, Kinesis, Library,
     Node, NodeId, NodeKind, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView,
@@ -292,7 +292,7 @@ impl PropertyRow {
 }
 
 /// The rows for the Engrams reaching a Synapse and the Kinesis and Glia on it: the Kinesis's in
-/// the order its node has them, the fill's colour and the words, the glow, the Glia's, then the
+/// the order its node has them, the fill's colour and the words, the Glia's, then the
 /// rest in the order formulas list them, each a property the Kinesis, the Glia or at least one of
 /// the Engrams takes ([`engram_takes`]). None without an Engram (D48, answer 6b).
 pub fn property_rows(
@@ -304,9 +304,8 @@ pub fn property_rows(
         name if KINESIS_PROPERTIES.contains(&name) => 0,
         FIELD_COLOUR => 2,
         FIELD_TEXT | FIELD_CANVAS => 3,
-        FIELD_GLOW => 4,
-        name if is_glia_property(name) => 5,
-        _ => 6,
+        name if is_glia_property(name) => 4,
+        _ => 5,
     };
     let mut fields = engram_fields(engrams.iter().copied(), plugged);
     fields.sort_by_key(|field| order(field.kind.name()));
@@ -362,7 +361,7 @@ fn row(
             .unwrap_or(options[0]),
         picks: made.and_then(|made| made.picks),
     });
-    let on_node = on_node(field, plugged);
+    let on_node = on_node(field, plugged, taking);
     let only_here = (on_node.as_ref().zip(formula.as_deref()))
         .filter(|_| signals.is_empty())
         .and_then(|(on_node, formula)| on_node.value.written_in(field, formula));
@@ -390,8 +389,9 @@ fn row(
     }
 }
 
-/// The number the Kinesis or the Glia of `plugged` has for `field`, if one has it.
-fn on_node(field: &str, plugged: PluggedNodes) -> Option<OnNode> {
+/// The value the Kinesis or the Glia of `plugged` has for `field`, if one has it. A glow without a
+/// colour of its own has that of the first of `engrams`.
+fn on_node(field: &str, plugged: PluggedNodes, engrams: &[&Engram]) -> Option<OnNode> {
     if let Some(kinesis) = plugged.kinesis
         && let Some(value) = (kinesis.value(field).map(NodeValue::Number))
             .or_else(|| kinesis.option(field).map(NodeValue::Option))
@@ -403,8 +403,13 @@ fn on_node(field: &str, plugged: PluggedNodes) -> Option<OnNode> {
         });
     }
     let glia = plugged.glia?;
+    let as_drawn = || {
+        let first = engrams.first().filter(|_| field == FIELD_GLOW_COLOUR)?;
+        Some(first.look.color)
+    };
+    let colour = || glia.colour(field).or_else(as_drawn);
     let value = (glia.value(field).map(NodeValue::Number))
-        .or_else(|| glia.colour(field).map(NodeValue::Colour))
+        .or_else(|| colour().map(NodeValue::Colour))
         .or_else(|| glia.option(field).map(NodeValue::Option))?;
     Some(OnNode {
         of: NodeOf::Glia,
@@ -436,7 +441,6 @@ fn own_value(field: &str, engram: &Engram) -> Option<String> {
     let number = |value: f64| format!("{}", (value * 100.0).round() / 100.0);
     let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
     Some(match field {
-        FIELD_GLOW => number(look.glow),
         FIELD_VISIBLE => on_off(look.shown),
         FIELD_FILL => on_off(look.fill),
         FIELD_COLOUR => look.color.to_string(),
@@ -1550,7 +1554,6 @@ mod tests {
         let rows = property_rows(&synapse, &[&path], PluggedNodes::default());
         let shown: Vec<(&str, &str, Option<&str>)> = rows
             .iter()
-            .filter(|row| row.field != "Glow")
             .map(|row| (row.field.as_str(), row.label.as_str(), row.own.as_deref()))
             .collect();
         assert_eq!(
@@ -1627,7 +1630,7 @@ mod tests {
         let bench = bench(&[("New Circle", "Circle"), ("New Square", "Square")]);
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        let own = ["PositionX", "PositionY", "Rotation", "Colour", "Glow"];
+        let own = ["PositionX", "PositionY", "Rotation", "Colour"];
         assert_eq!(fields, own);
         assert!(rows.iter().all(|row| !row.in_use() && row.only.is_none()));
         assert_eq!(bench.row("PositionX").units, Some(Units::Fit));
@@ -2250,7 +2253,7 @@ mod tests {
         assert!(bench.synapse().inputs().is_empty());
         let rows = bench.rows();
         let fields: Vec<&str> = rows.iter().map(|row| row.field.as_str()).collect();
-        assert_eq!(fields, ["Colour", "Glow"]);
+        assert_eq!(fields, ["Colour"]);
     }
 
     #[test]

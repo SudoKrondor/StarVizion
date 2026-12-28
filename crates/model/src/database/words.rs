@@ -99,6 +99,7 @@ words!(Section {
     Section::Pivot => "pivot",
     Section::Transitions => "transitions",
     Section::Animations => "animations",
+    Section::Glow => "glow",
     Section::Blending => "blending",
     Section::Shadow => "shadow",
     Section::Gradient => "gradient",

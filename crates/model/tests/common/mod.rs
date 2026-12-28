@@ -49,7 +49,7 @@ impl StickDot {
         let mut synapse = Synapse::new("XY Position");
         let x = synapse.add_input("X", ValueType::Number);
         let object = synapse.add_object();
-        synapse.slots.glow = Some("X".to_owned());
+        synapse.slots.set_setting("Radius", "X");
         synapse.slots.set_setting("Width", "abs(X) * VizletWidth");
         let engram = orange_bar();
         let neuronode = NeuroNode::new("Stick Dot");
@@ -120,8 +120,6 @@ impl StickDot {
 fn orange_bar() -> Engram {
     let orange = Rgba::opaque(0xFF, 0x88, 0x00);
     let mut look = Look::solid(orange);
-    look.glow = 0.1;
-    look.edge_line = 1.5;
     look.fill_alpha = 0.75;
     look.outline = true;
     look.outline_color = Some(Rgba::WHITE);

@@ -327,28 +327,49 @@ pub enum Paint {
     Gradient(Gradient),
 }
 
-/// Draws `layer` with `painter`, its shadow first. `face_of` says which face draws a Text's font
+/// Which parts of a layer to draw. What goes between its shadow and its drawing, a glow, is not drawn
+/// here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// All of it, its shadow first.
+    Whole,
+    Shadow,
+    /// All but its shadow.
+    Drawing,
+}
+
+/// Draws all of `layer`, as [`paint_part`] does.
+pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) -> bool {
+    paint_part(painter, layer, Part::Whole, face_of)
+}
+
+/// Draws `part` of `layer` with `painter`. `face_of` says which face draws a Text's font
 /// in the painter's fonts. Returns whether a line of it is too long for its room and goes by
 /// ([`LineScroll`]), which only laying it out can tell.
-pub fn paint(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) -> bool {
+pub fn paint_part(
+    painter: &Painter,
+    layer: &Layer,
+    part: Part,
+    face_of: &dyn Fn(&TextFont) -> Face,
+) -> bool {
     if layer.transform.is_some_and(Transform::is_flat) || layer.shown_opacity() <= 0.0 {
         return false;
     }
     if let Primitive::Text { .. } = &layer.primitive {
-        return paint_text(painter, layer, face_of);
+        return paint_text(painter, layer, part, face_of);
     }
-    paint_shape(painter, layer);
+    paint_shape(painter, layer, part);
     false
 }
 
-/// Draws any `layer` but a Text, its shadow first.
-fn paint_shape(painter: &Painter, layer: &Layer) {
+/// Draws `part` of any `layer` but a Text.
+fn paint_shape(painter: &Painter, layer: &Layer, part: Part) {
     let detail = layer.transform.map_or(1.0, Transform::detail);
     let slid = (layer.motion.slide).map_or(Vec2::ZERO, |slide| {
         slide.offset(layer.reaches(shape_bounds(layer, detail)))
     });
     let offset = layer.motion.offset + slid;
-    if let Some(shadow) = layer.shadow {
+    if let Some(shadow) = layer.shadow.filter(|_| part != Part::Drawing) {
         let color = faded(shadow.color, layer.shown_opacity());
         let mut shapes = body(&layer.primitive, layer.filled, color, detail);
         if let Some(outline) = &layer.outline {
@@ -361,6 +382,9 @@ fn paint_shape(painter: &Painter, layer: &Layer) {
         // WHY: moved last, so the shadow falls the same way however its shape is turned.
         behind.translate(shadow.offset + offset);
         painter.add(Shape::mesh(behind));
+    }
+    if part == Part::Shadow {
+        return;
     }
     paint_shapes(painter, layer, (&layer.paint, offset), |color| {
         body(&layer.primitive, layer.filled, color, detail)
@@ -383,9 +407,14 @@ fn shape_bounds(layer: &Layer, detail: f32) -> Rect {
     bounds.fold(Rect::NOTHING, Rect::union)
 }
 
-/// Draws `layer`'s Text, its shadow first; nothing for any other primitive. Returns whether a line of
+/// Draws `part` of `layer`'s Text; nothing for any other primitive. Returns whether a line of
 /// it goes by.
-fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> Face) -> bool {
+fn paint_text(
+    painter: &Painter,
+    layer: &Layer,
+    part: Part,
+    face_of: &dyn Fn(&TextFont) -> Face,
+) -> bool {
     let Primitive::Text {
         anchor,
         alignment,
@@ -450,7 +479,8 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         slide.offset(layer.reaches(drawn))
     });
     let offset = layer.motion.offset + slid;
-    let shadow = layer.shadow.map(|shadow| {
+    let shadow = layer.shadow.filter(|_| part != Part::Drawing);
+    let shadow = shadow.map(|shadow| {
         let color = faded(shadow.color, layer.shown_opacity());
         (shadow.offset + offset, laid_out(color, None).0)
     });
@@ -458,8 +488,10 @@ fn paint_text(painter: &Painter, layer: &Layer, face_of: &dyn Fn(&TextFont) -> F
         at.offset = offset;
         at.paint(painter, &galley);
     }
-    at.offset = offset;
-    at.paint(painter, &galley);
+    if part != Part::Shadow {
+        at.offset = offset;
+        at.paint(painter, &galley);
+    }
     longest.is_some()
 }
 
@@ -1427,11 +1459,18 @@ mod tests {
 
     /// Paints `layer` in a pass of a fresh egui context and returns what it drew.
     fn painted(layer: &Layer) -> Vec<Shape> {
+        painted_parts(layer, &[Part::Whole])
+    }
+
+    /// As [`painted`], but only `parts` of it, one after the other.
+    fn painted_parts(layer: &Layer, parts: &[Part]) -> Vec<Shape> {
         let context = eframe::egui::Context::default();
         let mut drawn = Vec::new();
         let mut output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
             let painter = ui.painter().clone();
-            paint(&painter, layer, &Face::bundled);
+            for part in parts {
+                paint_part(&painter, layer, *part, &Face::bundled);
+            }
             drawn = painter.ctx().graphics(|graphics| {
                 let entries = graphics.get(painter.layer_id()).into_iter();
                 entries
@@ -1442,6 +1481,36 @@ mod tests {
         });
         output.textures_delta.clear();
         drawn
+    }
+
+    #[test]
+    fn the_shadow_and_the_drawing_painted_apart_are_what_is_painted_together() {
+        let ellipse = Primitive::Ellipse {
+            center: Pos2::new(10.0, 20.0),
+            radius: Vec2::splat(5.0),
+        };
+        let text = Primitive::Text {
+            anchor: Pos2::new(50.0, 50.0),
+            alignment: Align2::CENTER_CENTER,
+            content: "Gear".to_owned(),
+            size: 16.0,
+            font: TextFont::default(),
+            letters: Letters::default(),
+            wrap: f32::INFINITY,
+        };
+        for primitive in [ellipse, text] {
+            let mut drawing = layer(primitive, 1.0);
+            drawing.shadow = Some(Shadow {
+                offset: Vec2::new(2.0, 3.0),
+                color: Color32::BLACK,
+            });
+            let whole = painted(&drawing);
+            let apart = painted_parts(&drawing, &[Part::Shadow, Part::Drawing]);
+            assert_eq!(apart, whole);
+            let shadow = painted_parts(&drawing, &[Part::Shadow]);
+            assert!(!shadow.is_empty() && shadow.len() < whole.len());
+            assert_eq!(shadow, whole[..shadow.len()]);
+        }
     }
 
     #[test]

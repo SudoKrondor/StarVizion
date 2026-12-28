@@ -79,7 +79,6 @@ pub struct Local {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Slots {
     pub color: Option<String>,
-    pub glow: Option<String>,
     /// A Text box's words, such as `Chat` from a text Signal.
     pub text: Option<String>,
     /// The Engram's other properties, the Kinesis's and the Glia's by name, such as `Width`,
@@ -104,7 +103,6 @@ pub struct RowInput {
 /// The names formulas give the fields every Engram has (`docs/signals-and-synapses.md`); a
 /// shape setting goes by its own name.
 pub const FIELD_COLOUR: &str = "Colour";
-pub const FIELD_GLOW: &str = "Glow";
 /// A Text box's words.
 pub const FIELD_TEXT: &str = "Text";
 /// A Text canvas's words, which only a formula gives.
@@ -153,7 +151,6 @@ impl Slots {
     pub fn formula(&self, field: &str) -> Option<&str> {
         match field {
             FIELD_COLOUR => self.color.as_deref(),
-            FIELD_GLOW => self.glow.as_deref(),
             FIELD_TEXT => self.text.as_deref(),
             setting => self.setting(setting),
         }
@@ -164,7 +161,6 @@ impl Slots {
         let formula = formula.filter(|formula| !formula.trim().is_empty());
         let slot = match field {
             FIELD_COLOUR => &mut self.color,
-            FIELD_GLOW => &mut self.glow,
             FIELD_TEXT => &mut self.text,
             setting => return self.set_setting(setting, formula.unwrap_or_default()),
         };

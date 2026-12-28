@@ -10,9 +10,8 @@
 use std::fmt;
 
 use starvizion_model::{
-    Copies, Engram, EngramId, FIELD_GLOW, FIELD_POSITION_X, FIELD_POSITION_Y, Graph,
-    KINESIS_PROPERTIES, Library, NodeId, NodeKind, Port, Synapse, WholeVizlet, free_name,
-    is_glia_property,
+    Copies, Engram, EngramId, FIELD_POSITION_X, FIELD_POSITION_Y, Graph, KINESIS_PROPERTIES,
+    Library, NodeId, NodeKind, Port, Synapse, WholeVizlet, free_name, is_glia_property,
 };
 use starvizion_starcalc::{
     CopiesErrorKind, CopyCount, CopyTarget, SynapseBuilder, copy_blocks, rename_copied,
@@ -60,7 +59,7 @@ pub struct Line {
 /// What a line gives each copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Gives {
-    /// A property of the Engram, the Kinesis or the Glia, or the Synapse's Glow.
+    /// A property of the Engram, the Kinesis or the Glia.
     Property(String),
     OffsetX,
     OffsetY,
@@ -232,7 +231,6 @@ fn gives(
         FIELD_POSITION_Y => Err(instead(OFFSET_Y)),
         // WHY: a setting of the Kinesis no formula can change, so it has no field name.
         "LeaveSameWay" => Err("copies leave together".to_owned()),
-        FIELD_GLOW => Ok(property()),
         _ if KINESIS_PROPERTIES.contains(&name) || is_glia_property(name) => {
             match node_refusal(name, plugged) {
                 Some(refusal) => Err(refusal),
@@ -510,7 +508,8 @@ mod tests {
 
     #[test]
     fn a_line_is_a_property_an_offset_or_a_value_for_the_lines_below() {
-        let text = "Dot * 4\n Part = copy / copies\n Width = 40 * Part\n OffsetX = 1\n Glow = 1";
+        let text =
+            "Dot * 4\n Part = copy / copies\n Width = 40 * Part\n OffsetX = 1\n Colour = #FF0000";
         let dot = circle("Dot");
         let plan = Plan::of(&on(text), &[&dot], PluggedNodes::default());
         assert_eq!(plan.errors, []);
@@ -525,7 +524,7 @@ mod tests {
                 &Gives::Value("Part".to_owned()),
                 &Gives::Property("Width".to_owned()),
                 &Gives::OffsetX,
-                &Gives::Property("Glow".to_owned())
+                &Gives::Property("Colour".to_owned())
             ]
         );
     }

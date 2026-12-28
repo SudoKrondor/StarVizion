@@ -243,12 +243,11 @@ fn each_formula(synapse: &mut Synapse, renamed: impl Fn(&str) -> Option<String>)
 fn slot_formulas(slots: &mut Slots, mut apply: impl FnMut(&mut String)) {
     let Slots {
         color,
-        glow,
         text,
         settings,
         ..
     } = slots;
-    for formula in [color, glow, text].into_iter().flatten() {
+    for formula in [color, text].into_iter().flatten() {
         apply(formula);
     }
     for setting in settings {

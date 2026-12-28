@@ -171,6 +171,7 @@ pub(super) fn title(section: Section) -> &'static str {
         Section::Pivot => "PIVOT",
         Section::Transitions => "TRANSITIONS",
         Section::Animations => "ANIMATIONS",
+        Section::Glow => "GLOW",
         Section::Blending => "OPACITY AND BLENDING",
         Section::Shadow => "DROP SHADOW",
         Section::Gradient => "GRADIENT",
