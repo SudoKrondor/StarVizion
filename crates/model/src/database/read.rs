@@ -702,12 +702,16 @@ impl Place<'_> {
             params![self.item, self.node],
             |row| Ok(row.get::<_, String>(0)?),
         )?;
-        let middle = self.list("SELECT at, colour FROM glia_gradient_stops", |row| {
-            Ok(GradientStop {
-                position: row.get(0)?,
-                color: colour(row, 1)?,
-            })
-        })?;
+        let middle = self.list(
+            "SELECT number, at, colour FROM glia_gradient_stops",
+            |row| {
+                let stop = GradientStop {
+                    position: row.get(1)?,
+                    color: colour(row, 2)?,
+                };
+                Ok((row.get(0)?, stop))
+            },
+        )?;
         let columns = "SELECT opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
                        gradient_amount, gradient_kind, gradient_angle, gradient_start, \
                        gradient_end FROM glias";

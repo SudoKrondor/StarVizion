@@ -10,8 +10,9 @@
 use std::fmt;
 
 use starvizion_model::{
-    Copies, Engram, EngramId, FIELD_GLOW, FIELD_POSITION_X, FIELD_POSITION_Y, GLIA_PROPERTIES,
-    Graph, KINESIS_PROPERTIES, Library, NodeId, NodeKind, Port, Synapse, WholeVizlet, free_name,
+    Copies, Engram, EngramId, FIELD_GLOW, FIELD_POSITION_X, FIELD_POSITION_Y, Graph,
+    KINESIS_PROPERTIES, Library, NodeId, NodeKind, Port, Synapse, WholeVizlet, free_name,
+    is_glia_property,
 };
 use starvizion_starcalc::{
     CopiesErrorKind, CopyCount, CopyTarget, SynapseBuilder, copy_blocks, rename_copied,
@@ -238,7 +239,10 @@ fn gives(
         "LeaveSameWay" => Err("copies leave together".to_owned()),
         FIELD_GLOW => Ok(property()),
         _ if KINESIS_PROPERTIES.contains(&name) => on_node("Kinesis", plugged.kinesis.is_some()),
-        _ if GLIA_PROPERTIES.contains(&name) => on_node("Glia", plugged.glia.is_some()),
+        _ if is_glia_property(name) && plugged.glia.is_some_and(|glia| !glia.has(name)) => {
+            Err(format!("the gradient on the Glia has no stop for {name}"))
+        }
+        _ if is_glia_property(name) => on_node("Glia", plugged.glia.is_some()),
         _ if engram.has_property(name) => match engram_takes(name, engram, plugged) {
             true => Ok(property()),
             false => Err(format!("switch on In Synapse for {name} on {engram_name}")),

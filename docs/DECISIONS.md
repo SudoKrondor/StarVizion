@@ -2607,7 +2607,7 @@ A user resizing a circle should be able to keep it a circle without entering the
 ## D88. A node's settings always apply, and In Synapse hands them to the Synapse
 
 *Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Slice 17a built the rule for what
-there was, and slice 17b the gradient on the Glia (both below); its place in the Synapse follows in 17c, and the other effects in 18 and 19. It wins wherever the plan or an older decision says something else.*
+there was, slice 17b the gradient on the Glia and slice 17c its place in the Synapse (all below); the other effects follow in 18 and 19. It wins wherever the plan or an older decision says something else.*
 
 **Decided, for every node**
 
@@ -2673,8 +2673,8 @@ there was, and slice 17b the gradient on the Glia (both below); its place in the
 **How the gradient on the Glia is built** (*2026-12-27, Refactor slice 17b, Krondor approving the plan and six picks; our picks, for Alan to
 change*)
 
-- **GRADIENT** comes after DROP SHADOW: Amount, the bar, Type (Linear or Radial) and Angle (−360 to 360). It has no In Synapse switch
-  until 17c, which gives the whole gradient one.
+- **GRADIENT** comes after DROP SHADOW: Amount, the bar, Type (Linear or Radial) and Angle (−360 to 360). Its one In
+  Synapse switch came with 17c, below.
 - **A new Glia, and one made before,** has the mockup's red, amber (30%), green (65%) and blue, Linear at 0°, with Amount 0.
 - **The bar:** a click adds a stop in the nearest one's colour. A stop between the ends is dragged from 1% to 99%, also past another, and
   let go more than 40 px under the bar it is gone. A click on any stop opens the colour picker, with its alpha. The start and the end
@@ -2689,6 +2689,25 @@ change*)
   shadow keeps its one colour.
 - **In a chain** the gradient goes as the shadow does: the one nearest the NeuroNode, and the earlier one's while its Amount is 0.
 - **The database** (`0023__glia_gradient`): an Engram that had a gradient gets the colour of its first stop.
+
+**How the gradient in the Synapse is built** (*2026-12-27, Refactor slice 17c, Krondor approving the plan and seven picks; our picks, for
+Alan to change*)
+
+- **The switch** is at the top of the Glia's GRADIENT. On, the Synapse has a group GRADIENT, folded at the start, with the bar and a row for
+  each part: Amount, Type, Angle, Start colour, a colour and a place for each stop between, and End colour. They work as every row does.
+- **The names in formulas:** `GradientAmount`, `GradientType` (`Fire ? Radial : Linear`), `GradientAngle`, `GradientStartColour`,
+  `GradientEndColour`, and for a stop its number, `GradientStop1Colour` and `GradientStop1Place`. The number stays when another
+  stop is added, moved or removed; the bar says it on hover. A new stop gets the highest number plus one. A custom shape cannot have a
+  value with one of these names.
+- **On the Synapse's bar** a stop is dragged or its colour picked, which counts in that Synapse only. Stops are added and removed on the
+  Glia. A part that a Signal or a formula drives is shown as on the Glia, not live, and cannot be changed on the bar.
+- **A stop removed on the Glia** takes its rows off the Synapses, with their Signals and formulas.
+- **Limits:** a driven amount is kept between 0 and 1, a driven place from 1% to 99%. An axis dropped on a place gives its own
+  value, so `0.5 + Axis1 / 2` sweeps the whole bar.
+- **A Signal let go on the folded title** opens the group and asks to be dropped on a row. The wires of folded rows end at the title.
+- **The Multiplier box** takes the names too, so each copy can have a gradient of its own.
+- **The database** (`0024__gradient_in_synapse`) numbers the stops there are in the order they were added. The switch is off on every
+  Glia made before.
 
 **Replaces:** an effect's In Synapse switch turns it on, and its second values wait for that switch (D69, D70); one value in two
 places on a Kinesis's or Glia's row (D66); the shadow of the Glia nearest the Engram (D70) and the

@@ -4,11 +4,14 @@
 //!
 //! The same Synapse in two Vizlets is two steps, as each Vizlet wires it differently.
 
+use std::borrow::Cow;
+
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_CANVAS, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X,
-    FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal,
-    SlideFrom, Synapse, Text,
+    Engram, FIELD_CANVAS, FIELD_GRADIENT, FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR,
+    FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Gradient, GradientKind,
+    GradientProperty, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal, SlideFrom, Synapse,
+    Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -383,10 +386,18 @@ impl Step {
                 None => incoming.shadow,
             };
             changed |= assign(&mut out.shadow, shadow);
-            let own = plugged.glia.map(|glia| &glia.gradient);
-            let gradient = own
-                .filter(|gradient| gradient.amount > 0.0)
-                .or(incoming.gradient.as_ref());
+            let parts = values.clone().filter_map(|(field, value)| match field {
+                FieldKind::Gradient(part, _) => Some((*part, value?)),
+                _ => None,
+            });
+            let own = plugged.glia.map(|glia| glia_gradient(glia, parts));
+            // WHY: a gradient that is In Synapse is this Synapse's, also at 0 (D88).
+            let is_own = plugged
+                .glia
+                .is_some_and(|glia| glia.in_synapse(FIELD_GRADIENT));
+            let own = own.as_deref();
+            let gradient = own.filter(|gradient| gradient.amount > 0.0);
+            let gradient = gradient.or(incoming.gradient.as_ref().filter(|_| !is_own));
             // WHY: its stops are a list, copied only when they changed.
             if out.gradient.as_ref() != gradient {
                 out.gradient = gradient.cloned();
@@ -743,6 +754,33 @@ fn glia_shadow(
     Some(vizlet_picture::shadow(x, y, colour, alpha))
 }
 
+/// The gradient on `glia`, with each of `driven` in the place of its own. A driven amount and place are
+/// kept within what their boxes take.
+fn glia_gradient<'a>(
+    glia: &'a Glia,
+    driven: impl Iterator<Item = (GradientProperty, Value<'a>)>,
+) -> Cow<'a, Gradient> {
+    let mut gradient = Cow::Borrowed(&glia.gradient);
+    for (part, value) in driven {
+        match (part, value) {
+            (_, Value::Number(number)) => gradient.to_mut().set_number(part, number),
+            (GradientProperty::Colour(at), Value::Color(Color { r, g, b, a })) => {
+                if let Some(colour) = gradient.to_mut().colour_mut(at) {
+                    *colour = Rgba { r, g, b, a };
+                }
+            }
+            (GradientProperty::Kind, Value::Text(option)) => {
+                if let Some(kind) = GradientKind::from_option(option) {
+                    gradient.to_mut().kind = kind;
+                }
+            }
+            // WHY: StarCalc gives a part a value of its own type only.
+            _ => {}
+        }
+    }
+    gradient
+}
+
 /// The value `drawn` comes in with, as a formula reads it; for a field of the Kinesis or the Glia,
 /// the number on that node itself, in its own units, so `PositionX = kinesis.PositionX` never
 /// moves anything.
@@ -761,6 +799,20 @@ fn incoming_value<'a>(
                 Value::Color(starcalc_colour(colour))
             } else if let Some(option) = plugged.option(name) {
                 Value::Text(option)
+            } else {
+                return EngramValue::Missing;
+            }
+        }
+        FieldKind::Gradient(part, _) => {
+            let Some(gradient) = plugged.glia.map(|glia| &glia.gradient) else {
+                return EngramValue::Missing;
+            };
+            if *part == GradientProperty::Kind {
+                Value::Text(gradient.kind.option_name())
+            } else if let Some(number) = gradient.number(*part) {
+                Value::Number(number)
+            } else if let Some(colour) = gradient.colour(*part) {
+                Value::Color(starcalc_colour(colour))
             } else {
                 return EngramValue::Missing;
             }
@@ -830,7 +882,7 @@ fn write_field(
     let (look, stored) = (&mut out.engram.look, &incoming.engram.look);
     match field {
         // WHY: they place and fade the drawing together, once all of them are known.
-        FieldKind::Kinesis(_) | FieldKind::Glia(_) => false,
+        FieldKind::Kinesis(_) | FieldKind::Glia(_) | FieldKind::Gradient(..) => false,
         FieldKind::Glow => assign(&mut look.glow, number.unwrap_or(stored.glow)),
         FieldKind::Colour => assign(&mut look.color, colour.unwrap_or(stored.color)),
         FieldKind::Visible => assign(&mut look.shown, on.unwrap_or(stored.shown)),

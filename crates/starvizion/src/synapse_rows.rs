@@ -17,9 +17,10 @@ use starvizion_model::{
     Endpoint, Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
     FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_TEXT,
-    FIELD_VISIBLE, GLIA_PROPERTIES, Glia, Graph, KINESIS_PROPERTIES, Kinesis, Library, Node,
-    NodeId, NodeKind, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView, SettingValue,
-    Shape, Synapse, Units, ValueInput, ValueType, WindowSize, list_options, point_of_coordinate,
+    FIELD_VISIBLE, Glia, Gradient, GradientProperty, Graph, KINESIS_PROPERTIES, Kinesis, Library,
+    Node, NodeId, NodeKind, PinId, PinType, Port, Renumbered, Rgba, RowInput, RowsView,
+    SettingValue, Shape, Synapse, Units, ValueInput, ValueType, WindowSize, is_glia_property,
+    list_options, point_of_coordinate,
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
@@ -264,6 +265,11 @@ fn used_by(synapse: &Synapse, name: &str) -> Vec<String> {
 }
 
 impl PropertyRow {
+    /// The part of the Glia's gradient it drives, if it drives one: its rows are one group (D88).
+    pub fn gradient_part(&self) -> Option<GradientProperty> {
+        GradientProperty::named(&self.field)
+    }
+
     /// Whether something is on the row: a Signal, a value or a formula.
     pub fn in_use(&self) -> bool {
         !self.signals.is_empty() || self.formula.is_some()
@@ -271,7 +277,7 @@ impl PropertyRow {
 
     /// Whether the first Signal, or a Vizlet size, dropped on the row gives it its formula: nothing is
     /// on it but, at most, a value set for this Synapse, which gives way.
-    fn takes_a_first(&self) -> bool {
+    pub fn takes_a_first(&self) -> bool {
         self.formula.is_none() || self.only_here.is_some()
     }
 
@@ -298,7 +304,7 @@ pub fn property_rows(
         FIELD_COLOUR => 2,
         FIELD_TEXT | FIELD_CANVAS => 3,
         FIELD_GLOW => 4,
-        name if GLIA_PROPERTIES.contains(&name) => 5,
+        name if is_glia_property(name) => 5,
         _ => 6,
     };
     let mut fields = engram_fields(engrams.iter().copied(), plugged);
@@ -396,11 +402,9 @@ fn on_node(field: &str, plugged: PluggedNodes) -> Option<OnNode> {
         });
     }
     let glia = plugged.glia?;
-    let value = match (glia.value(field), glia.colour(field)) {
-        (Some(number), _) => NodeValue::Number(number),
-        (None, Some(colour)) => NodeValue::Colour(colour),
-        (None, None) => return None,
-    };
+    let value = (glia.value(field).map(NodeValue::Number))
+        .or_else(|| glia.colour(field).map(NodeValue::Colour))
+        .or_else(|| glia.option(field).map(NodeValue::Option))?;
     Some(OnNode {
         of: NodeOf::Glia,
         name: glia.name.clone(),
@@ -472,7 +476,7 @@ pub fn input_label(synapse: &Synapse, input: PinId) -> Option<String> {
 fn label(field: &str) -> String {
     match field {
         _ if KINESIS_PROPERTIES.contains(&field) => kinesis_rows::label(field),
-        _ if GLIA_PROPERTIES.contains(&field) => glia_rows::row_label(field),
+        _ if is_glia_property(field) => glia_rows::row_label(field),
         _ if point_of_coordinate(field).is_some() => axis_label(field),
         FIELD_COLOUR => "Fill colour".to_owned(),
         FIELD_OUTLINE_ON => "Outline".to_owned(),
@@ -522,7 +526,7 @@ fn auto_formula(
     }
     let picked = picked.colour;
     // WHY: "the node's own colour" is the Glia's for a colour of the Glia, the Engram's otherwise.
-    let owner = if GLIA_PROPERTIES.contains(&field) {
+    let owner = if is_glia_property(field) {
         "glia"
     } else {
         "engram"
@@ -1187,6 +1191,48 @@ pub fn set_only_here(synapse: &mut Synapse, row: &PropertyRow, value: NodeValue)
     synapse
         .slots
         .set_formula(&row.field, Some(&value.formula()));
+}
+
+/// The gradient `rows`, a Synapse's, show on its bar: the Glia's, with the values set there by hand.
+/// What a Signal or a formula drives is as on the Glia.
+pub fn gradient_on(gradient: &Gradient, rows: &[&PropertyRow]) -> Gradient {
+    let mut shown = gradient.clone();
+    for row in rows {
+        match (row.gradient_part(), row.only_here) {
+            (Some(part), Some(NodeValue::Number(number))) => shown.set_number(part, number),
+            (Some(GradientProperty::Colour(at)), Some(NodeValue::Colour(colour))) => {
+                if let Some(own) = shown.colour_mut(at) {
+                    *own = colour;
+                }
+            }
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// Sets on their rows, in this Synapse only, the stops that were changed on its bar from `before` to
+/// `after`.
+pub fn set_on_bar(
+    synapse: &mut Synapse,
+    rows: &[&PropertyRow],
+    (before, after): (&Gradient, &Gradient),
+) {
+    for row in rows {
+        let Some(part) = row.gradient_part() else {
+            continue;
+        };
+        if let Some(number) = after.number(part)
+            && before.number(part) != Some(number)
+        {
+            set_only_here(synapse, row, NodeValue::Number(number));
+        }
+        if let Some(colour) = after.colour(part)
+            && before.colour(part) != Some(colour)
+        {
+            set_only_here(synapse, row, NodeValue::Colour(colour));
+        }
+    }
 }
 
 /// What a plugin's item writes into a Canvas formula (D72): its name for a text, and what a Signal
@@ -2294,5 +2340,32 @@ mod tests {
                 "{formula:?} at {at:?}"
             );
         }
+    }
+
+    #[test]
+    fn what_is_changed_on_the_gradients_bar_is_set_on_its_row_and_the_rest_follows_the_glia() {
+        let circle = engram("Circle", "Circle");
+        let mut glia = Glia::new("Look");
+        glia.set_in_synapse(starvizion_model::FIELD_GRADIENT, true);
+        let mut synapse = Synapse::new("Changing");
+        let rows = property_rows(&synapse, &[&circle], PluggedNodes::glia(&glia));
+        let of_gradient: Vec<&PropertyRow> = (rows.iter())
+            .filter(|row| row.gradient_part().is_some())
+            .collect();
+        assert_eq!(of_gradient.len(), 9);
+        let mut changed = glia.gradient.clone();
+        *changed.colour_mut(starvizion_model::StopAt::End).unwrap() = Rgba::WHITE;
+        set_on_bar(&mut synapse, &of_gradient, (&glia.gradient, &changed));
+        assert_eq!(
+            filled_slots(&synapse.slots),
+            [("GradientEndColour", "#FFFFFFFF")]
+        );
+
+        glia.gradient.start = Rgba::BLACK;
+        glia.gradient.end = Rgba::BLACK;
+        let rows = property_rows(&synapse, &[&circle], PluggedNodes::glia(&glia));
+        let rows: Vec<&PropertyRow> = rows.iter().collect();
+        let shown = gradient_on(&glia.gradient, &rows);
+        assert_eq!((shown.start, shown.end), (Rgba::BLACK, Rgba::WHITE));
     }
 }

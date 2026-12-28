@@ -10,8 +10,9 @@ use starvizion_model::{
     Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_GLOW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
     FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE,
-    GLIA_PROPERTIES, Glia, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId,
-    Rgba, SettingValue, Slots, Synapse, ValueType, list_options,
+    GLIA_PROPERTIES, Glia, GradientProperty, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES,
+    LOOK_PROPERTIES, NodeId, Rgba, SettingValue, Slots, Synapse, ValueType, is_glia_property,
+    list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -80,12 +81,13 @@ impl<'a> PluggedNodes<'a> {
         of_kinesis.or_else(|| self.glia.and_then(|glia| glia.value(name)))
     }
 
-    /// The switch of the property called `name`, if the Kinesis or the Glia has it.
+    /// The switch of the property called `name`, if the Kinesis has it or a Glia can; off for a stop the
+    /// Glia's gradient does not have (any more).
     pub fn in_synapse(&self, name: &str) -> Option<bool> {
         if let Some(kinesis) = self.kinesis.filter(|kinesis| kinesis.has(name)) {
             return Some(kinesis.in_synapse(name));
         }
-        let glia = self.glia.filter(|glia| glia.has(name))?;
+        let glia = self.glia.filter(|_| is_glia_property(name))?;
         Some(glia.in_synapse(name))
     }
 
@@ -94,9 +96,11 @@ impl<'a> PluggedNodes<'a> {
         self.glia.and_then(|glia| glia.colour(name))
     }
 
-    /// The option the Kinesis has for the property called `name`, if it is picked from a list.
+    /// The option the Kinesis or the Glia has for the property called `name`, if it is picked from a
+    /// list.
     pub fn option(&self, name: &str) -> Option<&'static str> {
-        self.kinesis.and_then(|kinesis| kinesis.option(name))
+        let of_kinesis = self.kinesis.and_then(|kinesis| kinesis.option(name));
+        of_kinesis.or_else(|| self.glia.and_then(|glia| glia.option(name)))
     }
 
     /// Owned copies, to be kept.
@@ -119,6 +123,8 @@ pub enum FieldKind {
     Kinesis(&'static str),
     /// One of [`GLIA_PROPERTIES`].
     Glia(&'static str),
+    /// A part of the Glia's gradient, with its name: `GradientStop2Place`.
+    Gradient(GradientProperty, String),
     Colour,
     Glow,
     /// A Text box's words; no other shape has it.
@@ -179,6 +185,7 @@ impl FieldKind {
     pub fn name(&self) -> &str {
         match self {
             FieldKind::Kinesis(name) | FieldKind::Glia(name) | FieldKind::List(name) => name,
+            FieldKind::Gradient(_, name) => name,
             FieldKind::Colour => FIELD_COLOUR,
             FieldKind::Glow => FIELD_GLOW,
             FieldKind::Text => FIELD_TEXT,
@@ -198,7 +205,7 @@ impl FieldKind {
     fn owner(&self) -> FieldOwner {
         match self {
             FieldKind::Kinesis(_) => FieldOwner::Kinesis,
-            FieldKind::Glia(_) => FieldOwner::Glia,
+            FieldKind::Glia(_) | FieldKind::Gradient(..) => FieldOwner::Glia,
             _ => FieldOwner::Engram,
         }
     }
@@ -228,6 +235,17 @@ pub fn engram_fields<'a>(
         };
         (kind, value_type)
     });
+    let of_gradient = plugged.glia.map(|glia| glia.gradient.properties());
+    let of_gradient = of_gradient.into_iter().flatten().map(|part| {
+        let value_type = match part {
+            GradientProperty::Kind => Text,
+            GradientProperty::Colour(_) => Color,
+            GradientProperty::Amount | GradientProperty::Angle | GradientProperty::Place(_) => {
+                Number
+            }
+        };
+        (FieldKind::Gradient(part, part.name()), value_type)
+    });
     let common = [
         (FieldKind::Colour, Color),
         (FieldKind::Glow, Number),
@@ -246,6 +264,7 @@ pub fn engram_fields<'a>(
     ];
     let mut fields: Vec<EngramField> = of_kinesis
         .chain(of_glia)
+        .chain(of_gradient)
         .chain(common)
         .map(|(kind, value_type)| EngramField { kind, value_type })
         .collect();
@@ -297,7 +316,7 @@ fn own_fields(engram: &Engram) -> impl Iterator<Item = EngramField> {
 pub fn engram_takes(field: &str, engram: &Engram, plugged: PluggedNodes) -> bool {
     match field {
         FIELD_GLOW => true,
-        field if KINESIS_PROPERTIES.contains(&field) || GLIA_PROPERTIES.contains(&field) => {
+        field if KINESIS_PROPERTIES.contains(&field) || is_glia_property(field) => {
             plugged.in_synapse(field).unwrap_or(false)
         }
         property => engram.in_synapse(property),
@@ -482,6 +501,7 @@ pub fn build_with_copies(
         let (owner, name) = (field.kind.owner(), field.kind.name());
         let options = match &field.kind {
             FieldKind::List(list) | FieldKind::Kinesis(list) => list_options(list),
+            FieldKind::Gradient(_, name) => list_options(name),
             _ => None,
         };
         match options {

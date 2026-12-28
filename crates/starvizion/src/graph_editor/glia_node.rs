@@ -473,8 +473,8 @@ mod tests {
         assert_eq!(added.len(), 3);
         assert!((added[2] - 0.5).abs() < 0.01, "in the middle: {added:?}");
 
-        let stop = |index| gradient_bar::ids::stop(bar, StopAt::Middle(index));
-        let (first, second) = (plugged.at(stop(0)), plugged.at(stop(1)));
+        let stop = |number| gradient_bar::ids::stop(bar, StopAt::Middle(number));
+        let (first, second) = (plugged.at(stop(1)), plugged.at(stop(2)));
         let beyond = second + vec2(second.x - first.x, 0.0) * 0.5;
         plugged.bench.drag(first, beyond);
         plugged.bench.frame(Vec::new());
@@ -482,7 +482,7 @@ mod tests {
         assert!((moved[0] - 0.825).abs() < 0.03, "{moved:?}");
         assert_eq!(moved[1..], added[1..], "the others stay");
 
-        let from = plugged.at(stop(1));
+        let from = plugged.at(stop(2));
         plugged.bench.drag(from, from + vec2(0.0, 90.0));
         plugged.bench.frame(Vec::new());
         assert_eq!(middle_stops(&plugged), [moved[0], moved[2]]);
@@ -520,5 +520,115 @@ mod tests {
         plugged.bench.press(Key::Enter);
         plugged.bench.frame(Vec::new());
         assert_eq!(plugged.glia(plugged.first).gradient.amount, 0.6);
+    }
+
+    /// [`with_the_bar`] with the gradient switched In Synapse and its group open on the Synapse.
+    fn with_the_gradient_in_the_synapse() -> Plugged {
+        let mut plugged = with_the_bar();
+        let first = plugged.glia(plugged.first);
+        plugged.click(ids::switch(&first, Place::Node, "Gradient"));
+        assert!(plugged.glia(plugged.first).in_synapse("GradientAmount"));
+        plugged.click(gradient_title(&plugged));
+        plugged
+    }
+
+    /// The title of the Synapse's GRADIENT.
+    fn gradient_title(plugged: &Plugged) -> Id {
+        let vizlet = plugged.bench.document.vizlet.id();
+        super::super::engram_node::section_id(vizlet, plugged.synapse, Section::Gradient)
+    }
+
+    /// The stop `at` of the bar on the Synapse.
+    fn stop_on_the_synapse(plugged: &Plugged, at: StopAt) -> Id {
+        let vizlet = plugged.bench.document.vizlet.id();
+        let bar = Id::unique(("gradient_bar", vizlet, plugged.synapse, "Gradient"));
+        gradient_bar::ids::stop(bar, at)
+    }
+
+    fn synapse(plugged: &Plugged) -> starvizion_model::Synapse {
+        let NodeKind::Synapse(id) = plugged.graph().node(plugged.synapse).unwrap().kind else {
+            panic!("not a Synapse");
+        };
+        plugged.bench.library.synapse(id).unwrap().clone()
+    }
+
+    #[test]
+    fn a_stop_dragged_on_the_synapses_bar_is_moved_in_that_synapse_only() {
+        let mut plugged = with_the_gradient_in_the_synapse();
+        let before = plugged.glia(plugged.first);
+        let at = |plugged: &Plugged, number| {
+            plugged.at(stop_on_the_synapse(plugged, StopAt::Middle(number)))
+        };
+        let (first, second) = (at(&plugged, 1), at(&plugged, 2));
+        // Far under the bar, where the Glia's own would take it away.
+        plugged.bench.drag(first, second + vec2(0.0, 90.0));
+
+        assert_eq!(
+            plugged.glia(plugged.first),
+            before,
+            "the Glia keeps its own"
+        );
+        let Some(NodeValue::Number(place)) = plugged.row("GradientStop1Place").unwrap().only_here
+        else {
+            panic!("nothing set on the row");
+        };
+        assert!((place - 0.65).abs() < 0.02, "{place}");
+        assert_eq!(plugged.row("GradientStop2Place").unwrap().formula, None);
+        assert!((at(&plugged, 1).x - second.x).abs() < 2.0, "shown there");
+    }
+
+    #[test]
+    fn a_stop_a_formula_drives_cannot_be_dragged_on_the_synapses_bar() {
+        let mut plugged = with_the_gradient_in_the_synapse();
+        let mut driven = synapse(&plugged);
+        let slots = &mut driven.slots;
+        slots.set_formula("GradientStop1Place", Some("0.5 + time / 100"));
+        plugged.bench.library.insert_synapse(driven.clone());
+        plugged.bench.frame(Vec::new());
+        let stop = plugged.at(stop_on_the_synapse(&plugged, StopAt::Middle(1)));
+        plugged.bench.drag(stop, stop + vec2(40.0, 0.0));
+        assert_eq!(synapse(&plugged), driven);
+    }
+
+    #[test]
+    fn a_stop_removed_on_the_glia_takes_only_its_own_rows_off_the_synapse() {
+        let mut plugged = with_the_gradient_in_the_synapse();
+        let mut driven = synapse(&plugged);
+        for (field, formula) in [
+            ("GradientStop1Colour", "#FFFFFFFF"),
+            ("GradientStop1Place", "0.4"),
+            ("GradientStop2Place", "0.6"),
+        ] {
+            driven.slots.set_formula(field, Some(formula));
+        }
+        plugged.bench.library.insert_synapse(driven);
+        plugged.bench.frame(Vec::new());
+        let bar = ids::gradient_bar(&plugged.glia(plugged.first), Place::Node);
+        let first = plugged.at(gradient_bar::ids::stop(bar, StopAt::Middle(1)));
+        plugged.bench.drag(first, first + vec2(0.0, 90.0));
+
+        assert_eq!(middle_stops(&plugged), [0.65]);
+        assert_eq!(plugged.row("GradientStop1Place"), None);
+        let left = synapse(&plugged).slots;
+        assert_eq!(left.formula("GradientStop1Colour"), None);
+        assert_eq!(left.formula("GradientStop1Place"), None);
+        assert_eq!(left.formula("GradientStop2Place"), Some("0.6"));
+    }
+
+    #[test]
+    fn a_signal_let_go_on_the_folded_gradient_opens_it_and_goes_on_a_row_there() {
+        let mut plugged = with_the_gradient_in_the_synapse();
+        plugged.click(gradient_title(&plugged));
+        let is_folded = |plugged: &Plugged| {
+            let node = plugged.graph().node(plugged.synapse).unwrap();
+            node.folded.contains(&Section::Gradient)
+        };
+        assert!(is_folded(&plugged));
+        let title = plugged.at(gradient_title(&plugged));
+        let axis = plugged.bench.axis(1);
+        let edits = plugged.bench.drop_at(axis, title);
+        assert!(edits.refused.unwrap().starts_with("GRADIENT is open now"));
+        assert!(!is_folded(&plugged));
+        assert!(synapse(&plugged).inputs().is_empty());
     }
 }

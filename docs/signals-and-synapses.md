@@ -295,7 +295,9 @@ no input pins. A Synapse is where it is moved and changed:
   the same opacity. In a chain of Synapses the opacities of their Glias multiply (ours, for Alan to change). *Since slice 15b* it
   also has the drop shadow: `ShadowAlpha`, 0 being no shadow, and `ShadowX`, `ShadowY` and `ShadowColour`. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
   to the colour picked. In a chain the shadow of the Glia nearest
-  the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). *Since slice 17b* it has a gradient too, which is not In Synapse until 17c.
+  the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). *Since slice 17b* it has a gradient too, and since slice 17c one switch gives the Synapse
+  all of it: `GradientAmount`, `GradientType`, `GradientAngle`, `GradientStartColour`, `GradientEndColour`, and `GradientStop1Colour` and
+  `GradientStop1Place` for each stop by its number. `GradientStop1Place = 0.5 + Axis1 / 2` moves one stop over the whole bar.
 - **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has the
   box of its node, and a value changed there becomes the row's formula: it counts in this Synapse only (*slice 17a*). A Signal
   dropped on a row with only such a plain value takes its place.
@@ -337,7 +339,7 @@ no input pins. A Synapse is where it is moved and changed:
   After the last Synapse, the pivot, which is the point the position places, stops at the window's edge. Between chained
   Synapses it is not limited.
 - **Bars** (*D33*). A bar is a shape preset whose length a Synapse drives. A gradient over the shape is the Glia's
-  (*Refactor slice 17b*); from slice 17c a Synapse can change it.
+  (*Refactor slice 17b*), and a Synapse can change it (*slice 17c*).
 - **Chains.** The drawing goes to a NeuroNode or into another Synapse: **XY Position** (position and glow) →
   **Edge Warning** (colour) → the Stick Dot NeuroNode. The later one wins, and an empty row changes nothing. A Kinesis on the
   later one moves, turns and scales the whole picture from where it is, around the Vizlet's centre.

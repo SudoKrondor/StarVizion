@@ -404,6 +404,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
   there, the value counts in this Synapse only (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*):
   the row then says "only here" instead of "on Move", and a × puts the node's value back. A plain value typed as the formula shows
   the same way. A Signal, or the Vizlet's width or height, dropped on such a row takes its place.
+- **GRADIENT** (*built 2026-12-27, Refactor slice 17c, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*): with the
+  Glia's gradient In Synapse, its rows are one group that folds, folded at the start: the bar, then Amount, Type, Angle and the
+  colours and places of the stops. On this bar a stop is dragged and its colour picked, for this Synapse only; it is not added or
+  removed, and one with a Signal or a formula stays where the Glia has it. The folded title says "(in use)", or that a
+  formula has an error. A Signal let go on it opens the group.
 - **The Canvas row** (*built 2026-12-26, Refactor slice 14,
   [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)*): under it, a button for each item switched on in
   the plugins plugged in, by its name in formulas and in its type's colour, or "Switch items on in the YouTube node to get their
@@ -441,7 +446,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Glia's Node
 
-*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 (slice 17b) with the gradient.*
+*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 (slices 17b and 17c) with the gradient.*
 
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
@@ -451,7 +456,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
   (a colour box). On a Synapse the rows are called Shadow alpha, Shadow X, Shadow Y and Shadow colour.
 - **GRADIENT** (*slice 17b*): Amount (a percentage; 0 is no gradient), the bar with its stops, Type (Linear, Radial) and Angle in degrees. A
   click on the bar adds a stop; a stop is dragged to move it, dragged down off the bar to remove it, and clicked to pick its
-  colour. The start and the end stay. The group has no In Synapse column: one switch for all of it comes in slice 17c.
+  colour. The start and the end stay. One In Synapse switch at the top
+  of the group hands all of it to the Synapse (*slice 17c*). On hover a stop says its number, which formulas name it by.
 - **An effect works by its value** (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*),
   and nothing is ever grey. Each In Synapse switch only gives the Synapse a row. A new Glia has nothing switched on. All groups
   start folded, and a folded one says "(in Synapse)" while a switch in it is on.

@@ -79,7 +79,8 @@ it say which slice of the [refactor brief](build-plan/refactor.md) replaces them
   [D70](DECISIONS.md#d70-glia-effects).
 - **A Glia's gradient** (*built 2026-12-27, Refactor slice 17b*): with an Amount above 0, every Engram on its Synapse is drawn in it, each
   by itself: areas, lines, words, and an outline that is "same as fill". It is linear at an angle, or radial, with any number of
-  stops. In a chain the gradient of the Glia nearest the NeuroNode counts. An Engram has one colour. How it is built is in
+  stops. In a chain the gradient of the Glia nearest the NeuroNode counts. With its one In Synapse switch on, a Synapse can change all
+  of it (*slice 17c*). An Engram has one colour. How it is built is in
   [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse).
 - **A Kinesis's effects** (*built 2026-12-26, Refactor slice 11*): Typewriter and Fade in bring a drawing in, Wave keeps
   it moving. On a text

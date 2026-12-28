@@ -1,12 +1,13 @@
 //! The bar a gradient's stops are set on (plan 1.4, Glia; `docs/ui-layout.md`, A Glia's Node), as in
 //! the mockup: a click on it adds a stop, a stop is dragged to move it and dragged down off the bar
-//! to take it away, and clicked to pick its colour. The start and the end stay where they are.
+//! to take it away, and clicked to pick its colour. The start and the end stay where they are. On a
+//! Synapse (D88) stops are only moved and coloured, and those a formula drives not even that.
 
 use eframe::egui::{
     self, Color32, CursorIcon, Id, Mesh, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     pos2, vec2,
 };
-use starvizion_model::{Gradient, GradientStop, Rgba, StopAt};
+use starvizion_model::{Gradient, GradientProperty, GradientStop, Rgba, StopAt};
 
 use crate::colour_picker::{self, Alpha};
 
@@ -21,20 +22,58 @@ const OFF_THE_BAR: f32 = 40.0;
 /// How solid it is while it would go.
 const GOING: f32 = 0.3;
 
-/// The bar of `gradient`, its parts under `id`.
-pub fn show(ui: &mut Ui, id: Id, gradient: &mut Gradient) {
+/// What can be done to the stops on a bar.
+#[derive(Clone, Copy)]
+pub enum Editing<'a> {
+    /// All of it, on the Glia.
+    Glia,
+    /// On a Synapse: no stop is added or removed, and only the parts this says yes to are changed.
+    Synapse(&'a dyn Fn(GradientProperty) -> bool),
+}
+
+impl Editing<'_> {
+    fn is_on_glia(self) -> bool {
+        matches!(self, Editing::Glia)
+    }
+
+    fn changes(self, part: GradientProperty) -> bool {
+        match self {
+            Editing::Glia => true,
+            Editing::Synapse(changes) => changes(part),
+        }
+    }
+
+    fn moves(self, at: StopAt) -> bool {
+        match at {
+            StopAt::Middle(number) => self.changes(GradientProperty::Place(number)),
+            StopAt::Start | StopAt::End => false,
+        }
+    }
+
+    fn colours(self, at: StopAt) -> bool {
+        self.changes(GradientProperty::Colour(at))
+    }
+}
+
+/// The bar of `gradient`, its parts under `id`, changed as far as `editing` lets it.
+pub fn show(ui: &mut Ui, id: Id, gradient: &mut Gradient, editing: Editing) {
     let width = ui.available_width().min(WIDEST);
     let size = vec2(width, BAR + ARROW + SWATCH.y + 2.0);
     let (_, all) = ui.allocate_space(size);
     let bar = Rect::from_min_size(all.min, vec2(width, BAR)).shrink2(vec2(SWATCH.x / 2.0, 0.0));
-    let on_bar = ui
-        .interact(bar, id, Sense::click())
-        .on_hover_cursor(CursorIcon::Copy)
-        .on_hover_text("Click to add a stop");
-    if on_bar.clicked()
-        && let Some(pointer) = on_bar.interact_pointer_pos()
-    {
-        gradient.add_stop(place_of(bar, pointer.x));
+    if editing.is_on_glia() {
+        let on_bar = ui
+            .interact(bar, id, Sense::click())
+            .on_hover_cursor(CursorIcon::Copy)
+            .on_hover_text("Click to add a stop");
+        if on_bar.clicked()
+            && let Some(pointer) = on_bar.interact_pointer_pos()
+        {
+            gradient.add_stop(place_of(bar, pointer.x));
+        }
+    } else {
+        ui.interact(bar, id, Sense::hover())
+            .on_hover_text("Stops are added and removed on the Glia");
     }
     let mut removed = None;
     let stops: Vec<(StopAt, GradientStop)> = gradient.stops().collect();
@@ -47,7 +86,8 @@ pub fn show(ui: &mut Ui, id: Id, gradient: &mut Gradient) {
             ),
             vec2(SWATCH.x, ARROW + SWATCH.y),
         );
-        let (response, is_off) = stop_handle(ui, stop_id(id, at), (bar, handle), at, stop);
+        let (response, is_off) =
+            stop_handle(ui, stop_id(id, at), (bar, handle), (at, stop), editing);
         if response.dragged()
             && let Some(pointer) = response.interact_pointer_pos()
         {
@@ -56,7 +96,9 @@ pub fn show(ui: &mut Ui, id: Id, gradient: &mut Gradient) {
         if is_off && response.drag_stopped() {
             removed = Some(at);
         }
-        if let Some(colour) = gradient.colour_mut(at) {
+        if editing.colours(at)
+            && let Some(colour) = gradient.colour_mut(at)
+        {
             colour_picker::pick(ui, &response, colour, Alpha::Picked);
         }
         handles.push((at, is_off));
@@ -76,35 +118,45 @@ fn stop_handle(
     ui: &Ui,
     id: Id,
     (bar, handle): (Rect, Rect),
-    at: StopAt,
-    stop: GradientStop,
+    (at, stop): (StopAt, GradientStop),
+    editing: Editing,
 ) -> (Response, bool) {
-    let (sense, cursor, tip) = match at {
-        StopAt::Start => (
-            Sense::click(),
-            CursorIcon::PointingHand,
-            "Start: click to pick its colour".to_owned(),
-        ),
-        StopAt::End => (
-            Sense::click(),
-            CursorIcon::PointingHand,
-            "End: click to pick its colour".to_owned(),
-        ),
-        StopAt::Middle(_) => (
-            Sense::click_and_drag(),
-            CursorIcon::ResizeHorizontal,
-            format!(
-                "Stop at {:.0}%: click to pick its colour, drag to move it, drag it down to remove it",
-                stop.position * 100.0
-            ),
-        ),
+    let (sense, cursor) = match (editing.moves(at), editing.colours(at)) {
+        (true, _) => (Sense::click_and_drag(), CursorIcon::ResizeHorizontal),
+        (false, true) => (Sense::click(), CursorIcon::PointingHand),
+        (false, false) => (Sense::hover(), CursorIcon::Default),
     };
+    let tip = tip(at, stop, editing);
     let response = ui.interact(handle, id, sense).on_hover_cursor(cursor);
     let is_dragged = response.dragged() || response.drag_stopped();
     let pointer = response.interact_pointer_pos();
-    let is_off =
-        is_dragged && pointer.is_some_and(|pointer| pointer.y > bar.bottom() + OFF_THE_BAR);
+    let is_off = editing.is_on_glia()
+        && is_dragged
+        && pointer.is_some_and(|pointer| pointer.y > bar.bottom() + OFF_THE_BAR);
     (response.on_hover_text(tip), is_off)
+}
+
+/// What a stop says on hover: which one it is, as formulas number it, and what can be done to it.
+fn tip(at: StopAt, stop: GradientStop, editing: Editing) -> String {
+    let name = match at {
+        StopAt::Start => "Start".to_owned(),
+        StopAt::End => "End".to_owned(),
+        StopAt::Middle(number) => format!("Stop {number}, at {:.0}%", stop.position * 100.0),
+    };
+    let mut can = Vec::new();
+    if editing.colours(at) {
+        can.push("click to pick its colour");
+    }
+    if editing.moves(at) {
+        can.push("drag to move it");
+        if editing.is_on_glia() {
+            can.push("drag it down to remove it");
+        }
+    }
+    if can.is_empty() {
+        return format!("{name}: set by its rows");
+    }
+    format!("{name}: {}", can.join(", "))
 }
 
 fn stop_id(id: Id, at: StopAt) -> Id {

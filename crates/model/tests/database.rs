@@ -165,8 +165,16 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     glia.gradient.start = Rgba::WHITE;
     glia.gradient.end = Rgba::BLACK;
     glia.gradient.add_stop(0.25);
-    glia.gradient.move_stop(StopAt::Middle(0), 0.75);
-    for property in ["Opacity", "ShadowAlpha", "ShadowX", "ShadowColour"] {
+    glia.gradient.move_stop(StopAt::Middle(1), 0.75);
+    // So the numbers left are not their places in the list.
+    glia.gradient.remove_stop(StopAt::Middle(2));
+    for property in [
+        "Opacity",
+        "ShadowAlpha",
+        "ShadowX",
+        "ShadowColour",
+        "Gradient",
+    ] {
         glia.set_in_synapse(property, true);
     }
     let at = GraphPosition { x: 3.0, y: 4.0 };
@@ -443,6 +451,9 @@ const BEFORE_LOCK: &str = "
 
 /// Takes back what the script for the Glia's gradient did to the tables.
 const BEFORE_GRADIENT: &str = "
+    DELETE FROM folded_sections
+    WHERE section = 'gradient' AND (item_id, node) IN (SELECT item_id, node FROM synapses);
+    DELETE FROM upgrades WHERE name = '0024__gradient_in_synapse';
     ALTER TABLE glias DROP COLUMN gradient_amount;
     ALTER TABLE glias DROP COLUMN gradient_kind;
     ALTER TABLE glias DROP COLUMN gradient_angle;
@@ -830,6 +841,29 @@ fn an_engrams_gradient_of_layout_22_goes_and_a_glia_gets_the_starting_one() {
             "INSERT INTO engram_gradient_stops SELECT item_id, node, 0, 0, colour FROM engrams;
              INSERT INTO engram_gradient_stops SELECT item_id, node, 1, 1, '#0000FFFF' FROM engrams;
              UPDATE engrams SET colour = NULL;",
+        )
+        .unwrap();
+    drop(connection);
+
+    assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 23: a stop of a gradient had no number, and a Synapse had no group for one.
+#[test]
+fn the_stops_of_layout_23_are_numbered_in_order_and_the_synapses_group_starts_folded() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    whole.glias[0].gradient = Gradient::new();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "DROP INDEX gradient_stop_numbers;
+             ALTER TABLE glia_gradient_stops DROP COLUMN number;
+             DELETE FROM folded_sections
+             WHERE section = 'gradient' AND (item_id, node) IN (SELECT item_id, node FROM synapses);
+             DELETE FROM upgrades WHERE name = '0024__gradient_in_synapse';",
         )
         .unwrap();
     drop(connection);

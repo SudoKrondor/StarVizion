@@ -60,9 +60,13 @@ pub use engram::{
 };
 pub use glia::{
     FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    GLIA_PROPERTIES, Glia,
+    GLIA_PROPERTIES, Glia, is_glia_property,
 };
-pub use gradient::{Gradient, GradientKind, GradientStop, StopAt};
+pub use gradient::{
+    FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_GRADIENT_END,
+    FIELD_GRADIENT_START, FIELD_GRADIENT_TYPE, Gradient, GradientKind, GradientProperty,
+    GradientStop, StopAt,
+};
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
     Port, RowsView, Section, Wire,

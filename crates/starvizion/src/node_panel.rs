@@ -11,9 +11,9 @@ use std::num::NonZeroU16;
 
 use eframe::egui::{self, Id, Key, Response, RichText, TextEdit, Ui, WidgetText};
 use starvizion_model::{
-    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, GLIA_PROPERTIES, Glia, Graph,
+    Copies, DeviceIdentity, DeviceNode, Endpoint, Engram, FIELD_GLOW, Glia, Graph,
     KINESIS_PROPERTIES, Kinesis, Library, Local, NeuroNode, NeuroNodeMode, NodeId, NodeKind,
-    PluginNode, Port, Rgba, SignalKind, Slots, Synapse, Vizlet,
+    PluginNode, Port, Rgba, SignalKind, Slots, Synapse, Vizlet, is_glia_property,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -517,27 +517,36 @@ fn kinesis_slots(
 /// formula, blank keeping the Glia's number.
 fn glia_slots(ui: &mut Ui, slots: &mut Slots, glia: Option<&Glia>, check: &SynapseCheck) {
     let errors = slot_errors(slots, check);
-    let is_shown = |name: &&str| {
-        glia.is_some_and(|glia| glia.in_synapse(name)) || slots.formula(name).is_some()
-    };
-    let names: Vec<&str> = GLIA_PROPERTIES.into_iter().filter(is_shown).collect();
+    let mut names: Vec<String> = Vec::new();
+    if let Some(glia) = glia {
+        names.extend(glia.properties().filter(|name| glia.in_synapse(name)));
+    }
+    let stored = filled_slots(slots).into_iter().map(|(name, _)| name);
+    let stored: Vec<&str> = stored
+        .filter(|name| is_glia_property(name) && names.iter().all(|shown| shown != name))
+        .collect();
+    names.extend(stored.into_iter().map(str::to_owned));
     if names.is_empty() {
         return;
     }
     ui.weak("GLIA PROPERTIES");
     let spacing = ui.spacing().item_spacing.x;
-    let labels = widest(ui, names.iter().copied(), egui::TextStyle::Monospace);
+    let labels = widest(
+        ui,
+        names.iter().map(String::as_str),
+        egui::TextStyle::Monospace,
+    );
     let width = (ui.available_width() - labels - spacing).max(MIN_FIELD_WIDTH);
     let grid = egui::Grid::new("glia_slots").num_columns(2);
     grid.min_col_width(NO_MIN_COLUMN).show(ui, |ui| {
         for name in names {
-            ui.monospace(name);
-            let mut formula = slots.formula(name).map(str::to_owned);
+            ui.monospace(&name);
+            let mut formula = slots.formula(&name).map(str::to_owned);
             if formula_field(ui, &mut formula, width, "keeps Glia value") {
-                slots.set_formula(name, formula.as_deref());
+                slots.set_formula(&name, formula.as_deref());
             }
             ui.end_row();
-            error_row(ui, &errors, name);
+            error_row(ui, &errors, &name);
         }
     });
 }
@@ -578,7 +587,7 @@ fn slots(ui: &mut Ui, slots: &mut Slots, taken: &[String], check: &SynapseCheck)
         error_row(ui, &errors, "Glow");
     });
     let own = |name: &str| {
-        name == FIELD_GLOW || KINESIS_PROPERTIES.contains(&name) || GLIA_PROPERTIES.contains(&name)
+        name == FIELD_GLOW || KINESIS_PROPERTIES.contains(&name) || is_glia_property(name)
     };
     let stored = filled_slots(slots)
         .into_iter()
@@ -725,6 +734,7 @@ fn colour_row(ui: &mut Ui, label: &str, color: &mut Rgba) {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Pos2, RawInput, Rect, Vec2};
+    use starvizion_model::FIELD_OPACITY;
     use starvizion_model::{Endpoint, GraphPosition, Look, PinId, Preset, ValueType, VizletId};
 
     use super::*;
@@ -856,7 +866,7 @@ mod tests {
             ("nothing plugged in", None, taken(&[]), None),
             ("a Kinesis", Some(moved), taken(&[]), None),
             ("a short property", None, taken(&["Text"]), None),
-            ("a Glia formula", None, taken(&[]), Some(GLIA_PROPERTIES[0])),
+            ("a Glia formula", None, taken(&[]), Some(FIELD_OPACITY)),
             ("a wrong formula", None, taken(&["Text"]), Some("Text")),
         ];
         for (case, kinesis, taken, formula) in cases {

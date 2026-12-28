@@ -793,14 +793,15 @@ impl Place<'_> {
                 gradient.end.to_string(),
             ],
         )?;
-        for (position, stop) in gradient.middle.iter().enumerate() {
+        for (position, (number, stop)) in gradient.middle.iter().enumerate() {
             self.execute(
-                "INSERT INTO glia_gradient_stops (item_id, node, position, at, colour) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO glia_gradient_stops (item_id, node, position, number, at, colour) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     self.item,
                     self.node,
                     position,
+                    number,
                     stop.position,
                     stop.color.to_string()
                 ],

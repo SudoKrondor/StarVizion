@@ -2,15 +2,14 @@
 //! each, and may be in several. An effect works by its value, 0 being off (100% for Opacity), and an
 //! In Synapse switch only makes a value a row in the Synapse (D88).
 //!
-//! *Refactor slice 15a* builds Opacity, *15b* the drop shadow, *17b* the gradient, which has no In
-//! Synapse switch until 17c. Glow, blur and the rest follow in
-//! their slices.
+//! *Refactor slice 15a* builds Opacity, *15b* the drop shadow, *17b* the gradient, *17c*
+//! its one In Synapse switch. Glow, blur and the rest follow in their slices.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GliaId, Gradient, Rgba};
+use crate::{FIELD_GRADIENT, FIELD_GRADIENT_TYPE, GliaId, Gradient, GradientProperty, Rgba};
 
 /// The names formulas give a Glia's properties, as `glia.Opacity`.
 pub const FIELD_OPACITY: &str = "Opacity";
@@ -20,7 +19,8 @@ pub const FIELD_SHADOW_X: &str = "ShadowX";
 pub const FIELD_SHADOW_Y: &str = "ShadowY";
 pub const FIELD_SHADOW_COLOUR: &str = "ShadowColour";
 
-/// Every property of a Glia that can be In Synapse, in the order its node shows them.
+/// Every property of a Glia with an In Synapse switch of its own, in the order its node shows them.
+/// The parts of its gradient, which share one, are [`GradientProperty`]s.
 pub const GLIA_PROPERTIES: [&str; 5] = [
     FIELD_OPACITY,
     FIELD_SHADOW_ALPHA,
@@ -28,6 +28,11 @@ pub const GLIA_PROPERTIES: [&str; 5] = [
     FIELD_SHADOW_Y,
     FIELD_SHADOW_COLOUR,
 ];
+
+/// Whether a Glia can have a property called `name`, one of its gradient's too.
+pub fn is_glia_property(name: &str) -> bool {
+    GLIA_PROPERTIES.contains(&name) || GradientProperty::named(name).is_some()
+}
 
 /// One Glia. It belongs to one Vizlet (D77).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,7 +49,7 @@ pub struct Glia {
     pub shadow_y: f64,
     pub shadow_colour: Rgba,
     pub gradient: Gradient,
-    /// The properties whose In Synapse switch is on.
+    /// The properties whose In Synapse switch is on, [`FIELD_GRADIENT`] for the whole gradient.
     pub(crate) in_synapse: BTreeSet<String>,
 }
 
@@ -79,9 +84,18 @@ impl Glia {
         };
     }
 
-    /// Whether it has a property called `name`: a number or a colour.
+    /// Whether it has a property called `name`: a number, a colour or the gradient's type. The stops of
+    /// its gradient say which of theirs it has.
     pub fn has(&self, name: &str) -> bool {
         GLIA_PROPERTIES.contains(&name)
+            || GradientProperty::named(name).is_some_and(|part| self.gradient.has(part))
+    }
+
+    /// The names of every property it has, in the order a Synapse shows them.
+    pub fn properties(&self) -> impl Iterator<Item = String> {
+        let gradient = self.gradient.properties().into_iter();
+        let own = GLIA_PROPERTIES.into_iter().map(str::to_owned);
+        own.chain(gradient.map(GradientProperty::name))
     }
 
     /// The number of the property called `name`, as formulas read it, if it is a number.
@@ -91,11 +105,11 @@ impl Glia {
             FIELD_SHADOW_ALPHA => Some(self.shadow_alpha),
             FIELD_SHADOW_X => Some(self.shadow_x),
             FIELD_SHADOW_Y => Some(self.shadow_y),
-            _ => None,
+            _ => self.gradient.number(GradientProperty::named(name)?),
         }
     }
 
-    /// The number of the property called `name`, to be changed.
+    /// The number of the property called `name`, to be changed; not one of its gradient's.
     pub fn value_mut(&mut self, name: &str) -> Option<&mut f64> {
         match name {
             FIELD_OPACITY => Some(&mut self.opacity),
@@ -108,31 +122,44 @@ impl Glia {
 
     /// The colour of the property called `name`, if it is a colour.
     pub fn colour(&self, name: &str) -> Option<Rgba> {
-        (name == FIELD_SHADOW_COLOUR).then_some(self.shadow_colour)
+        if name == FIELD_SHADOW_COLOUR {
+            return Some(self.shadow_colour);
+        }
+        self.gradient.colour(GradientProperty::named(name)?)
     }
 
-    /// The colour of the property called `name`, to be changed.
+    /// The option of the property called `name`, as formulas name it, if it is picked from a list: the
+    /// gradient's type.
+    pub fn option(&self, name: &str) -> Option<&'static str> {
+        (name == FIELD_GRADIENT_TYPE).then(|| self.gradient.kind.option_name())
+    }
+
+    /// The colour of the property called `name`, to be changed; not one of its gradient's.
     pub fn colour_mut(&mut self, name: &str) -> Option<&mut Rgba> {
         (name == FIELD_SHADOW_COLOUR).then_some(&mut self.shadow_colour)
     }
 
     /// Whether the In Synapse switch of the property called `name` is on: the
-    /// Synapses it is plugged into have a row for it, and may change it.
+    /// Synapses it is plugged into have a row for it, and may change it. The parts of the gradient
+    /// have one switch, [`FIELD_GRADIENT`].
     pub fn in_synapse(&self, name: &str) -> bool {
-        self.in_synapse.contains(name)
+        match GradientProperty::named(name) {
+            Some(part) => self.gradient.has(part) && self.in_synapse.contains(FIELD_GRADIENT),
+            None => self.in_synapse.contains(name),
+        }
     }
 
-    /// The properties whose In Synapse switch is on.
+    /// The properties whose In Synapse switch is on, [`FIELD_GRADIENT`] for the whole gradient.
     pub fn properties_in_synapse(&self) -> impl Iterator<Item = &str> {
         self.in_synapse.iter().map(String::as_str)
     }
 
-    /// Turns the In Synapse switch of the property called `name` on or off. Nothing happens for a
-    /// property it does not have.
+    /// Turns the In Synapse switch called `name` on or off: a property's, or [`FIELD_GRADIENT`]. Nothing
+    /// happens for one it does not have.
     pub fn set_in_synapse(&mut self, name: &str, on: bool) {
         if !on {
             self.in_synapse.remove(name);
-        } else if self.has(name) {
+        } else if GLIA_PROPERTIES.contains(&name) || name == FIELD_GRADIENT {
             self.in_synapse.insert(name.to_owned());
         }
     }
@@ -168,6 +195,26 @@ mod tests {
         assert_eq!(on, ["ShadowColour", "ShadowX", "ShadowY"]);
         glia.set_in_synapse("Width", true);
         assert!(!glia.in_synapse("Width"), "a property it does not have");
+    }
+
+    #[test]
+    fn the_whole_gradient_has_one_switch() {
+        let mut glia = Glia::new("Look");
+        glia.set_in_synapse("GradientAngle", true);
+        assert_eq!(
+            glia.properties_in_synapse().count(),
+            0,
+            "no switch of its own"
+        );
+        glia.set_in_synapse(FIELD_GRADIENT, true);
+        for part in glia.gradient.properties() {
+            assert!(glia.in_synapse(&part.name()), "{part:?}");
+        }
+        assert!(!glia.in_synapse("GradientStop3Place"), "a stop it lacks");
+        assert!(!glia.in_synapse("Opacity"));
+        assert_eq!(glia.option("GradientType"), Some("Linear"));
+        assert_eq!(glia.value("GradientStop2Place"), Some(0.65));
+        assert_eq!(glia.colour("GradientEndColour"), Some(glia.gradient.end));
     }
 
     #[test]

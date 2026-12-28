@@ -1482,10 +1482,10 @@ mod tests {
             a: 0,
             ..Rgba::BLACK
         };
-        gradient.remove_stop(starvizion_model::StopAt::Middle(1));
-        gradient.move_stop(starvizion_model::StopAt::Middle(0), 0.5);
+        gradient.remove_stop(starvizion_model::StopAt::Middle(2));
+        gradient.move_stop(starvizion_model::StopAt::Middle(1), 0.5);
         *gradient
-            .colour_mut(starvizion_model::StopAt::Middle(0))
+            .colour_mut(starvizion_model::StopAt::Middle(1))
             .unwrap() = Rgba::WHITE;
         let colours = |gradient: &Gradient, alpha| -> Vec<(f32, Color32)> {
             let Paint::Gradient(gradient) = paint(Rgba::BLACK, alpha, Some(gradient)) else {

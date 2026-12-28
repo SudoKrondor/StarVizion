@@ -108,7 +108,7 @@ pub enum Section {
     Blending,
     /// A Glia's DROP SHADOW.
     Shadow,
-    /// A Glia's GRADIENT.
+    /// A Glia's GRADIENT, and a Synapse's group of its rows, both folded at the start.
     Gradient,
     /// A device's AXES.
     Axes,
@@ -258,6 +258,7 @@ impl Graph {
         let folded = match kind {
             NodeKind::Device(_) => BTreeSet::from([Section::DeviceInfo]),
             NodeKind::Engram(_) => BTreeSet::from([Section::StarCalc]),
+            NodeKind::Synapse(_) => BTreeSet::from([Section::Gradient]),
             NodeKind::Glia(_) => {
                 BTreeSet::from([Section::Blending, Section::Shadow, Section::Gradient])
             }

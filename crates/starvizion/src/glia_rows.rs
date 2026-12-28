@@ -1,20 +1,21 @@
 //! The rows a Glia's own values are edited in (D70): its groups OPACITY AND BLENDING, with Opacity
-//! only (slice 15a), DROP SHADOW (slice 15b) and GRADIENT (slice 17b). Its node on the graph and the Selected Node panel
+//! only (slice 15a), DROP SHADOW (slice 15b) and GRADIENT (slices 17b and 17c). Its node on the graph and the Selected Node panel
 //! both draw these. Each edits the Glia it is given in place.
 //!
 //! An effect works by its value, 0 being off (100% for Opacity), and is never grey (D88). An In
 //! Synapse switch only makes a value a row in the Synapse, which shows it in the same box
 //! ([`numbers`]).
 
-use eframe::egui::{self, Id, RichText, Ui};
+use eframe::egui::{self, Id, RichText, Sense, Ui};
 use starvizion_model::{
-    FIELD_OPACITY, FIELD_SHADOW_ALPHA, FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y,
-    GLIA_PROPERTIES, Glia, GradientKind, Section,
+    FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_OPACITY, FIELD_SHADOW_ALPHA,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, Glia, GradientKind, GradientProperty,
+    Section, StopAt, is_glia_property,
 };
 
 use crate::colour_picker::{self, Alpha};
 use crate::engram_rows::{Place, Switches};
-use crate::gradient_bar;
+use crate::gradient_bar::{self, Editing};
 use crate::number_box::{self, Numbers};
 
 const BLENDING: [&str; 1] = [FIELD_OPACITY];
@@ -61,8 +62,20 @@ impl GliaRows {
     }
 
     /// The gradient over the drawing: how much of it, its stops, its type and its angle.
-    // WHY: no In Synapse column. The whole gradient gets one switch, in slice 17c (D88).
+    /// One In Synapse switch hands all of it to the Synapse (D88).
     pub fn gradient(&self, ui: &mut Ui, glia: &mut Glia) {
+        let mut switches = self.switches(glia);
+        ui.horizontal(|ui| {
+            ui.weak(RichText::new("The whole gradient In Synapse").small());
+            let state = if glia.in_synapse(FIELD_GRADIENT) {
+                "has rows"
+            } else {
+                "has no rows"
+            };
+            let tip = format!("The whole gradient: {state} in the Synapse (click to switch)");
+            switches.show_saying(ui, FIELD_GRADIENT, &tip);
+        });
+        flip(glia, &switches);
         let gradient = &mut glia.gradient;
         let line = |ui: &mut Ui, name: &str, value: &mut f64, numbers: Numbers| {
             ui.horizontal(|ui| {
@@ -74,20 +87,23 @@ impl GliaRows {
             ui,
             "Amount",
             &mut gradient.amount,
-            Numbers::percent(0.0..=1.0),
+            numbers(FIELD_GRADIENT_AMOUNT),
         );
-        gradient_bar::show(ui, self.id.with("gradient_bar"), gradient);
+        gradient_bar::show(ui, self.id.with("gradient_bar"), gradient, Editing::Glia);
         ui.horizontal(|ui| {
             ui.label("Type");
-            for (kind, name) in [
-                (GradientKind::Linear, "Linear"),
-                (GradientKind::Radial, "Radial"),
-            ] {
-                ui.selectable_value(&mut gradient.kind, kind, name);
+            let id = self.id.with("gradient_type");
+            let picked = type_buttons(ui, id, gradient.kind.option_name());
+            if let Some(kind) = picked.and_then(GradientKind::from_option) {
+                gradient.kind = kind;
             }
         });
-        let around = Numbers::within(-360.0..=360.0);
-        line(ui, "Angle", &mut gradient.angle, around);
+        line(
+            ui,
+            "Angle",
+            &mut gradient.angle,
+            numbers(FIELD_GRADIENT_ANGLE),
+        );
         let note = "Laid over each Engram, words too, and over an outline that is \"same as fill\". \
                     Click the bar to add a stop, drag a stop to move it, drag it down to remove it, \
                     click it to pick its colour. Angle in degrees (0 right, 90 down); Radial has no \
@@ -98,10 +114,7 @@ impl GliaRows {
 
     /// The lines of `fields` in the group `section`, with its In Synapse column and `note` under it.
     fn group(&self, ui: &mut Ui, glia: &mut Glia, section: Section, fields: &[&str], note: &str) {
-        let mut switches = Switches::new(
-            self.id.with("in_synapse"),
-            glia.properties_in_synapse().map(str::to_owned),
-        );
+        let mut switches = self.switches(glia);
         egui::Grid::new(self.id.with(section))
             .num_columns(3)
             .show(ui, |ui| {
@@ -113,10 +126,15 @@ impl GliaRows {
                     self.line(ui, &mut switches, glia, field);
                 }
             });
-        if let Some(name) = switches.flipped() {
-            glia.set_in_synapse(name, !glia.in_synapse(name));
-        }
+        flip(glia, &switches);
         ui.add(egui::Label::new(RichText::new(note).small().weak()).wrap());
+    }
+
+    fn switches(&self, glia: &Glia) -> Switches {
+        Switches::new(
+            self.id.with("in_synapse"),
+            glia.properties_in_synapse().map(str::to_owned),
+        )
     }
 
     /// The line of the property `field`: its name, its box and its switch.
@@ -141,20 +159,46 @@ impl GliaRows {
     }
 }
 
+/// Turns the switch that was clicked, if one was.
+fn flip(glia: &mut Glia, switches: &Switches) {
+    if let Some(name) = switches.flipped() {
+        glia.set_in_synapse(name, !glia.in_synapse(name));
+    }
+}
+
+/// The two types of a gradient, a button each and the one it is `now` lit. Returns the one clicked.
+pub fn type_buttons(ui: &mut Ui, id: Id, now: &str) -> Option<&'static str> {
+    let mut picked = None;
+    for option in GradientKind::OPTIONS {
+        let button = ui.selectable_label(option == now, option);
+        // WHY: an id of its own, so it stays the same whatever is drawn before it.
+        let clicked = ui.interact(button.rect, id.with(option), Sense::click());
+        if clicked.clicked() {
+            picked = Some(option);
+        }
+    }
+    picked
+}
+
 /// Whether a switch of `section` is on, which its title says while it is folded.
 pub fn has_rows(glia: &Glia, section: Section) -> bool {
     match section {
         Section::Blending => BLENDING.iter().any(|field| glia.in_synapse(field)),
         Section::Shadow => SHADOW.iter().any(|field| glia.in_synapse(field)),
+        Section::Gradient => glia.in_synapse(FIELD_GRADIENT),
         _ => false,
     }
 }
 
-/// The numbers the box of the Glia property `field` takes: an offset in pixels, or else a
-/// percentage.
+/// The numbers the box of the Glia property `field` takes: an offset in pixels, an angle in degrees, or
+/// else a percentage.
 pub fn numbers(field: &str) -> Numbers {
-    debug_assert!(GLIA_PROPERTIES.contains(&field), "{field}");
+    debug_assert!(is_glia_property(field), "{field}");
+    if let Some(GradientProperty::Place(_)) = GradientProperty::named(field) {
+        return Numbers::percent(0.01..=0.99);
+    }
     match field {
+        FIELD_GRADIENT_ANGLE => Numbers::within(-360.0..=360.0),
         FIELD_SHADOW_X | FIELD_SHADOW_Y => Numbers::within(-FURTHEST..=FURTHEST),
         _ => Numbers::percent(0.0..=1.0),
     }
@@ -162,6 +206,9 @@ pub fn numbers(field: &str) -> Numbers {
 
 /// What the line of the Glia property `field` is called on its node, in its group: "Offset X".
 pub fn label(field: &str) -> String {
+    if let Some(part) = GradientProperty::named(field) {
+        return gradient_label(part);
+    }
     match field {
         FIELD_SHADOW_ALPHA => "Alpha",
         FIELD_SHADOW_X => "Offset X",
@@ -172,9 +219,24 @@ pub fn label(field: &str) -> String {
     .to_owned()
 }
 
+fn gradient_label(part: GradientProperty) -> String {
+    match part {
+        GradientProperty::Amount => "Amount".to_owned(),
+        GradientProperty::Kind => "Type".to_owned(),
+        GradientProperty::Angle => "Angle".to_owned(),
+        GradientProperty::Colour(StopAt::Start) => "Start colour".to_owned(),
+        GradientProperty::Colour(StopAt::End) => "End colour".to_owned(),
+        GradientProperty::Colour(StopAt::Middle(number)) => format!("Stop {number} colour"),
+        GradientProperty::Place(number) => format!("Stop {number} place"),
+    }
+}
+
 /// What the row of the Glia property `field` is called on a Synapse, where no group says what it is
 /// for: "Shadow X".
 pub fn row_label(field: &str) -> String {
+    if let Some(part) = GradientProperty::named(field) {
+        return format!("Gradient {}", gradient_label(part).to_lowercase());
+    }
     match field {
         FIELD_SHADOW_ALPHA => "Shadow alpha",
         FIELD_SHADOW_X => "Shadow X",

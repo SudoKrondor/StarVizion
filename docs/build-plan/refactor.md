@@ -206,6 +206,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/gradient_bar.rs`, `glia_rows.rs` | The bar with its stops; `GliaRows::gradient`; `colour_picker::pick`, the picker for anything drawn | 17b |
 | `crates/render/src/gradient.rs`, `layer.rs` | Linear at any angle, radial, and on words (`apply_to_words`) | 17b |
 | `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `DrawnEngram::gradient`: the one nearest the NeuroNode; `paint` mixes it into the drawing's colour by its amount | 17b |
+| `crates/model/src/gradient.rs`, `glia.rs`, `database/upgrades/0024__gradient_in_synapse.sql` | `GradientProperty`: each part by its name in formulas; a stop's lasting number (`StopAt::Middle`); `FIELD_GRADIENT`, the one switch; `is_glia_property`, `Glia::properties` | 17c |
+| `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `FieldKind::Gradient`; `glia_gradient`: the Glia's gradient with what the Synapse drives | 17c |
+| `crates/starvizion/src/synapse_rows.rs`, `gradient_bar.rs`, `graph_editor/synapse_node.rs` | `gradient_on` and `set_on_bar`; `Editing`, what a bar lets the user change; the group GRADIENT on a Synapse, which folds | 17c |
 
 ## Open questions
 
@@ -254,6 +257,30 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 17c built. Krondor approved the sources and seven picks. fmt, clippy and all tests pass. Nobody has looked at it on a
+  screen.
+  - **Tell Alan before starting this build:** the database is upgraded (0024), and an older build cannot open it afterwards. A custom shape
+    with a value called as a part of the gradient, such as `GradientAngle`, no longer loads.
+  - Decided: "How the gradient in the Synapse is built" under [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse), all **(ours)** for Alan to change;
+    `ui-layout.md`, `signals-and-synapses.md` and `vizlet-and-node-system.md` follow it.
+  - "Done when", by tests in `runtime.rs`: one stop moved by an axis, also past another (`an_axis_moves_one_stop_…`), and the amount
+    (`an_axis_drives_the_gradients_amount_…`).
+  - "Must keep working", how each was checked: switched on with nothing on its rows, by `a_gradient_in_the_synapse_with_nothing_…`, which
+    also has the chain at 0; the Glia's own bar and the other rows, by the tests there were; the Multiplier box, by
+    `the_multiplier_box_gives_each_copy_a_gradient_…`.
+  - **The ways to play, not checked yet:** Linux and OBS (Krondor), Windows, OBS and VR (Alan).
+  - **Changed tests:** those that named a stop by its place in the list name it by its number; `tests/database.rs`'s `BEFORE_GRADIENT` also
+    takes 0024 back.
+  - **Known limit:** the bar on a Synapse does not move with a Signal. As with every row (17a), dragging on it makes the Synapse again
+    each frame, so a `smooth()` on another row starts again.
+  - **For slice 18:** a part of a Glia with a fixed name goes into `GLIA_PROPERTIES`; `GradientProperty` is only for the gradient. Whether
+    Glow's switch starts on in a new Glia is still to be asked (17a's note).
+  - **For slice 25:** the group and its bar are drawn by `gradient_group` in `graph_editor/synapse_node.rs`; the editor's left pane needs its
+    own place for them.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the group in each theme and on a narrow node; a wire into a folded
+    row ending at the title; dragging a stop on the Synapse's bar and one Undo taking it back; picking a colour there; an axis on a place
+    and on the amount.
 
 - 2026-12-27, slice 17b built. Krondor approved the sources, four places where the docs disagreed, and six picks. fmt, clippy and all
   tests pass. Nobody has looked at it on a screen.
@@ -1817,7 +1844,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** stops can be added, moved, removed and coloured on the bar, and the gradient shows on a shape, a line, an outline that is "same as fill" and words, with nothing switched on.
 **Depends on:** 17a.
 
-#### 17c. The gradient in the Synapse: **next**
+#### 17c. The gradient in the Synapse: **built** 2026-12-27, to be checked by hand
 
 **Produces:** one In Synapse switch for the whole gradient; on, its bar on the Synapse, folded into one group, starting as the Glia's; each stop's colour and place, the type, the angle and the amount changed there by hand, with a Signal or with a formula; a name for each stop in formulas that stays when another is added or removed.
 **Must keep working:** The gradient of 17b with the switch off. What is not changed in the Synapse follows the Glia. The Multiplier box and the other rows.
@@ -1951,7 +1978,7 @@ says which of it is its own.*
 
 **Depends on:** 22a, 23b.
 
-#### 24. Grids: todo
+#### 24. Grids: todo, waits for Alan's answers
 
 **Produces:** the Grid shape in Lines, Dots and Polar, with the choice Fill or Pixels ([D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)), and the four grid tiles.
 **Removes or replaces:** Nothing.
@@ -1960,7 +1987,7 @@ says which of it is its own.*
 **Ask Alan first** (in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`, under "Still open"): what sets the cells of a Pixels grid, and what a polar Fill grid does in a window that is not square.
 **Depends on:** 6, 23a, 23b.
 
-#### 25. Synapse editor: todo
+#### 25. Synapse editor: **next** (the first of its two sessions; 24 waits for Alan)
 
 **Produces:** the editor in 1.6, in a tab opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24), with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
 **Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.

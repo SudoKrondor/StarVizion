@@ -16,12 +16,14 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, Graph, Item, Library, NodeId, PinId, Rgba,
-    RowsView, Units, ValueType,
+    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, GradientProperty, Graph, Item, Library,
+    NodeId, PinId, Rgba, RowsView, Section, Units, ValueType,
 };
 
+use super::engram_node::section_id;
 use super::{DraggedPiece, Edits, NameField, Viewer, collapse, synapse_at};
 use crate::colour_picker::{self, Alpha};
+use crate::gradient_bar::{self, Editing};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
 };
@@ -315,7 +317,17 @@ impl Viewer<'_> {
             self.size_row(ui, model, view, size);
         }
         let rows_view = view.rows_view;
+        let mut gradient_open = None;
         for (at, row) in view.rows.iter().enumerate() {
+            if row.row.gradient_part().is_some() {
+                // WHY: its rows lie together, so the first one draws the group's title and bar.
+                let open = *gradient_open.get_or_insert_with(|| {
+                    self.gradient_group(ui, snarl, (node, model), view, errors)
+                });
+                if !open {
+                    continue;
+                }
+            }
             if !row.row.shown_in(rows_view) {
                 continue;
             }
@@ -440,6 +452,92 @@ impl Viewer<'_> {
     pub(super) fn set_rows_view(&mut self, model: NodeId, view: RowsView) {
         let result = self.graph.set_rows_view(model, view);
         self.edits.merge(Edits::from_result(result));
+    }
+
+    /// The title of the rows of the Glia's gradient, one group that folds, and its bar if it is open
+    /// (D88). Folded, the wires of its rows end at the title. Returns whether its rows show.
+    fn gradient_group(
+        &mut self,
+        ui: &mut Ui,
+        snarl: &Snarl<GraphNode>,
+        (node, model): (SnarlId, NodeId),
+        view: &SynapseView,
+        errors: &FormulaErrors,
+    ) -> bool {
+        let rows: Vec<&PropertyRow> = (view.rows.iter())
+            .map(|view| &view.row)
+            .filter(|row| row.gradient_part().is_some())
+            .collect();
+        if !rows.iter().any(|row| row.shown_in(view.rows_view)) {
+            return false;
+        }
+        let note = if rows.iter().any(|row| errors.fields.contains(&row.field)) {
+            " (⚠ an error in a formula)"
+        } else if rows.iter().any(|row| row.in_use()) {
+            " (in use)"
+        } else {
+            ""
+        };
+        let folded =
+            (self.graph.node(model)).is_some_and(|node| node.folded.contains(&Section::Gradient));
+        let note = if folded { note } else { "" };
+        let title = self.section(ui, model, Section::Gradient, note);
+        if title.open {
+            self.gradient_bar(ui, model, &rows);
+            return true;
+        }
+        let end = pos2(title.line.left(), title.line.center().y);
+        for (input, pin) in snarl[node].inputs.iter().enumerate() {
+            let row = pin.row.and_then(|at| view.rows.get(at));
+            if row.is_some_and(|row| row.row.gradient_part().is_some()) {
+                self.anchors.insert((node, Side::In, input), end);
+            }
+        }
+        self.open_for_a_drop(ui, model, title.line);
+        false
+    }
+
+    /// A Signal or a value let go on the folded title at `line`: the group opens, and says to drop it on
+    /// a row.
+    fn open_for_a_drop(&mut self, ui: &Ui, model: NodeId, line: Rect) {
+        let id = section_id(self.vizlet, model, Section::Gradient).with("drop");
+        let over = ui.interact(line, id, Sense::hover());
+        let is_value = egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
+            .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)));
+        let released = ui.input(|input| input.pointer.any_released());
+        if !(is_value && released && self.pointer_on(&over)) {
+            return;
+        }
+        egui::DragAndDrop::clear_payload(ui.ctx());
+        let result = self.graph.toggle_section(model, Section::Gradient);
+        self.edits.merge(Edits::from_result(result));
+        self.edits.merge(Edits::refused(
+            "GRADIENT is open now: drop it on the row it should drive".to_owned(),
+        ));
+        // WHY: this frame still shows it folded.
+        ui.ctx().request_repaint();
+    }
+
+    /// The bar of the gradient as `rows` have it: a stop moved or coloured on it is set on its row, for
+    /// this Synapse only. One that a Signal or a formula drives is where the Glia has it.
+    fn gradient_bar(&mut self, ui: &mut Ui, model: NodeId, rows: &[&PropertyRow]) {
+        let Some(glia) = synapse_rows::glia_on(self.graph, model, self.library) else {
+            return;
+        };
+        let before = synapse_rows::gradient_on(&glia.gradient, rows);
+        let mut after = before.clone();
+        let is_free = |part: GradientProperty| {
+            let mut rows = rows.iter();
+            let row = rows.find(|row| row.gradient_part() == Some(part));
+            row.is_some_and(|row| row.signals.is_empty() && row.takes_a_first())
+        };
+        let id = self.row_id("gradient_bar", model, "Gradient");
+        gradient_bar::show(ui, id, &mut after, Editing::Synapse(&is_free));
+        if after != before {
+            self.edit_synapse(model, |synapse| {
+                synapse_rows::set_on_bar(synapse, rows, (&before, &after));
+            });
+        }
     }
 
     /// One property row: a line with its name or button, its "only" note, what drives it and, on
@@ -672,9 +770,14 @@ impl Viewer<'_> {
                 .on_hover_text(tip);
             }
             _ => {
+                // WHY: in the gradient's own group, a name need not say it is the gradient's.
+                let label = match row.gradient_part() {
+                    Some(_) => glia_rows::label(&row.field),
+                    None => row.label.clone(),
+                };
                 ui.add_sized(
                     vec2(70.0, ROUND),
-                    egui::Label::new(RichText::new(&row.label).small()).truncate(),
+                    egui::Label::new(RichText::new(label).small()).truncate(),
                 );
             }
         }
@@ -779,7 +882,11 @@ impl Viewer<'_> {
             }
             NodeValue::Option(now) => {
                 let id = self.row_id("row_option", model, &row.field);
-                kinesis_rows::side_buttons(ui, id, now).map(NodeValue::Option)
+                let picked = match of {
+                    NodeOf::Kinesis => kinesis_rows::side_buttons(ui, id, now),
+                    NodeOf::Glia => glia_rows::type_buttons(ui, id, now),
+                };
+                picked.map(NodeValue::Option)
             }
         }
     }

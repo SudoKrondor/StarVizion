@@ -458,8 +458,9 @@ mod tests {
     use eframe::egui::{Color32, Pos2, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        DeviceNode, GLIA_PROPERTIES, GraphPosition, KINESIS_PROPERTIES, Look, NeuroNode, Preset,
-        Rgba, SettingValue, Units, ValueType, WindowPosition, WindowSettings,
+        DeviceNode, FIELD_GRADIENT, GLIA_PROPERTIES, GradientProperty, GraphPosition,
+        KINESIS_PROPERTIES, Look, NeuroNode, Preset, Rgba, SettingValue, Units, ValueType,
+        WindowPosition, WindowSettings,
     };
     use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -568,7 +569,11 @@ mod tests {
                     }
                 });
             }
-            let driven: Vec<&str> = GLIA_PROPERTIES.into_iter().filter(drives).collect();
+            let mut driven: Vec<&str> = GLIA_PROPERTIES.into_iter().filter(drives).collect();
+            let mut slots = synapse.slots.settings.iter();
+            if slots.any(|slot| GradientProperty::named(&slot.name).is_some()) {
+                driven.push(FIELD_GRADIENT);
+            }
             if !driven.is_empty() {
                 self.glia(node, |glia| {
                     for name in driven {
@@ -1955,6 +1960,118 @@ mod tests {
         assert_eq!(start([1.0, 1.0]), Some(Color32::BLUE));
         assert_eq!(start([1.0, 0.0]), Some(Color32::RED), "the later has none");
         assert_eq!(start([0.0, 0.0]), None);
+    }
+
+    /// The gradient the first drawing is in: each stop's place, in percent, and its colour.
+    fn stops(bench: &Bench) -> Option<Vec<(f32, Color32)>> {
+        let Paint::Gradient(gradient) = colour(bench) else {
+            return None;
+        };
+        let stops = gradient.stops.iter();
+        Some(
+            stops
+                .map(|stop| ((stop.position * 100.0).round(), stop.color))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn an_axis_moves_one_stop_of_the_gradient_also_past_another_and_the_rest_stays() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        slots.set_formula("GradientAmount", Some("1"));
+        slots.set_formula("GradientStop1Place", Some("0.5 + Axis1 / 2"));
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        let [red, amber, green, blue] = [
+            (0xFF, 0x3B, 0x3B),
+            (0xFF, 0xB3, 0x1A),
+            (0x3D, 0xD6, 0x8C),
+            (0x3D, 0x9B, 0xFF),
+        ]
+        .map(|(r, g, b)| Color32::from_rgb(r, g, b));
+        for (axis, middle) in [
+            (0.0, [(50.0, amber), (65.0, green)]),
+            (0.6, [(65.0, green), (80.0, amber)]),
+            (1.0, [(65.0, green), (99.0, amber)]),
+            (-1.0, [(1.0, amber), (65.0, green)]),
+        ] {
+            bench.move_axis(1, axis);
+            bench.frame();
+            let [second, third] = middle;
+            let expected = vec![(0.0, red), second, third, (100.0, blue)];
+            assert_eq!(stops(&bench), Some(expected), "{axis}");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn an_axis_drives_the_gradients_amount_and_formulas_its_type_and_colours() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        slots.set_formula("Colour", Some("#000000"));
+        slots.set_formula("GradientAmount", Some("Axis1"));
+        slots.set_formula("GradientType", Some("Axis1 > 0.9 ? Radial : Linear"));
+        slots.set_formula(
+            "GradientStartColour",
+            Some("Axis1 > 0.9 ? glia.GradientEndColour : #FFFFFF"),
+        );
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        assert_eq!(stops(&bench).unwrap()[0].1, Color32::from_gray(128));
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        let end = Color32::from_rgb(0x3D, 0x9B, 0xFF);
+        assert_eq!(stops(&bench).unwrap()[0].1, end);
+        let Paint::Gradient(gradient) = colour(&bench) else {
+            panic!("no gradient");
+        };
+        assert_eq!(gradient.spread, starvizion_render::Spread::Radial);
+        bench.move_axis(1, -1.0);
+        bench.frame();
+        assert_eq!(stops(&bench), None);
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_gradient_in_the_synapse_with_nothing_on_its_rows_is_the_glias() {
+        let drawn = |switch: bool, later: f64| {
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+            bench.glia(nodes[0], |glia| glia.gradient.amount = 1.0);
+            bench.glia(nodes[1], |glia| {
+                glia.gradient.amount = later;
+                glia.gradient.start = Rgba::WHITE;
+                glia.set_in_synapse(FIELD_GRADIENT, switch);
+            });
+            bench.frame();
+            assert_eq!(bench.problems(), []);
+            stops(&bench)
+        };
+        assert!(drawn(true, 0.5).is_some());
+        assert_eq!(drawn(true, 0.5), drawn(false, 0.5));
+        assert!(drawn(false, 0.0).is_some(), "the earlier one's");
+        assert_eq!(drawn(true, 0.0), None, "the later Synapse's, also at 0");
+    }
+
+    #[test]
+    fn the_multiplier_box_gives_each_copy_a_gradient_of_its_own() {
+        let mut bench = Bench::new();
+        let text = "Dot * 2\n  GradientAmount = 1\n  GradientStop1Place = copy / 10";
+        let (node, _) = copying(&mut bench, text, 1);
+        bench.glia(node, |glia| glia.set_in_synapse(FIELD_GRADIENT, true));
+        bench.frame();
+        assert_eq!(bench.problems(), []);
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let places: Vec<f32> = (picture.layers.iter())
+            .map(|layer| match &layer.paint {
+                Paint::Gradient(gradient) => (gradient.stops[1].position * 100.0).round(),
+                Paint::Solid(_) => panic!("no gradient"),
+            })
+            .collect();
+        assert_eq!(places, [10.0, 20.0]);
     }
 
     #[test]

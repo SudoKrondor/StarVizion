@@ -15,10 +15,11 @@ use crate::point::{self, Coordinate, Join, Point, Renumbered};
 use crate::size_lock::{Size, SizeLock};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GLIA_PROPERTIES,
-    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, preset::CUSTOM_PRESET,
+    FIELD_FILL_ALPHA, FIELD_GLOW, FIELD_GRADIENT_TYPE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE,
+    GradientKind, KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, is_glia_property,
+    preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -48,7 +49,7 @@ pub const LIST_PROPERTIES: [&str; 5] = [
     FIELD_LINES_GROW,
 ];
 
-/// The options of the setting picked from a list called `name`, an Engram's or a Kinesis's, as a
+/// The options of the setting picked from a list called `name`, an Engram's, a Kinesis's or a Glia's, as a
 /// formula names them, in the order its node shows them; `None` for any other name.
 pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
@@ -58,6 +59,7 @@ pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
         FIELD_LINES_ALIGN => &TextAlignment::OPTIONS,
         FIELD_LINES_GROW => &TextGrowth::OPTIONS,
         FIELD_SLIDE_FROM => &SlideFrom::OPTIONS,
+        FIELD_GRADIENT_TYPE => &GradientKind::OPTIONS,
         _ => return None,
     })
 }
@@ -997,7 +999,7 @@ fn check_value_name(name: &str) -> Result<(), ValueNameError> {
     let taken = LOOK_PROPERTIES.contains(&name)
         || LIST_PROPERTIES.contains(&name)
         || KINESIS_PROPERTIES.contains(&name)
-        || GLIA_PROPERTIES.contains(&name)
+        || is_glia_property(name)
         || common.contains(&name)
         || in_the_formula.contains(&name)
         || is_point
