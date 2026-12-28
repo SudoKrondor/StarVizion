@@ -188,7 +188,7 @@ impl NodeValue {
     }
 
     /// This value as a formula; a number rounded to what nobody can see, so it stays short.
-    fn formula(self) -> String {
+    pub fn formula(self) -> String {
         match self {
             NodeValue::Number(number) => ((number * 1_000_000.0).round() / 1_000_000.0).to_string(),
             NodeValue::Colour(colour) => colour.to_string(),
@@ -839,6 +839,24 @@ pub fn unplug_signal(
     let shown = shown_fields(graph, library, node, &synapse);
     let others: Vec<String> = shown.into_iter().filter(|other| *other != field).collect();
     move_or_unplug(graph, &mut synapse, node, input, &others);
+    library.insert_synapse(synapse.clone());
+    Some(synapse)
+}
+
+/// Takes the rows driving `fields` off the Synapse at `node`, with their formulas and Signals. A Signal
+/// that a row which stays reads goes onto that row. Returns the Synapse, already in the library.
+pub fn take_rows_off(
+    graph: &mut Graph,
+    library: &mut Library,
+    node: NodeId,
+    fields: &[String],
+) -> Option<Synapse> {
+    let mut synapse = synapse_at(graph, library, node).ok()?;
+    let mut shown = shown_fields(graph, library, node, &synapse);
+    shown.retain(|field| !fields.contains(field));
+    for field in fields {
+        clear_row(graph, &mut synapse, node, field, &shown);
+    }
     library.insert_synapse(synapse.clone());
     Some(synapse)
 }

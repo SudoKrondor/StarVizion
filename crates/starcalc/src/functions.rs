@@ -123,6 +123,12 @@ pub fn number_functions() -> impl Iterator<Item = (&'static str, Arity)> {
         .map(|builtin| (builtin.name, builtin.arity))
 }
 
+/// Every built-in function, by name, with how many arguments it takes: what a Synapse's formulas may
+/// call.
+pub fn functions() -> impl Iterator<Item = (&'static str, Arity)> {
+    BUILTINS.iter().map(|builtin| (builtin.name, builtin.arity))
+}
+
 /// Whether `name` is the name of a built-in function, so no input or local may take it.
 pub(crate) fn is_function_name(name: &str) -> bool {
     find(name).is_some()
@@ -213,5 +219,12 @@ mod tests {
         for left_out in ["smooth", "rising", "format", "rgba", "dark"] {
             assert!(!names.contains(&left_out), "{left_out}");
         }
+    }
+
+    #[test]
+    fn a_synapse_is_offered_every_function() {
+        let names: Vec<&str> = functions().map(|(name, _)| name).collect();
+        assert_eq!(names.len(), BUILTINS.len());
+        assert!(names.contains(&"smooth"));
     }
 }

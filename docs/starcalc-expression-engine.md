@@ -30,12 +30,21 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
   same name comes first. A name that is no option is refused with the options listed, and a text that is none of them fails
   when it runs (`EvalError::NotAnOption`). A Kinesis's `SlideFrom` is one too (*2026-12-27, Refactor slice 12*).
 - **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
-  `OffsetY`. *Built 2026-12-27, Refactor slice 20 ([D73](DECISIONS.md#d73-copies-and-the-multiplier)):* until the Synapse
-  editor (slice 25) this text is only in the Multiplier box. A count is a plain number or `(across, down)`, 1 to 100 copies
+  `OffsetY`. *Built 2026-12-27, Refactor slice 20 ([D73](DECISIONS.md#d73-copies-and-the-multiplier)):* this text is in the
+  Multiplier box and, since slice 25b, in the Synapse's StarCalc text. A count is a plain number or `(across, down)`, 1 to 100 copies
   in all. Under it each line runs once for every copy, with its own memory for `smooth()` and `rising()`, and reads what a
   property row does, the six words and the lines above it. The words count from 1, across and then down; in `Dot * 4` there
   is one row of four.
 - **A Path's points** can be formulas: `P5 = (0, Thickness * 10)`.
+- **The Synapse's StarCalc text** (*built 2026-12-27, Refactor slice 25b; D76, "How the Synapse's StarCalc text is built"*): Variables,
+  properties and copies in one text. The lines for copies start further in than the others:
+
+  ```text
+  Half = Axis1 / 2
+  Width = Half * 40
+  Dot * 4
+    OffsetX = spread(column, columns, VizletWidth)
+  ```
 - **The Engram's StarCalc area** (*built 2026-12-26, Refactor slice 23b; D76, "How the StarCalc area is built"*): a line per
   property of the Engram, its look included (`OutlineStyle = Dashed`, `Colour = #4FB3FF`, `Text = "Speed"`), a Line's
   points as `Start = (x, y)`, and since slice 23c a Path's as `P5 = (x, y)`, one line per point in their order. Since slice 23d a Path's text also has `Bend3 = 10`, a plain number, and `Break` between two points. Only the shape's own numbers take a formula there. The functions it offers are StarCalc's

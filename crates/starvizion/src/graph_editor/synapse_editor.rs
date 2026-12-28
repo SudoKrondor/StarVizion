@@ -1,7 +1,8 @@
 //! A Synapse's editor (Refactor 25a; plan 1.6, D59): a tab beside its Vizlet's. The Synapse's node is
 //! in the middle, drawn by the graph's own code with what each row gives now beside it, its preview is
-//! on the right (`synapse_preview.rs`), and what is attached to it is in the left pane. What is done
-//! here is done on the graph, so Undo, saving and the Vizlet's window follow as they do there.
+//! on the right (`synapse_preview.rs`) over its StarCalc text (`synapse_text.rs`), and what is attached
+//! to it is in the left pane. What is done here is done on the graph, so Undo, saving and the Vizlet's
+//! window follow as they do there.
 
 use std::collections::HashMap;
 
@@ -21,6 +22,7 @@ use super::graph_place::GraphView;
 use super::stack::Stack;
 use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width};
 use super::synapse_preview::Preview;
+use super::synapse_text::SynapseText;
 use super::{Document, DrawnIn, Edits, Naming, Viewer};
 use crate::devices::Devices;
 use crate::fonts::SystemFonts;
@@ -46,6 +48,7 @@ pub struct SynapseEditor {
     /// The ƒ lines open on the node here, apart from those of its node on the graph.
     synapse_ui: SynapseUi,
     preview: Preview,
+    starcalc: SynapseText,
     /// The attached node whose settings show under the tiles.
     picked: Option<NodeId>,
 }
@@ -59,8 +62,8 @@ const EDIT_HINT: &str = "Open this Synapse in a tab of its own, beside the Vizle
 const EDIT_ENGRAM_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
 
 impl SynapseEditor {
-    /// The tab: the node of the Synapse at `node`, then the preview. Returns what was done, and how
-    /// many Synapses the preview evaluated.
+    /// The tab: the node of the Synapse at `node`, then the preview with the StarCalc area under it.
+    /// Returns what was done, and how many Synapses the preview evaluated.
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
@@ -79,14 +82,20 @@ impl SynapseEditor {
         let own_size = vizlet.window.size;
         let id = editor_id(vizlet.id(), node);
         ui.style_mut().interaction.selectable_labels = false;
-        let edits = egui::Panel::left(id.with("node"))
+        let mut edits = egui::Panel::left(id.with("node"))
             .resizable(true)
             .default_size(NODE_WIDTH)
             .show(ui, |ui| {
-                let node = |ui: &mut Ui| self.node(ui, (document, node), library, parts);
+                let node = |ui: &mut Ui| self.node(ui, (&mut *document, node), library, parts);
                 egui::ScrollArea::vertical().show(ui, node).inner
             });
-        egui::CentralPanel::default().show(ui, |ui| self.preview.show(ui, id, own_size, fonts));
+        let typed = egui::CentralPanel::default().show(ui, |ui| {
+            let run = (plugins, self.preview.runtime(), runtime.revision());
+            let typed = (self.starcalc).show(ui, id, (document, node), library, run);
+            self.preview.show(ui, id, own_size, fonts);
+            typed
+        });
+        edits.inner.merge(typed.inner);
         super::paint_dragged(ui.ctx());
         (edits.inner, evaluated)
     }

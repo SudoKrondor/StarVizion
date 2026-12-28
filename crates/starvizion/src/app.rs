@@ -1560,6 +1560,12 @@ mod tests {
             self.press(Modifiers::COMMAND, Key::Z);
         }
 
+        /// Leaves the text being typed in, where Ctrl+Z only takes back the typing, and undoes.
+        fn undo_outside_text(&mut self) {
+            self.press(Modifiers::NONE, Key::Escape);
+            self.undo();
+        }
+
         /// Makes a Vizlet with "+ New Vizlet" and returns it.
         fn vizlet(&mut self) -> VizletId {
             self.click("+ New Vizlet");
@@ -2385,6 +2391,182 @@ mod tests {
         bench.undo();
         assert_eq!(wires(&bench), 4);
         assert_eq!(bench.app.graph_editor.focused_tab(), tab);
+    }
+
+    /// The formula `field` has in the Synapse at `node`.
+    fn formula(bench: &Bench, (id, node): (VizletId, NodeId), field: &str) -> Option<String> {
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let NodeKind::Synapse(synapse) = graph.node(node).unwrap().kind else {
+            panic!("not a Synapse");
+        };
+        let synapse = bench.app.library.synapse(synapse).unwrap();
+        synapse.slots.formula(field).map(str::to_owned)
+    }
+
+    #[test]
+    fn pieces_dragged_and_double_clicked_into_a_synapses_text_build_a_formula_the_node_has_too() {
+        use crate::graph_editor::synapse_text;
+        use crate::starcalc_area;
+        let mut bench = Bench::new("synapse-starcalc");
+        let (id, engram, node) = a_synapse_in_its_tab(&mut bench);
+        let mut switched = bench.app.library.engram(engram).unwrap().clone();
+        switched.set_in_synapse("Width", true);
+        bench.app.library.insert_engram(switched.clone());
+        let changed = vec![Item::Engram(switched.clone())];
+        bench.app.library_changed(changed, By::User);
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
+
+        let area = synapse_text::starcalc_id(synapse_editor::editor_id(id, node));
+        let field = bench.context.read_response(starcalc_area::field_id(area));
+        let field = field.unwrap().rect;
+        let from = on_screen(&bench, starcalc_area::piece_id(area, "ENGRAM", "Width"));
+        let to = field.left_bottom() + vec2(30.0, -8.0);
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.button(from, true);
+        for step in [0.3, 0.7, 1.0] {
+            bench.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+        }
+        bench.button(to, false);
+        bench.frame(Vec::new());
+        let at = (id, node);
+        assert_eq!(formula(&bench, at, "Width"), None, "not changed yet");
+        switched.set_number("Width", 64.0);
+        bench.app.library.insert_engram(switched.clone());
+        let changed = vec![Item::Engram(switched)];
+        bench.app.library_changed(changed, By::User);
+        bench.frame(Vec::new());
+        assert!(
+            bench.has_text("Width = 64"),
+            "it follows: {:?}",
+            bench.texts
+        );
+
+        bench.frame(vec![Event::Text(" * ".to_owned())]);
+        assert_eq!(formula(&bench, at, "Width"), None, "not finished");
+        let time = on_screen(
+            &bench,
+            starcalc_area::piece_id(area, "VIZLET AND TIME", "time"),
+        );
+        click_at(&mut bench, time);
+        click_at(&mut bench, time);
+        bench.frame(Vec::new());
+        let typed = formula(&bench, at, "Width");
+        assert_eq!(typed.as_deref(), Some("64 * time"));
+        bench.undo_outside_text();
+        assert_eq!(formula(&bench, at, "Width"), None, "Undo takes it back");
+        assert!(!bench.has_text("Width = 64 * time"));
+    }
+
+    #[test]
+    fn copies_typed_in_a_synapses_text_are_those_of_its_box_and_an_error_names_its_line() {
+        use crate::graph_editor::synapse_text;
+        use crate::starcalc_area;
+        let mut bench = Bench::new("synapse-text-copies");
+        let (id, engram, node) = a_synapse_in_its_tab(&mut bench);
+        let name = bench.app.library.engram(engram).unwrap().name.clone();
+        let area = synapse_text::starcalc_id(synapse_editor::editor_id(id, node));
+        let field = on_screen(&bench, starcalc_area::field_id(area));
+        click_at(&mut bench, field);
+        // WHY: the Engram that is plugged straight in is copied, whichever Synapse the tab has.
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let straight = crate::multiplier::straight_engrams(graph, node, &bench.app.library);
+        let name = straight.first().map_or(name, |engram| engram.name.clone());
+        bench.frame(vec![Event::Text(format!("{name} * 3"))]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.frame(vec![Event::Text("OffsetX = copy * 10".to_owned())]);
+        bench.frame(Vec::new());
+        let copies = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            let NodeKind::Synapse(synapse) = graph.node(node).unwrap().kind else {
+                panic!("not a Synapse");
+            };
+            bench.app.library.synapse(synapse).unwrap().copies.clone()
+        };
+        let typed = format!("{name} * 3\n  OffsetX = copy * 10");
+        assert_eq!(copies(&bench).text, typed, "Enter starts further in");
+        assert!(copies(&bench).on);
+        bench.frame(Vec::new());
+        assert!(
+            bench.has_text("= 10"),
+            "the first copy's: {:?}",
+            bench.texts
+        );
+
+        bench.frame(vec![Event::Text(" + nope".to_owned())]);
+        bench.frame(Vec::new());
+        assert_eq!(copies(&bench).text, typed, "held back while typing");
+        let says = |(text, _): &(String, _)| text.contains("line 2: `nope`");
+        assert!(bench.texts.iter().any(says), "{:?}", bench.texts);
+    }
+
+    #[test]
+    fn a_line_taken_away_unplugs_its_signal_once_the_text_is_left() {
+        use crate::graph_editor::synapse_text;
+        use crate::starcalc_area;
+        use starvizion_model::{DeviceIdentity, DeviceNode, Endpoint, Port, RowInput, SignalKind};
+        let mut bench = Bench::new("synapse-line-gone");
+        let (id, engram, node) = a_synapse_in_its_tab(&mut bench);
+        let mut switched = bench.app.library.engram(engram).unwrap().clone();
+        switched.set_in_synapse("Width", true);
+        bench.app.library.insert_engram(switched.clone());
+        let mut vizlet = bench.app.library.vizlet(id).unwrap().clone();
+        let NodeKind::Synapse(synapse) = vizlet.graph.node(node).unwrap().kind else {
+            panic!("not a Synapse");
+        };
+        let mut synapse = bench.app.library.synapse(synapse).unwrap().clone();
+        let input = synapse.add_input("Axis1", starvizion_model::ValueType::Number);
+        synapse.slots.rows.push(RowInput {
+            field: "Width".to_owned(),
+            input,
+            inverted: false,
+        });
+        synapse.slots.set_formula("Width", Some("Axis1 * 9"));
+        bench.app.library.insert_synapse(synapse.clone());
+        let device = DeviceIdentity::new(0x231d, 0x0200, None, "/dev/input/event5");
+        let stick = NodeKind::Device(DeviceNode::new(device, "Stick", 1, 1));
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        let library = &bench.app.library;
+        let stick = vizlet.graph.add_node(stick, at, library).unwrap();
+        let from = Endpoint {
+            node: stick,
+            port: Port::Signal(SignalKind::Axis, std::num::NonZeroU16::MIN),
+        };
+        let port = Port::Pin(input);
+        let wires = vizlet.graph.wires().len();
+        let to = Endpoint { node, port };
+        vizlet.graph.connect(from, to, library).unwrap();
+        let changed = vec![Item::Engram(switched), Item::Synapse(synapse.clone())];
+        bench.app.library_changed(changed, By::User);
+        bench.app.vizlet_changed(vizlet, By::User);
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
+        assert!(bench.has_text("Width = Axis1 * 9"), "{:?}", bench.texts);
+
+        let wires_now = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            graph.wires().len()
+        };
+        for formula in [None, Some("Axis1 * 9")] {
+            synapse.slots.set_formula("Width", formula);
+            bench.app.library.insert_synapse(synapse.clone());
+            let changed = vec![Item::Synapse(synapse.clone())];
+            bench.app.library_changed(changed, By::User);
+            bench.frame(Vec::new());
+            bench.frame(Vec::new());
+            assert_eq!(wires_now(&bench), wires + 1, "no line was taken away");
+        }
+
+        let area = synapse_text::starcalc_id(synapse_editor::editor_id(id, node));
+        let field = on_screen(&bench, starcalc_area::field_id(area));
+        click_at(&mut bench, field);
+        bench.press(Modifiers::COMMAND, Key::A);
+        bench.press(Modifiers::NONE, Key::Backspace);
+        assert_eq!(formula(&bench, (id, node), "Width"), None, "at once");
+        assert_eq!(wires_now(&bench), wires + 1, "still plugged in");
+        bench.click("PREVIEW");
+        bench.frame(Vec::new());
+        assert_eq!(wires_now(&bench), wires);
     }
 
     #[test]

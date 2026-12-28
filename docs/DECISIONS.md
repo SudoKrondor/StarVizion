@@ -2209,12 +2209,33 @@ Alan to change*)
 - **Synapses plugged into this one have a tile too,** which the plan's list leaves out.
 - **The preview runs only while its tab is in view,** and is counted in the bottom bar's evaluations.
 
+**How the Synapse's StarCalc text is built** (*2026-12-27, Refactor slice 25b; Krondor approved the plan and these picks; ours, for
+Alan to change*)
+
+- **One text, three kinds of line.** `Name = formula` sets a property that has a row on the node; any other name makes a Variable; an
+  Engram's name with a count, `Dot * 4`, starts its copies. A formula can go on below when its line ends in a sign, or the next starts with one.
+- **Taking a line away** gives the property its node's value back at once. Its Signals are unplugged when the text loses the cursor, so
+  a line can be typed again without losing its wire. A Signal that another line still reads moves to that row, as with ×.
+- **The order of the lines** stays as typed while the tab is open and nothing else changes the Synapse. Otherwise it is the Variables, the
+  properties in the node's order, then the copies. Only the order of the Variables is saved.
+- **A line put in and not changed** shows the node's value, follows it, and belongs to the tab only. Changed, it is this Synapse's
+  formula. If several Engrams have different values, it starts as `engram.Width`.
+- **A line that is wrong** is held back while typing: the Synapse keeps the last formula that worked there, so the Vizlet does not
+  jump. When the text loses the cursor, the wrong one is saved, is red and is in Problems, as one typed on the node's row; the property then has
+  its node's value.
+- **Copies** are the text of the Multiplier box. Their lines start further in, which Enter does by itself; a line that does not is for the whole
+  Synapse. The first copies typed switch Copies on. With Copies off, the lines are kept and a note says so.
+- **A line that cannot be saved** (its In Synapse switch is off, its name is used twice) stays in the tab with its error, until it is
+  put right or the Synapse is changed elsewhere.
+- **Results:** a line for several Engrams shows the first one's value, a line for copies the first copy's.
+- **Gaps:** a function is put in as `clamp(‹value›, ‹min›, ‹max›)`. The first gap is selected, and the next piece or what is typed takes its place.
+
 **How the StarCalc area is built** (*2026-12-26, Refactor slice 23b; Krondor approved the plan and these picks; ours, for Alan
 to change*)
 
 - **Where:** at the bottom of PREVIEW in the Engram's tab, under STARCALC, with no other tabs (D86). Its
   height and the width of the pane of pieces on its right are dragged, and not saved. The area is one part of the app
-  (`starcalc_area.rs`), which the Synapse editor will use with its own pieces (slice 25).
+  (`starcalc_area.rs`), which the Synapse editor uses with its own pieces (slice 25b, above).
 - **The text.** For a custom shape it is its formula, which is saved, so lines dropped in are kept. For any other shape it
   is the lines dropped in or typed, which belong to the open tab, over the preset's formula, or a Line's `Start = (x, y)`
   and `End = (x, y)`, or a Path's `P1 = (x, y)` and on (since 23c, below). A Line's text always has its `BendAmount`. A

@@ -211,6 +211,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_rows.rs`, `gradient_bar.rs`, `graph_editor/synapse_node.rs` | `gradient_on` and `set_on_bar`; `Editing`, what a bar lets the user change; the group GRADIENT on a Synapse, which folds | 17c |
 | `crates/starvizion/src/graph_editor/synapse_editor.rs`, `synapse_preview.rs`, `editor_tab.rs` | `SynapseEditor`: the tab, its tiles, its node and live values; `Preview`; `EditorTab::Synapse`, `LeftPane::Attached` | 25a |
 | `crates/starvizion/src/runtime.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `Runtime::preview`: one Synapse and what feeds it, in a `Runtime` of its own; `Runtime::row`, `RowNow`; `extent`, for Close up | 25a |
+| `crates/starvizion/src/synapse_starcalc.rs`, `graph_editor/synapse_text.rs` | The Synapse as one text: `text` writes it, `read` takes it apart, `apply` puts it in, `errors`, `pieces`; `SynapseText` keeps it between frames | 25b |
+| `crates/starvizion/src/starcalc_area.rs` | Gaps, `‹value›`; a piece for a line of its own only (`Piece::inside` is `None`); `select` | 25b |
+| `crates/starvizion/src/runtime.rs`, `synapse_check.rs`, `synapse_rows.rs`, `crates/starcalc/src/functions.rs` | `Runtime::variable`, `Runtime::copy_line`; `formula_messages`; `take_rows_off`; `functions`, every function with its `Arity` | 25b |
 
 ## Open questions
 
@@ -259,6 +262,23 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 25b built. Krondor approved the sources and seven picks. fmt, clippy and all tests pass. Nobody has looked at it on
+  a screen. The database is not changed.
+  - Decided: "How the Synapse's StarCalc text is built" under [D76](../DECISIONS.md#d76-starcalc-in-both-editors), all **(ours)** for Alan to
+    change; `ui-layout.md` and `starcalc-expression-engine.md` follow it.
+  - "Done when", by tests in `app.rs`: `pieces_dragged_and_double_clicked_…`, `copies_typed_in_a_synapses_text_…`, `a_line_taken_away_…`; with
+    nothing plugged in: `synapse_starcalc.rs`, `with_nothing_plugged_in_…` (the pieces, not the drawn tab).
+  - **Found:** a formula that does not compile gives the node's value, not its last good one, on a row too. The text holds it back
+    while typing; a row does not.
+  - **Found:** the Multiplier box takes its lines however far in they are, the text does not. The text of an older box is shown with its lines
+    further in, and is saved so only when its copies are changed there.
+  - **Found:** a value in the Multiplier box that no line below uses is an error, so in the text it is held back until a line uses it.
+  - **Left out:** dropping a piece from the pane onto a row of the node. It fits 25c.
+  - **For slice 25c:** STARCALC is a label over the area in `synapse_text.rs`; it becomes a tab when All formulas joins it. Live values come
+    from the preview's `Runtime` (`Preview::runtime`), which is where Try it can put its own Signals.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): dragging and double-clicking pieces; the gaps, typed over; Enter under an Engram;
+    clicking away with a wrong line; Undo after leaving the text; the area's height on a small window; the four themes.
 
 - 2026-12-27, slice 25a built. Slice 25 was too big for two sessions, so Krondor approved splitting it in three, and approved the
   sources and five picks. fmt, clippy and all tests pass. Nobody has looked at it on a screen. The database is not changed.
@@ -2021,13 +2041,13 @@ says which of it is its own.*
 **Produces:** the editor's tab, opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24); the left pane with what is attached; the node with a live value on every row; the preview with its own W and H.
 **Done when:** the left pane lists what is attached and nothing else, the preview's window can be made tall or wide, and an open preview changes nothing in the Vizlet's window.
 
-#### 25b. The Synapse's StarCalc text: **next**
+#### 25b. The Synapse's StarCalc text: **built** 2026-12-27, to be checked by hand
 
 **Produces:** the StarCalc tab, using slice 23's StarCalc area with a Synapse's pieces: one text for the whole Synapse, a `Name = formula` line for each property, Variables and copies in the same text, the result of each line.
 **Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, and the StarCalc area and its pieces are there on a Synapse with nothing plugged in.
 **Depends on:** 25a.
 
-#### 25c. All formulas, Try it, and Signals from Input sources: todo
+#### 25c. All formulas, Try it, and Signals from Input sources: **next**
 
 **Produces:** the All formulas tab, Try it, and dragging a Signal from the folded Input sources onto a row.
 **Done when:** Try it never changes the real Signals, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.

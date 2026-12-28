@@ -339,26 +339,43 @@ pub struct FormulaErrors {
 pub fn formula_errors(
     synapse: &Synapse,
     engrams: &[&Engram],
-    (plugged, plugins): (PluggedNodes, &[PluginInput]),
+    nodes: (PluggedNodes, &[PluginInput]),
 ) -> FormulaErrors {
-    let mut errors = FormulaErrors::default();
+    FormulaErrors {
+        fields: formula_messages(synapse, engrams, nodes)
+            .into_keys()
+            .collect(),
+        copies: Status::default(),
+    }
+}
+
+/// What is wrong with each formula that [`formula_errors`] finds, by the field its row drives.
+pub fn formula_messages(
+    synapse: &Synapse,
+    engrams: &[&Engram],
+    (plugged, plugins): (PluggedNodes, &[PluginInput]),
+) -> HashMap<String, String> {
+    let mut messages = HashMap::new();
     let slots = filled_slots(&synapse.slots);
     let fields = engram_fields(engrams.iter().copied(), plugged);
     let (_, check) = build(synapse, &fields, plugins);
     for ((field, _), error) in slots.iter().zip(&check.slots) {
-        if error.is_some() {
-            errors.fields.insert((*field).to_owned());
+        if let Some(error) = error {
+            messages.insert((*field).to_owned(), error.to_string());
         }
     }
     for engram in engrams {
         let (_, alone) = build(synapse, &engram_fields([*engram], plugged), plugins);
         for ((field, _), error) in slots.iter().zip(&alone.slots) {
-            if error.is_some() && engram_takes(field, engram, plugged) {
-                errors.fields.insert((*field).to_owned());
+            if let Some(error) = error
+                && engram_takes(field, engram, plugged)
+            {
+                let message = || format!("{error} (on {})", engram.name);
+                messages.entry((*field).to_owned()).or_insert_with(message);
             }
         }
     }
-    errors
+    messages
 }
 
 /// What the line under the Multiplier box of `synapse` says, `reaching` being every Engram that

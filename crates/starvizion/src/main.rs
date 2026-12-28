@@ -57,6 +57,7 @@ mod still;
 mod storage;
 mod synapse_check;
 mod synapse_rows;
+mod synapse_starcalc;
 mod synapse_step;
 mod theme;
 mod ui_layout;

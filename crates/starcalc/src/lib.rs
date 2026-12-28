@@ -43,7 +43,7 @@ pub use error::{
     Span,
 };
 pub use evaluate::{EngramValue, Value};
-pub use functions::{Arity, number_functions};
+pub use functions::{Arity, functions, number_functions};
 pub use lexer::FieldOwner;
 pub use rename::{rename_fields, rename_names};
 pub use shape_formula::{

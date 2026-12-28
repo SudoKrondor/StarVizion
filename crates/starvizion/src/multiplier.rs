@@ -22,8 +22,8 @@ use starvizion_starcalc::{
 use crate::synapse_check::{PluggedNodes, engram_takes};
 
 /// How far a copy is moved from where the Kinesis puts them all, in pixels.
-const OFFSET_X: &str = "OffsetX";
-const OFFSET_Y: &str = "OffsetY";
+pub const OFFSET_X: &str = "OffsetX";
+pub const OFFSET_Y: &str = "OffsetY";
 /// The function that spaces copies evenly.
 pub const SPREAD: &str = "spread";
 /// What an Engram without a name goes by.
@@ -220,11 +220,6 @@ fn gives(
     is_read: bool,
 ) -> Result<Gives, String> {
     let property = || Gives::Property(name.to_owned());
-    let on_node = |node: &str, is_there: bool| match (is_there, plugged.in_synapse(name)) {
-        (false, _) => Err(format!("plug a {node} in to set {name}")),
-        (true, Some(true)) => Ok(property()),
-        (true, _) => Err(format!("switch on In Synapse for {name} on the {node}")),
-    };
     let instead = |offset: &str| {
         format!(
             "use {offset} here. It moves each copy, in pixels, from where Kinesis puts them all"
@@ -238,11 +233,12 @@ fn gives(
         // WHY: a setting of the Kinesis no formula can change, so it has no field name.
         "LeaveSameWay" => Err("copies leave together".to_owned()),
         FIELD_GLOW => Ok(property()),
-        _ if KINESIS_PROPERTIES.contains(&name) => on_node("Kinesis", plugged.kinesis.is_some()),
-        _ if is_glia_property(name) && plugged.glia.is_some_and(|glia| !glia.has(name)) => {
-            Err(format!("the gradient on the Glia has no stop for {name}"))
+        _ if KINESIS_PROPERTIES.contains(&name) || is_glia_property(name) => {
+            match node_refusal(name, plugged) {
+                Some(refusal) => Err(refusal),
+                None => Ok(property()),
+            }
         }
-        _ if is_glia_property(name) => on_node("Glia", plugged.glia.is_some()),
         _ if engram.has_property(name) => match engram_takes(name, engram, plugged) {
             true => Ok(property()),
             false => Err(format!("switch on In Synapse for {name} on {engram_name}")),
@@ -254,6 +250,23 @@ fn gives(
             "`{name}` is not a property of {engram_name}, and no line below uses it"
         )),
     }
+}
+
+/// Why `name`, a property of a Kinesis or a Glia, cannot be set on a Synapse with `plugged` plugged in;
+/// `None` if it can.
+pub fn node_refusal(name: &str, plugged: PluggedNodes) -> Option<String> {
+    let (node, is_there) = match KINESIS_PROPERTIES.contains(&name) {
+        true => ("Kinesis", plugged.kinesis.is_some()),
+        false => ("Glia", plugged.glia.is_some()),
+    };
+    if !is_there {
+        return Some(format!("plug a {node} in to set {name}"));
+    }
+    if node == "Glia" && plugged.glia.is_some_and(|glia| !glia.has(name)) {
+        return Some(format!("the gradient on the Glia has no stop for {name}"));
+    }
+    let is_on = plugged.in_synapse(name) == Some(true);
+    (!is_on).then(|| format!("switch on In Synapse for {name} on the {node}"))
 }
 
 /// Whether `formula` reads `name`.

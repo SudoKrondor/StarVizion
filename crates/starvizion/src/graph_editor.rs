@@ -35,6 +35,7 @@ mod stack;
 pub mod synapse_editor;
 mod synapse_node;
 pub mod synapse_preview;
+pub mod synapse_text;
 mod window_controls;
 mod wires;
 

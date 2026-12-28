@@ -20,7 +20,7 @@ use crate::engram_formulas;
 use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
 use crate::synapse_rows::{self, plugged_on};
-use crate::synapse_step::{CanvasNow, EngramSource, InputSource, Readings, RowNow, Step};
+use crate::synapse_step::{CanvasNow, EngramSource, InputSource, LineNow, Readings, RowNow, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
 #[derive(Debug, Default)]
@@ -212,6 +212,17 @@ impl Runtime {
     /// update ([`Step::row`]).
     pub fn row(&self, id: VizletId, node: NodeId, field: &str) -> Option<RowNow<'_>> {
         self.step(id, node)?.row(field)
+    }
+
+    /// What the Variable `name` of the Synapse at `node` in the Vizlet `id` gave at the last update
+    /// ([`Step::variable`]).
+    pub fn variable(&self, id: VizletId, node: NodeId, name: &str) -> Option<LineNow<'_>> {
+        self.step(id, node)?.variable(name)
+    }
+
+    /// What a line of the Multiplier box of that Synapse gave the first copy ([`Step::copy_line`]).
+    pub fn copy_line(&self, id: VizletId, node: NodeId, line: usize) -> Option<LineNow<'_>> {
+        self.step(id, node)?.copy_line(line)
     }
 
     /// The Engrams a shown Vizlet draws, back to front, as of the last update.
@@ -3479,6 +3490,33 @@ mod tests {
         bench.frame();
         let widths: Vec<f32> = bench.circles().iter().map(|(_, r)| r * 2.0).collect();
         assert_eq!(widths, [100.0, 20.0, 40.0]);
+    }
+
+    #[test]
+    fn a_variable_and_a_line_of_the_box_say_what_they_gave_or_why_not() {
+        let mut bench = Bench::new();
+        let text = "Dot * 3\n  Part = copy * 5\n  OffsetX = Part / (copy - 1)";
+        let (node, _) = copying(&mut bench, text, 2);
+        bench.edit_synapse(node, |synapse| {
+            for (name, expression) in [("Two", "1 + 1"), ("None", "1 / 0"), ("Wrong", "1 +")] {
+                synapse.locals.push(starvizion_model::Local {
+                    name: name.to_owned(),
+                    expression: expression.to_owned(),
+                });
+            }
+        });
+        bench.frame();
+        let id = bench.vizlet.id();
+        let variable = |name| bench.runtime.variable(id, node, name);
+        assert_eq!(variable("Two"), Some(Ok(Value::Number(2.0))));
+        assert_eq!(
+            variable("None"),
+            Some(Err(starvizion_starcalc::EvalError::DivisionByZero))
+        );
+        assert_eq!(variable("Wrong"), None, "it does not compile");
+        assert_eq!(variable("Other"), None);
+        let line = |index| bench.runtime.copy_line(id, node, index);
+        assert_eq!(line(0), None, "the count gives nothing");
     }
 
     #[test]

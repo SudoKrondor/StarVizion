@@ -77,6 +77,9 @@ pub struct RowNow<'a> {
     pub failure: Option<EvalError>,
 }
 
+/// What a line of a Synapse gave when it last ran, or why it gave nothing.
+pub type LineNow<'a> = Result<Value<'a>, EvalError>;
+
 #[derive(Debug)]
 pub struct Step {
     synapse: Synapse,
@@ -538,6 +541,31 @@ impl Step {
             Some(RowNow { value, failure })
         });
         values.next()
+    }
+
+    /// What the Variable called `name` gave when this last ran; `None` if there is none, or it does not
+    /// compile.
+    pub fn variable(&self, name: &str) -> Option<LineNow<'_>> {
+        let mut locals = self.synapse.locals.iter();
+        let index = locals.position(|local| local.name == name)?;
+        let compiles = self.check.locals[index].is_none();
+        compiles.then(|| self.state.local(index))
+    }
+
+    /// What the line `index` of the Multiplier box, from 0, gave the first copy when this last ran;
+    /// `None` if it is no line that gives something.
+    pub fn copy_line(&self, index: usize) -> Option<LineNow<'_>> {
+        let mut blocks = self.plan.blocks.iter().enumerate();
+        let (block, line) = blocks.find_map(|(at, block)| {
+            let line = block.lines.iter().position(|line| line.index == index)?;
+            Some((at, line))
+        })?;
+        let first = Some(CopyOf { block, index: 0 });
+        let engram = self.copies.iter().position(|copy| *copy == first)?;
+        match self.state.copy_line_failure(engram, line) {
+            Some(failure) => Some(Err(failure)),
+            None => self.state.copy_line(engram, line).map(Ok),
+        }
     }
 
     /// What the Multiplier box, else the formula in `slot`, gives the property `field` of the Engram

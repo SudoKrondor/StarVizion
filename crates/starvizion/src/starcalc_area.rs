@@ -1,8 +1,12 @@
 //! The StarCalc area (plan 1.5, D76): the text, what its lines give beside them, the first thing
 //! wrong under it, and a pane of pieces on its right, which are dragged into the text or
 //! double-clicked. Both editors have it, each offering its own pieces: the Engram's since Refactor
-//! 23b, the Synapse's with slice 25. What a line means is the editor's; the area only edits text.
+//! 23b, the Synapse's since 25b. What a line means is the editor's; the area only edits text.
+//!
+//! What a piece writes can have gaps to fill in, `clamp(‹value›, ‹min›, ‹max›)`. One is selected as a
+//! whole, so that what is typed or dropped next takes its place.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -24,8 +28,9 @@ pub struct Piece {
     pub hint: String,
     /// The colour of what it holds; `None` for a function or a sign.
     pub value_type: Option<ValueType>,
-    /// What it writes inside a formula: `Width`, `sin(`, ` + `.
-    pub inside: String,
+    /// What it writes inside a formula: `Width`, `sin(`, ` + `; `None` if it only goes on a line of
+    /// its own.
+    pub inside: Option<String>,
     /// What it writes on a line with nothing on it, such as `Width = 40`; `None` if it writes the
     /// same as inside a formula.
     pub alone: Option<String>,
@@ -116,6 +121,12 @@ fn text_and_results(ui: &mut Ui, id: Id, text: &mut String, results: &[(usize, S
             .lock_focus(true)
             .show(ui);
         changed = output.response.changed();
+        if let Some(range) = output.cursor_range.filter(|_| output.response.clicked())
+            && range.is_empty()
+            && let Some(gap) = gap_at(text, range.primary.index.0)
+        {
+            select(ui.ctx(), field_id(id), gap);
+        }
         let field = output.response.rect;
         let (column, _) =
             ui.allocate_exact_size(vec2(RESULTS_WIDTH, field.height()), Sense::hover());
@@ -186,15 +197,19 @@ fn put_dragged(ui: &Ui, id: Id, text: &mut String, at: Option<usize>) -> bool {
 /// Puts `piece` into `text` at the character `at`, or on a line of its own at the end, and goes on
 /// typing after it.
 fn put_and_focus(ui: &Ui, id: Id, text: &mut String, at: Option<usize>, piece: &Piece) {
-    let (with, after) = put(text, at, piece);
+    let (with, selected) = put(text, at, piece);
     *text = with;
     let field = field_id(id);
-    let context = ui.ctx();
+    select(ui.ctx(), field, selected);
+    ui.ctx().memory_mut(|memory| memory.request_focus(field));
+}
+
+/// Selects these characters of the text field `field`; an empty range puts the cursor there.
+pub fn select(context: &egui::Context, field: Id, characters: Range<usize>) {
     let mut state = egui::TextEdit::load_state(context, field).unwrap_or_default();
-    let after = CCursor::new(after);
-    state.cursor.set_char_range(Some(CCursorRange::one(after)));
+    let range = CCursorRange::two(CCursor::new(characters.start), CCursor::new(characters.end));
+    state.cursor.set_char_range(Some(range));
     state.store(context, field);
-    context.memory_mut(|memory| memory.request_focus(field));
 }
 
 /// Keeps the cursor of the field `field` where it is among the same words, when its text `before` is
@@ -227,50 +242,97 @@ fn moved_cursor(at: usize, before: &str, now: &str) -> usize {
 }
 
 /// Where the cursor of the field `field` is, if it has one.
-fn cursor(context: &egui::Context, field: Id) -> Option<usize> {
+pub fn cursor(context: &egui::Context, field: Id) -> Option<usize> {
     let state = egui::TextEdit::load_state(context, field)?;
     Some(state.cursor.char_range()?.primary.index.0)
 }
 
-/// `text` with `piece` put in at the character `at`, and the character after it. On a line with
-/// nothing on it, a piece writes its line where it has one (`Width = 40`), and elsewhere what it
-/// writes inside a formula, never inside a name. Without `at` it goes on a line of its own at the
-/// end.
-pub fn put(text: &str, at: Option<usize>, piece: &Piece) -> (String, usize) {
+/// The gap, `‹value›`, that the character `at` of `text` is in or beside.
+fn gap_at(text: &str, at: usize) -> Option<Range<usize>> {
+    let mut start = None;
+    for (index, letter) in text.chars().enumerate() {
+        match letter {
+            '‹' => start = Some(index),
+            '\n' => start = None,
+            '›' => {
+                if let Some(gap) = start.take().map(|start| start..index + 1)
+                    && (gap.start..=gap.end).contains(&at)
+                {
+                    return Some(gap);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The first gap of `text`, as it is written there.
+pub fn first_gap(text: &str) -> Option<&str> {
+    let start = text.find('‹')?;
+    let length = text[start..].find('›')? + '›'.len_utf8();
+    Some(&text[start..start + length])
+}
+
+/// `text` with `piece` put in at the character `at`, and the characters to select after it: the
+/// first gap it wrote, or else where it ends. On a line with nothing on it, a piece writes its line
+/// where it has one (`Width = 40`), as far in as the line was, and elsewhere what it writes inside a
+/// formula, in place of a gap there and never inside a name. Without `at`, or if it has nothing to write inside a formula, it goes on a line of its own
+/// at the end.
+pub fn put(text: &str, at: Option<usize>, piece: &Piece) -> (String, Range<usize>) {
     let mut letters: Vec<char> = text.chars().collect();
-    let at = match at {
-        Some(at) => at.min(letters.len()),
-        None => {
-            if letters.last().is_some_and(|last| *last != '\n') {
-                letters.push('\n');
-            }
-            letters.len()
-        }
+    let line_around = |letters: &[char], at: usize| {
+        let start = letters[..at].iter().rposition(|c| *c == '\n');
+        let end = letters[at..].iter().position(|c| *c == '\n');
+        start.map_or(0, |at| at + 1)..end.map_or(letters.len(), |end| at + end)
     };
-    let start = letters[..at]
-        .iter()
-        .rposition(|c| *c == '\n')
-        .map_or(0, |at| at + 1);
-    let end = letters[at..]
-        .iter()
-        .position(|c| *c == '\n')
-        .map_or(letters.len(), |end| at + end);
-    let line_is_empty = letters[start..end].iter().all(|c| c.is_whitespace());
-    let (from, to, written) = match (&piece.alone, line_is_empty) {
-        (Some(alone), true) => (start, end, alone.as_str()),
-        _ => {
-            let in_name = |c: char| c.is_alphanumeric() || c == '_';
-            let mut at = at;
-            while at > 0 && at < letters.len() && in_name(letters[at - 1]) && in_name(letters[at]) {
-                at += 1;
-            }
-            (at, at, piece.inside.as_str())
+    let is_blank = |line: &[char]| line.iter().all(|c| c.is_whitespace());
+    let at = at
+        .map(|at| at.min(letters.len()))
+        .filter(|&at| piece.inside.is_some() || is_blank(&letters[line_around(&letters, at)]));
+    let at = at.unwrap_or_else(|| {
+        if letters.last().is_some_and(|last| *last != '\n') {
+            letters.push('\n');
         }
+        letters.len()
+    });
+    let line = line_around(&letters, at);
+    let (replaced, written) = match (&piece.alone, &piece.inside) {
+        (Some(alone), _) if is_blank(&letters[line.clone()]) => match line.is_empty() {
+            true => (line, alone.as_str()),
+            false => (line.end..line.end, alone.trim_start()),
+        },
+        (_, Some(inside)) => match gap_at(text, at) {
+            Some(gap) => (gap, inside.as_str()),
+            None => {
+                let at = after_name(&letters, at);
+                (at..at, inside.as_str())
+            }
+        },
+        (_, None) => (at..at, ""),
     };
     let written: Vec<char> = written.chars().collect();
-    let after = from + written.len();
-    letters.splice(from..to, written);
-    (letters.into_iter().collect(), after)
+    let after = replaced.start + written.len();
+    let filled_a_gap = !replaced.is_empty();
+    letters.splice(replaced.clone(), written);
+    // WHY: with one gap of a function filled in, the next one is what is typed next.
+    let until = match filled_a_gap {
+        true => line_around(&letters, after).end,
+        false => after,
+    };
+    let gap = (replaced.start..until).find(|&at| letters[at] == '‹');
+    let text: String = letters.into_iter().collect();
+    let gap = gap.and_then(|at| gap_at(&text, at + 1));
+    (text, gap.unwrap_or(after..after))
+}
+
+/// `at`, or the end of the name it is inside.
+fn after_name(letters: &[char], mut at: usize) -> usize {
+    let in_name = |c: char| c.is_alphanumeric() || c == '_';
+    while at > 0 && at < letters.len() && in_name(letters[at - 1]) && in_name(letters[at]) {
+        at += 1;
+    }
+    at
 }
 
 /// The pane: each group's title and its pieces. Returns the piece double-clicked.
@@ -355,7 +417,7 @@ mod tests {
             label: "Width".to_owned(),
             hint: String::new(),
             value_type: Some(ValueType::Number),
-            inside: "Width".to_owned(),
+            inside: Some("Width".to_owned()),
             alone: Some("Width = 40".to_owned()),
         }
     }
@@ -365,11 +427,11 @@ mod tests {
         let text = "x = 1\n\ny = 2";
         assert_eq!(
             put(text, Some(6), &width()),
-            ("x = 1\nWidth = 40\ny = 2".to_owned(), 16)
+            ("x = 1\nWidth = 40\ny = 2".to_owned(), 16..16)
         );
         assert_eq!(
             put(text, Some(4), &width()),
-            ("x = Width1\n\ny = 2".to_owned(), 9)
+            ("x = Width1\n\ny = 2".to_owned(), 9..9)
         );
         let (inside_a_name, _) = put("x = Height", Some(6), &width());
         assert_eq!(
@@ -383,11 +445,44 @@ mod tests {
         assert_eq!(put("x = 1", None, &width()).0, "x = 1\nWidth = 40");
         assert_eq!(put("", None, &width()).0, "Width = 40");
         let sin = Piece {
-            inside: "sin(".to_owned(),
+            inside: Some("sin(".to_owned()),
             alone: None,
             ..width()
         };
         assert_eq!(put("x = 1\n", None, &sin).0, "x = 1\nsin(");
+    }
+
+    #[test]
+    fn a_function_leaves_gaps_which_the_next_pieces_fill_in_one_by_one() {
+        let smooth = Piece {
+            inside: Some("smooth(‹value›, ‹speed›)".to_owned()),
+            alone: None,
+            ..width()
+        };
+        let (text, gap) = put("x = ", Some(4), &smooth);
+        assert_eq!(
+            (text.as_str(), gap.clone()),
+            ("x = smooth(‹value›, ‹speed›)", 11..18)
+        );
+        let (text, gap) = put(&text, Some(gap.end), &width());
+        assert_eq!((text.as_str(), gap), ("x = smooth(Width, ‹speed›)", 18..25));
+        assert_eq!(first_gap(&text), Some("‹speed›"));
+    }
+
+    #[test]
+    fn a_line_starts_as_far_in_as_it_was_and_a_piece_for_a_line_never_goes_inside_a_formula() {
+        assert_eq!(
+            put("Dot * 4\n  ", Some(10), &width()).0,
+            "Dot * 4\n  Width = 40"
+        );
+        let only_a_line = Piece {
+            inside: None,
+            ..width()
+        };
+        assert_eq!(
+            put("x = 1\ny = 2", Some(4), &only_a_line).0,
+            "x = 1\ny = 2\nWidth = 40"
+        );
     }
 
     #[test]

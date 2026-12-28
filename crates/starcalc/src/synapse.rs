@@ -791,6 +791,20 @@ impl SynapseState {
         self.locals[index].failure
     }
 
+    /// The local at `index`, in the order locals were added, as its latest evaluation gave it, or why
+    /// that failed. One that was left out never runs, and gives nothing worth reading.
+    ///
+    /// # Panics
+    ///
+    /// If there is no local at `index`.
+    pub fn local(&self, index: usize) -> Result<Value<'_>, EvalError> {
+        let kept = &self.locals[index];
+        match kept.failure {
+            Some(failure) => Err(failure),
+            None => Ok(kept.value.as_value()),
+        }
+    }
+
     /// The slot at `slot`, in the order slots were added, for the Engram at `engram`: its latest
     /// value, its last good value while it fails, or `None` where the Engram keeps its own value,
     /// as a blank slot leaves it. That is until the slot first succeeds for that Engram, while it
@@ -1115,6 +1129,7 @@ mod tests {
 
         assert_eq!(state.local_failure(0), Some(EvalError::DivisionByZero));
         assert_eq!(state.local_failure(1), Some(EvalError::LocalFailed));
+        assert_eq!(state.local(0), Err(EvalError::DivisionByZero));
         assert_eq!(state.output_failure(0), Some(EvalError::LocalFailed));
         assert_eq!(state.output(0), Value::Number(4.0), "its last good value");
         assert_eq!(state.output_failure(1), None, "it did not read `ratio`");

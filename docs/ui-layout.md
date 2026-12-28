@@ -39,7 +39,7 @@ user's own copy.
 what is attached to that Synapse, with Input sources folded to one line above. The right pane is hidden there. Both
 editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-the-05-editors).
 
-**The Synapse editor** (*its first part built 2026-12-27, Refactor slice 25a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*)**.**
+**The Synapse editor** (*built 2026-12-27 but for its last part, Refactor slices 25a and 25b, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*)**.**
 
 - **Its tab** opens just after its Vizlet's, called by the Synapse's name, and closes, is kept and is undone in as an Engram's is.
 - **The left pane** is **Attached**: "⏵ Input sources" on one line at the top, then a tile for each Signal, Engram, Synapse,
@@ -55,8 +55,11 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()` and effects there
   are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
   of the bottom bar.
-- **Not there yet:** the StarCalc text (slice 25b), and All formulas, Try it and dragging a Signal from Input sources onto a row
-  (slice 25c).
+- **Under PREVIEW is STARCALC:** the whole Synapse as [one text](starcalc-expression-engine.md#starcalc-in-the-05-editors), with what each
+  line gives beside it, the first thing wrong under it with its line, and the pieces at the right. Pieces are dragged in or double-clicked:
+  CHOICES (the options of the list the cursor's line sets), SIGNALS, PLUGINS, VARIABLES, ENGRAM, KINESIS, GLIA, COPIES, VIZLET AND TIME,
+  FUNCTIONS and SIGNS. A group with nothing in it is left out. The text and the node's rows show the same formulas. Its height is dragged, and not saved.
+- **Not there yet:** All formulas, Try it and dragging a Signal from Input sources onto a row (slice 25c).
 
 **The Engram editor** (*built 2026-12-26, Refactor slice 23a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs); our picks, for Alan to change*)**.**
 

@@ -176,7 +176,7 @@ fn coordinate_written(engram: &Engram, name: &str) -> Option<String> {
 }
 
 /// `#4FB3FF`, with the alpha only where it is not whole.
-fn colour_written(colour: Rgba) -> String {
+pub fn colour_written(colour: Rgba) -> String {
     let all = colour.to_string();
     match colour.a {
         0xFF => all[..7].to_owned(),
@@ -184,7 +184,7 @@ fn colour_written(colour: Rgba) -> String {
     }
 }
 
-fn quoted(words: &str) -> String {
+pub fn quoted(words: &str) -> String {
     let escaped = words
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -958,7 +958,7 @@ pub fn pieces(engram: &Engram) -> Vec<Group> {
             label: name.clone(),
             hint: line.clone(),
             value_type: Some(value_type(kind)),
-            inside: name,
+            inside: Some(name),
             alone: Some(line),
         }
     };
@@ -1005,7 +1005,7 @@ fn bends(engram: &Engram) -> Vec<Piece> {
                 label: bend_name(into),
                 hint: format!("{line}: from P{} to P{}{when}", from + 1, into + 1),
                 value_type: Some(ValueType::Number),
-                inside: bend_name(into),
+                inside: Some(bend_name(into)),
                 alone: Some(line),
             });
         }
@@ -1032,7 +1032,7 @@ fn named(name: &str, hint: &str) -> Piece {
         label: name.to_owned(),
         hint: hint.to_owned(),
         value_type: Some(ValueType::Number),
-        inside: name.to_owned(),
+        inside: Some(name.to_owned()),
         alone: None,
     }
 }
@@ -1051,7 +1051,8 @@ fn functions() -> Vec<Piece> {
         .collect()
 }
 
-fn signs() -> Vec<Piece> {
+/// The signs of StarCalc, in both editors.
+pub fn signs() -> Vec<Piece> {
     const SIGNS: [(&str, &str, &str); 17] = [
         ("+", "add", " + "),
         ("-", "take away", " - "),
@@ -1077,12 +1078,13 @@ fn signs() -> Vec<Piece> {
         .collect()
 }
 
-fn plain(label: &str, hint: &str, inside: &str) -> Piece {
+/// A piece that holds no value: a function or a sign.
+pub fn plain(label: &str, hint: &str, inside: &str) -> Piece {
     Piece {
         label: label.to_owned(),
         hint: hint.to_owned(),
         value_type: None,
-        inside: inside.to_owned(),
+        inside: Some(inside.to_owned()),
         alone: None,
     }
 }
