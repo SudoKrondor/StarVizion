@@ -160,6 +160,26 @@ pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
     (picture, window)
 }
 
+/// How far `engrams` get in a window of `size`, in its points, also over its edges; `None` if none of
+/// them is seen.
+pub fn extent<'a>(
+    engrams: impl Iterator<Item = &'a DrawnEngram>,
+    size: WindowSize,
+) -> Option<Rect> {
+    let half = Vec2::new(size.width(), size.height()) / 2.0;
+    let each = engrams.filter_map(|drawn| {
+        let reach = reach(&layer(drawn, Pos2::ZERO)?, &drawn.engram);
+        let turned = drawn_layer(drawn, half)?.transform;
+        let (x, y) = turned.map_or((Vec2::X, Vec2::Y), |turned| (turned.x_axis, turned.y_axis));
+        let (pivot_at, _) = pivot_at(drawn, half);
+        Some(Rect::from_center_size(
+            pivot_at,
+            (x.abs() + y.abs()) * reach * 2.0,
+        ))
+    });
+    each.reduce(Rect::union)
+}
+
 /// How far a layer drawn around 0, 0, that of `engram`, gets from there, across or down.
 fn reach(layer: &Layer, engram: &Engram) -> f32 {
     let of_rect = |rect: Rect| rect.min.to_vec2().abs().max(rect.max.to_vec2().abs());
@@ -221,11 +241,11 @@ fn wrapped(line: &str, most: f32) -> (f32, f32) {
     (longest, count)
 }
 
-/// `drawn` in a window whose centre is `half` from its top left corner. Its pivot stops at the
-/// window's edge, whatever its Synapses said (Alan, 2026-12-12).
-fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
-    let place = &drawn.place;
-    let [x, y] = drawn.moved.point([place.x, place.y]);
+/// Where the pivot of `drawn` is in a window whose centre is `half` from its top left corner, and how
+/// far of that a copy is from the others' place. Without that it stops at the window's edge, whatever
+/// its Synapses said (Alan, 2026-12-12).
+fn pivot_at(drawn: &DrawnEngram, half: Vec2) -> (Pos2, Vec2) {
+    let [x, y] = drawn.moved.point([drawn.place.x, drawn.place.y]);
     let from_centre = Vec2::new(to_f32(x), to_f32(y)).clamp(-half, half);
     // WHY: a later Kinesis turns and resizes the copies as one picture, so the space between them
     // too; the way they are moved is in `from_centre` already.
@@ -235,7 +255,13 @@ fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     };
     let [x, y] = only_turned.point(drawn.offset);
     let offset = Vec2::new(to_f32(x), to_f32(y));
-    let pivot_at = half.to_pos2() + from_centre + offset;
+    (half.to_pos2() + from_centre + offset, offset)
+}
+
+/// `drawn` in a window whose centre is `half` from its top left corner.
+fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
+    let place = &drawn.place;
+    let (pivot_at, offset) = pivot_at(drawn, half);
     let mut layer = layer(drawn, pivot_at)?;
     place_text(
         &mut layer.primitive,
@@ -776,6 +802,25 @@ mod tests {
             Primitive::Ellipse { center, .. } => center,
             _ => panic!("not an ellipse"),
         }
+    }
+
+    #[test]
+    fn the_extent_is_around_every_drawing_seen_as_large_and_turned_as_it_is_drawn() {
+        let size = window().size;
+        let mut large = placed(circle(10.0), Placement::CENTRED);
+        large.place.scale_x = 3.0;
+        large.place.scale_y = 3.0;
+        let around = extent([&large].into_iter(), size).unwrap();
+        assert_eq!(around, Rect::from_center_size(CENTER, Vec2::splat(60.0)));
+
+        let mut right = placed(circle(10.0), Placement::CENTRED);
+        right.place.x = 100.0;
+        let both = extent([&large, &right].into_iter(), size).unwrap();
+        assert_eq!((both.left(), both.right()), (120.0, 260.0));
+
+        let mut hidden = circle(10.0);
+        hidden.look.shown = false;
+        assert_eq!(extent([&stored(hidden)].into_iter(), size), None);
     }
 
     #[test]

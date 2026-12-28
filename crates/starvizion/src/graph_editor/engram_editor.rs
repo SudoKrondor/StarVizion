@@ -54,9 +54,9 @@ struct StarCalc {
 /// How wide the node starts, as wide as the Selected Node panel.
 const NODE_WIDTH: f32 = 340.0;
 /// The most the Engram alone is enlarged.
-const MOST_ENLARGED: f32 = 8.0;
+pub(super) const MOST_ENLARGED: f32 = 8.0;
 /// The space around what the preview shows.
-const MARGIN: f32 = 16.0;
+pub(super) const MARGIN: f32 = 16.0;
 /// How tall the StarCalc area under the preview starts.
 const STARCALC_HEIGHT: f32 = 280.0;
 /// What "Back to" the preset says on hover.
@@ -258,7 +258,7 @@ pub fn preview_id(editor: Id) -> Id {
 }
 
 /// `engram` as the preview draws it: its formulas worked out, and sample words in a Text canvas.
-fn previewed(engram: &Engram) -> Engram {
+pub(super) fn previewed(engram: &Engram) -> Engram {
     let mut shown = engram_formulas::resolved(engram);
     let is_canvas = matches!(shown.shape(), Shape::TextCanvas(_));
     if let Some(text) = shown.text_mut().filter(|_| is_canvas) {
@@ -267,10 +267,10 @@ fn previewed(engram: &Engram) -> Engram {
     shown
 }
 
-/// How large the Engram is shown, at the bottom of `area`.
+/// How large what a preview shows is, at the bottom of `area`.
 // WHY: the preview always fits the Engram, so without it a Square of 100 and one of 200 look the
 // same (Krondor, 2026-12-27).
-fn say_scale(ui: &Ui, area: Rect, scale: f32) {
+pub(super) fn say_scale(ui: &Ui, area: Rect, scale: f32) {
     let says = format!("shown at {:.0}%", scale * 100.0);
     let font = egui::TextStyle::Small.resolve(ui.style());
     let colour = ui.visuals().weak_text_color();
@@ -279,8 +279,8 @@ fn say_scale(ui: &Ui, area: Rect, scale: f32) {
         .text(bottom, egui::Align2::CENTER_BOTTOM, says, font, colour);
 }
 
-/// A faint cross where the Engram's own centre is.
-fn centre_cross(ui: &Ui, at: Pos2) {
+/// A faint cross where the centre of what a preview shows is.
+pub(super) fn centre_cross(ui: &Ui, at: Pos2) {
     let colour = ui.visuals().weak_text_color().gamma_multiply(0.5);
     let stroke = Stroke::new(1.0, colour);
     let painter = ui.painter();
@@ -290,15 +290,19 @@ fn centre_cross(ui: &Ui, at: Pos2) {
 
 /// Where a window is drawn when it is fitted into a rectangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Fitted {
-    scale: f32,
-    on_screen: Rect,
+pub(super) struct Fitted {
+    pub(super) scale: f32,
+    pub(super) on_screen: Rect,
 }
 
 impl Fitted {
     /// `window` in the middle of `into`, as large as fits, enlarged at most `most` times.
     fn new(window: WindowSize, into: Rect, most: f32) -> Fitted {
-        let size = vec2(window.width(), window.height());
+        Fitted::of(vec2(window.width(), window.height()), into, most)
+    }
+
+    /// The same for anything of `size`.
+    pub(super) fn of(size: Vec2, into: Rect, most: f32) -> Fitted {
         let scale = (into.width() / size.x)
             .min(into.height() / size.y)
             .min(most)
@@ -320,18 +324,33 @@ fn paint_fitted(
     fitted: Fitted,
     fonts: &SystemFonts,
 ) {
-    let to_screen = TSTransform::new(fitted.on_screen.min.to_vec2(), fitted.scale);
+    let whole = Rect::from_min_size(Pos2::ZERO, vec2(window.width(), window.height()));
+    paint_part(ui, id, (picture, whole), fitted, fonts);
+}
+
+/// Paints the part `shown` of `picture`, in the points of its window, where `fitted` puts it, as
+/// [`paint_fitted`]. Returns whether a line of text in it goes by.
+pub(super) fn paint_part(
+    ui: &Ui,
+    id: Id,
+    (picture, shown): (&Picture, Rect),
+    fitted: Fitted,
+    fonts: &SystemFonts,
+) -> bool {
+    let corner = fitted.on_screen.min.to_vec2() - shown.min.to_vec2() * fitted.scale;
+    let to_screen = TSTransform::new(corner, fitted.scale);
     let layer = LayerId::new(ui.layer_id().order, id);
     let context = ui.ctx();
     context.set_sublayer(ui.layer_id(), layer);
     context.set_transform_layer(layer, to_screen);
-    let whole = Rect::from_min_size(Pos2::ZERO, vec2(window.width(), window.height()));
-    let clip = whole.intersect(to_screen.inverse().mul_rect(ui.clip_rect()));
+    let clip = shown.intersect(to_screen.inverse().mul_rect(ui.clip_rect()));
     let painter = context.layer_painter(layer).with_clip_rect(clip);
     let face_of = |font: &_| fonts::face(context, fonts, font);
+    let mut goes_by = false;
     for drawn in &picture.layers {
-        starvizion_render::paint(&painter, drawn, &face_of);
+        goes_by |= starvizion_render::paint(&painter, drawn, &face_of);
     }
+    goes_by
 }
 
 /// One tile of the shapes pane.

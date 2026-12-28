@@ -923,7 +923,7 @@ The stages group the slices by subject. Section 2.3a gives the order to build th
 
 ## 2.3a The order to build in
 
-**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is two sessions.
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions: 25a, 25b and 25c.
 
 The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
 
@@ -940,8 +940,8 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 9 | 13 Plugin node | 7 Outline and list settings | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23 Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17 Gradient |
-| 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
-| 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
+| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur |
+| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | |
 | 15 | 35 Cortexes in the Library | 30 New from template | |
 
@@ -1216,7 +1216,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% each way; one set to Pixels keeps its size; in the preview a Fill grid is a square, whatever the Vizlet's size (Alan, 2026-12-27, D86). It is for plain backgrounds; repeating a drawing is the Multiplier's job.
 **Depends on:** 6, 23.
 
-#### 25. Synapse editor: todo
+#### 25. Synapse editor: 25a built 2026-12-27, 25b and 25c todo (see the [refactor brief](build-plan/refactor.md))
 
 **Produces:** the editor in 1.6, in a tab opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24), with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
 **Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.

@@ -39,6 +39,25 @@ user's own copy.
 what is attached to that Synapse, with Input sources folded to one line above. The right pane is hidden there. Both
 editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-the-05-editors).
 
+**The Synapse editor** (*its first part built 2026-12-27, Refactor slice 25a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*)**.**
+
+- **Its tab** opens just after its Vizlet's, called by the Synapse's name, and closes, is kept and is undone in as an Engram's is.
+- **The left pane** is **Attached**: "⏵ Input sources" on one line at the top, then a tile for each Signal, Engram, Synapse,
+  Kinesis, Glia and Plugin plugged into this Synapse, in groups. × on a tile unplugs it, as on the node. A click on one shows its
+  node's settings below, with their In Synapse switches; changed there, a setting changes the node itself. An Engram and a Synapse have
+  Edit there, which opens their own tab.
+- **In the middle** is the Synapse's node, with every row it has on the graph and at the right of each row its value now. A value
+  changed on a row counts in this Synapse only (D88). A row that changes several Engrams shows the first one's value. A row whose
+  formula fails shows its last good value in red. Which ƒ lines are open is apart from the graph's node; Filled only and the
+  fold of GRADIENT are shared with it.
+- **On the right is PREVIEW:** what this Synapse draws, with the real Signals, in one of two views. **In the Vizlet window** shows
+  it where it is in a window of W by H. **Close up** fits what is drawn into the preview. W and H start at the Vizlet's size, are
+  not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()` and effects there
+  are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
+  of the bottom bar.
+- **Not there yet:** the StarCalc text (slice 25b), and All formulas, Try it and dragging a Signal from Input sources onto a row
+  (slice 25c).
+
 **The Engram editor** (*built 2026-12-26, Refactor slice 23a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs); our picks, for Alan to change*)**.**
 
 - **Edit** sits on the line under the Engram node's title, between Visible and the piece. It opens the Engram in a tab just
@@ -389,7 +408,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
 *Built 2026-12-25 (Refactor slice 5, [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box),
 [D72](DECISIONS.md#d72-one-kind-of-synapse-and-only-its-drawing-comes-out)).*
 
-- **Title bar:** its name, SYNAPSE, and its drawing's piece, the one thing that comes out.
+- **Title bar:** its name, SYNAPSE, Edit, and its drawing's piece, the one thing that comes out. Edit opens the
+  [Synapse editor](#the-05-layout), and so does a double-click on an empty part of the node. A node too narrow for Edit leaves it out
+  (*slice 25a; ours*).
 - **Synapse properties:** a row for each property the Synapse may change
   ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). A row has its hole, its name
   (on Position X and Y a button that inverts, on Fill colour the colour), "New Square only" when it does not change every Engram,

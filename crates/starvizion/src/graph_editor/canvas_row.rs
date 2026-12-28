@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use std::fmt::Debug;
+use std::hash::Hash;
+
 use eframe::egui::{
     self, Color32, Galley, Id, Key, Pos2, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
@@ -94,7 +97,7 @@ impl Viewer<'_> {
     ) {
         let name = &read.input.name;
         let nib = Nib::Value(synapse_rows::model_type(read.input.value_type));
-        let id = button_id(self.vizlet, model, name);
+        let id = button_id(self.drawn_in, model, name);
         let widest = self.body_width - 2.0 * NIB_SIZE;
         let response = piece_button(ui, id, (name, nib), widest);
         let value = shown(self.plugins.value(&read.node, &read.item));
@@ -261,8 +264,8 @@ fn shown(value: Option<Value<'_>>) -> String {
 }
 
 /// The id of the button of the item called `name` under the Canvas row of the Synapse at `model`.
-pub(super) fn button_id(vizlet: starvizion_model::VizletId, model: NodeId, name: &str) -> Id {
-    Id::unique(("item_button", vizlet, model, name))
+pub(super) fn button_id(drawn_in: impl Hash + Debug, model: NodeId, name: &str) -> Id {
+    Id::unique(("item_button", drawn_in, model, name))
 }
 
 /// A box of a few lines that hands back what was typed only when the user is done: Enter or a

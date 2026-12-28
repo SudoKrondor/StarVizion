@@ -69,6 +69,14 @@ pub struct CanvasNow {
     pub failure: Option<String>,
 }
 
+/// What a row gives one Engram, or what it leaves there: for the Synapse's editor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowNow<'a> {
+    pub value: Value<'a>,
+    /// Why its formula gave nothing when it last ran, so the value is an older one or not its own.
+    pub failure: Option<EvalError>,
+}
+
 #[derive(Debug)]
 pub struct Step {
     synapse: Synapse,
@@ -503,6 +511,46 @@ impl Step {
             text: text.unwrap_or_default(),
             failure,
         })
+    }
+
+    /// What the row driving `field` gives the first Engram it changes, as this last ran: the value that
+    /// Engram goes on with, or for a property of the Kinesis or the Glia the one used here. `None`
+    /// when nothing here takes it.
+    pub fn row(&self, field: &str) -> Option<RowNow<'_>> {
+        let at = (self.fields.iter()).position(|known| known.kind.name() == field)?;
+        let kind = &self.fields[at].kind;
+        let slot = self.slot_of_field[at];
+        let of_node = matches!(
+            kind,
+            FieldKind::Kinesis(_) | FieldKind::Glia(_) | FieldKind::Gradient(..)
+        );
+        let taking = (self.outgoing.iter().enumerate())
+            .filter(|(_, drawn)| self.takes(field, &drawn.engram));
+        let mut values = taking.filter_map(|(engram, drawn)| {
+            let given = of_node.then(|| self.given(engram, field, slot)).flatten();
+            let value = given.or_else(|| {
+                match incoming_value(&self.fields[at], drawn, self.plugged()) {
+                    EngramValue::Value(value) => Some(value),
+                    EngramValue::Missing => None,
+                }
+            })?;
+            let failure = slot.and_then(|slot| self.state.slot_failure(engram, slot));
+            Some(RowNow { value, failure })
+        });
+        values.next()
+    }
+
+    /// What the Multiplier box, else the formula in `slot`, gives the property `field` of the Engram
+    /// at `engram`.
+    fn given(&self, engram: usize, field: &str, slot: Option<usize>) -> Option<Value<'_>> {
+        let copied = Copied {
+            engram,
+            block: self.copies[engram].map(|copy| &self.plan.blocks[copy.block]),
+            state: &self.state,
+        };
+        let of_copy =
+            copied.value(|gives| matches!(gives, Gives::Property(property) if property == field));
+        of_copy.or_else(|| slot.and_then(|slot| self.state.slot(engram, slot)))
     }
 
     /// The formulas of the Engrams, on their own numbers and of a custom shape, that gave nothing when

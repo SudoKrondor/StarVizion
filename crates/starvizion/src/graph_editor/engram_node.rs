@@ -5,6 +5,9 @@
 //!
 //! egui-snarl draws the node's one output; that draws all of this.
 
+use std::fmt::Debug;
+use std::hash::Hash;
+
 use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use egui_snarl::{OutPinId, Snarl};
 use starvizion_model::{Engram, Graph, Item, Library, NodeId, NodeKind, Section};
@@ -104,7 +107,7 @@ impl Viewer<'_> {
             .small()
             .strong();
         ui.separator();
-        let line = fold_line(ui, section_id(self.vizlet, node, section), open, title);
+        let line = fold_line(ui, section_id(self.drawn_in, node, section), open, title);
         if line.clicked() {
             let result = self.graph.toggle_section(node, section);
             self.edits.merge(Edits::from_result(result));
@@ -181,8 +184,8 @@ pub(super) fn title(section: Section) -> &'static str {
 }
 
 /// The id of a section's title on the node `node` of `vizlet`.
-pub fn section_id(vizlet: starvizion_model::VizletId, node: NodeId, section: Section) -> egui::Id {
-    egui::Id::unique(("section", vizlet, node, section))
+pub fn section_id(drawn_in: impl Hash + Debug, node: NodeId, section: Section) -> egui::Id {
+    egui::Id::unique(("section", drawn_in, node, section))
 }
 
 #[cfg(test)]

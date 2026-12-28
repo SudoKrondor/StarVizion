@@ -1,8 +1,8 @@
-//! What a tab of the Editor can hold, and what belongs beside it: a Vizlet's graph, or an Engram's
-//! editor (D59, D61; `docs/ui-layout.md`, The 0.5 Layout). The Synapse's editor comes later.
+//! What a tab of the Editor can hold, and what belongs beside it: a Vizlet's graph, an Engram's
+//! editor or a Synapse's (D59, D61; `docs/ui-layout.md`, The 0.5 Layout).
 
 use serde::{Deserialize, Serialize};
-use starvizion_model::{EngramId, Graph, NodeKind, VizletId};
+use starvizion_model::{EngramId, Graph, NodeId, NodeKind, SynapseId, VizletId};
 
 /// One tab.
 ///
@@ -15,6 +15,11 @@ pub enum EditorTab {
     Vizlet(VizletId),
     /// The editor of an Engram on that Vizlet's graph (Refactor 23a).
     Engram { vizlet: VizletId, engram: EngramId },
+    /// The editor of a Synapse on that Vizlet's graph (Refactor 25a).
+    Synapse {
+        vizlet: VizletId,
+        synapse: SynapseId,
+    },
 }
 
 /// What the left pane shows.
@@ -24,13 +29,17 @@ pub enum LeftPane {
     InputSources,
     /// The shapes an Engram can draw, with Input sources folded above them.
     Shapes,
+    /// What is plugged into a Synapse, with Input sources folded above it.
+    Attached,
 }
 
 impl EditorTab {
     /// The Vizlet it is of, or that what it edits belongs to: it closes with that Vizlet's tab.
     pub fn vizlet(self) -> VizletId {
         match self {
-            EditorTab::Vizlet(id) | EditorTab::Engram { vizlet: id, .. } => id,
+            EditorTab::Vizlet(id)
+            | EditorTab::Engram { vizlet: id, .. }
+            | EditorTab::Synapse { vizlet: id, .. } => id,
         }
     }
 
@@ -39,14 +48,14 @@ impl EditorTab {
     pub fn graph(self) -> Option<VizletId> {
         match self {
             EditorTab::Vizlet(id) => Some(id),
-            EditorTab::Engram { .. } => None,
+            EditorTab::Engram { .. } | EditorTab::Synapse { .. } => None,
         }
     }
 
     /// The Engram it edits, if it is an Engram's editor.
     pub fn engram(self) -> Option<EngramId> {
         match self {
-            EditorTab::Vizlet(_) => None,
+            EditorTab::Vizlet(_) | EditorTab::Synapse { .. } => None,
             EditorTab::Engram { engram, .. } => Some(engram),
         }
     }
@@ -55,19 +64,25 @@ impl EditorTab {
         match self {
             EditorTab::Vizlet(_) => LeftPane::InputSources,
             EditorTab::Engram { .. } => LeftPane::Shapes,
+            EditorTab::Synapse { .. } => LeftPane::Attached,
         }
     }
 
-    /// Whether what it edits is still on `graph`, its Vizlet's: an Engram taken off the graph, or
-    /// undone away, takes its tab with it.
+    /// Whether what it edits is still on `graph`, its Vizlet's: an Engram or a Synapse taken off the
+    /// graph, or undone away, takes its tab with it.
     pub fn is_on(self, graph: &Graph) -> bool {
-        let Some(engram) = self.engram() else {
-            return true;
+        self.graph().is_some() || self.node_on(graph).is_some()
+    }
+
+    /// The node on `graph` of what it edits; `None` for a Vizlet's own tab.
+    pub fn node_on(self, graph: &Graph) -> Option<NodeId> {
+        let kind = match self {
+            EditorTab::Vizlet(_) => return None,
+            EditorTab::Engram { engram, .. } => NodeKind::Engram(engram),
+            EditorTab::Synapse { synapse, .. } => NodeKind::Synapse(synapse),
         };
-        graph
-            .nodes()
-            .iter()
-            .any(|node| node.kind == NodeKind::Engram(engram))
+        let mut nodes = graph.nodes().iter();
+        nodes.find(|node| node.kind == kind).map(|node| node.id)
     }
 }
 
@@ -76,13 +91,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_vizlets_tab_is_saved_as_its_id_alone_and_an_engrams_as_both_ids() {
+    fn a_vizlets_tab_is_saved_as_its_id_alone_and_an_editors_as_both_ids() {
         let vizlet = VizletId::generate();
         let engram = EngramId::generate();
         let saved = serde_json::to_string(&EditorTab::Vizlet(vizlet)).unwrap();
         assert_eq!(saved, format!("\"{vizlet}\""));
 
         let tab = EditorTab::Engram { vizlet, engram };
+        let saved = serde_json::to_string(&tab).unwrap();
+        assert_eq!(serde_json::from_str::<EditorTab>(&saved).unwrap(), tab);
+        let synapse = SynapseId::generate();
+        let tab = EditorTab::Synapse { vizlet, synapse };
         let saved = serde_json::to_string(&tab).unwrap();
         assert_eq!(serde_json::from_str::<EditorTab>(&saved).unwrap(), tab);
         let older = format!("\"{vizlet}\"");

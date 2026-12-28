@@ -750,6 +750,7 @@ impl StarVizionApp {
             .runtime
             .update(shown, &self.library, readings, now, tick);
         let redrawn = self.windows.update(context, &self.library, &self.runtime);
+        let evaluated = evaluated + self.graph_editor.take_evaluated();
         self.evaluations.add(evaluated, now);
         self.redraws.add(redrawn, now);
         if self.runtime.ticks(plugins) {
@@ -917,6 +918,20 @@ impl StarVizionApp {
                 ui.separator();
                 let (library, fonts) = (&mut self.library, &self.fonts);
                 changed.extend(self.graph_editor.shapes(ui, library, fonts));
+            }
+            EditorPart::Left(LeftPane::Attached) => {
+                if input_sources::line_above_shapes(ui, &mut self.input_sources) {
+                    let sources = (&self.names, &self.signals, &mut self.youtube);
+                    input_sources(ui, &mut self.input_sources, sources, input_error);
+                }
+                ui.separator();
+                let of_devices = (&self.signals, &mut self.names);
+                let fonts = &self.fonts;
+                let youtube = self.youtube.plugin();
+                let list: [&dyn Plugin; 1] = [&youtube];
+                let parts = (&**fonts, Plugins::new(&list), &self.runtime);
+                let library = &mut self.library;
+                changed.extend(self.graph_editor.attached(ui, library, of_devices, parts));
             }
             EditorPart::Left(LeftPane::InputSources) => {
                 let sources = (&self.names, &self.signals, &mut self.youtube);
@@ -1410,13 +1425,13 @@ mod tests {
     use eframe::App as _;
     use eframe::egui::{Event, Id, PointerButton, Pos2, RawInput, Rect, Shape, pos2, vec2};
     use starvizion_model::{
-        Engram, EngramId, GraphPosition, NodeKind, Preset, Rgba, Saved, SavedKind,
+        Engram, EngramId, GraphPosition, NodeId, NodeKind, Preset, Rgba, Saved, SavedKind,
     };
 
     use super::*;
     use crate::editor_tab::EditorTab;
     use crate::engram_rows::{self, Place};
-    use crate::graph_editor::{engram_editor, grip_id};
+    use crate::graph_editor::{engram_editor, grip_id, synapse_editor, synapse_preview};
     use crate::graph_view::Source;
     use crate::library_panel::PanelAction;
     use crate::settings_file::tests::Folder;
@@ -2159,7 +2174,9 @@ mod tests {
         library.insert_neuronode(neuronode);
         let layer = vizlet.graph.add_node(layer_id, at, library).unwrap();
         let end = |node, port| Endpoint { node, port };
-        for name in ["First", "Second"] {
+        // WHY: apart, as which of two nodes on one another is in front is not always the same.
+        for (name, x) in [("First", 600.0), ("Second", 1200.0)] {
+            let at = GraphPosition { x, y: 600.0 };
             let mut synapse = Synapse::new(name);
             synapse.add_object();
             let object = Port::Pin(synapse.objects()[0]);
@@ -2254,6 +2271,141 @@ mod tests {
         let layout = bench.app.graph_editor.layout();
         let open = layout.iter_all_tabs().filter(|(_, open)| **open == tab);
         assert_eq!(open.count(), 1, "Edit again goes to the open tab");
+    }
+
+    /// One of two Synapses, opened in its editor with Edit. Returns the Vizlet, the Engram in both, and
+    /// the Synapse's node.
+    fn a_synapse_in_its_tab(bench: &mut Bench) -> (VizletId, EngramId, NodeId) {
+        let (id, engram) = an_engram_through_two_synapses(bench);
+        bench.click("Fit all");
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let edits = bench.texts.iter().filter(|(text, _)| text == "Edit");
+        let lowest = edits.max_by(|a, b| a.1.y.total_cmp(&b.1.y)).unwrap().1;
+        click_at(bench, lowest);
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        let tab = bench.app.graph_editor.focused_tab().unwrap();
+        assert!(matches!(tab, EditorTab::Synapse { .. }), "{tab:?}");
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        (id, engram, tab.node_on(graph).unwrap())
+    }
+
+    #[test]
+    fn a_synapses_tab_shows_what_is_attached_its_node_and_its_preview() {
+        let mut bench = Bench::new("synapse-editor");
+        let (id, engram, node) = a_synapse_in_its_tab(&mut bench);
+        for shown in [
+            "ENGRAMS",
+            "SIGNALS",
+            "Synapse properties",
+            "PREVIEW",
+            "WHAT IT DRAWS",
+        ] {
+            assert!(bench.has_text(shown), "{shown} in {:?}", bench.texts);
+        }
+        assert!(!bench.has_text("SYNAPSES"), "none is plugged into it");
+
+        let picture = |bench: &Bench| bench.app.runtime.picture(id).unwrap().clone();
+        let before = picture(&bench);
+        let own_size = bench.app.library.vizlet(id).unwrap().window.size;
+        let editor = synapse_editor::editor_id(id, node);
+        let width = on_screen(&bench, synapse_preview::side_id(editor, "W"));
+        // WHY: left of the middle, which is close to the arrows.
+        click_at(&mut bench, width - vec2(12.0, 0.0));
+        bench.press(Modifiers::COMMAND, Key::A);
+        bench.frame(vec![Event::Text("1000".to_owned())]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.frame(Vec::new());
+        assert!(bench.has_text("1000"), "the node here says it too");
+        let now = &bench.app.library.vizlet(id).unwrap().window;
+        assert_eq!(now.size, own_size, "the Vizlet keeps its own");
+        assert_eq!(picture(&bench), before);
+
+        bench.click("Close up");
+        bench.click("In the Vizlet window");
+        let tile = on_screen(&bench, synapse_editor::tile_id(editor, "New Circle"));
+        click_at(&mut bench, tile);
+        bench.click("Edit");
+        let engrams = EditorTab::Engram { vizlet: id, engram };
+        assert_eq!(bench.app.graph_editor.focused_tab(), Some(engrams));
+    }
+
+    #[test]
+    fn a_setting_changed_under_the_tiles_changes_the_engram_and_a_row_shows_its_value_now() {
+        let mut bench = Bench::new("synapse-settings");
+        let (id, engram, node) = a_synapse_in_its_tab(&mut bench);
+        let editor = synapse_editor::editor_id(id, node);
+        let tile = on_screen(&bench, synapse_editor::tile_id(editor, "New Circle"));
+        click_at(&mut bench, tile);
+        let now = |bench: &Bench| bench.app.library.engram(engram).unwrap().clone();
+        let width = engram_rows::number_id(&now(&bench), Place::Panel, "Width");
+        let width = on_screen(&bench, width) - vec2(12.0, 0.0);
+        click_at(&mut bench, width);
+        bench.press(Modifiers::COMMAND, Key::A);
+        bench.frame(vec![Event::Text("70".to_owned())]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        let engram_now = now(&bench);
+        let setting = engram_now.setting("Width").unwrap();
+        assert_eq!(setting, starvizion_model::SettingValue::Number(70.0));
+
+        let mut brighter = now(&bench);
+        brighter.look.glow = 0.75;
+        bench.app.library.insert_engram(brighter.clone());
+        bench
+            .app
+            .library_changed(vec![Item::Engram(brighter)], By::User);
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
+        let shown = bench.texts.iter().filter(|(text, _)| text == "0.75");
+        // WHY: the node's value under the tiles, the same on the Glow row, and that row's value now.
+        assert_eq!(shown.count(), 3);
+    }
+
+    #[test]
+    fn the_cross_on_a_tile_unplugs_from_this_synapse_and_undo_plugs_it_in_again() {
+        let mut bench = Bench::new("synapse-tiles");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let tab = bench.app.graph_editor.focused_tab();
+        let wires = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            graph.wires().len()
+        };
+        assert_eq!(wires(&bench), 4);
+        let editor = synapse_editor::editor_id(id, node);
+        let tile = synapse_editor::tile_id(editor, "New Circle");
+        let close = on_screen(&bench, tile.with("unplug"));
+        click_at(&mut bench, close);
+        // WHY: a Synapse with nothing left to draw loses its Draw wire too, as with × on its node.
+        assert_eq!(wires(&bench), 2, "the other Synapse keeps both of its own");
+        assert!(bench.has_text("None yet"));
+
+        bench.undo();
+        assert_eq!(wires(&bench), 4);
+        assert_eq!(bench.app.graph_editor.focused_tab(), tab);
+    }
+
+    #[test]
+    fn a_synapses_tab_goes_with_the_synapse_and_its_preview_rests_when_nothing_changes() {
+        let mut bench = Bench::new("synapse-gone");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        bench.app.switch(id, false);
+        bench.frame(Vec::new());
+        bench.app.graph_editor.take_evaluated();
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+            assert_eq!(bench.app.graph_editor.take_evaluated(), 0);
+        }
+
+        let mut vizlet = bench.app.library.vizlet(id).unwrap().clone();
+        vizlet.graph.remove_node(node).unwrap();
+        bench.app.vizlet_changed(vizlet, By::User);
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
+        let tab = bench.app.graph_editor.focused_tab();
+        assert_eq!(tab, Some(EditorTab::Vizlet(id)));
     }
 
     /// Where the handle of the point at `index` of `engram` is in its tab's preview.

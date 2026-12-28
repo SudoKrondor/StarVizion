@@ -2,12 +2,15 @@
 //! plugged straight in and each word for copies, which are dragged into the Multiplier box or
 //! double-clicked, the box, and what it gives.
 
+use std::fmt::Debug;
+use std::hash::Hash;
+
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditOutput;
 use eframe::egui::{
     self, Align, FontSelection, Id, Key, Layout, RichText, ScrollArea, TextBuffer, TextEdit, Ui,
 };
-use starvizion_model::{NodeId, ValueType, VizletId};
+use starvizion_model::{NodeId, ValueType};
 
 use super::canvas_row::piece_button;
 use super::{Edits, Viewer, synapse_at};
@@ -52,13 +55,13 @@ enum CopyPiece {
 }
 
 /// The id of the button `label` of the Synapse at `model`.
-fn button_id(vizlet: VizletId, model: NodeId, label: &str) -> Id {
-    Id::unique(("copies_button", vizlet, model, label))
+fn button_id(drawn_in: impl Hash + Debug, model: NodeId, label: &str) -> Id {
+    Id::unique(("copies_button", drawn_in, model, label))
 }
 
 /// The id of the Multiplier box of the Synapse at `model`.
-fn box_id(vizlet: VizletId, model: NodeId) -> Id {
-    Id::unique(("multiplier_box", vizlet, model))
+fn box_id(drawn_in: impl Hash + Debug, model: NodeId) -> Id {
+    Id::unique(("multiplier_box", drawn_in, model))
 }
 
 /// The switch of Copies, under `id`. Returns whether it was clicked.
@@ -146,7 +149,7 @@ impl Viewer<'_> {
             ui.add_space(NIB_SIZE);
             ui.label(RichText::new(COPIES).small().strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let id = Id::unique(("copies_switch", self.vizlet, model));
+                let id = Id::unique(("copies_switch", self.drawn_in, model));
                 if switch(ui, id, copies.on) {
                     self.edit_synapse(model, |synapse| synapse.copies.on = !copies.on);
                 }
@@ -196,7 +199,7 @@ impl Viewer<'_> {
         tip: &str,
         names: &[String],
     ) {
-        let id = button_id(self.vizlet, model, label);
+        let id = button_id(self.drawn_in, model, label);
         let widest = self.body_width - 2.0 * NIB_SIZE;
         let response = piece_button(ui, id, (label, nib), widest)
             .on_hover_text(format!("{tip}\nOr double-click to add it."));
@@ -206,7 +209,7 @@ impl Viewer<'_> {
             nib,
         };
         if response.double_clicked() {
-            let field = box_id(self.vizlet, model);
+            let field = box_id(self.drawn_in, model);
             let state = TextEdit::load_state(ui.ctx(), field);
             let at = state.and_then(|state| state.cursor.char_range());
             self.put_in_box(ui, model, &dragged, at.map(|at| at.primary.index.0), names);
@@ -218,7 +221,7 @@ impl Viewer<'_> {
     /// The box, which takes a button let go on it.
     fn copies_text(&mut self, ui: &mut Ui, model: NodeId, mut text: String, names: &[String]) {
         let before = text.clone();
-        let output = text_box(ui, box_id(self.vizlet, model), &mut text);
+        let output = text_box(ui, box_id(self.drawn_in, model), &mut text);
         if text != before {
             self.edit_synapse(model, |synapse| synapse.copies.text = text);
         }
@@ -260,7 +263,7 @@ impl Viewer<'_> {
         match put {
             Ok((text, selected)) => {
                 self.edit_synapse(model, |synapse| synapse.copies.text = text);
-                let field = box_id(self.vizlet, model);
+                let field = box_id(self.drawn_in, model);
                 select(ui, field, selected);
                 ui.memory_mut(|memory| memory.request_focus(field));
             }

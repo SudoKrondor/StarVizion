@@ -58,18 +58,24 @@ impl Viewer<'_> {
         let Source::Node(model) = shown.source else {
             return;
         };
-        let double = ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
-        let pointer = ui.input(|input| input.pointer.interact_pos());
-        let on_bar = pointer.is_some_and(|at| bar.contains(self.to_screen.inverse() * at));
-        // WHY: only a click egui gave the node's frame: the name, the piece and the buttons on the
-        // bar take their own. egui-snarl gives the frame this id, under the graph's.
-        let frame = self.graph_id.with(("snarl-node", node)).with("frame");
-        let on_frame = ui
-            .ctx()
-            .interaction_snapshot(|seen| seen.clicked == Some(frame));
-        if double && on_bar && on_frame {
+        if self
+            .double_clicked(ui, node)
+            .is_some_and(|at| bar.contains(at))
+        {
             self.toggle_collapsed(ui, model);
         }
+    }
+
+    /// Where on `node`, in graph space, a double-click landed that nothing on the node took.
+    pub(super) fn double_clicked(&self, ui: &Ui, node: SnarlId) -> Option<Pos2> {
+        let double = ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
+        // WHY: only a click egui gave the node's frame: the name, the piece, the boxes and the
+        // buttons take their own. egui-snarl gives the frame this id, under the graph's.
+        let frame = self.graph_id.with(("snarl-node", node)).with("frame");
+        let on_frame = (ui.ctx()).interaction_snapshot(|seen| seen.clicked == Some(frame));
+        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let at = pointer.filter(|_| double && on_frame)?;
+        Some(self.to_screen.inverse() * at)
     }
 
     /// Keeps where the frame of `node` was drawn, `rect` in graph space, from the node's corner: a

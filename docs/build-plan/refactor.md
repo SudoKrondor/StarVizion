@@ -209,6 +209,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/gradient.rs`, `glia.rs`, `database/upgrades/0024__gradient_in_synapse.sql` | `GradientProperty`: each part by its name in formulas; a stop's lasting number (`StopAt::Middle`); `FIELD_GRADIENT`, the one switch; `is_glia_property`, `Glia::properties` | 17c |
 | `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `FieldKind::Gradient`; `glia_gradient`: the Glia's gradient with what the Synapse drives | 17c |
 | `crates/starvizion/src/synapse_rows.rs`, `gradient_bar.rs`, `graph_editor/synapse_node.rs` | `gradient_on` and `set_on_bar`; `Editing`, what a bar lets the user change; the group GRADIENT on a Synapse, which folds | 17c |
+| `crates/starvizion/src/graph_editor/synapse_editor.rs`, `synapse_preview.rs`, `editor_tab.rs` | `SynapseEditor`: the tab, its tiles, its node and live values; `Preview`; `EditorTab::Synapse`, `LeftPane::Attached` | 25a |
+| `crates/starvizion/src/runtime.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `Runtime::preview`: one Synapse and what feeds it, in a `Runtime` of its own; `Runtime::row`, `RowNow`; `extent`, for Close up | 25a |
 
 ## Open questions
 
@@ -218,7 +220,7 @@ Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.
 
 ## The order
 
-**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is two sessions.
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions: 25a, 25b and 25c.
 
 The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
 
@@ -235,8 +237,8 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 9 | 13a, then 13b Plugin node | 7a Outline, 7b list settings, 7c colour picker | 11 Kinesis effects, first |
 | 10 | 15 Glia | 23a to 23e Engram editor | 12 Kinesis effects, second |
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
-| 12 | 14 Plugin items | 25 Synapse editor, first half | 18 Glow and blur |
-| 13 | 21 Chat history | 25 Synapse editor, second half | 19 Blend modes and the rest |
+| 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18 Glow and blur |
+| 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it | 19 Blend modes and the rest |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -257,6 +259,25 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 25a built. Slice 25 was too big for two sessions, so Krondor approved splitting it in three, and approved the
+  sources and five picks. fmt, clippy and all tests pass. Nobody has looked at it on a screen. The database is not changed.
+  - Decided: "How the Synapse editor is built, first part" under [D76](../DECISIONS.md#d76-starcalc-in-both-editors), all **(ours)** for Alan to change;
+    `ui-layout.md` follows it.
+  - "Done when", by tests: the tiles, W, and the window left as it was (`app.rs`: `a_synapses_tab_shows_…`,
+    `the_cross_on_a_tile_…`; `runtime.rs`: `a_preview_runs_beside_the_window_…`).
+  - **Other than planned:** the settings under the tiles are Selected Node's own (`Place::Panel`), as that pane never shows beside
+    an editor's tab. A node too narrow for Edit leaves the button out, so that it can still be made as narrow as before.
+  - **Unplugging the last Engram also takes the Synapse's Draw wire off,** from a tile as from the node; that was so already.
+  - **For slice 25b:** three things to decide with Krondor. Taking away a line whose Signal is on the row: `set_row_formula` gives the
+    Signal's formula back, so perhaps unplug it when the text loses the cursor. The order of the lines is not saved. A line dropped
+    in but not changed keeps following the node (Alan, 1.6).
+  - **Also for 25b, to build:** gaps to fill in after an inserted function, and StarCalc's list of all functions a Synapse can use. A property
+    whose In Synapse switch is off needs an error that says to switch it on.
+  - **For slice 25c:** `DraggedInput` in the left pane has only a device or a plugin, so dragging a single Signal is to build.
+    `InputSourcesState` has one fold for both editors' line.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the live values with a stick; `smooth()` in the window while the
+    preview is open; Close up with something that moves; the pane's tiles in each theme; Edit and the double-click at several zooms.
 
 - 2026-12-27, slice 17c built. Krondor approved the sources and seven picks. fmt, clippy and all tests pass. Nobody has looked at it on a
   screen.
@@ -1987,13 +2008,30 @@ says which of it is its own.*
 **Ask Alan first** (in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`, under "Still open"): what sets the cells of a Pixels grid, and what a polar Fill grid does in a window that is not square.
 **Depends on:** 6, 23a, 23b.
 
-#### 25. Synapse editor: **next** (the first of its two sessions; 24 waits for Alan)
+#### 25. Synapse editor
 
-**Produces:** the editor in 1.6, in a tab opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24), with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
+*Split in three (Krondor, 2026-12-27).* The editor in 1.6, for all three:
+
 **Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.
 **Must keep working:** Variables keep their order, and each can use the ones above it. Errors show where they are typed. A formula with an error keeps the last good value in the Vizlet.
-**Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, the StarCalc area and its pieces are there on a Synapse with nothing plugged in, the preview's window can be made tall or wide, Try it never changes the real Signals, the left pane lists what is attached and nothing else, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.
 **Depends on:** 3a, 7, 9, 13, 15, 20, 23, 26.
+
+#### 25a. The tab, live values and the preview: **built** 2026-12-27, to be checked by hand
+
+**Produces:** the editor's tab, opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24); the left pane with what is attached; the node with a live value on every row; the preview with its own W and H.
+**Done when:** the left pane lists what is attached and nothing else, the preview's window can be made tall or wide, and an open preview changes nothing in the Vizlet's window.
+
+#### 25b. The Synapse's StarCalc text: **next**
+
+**Produces:** the StarCalc tab, using slice 23's StarCalc area with a Synapse's pieces: one text for the whole Synapse, a `Name = formula` line for each property, Variables and copies in the same text, the result of each line.
+**Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, and the StarCalc area and its pieces are there on a Synapse with nothing plugged in.
+**Depends on:** 25a.
+
+#### 25c. All formulas, Try it, and Signals from Input sources: todo
+
+**Produces:** the All formulas tab, Try it, and dragging a Signal from the folded Input sources onto a row.
+**Done when:** Try it never changes the real Signals, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.
+**Depends on:** 25b.
 
 #### 26. Editor layout: **done** 2026-12-25, to be checked on Windows
 

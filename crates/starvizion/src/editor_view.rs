@@ -99,6 +99,7 @@ fn left_pane(
     let title = match pane {
         LeftPane::InputSources => "Input sources",
         LeftPane::Shapes => "Shapes",
+        LeftPane::Attached => "Attached",
     };
     if shell.left_folded {
         shell.left_folded = !strip(ui, Side::Left, title);

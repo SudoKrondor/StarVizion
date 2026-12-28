@@ -37,7 +37,7 @@ use crate::theme;
 use crate::{glia_rows, kinesis_rows};
 
 /// The narrowest the draw piece in the title bar gets, its name cut short.
-const SMALLEST_PIECE: f32 = 56.0;
+pub(super) const SMALLEST_PIECE: f32 = 56.0;
 /// How tall a property row is (D48).
 const ROW_HEIGHT: f32 = 34.0;
 /// How tall the line of a second or later Signal on a row is, and how far in its chip starts.
@@ -161,13 +161,14 @@ impl Viewer<'_> {
     /// The draw piece in a drawing Synapse's title bar, at its right end: dragged by its name it
     /// takes the drawing, clicked it renames the Synapse. A collapsed node has its own piece there.
     ///
-    /// Also notes how wide the title bar needs to be, from its left at `left`.
+    /// Also notes how wide the title bar needs to be, from its left at `left`, without the `button` on
+    /// it, which a narrow node leaves out.
     pub(super) fn draw_piece(
         &mut self,
         ui: &mut Ui,
         snarl: &Snarl<GraphNode>,
         node: SnarlId,
-        left: f32,
+        (left, button): (f32, f32),
     ) {
         let shown = &snarl[node];
         let Source::Node(model) = shown.source else {
@@ -175,7 +176,7 @@ impl Viewer<'_> {
         };
         let used = ui.cursor().min.x - left;
         let index = collapse::header_piece(shown, self.is_collapsed(shown));
-        let needed = used + index.map_or(0.0, |_| SMALLEST_PIECE);
+        let needed = used - button + index.map_or(0.0, |_| SMALLEST_PIECE);
         self.title_needs(ui, shown.source, needed);
         let Some(index) = index else {
             return;
@@ -371,7 +372,7 @@ impl Viewer<'_> {
     /// it. "Filled only" never hides it, and nothing plugs into it.
     fn size_row(&mut self, ui: &mut Ui, model: NodeId, view: &SynapseView, size: &SizeRow) {
         let (rect, _) = ui.allocate_exact_size(vec2(self.body_width, ROW_HEIGHT), Sense::hover());
-        let id = Id::unique(("vizlet_size", self.vizlet, model, size.name));
+        let id = Id::unique(("vizlet_size", self.drawn_in, model, size.name));
         let row = ui.interact(rect, id.with("row"), Sense::hover());
         let fill = ui.visuals().faint_bg_color;
         let used = !size.used_by.is_empty();
@@ -437,7 +438,7 @@ impl Viewer<'_> {
              to show every row.",
         );
         // WHY: where the button is, for a test to click it; nothing else reads it.
-        let place = Id::unique(("filled_only", self.vizlet, model));
+        let place = Id::unique(("filled_only", self.drawn_in, model));
         ui.data_mut(|data| data.insert_temp(place, response.rect));
         if response.clicked() {
             let wanted = match current {
@@ -500,7 +501,7 @@ impl Viewer<'_> {
     /// A Signal or a value let go on the folded title at `line`: the group opens, and says to drop it on
     /// a row.
     fn open_for_a_drop(&mut self, ui: &Ui, model: NodeId, line: Rect) {
-        let id = section_id(self.vizlet, model, Section::Gradient).with("drop");
+        let id = section_id(self.drawn_in, model, Section::Gradient).with("drop");
         let over = ui.interact(line, id, Sense::hover());
         let is_value = egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
             .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)));
@@ -718,6 +719,7 @@ impl Viewer<'_> {
                     synapse_rows::set_picked(synapse, row, picked);
                 });
             }
+            self.live_value(ui, model, row);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 self.row_button(ui, model, row);
                 if let Some(only) = &row.only {
@@ -819,7 +821,7 @@ impl Viewer<'_> {
 
     /// The id of `what` on the row driving `field` of the Synapse at `model`.
     pub(super) fn row_id(&self, what: &str, model: NodeId, field: &str) -> Id {
-        Id::unique((what, self.vizlet, model, field))
+        Id::unique((what, self.drawn_in, model, field))
     }
 
     /// What a row without a Signal shows: the value of its Kinesis or Glia (a number, the shadow's
@@ -1132,13 +1134,18 @@ fn chip(ui: &mut Ui, id: Id, plugged: &Plugged) -> (Response, Response) {
 /// How much of a row the × after a removable input takes: the small button, and the space
 /// before it.
 pub(super) fn remove_width(ui: &Ui) -> f32 {
+    button_width(ui, "×")
+}
+
+/// How wide a button that says `label` is, with the space beside it.
+pub(super) fn button_width(ui: &Ui, label: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let cross = ui
+    let words = ui
         .painter()
-        .layout_no_wrap("×".to_owned(), font, Color32::PLACEHOLDER)
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER)
         .size()
         .x;
-    cross + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
+    words + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
 }
 
 /// A round bevelled button (Mockup E): light, with a dark ring, raised; `pressed` fills it dark.

@@ -32,11 +32,14 @@ pub mod plugin_node;
 pub mod point_handles;
 mod second_one;
 mod stack;
+pub mod synapse_editor;
 mod synapse_node;
+pub mod synapse_preview;
 mod window_controls;
 mod wires;
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -88,6 +91,7 @@ use node_resize::Resizing;
 pub use node_resize::grip_id;
 use second_one::SecondOne;
 use stack::Stack;
+use synapse_editor::SynapseEditor;
 use synapse_node::{Side, SynapseUi};
 pub use synapse_node::{committed_text, units_button};
 use wires::{Flow, Signal, WireStart};
@@ -120,6 +124,10 @@ pub struct GraphEditor {
     pub moving_dashes: bool,
     /// What the tab of each Engram open in its editor keeps between frames.
     engram_editors: HashMap<EngramId, EngramEditor>,
+    /// What the tab of each Synapse open in its editor keeps between frames.
+    synapse_editors: HashMap<EditorTab, SynapseEditor>,
+    /// How many Synapses the previews evaluated since the app last asked.
+    evaluated: u32,
     /// The tiles of the shapes pane, drawn the first time they are shown.
     shape_tiles: Option<Vec<(Group, Tile)>>,
 }
@@ -233,6 +241,8 @@ impl Default for GraphEditor {
             panel_name: None,
             moving_dashes: true,
             engram_editors: HashMap::new(),
+            synapse_editors: HashMap::new(),
+            evaluated: 0,
             shape_tiles: None,
         }
     }
@@ -412,9 +422,7 @@ impl GraphEditor {
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
             }
-            if let Some(engram) = edits.open_engram.take() {
-                self.open_engram(id, engram);
-            }
+            self.open_editors(id, &mut edits);
             changed.extend(self.take_edits(id, edits, library));
             let Some(index) = self.document_index(id) else {
                 continue;
@@ -469,17 +477,31 @@ impl GraphEditor {
             .collect();
         self.engram_editors
             .retain(|engram, _| open.contains(engram));
+        let open: HashSet<EditorTab> = self.dock.iter_all_tabs().map(|(_, tab)| *tab).collect();
+        self.synapse_editors.retain(|tab, _| open.contains(tab));
     }
 
-    /// Opens an Engram of a Vizlet in its editor, in a tab just after the Vizlet's, or brings its
-    /// tab forward if it is open (D59).
+    /// Opens the editors that `edits`, done to a Vizlet's graph, ask for.
+    fn open_editors(&mut self, vizlet: VizletId, edits: &mut Edits) {
+        if let Some(engram) = edits.open_engram.take() {
+            self.open_engram(vizlet, engram);
+        }
+        if let Some(synapse) = edits.open_synapse.take() {
+            self.open_beside(EditorTab::Synapse { vizlet, synapse });
+        }
+    }
+
     fn open_engram(&mut self, vizlet: VizletId, engram: EngramId) {
+        self.open_beside(EditorTab::Engram { vizlet, engram });
+    }
+
+    /// Opens an editor's tab just after that of its Vizlet, or brings it forward if it is open (D59).
+    fn open_beside(&mut self, tab: EditorTab) {
         self.dock_touched = true;
-        let tab = EditorTab::Engram { vizlet, engram };
         if self.focus(tab) {
             return;
         }
-        let Some(beside) = self.dock.find_tab(&EditorTab::Vizlet(vizlet)) else {
+        let Some(beside) = self.dock.find_tab(&EditorTab::Vizlet(tab.vizlet())) else {
             return;
         };
         let leaf = self.dock.leaf_mut(beside.node_path());
@@ -507,6 +529,61 @@ impl GraphEditor {
         engram.apply_preset(preset);
         let graph = &self.documents[index].vizlet.graph;
         engram_node::engram_changed(graph, library, &before, engram)
+    }
+
+    /// What is attached to the Synapse whose tab is in focus: a tile for each, and the settings of the
+    /// one picked. Returns what changed, to be saved.
+    pub fn attached(
+        &mut self,
+        ui: &mut Ui,
+        library: &mut Library,
+        (signals, names): (&SignalTable, &mut DeviceNames),
+        (fonts, plugins, runtime): (&SystemFonts, Plugins, &Runtime),
+    ) -> Vec<Item> {
+        let Some(tab @ EditorTab::Synapse { vizlet, .. }) = self.focused_tab() else {
+            return Vec::new();
+        };
+        let Some(index) = self.document_index(vizlet) else {
+            return Vec::new();
+        };
+        let document = &mut self.documents[index];
+        let Some(node) = tab.node_on(&document.vizlet.graph) else {
+            return Vec::new();
+        };
+        let editor = self.synapse_editors.entry(tab).or_default();
+        let mut edits = Edits::default();
+        let mut settings = Vec::new();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let devices = Devices {
+                names: &*names,
+                table: signals,
+                on_graph: &[],
+            };
+            let parts = (devices, fonts, plugins, runtime);
+            edits = editor.attached(ui, (document, node), library, parts);
+            let Some(picked) = editor.picked_on(&document.vizlet.graph) else {
+                return;
+            };
+            let check = (&mut self.synapse_check, &mut document.synapse_ui);
+            let panel = (signals, &mut *names, fonts);
+            let on = (&document.vizlet, picked);
+            let changed = ui.push_id(picked, |ui| {
+                edit_node(ui, on, library, panel, (check, plugins))
+            });
+            if let Some(item) = changed.inner {
+                settings = document.keep_settings(item, library);
+                ui.ctx().request_repaint();
+            }
+        });
+        self.open_editors(vizlet, &mut edits);
+        let mut changed = self.take_edits(vizlet, edits, library);
+        changed.extend(settings);
+        changed
+    }
+
+    /// How many Synapses the editors' previews evaluated since the last call.
+    pub fn take_evaluated(&mut self) -> u32 {
+        std::mem::take(&mut self.evaluated)
     }
 
     /// Closes the tabs `keep` says no to.
@@ -571,6 +648,8 @@ impl GraphEditor {
             edits: Vec::new(),
             rename: None,
             engram_editors: &mut self.engram_editors,
+            synapse_editors: &mut self.synapse_editors,
+            evaluated: &mut self.evaluated,
         };
         DockArea::new(&mut self.dock)
             .id(Id::unique("vizlet_tabs"))
@@ -689,63 +768,7 @@ impl GraphEditor {
         let Some(item) = changed else {
             return edits;
         };
-        if let Item::Vizlet(after) = &item {
-            document.vizlet = after.clone();
-            library.insert_vizlet(after.clone());
-            edits.items.push(item);
-            return edits;
-        }
-        if let Item::Synapse(after) = &item {
-            let before = library
-                .synapse(after.id())
-                .expect("an edited Synapse came from the library");
-            if document.remove_pin_wires(after.id(), &node_panel::removed_ports(before, after)) {
-                library.insert_vizlet(document.vizlet.clone());
-                edits.items.push(Item::Vizlet(document.vizlet.clone()));
-            }
-        }
-        let engram_before = match &item {
-            Item::Engram(after) => library.engram(after.id()).cloned(),
-            _ => None,
-        };
-        let kinesis_before = match &item {
-            Item::Kinesis(after) => library.kinesis(after.id()).cloned(),
-            _ => None,
-        };
-        if let (Some(before), Item::Kinesis(after)) = (kinesis_before, &item) {
-            let size = synapse_rows::vizlet_size(document.vizlet.window.size);
-            let graph = &document.vizlet.graph;
-            let changed = kinesis_node::save_kinesis(graph, library, &before, after.clone(), size);
-            edits.items.extend(changed);
-        } else {
-            insert_item(library, item.clone());
-            edits.items.push(item);
-        }
-        if let Some(before) = engram_before {
-            let graph = &document.vizlet.graph;
-            let cleared = synapse_rows::clear_canvas_on_shape_change(graph, library, &before);
-            edits.items.extend(cleared.into_iter().map(Item::Synapse));
-        }
-        // WHY: an Engram input removed here takes its rows with it, as × on its notch does.
-        let mut rows = Edits::default();
-        document.drop_rows_without_engram(library, &mut rows);
-        if rows.graph_changed {
-            library.insert_vizlet(document.vizlet.clone());
-            edits.items.retain(|item| {
-                let replaced = |id| {
-                    rows.items
-                        .iter()
-                        .any(|new| matches!(new, Item::Synapse(new) if new.id() == id))
-                };
-                match item {
-                    Item::Synapse(old) => !replaced(old.id()),
-                    Item::Vizlet(_) => false,
-                    _ => true,
-                }
-            });
-            edits.items.extend(rows.items);
-            edits.items.push(Item::Vizlet(document.vizlet.clone()));
-        }
+        edits.items.extend(document.keep_settings(item, library));
         // WHY: the panel showed the errors of the Synapse before this edit; it shows the new ones
         // on the next pass.
         ui.ctx().request_repaint();
@@ -1016,6 +1039,10 @@ struct Tabs<'a> {
     rename: Option<VizletId>,
     /// What each Engram's editor keeps.
     engram_editors: &'a mut HashMap<EngramId, EngramEditor>,
+    /// What each Synapse's editor keeps.
+    synapse_editors: &'a mut HashMap<EditorTab, SynapseEditor>,
+    /// Goes up by how many Synapses the previews evaluate.
+    evaluated: &'a mut u32,
 }
 
 impl TabViewer for Tabs<'_> {
@@ -1033,6 +1060,11 @@ impl TabViewer for Tabs<'_> {
                 let name = engram.map_or("Unnamed", |engram| tab_label(&engram.name));
                 return name.to_owned().into();
             }
+            EditorTab::Synapse { synapse, .. } => {
+                let synapse = self.library.synapse(synapse);
+                let name = synapse.map_or("Unnamed", |synapse| tab_label(&synapse.name));
+                return name.to_owned().into();
+            }
         };
         let name = self
             .documents
@@ -1046,6 +1078,7 @@ impl TabViewer for Tabs<'_> {
         let id = match *tab {
             EditorTab::Vizlet(id) => id,
             EditorTab::Engram { vizlet, engram } => return self.engram(ui, vizlet, engram),
+            EditorTab::Synapse { vizlet, .. } => return self.synapse(ui, *tab, vizlet),
         };
         let Some(document) = self
             .documents
@@ -1121,6 +1154,21 @@ impl Tabs<'_> {
             edits.graph_changed = true;
         }
         document.drop_rows_without_engram(self.library, &mut edits);
+        self.edits.push((vizlet, edits));
+    }
+
+    /// A Synapse's editor (Refactor 25a). What is done to the node there is done on the graph.
+    fn synapse(&mut self, ui: &mut Ui, tab: EditorTab, vizlet: VizletId) {
+        let Some(document) = self.documents.iter_mut().find(|d| d.vizlet.id() == vizlet) else {
+            return;
+        };
+        let Some(node) = tab.node_on(&document.vizlet.graph) else {
+            return;
+        };
+        let editor = self.synapse_editors.entry(tab).or_default();
+        let parts = (self.devices, self.fonts, self.plugins, self.runtime);
+        let (edits, evaluated) = editor.show(ui, (document, node), self.library, parts);
+        *self.evaluated += evaluated;
         self.edits.push((vizlet, edits));
     }
 }
@@ -1261,6 +1309,7 @@ impl Document {
             selected: self.selected,
             naming: &mut self.naming,
             vizlet: vizlet_id,
+            drawn_in: DrawnIn::Graph(vizlet_id),
             anchors: HashMap::new(),
             synapse_ui: &mut self.synapse_ui,
             resizing: &mut self.resizing,
@@ -1276,6 +1325,7 @@ impl Document {
             stack: Stack::default(),
             front,
             drawing: None,
+            bar: Rect::NOTHING,
             frames: &mut self.frames,
             nibs: Vec::new(),
             wiring: self.wiring,
@@ -1309,20 +1359,7 @@ impl Document {
         }
         self.view.controls(ui, id, &frame);
         edits.graph_changed |= graph_view::read_positions(&self.snarl, &mut self.vizlet.graph);
-        let hover = ui.input(|input| input.pointer.hover_pos());
-        if let (Some(dragged), Some(at)) =
-            (egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx()), hover)
-        {
-            pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
-        } else if let (Some(dragged), Some(at)) =
-            (egui::DragAndDrop::payload::<DraggedItem>(ui.ctx()), hover)
-        {
-            pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
-        } else if let (Some(dragged), Some(at)) =
-            (egui::DragAndDrop::payload::<DraggedCopy>(ui.ctx()), hover)
-        {
-            pieces::paint_dragged(ui.ctx(), at, &dragged.label, dragged.nib);
-        }
+        paint_dragged(ui.ctx());
         let released = ui.input(|input| input.pointer.any_released());
         // WHY: asked first, as `take_payload` clears what is dragged also when it is a card.
         let is_input = egui::DragAndDrop::has_payload_of_type::<DraggedInput>(ui.ctx());
@@ -1377,6 +1414,69 @@ impl Document {
         ui.ctx().request_repaint();
     }
 
+    /// Puts `item`, edited in its settings, into the library, with what follows from that on the graph.
+    /// Returns everything changed, to be saved.
+    fn keep_settings(&mut self, item: Item, library: &mut Library) -> Vec<Item> {
+        if let Item::Vizlet(after) = &item {
+            self.vizlet = after.clone();
+            library.insert_vizlet(after.clone());
+            return vec![item];
+        }
+        let mut items = Vec::new();
+        if let Item::Synapse(after) = &item {
+            let before = library
+                .synapse(after.id())
+                .expect("an edited Synapse came from the library");
+            if self.remove_pin_wires(after.id(), &node_panel::removed_ports(before, after)) {
+                library.insert_vizlet(self.vizlet.clone());
+                items.push(Item::Vizlet(self.vizlet.clone()));
+            }
+        }
+        let engram_before = match &item {
+            Item::Engram(after) => library.engram(after.id()).cloned(),
+            _ => None,
+        };
+        let kinesis_before = match &item {
+            Item::Kinesis(after) => library.kinesis(after.id()).cloned(),
+            _ => None,
+        };
+        if let (Some(before), Item::Kinesis(after)) = (kinesis_before, &item) {
+            let size = synapse_rows::vizlet_size(self.vizlet.window.size);
+            let graph = &self.vizlet.graph;
+            let changed = kinesis_node::save_kinesis(graph, library, &before, after.clone(), size);
+            items.extend(changed);
+        } else {
+            insert_item(library, item.clone());
+            items.push(item);
+        }
+        if let Some(before) = engram_before {
+            let graph = &self.vizlet.graph;
+            let cleared = synapse_rows::clear_canvas_on_shape_change(graph, library, &before);
+            items.extend(cleared.into_iter().map(Item::Synapse));
+        }
+        // WHY: an Engram input removed here takes its rows with it, as × on its notch does.
+        let mut rows = Edits::default();
+        self.drop_rows_without_engram(library, &mut rows);
+        if rows.graph_changed {
+            library.insert_vizlet(self.vizlet.clone());
+            items.retain(|item| {
+                let replaced = |id| {
+                    rows.items
+                        .iter()
+                        .any(|new| matches!(new, Item::Synapse(new) if new.id() == id))
+                };
+                match item {
+                    Item::Synapse(old) => !replaced(old.id()),
+                    Item::Vizlet(_) => false,
+                    _ => true,
+                }
+            });
+            items.extend(rows.items);
+            items.push(Item::Vizlet(self.vizlet.clone()));
+        }
+        items
+    }
+
     /// Takes off every Synapse row whose Engram has left it, with what was plugged onto it, and
     /// adds the Synapses changed to `edits`: nothing stays wired to a row that is not shown.
     fn drop_rows_without_engram(&mut self, library: &mut Library, edits: &mut Edits) {
@@ -1427,6 +1527,20 @@ impl Document {
     fn to_graph(&self, screen: egui::Pos2) -> GraphPosition {
         let pos = self.view.to_screen().inverse() * screen;
         GraphPosition { x: pos.x, y: pos.y }
+    }
+}
+
+/// Paints the piece or the button being dragged at the pointer.
+fn paint_dragged(context: &egui::Context) {
+    let Some(at) = context.input(|input| input.pointer.hover_pos()) else {
+        return;
+    };
+    if let Some(dragged) = egui::DragAndDrop::payload::<DraggedPiece>(context) {
+        pieces::paint_dragged(context, at, &dragged.label, dragged.nib);
+    } else if let Some(dragged) = egui::DragAndDrop::payload::<DraggedItem>(context) {
+        pieces::paint_dragged(context, at, &dragged.label, dragged.nib);
+    } else if let Some(dragged) = egui::DragAndDrop::payload::<DraggedCopy>(context) {
+        pieces::paint_dragged(context, at, &dragged.label, dragged.nib);
     }
 }
 
@@ -1581,6 +1695,8 @@ struct Edits {
     moved: Vec<(DeviceIdentity, DeviceIdentity)>,
     /// Edit was clicked on this Engram's node: its tab is to open.
     open_engram: Option<EngramId>,
+    /// The editor of this Synapse was asked for: its tab is to open.
+    open_synapse: Option<SynapseId>,
 }
 
 impl Edits {
@@ -1605,6 +1721,9 @@ impl Edits {
         }
         if other.open_engram.is_some() {
             self.open_engram = other.open_engram;
+        }
+        if other.open_synapse.is_some() {
+            self.open_synapse = other.open_synapse;
         }
     }
 
@@ -1947,6 +2066,24 @@ fn add_pin(graph: &mut Graph, library: &mut Library, from: Endpoint, node: NodeI
 const PLUGIN_SOCKET: &str = "a plugin goes into a Synapse's \"drop a Plugin here\", or beside \
                              one plugged in";
 
+/// Where the nodes of a Vizlet are drawn. A Synapse can be on its graph and in its own editor at
+/// once, so the ids of what is on it go by this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DrawnIn {
+    Graph(VizletId),
+    SynapseEditor(VizletId),
+}
+
+impl Hash for DrawnIn {
+    /// On the graph as the Vizlet's id alone.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            DrawnIn::Graph(vizlet) => vizlet.hash(state),
+            DrawnIn::SynapseEditor(vizlet) => ("synapse_editor", vizlet).hash(state),
+        }
+    }
+}
+
 /// Draws the nodes and turns wiring gestures into model edits.
 struct Viewer<'a> {
     graph: &'a mut Graph,
@@ -1976,8 +2113,10 @@ struct Viewer<'a> {
     selected: Option<Source>,
     /// The name being typed in place, if any.
     naming: &'a mut Option<Naming>,
-    /// The Vizlet shown, which keeps the ids of its pieces apart from another graph's.
+    /// The Vizlet shown.
     vizlet: VizletId,
+    /// Where, which keeps the ids of its pieces apart from those in another place.
+    drawn_in: DrawnIn,
     /// Where each pin of a Synapse or a device was drawn this frame by the half it is in.
     anchors: HashMap<(egui_snarl::NodeId, Side, usize), Pos2>,
     /// What the Synapse nodes keep between frames.
@@ -2008,6 +2147,8 @@ struct Viewer<'a> {
     front: Option<egui_snarl::NodeId>,
     /// The node being drawn.
     drawing: Option<egui_snarl::NodeId>,
+    /// The title bar of the node drawn last, in graph space.
+    bar: Rect,
     /// Each node's frame as last drawn, from the node's corner.
     frames: &'a mut HashMap<Source, Rect>,
     /// Where the nibs that start a wire were drawn this frame, in graph space.
@@ -2027,7 +2168,7 @@ impl Viewer<'_> {
     /// The id of the piece or name field at `field`: the same every frame, and apart from
     /// another graph's.
     fn id(&self, what: &str, field: NameField) -> Id {
-        Id::unique((what, self.vizlet, field))
+        Id::unique((what, self.drawn_in, field))
     }
 
     /// Whether a name is being typed at `field`.
@@ -2747,15 +2888,17 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             }
             self.remove_device(ui, shown);
         }
+        let button = self.edit_synapse_button(ui, &snarl[node], left);
         let collapsed = self.is_collapsed(&snarl[node]);
         if collapse::header_piece(&snarl[node], collapsed).is_some() {
-            self.draw_piece(ui, snarl, node, left);
+            self.draw_piece(ui, snarl, node, (left, button));
         } else if kind != Kind::Device {
             // WHY: a device's name is cut to fit its node, so it never holds the node wide.
-            let needed = ui.min_rect().right().min(ui.cursor().min.x) - left;
+            let needed = ui.min_rect().right().min(ui.cursor().min.x) - left - button;
             self.title_needs(ui, source, needed);
         }
         let bar = ui.min_rect().with_min_x(left);
+        self.bar = bar;
         self.double_click_on_bar(ui, (node, &snarl[node]), bar);
     }
 
@@ -2934,6 +3077,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             self.resize_grips(ui, node, rect, snarl);
         }
         self.drag_line(ui, source, rect);
+        self.double_click_on_body(ui, (node, source), rect);
         if !(collapsed && self.open_on_drop(ui, &snarl[node], rect)) {
             self.refuse_off_row(ui, &snarl[node], rect);
             self.refuse_on_kinesis(ui, &snarl[node], rect);
@@ -4402,6 +4546,7 @@ mod tests {
             selected: None,
             naming: &mut bench.document.naming,
             vizlet: vizlet_id,
+            drawn_in: DrawnIn::Graph(vizlet_id),
             anchors: HashMap::new(),
             synapse_ui: &mut bench.document.synapse_ui,
             resizing: &mut bench.document.resizing,
@@ -4417,6 +4562,7 @@ mod tests {
             stack: Stack::default(),
             front: None,
             drawing: None,
+            bar: Rect::NOTHING,
             frames: &mut bench.document.frames,
             nibs: Vec::new(),
             wiring: false,

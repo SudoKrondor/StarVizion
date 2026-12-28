@@ -2197,6 +2197,18 @@ ending `.svcortex` for export.
 - **A preset's formula gives the same outline as its built-in drawing,** checked by a test. The Rectangle's and the Polygon's leave rounded
   corners out, and say so.
 
+**How the Synapse editor is built, first part** (*2026-12-27, Refactor slice 25a; Krondor approved the plan and these picks; ours, for
+Alan to change*)
+
+- **The live values and the preview come from a run of their own,** not from the running Vizlet: they work while the Vizlet is off, at
+  another W and H, and leave what `smooth()`, `rising()` and the effects remember in the real window alone.
+- **W and H** start at the Vizlet's own size, are not saved and never change the Vizlet.
+- **Two views,** In the Vizlet window and Close up. The mockup's "Show the Engram's own look" is left out; the Engram editor shows that.
+- **A setting changed in the left pane changes the node itself;** a value on a row in the middle counts in this Synapse only (D88).
+- **A row that changes several Engrams** shows the first one's value.
+- **Synapses plugged into this one have a tile too,** which the plan's list leaves out.
+- **The preview runs only while its tab is in view,** and is counted in the bottom bar's evaluations.
+
 **How the StarCalc area is built** (*2026-12-26, Refactor slice 23b; Krondor approved the plan and these picks; ours, for Alan
 to change*)
 

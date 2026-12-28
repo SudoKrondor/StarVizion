@@ -6,7 +6,7 @@
 //! `time`, or calls `smooth()` or `rising()`) is evaluated once every frame. Plain data in and
 //! out, so it is tested without a window or a controller.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
     Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Glia, Graph, Kinesis, Library,
@@ -20,7 +20,7 @@ use crate::engram_formulas;
 use crate::plugins::{self, Plugins};
 use crate::problems::InGraph;
 use crate::synapse_rows::{self, plugged_on};
-use crate::synapse_step::{CanvasNow, EngramSource, InputSource, Readings, Step};
+use crate::synapse_step::{CanvasNow, EngramSource, InputSource, Readings, RowNow, Step};
 use crate::vizlet_picture::{self, DrawnEngram, Picture};
 
 #[derive(Debug, Default)]
@@ -28,6 +28,17 @@ pub struct Runtime {
     programs: HashMap<VizletId, Program>,
     /// The library changed since the programs were built.
     stale: bool,
+    /// How often the library changed.
+    revision: u64,
+}
+
+/// What of a Vizlet's graph a program draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Draws {
+    /// The shown layers, as the Vizlet's window does.
+    Layers,
+    /// What the Synapse at this node gives, whether a layer shows it or not.
+    Synapse(NodeId),
 }
 
 /// Something in a shown Vizlet that needs fixing.
@@ -71,6 +82,7 @@ struct Program {
 /// the window is, does not rebuild it.
 #[derive(Debug, PartialEq)]
 struct Sources {
+    draws: Draws,
     nodes: Vec<(NodeId, Item)>,
     /// Those of a device from the Signal that does the job now, so a changed match is seen.
     wires: Vec<Wire>,
@@ -95,6 +107,12 @@ impl Runtime {
     /// Something in the library was edited: the next [`Runtime::update`] rebuilds what it touched.
     pub fn library_changed(&mut self) {
         self.stale = true;
+        self.revision += 1;
+    }
+
+    /// Goes up with every [`Runtime::library_changed`], so a preview sees that it has to follow.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Brings every Vizlet in `shown` up to date and forgets the others. `now` is in seconds.
@@ -115,16 +133,50 @@ impl Runtime {
             let Some(vizlet) = library.vizlet(id) else {
                 continue;
             };
-            if self.stale || !self.programs.contains_key(&id) {
-                let previous = self.programs.remove(&id);
-                let program = Program::rebuild(previous, vizlet, (library, readings.plugins), now);
-                self.programs.insert(id, program);
-            }
-            let program = self.programs.get_mut(&id).expect("built just above");
-            evaluations += program.run(vizlet, readings, now, tick);
+            evaluations += self.run((vizlet, Draws::Layers), library, readings, now, tick);
         }
         self.stale = false;
         evaluations
+    }
+
+    /// Brings up to date what the Synapse at `node` of `vizlet` gives, for its editor's preview, and
+    /// evaluates only the Synapses that reach it. `vizlet` need not be shown, and may have another
+    /// window than the one in the library. As [`Runtime::update`] otherwise.
+    ///
+    /// WHY: a preview has a `Runtime` of its own, so what `smooth()`, `rising()` and the effects
+    /// remember there is apart from the Vizlet's window.
+    pub fn preview(
+        &mut self,
+        (vizlet, node): (&Vizlet, NodeId),
+        library: &Library,
+        readings: Readings,
+        now: f64,
+        tick: bool,
+    ) -> u32 {
+        let draws = Draws::Synapse(node);
+        let evaluations = self.run((vizlet, draws), library, readings, now, tick);
+        self.stale = false;
+        evaluations
+    }
+
+    /// Builds the program of `vizlet` again if it has to be, and runs it.
+    fn run(
+        &mut self,
+        (vizlet, draws): (&Vizlet, Draws),
+        library: &Library,
+        readings: Readings,
+        now: f64,
+        tick: bool,
+    ) -> u32 {
+        let id = vizlet.id();
+        if self.stale || !self.programs.contains_key(&id) {
+            let previous = self.programs.remove(&id);
+            let from = (library, readings.plugins);
+            let program = Program::rebuild(previous, (vizlet, draws), from, now);
+            self.programs.insert(id, program);
+        }
+        let program = self.programs.get_mut(&id).expect("built just above");
+        program.run(vizlet, readings, now, tick)
     }
 
     /// Whether a shown Vizlet needs evaluating every frame: a Synapse ticks, or reads a plugin's
@@ -153,17 +205,33 @@ impl Runtime {
     /// What the Canvas row of the Synapse at `node` in the Vizlet `id` gives, as of the last
     /// update; `None` while the Vizlet is not shown, or that Synapse changes no Text canvas.
     pub fn canvas(&self, id: VizletId, node: NodeId) -> Option<CanvasNow> {
-        let program = self.programs.get(&id)?;
-        let step = program.nodes.iter().position(|&at| at == node)?;
-        program.steps[step].canvas()
+        self.step(id, node)?.canvas()
+    }
+
+    /// What the row driving `field` of the Synapse at `node` in the Vizlet `id` gives, as of the last
+    /// update ([`Step::row`]).
+    pub fn row(&self, id: VizletId, node: NodeId, field: &str) -> Option<RowNow<'_>> {
+        self.step(id, node)?.row(field)
+    }
+
+    /// The Engrams a shown Vizlet draws, back to front, as of the last update.
+    pub fn drawn(&self, id: VizletId) -> impl Iterator<Item = &DrawnEngram> {
+        let program = self.programs.get(&id).into_iter();
+        program.flat_map(|program| {
+            let layers = program.layers.iter();
+            layers.map(|layer| layer.engram(&program.steps))
+        })
     }
 
     /// Why a line of the Multiplier box of the Synapse at `node` in the Vizlet `id` failed at the
     /// last update, if one did; `None` while the Vizlet is not shown.
     pub fn copies_failure(&self, id: VizletId, node: NodeId) -> Option<String> {
+        self.step(id, node)?.copies_failures().into_iter().next()
+    }
+
+    fn step(&self, id: VizletId, node: NodeId) -> Option<&Step> {
         let program = self.programs.get(&id)?;
-        let step = program.nodes.iter().position(|&at| at == node)?;
-        program.steps[step].copies_failures().into_iter().next()
+        Some(&program.steps[program.step_of(node)?])
     }
 
     /// What needs fixing in the shown Vizlets, by Vizlet name.
@@ -220,11 +288,11 @@ impl Program {
     /// one that keeps its clock and what its unchanged Synapses remember.
     fn rebuild(
         previous: Option<Program>,
-        vizlet: &Vizlet,
+        (vizlet, draws): (&Vizlet, Draws),
         (library, plugins): (&Library, Plugins),
         now: f64,
     ) -> Program {
-        let sources = Sources::of(vizlet, library);
+        let sources = Sources::of((vizlet, draws), library);
         let mut old_steps = HashMap::new();
         let (mut started, mut last_tick) = (now, None);
         let mut player = Player::default();
@@ -252,7 +320,9 @@ impl Program {
             broken: None,
         };
         match vizlet.graph.analyse(library) {
-            Ok(analysis) => program.build(vizlet, &analysis, (library, plugins), old_steps),
+            Ok(analysis) => {
+                program.build((vizlet, draws), &analysis, (library, plugins), old_steps);
+            }
             // WHY: wires are checked as they are added, so only a hand-edited file gets here; the
             // window stays open, empty, and Problems says why.
             Err(error) => {
@@ -265,14 +335,21 @@ impl Program {
 
     fn build(
         &mut self,
-        vizlet: &Vizlet,
+        (vizlet, draws): (&Vizlet, Draws),
         analysis: &Analysis,
         (library, plugins): (&Library, Plugins),
         mut old_steps: HashMap<NodeId, Step>,
     ) {
         let graph = &vizlet.graph;
         let on_graph = graph.device_identities();
+        let reaching = match draws {
+            Draws::Layers => None,
+            Draws::Synapse(node) => Some(feeding(graph, node)),
+        };
         for &node in analysis.evaluation_order() {
+            if (reaching.as_ref()).is_some_and(|reaching| !reaching.contains(&node)) {
+                continue;
+            }
             if let Some(NodeKind::Engram(id)) = graph.node(node).map(|node| &node.kind)
                 && let Some(engram) = library.engram(*id)
             {
@@ -303,6 +380,12 @@ impl Program {
             let step = Step::new(on_synapse, inputs, incoming, &self.steps, old);
             self.steps.push(step);
             self.nodes.push(node);
+        }
+        if let Draws::Synapse(node) = draws {
+            let port = Port::Fixed;
+            let engrams = self.engrams_from(graph, Endpoint { node, port }, library);
+            self.layers.extend(engrams.into_iter().rev());
+            return;
         }
         // WHY: the layers, the drawings on each and the Engrams in each drawing are listed top first; drawing goes bottom
         // first.
@@ -372,7 +455,7 @@ impl Program {
 }
 
 impl Sources {
-    fn of(vizlet: &Vizlet, library: &Library) -> Sources {
+    fn of((vizlet, draws): (&Vizlet, Draws), library: &Library) -> Sources {
         let graph = &vizlet.graph;
         let item = |kind: &NodeKind| match kind {
             // WHY: only which device it is. What its node shows changes nothing drawn.
@@ -388,6 +471,7 @@ impl Sources {
         };
         let window = &vizlet.window;
         Sources {
+            draws,
             nodes: graph
                 .nodes()
                 .iter()
@@ -404,6 +488,20 @@ impl Sources {
             capture: (window.capture_window, window.capture_background),
         }
     }
+}
+
+/// `node` and every node whose output reaches it.
+fn feeding(graph: &Graph, node: NodeId) -> HashSet<NodeId> {
+    let mut reaching = HashSet::from([node]);
+    let mut to_look_at = vec![node];
+    while let Some(node) = to_look_at.pop() {
+        for wire in graph.wires().iter().filter(|wire| wire.to.node == node) {
+            if reaching.insert(wire.from.node) {
+                to_look_at.push(wire.from.node);
+            }
+        }
+    }
+    reaching
 }
 
 /// What is wired into the value input `pin` of `node`.
@@ -464,6 +562,8 @@ mod tests {
     };
     use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
+
+    use starvizion_starcalc::Value;
 
     use super::*;
     use crate::plugins::tests::Weather;
@@ -689,6 +789,19 @@ mod tests {
             };
             self.runtime
                 .update(&shown, &self.library, readings, self.now, tick)
+        }
+
+        /// Brings `preview` up to date with the Synapse at `node`, in a window of `size`. Returns how
+        /// many Synapses ran.
+        fn preview(&self, preview: &mut Runtime, node: NodeId, size: WindowSize) -> u32 {
+            let mut vizlet = self.vizlet.clone();
+            vizlet.window.size = size;
+            let list: [&dyn Plugin; 1] = [&self.weather];
+            let readings = Readings {
+                signals: &self.signals,
+                plugins: Plugins::new(&list),
+            };
+            preview.preview((&vizlet, node), &self.library, readings, self.now, true)
         }
 
         fn ticks(&self) -> bool {
@@ -1609,6 +1722,84 @@ mod tests {
         bench.frame();
         let after = bench.dot().x;
         assert!(after > before && after < 300.0, "{before} then {after}");
+    }
+
+    #[test]
+    fn a_preview_runs_beside_the_window_and_leaves_it_as_it_was() {
+        let mut smooth = xy_position();
+        let formula = Some("smooth(Axis1, 5)");
+        smooth.slots.set_formula("PositionX", formula);
+        // WHY: the same Vizlet twice, one of them with a preview that also ticks.
+        let [plain, previewed] = [false, true].map(|with_preview| {
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &smooth, &[changer("After")]);
+            let own_size = bench.vizlet.window.size;
+            let mut preview = Runtime::default();
+            let mut places = Vec::new();
+            for frame in 0..6 {
+                if frame == 1 {
+                    bench.move_axis(1, 1.0);
+                }
+                let ran = bench.frame();
+                if with_preview {
+                    bench.preview(&mut preview, nodes[0], own_size);
+                    bench.preview(&mut preview, nodes[0], own_size);
+                }
+                places.push((ran, bench.dot()));
+            }
+            places
+        });
+        assert_eq!(plain, previewed);
+    }
+
+    #[test]
+    fn a_preview_gives_what_its_synapse_draws_at_its_own_size_with_no_layer_and_only_what_reaches_it()
+     {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[changer("After")]);
+        bench.layers(Vec::new());
+        bench.move_axis(1, 0.5);
+        let mut preview = Runtime::default();
+        let size = WindowSize::new(1000.0, 400.0).unwrap();
+        assert_eq!(bench.preview(&mut preview, nodes[0], size), 1);
+        let picture = preview.picture(bench.vizlet.id()).unwrap();
+        let [layer] = &picture.layers[..] else {
+            panic!("one circle: {picture:?}");
+        };
+        let Primitive::Ellipse { center, .. } = layer.primitive else {
+            panic!("not a circle");
+        };
+        assert_eq!(
+            center.x, 750.0,
+            "halfway to the edge of the preview's window"
+        );
+        assert_eq!(
+            bench.preview(&mut preview, nodes[0], size),
+            0,
+            "nothing changed"
+        );
+        preview.library_changed();
+        assert_eq!(bench.preview(&mut preview, nodes[1], size), 1 + 1);
+    }
+
+    #[test]
+    fn a_row_gives_its_formulas_value_and_what_stopped_it() {
+        let mut divide = xy_position();
+        divide.slots.set_formula("PositionX", Some("0.1 / Axis1"));
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &divide, &[]);
+        bench.move_axis(1, 0.2);
+        bench.frame();
+        let id = bench.vizlet.id();
+        let now = bench.runtime.row(id, nodes[0], "PositionX").unwrap();
+        assert_eq!((now.value, now.failure), (Value::Number(0.5), None));
+
+        bench.move_axis(1, 0.0);
+        bench.frame();
+        let now = bench.runtime.row(id, nodes[0], "PositionX").unwrap();
+        assert_eq!(now.value, Value::Number(0.5), "the last good one");
+        assert!(now.failure.is_some());
+        assert_eq!(bench.runtime.row(id, nodes[0], "Width"), None);
     }
 
     #[test]
