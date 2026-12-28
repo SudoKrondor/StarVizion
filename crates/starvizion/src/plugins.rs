@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use eframe::egui;
 use starvizion_model::{Graph, NodeId, NodeKind, PluginNode, ValueType};
 use starvizion_provider_api::{self as api, Behaviour, Description, Item};
-use starvizion_starcalc::Value;
-use starvizion_youtube::{ChatFeed, EventKind, FieldValue};
+use starvizion_starcalc::{Color, Value};
+use starvizion_youtube::{ChatFeed, EventKind, FieldValue, SHOWING_SECONDS};
 
 use crate::synapse_check::{self, PluginInput};
 use crate::youtube_chat::Chat;
@@ -20,13 +20,15 @@ use crate::youtube_chat::Chat;
 pub trait Plugin {
     fn description(&self) -> &Description;
 
-    /// What `item` gives now, with `number` the node's number for it (a Showing's seconds, a
-    /// history's lines); `None` while it has nothing to give.
-    fn value(&self, item: &Item, number: u16) -> Option<Value<'_>>;
+    /// What `item` gives now on `node`, which has the numbers the user set ([`number_of`]): a
+    /// history's lines, or the seconds an event shows, on which the other items of its group can
+    /// depend too; `None` while it has nothing to give.
+    fn value(&self, item: &Item, node: &PluginNode) -> Option<Value<'_>>;
 
-    /// Whether `item` is changing with time alone, such as an age still counting or a Showing
-    /// still on: what reads it is evaluated every frame until then.
-    fn is_changing(&self, item: &Item, number: u16) -> bool;
+    /// Whether `item` is changing on `node` with time alone, such as an age still counting, a
+    /// Showing still on or a Super Chat waiting for its turn: what reads it is evaluated every frame
+    /// until then.
+    fn is_changing(&self, item: &Item, node: &PluginNode) -> bool;
 
     /// The plugin with nothing received yet, to send made-up events to without the real one, and so
     /// without a Vizlet's window, noticing; `None` if it has none to send.
@@ -213,7 +215,7 @@ impl<'a> Plugins<'a> {
     pub fn value(&self, node: &PluginNode, item: &str) -> Option<Value<'a>> {
         let plugin = self.get(&node.plugin)?;
         let item = plugin.description().item(item)?;
-        plugin.value(item, number_of(node, item))
+        plugin.value(item, node)
     }
 
     /// Whether the item `item` of the plugin at `node` is changing with time alone.
@@ -224,7 +226,7 @@ impl<'a> Plugins<'a> {
         let Some(item) = plugin.description().item(item) else {
             return false;
         };
-        plugin.is_changing(item, number_of(node, item))
+        plugin.is_changing(item, node)
     }
 }
 
@@ -325,37 +327,50 @@ pub struct YouTube<'a> {
     pub now: f64,
 }
 
+/// How many seconds an event of `kind` shows on YouTube's `node`: the number of that kind's Showing,
+/// with its switch on or off.
+fn showing_seconds(node: &PluginNode, kind: EventKind) -> f64 {
+    let mut items = starvizion_youtube::description().items();
+    let showing = items.find(|item| {
+        matches!(item.behaviour, Behaviour::Showing(_))
+            && EventKind::of_field(&item.id) == Some(kind)
+    });
+    let showing = showing.expect("every kind of event has a Showing");
+    f64::from(number_of(node, showing))
+}
+
 impl Plugin for YouTube<'_> {
     fn description(&self) -> &Description {
         starvizion_youtube::description()
     }
 
-    fn value(&self, item: &Item, number: u16) -> Option<Value<'_>> {
-        let (feed, now) = (self.feed, self.now);
-        match item.behaviour {
-            Behaviour::Showing(_) => {
-                let kind = EventKind::of_field(&item.id)?;
-                let seconds = f64::from(number);
-                Some(Value::Boolean(feed.showing(kind, now, seconds)))
-            }
-            Behaviour::History(_) => Some(Value::Text(feed.history(usize::from(number)))),
-            _ => Some(match feed.field(&item.id, now)? {
-                FieldValue::Boolean(value) => Value::Boolean(value),
-                FieldValue::Number(value) => Value::Number(value),
-                FieldValue::Text(value) => Value::Text(value),
-            }),
+    fn value(&self, item: &Item, node: &PluginNode) -> Option<Value<'_>> {
+        if let Behaviour::History(_) = item.behaviour {
+            let lines = usize::from(number_of(node, item));
+            return Some(Value::Text(self.feed.history(lines)));
         }
+        // WHY: the connection's items belong to no event, and do not read the seconds.
+        let kind = EventKind::of_field(&item.id);
+        let seconds = kind.map_or(SHOWING_SECONDS, |kind| showing_seconds(node, kind));
+        Some(match self.feed.field(&item.id, self.now, seconds)? {
+            FieldValue::Boolean(value) => Value::Boolean(value),
+            FieldValue::Number(value) => Value::Number(value),
+            FieldValue::Colour([r, g, b]) => Value::Color(Color { r, g, b, a: 0xFF }),
+            FieldValue::Text(value) => Value::Text(value),
+        })
     }
 
-    fn is_changing(&self, item: &Item, number: u16) -> bool {
+    fn is_changing(&self, item: &Item, node: &PluginNode) -> bool {
         let Some(kind) = EventKind::of_field(&item.id) else {
             return false;
         };
-        match item.behaviour {
-            Behaviour::Age => self.feed.is_counting(kind, self.now),
-            Behaviour::Showing(_) => self.feed.showing(kind, self.now, f64::from(number)),
+        let (feed, now, seconds) = (self.feed, self.now, showing_seconds(node, kind));
+        let changing = match item.behaviour {
+            Behaviour::Age => feed.is_counting(kind, now, seconds),
+            Behaviour::Showing(_) => feed.showing(kind, now, seconds),
             _ => false,
-        }
+        };
+        changing || feed.is_waiting(kind, now, seconds)
     }
 
     fn trial(&self) -> Option<Box<dyn Trial>> {
@@ -531,7 +546,8 @@ pub mod tests {
             &self.description
         }
 
-        fn value(&self, item: &Item, number: u16) -> Option<Value<'_>> {
+        fn value(&self, item: &Item, node: &PluginNode) -> Option<Value<'_>> {
+            let number = number_of(node, item);
             Some(match item.id.as_str() {
                 "wind.speed" => Value::Number(self.wind),
                 "rain.on" => Value::Boolean(true),
@@ -542,7 +558,7 @@ pub mod tests {
             })
         }
 
-        fn is_changing(&self, _: &Item, _: u16) -> bool {
+        fn is_changing(&self, _: &Item, _: &PluginNode) -> bool {
             false
         }
     }
@@ -644,12 +660,14 @@ pub mod tests {
     fn youtube_gives_every_item_with_its_type() {
         let feed = ChatFeed::default();
         let youtube = youtube_at(&feed, 0.0);
+        let node = new_node(youtube.description());
         for item in youtube.description().items() {
-            let value = youtube.value(item, number_of(&new_node(youtube.description()), item));
+            let value = youtube.value(item, &node);
             let same = matches!(
                 (value_type(item), value),
                 (Some(ValueType::Number), Some(Value::Number(_)))
                     | (Some(ValueType::Boolean), Some(Value::Boolean(_)))
+                    | (Some(ValueType::Color), Some(Value::Color(_)))
                     | (Some(ValueType::Text), Some(Value::Text(_)))
             );
             assert!(same, "{} is a {:?}", item.id, item.value_type);
@@ -687,6 +705,38 @@ pub mod tests {
         let plugins = Plugins::new(&list);
         assert!(!plugins.is_changing(&node, "superchat.age"));
         assert!(!plugins.is_changing(&node, "superchat.showing"));
+    }
+
+    #[test]
+    fn super_chats_take_turns_for_the_nodes_seconds_whatever_it_reads() {
+        let mut feed = ChatFeed::default();
+        for author in ["Ann", "Bo"] {
+            let super_chat = SuperChat {
+                author: author.to_owned(),
+                comment: "o7".to_owned(),
+                amount: "$5.00".to_owned(),
+                tier: 2,
+            };
+            feed.receive(ChatMessage::SuperChat(super_chat), 10.0);
+        }
+        let short = PluginNode::new("youtube", "YouTube");
+        let mut long = short.clone();
+        long.set_number("superchat.showing", NonZeroU16::new(60).unwrap());
+        let read = |now: f64, node: &PluginNode| {
+            let youtube = youtube_at(&feed, now);
+            let list: [&dyn Plugin; 1] = [&youtube];
+            let plugins = Plugins::new(&list);
+            let author = plugins.value(node, "superchat.author");
+            let Some(Value::Text(author)) = author else {
+                panic!("the author is {author:?}");
+            };
+            let changing = plugins.is_changing(node, "superchat.author");
+            (author.to_owned(), changing)
+        };
+        assert_eq!(read(10.0, &short), ("Ann".to_owned(), true));
+        assert_eq!(read(16.0, &short), ("Bo".to_owned(), false));
+        assert_eq!(read(16.0, &long), ("Ann".to_owned(), true));
+        assert_eq!(read(70.0, &long), ("Bo".to_owned(), false));
     }
 
     #[test]

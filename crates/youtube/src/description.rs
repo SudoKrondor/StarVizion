@@ -28,7 +28,7 @@ pub fn description() -> &'static Description {
 )]
 fn describe() -> Description {
     use Behaviour::{Age, Count, Value};
-    use ValueType::{Number, OnOff, Text};
+    use ValueType::{Colour, Number, OnOff, Text};
     let seconds = NodeNumber::new(1, AGE_LIMIT as u16, SHOWING_SECONDS as u16, Unit::Seconds);
     let lines = NodeNumber::new(
         1,
@@ -42,13 +42,25 @@ fn describe() -> Description {
         );
         Item::new(id, "Showing", OnOff, Behaviour::Showing(seconds), &hint)
     };
+    let queued = |id: &str, what: &str| {
+        let hint = format!(
+            "On while a {what} shows. Set here how many seconds each one gets: the next waits \
+             until then."
+        );
+        Item::new(id, "Showing", OnOff, Behaviour::Showing(seconds), &hint)
+    };
+    let waiting = |id: &str, what: &str| {
+        let hint = format!("How many wait for the {what} on the screen to have had its time.");
+        Item::new(id, "Waiting", Number, Value, &hint)
+    };
     let age = |id: &str, what: &str| {
-        let hint = format!("Seconds since the latest {what}, up to 10 minutes (600).");
+        let hint = format!("Seconds since the {what} began to show, up to 10 minutes (600).");
         Item::new(id, "Age", Number, Age, &hint)
     };
     let count = |id: &str, what: &str| {
-        let hint =
-            format!("Rises by one with each {what}, so a new one can be told from the last.");
+        let hint = format!(
+            "Rises by one with each {what} that shows, so a new one can be told from the last."
+        );
         Item::new(id, "Count", Number, Count, &hint)
     };
     let chat = Group::new("chat", "CHAT", true)
@@ -59,7 +71,8 @@ fn describe() -> Description {
             "History",
             Text,
             Behaviour::History(lines),
-            "The latest chat lines, \"Author: message\", oldest first. Set how many here, up to 50.",
+            "The latest chat lines, \"Author: message\", oldest first, with the Super Chats among them. Set \
+             how many here, up to 50.",
         ))
         .item(count("chat.count", "chat line"))
         .item(age("chat.age", "chat line"))
@@ -71,7 +84,7 @@ fn describe() -> Description {
                 "Author",
                 Text,
                 Value,
-                "Who sent the latest Super Chat.",
+                "Who sent the Super Chat on the screen, or the last one there.",
             )
             .switched_on(),
         )
@@ -81,7 +94,7 @@ fn describe() -> Description {
                 "Message",
                 Text,
                 Value,
-                "What the latest Super Chat says.",
+                "What it says; empty for a Super Sticker.",
             )
             .switched_on(),
         )
@@ -102,9 +115,17 @@ fn describe() -> Description {
             Value,
             "YouTube's colour tier: 1 is the cheapest, and it rises with the amount.",
         ))
+        .item(Item::new(
+            "superchat.colour",
+            "Colour",
+            Colour,
+            Value,
+            "Its tier's colour, close to YouTube's: from blue for the cheapest up to red.",
+        ))
         .item(count("superchat.count", "Super Chat"))
+        .item(waiting("superchat.waiting", "Super Chat"))
         .item(age("superchat.age", "Super Chat"))
-        .item(showing("superchat.showing", "Super Chat").switched_on());
+        .item(queued("superchat.showing", "Super Chat").switched_on());
     let membership = Group::new("membership", "MEMBERSHIP", false)
         .item(Item::new(
             "membership.author",
@@ -128,8 +149,9 @@ fn describe() -> Description {
             "What the member wrote.",
         ))
         .item(count("membership.count", "membership"))
+        .item(waiting("membership.waiting", "membership"))
         .item(age("membership.age", "membership"))
-        .item(showing("membership.showing", "membership"));
+        .item(queued("membership.showing", "membership"));
     let connection = Group::new("connection", "CONNECTION", false)
         .item(Item::new(
             "connected",
@@ -229,7 +251,11 @@ mod tests {
     #[test]
     fn every_field_of_the_feed_is_an_item_and_nothing_else() {
         let feed = ChatFeed::default();
-        let mut fields: Vec<&str> = feed.fields(0.0).iter().map(|field| field.name).collect();
+        let mut fields: Vec<&str> = feed
+            .fields(0.0, SHOWING_SECONDS)
+            .iter()
+            .map(|field| field.name)
+            .collect();
         let mut items: Vec<&str> = description().items().map(|item| item.id.as_str()).collect();
         fields.sort_unstable();
         items.sort_unstable();

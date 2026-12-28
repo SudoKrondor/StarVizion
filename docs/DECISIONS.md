@@ -1276,7 +1276,7 @@ Chats, memberships, subs, raids) trigger animations and later sounds. Built by C
   made-up examples, and "Type your own" sends a made-up event with exactly the text typed. None reaches YouTube.
 
 **Open:** a queue, so a burst of events (a raid, then ten gift subs) each shows for its time in turn instead of
-overwriting the last; and sounds, a new capability, probably a node a true/false value fires.
+overwriting the last (*decided 2026-12-28 for YouTube: [D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)*); and sounds, a new capability, probably a node a true/false value fires.
 
 ## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
 
@@ -1331,7 +1331,7 @@ for long lines), which move each letter on its own and wait for Krondor and Alan
 
 ## D56. A chat history field, texts of several lines, and events that last up to ten minutes
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). The lines of a history and the time of a Showing are set on the Plugin node, and in the panel ([D71](#d71-one-plugin-node-described-by-the-plugin)). The history, Lines grow and the ten minutes stand.
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). The lines of a history and the time of a Showing are set on the Plugin node, and in the panel ([D71](#d71-one-plugin-node-described-by-the-plugin)). The history, Lines grow and the ten minutes stand. *Since Refactor slice 21 (2026-12-28)* Super Chats are in the history, and they and memberships take turns ([D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)).
 
 *Krondor, 2026-12-21, trying a chat Vizlet without a live stream: it showed only the latest line, with no history,
 and a Super Chat could not stay on screen for a few minutes above the chat. Built by Claude, 2026-12-21. Changes
@@ -2093,7 +2093,7 @@ Alan to change*)
   more than one of a type.
 - **The plugin describes its node:** its items, their groups, how to use them. StarVizion hard-codes no plugin's list.
 - **Krondor decides how YouTube is shown:** how the chat history looks, what happens when Super Chats arrive together, and
-  whether they and memberships look special.
+  whether they and memberships look special. *Decided 2026-12-28:* [D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history).
 - Every YouTube field the app has today stays available. Showing's seconds and the history's lines are set on the node.
 
 **Chosen for the plan:** a streaming plugin also says what its connection needs and which Try buttons it has.
@@ -3001,3 +3001,36 @@ time is a large number by then.
 
 **Fits** D33, which keeps memory in built-in functions. **Open:** whether its number wraps at 360 or only the drawing does, what a stick that
 does not rest at exactly 0 does, and what happens to the angle when the Synapse is changed.
+
+## D94. Super Chats and memberships take turns, and Super Chats are in the chat history
+
+*Krondor, 2026-12-28, deciding how YouTube is shown (D71 leaves it to Krondor). Built in Refactor slice 21.*
+
+**Decided**
+
+- **The history stays one block of text** in one look, `Author: message`. A new line types or fades in by itself while the older
+  ones stay. A name in a colour of its own would need a text of several looks, which is not planned.
+- **A line leaves the history when newer ones push it out,** not after a time. `Visible = YouTubeChatShowing` hides the whole box when
+  chat goes quiet.
+- **Super Chats that arrive together take turns:** each has its full Showing time and the others wait, counted by `superchat.waiting`.
+  **Memberships do the same,** in a line of their own, with `membership.waiting`.
+- **Super Chats are in the history too,** from when they arrive and without waiting for their turn: `NightOwl ($5.00): Fly safe!`, or only
+  `NightOwl ($5.00)` for a Super Sticker. Memberships are not.
+- **`superchat.colour` is the colour of the Super Chat's tier,** for a formula such as `Colour = YouTubeSuperchatColour`. A ready-made card can
+  come with the templates (Refactor slice 29).
+
+**How it is built**
+
+- **A kind's items are those of the one whose turn it is,** and stay the last one's once nobody waits. `age` starts and `count` rises
+  when a turn begins, so an animation plays for each one.
+- **`showing` has no gap between two turns,** as in the mockup. So a shape that fades in with it does not fade in again for the second one;
+  words that change do arrive again.
+- **Each Plugin node has a line of its own,** by its own Showing's seconds, also with that item's switch off. Whose turn it is is worked
+  out from when each arrived (`crates/youtube/src/turns.rs`); nothing about it is stored. **Known limit:** more seconds, set during a
+  stream, can bring back one that already had its turn.
+- The latest 1000 Super Chats and the latest 1000 memberships are kept.
+- **The colours are ours,** close to YouTube's, which sends only the tier: blue, light blue, green, yellow, orange, magenta and red.
+  Tiers above 7 are red too. Before the first Super Chat it is the blue of tier 1, so a drawing can be seen while it is made.
+- `starvizion-provider-api` is not changed.
+
+**Replaces:** that the next Super Chat or membership replaces the last at once (D53), and that Super Chats are not in the history (D56).

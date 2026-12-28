@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use starvizion_provider_api::Description;
 use starvizion_youtube::{
     ChatConnection, ChatEvent, ChatFeed, ChatMessage, ChatStatus, EndReason, EventKind, Membership,
-    MembershipKind, Settings, SuperChat, video_id,
+    MembershipKind, SHOWING_SECONDS, Settings, SuperChat, video_id,
 };
 
 use crate::settings_file;
@@ -383,7 +383,7 @@ impl Control for YouTubeChat {
         let kinds = [EventKind::Chat, EventKind::SuperChat, EventKind::Membership];
         kinds
             .iter()
-            .any(|&kind| self.chat.feed.is_counting(kind, now))
+            .any(|&kind| self.chat.feed.is_counting(kind, now, SHOWING_SECONDS))
     }
 }
 
@@ -408,7 +408,7 @@ mod tests {
     }
 
     fn text<'a>(chat: &'a YouTubeChat, name: &str) -> &'a str {
-        match chat.feed().field(name, chat.now()) {
+        match chat.feed().field(name, chat.now(), SHOWING_SECONDS) {
             Some(FieldValue::Text(text)) => text,
             other => panic!("{name} is {other:?}"),
         }
@@ -417,14 +417,13 @@ mod tests {
     #[test]
     fn each_try_is_the_next_example_and_they_go_round() {
         let mut chat = chat();
-        let mut seen = Vec::new();
         for _ in 0..=SUPER_CHATS.len() {
             chat.chat.try_super_chat();
-            seen.push(text(&chat, "superchat.amount").to_owned());
         }
-        assert_eq!(seen[0], "$2.00");
-        assert_eq!(seen[1], "$5.00");
-        assert_eq!(seen[SUPER_CHATS.len()], seen[0], "back to the first");
+        assert_eq!(text(&chat, "superchat.amount"), "$2.00", "the rest wait");
+        let lines: Vec<&str> = chat.feed().history(SUPER_CHATS.len() + 1).lines().collect();
+        assert!(lines[1].starts_with("NightOwl ($5.00): "), "{lines:?}");
+        assert_eq!(lines[SUPER_CHATS.len()], lines[0], "back to the first");
     }
 
     #[test]
@@ -433,7 +432,7 @@ mod tests {
         chat.chat.try_chat_line();
         chat.chat.try_membership();
         let now = chat.now();
-        let showing = |name| chat.feed().field(name, now);
+        let showing = |name| chat.feed().field(name, now, SHOWING_SECONDS);
         assert_eq!(showing("chat.showing"), Some(FieldValue::Boolean(true)));
         assert_eq!(
             showing("membership.showing"),
@@ -469,10 +468,12 @@ mod tests {
             let now = chat.now();
             let total: f64 = counts
                 .iter()
-                .map(|count| match chat.feed().field(count, now) {
-                    Some(FieldValue::Number(number)) => number,
-                    other => panic!("{count} is {other:?}"),
-                })
+                .map(
+                    |count| match chat.feed().field(count, now, SHOWING_SECONDS) {
+                        Some(FieldValue::Number(number)) => number,
+                        other => panic!("{count} is {other:?}"),
+                    },
+                )
                 .sum();
             assert_eq!(total, (count + 1) as f64, "{}", button.id);
         }
@@ -481,8 +482,10 @@ mod tests {
         }
         let now = chat.now();
         assert_eq!(
-            chat.feed().field("membership.count", now),
-            Some(FieldValue::Number(2.0))
+            chat.feed()
+                .field("membership.waiting", now, SHOWING_SECONDS),
+            Some(FieldValue::Number(1.0)),
+            "the typed one waits behind the tried one"
         );
     }
 
@@ -531,7 +534,7 @@ mod tests {
         assert_eq!(text(&chat, "superchat.amount"), "¥1,000");
         let now = chat.now();
         assert_eq!(
-            chat.feed().field("superchat.tier", now),
+            chat.feed().field("superchat.tier", now, SHOWING_SECONDS),
             Some(FieldValue::Number(4.0))
         );
     }

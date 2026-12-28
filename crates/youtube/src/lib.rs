@@ -1,5 +1,5 @@
-//! YouTube live chat as a StarVizion data source (D31): the latest chat line, Super Chat and
-//! membership event of the pilot's own live stream, as text and number fields a Vizlet can show.
+//! YouTube live chat as a StarVizion data source (D31): the chat, Super Chats and membership
+//! events of the pilot's own live stream, as fields a Vizlet can show.
 //!
 //! [`ChatConnection::start`] reads the chat on a thread of its own, never the render thread. It
 //! finds the stream's live chat with one REST call (`videos.list`), then keeps one gRPC stream
@@ -17,6 +17,7 @@ mod description;
 mod feed;
 mod message;
 mod stream;
+mod turns;
 mod video_id;
 
 pub use connection::{ChatConnection, ChatError, ChatEvent, ChatStatus, EndReason, Settings};

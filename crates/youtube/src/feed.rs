@@ -1,29 +1,47 @@
-//! The chat's fields: the latest chat line, Super Chat and membership event, and the connection.
-//! These are the YouTube Signals a Vizlet reads (`docs/signals-and-synapses.md`, YouTube Chat
-//! Signals).
+//! The chat's fields: the latest chat line, the Super Chat and the membership event whose turn it is
+//! (D94), and the connection. These are the YouTube Signals a Vizlet reads
+//! (`docs/signals-and-synapses.md`, YouTube Chat Signals).
 
 use std::collections::VecDeque;
 
 use crate::connection::{ChatEvent, ChatStatus};
 use crate::message::{ChatMessage, Membership, SuperChat};
+use crate::turns::Turns;
 
 /// The most an `age` field counts to, in seconds: ten minutes. It stays there, as it reads before
 /// the first event of its kind, so an idle stream gives a Vizlet nothing to evaluate.
 pub const AGE_LIMIT: f64 = 600.0;
 
-/// How long a `showing` field is true after its event, in seconds, unless the Signal node reading
-/// it says otherwise. What Input sources shows.
+/// How long an event shows, in seconds, unless the Plugin node reading it says otherwise. What Input
+/// sources shows.
 pub const SHOWING_SECONDS: f64 = 5.0;
 
-/// How many lines `chat.history` holds unless the Signal node reading it says otherwise. What
+/// How many lines `chat.history` holds unless the Plugin node reading it says otherwise. What
 /// Input sources shows.
 pub const HISTORY_LINES: usize = 5;
 
 /// The most chat lines kept for `chat.history`.
 pub const MOST_HISTORY_LINES: usize = 50;
 
+/// What `superchat.colour` is for each tier, from 1 up, close to the colours YouTube gives them:
+/// blue, light blue, green, yellow, orange, magenta, red. YouTube sends the tier only.
+const TIER_COLOURS: [[u8; 3]; 7] = [
+    [0x1E, 0x88, 0xE5],
+    [0x00, 0xE5, 0xFF],
+    [0x1D, 0xE9, 0xB6],
+    [0xFF, 0xCA, 0x28],
+    [0xF5, 0x7C, 0x00],
+    [0xE9, 0x1E, 0x63],
+    [0xE6, 0x21, 0x17],
+];
+
 /// What the chat connection has reported, kept as fields. Values stay after a disconnect, like a
 /// missing device's last values.
+///
+/// Super Chats and membership events take turns (D94), each kind in a line of its own: the fields of
+/// that kind are those of the one on the screen, and of the last one once nobody waits. How long
+/// each shows is up to whoever reads the feed, so it is asked for with the seconds, on which the
+/// line depends.
 ///
 /// Times are on the caller's clock, in seconds: whatever `now` it passes, as long as it only
 /// rises.
@@ -35,12 +53,8 @@ pub struct ChatFeed {
     chat_count: u32,
     chat_at: Option<f64>,
     history: History,
-    super_chat: Option<SuperChat>,
-    super_chat_count: u32,
-    super_chat_at: Option<f64>,
-    membership: Option<Membership>,
-    membership_count: u32,
-    membership_at: Option<f64>,
+    super_chats: Turns<SuperChat>,
+    memberships: Turns<Membership>,
 }
 
 /// The three kinds of chat event, each with its own fields, count, `age` and `showing`.
@@ -76,6 +90,8 @@ pub struct Field<'a> {
 pub enum FieldValue<'a> {
     Boolean(bool),
     Number(f64),
+    /// Red, green and blue.
+    Colour([u8; 3]),
     Text(&'a str),
 }
 
@@ -100,14 +116,13 @@ impl ChatFeed {
                 self.chat_at = Some(now);
             }
             ChatMessage::SuperChat(super_chat) => {
-                self.super_chat = Some(super_chat);
-                self.super_chat_count = self.super_chat_count.saturating_add(1);
-                self.super_chat_at = Some(now);
+                // WHY: in the history at once, not when its turn comes, as it is part of the talk.
+                let head = format!("{} ({})", super_chat.author, super_chat.amount);
+                self.history.add(&head, &super_chat.comment);
+                self.super_chats.arrive(super_chat, now);
             }
             ChatMessage::Membership(membership) => {
-                self.membership = Some(membership);
-                self.membership_count = self.membership_count.saturating_add(1);
-                self.membership_at = Some(now);
+                self.memberships.arrive(membership, now);
             }
         }
     }
@@ -125,56 +140,73 @@ impl ChatFeed {
         self.status == ChatStatus::Connected
     }
 
-    /// When the latest event of `kind` arrived.
-    fn arrived(&self, kind: EventKind) -> Option<f64> {
+    /// When the event of `kind` that shows now, or showed last, began to, if each shows for
+    /// `seconds`.
+    fn began(&self, kind: EventKind, now: f64, seconds: f64) -> Option<f64> {
         match kind {
             EventKind::Chat => self.chat_at,
-            EventKind::SuperChat => self.super_chat_at,
-            EventKind::Membership => self.membership_at,
+            EventKind::SuperChat => Some(self.super_chats.turn(now, seconds)?.began),
+            EventKind::Membership => Some(self.memberships.turn(now, seconds)?.began),
         }
     }
 
-    /// Seconds since the latest event of `kind`, at most [`AGE_LIMIT`], which it also reads
-    /// before the first one.
-    pub fn age(&self, kind: EventKind, now: f64) -> f64 {
-        self.arrived(kind)
+    /// Seconds since the event of `kind` on the screen began to show, at most [`AGE_LIMIT`], which
+    /// it also reads before the first one. Each shows for `seconds`.
+    pub fn age(&self, kind: EventKind, now: f64, seconds: f64) -> f64 {
+        self.began(kind, now, seconds)
             .map_or(AGE_LIMIT, |at| (now - at).clamp(0.0, AGE_LIMIT))
     }
 
-    /// Whether the latest event of `kind` arrived less than `seconds` ago: an event held like a
-    /// button for that long. False before the first one.
+    /// Whether an event of `kind` is on the screen, if each shows for `seconds`: an event held like
+    /// a button for that long. False before the first one.
     pub fn showing(&self, kind: EventKind, now: f64, seconds: f64) -> bool {
-        self.arrived(kind).is_some_and(|at| now - at < seconds)
+        // WHY: added up as `Turns` does, so it is not off for a frame between two turns.
+        self.began(kind, now, seconds)
+            .is_some_and(|at| now < at + seconds)
     }
 
     /// Whether the `age` of `kind` is still counting, so what reads it changes every frame.
-    pub fn is_counting(&self, kind: EventKind, now: f64) -> bool {
-        self.age(kind, now) < AGE_LIMIT
+    pub fn is_counting(&self, kind: EventKind, now: f64, seconds: f64) -> bool {
+        self.age(kind, now, seconds) < AGE_LIMIT
+    }
+
+    /// Whether an event of `kind` waits for its turn, so every field of that kind changes with time
+    /// alone. Never for chat lines, which do not take turns.
+    pub fn is_waiting(&self, kind: EventKind, now: f64, seconds: f64) -> bool {
+        let waiting = match kind {
+            EventKind::Chat => None,
+            EventKind::SuperChat => self.super_chats.turn(now, seconds).map(|turn| turn.waiting),
+            EventKind::Membership => self.memberships.turn(now, seconds).map(|turn| turn.waiting),
+        };
+        waiting.is_some_and(|waiting| waiting > 0)
     }
 
     /// The latest `lines` chat lines, "Author: message", oldest first, one to a line: fewer
-    /// before that many have come.
+    /// before that many have come. A Super Chat is one too, "Author ($5.00): message".
     pub fn history(&self, lines: usize) -> &str {
         self.history.latest(lines)
     }
 
-    /// The field `name` at `now`, with `showing` fields true for [`SHOWING_SECONDS`] and
-    /// `chat.history` [`HISTORY_LINES`] long.
-    pub fn field(&self, name: &str, now: f64) -> Option<FieldValue<'_>> {
-        let fields = self.fields(now);
+    /// The field `name` at `now`, if each event shows for `seconds`, and `chat.history`
+    /// [`HISTORY_LINES`] long.
+    pub fn field(&self, name: &str, now: f64, seconds: f64) -> Option<FieldValue<'_>> {
+        let fields = self.fields(now, seconds);
         let found = fields.into_iter().find(|field| field.name == name)?;
         Some(found.value)
     }
 
     // WHY: one list, so the order the panel shows is read in one place.
-    /// Every field at `now`, in the order Input sources lists them. The counts rise by one
-    /// with each event, so a Vizlet can tell a new one from the last one again; `age` and
-    /// `showing` give an event a length, as holding a button does.
-    pub fn fields(&self, now: f64) -> [Field<'_>; 21] {
-        let super_chat = self.super_chat.as_ref();
-        let membership = self.membership.as_ref();
-        let age = |kind| FieldValue::Number(self.age(kind, now));
-        let showing = |kind| FieldValue::Boolean(self.showing(kind, now, SHOWING_SECONDS));
+    /// Every field at `now`, if each event shows for `seconds`, in the order Input sources lists
+    /// them. The counts rise by one with each event, so a Vizlet can tell a new one from the last
+    /// one again; `age` and `showing` give an event a length, as holding a button does.
+    pub fn fields(&self, now: f64, seconds: f64) -> [Field<'_>; 24] {
+        let super_chat = self.super_chats.turn(now, seconds);
+        let membership = self.memberships.turn(now, seconds);
+        let (super_chat, membership) = (super_chat.as_ref(), membership.as_ref());
+        let (paid, joined) = (super_chat.map(|t| t.event), membership.map(|t| t.event));
+        let number = |value: Option<u32>| FieldValue::Number(f64::from(value.unwrap_or(0)));
+        let age = |kind| FieldValue::Number(self.age(kind, now, seconds));
+        let showing = |kind| FieldValue::Boolean(self.showing(kind, now, seconds));
         [
             field("connected", FieldValue::Boolean(self.is_connected())),
             field("chat.author", FieldValue::Text(&self.chat_author)),
@@ -186,40 +218,34 @@ impl ChatFeed {
             field("chat.count", FieldValue::Number(f64::from(self.chat_count))),
             field("chat.age", age(EventKind::Chat)),
             field("chat.showing", showing(EventKind::Chat)),
+            field("superchat.author", text(paid.map(|s| s.author.as_str()))),
+            field("superchat.message", text(paid.map(|s| s.comment.as_str()))),
+            field("superchat.amount", text(paid.map(|s| s.amount.as_str()))),
+            field("superchat.tier", number(paid.map(|s| s.tier))),
             field(
-                "superchat.author",
-                text(super_chat.map(|s| s.author.as_str())),
+                "superchat.colour",
+                FieldValue::Colour(tier_colour(paid.map_or(0, |s| s.tier))),
             ),
+            field("superchat.count", number(super_chat.map(|turn| turn.count))),
             field(
-                "superchat.message",
-                text(super_chat.map(|s| s.comment.as_str())),
-            ),
-            field(
-                "superchat.amount",
-                text(super_chat.map(|s| s.amount.as_str())),
-            ),
-            field(
-                "superchat.tier",
-                FieldValue::Number(super_chat.map_or(0.0, |s| f64::from(s.tier))),
-            ),
-            field(
-                "superchat.count",
-                FieldValue::Number(f64::from(self.super_chat_count)),
+                "superchat.waiting",
+                number(super_chat.map(|turn| turn.waiting)),
             ),
             field("superchat.age", age(EventKind::SuperChat)),
             field("superchat.showing", showing(EventKind::SuperChat)),
-            field(
-                "membership.author",
-                text(membership.map(|m| m.author.as_str())),
-            ),
-            field("membership.kind", text(membership.map(|m| m.kind.label()))),
+            field("membership.author", text(joined.map(|m| m.author.as_str()))),
+            field("membership.kind", text(joined.map(|m| m.kind.label()))),
             field(
                 "membership.message",
-                text(membership.map(|m| m.message.as_str())),
+                text(joined.map(|m| m.message.as_str())),
             ),
             field(
                 "membership.count",
-                FieldValue::Number(f64::from(self.membership_count)),
+                number(membership.map(|turn| turn.count)),
+            ),
+            field(
+                "membership.waiting",
+                number(membership.map(|turn| turn.waiting)),
             ),
             field("membership.age", age(EventKind::Membership)),
             field("membership.showing", showing(EventKind::Membership)),
@@ -247,13 +273,16 @@ struct History {
 }
 
 impl History {
-    fn add(&mut self, author: &str, message: &str) {
+    /// Adds the line "head: message", or only `head` for no message, as a Super Sticker has none.
+    fn add(&mut self, head: &str, message: &str) {
         if !self.text.is_empty() {
             self.text.push('\n');
         }
         self.starts.push_back(self.text.len());
-        self.text.push_str(author);
-        self.text.push_str(": ");
+        self.text.push_str(head);
+        if !message.is_empty() {
+            self.text.push_str(": ");
+        }
         // WHY: a line break inside a message would read as two chat lines.
         let one_line = message.split(['\r', '\n']).filter(|part| !part.is_empty());
         for (at, part) in one_line.enumerate() {
@@ -278,6 +307,14 @@ impl History {
     }
 }
 
+/// The colour of a Super Chat's `tier`. Tiers above the last are red too, as on YouTube, and 0, for
+/// none yet or one YouTube did not give, is the first, so a drawing can be seen before one comes.
+fn tier_colour(tier: u32) -> [u8; 3] {
+    let last = TIER_COLOURS.len() - 1;
+    let at = usize::try_from(tier.saturating_sub(1)).map_or(last, |at| at.min(last));
+    TIER_COLOURS[at]
+}
+
 /// A text field of something not received yet: empty.
 fn text(value: Option<&str>) -> FieldValue<'_> {
     FieldValue::Text(value.unwrap_or(""))
@@ -293,7 +330,7 @@ mod tests {
     use crate::message::MembershipKind;
 
     fn value<'a>(feed: &'a ChatFeed, name: &str) -> FieldValue<'a> {
-        feed.field(name, 0.0).unwrap()
+        feed.field(name, 0.0, SHOWING_SECONDS).unwrap()
     }
 
     fn super_chat(comment: &str) -> ChatMessage {
@@ -335,7 +372,13 @@ mod tests {
         let mut feed = ChatFeed::default();
         feed.receive(super_chat("Fly safe!"), 0.0);
         feed.receive(super_chat("Fly safe!"), 0.0);
-        assert_eq!(value(&feed, "superchat.count"), FieldValue::Number(2.0));
+        assert_eq!(value(&feed, "superchat.count"), FieldValue::Number(1.0));
+        assert_eq!(value(&feed, "superchat.waiting"), FieldValue::Number(1.0));
+        assert_eq!(
+            feed.field("superchat.count", SHOWING_SECONDS, SHOWING_SECONDS),
+            Some(FieldValue::Number(2.0)),
+            "once it has its turn"
+        );
         assert_eq!(
             value(&feed, "superchat.message"),
             FieldValue::Text("Fly safe!")
@@ -390,7 +433,83 @@ mod tests {
             FieldValue::Text("Ann: hi\nBo: o7\nCy: gg")
         );
         feed.receive(super_chat("thanks"), 0.0);
-        assert_eq!(feed.history(1), "Cy: gg", "a Super Chat is not a chat line");
+        assert_eq!(feed.history(2), "Cy: gg\nViewer ($5.00): thanks");
+        feed.receive(super_chat(""), 0.0);
+        assert_eq!(feed.history(1), "Viewer ($5.00)", "a Super Sticker");
+    }
+
+    #[test]
+    fn a_super_chat_is_in_the_history_before_its_turn_and_a_membership_is_not() {
+        let mut feed = ChatFeed::default();
+        feed.receive(super_chat("first"), 0.0);
+        feed.receive(super_chat("second"), 0.0);
+        feed.receive(membership("Ann"), 0.0);
+        assert_eq!(value(&feed, "superchat.message"), FieldValue::Text("first"));
+        assert_eq!(feed.history(1), "Viewer ($5.00): second");
+    }
+
+    fn membership(author: &str) -> ChatMessage {
+        ChatMessage::Membership(Membership {
+            author: author.to_owned(),
+            kind: MembershipKind::NewMember,
+            message: "Welcome!".to_owned(),
+        })
+    }
+
+    #[test]
+    fn three_super_chats_sent_together_take_turns() {
+        let mut feed = ChatFeed::default();
+        for comment in ["first", "second", "third"] {
+            feed.receive(super_chat(comment), 10.0);
+        }
+        let at = |now| {
+            let read = |name| feed.field(name, now, 8.0).unwrap();
+            let kind = EventKind::SuperChat;
+            let (showing, age) = (feed.showing(kind, now, 8.0), feed.age(kind, now, 8.0));
+            let waits = feed.is_waiting(kind, now, 8.0);
+            (
+                read("superchat.message"),
+                read("superchat.waiting"),
+                showing,
+                age,
+                waits,
+            )
+        };
+        let (text, number) = (FieldValue::Text, FieldValue::Number);
+        assert_eq!(at(10.0), (text("first"), number(2.0), true, 0.0, true));
+        assert_eq!(at(17.0), (text("first"), number(2.0), true, 7.0, true));
+        assert_eq!(at(18.0), (text("second"), number(1.0), true, 0.0, true));
+        assert_eq!(at(27.0), (text("third"), number(0.0), true, 1.0, false));
+        assert_eq!(at(34.0), (text("third"), number(0.0), false, 8.0, false));
+    }
+
+    #[test]
+    fn memberships_have_a_line_of_their_own() {
+        let mut feed = ChatFeed::default();
+        feed.receive(super_chat("o7"), 0.0);
+        feed.receive(membership("Ann"), 0.0);
+        feed.receive(membership("Bo"), 0.0);
+        assert_eq!(value(&feed, "membership.author"), FieldValue::Text("Ann"));
+        assert_eq!(value(&feed, "membership.waiting"), FieldValue::Number(1.0));
+        assert_eq!(value(&feed, "superchat.waiting"), FieldValue::Number(0.0));
+        assert_eq!(
+            feed.field("membership.author", 5.0, 5.0),
+            Some(FieldValue::Text("Bo"))
+        );
+    }
+
+    #[test]
+    fn a_super_chat_has_the_colour_of_its_tier() {
+        assert_eq!(tier_colour(0), TIER_COLOURS[0]);
+        assert_eq!(tier_colour(1), TIER_COLOURS[0]);
+        assert_eq!(tier_colour(7), TIER_COLOURS[6]);
+        assert_eq!(tier_colour(11), TIER_COLOURS[6]);
+        let mut feed = ChatFeed::default();
+        feed.receive(super_chat("o7"), 0.0);
+        assert_eq!(
+            value(&feed, "superchat.colour"),
+            FieldValue::Colour(TIER_COLOURS[1])
+        );
     }
 
     #[test]
@@ -421,17 +540,17 @@ mod tests {
     #[test]
     fn age_counts_from_the_event_and_stops_at_the_limit() {
         let mut feed = ChatFeed::default();
-        assert_eq!(feed.age(EventKind::SuperChat, 3.0), AGE_LIMIT);
-        assert!(!feed.is_counting(EventKind::SuperChat, 3.0));
+        assert_eq!(feed.age(EventKind::SuperChat, 3.0, 5.0), AGE_LIMIT);
+        assert!(!feed.is_counting(EventKind::SuperChat, 3.0, 5.0));
         feed.receive(super_chat("o7"), 10.0);
-        assert_eq!(feed.age(EventKind::SuperChat, 12.5), 2.5);
-        assert!(feed.is_counting(EventKind::SuperChat, 12.5));
+        assert_eq!(feed.age(EventKind::SuperChat, 12.5, 5.0), 2.5);
+        assert!(feed.is_counting(EventKind::SuperChat, 12.5, 5.0));
         assert_eq!(
-            feed.age(EventKind::SuperChat, 10.0 + AGE_LIMIT + 1.0),
+            feed.age(EventKind::SuperChat, 10.0 + AGE_LIMIT + 1.0, 5.0),
             AGE_LIMIT
         );
-        assert!(!feed.is_counting(EventKind::SuperChat, 10.0 + AGE_LIMIT));
-        assert_eq!(feed.age(EventKind::Membership, 12.5), AGE_LIMIT);
+        assert!(!feed.is_counting(EventKind::SuperChat, 10.0 + AGE_LIMIT, 5.0));
+        assert_eq!(feed.age(EventKind::Membership, 12.5, 5.0), AGE_LIMIT);
     }
 
     #[test]
@@ -444,11 +563,11 @@ mod tests {
         assert!(!feed.showing(EventKind::SuperChat, 15.0, 5.0));
         assert!(feed.showing(EventKind::SuperChat, 15.0, 8.0));
         assert_eq!(
-            feed.field("superchat.showing", 11.0),
+            feed.field("superchat.showing", 11.0, SHOWING_SECONDS),
             Some(FieldValue::Boolean(true))
         );
         assert_eq!(
-            feed.field("superchat.showing", 10.0 + SHOWING_SECONDS),
+            feed.field("superchat.showing", 10.0 + SHOWING_SECONDS, SHOWING_SECONDS),
             Some(FieldValue::Boolean(false))
         );
     }
@@ -457,9 +576,9 @@ mod tests {
     fn a_new_event_starts_its_age_again() {
         let mut feed = ChatFeed::default();
         feed.receive(super_chat("first"), 0.0);
-        feed.receive(super_chat("second"), 4.0);
-        assert_eq!(feed.age(EventKind::SuperChat, 5.0), 1.0);
-        assert!(feed.showing(EventKind::SuperChat, 8.0, 5.0));
+        feed.receive(super_chat("second"), 6.0);
+        assert_eq!(feed.age(EventKind::SuperChat, 7.0, 5.0), 1.0);
+        assert!(feed.showing(EventKind::SuperChat, 10.0, 5.0));
     }
 
     #[test]

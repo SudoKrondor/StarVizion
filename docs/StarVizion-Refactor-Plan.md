@@ -279,6 +279,7 @@ Text typed in a Text box never appears in a canvas. Switching shape keeps the si
 - **Names in formulas** (Alan, 2026-12-26, D83): every plugin's items have its name in front, YouTube's too: `YouTubeChatAuthor`, `TwitchChatAuthor`. This replaces keeping today's YouTube names. Several plugins plug into one Synapse, but not two nodes of one plugin; the plugin says whether it can be used more than once.
 - **The description is a draft** (Alan, 2026-12-26, D83) until Alan and Krondor have talked about how Elite Intel sends its data ([Plugin-Answers-2026-12-26.md](decisions/Plugin-Answers-2026-12-26.md)). Frameshift Command is left alone for now, and Twitch gets a plugin like YouTube's (Krondor, 2026-12-26).
 - **Krondor decides how YouTube is shown** (Alan, 2026-12-23): how chat history looks, what happens when several Super Chats arrive together, and whether Super Chats and memberships get a special look like the one they have on YouTube. The words themselves are plain text.
+  - *Decided (Krondor, 2026-12-28, [D94](DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)):* one block of text, with the Super Chats in it; Super Chats and memberships take turns; a Super Chat has its tier's colour as an item.
 - A starting point for Krondor, from earlier talks and not binding: history as one block of text, and Super Chats that wait in line, each for its full time, with a count of how many are waiting.
 
 ### Synapse: where things change

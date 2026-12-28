@@ -165,7 +165,7 @@ fields, a `count`, an `age` and a `showing`, which make an event last as a held 
 YouTube chat source (`crates/youtube`) offers these fields, each an item of the YouTube plugin's node, in its groups
 CHAT, SUPER CHAT, MEMBERSHIP and CONNECTION (`crates/youtube/src/description.rs`). *Alan, 2026-12-26 (D83): in a
 formula, an item's name is the plugin's name, then the field's, as one word: `chat.author` is `YouTubeChatAuthor`,
-`superchat.showing` is `YouTubeSuperchatShowing`.* Each holds the latest of its kind, and keeps it after a
+`superchat.showing` is `YouTubeSuperchatShowing`.* Each holds the latest of its kind, or for Super Chats and memberships the one whose turn it is ([D94](DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)), and keeps it after a
 disconnect, as a missing device keeps its last values. Text from YouTube is cut at 500 characters.
 
 | Field | Type | What it holds |
@@ -173,17 +173,19 @@ disconnect, as a missing device keeps its last values. Text from YouTube is cut 
 | `connected` | boolean | The chat stream is open |
 | `status` | text | `off`, `looking up`, `connected`, `reconnecting` or `ended` |
 | `chat.author`, `chat.message` | text | The latest chat line and who wrote it, without YouTube's `@` |
-| `chat.history` | text | The latest chat lines, `Author: message`, oldest first, one to a line: 5, or what its node is set to, 1 to 50 (D56). Super Chats and membership events are not in it |
+| `chat.history` | text | The latest chat lines, `Author: message`, oldest first, one to a line: 5, or what its node is set to, 1 to 50 (D56). Super Chats are in it from when they arrive, `Author ($5.00): message`; membership events are not (D94) |
 | `chat.count` | number | Rises by one with every chat line |
-| `superchat.author`, `superchat.message` | text | The latest Super Chat or Super Sticker; a sticker has no message |
+| `superchat.author`, `superchat.message` | text | The Super Chat or Super Sticker whose turn it is, or the last one that had it; a sticker has no message |
 | `superchat.amount` | text | What was paid, as the viewer sees it: `$5.00`, `€2.00` |
 | `superchat.tier` | number | YouTube's colour tier: 1 is the cheapest, rising with the amount |
-| `superchat.count` | number | Rises by one with every Super Chat, so a Synapse can tell a new one from a repeat |
-| `membership.author`, `membership.message` | text | The latest membership event, in YouTube's wording |
+| `superchat.colour` | colour | The tier's colour, close to YouTube's: blue, light blue, green, yellow, orange, magenta, red. Blue before the first one (D94) |
+| `superchat.count` | number | Rises by one as each Super Chat gets its turn, so a Synapse can tell a new one from a repeat |
+| `superchat.waiting`, `membership.waiting` | number | How many wait for their turn (D94) |
+| `membership.author`, `membership.message` | text | The membership event whose turn it is, or the last one that had it, in YouTube's wording |
 | `membership.kind` | text | `new member` (joined or moved up a level), `milestone` (a member announced N months) or `gifting` (bought memberships for others) |
-| `membership.count` | number | Rises by one with every membership event |
-| `chat.age`, `superchat.age`, `membership.age` | number | Seconds since the latest event of that kind, counting to 600 (ten minutes) and staying there; 600 before the first one (D53, D56) |
-| `chat.showing`, `superchat.showing`, `membership.showing` | boolean | True for a while after each event of that kind, like a held button: 5 s, or what its node is set to, 1 s to 10 minutes (D53, D56) |
+| `membership.count` | number | Rises by one as each membership event gets its turn |
+| `chat.age`, `superchat.age`, `membership.age` | number | Seconds since the latest chat line, or since the turn of a Super Chat or membership began, counting to 600 (ten minutes) and staying there; 600 before the first one (D53, D56) |
+| `chat.showing`, `superchat.showing`, `membership.showing` | boolean | True for a while after each chat line, and while a Super Chat or membership has its turn, like a held button. The seconds are how long a turn lasts, with this item's switch on or off: 5 s, or what its node is set to, 1 s to 10 minutes (D53, D56) |
 
 Gifted memberships as each viewer receives them are not read: one gift to fifty viewers would be fifty events, and the
 `gifting` event already covers it. Deleted messages, polls and bans are not read either. Chat from before connecting

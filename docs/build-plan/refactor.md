@@ -237,6 +237,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/engram.rs`, `preset.rs`, `database/upgrades/0028__grid.sql` | `Shape::Grid` with `GridStyle` and `GridSize`, and its four presets; `Engram::uses_setting`, `used_settings`, `fills_window`; `drive_option`, `set_option` for a Synapse, which leaves the switches | 24 |
 | `crates/render/src/form.rs`, `figure.rs` | `Form::Grid`, `Grid`, `GridPattern`; `Dot`; `Polyline::strength`: a line fainter than the others | 24 |
 | `crates/starvizion/src/vizlet_picture.rs` | `sized_grid`: a Grid as big as its window, or its box | 24 |
+| `crates/youtube/src/turns.rs` | `Turns`: the Super Chats, or the memberships, that arrived, and whose turn it is at a time, for a number of seconds each | 21 |
+| `crates/youtube/src/feed.rs` | `ChatFeed`: its fields asked for with the seconds each event shows; `superchat.waiting`, `superchat.colour`, `membership.waiting`; Super Chats in `History` | 21 |
+| `crates/starvizion/src/plugins.rs` | `Plugin::value` and `is_changing` take the node, not one number, so an item can depend on another's: `showing_seconds` | 21 |
 
 ## Open questions
 
@@ -289,6 +292,26 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 21 built. Krondor approved the sources and took all five picks (1A 2A 3A 4A 5A). fmt, clippy and all tests pass. **Nobody has
+  looked at it in a Vizlet's window, or with a live stream,** and nothing has run on Windows.
+  - Decided: [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history); `signals-and-synapses.md` and `ui-layout.md` follow it. No
+    change to the database, the dependencies or `starvizion-provider-api`.
+  - **Vizlets made before change:** Super Chats and memberships that come close together wait for each other, and Super Chats are in the chat history.
+  - "Done when", by tests: past lines at once were there already (`runtime.rs`, `a_chat_history_fills_…`); three Super Chats sent together, each for its
+    time and then nothing running (`runtime.rs`, `three_super_chats_sent_together_…`; `feed.rs`, `three_super_chats_sent_together_take_turns`). "An item
+    leaves when its Showing time is up" holds for a Super Chat and a membership; a line of the history stays until newer ones push it out (2A).
+  - "Must keep working": every field is still an item, by a test; a quiet stream runs nothing, also with the new items.
+  - **Tests changed,** none removed: those that sent two Super Chats or memberships at once and expected the second, and the one that had
+    Super Chats left out of the history.
+  - **Known limits:** more seconds, set during a stream, can bring back a Super Chat that had its turn; `showing` has no gap between two turns, so a
+    shape that fades in with it does so only for the first.
+  - **For slice 29 (Templates):** Super Chat on top can use `YouTubeSuperchatColour` for its card and `YouTubeSuperchatWaiting` for "+ 2 waiting", as in the mockup.
+  - **For slice 32 (Twitch):** `Turns` takes any event, but is inside `crates/youtube`. Twitch's bits and subs probably want the same.
+  - **Next is 26c,** the other slice of round 13 that waits for nobody: 22c waits for Alan's answers.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): Try Super Chat clicked three times quickly, with the seconds at 5 and at 20; the same
+    for Try membership; the new rows on the YouTube node and their hints; a shape with `Colour = YouTubeSuperchatColour` through all the examples; a
+    history with the Typewriter while chat lines and Super Chats come in; the same in Try it; a live stream when there is one.
 
 - 2026-12-28, slice 24 built. Krondor approved the sources and six picks. fmt, clippy and all tests pass, and so do the pixel tests of the
   effects and of drawing off screen on Krondor's Linux machine. The four grids were looked at as images, drawn alone and in a window of 480 × 200, but
@@ -2193,7 +2216,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** four circles make range rings that follow the window; `Dot * (5, 3)` makes an even grid; a Kinesis moves all the copies together; when the Kinesis position reaches the Vizlet's edge it stops, while copies spaced further out go over it; one property that Glia adds, such as opacity, differs per copy; switching Copies off draws each Engram once and keeps the text.
 **Depends on:** 9, 15.
 
-#### 21. Chat history and the Super Chat queue: **next**
+#### 21. Chat history and the Super Chat queue: **built** 2026-12-28, to be checked by hand
 
 **Today:** chat history exists as a field. Super Chats replace each other.
 **Produces:** history as an item in the Chat group with its number of lines; each item's Showing deciding how long it stays; and what Krondor decides for how history looks, for Super Chats that arrive together, and for any special look of Super Chats and memberships. Start by asking Krondor those three.
@@ -2366,7 +2389,7 @@ says which of it is its own.*
 **Done when:** a formula error appears in Problems and "Show in graph" selects its node, also in a Vizlet that is not open and for a node far outside the view; Ctrl+F finds a node by a part of its name.
 **Depends on:** 26, 26a.
 
-#### 26c. New Vizlets easy to find: todo
+#### 26c. New Vizlets easy to find: **next**
 
 *Added by Alan, 2026-12-27 ([D90](../DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)).*
 

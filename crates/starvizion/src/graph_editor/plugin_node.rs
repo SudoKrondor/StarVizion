@@ -125,7 +125,7 @@ fn group_rows(
             };
             label.on_hover_text(hint);
             let number = plugins::number_of(at, item);
-            value_cell(ui, item, plugin.value(item, number));
+            value_cell(ui, item, plugin.value(item, at));
             number_cell(ui, id.with(&item.id), item, number, at);
             let state = if at.is_on(&item.id) {
                 "read by the Synapse"
@@ -222,7 +222,7 @@ fn number_cell(ui: &mut Ui, id: egui::Id, item: &Item, number: u16, at: &mut Plu
         .range(range.least..=range.most)
         .suffix(suffix);
     let tip = match item.behaviour {
-        Behaviour::Showing(_) => "How long it stays on after each event.",
+        Behaviour::Showing(_) => "How long each one shows.",
         Behaviour::History(_) => "How many of the latest lines it holds.",
         _ => "",
     };

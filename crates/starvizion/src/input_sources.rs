@@ -542,7 +542,11 @@ mod tests {
         /// What YouTube's text item `item` is now.
         fn text_of(&self, item: &str) -> String {
             let now = self.youtube.now();
-            match self.youtube.feed().field(item, now) {
+            match self
+                .youtube
+                .feed()
+                .field(item, now, starvizion_youtube::SHOWING_SECONDS)
+            {
                 Some(starvizion_youtube::FieldValue::Text(text)) => text.to_owned(),
                 other => panic!("{item} is {other:?}"),
             }

@@ -1665,6 +1665,69 @@ mod tests {
         assert!(!bench.ticks());
     }
 
+    #[test]
+    fn three_super_chats_sent_together_show_one_after_the_other_and_then_nothing_runs() {
+        let mut bench = Bench::new();
+        let preset = Preset::named("Text box").unwrap();
+        let engram = Engram::new("On top", preset, Look::solid(Rgba::WHITE));
+        let text = engram.id();
+        bench.library.insert_engram(engram);
+        let text = bench.add(NodeKind::Engram(text));
+        let mut synapse = changer("Super Chats");
+        synapse.slots.text = Some(
+            "YouTubeSuperchatMessage + \", \" + format(YouTubeSuperchatWaiting, 0) + \" waiting\""
+                .to_owned(),
+        );
+        synapse
+            .slots
+            .set_formula("Colour", Some("YouTubeSuperchatColour"));
+        let node = bench.synapse(&synapse);
+        let items = ["superchat.message", "superchat.waiting", "superchat.colour"];
+        let youtube = bench.youtube_into(&items, node);
+        bench.set_number(youtube, "superchat.showing", 2);
+        bench.wire((text, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let drawn = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let layer = &picture.layers[0];
+            let Primitive::Text { content, .. } = &layer.primitive else {
+                panic!("not text: {:?}", layer.primitive);
+            };
+            (content.clone(), layer.paint.clone())
+        };
+        bench.frame();
+        assert!(!bench.ticks(), "a quiet stream evaluates nothing");
+
+        for (comment, tier) in [("first", 1), ("second", 4), ("third", 7)] {
+            let super_chat = SuperChat {
+                author: "Viewer".to_owned(),
+                comment: comment.to_owned(),
+                amount: "$5.00".to_owned(),
+                tier,
+            };
+            bench
+                .feed
+                .receive(ChatMessage::SuperChat(super_chat), bench.now);
+        }
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            bench.frame();
+            seen.push(drawn(&bench));
+            bench.now += 1.9;
+        }
+        let words: Vec<&str> = seen.iter().map(|(words, _)| words.as_str()).collect();
+        assert_eq!(
+            words,
+            ["first, 2 waiting", "second, 1 waiting", "third, 0 waiting"]
+        );
+        assert!(seen[0].1 != seen[1].1 && seen[1].1 != seen[2].1, "{seen:?}");
+        assert_eq!(bench.problems(), []);
+        assert!(!bench.ticks(), "nobody waits, and it reads no Showing");
+        assert_eq!(bench.frame(), 0);
+    }
+
     /// A dot moved 100 to the right while `formula` is on, by a Synapse with `plugin` plugged in.
     /// Returns the plugin's node.
     fn dot_moved_by(bench: &mut Bench, plugin: PluginNode, formula: &str) -> (NodeId, NodeId) {

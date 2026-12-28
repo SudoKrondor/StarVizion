@@ -302,7 +302,8 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
 - **The Plugin node** (*built 2026-12-26, Refactor slice 13a, [D83](DECISIONS.md#d83-the-plugins-description-and-its-names-in-formulas)*)**.** Orange, tagged PLUGIN,
   its piece at the top right with a plug's two prongs. Under it are the plugin's groups, which fold; a folded one with items
   switched on says so, "CHAT (2 in Synapse)". Each item has a row: its word (hovered, its hint and its name in formulas),
-  its value live, a box for a Showing's seconds or a history's lines, and its In Synapse switch. The piece goes only into a
+  its value live, a box for a Showing's seconds or a history's lines, and its In Synapse switch. The seconds are also how long each Super Chat and
+  membership has its turn while others wait ([D94](DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). The piece goes only into a
   Synapse's "drop a Plugin here", which shows while no plugin is plugged in; each plugin plugged in has a notch there,
   with ×, and another plugin dropped on a notch joins it. A second node of the same plugin on one Synapse is refused.
   The Synapse's formulas read the items switched on by name, such as `YouTubeChatAuthor`; they are not wired onto rows.
