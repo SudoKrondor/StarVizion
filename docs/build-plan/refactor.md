@@ -240,6 +240,11 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/youtube/src/turns.rs` | `Turns`: the Super Chats, or the memberships, that arrived, and whose turn it is at a time, for a number of seconds each | 21 |
 | `crates/youtube/src/feed.rs` | `ChatFeed`: its fields asked for with the seconds each event shows; `superchat.waiting`, `superchat.colour`, `membership.waiting`; Super Chats in `History` | 21 |
 | `crates/starvizion/src/plugins.rs` | `Plugin::value` and `is_changing` take the node, not one number, so an item can depend on another's: `showing_seconds` | 21 |
+| `crates/model/src/vizlet.rs`, `database/upgrades/0029__window_outline.sql` | `WindowSettings::outline`: the line around the window's edge | 26c |
+| `crates/starvizion/src/main_screen.rs` | `free_area`: the main monitor without a taskbar or panel, in egui points, asked of Windows or the X server | 26c |
+| `crates/starvizion/src/new_vizlet_place.rs` | `place`: where the next new Vizlet's window opens; `NEW_SIZE` | 26c |
+| `crates/starvizion/src/vizlet_windows.rs`, `graph_editor/window_controls.rs`, `window_panel.rs` | `Frame::outline`, `paint_outline`; `Switch::Outline`; the checkbox and `OUTLINE_HELP` | 26c |
+| `crates/starvizion/src/graph_editor.rs`, `app.rs` | `take_new_vizlet_asked`, in place of `take_created`: the app makes the Vizlet, as it knows the screen; `place_of_new_vizlet`, `MainWindowLink` | 26c |
 
 ## Open questions
 
@@ -292,6 +297,33 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 26c built. Krondor approved the sources and the five picks, with `GetMonitorInfoW` for the taskbar on Windows. fmt, clippy and all tests
+  pass. **Nobody has made a new Vizlet on a screen yet, and the Windows call has never been compiled for Windows or run there:** it was only type-checked on
+  Linux, by itself. CI's Windows job is the first to build it.
+  - **Tell Alan before starting this build:** the database is upgraded (`0029__window_outline.sql`), and an older build cannot open it after that.
+  - Decided: "How it is built" under [D90](../DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline), **(ours)** for Alan to change; D47 is amended for the third
+    module with `unsafe` code; `ui-layout.md` follows it. A new dependency on Windows only, `windows-sys`, in a version eframe already builds.
+    `starvizion-provider-api` is not changed.
+  - **Changed from the brief:** the monitor is asked for when a Vizlet is made, not taken from `MonitorsLink`, which is as it was when StarVizion started.
+    The button's icon is a square on the round button.
+  - "Done when", by tests: the corner, the next one beside it, all places taken, a small screen (`new_vizlet_place.rs`); a taskbar at any edge, and
+    several monitors (`main_screen.rs`); the outline is two pixels inside the edge at 100%, 150% and 200% (`vizlet_windows.rs`); its switch is undone, redone,
+    duplicated and there after a restart, and a moved Vizlet comes back where it was left (`app.rs`); the button (`graph_editor.rs`).
+  - "Must keep working": existing Vizlets have no outline (`tests/database.rs`, `a_window_of_layout_28_…`); only a change of the outline redraws an idle window
+    (`vizlet_windows.rs`); dragging, Locked, Always on top and click-through were not touched, and their tests pass.
+  - **Tests changed,** none removed: `BEFORE_LOCK` and `BEFORE_PLUGINS` also take back 0029; the tests that make a Vizlet say where.
+  - **Found on Krondor's Linux machine** (Plasma, Wayland): the X server gives 3440 × 1396 of 1440, so the panel is left out.
+  - **Known limit:** on Linux with several monitors a panel can be missed (D90).
+  - **For slice 30:** `new_vizlet_place::place` is there for a Vizlet made from a template. Whether that one starts with the outline is still to settle; one from the
+    Library has the outline and the place it was saved with.
+  - **Next is 19,** the last slice of round 13 that waits for nobody: 22c waits for Alan's answers.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan):
+    - two new Vizlets one after the other, from the EDITOR and from the LIBRARY, with StarVizion maximised and on another monitor; the taskbar at the top or the
+      right; on Windows, monitors with different scaling.
+    - the button and the checkbox, at once and after a restart; a moved Vizlet after a restart; the outline over a light and a dark game, and with a filled
+      drawing up to the edge.
+    - the ways to play, **not checked yet** on either system: borderless, windowed, on a second monitor, in OBS, and in VR (Alan).
 
 - 2026-12-28, slice 21 built. Krondor approved the sources and took all five picks (1A 2A 3A 4A 5A). fmt, clippy and all tests pass. **Nobody has
   looked at it in a Vizlet's window, or with a live stream,** and nothing has run on Windows.
@@ -2197,7 +2229,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 - **A chain.** A Glia on Synapse 2 works on the drawing of Synapse 1 as one picture (plan 1.4, **(ours)**). Whether its glows go to each Engram in that drawing is not said.
 **Depends on:** 18d.
 
-#### 19. Blend modes, tint, pulse and flicker: todo
+#### 19. Blend modes, tint, pulse and flicker: **next**
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value; Blend mode starts at Normal.*
 
@@ -2389,11 +2421,11 @@ says which of it is its own.*
 **Done when:** a formula error appears in Problems and "Show in graph" selects its node, also in a Vizlet that is not open and for a node far outside the view; Ctrl+F finds a node by a part of its name.
 **Depends on:** 26, 26a.
 
-#### 26c. New Vizlets easy to find: **next**
+#### 26c. New Vizlets easy to find: **built** 2026-12-28, to be checked by hand
 
 *Added by Alan, 2026-12-27 ([D90](../DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)).*
 
-**Today:** a new Vizlet opens at 200, 200, over the graph, always on top. It is empty, so nothing shows that it is there.
+**Before:** a new Vizlet opened at 200, 200, over the graph, always on top. It was empty, so nothing showed that it was there.
 **Produces:**
 - **The place:** a new Vizlet opens at the top right of the main monitor, 10 pixels down and its right edge 10 pixels in, wherever StarVizion's own window is. While a new one is still there, the next opens a little further down and to the left (Alan's Claude's suggestion). It is clear of a taskbar or panel there (the same).
 - **The outline:** a thin line just inside the window's edge, on top of everything in it (the same), on for a new Vizlet and saved with it. It changes neither the Vizlet's size nor its drawing. The still picture on a card does not have it **(ours)**.

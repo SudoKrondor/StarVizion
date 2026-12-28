@@ -265,8 +265,8 @@ fn window_row(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Wri
     transaction.execute(
         "INSERT OR REPLACE INTO windows \
          (item_id, x, y, width, height, on_top, click_through, locked, overlay, capture_window, \
-          capture_background, open_at_start) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+          capture_background, open_at_start, outline) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             item,
             window.position.x,
@@ -280,6 +280,7 @@ fn window_row(transaction: &Transaction<'_>, item: &str, vizlet: &Vizlet) -> Wri
             window.capture_window,
             background,
             window.open_at_start,
+            window.outline,
         ],
     )?;
     Ok(())

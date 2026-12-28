@@ -36,5 +36,10 @@ glutin-winit.workspace = true
 raw-window-handle.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# WHY: dragging a Vizlet window that no window manager moves, and choosing X11 at start (D52, screen_pointer.rs).
+# WHY: dragging a Vizlet window that no window manager moves, and choosing X11 at start (D52, screen_pointer.rs); where
+# the panels are not (D90, main_screen.rs).
 x11rb.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# WHY: where the taskbar is not (D90, main_screen.rs).
+windows-sys.workspace = true

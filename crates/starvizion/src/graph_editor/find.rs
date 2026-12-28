@@ -146,7 +146,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use eframe::egui::Event;
-    use starvizion_model::{GraphPosition, Library, NodeId, VizletId};
+    use starvizion_model::{GraphPosition, Library, NodeId, VizletId, WindowPosition};
 
     use super::super::tests::{draw, node_rect};
     use super::super::{NewNode, add_node, new_vizlet};
@@ -164,7 +164,7 @@ mod tests {
     impl Bench {
         fn new() -> Bench {
             let mut library = Library::default();
-            let mut vizlet = new_vizlet(&library);
+            let mut vizlet = new_vizlet(&library, WindowPosition::default());
             let mut add = |new, x, y| {
                 let at = GraphPosition { x, y };
                 let (_, node) = add_node(&mut vizlet.graph, new, at, &mut library);
@@ -280,7 +280,7 @@ mod tests {
     fn a_node_is_shown_in_a_vizlet_just_opened_and_no_other_graph_moves() {
         let mut bench = Bench::new();
         let (first, far) = (bench.vizlet, bench.nodes[1]);
-        let mut other = new_vizlet(&bench.library);
+        let mut other = new_vizlet(&bench.library, WindowPosition::default());
         let at = GraphPosition { x: 0.0, y: 0.0 };
         add_node(&mut other.graph, NewNode::Synapse, at, &mut bench.library);
         let other_id = other.id();

@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, PointerButton, Pos2, Rect, Sense, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
-    WindowLevel,
+    self, Color32, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder,
+    ViewportCommand, ViewportId, WindowLevel,
 };
 
 use crate::own_window::{OwnWindowsLink, Wanted};
@@ -74,6 +74,8 @@ struct OpenWindow {
 #[derive(Debug, Clone, PartialEq)]
 struct Frame {
     picture: Picture,
+    /// A line around the window's edge, over the picture (D90).
+    outline: bool,
     locked: bool,
 }
 
@@ -239,13 +241,16 @@ impl VizletWindows {
                     capture: vizlet.window.capture_window,
                 },
             );
-            let locked = vizlet.window.locked;
-            let same = |frame: &Frame| frame.picture == *picture && frame.locked == locked;
+            let (outline, locked) = (vizlet.window.outline, vizlet.window.locked);
+            let same = |frame: &Frame| {
+                frame.picture == *picture && frame.outline == outline && frame.locked == locked
+            };
             if window.published.as_ref().is_some_and(same) {
                 continue;
             }
             let frame = Frame {
                 picture: picture.clone(),
+                outline,
                 locked,
             };
             *lock(&window.shared.frame) = Some(frame.clone());
@@ -335,6 +340,9 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         None => Face::bundled(font),
     };
     let lines_go_by = paint_picture(painter, whole_window, &frame.picture, &face_of);
+    if frame.outline {
+        paint_outline(painter, whole_window);
+    }
     shared.report_lines(lines_go_by);
     let response = ui.interact(
         whole_window,
@@ -345,6 +353,19 @@ pub(crate) fn draw(ui: &mut Ui, shared: &Shared) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
     response.context_menu(|ui| menu(ui, shared, frame.locked));
+}
+
+/// Paints the line around the window's edge, wholly inside it: a dark one and a light one inside
+/// that, a screen pixel each.
+///
+/// WHY: two, so that one of them shows over whatever the game or the drawing has there (D90).
+fn paint_outline(painter: &egui::Painter, whole_window: Rect) {
+    let pixel = 1.0 / painter.ctx().pixels_per_point();
+    let line = |rect, colour| {
+        painter.rect_stroke(rect, 0.0, Stroke::new(pixel, colour), StrokeKind::Inside);
+    };
+    line(whole_window, Color32::BLACK);
+    line(whole_window.shrink(pixel), Color32::WHITE);
 }
 
 /// Paints the layers of `picture`, with a mark at each place `gpu_effects.rs` needs one. Returns whether a line of
@@ -479,8 +500,11 @@ mod tests {
         let [shadow_blur, blur] = [6.0, 3.0].map(|size| Some(Soft { from, size }));
         let soft_of_window = |picture: Picture| {
             let shared = Shared::default();
-            let locked = false;
-            *lock(&shared.frame) = Some(Frame { picture, locked });
+            *lock(&shared.frame) = Some(Frame {
+                picture,
+                outline: false,
+                locked: false,
+            });
             let context = egui::Context::default();
             let mut output = context.run_ui(egui::RawInput::default(), |ui| draw(ui, &shared));
             output.textures_delta.clear();
@@ -518,7 +542,92 @@ mod tests {
             capture_window: false,
             capture_background: starvizion_model::CaptureBackground::Transparent,
             open_at_start: false,
+            outline: false,
         }
+    }
+
+    /// The lines a window of 300 × 100 draws around its edge with `outline` on or off, at `scale`.
+    fn lines_at_the_edge(outline: bool, scale: f32) -> Vec<egui::epaint::RectShape> {
+        let shared = Shared::default();
+        *lock(&shared.frame) = Some(Frame {
+            picture: Picture {
+                layers: Vec::new(),
+                background: Color32::TRANSPARENT,
+                effects: Vec::new(),
+                soft: Vec::new(),
+            },
+            outline,
+            locked: false,
+        });
+        let context = egui::Context::default();
+        context.set_pixels_per_point(scale);
+        let size = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 100.0));
+        let input = || egui::RawInput {
+            screen_rect: Some(size),
+            ..Default::default()
+        };
+        // WHY: a new scale counts from the next frame on.
+        context.run_ui(input(), |_| {}).textures_delta.clear();
+        let mut output = context.run_ui(input(), |ui| draw(ui, &shared));
+        output.textures_delta.clear();
+        let shapes = output.shapes.into_iter().map(|clipped| clipped.shape);
+        shapes
+            .filter_map(|shape| match shape {
+                egui::Shape::Rect(rect) if !rect.stroke.is_empty() => Some(rect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_outline_is_a_dark_and_a_light_pixel_inside_the_edge() {
+        assert!(lines_at_the_edge(false, 1.0).is_empty());
+
+        for scale in [1.0, 1.5, 2.0] {
+            let lines = lines_at_the_edge(true, scale);
+
+            let [dark, light] = lines.as_slice() else {
+                panic!("two lines, not {lines:?}");
+            };
+            let pixel = 1.0 / scale;
+            assert_eq!(dark.stroke, Stroke::new(pixel, Color32::BLACK));
+            assert_eq!(light.stroke, Stroke::new(pixel, Color32::WHITE));
+            assert_eq!(light.rect, dark.rect.shrink(pixel), "beside each other");
+            assert!(
+                lines
+                    .iter()
+                    .all(|line| line.stroke_kind == StrokeKind::Inside)
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_change_of_the_outline_redraws_an_idle_window() {
+        let mut library = Library::default();
+        let mut vizlet = Vizlet::new("Idle", "", window());
+        let id = vizlet.id();
+        library.insert_vizlet(vizlet.clone());
+        let mut windows = VizletWindows::new(OwnWindowsLink::default(), SystemFonts::none());
+        windows.set_shown(id, true);
+        let mut runtime = Runtime::default();
+        let signals = crate::signal_table::SignalTable::default();
+        let context = egui::Context::default();
+        let mut redrawn = |library: &Library| {
+            let readings = crate::synapse_step::Readings {
+                signals: &signals,
+                plugins: crate::plugins::Plugins::new(&[]),
+                tried: None,
+            };
+            runtime.library_changed();
+            runtime.update(&[id], library, readings, 0.0, true);
+            windows.update(&context, library, &runtime)
+        };
+        assert_eq!((redrawn(&library), redrawn(&library)), (1, 0));
+
+        vizlet.window.outline = true;
+        library.insert_vizlet(vizlet);
+
+        assert_eq!((redrawn(&library), redrawn(&library)), (1, 0));
     }
 
     fn open_window() -> OpenWindow {

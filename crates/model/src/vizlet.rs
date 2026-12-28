@@ -43,6 +43,8 @@ pub struct WindowSettings {
     /// The window opens by itself when StarVizion starts, as well as when it was on at the last
     /// quit (D49).
     pub open_at_start: bool,
+    /// A thin line around the window's edge, over everything in it (D90).
+    pub outline: bool,
 }
 
 /// A window's size. Set in the editor only: Vizlet windows have no resize handles.
@@ -182,6 +184,7 @@ mod tests {
             capture_window: false,
             capture_background: CaptureBackground::Solid(Rgba::BLACK),
             open_at_start: false,
+            outline: false,
         }
     }
 

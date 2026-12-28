@@ -336,7 +336,7 @@ impl Gestures {
 #[cfg(test)]
 mod tests {
     use starvizion_model::{
-        DeviceIdentity, DeviceNode, GraphPosition, Item, Library, NodeKind, WindowPosition,
+        DeviceIdentity, DeviceNode, GraphPosition, Library, NodeKind, WindowPosition,
     };
 
     use super::*;
@@ -352,10 +352,8 @@ mod tests {
     impl Bench {
         fn new() -> Bench {
             let mut library = Library::default();
-            let item = GraphEditor::default().create_vizlet(&mut library);
-            let Item::Vizlet(mut vizlet) = item else {
-                unreachable!("a Vizlet was created");
-            };
+            let at = WindowPosition::default();
+            let mut vizlet = GraphEditor::default().create_vizlet(&mut library, at);
             let stick = DeviceIdentity::new(0x3344, 0x83f4, None, "a");
             let node = NodeKind::Device(DeviceNode::new(stick, "Stick", 6, 32));
             let at = GraphPosition::default();

@@ -65,6 +65,9 @@ raw-window-handle = "0.6"
 # dragged (D52, crates/starvizion/src/screen_pointer.rs), and whether an X11 display answers at start. winit already
 # builds this version, so it adds no crate; no features: its pure-Rust connection needs none.
 x11rb = { version = "0.13", default-features = false }
+# WHY: on Windows, the main monitor's area without the taskbar, where a new Vizlet opens (D90,
+# crates/starvizion/src/main_screen.rs). eframe already builds this version, so it adds no crate.
+windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
 # WHY: a Text Engram's font family is an installed font, found by name with its bold and italic faces (D55). `fs`
 # reads the font files; `fontconfig` finds Linux's font folders as other apps do. Not `memmap`: it maps files with
 # unsafe code, and a font is read once when first used.

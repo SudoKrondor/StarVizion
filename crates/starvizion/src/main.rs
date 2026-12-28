@@ -3,9 +3,9 @@
 
 // WHY: a release build on Windows is a GUI app; without this, a console window opens beside it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// WHY: `deny`, not `forbid`, so that two places may make the unsafe calls OpenGL needs, and no other:
+// WHY: `deny`, not `forbid`, so that three places may make unsafe calls, and no other: for OpenGL
 // `own_window::create_gl`, for the context, its surface and its functions (D47), and `gpu_effects`, which
-// draws with it (D70).
+// draws with it (D70); and `main_screen` on Windows, which asks where the taskbar is not (D90).
 #![deny(unsafe_code)]
 
 mod app;
@@ -34,7 +34,9 @@ mod input_sources;
 mod kinesis_rows;
 mod library_panel;
 mod library_view;
+mod main_screen;
 mod multiplier;
+mod new_vizlet_place;
 mod node_panel;
 mod notice;
 mod number_box;
@@ -144,7 +146,12 @@ fn main() -> eframe::Result {
         Box::new(move |creation| {
             let layout = (layout_file, layout);
             let links = (app_link, app_monitors, Some(app_off_screen));
-            let app = StarVizionApp::new(&creation.egui_ctx, output_log, folders, layout, links);
+            let window = creation
+                .winit_window()
+                .map(Arc::downgrade)
+                .unwrap_or_default();
+            let context = &creation.egui_ctx;
+            let app = StarVizionApp::new(context, output_log, folders, layout, links, window);
             Ok(Box::new(app))
         }),
         &event_loop,

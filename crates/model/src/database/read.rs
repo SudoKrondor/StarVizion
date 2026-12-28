@@ -262,7 +262,7 @@ fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowErro
     one(
         connection,
         "SELECT x, y, width, height, on_top, click_through, locked, overlay, capture_window, \
-         capture_background, open_at_start FROM windows WHERE item_id = ?1",
+         capture_background, open_at_start, outline FROM windows WHERE item_id = ?1",
         [item],
         |row| {
             Ok(WindowSettings {
@@ -281,6 +281,7 @@ fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowErro
                     None => CaptureBackground::Transparent,
                 },
                 open_at_start: row.get(10)?,
+                outline: row.get(11)?,
             })
         },
     )

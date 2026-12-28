@@ -436,7 +436,7 @@ mod tests {
     use std::time::Duration;
 
     use eframe::egui::Color32;
-    use starvizion_model::{Database, Delays, Item, Library, VizletId};
+    use starvizion_model::{Database, Delays, Library, VizletId, WindowPosition};
 
     use super::*;
     use crate::graph_editor::GraphEditor;
@@ -466,10 +466,8 @@ mod tests {
                 folder,
             };
             bench.open();
-            let item = GraphEditor::default().create_vizlet(&mut bench.library);
-            let Item::Vizlet(vizlet) = item else {
-                unreachable!("a Vizlet was created");
-            };
+            let at = WindowPosition::default();
+            let vizlet = GraphEditor::default().create_vizlet(&mut bench.library, at);
             bench.vizlet = vizlet.id();
             bench.save(vizlet.id());
             bench

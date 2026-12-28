@@ -1,19 +1,21 @@
 //! The Vizlet node's window controls. Just under the title bar and above the NeuroNode layer
-//! slots: a row of switches (Always on top, Click-through, Locked, Open when StarVizion starts),
-//! one round button each, then number boxes for the window's place on screen. Below the slots:
+//! slots: a row of switches (Always on top, Click-through, Locked, Open when StarVizion starts,
+//! Show outline), one round button each, then number boxes for the window's place on screen. Below the slots:
 //! a box each for its width and height. They change
 //! the same `WindowSettings` as the Vizlet Window tab, so a change in either shows in the other,
 //! and a moved window shows its new place in the boxes.
 
 use std::f32::consts::PI;
 
-use eframe::egui::{Color32, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, vec2};
+use eframe::egui::{
+    Color32, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
+};
 use starvizion_model::WindowSettings;
 
 use starvizion_model::{WindowPosition, WindowSize};
 
 use super::synapse_node::{ROUND, committed_text, paint_round};
-use crate::own_window;
+use crate::{own_window, window_panel};
 
 /// Space between two switches, and between a number box and the next label.
 const GAP: f32 = 6.0;
@@ -27,15 +29,17 @@ pub enum Switch {
     ClickThrough,
     Locked,
     OpenAtStart,
+    Outline,
 }
 
 impl Switch {
     /// The switches, left to right.
-    pub const ALL: [Switch; 4] = [
+    pub const ALL: [Switch; 5] = [
         Switch::OnTop,
         Switch::ClickThrough,
         Switch::Locked,
         Switch::OpenAtStart,
+        Switch::Outline,
     ];
 
     fn name(self) -> &'static str {
@@ -44,6 +48,7 @@ impl Switch {
             Switch::ClickThrough => "Click-through",
             Switch::Locked => "Locked",
             Switch::OpenAtStart => "Open when StarVizion starts",
+            Switch::Outline => "Show outline",
         }
     }
 
@@ -64,6 +69,7 @@ impl Switch {
                 "The window opens by itself whenever StarVizion starts. Saved in the Vizlet's \
                  file, so it opens for anyone you share it with too."
             }
+            Switch::Outline => window_panel::OUTLINE_HELP,
         }
     }
 
@@ -73,6 +79,7 @@ impl Switch {
             Switch::ClickThrough => &mut window.click_through,
             Switch::Locked => &mut window.locked,
             Switch::OpenAtStart => &mut window.open_at_start,
+            Switch::Outline => &mut window.outline,
         }
     }
 
@@ -87,6 +94,7 @@ impl Switch {
             Switch::ClickThrough => paint_pointer(painter, rect, ink),
             Switch::Locked => paint_padlock(painter, rect, ink, on),
             Switch::OpenAtStart => paint_play(painter, rect, ink),
+            Switch::Outline => paint_square(painter, rect, ink),
         }
     }
 }
@@ -314,4 +322,10 @@ fn paint_play(painter: &Painter, rect: Rect, ink: Color32) {
         ink,
         Stroke::NONE,
     ));
+}
+
+/// A square, on the round button: the line around the window's edge.
+fn paint_square(painter: &Painter, rect: Rect, ink: Color32) {
+    let square = Rect::from_center_size(rect.center(), rect.size() * 0.8);
+    painter.rect_stroke(square, 0.0, Stroke::new(1.8, ink), StrokeKind::Middle);
 }

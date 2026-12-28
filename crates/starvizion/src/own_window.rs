@@ -970,6 +970,7 @@ mod tests {
             capture_window: false,
             capture_background: starvizion_model::CaptureBackground::Transparent,
             open_at_start: false,
+            outline: false,
         };
         assert!(!game_covers(&window));
 

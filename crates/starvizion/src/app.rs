@@ -13,17 +13,18 @@ mod user_library;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Color32, Key, Layout, Modifiers, RichText, Ui, ViewportCommand, ViewportId,
 };
+use egui_winit::winit::window::Window;
 use starvizion_input::InputThread;
 use starvizion_model::{
     Autosave, Database, DatabaseError, DeviceIdentity, Item, ItemId, Library, Loaded, SaveStatus,
-    UserLibrary, Vizlet, VizletId, WholeVizlet,
+    UserLibrary, Vizlet, VizletId, WholeVizlet, WindowPosition,
 };
 use tracing::Level;
 
@@ -59,7 +60,7 @@ use crate::vizlet_windows::{VizletWindows, WindowAction};
 use crate::youtube_chat::YouTubeChat;
 use user_library::ForSaved;
 
-use crate::{editor_view, pin_names, theme, ui_layout};
+use crate::{editor_view, main_screen, new_vizlet_place, pin_names, theme, ui_layout};
 
 pub struct StarVizionApp {
     shell: Shell,
@@ -133,6 +134,7 @@ pub struct StarVizionApp {
     /// The monitors, to move the main window onto one if it opened off screen; `None` once that
     /// was checked.
     monitors: Option<MonitorsLink>,
+    main_window_link: MainWindowLink,
     /// Counts the changes to the library: every one goes through `library_changed`.
     library_revision: u64,
     /// What the input names were last synced against, so they are synced only after a change.
@@ -154,6 +156,11 @@ struct PinNameSources {
 /// `None` for none at all, as in a test.
 type Links = (OwnWindowsLink, MonitorsLink, Option<OffScreenLink>);
 
+/// The main window, to ask it for the main monitor.
+///
+/// WHY: weak, so eframe's window still goes when eframe is done with it. A test has none.
+type MainWindowLink = Weak<Window>;
+
 /// Who made a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum By {
@@ -171,6 +178,7 @@ impl StarVizionApp {
         folders: Folders,
         (layout_file, layout): (LayoutFile, UiLayout),
         (own_windows, monitors, off_screen): Links,
+        main_window: MainWindowLink,
     ) -> StarVizionApp {
         let repaint = context.clone();
         let input = InputThread::start(move || repaint.request_repaint()).map_err(|error| {
@@ -181,7 +189,10 @@ impl StarVizionApp {
         });
         let layout = (layout_file, layout);
         let links = (own_windows, monitors, off_screen);
-        StarVizionApp::with_input(context, input, output_log, folders, layout, links)
+        StarVizionApp {
+            main_window_link: main_window,
+            ..StarVizionApp::with_input(context, input, output_log, folders, layout, links)
+        }
     }
 
     fn with_input(
@@ -260,6 +271,7 @@ impl StarVizionApp {
             layout_file,
             settings,
             monitors: Some(monitors),
+            main_window_link: MainWindowLink::new(),
             library_revision: 0,
             pin_names_synced: None,
         };
@@ -642,17 +654,22 @@ impl StarVizionApp {
 
     /// Makes a new Vizlet and opens it in the Editor, its window on.
     fn create_vizlet(&mut self) {
-        let created = self.graph_editor.create_vizlet(&mut self.library);
-        self.library_changed(vec![created], By::User);
+        let at = self.place_of_new_vizlet();
+        let created = self.graph_editor.create_vizlet(&mut self.library, at);
+        let id = created.id();
+        self.library_changed(vec![Item::Vizlet(created)], By::User);
         self.shell.view = View::Editor;
-        self.show_created();
+        self.windows.set_shown(id, true);
     }
 
-    /// Switches the window of a Vizlet just made on.
-    fn show_created(&mut self) {
-        if let Some(created) = self.graph_editor.take_created() {
-            self.windows.set_shown(created, true);
-        }
+    /// Where a new Vizlet's window opens: at the top right of the main monitor, clear of the new
+    /// ones that are still there (D90).
+    fn place_of_new_vizlet(&self) -> WindowPosition {
+        let window = self.main_window_link.upgrade();
+        let screen = window.and_then(|window| main_screen::free_area(&window));
+        let shown = self.windows.shown().iter();
+        let taken = shown.filter_map(|&id| Some(self.library.vizlet(id)?.window.position));
+        new_vizlet_place::place(screen, &taken.collect::<Vec<_>>())
     }
 
     /// Makes another Vizlet like this one, now or as soon as it is loaded: with its picture,
@@ -1004,7 +1021,9 @@ impl StarVizionApp {
         if open_window_tab {
             self.shell.right_tab = RightTab::VizletWindow;
         }
-        self.show_created();
+        if self.graph_editor.take_new_vizlet_asked() {
+            self.create_vizlet();
+        }
         if let Some(part) = save {
             self.save_part(&part);
         }
@@ -3542,6 +3561,53 @@ mod tests {
         assert_eq!(bench.name(id), None);
         assert!(bench.app.graph_editor.open_vizlets().next().is_none());
         assert!(!bench.lit(Way::Undo) && bench.lit(Way::Redo));
+    }
+
+    #[test]
+    fn new_vizlets_made_one_after_the_other_do_not_hide_each_other() {
+        let mut bench = Bench::new("new-places");
+        // WHY: a test has no monitor, so only the first place is there for all of them.
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1040.0));
+        let place = |bench: &Bench, id| bench.app.library.vizlet(id).unwrap().window.position;
+        let first = bench.vizlet();
+        let mut places = Vec::new();
+        for id in [first, bench.vizlet()] {
+            let at = new_vizlet_place::place(Some(screen), &places);
+            bench.app.change_window(id, WindowAction::Moved(at));
+            bench.frame(Vec::new());
+            places.push(place(&bench, id));
+        }
+        assert_ne!(places[0], places[1]);
+
+        bench.restart();
+
+        assert_eq!(place(&bench, first), places[0], "it is back where it was");
+    }
+
+    #[test]
+    fn the_outline_of_a_new_vizlet_is_undone_redone_saved_and_duplicated() {
+        let mut bench = Bench::new("outline");
+        let id = bench.vizlet();
+        let outline = |bench: &Bench, id| bench.app.library.vizlet(id).unwrap().window.outline;
+        assert!(outline(&bench, id), "on for a new one");
+        bench.app.shell.right_tab = RightTab::VizletWindow;
+        bench.app.shell.right_folded = false;
+        bench.frame(Vec::new());
+
+        bench.click("Show outline");
+        assert!(!outline(&bench, id));
+        bench.undo();
+        assert!(outline(&bench, id));
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert!(!outline(&bench, id));
+
+        bench.app.duplicate_vizlet(id);
+        let copy = bench.app.library_view.selected(&bench.app.library).unwrap();
+        assert_ne!(copy, id);
+        assert!(!outline(&bench, copy), "as the original");
+
+        bench.restart();
+        assert!(!outline(&bench, id), "still off after a restart");
     }
 
     #[test]

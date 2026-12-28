@@ -383,6 +383,7 @@ mod tests {
             capture_window: false,
             capture_background: CaptureBackground::Transparent,
             open_at_start: false,
+            outline: false,
         };
         Vizlet::new(name, "", window)
     }

@@ -1077,6 +1077,9 @@ what egui cannot: a Glia's glow, and since slice 18b its inner glow, edge fade a
 
 *Since Refactor slice 18c (2026-12-28)* the event loop also has one window that is never shown, whose OpenGL `off_screen.rs` draws previews and cards with. It needed no third module with `unsafe` code.
 
+*Amended by Krondor, 2026-12-28 (Refactor slice 26c):* a third module may make one `unsafe` call, `main_screen.rs`, only on Windows, to ask where the
+taskbar is not ([D90](#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline)). For it `windows-sys` is a direct dependency again, on Windows only.
+
 *Changed by [D52](#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager) (Krondor, 2026-12-20):* on Linux the windows open through XWayland, not as Wayland
 windows. winit 0.30.13 implements click-through on X11 (an empty input shape), so issue 3509 no longer applies.
 
@@ -2886,7 +2889,7 @@ glow's Size 4, and the order of the groups with Edge fade beside Opacity (D70, t
 
 ## D90. A new Vizlet opens at the top right, with an outline
 
-*Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). To be built in Refactor slice 26c.*
+*Alan, 2026-12-27, in [Questions-for-Alan-26c.md](decisions/Questions-for-Alan-26c.md). Built 2026-12-28 in Refactor slice 26c.*
 
 A new Vizlet is empty, opened over the graph and was easy to lose.
 
@@ -2896,6 +2899,21 @@ A new Vizlet is empty, opened over the graph and was easy to lose.
   StarVizion starts". OBS and the headset show it too, which Alan wants.
 - *Suggested by Alan's Claude:* while a new Vizlet is still there, the next opens a little further down and to the left. It is clear of a
   taskbar. The outline is thin, inside the edge, on top of everything, saved with the Vizlet, and off for Vizlets there were before.
+
+**How it is built** (*2026-12-28, Refactor slice 26c, Krondor approving the plan and the picks; **(ours)**, for Alan to change*)
+
+- **The main monitor is asked for each time a Vizlet is made** (`main_screen.rs`), so a monitor or taskbar changed since the start counts.
+  The 10 pixels are StarVizion's own units, as X and Y on the Vizlet node: 15 screen pixels at 150% scaling.
+- **The next one is 30 down and 30 to the left** (`new_vizlet_place.rs`) for each place where a Vizlet that is on has its window. A
+  place left free is used again, and when the next would leave the screen, or all are taken, it is the corner again.
+- **The outline is two lines of one screen pixel,** a dark one at the edge and a light one inside it, so one of them shows over whatever is
+  behind or under it.
+- **A duplicate, and a Vizlet made from the Library,** have the original's place and outline, as its other window settings.
+- **On Windows** `GetMonitorInfoW` says where the taskbar is not. That is one `unsafe` call, in `main_screen.rs`, and `windows-sys` as a
+  dependency on Windows only, in the version eframe already builds (Krondor, 2026-12-28; amends
+  [D47](#d47-vizlet-windows-are-drawn-outside-eframe-on-starvizions-own-event-loop)). winit already makes the same call.
+- **On Linux** (*Krondor, 2026-12-28*) the X server says it (`_NET_WORKAREA`): one area for all monitors together, so with several of them a panel can
+  be missed. Without XWayland a window cannot place itself (D52), so there it opens where the system puts it.
 
 **Replaces:** the place 200, 200 (Krondor, 2026-12-05).
 

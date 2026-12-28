@@ -170,5 +170,6 @@ fn window() -> WindowSettings {
         capture_window: true,
         capture_background: CaptureBackground::Solid(Rgba::BLACK),
         open_at_start: true,
+        outline: false,
     }
 }

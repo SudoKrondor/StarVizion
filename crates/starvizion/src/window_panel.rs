@@ -23,6 +23,10 @@ const FARTHEST: f64 = 100_000.0;
 const NAME_WIDTH: f32 = 200.0;
 const TAG_WIDTH: f32 = 100.0;
 
+/// What the outline is for, on its checkbox and on the Vizlet node's button.
+pub const OUTLINE_HELP: &str = "A thin line around the window's edge, so an empty Vizlet is easy to find. OBS and the \
+     headset show it too.";
+
 /// What the user changed.
 #[derive(Debug, Default)]
 pub struct WindowEdits {
@@ -152,6 +156,8 @@ fn behaviour(ui: &mut Ui, window: &mut WindowSettings) {
     ui.checkbox(&mut window.locked, "Locked")
         .on_hover_text("The window cannot be dragged.");
     ui.checkbox(&mut window.open_at_start, "Open when StarVizion starts");
+    ui.checkbox(&mut window.outline, "Show outline")
+        .on_hover_text(OUTLINE_HELP);
 }
 
 /// Whether other programs are to capture the window, and what is behind the drawing then. There is

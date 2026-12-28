@@ -338,10 +338,11 @@ The text below describes what slice 3 built; where it differs, the list above ho
   and in the Output Log. The Selected Node field keeps its name on Enter or a click elsewhere, not on every key.
   Capitals count: "Throttle" and "throttle" are two names (*Krondor*).
 - **A new Vizlet** is called "New Vizlet 1", "New Vizlet 2" and so on, taking the lowest number no Vizlet has yet
-  (*Krondor, 2026-12-05*), with a 300 × 300 window at (200, 200), always on top, not click-through,
+  (*Krondor, 2026-12-05*), with a 300 × 300 window, always on top, not click-through,
   not locked, overlay on, capture window off, capture background transparent. Its author is empty until Global
-  Settings exist. *To change (Alan, 2026-12-27, [D90](DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline); Refactor slice 26c):* it opens at the top right of the main
-  monitor, 10 pixels in, with an outline that a button on the Vizlet node switches off.
+  Settings exist. *Since Refactor slice 26c (2026-12-28, Alan, [D90](DECISIONS.md#d90-a-new-vizlet-opens-at-the-top-right-with-an-outline))* the window opens at the top right of the main
+  monitor, 10 pixels in and clear of a taskbar, in place of (200, 200), and the next one further down and to the left while another is there. It has an
+  outline, which the round button "Show outline" on the Vizlet node, right after "Open when StarVizion starts", switches off.
 - **The toolbar's starting points:** **+ Synapse** is an empty Synapse (*since Render 13c; it replaced + Sensory
   Synapse and + Motor Synapse*); **+ Engram** is an orange Circle preset (20 across); **+ NeuroNode**
   is a shown, blank NeuroNode. New nodes are numbered within their Vizlet: "New Synapse", then "New Synapse 2"
@@ -576,7 +577,7 @@ The window itself (the same panel as in the Library):
 - **Identity:** name, tags; ID and file name read-only.
 - **Size and position.** Position also changes when the window is dragged on the desktop (unless locked). Size is set here and on the Vizlet node; Vizlet windows have no OS resize handles.
 - **Window kinds:** only **Capture window** has a switch: a Vizlet has one window, so one for Overlay would do nothing (Alan, [D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)). Before that it was two switches, **Overlay** and **Capture window**, either or both, per [Vizlet Windows](vr-overlay.md#two-kinds-of-vizlet-window) (D18). With Capture window on: its background, transparent (for Desktop+) or a solid colour (black by default, for keying in OBS). On Linux, with Always on top on as well, a line under the switch says that a game filling the screen covers the window, and the Vizlet node's Always on top tooltip says so too ([D52](DECISIONS.md#d52-on-linux-windows-open-through-xwayland-an-always-on-top-overlay-has-no-window-manager)).
-- **Behaviour:** always on top; **click-through**, a state (the mouse passes through to the game; turn it off here to drag or right-click the window); **locked**, a position property (the window cannot be moved). Two separate switches (*Alan, 2026-12-04*).
+- **Behaviour:** always on top; **click-through**, a state (the mouse passes through to the game; turn it off here to drag or right-click the window); **locked**, a position property (the window cannot be moved). Two separate switches (*Alan, 2026-12-04*). Also **Open when StarVizion starts** (D49), and **Show outline** (*Refactor slice 26c, 2026-12-28*): a thin line just inside the window's edge, over everything in it, which OBS and the headset show too. The pictures on cards do not have it.
 - **HoloFrames ("Member of"):** a multi-select list of HoloFrames this Vizlet belongs to, with "+ New HoloFrame…". While the Vizlet is in a HoloFrame that switches by game mode, the group's rule replaces "When to show".
 - *Built 2026-12-12 (Render and editor slice 5a, Alan):* always on top, click-through and locked; the rest is slice 11.
 - **When to show:** always, visible in chosen game modes, or hidden in chosen game modes ([Mode-Based Visibility](#mode-based-visibility)), using modes reported by a plugin.

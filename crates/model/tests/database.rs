@@ -446,6 +446,8 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for the lock between Width and Height did to the tables.
 const BEFORE_LOCK: &str = "
+    ALTER TABLE windows DROP COLUMN outline;
+    DELETE FROM upgrades WHERE name = '0029__window_outline';
     ALTER TABLE engrams DROP COLUMN grid_style;
     ALTER TABLE engrams DROP COLUMN grid_size;
     DELETE FROM upgrades WHERE name = '0028__grid';
@@ -535,6 +537,8 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE windows DROP COLUMN outline;
+    DELETE FROM upgrades WHERE name = '0029__window_outline';
     ALTER TABLE engrams DROP COLUMN grid_style;
     ALTER TABLE engrams DROP COLUMN grid_size;
     DELETE FROM upgrades WHERE name = '0028__grid';
@@ -901,6 +905,29 @@ fn without_soft_effects(glia: &mut Glia) {
     (glia.edge_fade, glia.blur, glia.shadow_blur) = (0.0, 0.0, 0.0);
     (glia.inner_glow, glia.inner_glow_size) = (0.0, 4.0);
     glia.inner_glow_colour = Rgba::WHITE;
+}
+
+/// Layout 28: a Vizlet's window had no outline, so one there was before looks as it did.
+#[test]
+fn a_window_of_layout_28_has_no_outline_and_one_switched_on_is_saved() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    whole.vizlet.window.outline = true;
+    save(&path, &[&whole]);
+    assert_eq!(read(&path, &whole), whole);
+
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE windows DROP COLUMN outline;
+             DELETE FROM upgrades WHERE name = '0029__window_outline';",
+        )
+        .unwrap();
+    drop(connection);
+
+    whole.vizlet.window.outline = false;
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 26: Outer glow was called Glow, both glows went up to 4, and Edge fade had no group of its own.

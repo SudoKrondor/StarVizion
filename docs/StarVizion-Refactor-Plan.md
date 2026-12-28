@@ -538,7 +538,7 @@ Alan sketched a table for Vizlets, one for each kind of node, the Library, the t
 |---|---|---|
 | `about` | The database itself | Which StarVizion version wrote it, and the number of its layout |
 | `items` | One Vizlet, one thing saved in the Library, or one template | Id, name, kind (Vizlet, Cortex, Engram, Synapse and so on), section (mine, library or template), the still picture, a short description, when it was made and changed |
-| `windows` | The window of one Vizlet | Which item, its place and size, on top, click-through, locked, open at start, and whether it was on when StarVizion last closed |
+| `windows` | The window of one Vizlet | Which item, its place and size, on top, click-through, locked, open at start, the outline, and whether it was on when StarVizion last closed |
 | `nodes` | One node in a graph | Id, which item it belongs to, kind, name, place in the graph, which Cortex it is in if any, and its settings |
 | `wires` | One wire | Which item, from which node and which of its pull-offs, the old Signal if another device was chosen, to which node and which property row, and its place in the list |
 | `cortexes` | One Cortex in a graph | Id, which item, name, open or closed, place in the graph |
