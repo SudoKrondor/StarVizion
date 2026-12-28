@@ -2230,12 +2230,30 @@ Alan to change*)
 - **Results:** a line for several Engrams shows the first one's value, a line for copies the first copy's.
 - **Gaps:** a function is put in as `clamp(‹value›, ‹min›, ‹max›)`. The first gap is selected, and the next piece or what is typed takes its place.
 
+**How All formulas, Try it and dragging a Signal are built** (*2026-12-27, Refactor slice 25c; Krondor approved the plan and these
+picks; ours, for Alan to change*)
+
+- **All formulas** is a tab beside STARCALC, with the same pane of pieces (the plan's; the mockup has none there). It lists the
+  Variables, the copies while Copies is on, then every row. A click on a line goes to it in STARCALC; a row without a line gets one
+  with its node's value. Variables have × and "+ Add a Variable". A piece double-clicked there goes into the text.
+- **A piece let go on a line of All formulas, or on a row of the node,** fills a row that has no formula, as a Signal of its type
+  would. Otherwise it goes into the formula's first gap, or at its end, after a `+` where it would run into what is there.
+- **Try it** is between the preview and the tabs, and shows only what there is to try. It changes the preview only.
+- **A Signal in Try it** is real until its slider (−1 to 1) or its button (on while held) is touched. The mockup's "moves" is left
+  out. Only Signals on this Synapse's own rows are there.
+- **A made-up event** of a plugin goes to a chat of the tab's own. From the first one the preview reads only that chat. The Try buttons
+  under Input sources still feed the real one, and so every Vizlet that is on.
+- **Back to real** lets go of all of it and runs the preview from the start.
+- **Play again and Hide** show only with a Kinesis on the Synapse.
+- **A device clicked in Input sources on a Synapse's tab** lists its Signals. One dropped on a row is attached. Its device's node is
+  used if it is on the graph, and else added left of the Synapse. If the row refuses the Signal, no node is added.
+
 **How the StarCalc area is built** (*2026-12-26, Refactor slice 23b; Krondor approved the plan and these picks; ours, for Alan
 to change*)
 
 - **Where:** at the bottom of PREVIEW in the Engram's tab, under STARCALC, with no other tabs (D86). Its
   height and the width of the pane of pieces on its right are dragged, and not saved. The area is one part of the app
-  (`starcalc_area.rs`), which the Synapse editor uses with its own pieces (slice 25b, above).
+  (`starcalc_area.rs`), which the Synapse editor uses with its own pieces (slices 25b and 25c, above).
 - **The text.** For a custom shape it is its formula, which is saved, so lines dropped in are kept. For any other shape it
   is the lines dropped in or typed, which belong to the open tab, over the preset's formula, or a Line's `Start = (x, y)`
   and `End = (x, y)`, or a Path's `P1 = (x, y)` and on (since 23c, below). A Line's text always has its `BendAmount`. A

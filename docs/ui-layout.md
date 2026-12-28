@@ -39,7 +39,7 @@ user's own copy.
 what is attached to that Synapse, with Input sources folded to one line above. The right pane is hidden there. Both
 editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-the-05-editors).
 
-**The Synapse editor** (*built 2026-12-27 but for its last part, Refactor slices 25a and 25b, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*)**.**
+**The Synapse editor** (*built 2026-12-27, Refactor slices 25a to 25c, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs), [D76](DECISIONS.md#d76-starcalc-in-both-editors); our picks, for Alan to change*)**.**
 
 - **Its tab** opens just after its Vizlet's, called by the Synapse's name, and closes, is kept and is undone in as an Engram's is.
 - **The left pane** is **Attached**: "⏵ Input sources" on one line at the top, then a tile for each Signal, Engram, Synapse,
@@ -59,7 +59,14 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   line gives beside it, the first thing wrong under it with its line, and the pieces at the right. Pieces are dragged in or double-clicked:
   CHOICES (the options of the list the cursor's line sets), SIGNALS, PLUGINS, VARIABLES, ENGRAM, KINESIS, GLIA, COPIES, VIZLET AND TIME,
   FUNCTIONS and SIGNS. A group with nothing in it is left out. The text and the node's rows show the same formulas. Its height is dragged, and not saved.
-- **Not there yet:** All formulas, Try it and dragging a Signal from Input sources onto a row (slice 25c).
+- **ALL FORMULAS** is the tab beside STARCALC: every Variable, the copies while they are on, and every row, each with its formula and
+  what it gives now or what is wrong with it. A click on a line goes to it in STARCALC. "+ Add a Variable" and the × of each are here.
+  A piece can be dropped on a line, as on a row of the node.
+- **TRY IT** is between PREVIEW and the tabs, while there is something to try: a slider for each axis on the rows and a button to hold for
+  each button, a plugin's Try buttons, and with a Kinesis Play again and Hide. It reaches the preview only and is not saved.
+  **Back to real** ends it.
+- **Input sources**, opened at the top of the left pane, lists the Signals of the device clicked there. Dropped on a row of the node, a
+  Signal is attached and gets its tile, and its device's node is put on the graph if it was not there.
 
 **The Engram editor** (*built 2026-12-26, Refactor slice 23a, [D59](DECISIONS.md#d59-one-window-with-library-and-editor-engrams-and-synapses-open-in-tabs); our picks, for Alan to change*)**.**
 

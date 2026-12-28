@@ -801,7 +801,8 @@ fn device_pins(node: &Node, device: &DeviceNode, graph: &Graph, devices: Devices
         .collect()
 }
 
-fn signal_nib(kind: SignalKind) -> Nib {
+/// The piece of a device's Signal.
+pub fn signal_nib(kind: SignalKind) -> Nib {
     Nib::Value(match kind {
         SignalKind::Axis => ValueType::Number,
         SignalKind::Button => ValueType::Boolean,

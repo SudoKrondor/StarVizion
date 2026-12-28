@@ -503,8 +503,7 @@ impl Viewer<'_> {
     fn open_for_a_drop(&mut self, ui: &Ui, model: NodeId, line: Rect) {
         let id = section_id(self.drawn_in, model, Section::Gradient).with("drop");
         let over = ui.interact(line, id, Sense::hover());
-        let is_value = egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
-            .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)));
+        let is_value = super::carries_value(ui.ctx());
         let released = ui.input(|input| input.pointer.any_released());
         if !(is_value && released && self.pointer_on(&over)) {
             return;

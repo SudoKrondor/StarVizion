@@ -14,6 +14,7 @@ use starvizion_starcalc::Value;
 use starvizion_youtube::{ChatFeed, EventKind, FieldValue};
 
 use crate::synapse_check::{self, PluginInput};
+use crate::youtube_chat::Chat;
 
 /// A plugin as it is now: what it says about itself, and what each of its items gives.
 pub trait Plugin {
@@ -26,6 +27,21 @@ pub trait Plugin {
     /// Whether `item` is changing with time alone, such as an age still counting or a Showing
     /// still on: what reads it is evaluated every frame until then.
     fn is_changing(&self, item: &Item, number: u16) -> bool;
+
+    /// The plugin with nothing received yet, to send made-up events to without the real one, and so
+    /// without a Vizlet's window, noticing; `None` if it has none to send.
+    fn trial(&self) -> Option<Box<dyn Trial>> {
+        None
+    }
+}
+
+/// A plugin apart from the real one, for Try it in a Synapse's editor (Refactor 25c).
+pub trait Trial {
+    /// Feeds the next made-up event of the Try button `id` of its description.
+    fn try_event(&mut self, id: &str);
+
+    /// The plugin as a preview reads it, now.
+    fn plugin(&self) -> Box<dyn Plugin + '_>;
 }
 
 /// A plugin as Input sources shows and drives it: its icon, and for a streaming plugin its
@@ -340,6 +356,10 @@ impl Plugin for YouTube<'_> {
             Behaviour::Showing(_) => self.feed.showing(kind, self.now, f64::from(number)),
             _ => false,
         }
+    }
+
+    fn trial(&self) -> Option<Box<dyn Trial>> {
+        Some(Box::new(Chat::default()))
     }
 }
 

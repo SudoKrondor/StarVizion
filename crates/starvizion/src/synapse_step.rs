@@ -25,7 +25,7 @@ use crate::engram_formulas::EngramFormulas;
 use crate::multiplier::{Block, Gives, Plan};
 use crate::placement::Placement;
 use crate::plugins::{Plugins, ReadItem};
-use crate::signal_table::{OnPort, SignalTable};
+use crate::signal_table::{OnPort, SignalTable, TriedSignals};
 use crate::synapse_check::{
     self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
 };
@@ -36,6 +36,8 @@ use crate::vizlet_picture::{self, DrawnEngram};
 pub struct Readings<'a> {
     pub signals: &'a SignalTable,
     pub plugins: Plugins<'a>,
+    /// The Signals held at a value in Try it, for a preview; `None` for a Vizlet's window.
+    pub tried: Option<&'a TriedSignals>,
 }
 
 /// Where an Engram comes from.
@@ -710,8 +712,9 @@ impl Input {
             InputSource::Plugin { node, item } => readings.plugins.value(node, item),
             InputSource::Signal(signal, port) => {
                 let device = (&signal.device, *port);
-                let signals = readings.signals;
-                match signals.value(device, signal.kind, signal.number) {
+                let tried = readings.tried.and_then(|tried| tried.value(signal));
+                let real = || (readings.signals).value(device, signal.kind, signal.number);
+                match tried.or_else(real) {
                     Some(SignalValue::Axis(value)) => Some(Value::Number(value)),
                     Some(SignalValue::Button(pressed)) => Some(Value::Boolean(pressed)),
                     // WHY: a stick back on another port may not be this one. Until the user

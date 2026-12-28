@@ -74,6 +74,8 @@ struct Program {
     /// A drawing is still arriving or leaving, or an animation moves it, so the window is drawn every
     /// frame.
     moving: bool,
+    /// Every drawing is hidden, to try how it leaves ([`Runtime::hide`]).
+    hidden: bool,
     /// Why the graph cannot be run at all.
     broken: Option<String>,
 }
@@ -197,6 +199,29 @@ impl Runtime {
         }
     }
 
+    /// Plays what the drawings of the Vizlet `id` do as they appear again, from the next update on.
+    pub fn play_again(&mut self, id: VizletId) {
+        self.hide(id, false);
+        if let Some(program) = self.programs.get_mut(&id) {
+            program.player = Player::default();
+        }
+    }
+
+    /// Hides every drawing of the Vizlet `id`, which leaves as its Kinesis says, or brings them back.
+    pub fn hide(&mut self, id: VizletId, hidden: bool) {
+        if let Some(program) = self.programs.get_mut(&id)
+            && program.hidden != hidden
+        {
+            program.hidden = hidden;
+            // WHY: worked out again, as a hidden picture does not have how it was.
+            program.picture = None;
+        }
+    }
+
+    pub fn is_hidden(&self, id: VizletId) -> bool {
+        self.programs.get(&id).is_some_and(|program| program.hidden)
+    }
+
     /// What a shown Vizlet's window draws, as of the last update.
     pub fn picture(&self, id: VizletId) -> Option<&Picture> {
         self.programs.get(&id)?.picture.as_ref()
@@ -306,7 +331,7 @@ impl Program {
         let sources = Sources::of((vizlet, draws), library);
         let mut old_steps = HashMap::new();
         let (mut started, mut last_tick) = (now, None);
-        let mut player = Player::default();
+        let (mut player, mut hidden) = (Player::default(), false);
         if let Some(previous) = previous {
             if previous.built_from == sources {
                 return previous;
@@ -314,6 +339,7 @@ impl Program {
             (started, last_tick) = (previous.started, previous.last_tick);
             // WHY: what has arrived stays there, so changing the graph does not play it again.
             player = previous.player;
+            hidden = previous.hidden;
             old_steps.extend(previous.nodes.into_iter().zip(previous.steps));
         }
         let mut program = Program {
@@ -328,6 +354,7 @@ impl Program {
             picture: None,
             player,
             moving: false,
+            hidden,
             broken: None,
         };
         match vizlet.graph.analyse(library) {
@@ -456,7 +483,11 @@ impl Program {
         let steps = &self.steps;
         if self.picture.is_none() || self.layers.iter().any(|layer| layer.changed(steps)) {
             let engrams = self.layers.iter().map(|layer| layer.engram(steps));
-            self.picture = Some(vizlet_picture::picture(vizlet, engrams));
+            let mut picture = vizlet_picture::picture(vizlet, engrams);
+            if self.hidden {
+                picture.hide();
+            }
+            self.picture = Some(picture);
         }
         if let Some(picture) = &mut self.picture {
             self.moving = self.player.play(picture, now);
@@ -797,6 +828,7 @@ mod tests {
             let readings = Readings {
                 signals: &self.signals,
                 plugins: Plugins::new(&list),
+                tried: None,
             };
             self.runtime
                 .update(&shown, &self.library, readings, self.now, tick)
@@ -811,6 +843,7 @@ mod tests {
             let readings = Readings {
                 signals: &self.signals,
                 plugins: Plugins::new(&list),
+                tried: None,
             };
             preview.preview((&vizlet, node), &self.library, readings, self.now, true)
         }
@@ -1761,6 +1794,66 @@ mod tests {
             places
         });
         assert_eq!(plain, previewed);
+    }
+
+    #[test]
+    fn a_hidden_drawing_leaves_as_its_kinesis_says_and_play_again_brings_it_back() {
+        let mut bench = Bench::new();
+        let [synapse, _] = chain(&mut bench, &xy_position(), &[changer("After")])[..] else {
+            panic!("two Synapses");
+        };
+        let id = bench.vizlet.id();
+        bench.edit_kinesis(synapse, |kinesis| {
+            kinesis.fade_in = 1.0;
+            kinesis.leave_same_way = true;
+        });
+        let fade = |bench: &Bench| {
+            let picture = bench.runtime.picture(id).unwrap();
+            picture.layers[0].motion.fade
+        };
+        for _ in 0..15 {
+            bench.frame();
+        }
+        assert_eq!(fade(&bench), 1.0);
+
+        bench.runtime.hide(id, true);
+        for _ in 0..5 {
+            bench.frame();
+        }
+        assert!((0.1..0.9).contains(&fade(&bench)), "on its way out");
+        for _ in 0..10 {
+            bench.frame();
+        }
+        assert_eq!(fade(&bench), 0.0);
+
+        bench.runtime.play_again(id);
+        assert!(!bench.runtime.is_hidden(id));
+        bench.frame();
+        assert!(fade(&bench) < 0.2, "from the start");
+        for _ in 0..15 {
+            bench.frame();
+        }
+        assert_eq!(fade(&bench), 1.0);
+    }
+
+    #[test]
+    fn a_hidden_drawing_without_effects_is_gone_at_once_and_stays_gone_as_the_graph_changes() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &xy_position(), &[]);
+        let id = bench.vizlet.id();
+        bench.frame();
+        bench.runtime.hide(id, true);
+        let fade = |bench: &Bench| bench.runtime.picture(id).unwrap().layers[0].motion.fade;
+        bench.frame();
+        assert_eq!(fade(&bench), 0.0);
+        bench.edit_synapse(nodes[0], |synapse| {
+            synapse.slots.set_formula("PositionX", Some("0.5"));
+        });
+        bench.frame();
+        assert_eq!(fade(&bench), 0.0);
+        bench.runtime.hide(id, false);
+        bench.frame();
+        assert_eq!(fade(&bench), 1.0);
     }
 
     #[test]

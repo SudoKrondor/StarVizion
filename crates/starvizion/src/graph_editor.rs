@@ -15,6 +15,7 @@
 //! Every edit goes to the model first. A wire the model refuses is never drawn: its reason shows
 //! above the graph and in the Output Log. Every changed item is handed back to be saved.
 
+pub mod all_formulas;
 mod canvas_row;
 mod collapse;
 pub mod copies_box;
@@ -36,6 +37,7 @@ pub mod synapse_editor;
 mod synapse_node;
 pub mod synapse_preview;
 pub mod synapse_text;
+mod try_it;
 mod window_controls;
 mod wires;
 
@@ -75,7 +77,8 @@ use crate::input_sources::DraggedInput;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins::{self, Plugins};
 use crate::runtime::Runtime;
-use crate::signal_table::{OnPort, SignalTable};
+use crate::signal_table::SignalTable;
+use crate::starcalc_area;
 use crate::synapse_check::CheckCache;
 use crate::synapse_rows;
 use crate::vizlet_windows::Readout;
@@ -883,18 +886,8 @@ impl GraphEditor {
             return;
         };
         let document = &mut self.documents[index];
-        let graph = &document.vizlet.graph;
-        let on_graph = graph.device_identities();
-        let wanted = table.tab_of(device, OnPort::Any);
-        let found = graph.nodes().iter().find(|node| match &node.kind {
-            NodeKind::Device(node) => {
-                let port = devices::port_of(&node.device, &on_graph);
-                table.tab_of(&node.device, port) == wanted
-            }
-            _ => false,
-        });
-        if let Some(node) = found {
-            document.selected = Some(Source::Node(node.id));
+        if let Some(node) = devices::node_of(&document.vizlet.graph, device, table) {
+            document.selected = Some(Source::Node(node));
         }
     }
 
@@ -1367,7 +1360,9 @@ impl Document {
         let dropped = (on_graph && released && is_input)
             .then(|| egui::DragAndDrop::take_payload::<DraggedInput>(ui.ctx()))
             .flatten();
-        if let (Some(input), Some(pos)) = (dropped, pointer) {
+        if let Some(DraggedInput::Signal { .. }) = dropped.as_deref() {
+            edits.merge(Edits::refused(SIGNAL_GOES_ON_A_ROW.to_owned()));
+        } else if let (Some(input), Some(pos)) = (dropped, pointer) {
             let at = self.to_graph(pos);
             let added = self.vizlet.graph.add_node(input.node_kind(), at, library);
             edits.merge(Edits::from_result(added.map(|_| ())));
@@ -1542,7 +1537,23 @@ fn paint_dragged(context: &egui::Context) {
         pieces::paint_dragged(context, at, &dragged.label, dragged.nib);
     } else if let Some(dragged) = egui::DragAndDrop::payload::<DraggedCopy>(context) {
         pieces::paint_dragged(context, at, &dragged.label, dragged.nib);
+    } else if let Some(dragged) = egui::DragAndDrop::payload::<DraggedInput>(context)
+        && let DraggedInput::Signal { kind, label, .. } = &*dragged
+    {
+        pieces::paint_dragged(context, at, label, graph_view::signal_nib(*kind));
     }
+}
+
+/// Said when a Signal is let go on the graph beside its editor.
+const SIGNAL_GOES_ON_A_ROW: &str = "a Signal goes onto a row of a Synapse";
+
+/// Whether a Signal or a value is being dragged.
+fn carries_value(context: &egui::Context) -> bool {
+    let input = egui::DragAndDrop::payload::<DraggedInput>(context);
+    let is_signal = input.is_some_and(|input| matches!(*input, DraggedInput::Signal { .. }));
+    is_signal
+        || egui::DragAndDrop::payload::<DraggedPiece>(context)
+            .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)))
 }
 
 /// The Selected Node panel for one node of `vizlet`'s graph. Returns the node's Synapse, Engram,
@@ -1985,6 +1996,8 @@ enum Dropped {
     Input(Arc<DraggedInput>),
     /// A button of a plugin's item, which goes into the Canvas formula (D72).
     Item(Arc<DraggedItem>),
+    /// A piece of the StarCalc area, which goes into a row's formula.
+    Formula(starcalc_area::Piece),
 }
 
 /// Takes what is being dragged, if it is a piece, a Signal or a plugin's item; anything else is
@@ -2000,7 +2013,7 @@ fn take_dropped(context: &egui::Context) -> Option<Dropped> {
     } else if egui::DragAndDrop::has_payload_of_type::<DraggedItem>(context) {
         egui::DragAndDrop::take_payload::<DraggedItem>(context).map(Dropped::Item)
     } else {
-        None
+        starcalc_area::take_dragged(context).map(Dropped::Formula)
     }
 }
 
@@ -2368,37 +2381,98 @@ impl Viewer<'_> {
         }
     }
 
-    /// Plugs a plugin dragged from Input sources into `to`: its node goes left of the node it
-    /// feeds, and goes again if the drop is refused. A device is refused: it has many Signals,
-    /// and nothing says which one is meant.
+    /// Plugs a plugin or a device's Signal dragged from Input sources into `to`. The plugin's node, or
+    /// the device's if it is not on the graph yet, goes left of the node it feeds, and goes again if the
+    /// drop is refused. A device is refused: it has many Signals, and nothing says which one is meant.
     fn drop_input(&mut self, snarl: &Snarl<GraphNode>, input: &DraggedInput, to: InPinId) -> Edits {
-        let DraggedInput::Plugin(plugin) = input else {
-            return Edits::refused(device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned());
+        let (known, port, label) = match input {
+            DraggedInput::Device(_) => {
+                return Edits::refused(device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned());
+            }
+            DraggedInput::Plugin(plugin) => (None, Port::Fixed, &plugin.name),
+            DraggedInput::Signal {
+                device,
+                kind,
+                number,
+                label,
+            } => {
+                let known = devices::node_of(self.graph, &device.device, self.devices.table);
+                (known, Port::Signal(*kind, *number), label)
+            }
         };
-        let label = plugin.name.clone();
-        let target = snarl
-            .get_node_info(to.node)
-            .expect("the pin dropped on is on a shown node")
-            .pos;
-        let at = GraphPosition {
-            x: target.x - 220.0,
-            y: target.y,
+        let added = match known {
+            Some(_) => None,
+            None => match self.add_left_of(snarl, to.node, input.node_kind()) {
+                Ok(node) => Some(node),
+                Err(error) => return Edits::refused(error.to_string()),
+            },
         };
-        let node = match self.graph.add_node(input.node_kind(), at, self.library) {
-            Ok(node) => node,
-            Err(error) => return Edits::refused(error.to_string()),
-        };
-        let from = Endpoint {
-            node,
-            port: Port::Fixed,
-        };
-        let edits = self.drop_piece(snarl, Piece::Output(from), &label, to);
-        if edits.refused.is_some() {
+        let node = known.or(added).expect("it is there or was just added");
+        let edits = self.drop_piece(snarl, Piece::Output(Endpoint { node, port }), label, to);
+        if edits.refused.is_some()
+            && let Some(node) = added
+        {
             self.graph
                 .remove_node(node)
-                .expect("the plugin's node was just added");
+                .expect("the node was just added");
         }
         edits
+    }
+
+    /// Puts `piece` of the StarCalc area into the formula of the row `to`, and opens that to show it. Only
+    /// in a Synapse's editor: the pieces of an Engram's are not a Synapse's.
+    fn drop_formula(
+        &mut self,
+        snarl: &Snarl<GraphNode>,
+        piece: &starcalc_area::Piece,
+        to: InPinId,
+    ) -> Edits {
+        let shown = &snarl[to.node];
+        let row = shown.inputs[to.input].row.and_then(|at| {
+            let view = shown.synapse.as_ref()?;
+            Some(&view.rows.get(at)?.row)
+        });
+        let in_editor = matches!(self.drawn_in, DrawnIn::SynapseEditor(_));
+        let (Some(row), Source::Node(model), true) = (row, shown.source, in_editor) else {
+            return Edits::refused("this goes into a formula, on a row or in the text".to_owned());
+        };
+        let mut put = Ok(());
+        self.edit_synapse(model, |synapse| {
+            put = synapse_rows::put_piece(synapse, row, piece);
+        });
+        match put {
+            Ok(()) => {
+                self.synapse_ui.open(model, &row.field);
+                Edits::default()
+            }
+            Err(reason) => Edits::refused(reason),
+        }
+    }
+
+    /// Adds a node of `kind` left of the one shown as `fed`, lower than any it would cover exactly.
+    fn add_left_of(
+        &mut self,
+        snarl: &Snarl<GraphNode>,
+        fed: egui_snarl::NodeId,
+        kind: NodeKind,
+    ) -> Result<NodeId, GraphError> {
+        let target = snarl
+            .get_node_info(fed)
+            .expect("the pin dropped on is on a shown node")
+            .pos;
+        // WHY: a device's node is the wider one.
+        let left = match kind {
+            NodeKind::Device(_) => 340.0,
+            _ => 220.0,
+        };
+        let mut at = GraphPosition {
+            x: target.x - left,
+            y: target.y,
+        };
+        while (self.graph.nodes().iter()).any(|node| node.position == at) {
+            at.y += 40.0;
+        }
+        self.graph.add_node(kind, at, self.library)
     }
 
     /// Plugs in whatever was dragged and let go over `body`, the slot or socket of `to`.
@@ -2431,8 +2505,7 @@ impl Viewer<'_> {
             return;
         }
         let value = egui::DragAndDrop::has_payload_of_type::<DraggedInput>(ui.ctx())
-            || egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
-                .is_some_and(|piece| matches!(piece.nib, Nib::Value(_)));
+            || carries_value(ui.ctx());
         if !(released && over && value) {
             return;
         }
@@ -2489,6 +2562,7 @@ impl Viewer<'_> {
                 self.drop_item(snarl, &item, to);
                 return;
             }
+            Dropped::Formula(piece) => self.drop_formula(snarl, &piece, to),
         };
         self.edits.merge(edits);
     }

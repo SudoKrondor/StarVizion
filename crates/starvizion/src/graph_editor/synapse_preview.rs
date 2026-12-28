@@ -99,6 +99,17 @@ impl Preview {
         &self.runtime
     }
 
+    /// For Try it, which plays and hides what is previewed.
+    pub fn runtime_mut(&mut self) -> &mut Runtime {
+        &mut self.runtime
+    }
+
+    /// Runs the preview from the start, as when its tab was opened.
+    pub fn start_again(&mut self) {
+        self.runtime = Runtime::default();
+        self.made_from = None;
+    }
+
     /// The size of the window previewed; `own` is the Vizlet's.
     pub fn size(&self, own: WindowSize) -> WindowSize {
         self.size.unwrap_or(own)

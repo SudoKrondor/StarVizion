@@ -1216,7 +1216,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% each way; one set to Pixels keeps its size; in the preview a Fill grid is a square, whatever the Vizlet's size (Alan, 2026-12-27, D86). It is for plain backgrounds; repeating a drawing is the Multiplier's job.
 **Depends on:** 6, 23.
 
-#### 25. Synapse editor: 25a and 25b built 2026-12-27, 25c todo (see the [refactor brief](build-plan/refactor.md))
+#### 25. Synapse editor: built 2026-12-27, as 25a, 25b and 25c (see the [refactor brief](build-plan/refactor.md))
 
 **Produces:** the editor in 1.6, in a tab opened by Edit in the title bar or by a double-click on an empty part of the node (Alan, 2026-12-24), with its left pane, using slice 23's StarCalc area with a Synapse's pieces. Likely two sessions: first the StarCalc tab, live values and preview, then All formulas and Try it.
 **Removes or replaces:** Nothing. Formulas can still be typed on the node's property rows and in the panel.

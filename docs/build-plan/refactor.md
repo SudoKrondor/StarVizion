@@ -198,7 +198,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/synapse.rs`, `database/upgrades/0021__copies.sql` | `Copies`: the switch and the text | 20 |
 | `crates/starvizion/src/multiplier.rs` | `Plan`: what each line gives its Engram, or what is wrong with it; `Status`; `box_names`, `follow_names`; what a button writes (`with_block`, `with_word`), `indented` | 20 |
 | `crates/starvizion/src/synapse_step.rs`, `vizlet_picture.rs` | `with_copies`: a copied Engram comes in once for each copy; `Step::copies_failures`; `DrawnEngram::offset` | 20 |
-| `crates/starvizion/src/graph_editor/copies_box.rs`, `node_panel.rs` | Copies on the node and in Selected Node; `canvas_row::piece_button`, shared with the plugins' items | 20 |
+| `crates/starvizion/src/graph_editor/copies_box.rs`, `node_panel.rs` | Copies on the node and in Selected Node; `pieces::button`, shared with the plugins' items | 20 |
 | `crates/model/src/kinesis.rs`, `glia.rs`, `database/upgrades/0022__effects_by_value.sql` | Effects start at no effect; `Kinesis::leave_same_way`; a switch waits for no other. `Graph` folds a new Glia's groups | 17a |
 | `crates/starvizion/src/effects.rs`, `synapse_step.rs` | `Effects::of` goes by the values; `Effects::over`: the later Synapse's effects, and what goes through from the earlier one; the same for the shadow | 17a |
 | `crates/starvizion/src/synapse_rows.rs`, `graph_editor/synapse_node.rs` | `PropertyRow::only_here`, `set_only_here`: a plain value on a Kinesis's or Glia's row, for that Synapse only, with its × | 17a |
@@ -214,6 +214,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/synapse_starcalc.rs`, `graph_editor/synapse_text.rs` | The Synapse as one text: `text` writes it, `read` takes it apart, `apply` puts it in, `errors`, `pieces`; `SynapseText` keeps it between frames | 25b |
 | `crates/starvizion/src/starcalc_area.rs` | Gaps, `‹value›`; a piece for a line of its own only (`Piece::inside` is `None`); `select` | 25b |
 | `crates/starvizion/src/runtime.rs`, `synapse_check.rs`, `synapse_rows.rs`, `crates/starcalc/src/functions.rs` | `Runtime::variable`, `Runtime::copy_line`; `formula_messages`; `take_rows_off`; `functions`, every function with its `Arity` | 25b |
+| `crates/starvizion/src/graph_editor/all_formulas.rs`, `synapse_text.rs`, `starcalc_area.rs` | ALL FORMULAS: `Entry`, `Is`, `Asked`; the two tabs; `pieces_at_right`, `take_dragged`, `at_the_end` | 25c |
+| `crates/starvizion/src/graph_editor/try_it.rs`, `signal_table.rs`, `synapse_step.rs`, `plugins.rs`, `youtube_chat.rs` | `TryIt`; `TriedSignals`, `Readings::tried`; `Trial`, a plugin apart from the real one; `Chat` | 25c |
+| `crates/starvizion/src/runtime.rs`, `vizlet_picture.rs` | `Runtime::play_again`, `hide`, `is_hidden`; `Picture::hide` | 25c |
+| `crates/starvizion/src/input_sources.rs`, `devices.rs`, `graph_editor.rs`, `synapse_rows.rs`, `pieces.rs` | `show_with_signals`, `DraggedInput::Signal`; `node_of`; `drop_input` for a Signal, `drop_formula`; `put_piece`; `button`, moved from `canvas_row.rs` | 25c |
 
 ## Open questions
 
@@ -262,6 +266,22 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-27, slice 25c built, and with it slice 25. Krondor approved the sources and eight picks. fmt, clippy and all tests pass.
+  Nobody has looked at it on a screen. The database is not changed.
+  - Decided: "How All formulas, Try it and dragging a Signal are built" under [D76](../DECISIONS.md#d76-starcalc-in-both-editors), all **(ours)**
+    for Alan to change; `ui-layout.md` follows it.
+  - "Done when", by tests: Try it leaves the stick, the window and the real chat alone (`app.rs`, `a_slider_in_try_it_…`; `try_it.rs`,
+    `a_made_up_event_…`); a Signal dropped on a row is attached, its device on the graph once (`app.rs`, `a_signal_dragged_…`).
+  - **Also built, left over from 25b:** a piece dropped on a row of the node.
+  - **Known limit:** Back to real runs the preview from the start, so `time`, `smooth()` and a Kinesis's transitions start again there.
+  - **Known limit:** a Signal dropped on the folded GRADIENT title opens the group and has to be dropped again, as a piece from the graph.
+  - **For slice 21 (Chat history):** a made-up event in Try it goes through `Chat` in `youtube_chat.rs`, as the real one does, so what
+    21 adds to the feed is in Try it too.
+  - **For slice 32 (Twitch):** its plugin needs `Plugin::trial` for its Try buttons to show in Try it.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the sliders and hold buttons with a real stick plugged in; Hide and
+    Play again with a Fade in and Leave the same way; Try it, the preview and the tabs on a small window; a stick with many buttons
+    in the list of Signals; where a new device's node lands on the graph; the four themes.
 
 - 2026-12-27, slice 25b built. Krondor approved the sources and seven picks. fmt, clippy and all tests pass. Nobody has looked at it on
   a screen. The database is not changed.
@@ -1892,7 +1912,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** an axis moves one stop back and forth while the rest stays put, also past another stop, and an axis can drive the amount.
 **Depends on:** 17b.
 
-#### 18. Glow, inner glow, blur and edge fade: todo
+#### 18. Glow, inner glow, blur and edge fade: **next**
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value, 0 is off. Glow colour is
 "same as Engram", as drawn, until one is picked, with a button to go back.*
@@ -2047,7 +2067,7 @@ says which of it is its own.*
 **Done when:** a formula can be built by dragging and by double-clicking, copies can be written in the same text and match the box on the node, an error says what is wrong, and the StarCalc area and its pieces are there on a Synapse with nothing plugged in.
 **Depends on:** 25a.
 
-#### 25c. All formulas, Try it, and Signals from Input sources: **next**
+#### 25c. All formulas, Try it, and Signals from Input sources: **built** 2026-12-27, to be checked by hand
 
 **Produces:** the All formulas tab, Try it, and dragging a Signal from the folded Input sources onto a row.
 **Done when:** Try it never changes the real Signals, and a Signal dragged from the folded Input sources onto a property row is attached here, and its device is on the graph.

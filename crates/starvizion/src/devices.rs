@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 
 use starvizion_input::{SignalKind, SignalValue};
 use starvizion_model::{
-    DeviceIcon, DeviceIdentity, DeviceNode, Graph, Node, NodeKind, Section, SignalNaming,
+    DeviceIcon, DeviceIdentity, DeviceNode, Graph, Node, NodeId, NodeKind, Section, SignalNaming,
     button_group,
 };
 
@@ -44,6 +44,19 @@ impl Presence {
             Presence::Missing => Some("missing"),
         }
     }
+}
+
+/// The node on `graph` of the connected `device`, if it has one.
+pub fn node_of(graph: &Graph, device: &DeviceIdentity, table: &SignalTable) -> Option<NodeId> {
+    let on_graph = graph.device_identities();
+    let wanted = table.tab_of(device, OnPort::Any)?;
+    let found = graph.nodes().iter().find(|node| match &node.kind {
+        NodeKind::Device(node) => {
+            table.tab_of(&node.device, port_of(&node.device, &on_graph)) == Some(wanted)
+        }
+        _ => false,
+    });
+    found.map(|node| node.id)
 }
 
 /// Which port `device` must be on, on a graph with the devices `on_graph`: one device never

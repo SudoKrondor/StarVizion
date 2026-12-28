@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use crate::folders::Folders;
-use crate::plugins::{self, Answers, Control, State, Status};
+use crate::plugins::{self, Answers, Control, Plugin, State, Status, Trial};
 use crate::settings_file::LatestSave;
 
 use eframe::egui;
@@ -34,6 +34,12 @@ pub struct YouTubeChat {
     /// Saves the settings, or says why there is nowhere to save them.
     settings_save: LatestSave<StoredSettings>,
     connection: Option<ChatConnection>,
+    chat: Chat,
+}
+
+/// What a chat has received, on a clock of its own, and its made-up events. The real one has one, and so
+/// has each Try it (Refactor 25c).
+pub struct Chat {
     feed: ChatFeed,
     /// The feed's clock: every event is timed from here, for `age` and `showing` (D53).
     started: Instant,
@@ -104,6 +110,86 @@ const MEMBERSHIPS: &[(&str, MembershipKind, &str)] = &[
     ),
 ];
 
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat {
+            feed: ChatFeed::default(),
+            started: Instant::now(),
+            tried: Tried::default(),
+        }
+    }
+}
+
+impl Chat {
+    /// The feed's clock now, in seconds.
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// The plugin with what this chat has received, now.
+    fn read(&self) -> plugins::YouTube<'_> {
+        plugins::YouTube {
+            feed: &self.feed,
+            now: self.now(),
+        }
+    }
+
+    /// The next made-up chat line, so a Vizlet can be tried without a live stream.
+    fn try_chat_line(&mut self) {
+        let (author, text) = CHAT_LINES[self.tried.chat % CHAT_LINES.len()];
+        self.tried.chat += 1;
+        self.receive(ChatMessage::Chat {
+            author: author.to_owned(),
+            text: text.to_owned(),
+        });
+    }
+
+    /// The next made-up Super Chat, so a Vizlet can be tried without anyone paying for one.
+    fn try_super_chat(&mut self) {
+        let (author, comment, amount, tier) =
+            SUPER_CHATS[self.tried.super_chat % SUPER_CHATS.len()];
+        self.tried.super_chat += 1;
+        self.receive(ChatMessage::SuperChat(SuperChat {
+            author: author.to_owned(),
+            comment: comment.to_owned(),
+            amount: amount.to_owned(),
+            tier,
+        }));
+    }
+
+    /// The next made-up membership event, for the same reason.
+    fn try_membership(&mut self) {
+        let (author, kind, message) = MEMBERSHIPS[self.tried.membership % MEMBERSHIPS.len()];
+        self.tried.membership += 1;
+        self.receive(ChatMessage::Membership(Membership {
+            author: author.to_owned(),
+            kind,
+            message: message.to_owned(),
+        }));
+    }
+
+    /// A made-up message, as if it came from the chat now. Never sent to YouTube.
+    fn receive(&mut self, message: ChatMessage) {
+        let now = self.now();
+        self.feed.receive(message, now);
+    }
+}
+
+impl Trial for Chat {
+    fn try_event(&mut self, id: &str) {
+        match id {
+            "chat" => self.try_chat_line(),
+            "superchat" => self.try_super_chat(),
+            "membership" => self.try_membership(),
+            _ => tracing::error!("YouTube has no Try button \"{id}\""),
+        }
+    }
+
+    fn plugin(&self) -> Box<dyn Plugin + '_> {
+        Box::new(self.read())
+    }
+}
+
 impl YouTubeChat {
     /// Reads the saved settings. If they cannot be read, the tab starts empty and the Output Log
     /// says why.
@@ -127,9 +213,7 @@ impl YouTubeChat {
             settings,
             settings_save: LatestSave::new(Ok(settings_path), "YouTube chat settings"),
             connection: None,
-            feed: ChatFeed::default(),
-            started: Instant::now(),
-            tried: Tried::default(),
+            chat: Chat::default(),
         }
     }
 
@@ -140,28 +224,23 @@ impl YouTubeChat {
             settings: Settings::default(),
             settings_save: LatestSave::new(Err("no settings in a test".to_owned()), "test"),
             connection: None,
-            feed: ChatFeed::default(),
-            started: Instant::now(),
-            tried: Tried::default(),
+            chat: Chat::default(),
         }
     }
 
     #[cfg(test)]
     pub fn feed(&self) -> &ChatFeed {
-        &self.feed
+        &self.chat.feed
     }
 
     /// The feed's clock now, in seconds.
     pub fn now(&self) -> f64 {
-        self.started.elapsed().as_secs_f64()
+        self.chat.now()
     }
 
     /// The plugin as the graph and running Vizlets read it, now.
     pub fn plugin(&self) -> plugins::YouTube<'_> {
-        plugins::YouTube {
-            feed: &self.feed,
-            now: self.now(),
-        }
+        self.chat.read()
     }
 
     /// Takes what the connection reported since the last frame. Never blocks.
@@ -170,51 +249,17 @@ impl YouTubeChat {
             return;
         };
         let mut ended = false;
-        let now = self.started.elapsed().as_secs_f64();
+        let now = self.chat.now();
         for event in connection.events() {
             if let ChatEvent::Status(status) = &event {
                 log_status(status);
                 ended |= matches!(status, ChatStatus::Ended(_));
             }
-            self.feed.apply(event, now);
+            self.chat.feed.apply(event, now);
         }
         if ended {
             self.connection = None;
         }
-    }
-
-    /// The next made-up chat line, so a Vizlet can be tried without a live stream.
-    pub fn try_chat_line(&mut self) {
-        let (author, text) = CHAT_LINES[self.tried.chat % CHAT_LINES.len()];
-        self.tried.chat += 1;
-        self.receive(ChatMessage::Chat {
-            author: author.to_owned(),
-            text: text.to_owned(),
-        });
-    }
-
-    /// The next made-up Super Chat, so a Vizlet can be tried without anyone paying for one.
-    pub fn try_super_chat(&mut self) {
-        let (author, comment, amount, tier) =
-            SUPER_CHATS[self.tried.super_chat % SUPER_CHATS.len()];
-        self.tried.super_chat += 1;
-        self.receive(ChatMessage::SuperChat(SuperChat {
-            author: author.to_owned(),
-            comment: comment.to_owned(),
-            amount: amount.to_owned(),
-            tier,
-        }));
-    }
-
-    /// The next made-up membership event, for the same reason.
-    pub fn try_membership(&mut self) {
-        let (author, kind, message) = MEMBERSHIPS[self.tried.membership % MEMBERSHIPS.len()];
-        self.tried.membership += 1;
-        self.receive(ChatMessage::Membership(Membership {
-            author: author.to_owned(),
-            kind,
-            message: message.to_owned(),
-        }));
     }
 
     /// The made-up event of the form `form`, as typed. Never sent to YouTube.
@@ -239,13 +284,7 @@ impl YouTubeChat {
                 return;
             }
         };
-        self.receive(message);
-    }
-
-    /// A made-up message, as if it came from the chat now. Never sent to YouTube.
-    fn receive(&mut self, message: ChatMessage) {
-        let now = self.now();
-        self.feed.receive(message, now);
+        self.chat.receive(message);
     }
 
     fn save_settings(&mut self) {
@@ -272,7 +311,7 @@ impl Control for YouTubeChat {
     }
 
     fn status(&self) -> Status {
-        let status = self.feed.status();
+        let status = self.chat.feed.status();
         let state = match status {
             ChatStatus::Off
             | ChatStatus::Ended(EndReason::StreamOffline | EndReason::ChatEnded) => State::Off,
@@ -327,17 +366,12 @@ impl Control for YouTubeChat {
 
     fn disconnect(&mut self) {
         self.connection = None;
-        self.feed.disconnected();
+        self.chat.feed.disconnected();
         tracing::info!("YouTube chat: disconnected");
     }
 
     fn try_event(&mut self, id: &str) {
-        match id {
-            "chat" => self.try_chat_line(),
-            "superchat" => self.try_super_chat(),
-            "membership" => self.try_membership(),
-            _ => tracing::error!("YouTube has no Try button \"{id}\""),
-        }
+        self.chat.try_event(id);
     }
 
     fn send(&mut self, form: &str, answers: &Answers) {
@@ -347,7 +381,9 @@ impl Control for YouTubeChat {
     fn is_counting(&self) -> bool {
         let now = self.now();
         let kinds = [EventKind::Chat, EventKind::SuperChat, EventKind::Membership];
-        kinds.iter().any(|&kind| self.feed.is_counting(kind, now))
+        kinds
+            .iter()
+            .any(|&kind| self.chat.feed.is_counting(kind, now))
     }
 }
 
@@ -372,7 +408,7 @@ mod tests {
     }
 
     fn text<'a>(chat: &'a YouTubeChat, name: &str) -> &'a str {
-        match chat.feed.field(name, chat.now()) {
+        match chat.feed().field(name, chat.now()) {
             Some(FieldValue::Text(text)) => text,
             other => panic!("{name} is {other:?}"),
         }
@@ -383,7 +419,7 @@ mod tests {
         let mut chat = chat();
         let mut seen = Vec::new();
         for _ in 0..=SUPER_CHATS.len() {
-            chat.try_super_chat();
+            chat.chat.try_super_chat();
             seen.push(text(&chat, "superchat.amount").to_owned());
         }
         assert_eq!(seen[0], "$2.00");
@@ -394,10 +430,10 @@ mod tests {
     #[test]
     fn a_tried_event_starts_showing() {
         let mut chat = chat();
-        chat.try_chat_line();
-        chat.try_membership();
+        chat.chat.try_chat_line();
+        chat.chat.try_membership();
         let now = chat.now();
-        let showing = |name| chat.feed.field(name, now);
+        let showing = |name| chat.feed().field(name, now);
         assert_eq!(showing("chat.showing"), Some(FieldValue::Boolean(true)));
         assert_eq!(
             showing("membership.showing"),
@@ -433,7 +469,7 @@ mod tests {
             let now = chat.now();
             let total: f64 = counts
                 .iter()
-                .map(|count| match chat.feed.field(count, now) {
+                .map(|count| match chat.feed().field(count, now) {
                     Some(FieldValue::Number(number)) => number,
                     other => panic!("{count} is {other:?}"),
                 })
@@ -445,7 +481,7 @@ mod tests {
         }
         let now = chat.now();
         assert_eq!(
-            chat.feed.field("membership.count", now),
+            chat.feed().field("membership.count", now),
             Some(FieldValue::Number(2.0))
         );
     }
@@ -495,7 +531,7 @@ mod tests {
         assert_eq!(text(&chat, "superchat.amount"), "¥1,000");
         let now = chat.now();
         assert_eq!(
-            chat.feed.field("superchat.tier", now),
+            chat.feed().field("superchat.tier", now),
             Some(FieldValue::Number(4.0))
         );
     }

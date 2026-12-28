@@ -15,9 +15,10 @@ use starvizion_provider_api::Description;
 
 use crate::device_names::numbered;
 use crate::devices::{self, Devices};
+use crate::graph_view::signal_nib;
 use crate::plugin_connection::{self, ConnectionState};
 use crate::plugins::{self, Control};
-use crate::{device_icon, theme};
+use crate::{device_icon, pieces, theme};
 
 /// What is dragged out of the pane.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,13 +28,22 @@ pub enum DraggedInput {
     Device(DeviceNode),
     /// A plugin, as the node it makes, with its description's switches and folds (D83).
     Plugin(PluginNode),
+    /// One Signal of a device, as the node its device makes, and what the Signal is called.
+    Signal {
+        device: DeviceNode,
+        kind: SignalKind,
+        number: NonZeroU16,
+        label: String,
+    },
 }
 
 impl DraggedInput {
     /// The node it makes, as a graph stores it.
     pub fn node_kind(&self) -> NodeKind {
         match self {
-            DraggedInput::Device(device) => NodeKind::Device(device.clone()),
+            DraggedInput::Device(device) | DraggedInput::Signal { device, .. } => {
+                NodeKind::Device(device.clone())
+            }
             DraggedInput::Plugin(plugin) => NodeKind::Plugin(plugin.clone()),
         }
     }
@@ -49,12 +59,38 @@ pub struct InputSourcesState {
     connections: BTreeMap<String, ConnectionState>,
     /// Opened from its line at the top of the left pane, on an Engram's or a Synapse's tab. Folded at the start (D61).
     open_above_shapes: bool,
+    /// The device whose Signals are listed on a Synapse's tab.
+    device: Option<DeviceIdentity>,
 }
 
+/// How tall the list of a device's Signals gets before it scrolls.
+const SIGNALS_HEIGHT: f32 = 160.0;
 const TILE: Vec2 = vec2(80.0, 78.0);
 const ICON: f32 = 40.0;
 /// How many of the Signals found are listed.
 const MOST_FOUND: usize = 8;
+
+/// Input sources on a Synapse's tab: the graph is not in view, so a click on a device lists its Signals,
+/// to drag onto a row (Refactor 25c).
+pub fn show_with_signals(
+    ui: &mut Ui,
+    state: &mut InputSourcesState,
+    devices: Devices,
+    input_error: Option<&str>,
+    plugins: &mut [&mut dyn Control],
+) {
+    let listed = state.device.clone();
+    let signals = |ui: &mut Ui, search: &str| {
+        let mut entries = devices.table.devices().iter();
+        if let Some(entry) = entries.find(|entry| Some(&entry.identity) == listed.as_ref()) {
+            signals_of_device(ui, &devices.new_node(entry), devices, search);
+        }
+    };
+    let clicked = panes(ui, state, devices, input_error, plugins, signals);
+    if clicked.is_some() {
+        state.device = clicked.filter(|clicked| state.device.as_ref() != Some(clicked));
+    }
+}
 
 /// `input_error` is why input did not start, if it did not. `plugins` are the plugins StarVizion
 /// has, in the order they show. Returns the device clicked.
@@ -64,6 +100,18 @@ pub fn show(
     devices: Devices,
     input_error: Option<&str>,
     plugins: &mut [&mut dyn Control],
+) -> Option<DeviceIdentity> {
+    panes(ui, state, devices, input_error, plugins, |_, _| {})
+}
+
+/// The whole pane, with `under_devices`, handed what is searched for, under the devices.
+fn panes(
+    ui: &mut Ui,
+    state: &mut InputSourcesState,
+    devices: Devices,
+    input_error: Option<&str>,
+    plugins: &mut [&mut dyn Control],
+    under_devices: impl FnOnce(&mut Ui, &str),
 ) -> Option<DeviceIdentity> {
     ui.add(
         egui::TextEdit::singleline(&mut state.search)
@@ -76,6 +124,7 @@ pub fn show(
     let search = state.search.trim().to_lowercase();
     heading(ui, "DEVICES");
     let clicked = device_tiles(ui, devices, &search);
+    under_devices(ui, &search);
     let usable = plugins
         .iter_mut()
         .filter(|plugin| plugin.description().problems().is_empty());
@@ -90,6 +139,44 @@ pub fn show(
     heading(ui, "PLUGINS");
     plugin_tiles(ui, state, plugins, &search);
     clicked
+}
+
+/// The Signals of `device` that `search` finds, each to drag onto a row; all of them if it finds the
+/// device itself.
+fn signals_of_device(ui: &mut Ui, device: &DeviceNode, devices: Devices, search: &str) {
+    heading(ui, &format!("SIGNALS OF {}", devices.title(device)));
+    let has_name = device_is_called(device, devices, search);
+    let list = egui::ScrollArea::vertical().max_height(SIGNALS_HEIGHT);
+    let list = list.id_salt("signals").auto_shrink([false, true]);
+    list.show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (kind, number) in signals_of(device) {
+                let found = signal_label(device, devices, kind, number, search);
+                if !has_name && found.is_none() {
+                    continue;
+                }
+                let label = devices.piece_name(device, kind, number);
+                let nib = signal_nib(kind);
+                let id = signal_id(&device.device, kind, number);
+                let button = pieces::button(ui, id, (&label, nib), ui.max_rect().width());
+                if button.drag_started() {
+                    let dragged = DraggedInput::Signal {
+                        device: device.clone(),
+                        kind,
+                        number,
+                        label,
+                    };
+                    egui::DragAndDrop::set_payload(ui.ctx(), dragged);
+                }
+                button.on_hover_text(numbered(kind, number));
+            }
+        });
+    });
+}
+
+/// The id of a Signal in the list of its device's.
+pub fn signal_id(device: &DeviceIdentity, kind: SignalKind, number: NonZeroU16) -> Id {
+    Id::unique(("signal_of_device", device, kind, number))
 }
 
 /// An icon for each plugin that `search` finds by its name or one of its items, and under them the

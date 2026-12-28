@@ -12,12 +12,11 @@ use eframe::egui::{
 };
 use starvizion_model::{NodeId, ValueType};
 
-use super::canvas_row::piece_button;
 use super::{Edits, Viewer, synapse_at};
 use crate::engram_rows::Switches;
 use crate::graph_view::Nib;
 use crate::multiplier::{self, SPREAD, Status};
-use crate::pieces::NIB_SIZE;
+use crate::pieces::{self, NIB_SIZE};
 use crate::theme;
 
 /// How many lines the box shows at least.
@@ -201,7 +200,7 @@ impl Viewer<'_> {
     ) {
         let id = button_id(self.drawn_in, model, label);
         let widest = self.body_width - 2.0 * NIB_SIZE;
-        let response = piece_button(ui, id, (label, nib), widest)
+        let response = pieces::button(ui, id, (label, nib), widest)
             .on_hover_text(format!("{tip}\nOr double-click to add it."));
         let dragged = DraggedCopy {
             piece,

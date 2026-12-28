@@ -745,6 +745,7 @@ impl StarVizionApp {
         let readings = Readings {
             signals: &self.signals,
             plugins,
+            tried: None,
         };
         let evaluated = self
             .runtime
@@ -922,7 +923,7 @@ impl StarVizionApp {
             EditorPart::Left(LeftPane::Attached) => {
                 if input_sources::line_above_shapes(ui, &mut self.input_sources) {
                     let sources = (&self.names, &self.signals, &mut self.youtube);
-                    input_sources(ui, &mut self.input_sources, sources, input_error);
+                    signals_to_drag(ui, &mut self.input_sources, sources, input_error);
                 }
                 ui.separator();
                 let of_devices = (&self.signals, &mut self.names);
@@ -1011,6 +1012,22 @@ fn input_sources(
     };
     let mut plugins: [&mut dyn Control; 1] = [youtube];
     input_sources::show(ui, state, devices, input_error, &mut plugins)
+}
+
+/// Input sources on a Synapse's tab, with the Signals of the device clicked.
+fn signals_to_drag(
+    ui: &mut Ui,
+    state: &mut InputSourcesState,
+    (names, table, youtube): (&DeviceNames, &SignalTable, &mut YouTubeChat),
+    input_error: Option<&str>,
+) {
+    let devices = Devices {
+        names,
+        table,
+        on_graph: &[],
+    };
+    let mut plugins: [&mut dyn Control; 1] = [youtube];
+    input_sources::show_with_signals(ui, state, devices, input_error, &mut plugins);
 }
 
 impl StarVizionApp {
@@ -2456,6 +2473,211 @@ mod tests {
         bench.undo_outside_text();
         assert_eq!(formula(&bench, at, "Width"), None, "Undo takes it back");
         assert!(!bench.has_text("Width = 64 * time"));
+    }
+
+    /// A stick with two axes and a button, and what it is called.
+    fn plug_in_a_stick(bench: &mut Bench) -> starvizion_model::DeviceIdentity {
+        use starvizion_input::{DeviceInfo, DeviceKey, InputEvent};
+        let identity = starvizion_model::DeviceIdentity::new(0x3344, 0x83f4, Some("A1"), "a");
+        bench.app.signals.apply(InputEvent::DeviceAdded(DeviceInfo {
+            key: DeviceKey::new(1),
+            name: "Gladiator".to_owned(),
+            identity: identity.clone(),
+            axes: vec![0.25, 0.0],
+            buttons: vec![false],
+        }));
+        bench.app.names.devices_seen(&bench.app.signals);
+        bench.frame(Vec::new());
+        identity
+    }
+
+    /// Drags from `from` to `to`, on screen.
+    fn drag_from(bench: &mut Bench, from: Pos2, to: Pos2) {
+        bench.frame(vec![Event::PointerMoved(from)]);
+        bench.button(from, true);
+        for step in [0.3, 0.7, 1.0] {
+            bench.frame(vec![Event::PointerMoved(from + (to - from) * step)]);
+        }
+        bench.button(to, false);
+        bench.frame(Vec::new());
+        bench.frame(Vec::new());
+    }
+
+    /// Where the row called `row` is on the node in a Synapse's tab.
+    fn row_of_the_node(bench: &Bench, row: &str) -> Pos2 {
+        // WHY: the left pane and the pane of pieces have the same words.
+        let middle = bench.context.content_rect().center().x;
+        let rows = (bench.texts.iter()).filter(|(text, at)| text == row && at.x < middle);
+        rows.max_by(|a, b| a.1.x.total_cmp(&b.1.x)).unwrap().1
+    }
+
+    /// Drags axis `number` of the stick from Input sources onto the row called `row` of the node.
+    fn drag_axis(
+        bench: &mut Bench,
+        stick: &starvizion_model::DeviceIdentity,
+        number: u16,
+        row: &str,
+    ) {
+        let number = std::num::NonZeroU16::new(number).unwrap();
+        let axis = input_sources::signal_id(stick, starvizion_input::SignalKind::Axis, number);
+        let from = on_screen(bench, axis);
+        let to = row_of_the_node(bench, row);
+        drag_from(bench, from, to);
+    }
+
+    fn devices_on(bench: &Bench, id: VizletId) -> usize {
+        let graph = &bench.app.library.vizlet(id).unwrap().graph;
+        let nodes = graph.nodes().iter();
+        nodes
+            .filter(|node| matches!(node.kind, NodeKind::Device(_)))
+            .count()
+    }
+
+    #[test]
+    fn a_signal_dragged_from_input_sources_onto_a_row_is_attached_with_its_device_on_the_graph_once()
+     {
+        let mut bench = Bench::new("synapse-signal");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        assert!(bench.has_text("SIGNALS OF Gladiator"));
+
+        drag_axis(&mut bench, &stick, 1, "Glow");
+        assert_eq!(
+            formula(&bench, (id, node), "Glow").as_deref(),
+            Some("Axis1")
+        );
+        assert_eq!(devices_on(&bench, id), 1);
+        assert!(!bench.has_text("None yet"), "it has a tile");
+
+        drag_axis(&mut bench, &stick, 2, "Glow");
+        assert_eq!(devices_on(&bench, id), 1, "the same node");
+        drag_axis(&mut bench, &stick, 2, "Glow");
+        let wires = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            graph.wires().len()
+        };
+        assert_eq!(wires(&bench), 4 + 2, "it is on the row already");
+
+        bench.undo();
+        assert_eq!((wires(&bench), devices_on(&bench, id)), (4 + 1, 1));
+        bench.undo();
+        assert_eq!((wires(&bench), devices_on(&bench, id)), (4, 0));
+    }
+
+    #[test]
+    fn a_signal_refused_leaves_no_device_on_the_graph() {
+        let mut bench = Bench::new("synapse-signal-refused");
+        let (id, _, _) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        drag_axis(&mut bench, &stick, 1, "drop an Engram here");
+        assert_eq!(devices_on(&bench, id), 0);
+    }
+
+    #[test]
+    fn a_slider_in_try_it_moves_the_preview_only_until_back_to_real() {
+        let mut bench = Bench::new("synapse-try-signal");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        assert!(!bench.has_text("TRY IT"), "nothing to try yet");
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        drag_axis(&mut bench, &stick, 1, "Glow");
+        bench.click("⏷ Input sources");
+        assert!(bench.has_text("TRY IT"));
+        assert!(
+            bench.has_text("+0.25"),
+            "as the stick is: {:?}",
+            bench.texts
+        );
+        assert!(!bench.has_text("Back to real"));
+        let real = |bench: &Bench| {
+            let row = bench.app.runtime.row(id, node, "Glow").unwrap();
+            let picture = bench.app.runtime.picture(id).unwrap().clone();
+            let axes = bench.app.signals.devices()[0].axes.clone();
+            (format!("{:?}", row.value), picture, axes)
+        };
+        let before = real(&bench);
+
+        // WHY: the slider is between its name and its value.
+        let at = bench.place_of("+0.25") - vec2(40.0, 0.0);
+        click_at(&mut bench, at);
+        assert!(bench.has_text("Back to real"));
+        assert!(
+            !bench.has_text("+0.25"),
+            "the slider moved: {:?}",
+            bench.texts
+        );
+        assert!(!bench.has_text("= 0.25"), "the preview follows it");
+        assert_eq!(real(&bench), before, "the window and the stick do not");
+
+        bench.click("Back to real");
+        assert!(bench.has_text("+0.25") && bench.has_text("= 0.25"));
+        assert!(!bench.has_text("Back to real"));
+    }
+
+    #[test]
+    fn all_formulas_lists_every_row_takes_pieces_and_goes_to_a_line() {
+        use crate::graph_editor::all_formulas::{Is, entry_id};
+        use crate::graph_editor::synapse_text;
+        use crate::starcalc_area;
+        let mut bench = Bench::new("synapse-all-formulas");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let at = (id, node);
+        let area = synapse_text::starcalc_id(synapse_editor::editor_id(id, node));
+        bench.click("ALL FORMULAS");
+        assert!(bench.has_text("ROWS") && bench.has_text("own value"));
+
+        bench.click("+ Add a Variable");
+        bench.frame(Vec::new());
+        assert!(bench.has_text("Variable = 0"), "{:?}", bench.texts);
+        // WHY: its 0 is selected, so typing takes its place.
+        bench.frame(vec![Event::Text("time".to_owned())]);
+        bench.frame(Vec::new());
+        assert!(bench.has_text("Variable = time"), "{:?}", bench.texts);
+
+        bench.click("ALL FORMULAS");
+        let glow = entry_id(area, &Is::Row("Glow".to_owned()));
+        let variable = starcalc_area::piece_id(area, "VARIABLES", "Variable");
+        let (from, to) = (on_screen(&bench, variable), on_screen(&bench, glow));
+        drag_from(&mut bench, from, to);
+        assert_eq!(formula(&bench, at, "Glow").as_deref(), Some("Variable"));
+        let time = starcalc_area::piece_id(area, "VIZLET AND TIME", "time");
+        let (from, to) = (on_screen(&bench, time), on_screen(&bench, glow));
+        drag_from(&mut bench, from, to);
+        let both = Some("Variable + time");
+        assert_eq!(formula(&bench, at, "Glow").as_deref(), both);
+
+        click_at(&mut bench, to);
+        bench.frame(vec![Event::Text(" * 2".to_owned())]);
+        bench.frame(Vec::new());
+        let typed = Some("Variable + time * 2");
+        assert_eq!(formula(&bench, at, "Glow").as_deref(), typed);
+
+        bench.click("ALL FORMULAS");
+        let close = entry_id(area, &Is::Variable(0)).with("close");
+        let close = on_screen(&bench, close);
+        click_at(&mut bench, close);
+        bench.frame(Vec::new());
+        assert!(!bench.has_text("Variable ="), "{:?}", bench.texts);
+        assert_eq!(formula(&bench, at, "Glow").as_deref(), typed);
+    }
+
+    #[test]
+    fn a_piece_let_go_on_a_row_of_the_node_goes_into_its_formula() {
+        use crate::graph_editor::synapse_text;
+        use crate::starcalc_area;
+        let mut bench = Bench::new("synapse-piece-on-row");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let area = synapse_text::starcalc_id(synapse_editor::editor_id(id, node));
+        let time = starcalc_area::piece_id(area, "VIZLET AND TIME", "time");
+        let from = on_screen(&bench, time);
+        let to = row_of_the_node(&bench, "Glow");
+        drag_from(&mut bench, from, to);
+        assert_eq!(formula(&bench, (id, node), "Glow").as_deref(), Some("time"));
     }
 
     #[test]

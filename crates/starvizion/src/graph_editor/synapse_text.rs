@@ -1,16 +1,19 @@
 //! STARCALC in a Synapse's editor (Refactor 25b): the whole Synapse as one text, under its preview.
 //! What the text means is `synapse_starcalc.rs`'s; here it is kept between frames, follows the Synapse
-//! when that is changed elsewhere, and goes into it as it is typed.
+//! when that is changed elsewhere, and goes into it as it is typed. ALL FORMULAS (Refactor 25c,
+//! `all_formulas.rs`) is the tab beside it.
 
 use eframe::egui::{self, Id, Key, Rect, RichText, Ui};
-use starvizion_model::{Item, Library, NodeId, Synapse, VizletId};
+use starvizion_model::{Item, Library, Local, NodeId, Synapse, VizletId};
 
+use super::all_formulas::{self, Asked, Entry, Is};
 use super::{Document, Edits, synapse_at};
 use crate::multiplier;
 use crate::plugins::Plugins;
 use crate::runtime::Runtime;
-use crate::starcalc_area::{self, Area};
-use crate::synapse_rows::{PropertyRow, take_rows_off};
+use crate::starcalc_area::{self, Area, Piece};
+use crate::synapse_check::suggest_name;
+use crate::synapse_rows::{self, PropertyRow, take_rows_off};
 use crate::synapse_starcalc::{self as starcalc, Line, On, Read, Sets};
 use crate::synapse_step::LineNow;
 
@@ -32,8 +35,19 @@ pub struct SynapseText {
     /// when the user is done.
     taken: Vec<String>,
     errors: Vec<(usize, String)>,
+    tab: Tab,
+    /// The line to go to once the text has it.
+    going_to: Option<Is>,
     /// Where the area was, to tell a click in it from one elsewhere.
     area: Option<Rect>,
+}
+
+/// The tabs under the preview.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    StarCalc,
+    AllFormulas,
 }
 
 /// A line of the text, its formula, and what that gave.
@@ -64,17 +78,211 @@ impl SynapseText {
             .resizable(true)
             .default_size(HEIGHT)
             .show(ui, |ui| {
-                ui.label(RichText::new("STARCALC").small().strong());
-                self.area(ui, id, (document, node), library, (plugins, previewed))
+                self.tabs(ui);
+                let (on, run) = ((&*document, node), (plugins, previewed));
+                match self.tab {
+                    Tab::StarCalc => (self.area(ui, id, on, library, run), None),
+                    Tab::AllFormulas => self.all_formulas(ui, id, on, library, run),
+                }
             });
         self.area = Some(panel.response.rect);
-        if panel.inner {
+        let (changed, asked) = panel.inner;
+        if let Some(asked) = asked {
+            edits.merge(self.carry_out(asked, (document, node), library, plugins));
+            ui.ctx().request_repaint();
+        }
+        if changed {
             self.typing = true;
             edits.merge(self.put_in((document, node), library, plugins, false));
             // WHY: what the lines give, and the node, are of the Synapse as it was.
             ui.ctx().request_repaint();
         }
         edits
+    }
+
+    fn tabs(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            for (tab, name) in [
+                (Tab::StarCalc, "STARCALC"),
+                (Tab::AllFormulas, "ALL FORMULAS"),
+            ] {
+                let words = RichText::new(name).small().strong();
+                ui.selectable_value(&mut self.tab, tab, words);
+            }
+        });
+    }
+
+    /// ALL FORMULAS, with the same pane of pieces. Returns whether a piece double-clicked there changed
+    /// the text, where it goes as from STARCALC, and what was asked for in the list.
+    fn all_formulas(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        (document, node): (&Document, NodeId),
+        library: &Library,
+        (plugins, previewed): (Plugins, &Runtime),
+    ) -> (bool, Option<Asked>) {
+        let graph = &document.vizlet.graph;
+        let Some(synapse) = synapse_at(graph, library, node) else {
+            return (false, None);
+        };
+        let on = On::new(graph, node, library, plugins);
+        let rows = on.rows(synapse);
+        let read = starcalc::read(&self.text, synapse, &rows, &on);
+        let groups = starcalc::pieces(synapse, &read, (&rows, &on), None);
+        let double_clicked = starcalc_area::pieces_at_right(ui, id, &groups);
+        let entries = self.entries(
+            (synapse, &read, &rows),
+            previewed,
+            (document.vizlet.id(), node),
+        );
+        let list = egui::CentralPanel::default();
+        let asked = (list.show(ui, |ui| all_formulas::show(ui, id, &entries))).inner;
+        if let Some(piece) = &double_clicked {
+            self.tab = Tab::StarCalc;
+            starcalc_area::put_at_cursor(ui, id, &mut self.text, piece);
+        }
+        (double_clicked.is_some(), asked)
+    }
+
+    /// The lines of ALL FORMULAS: the Variables, the copies while they are on, and every row.
+    fn entries(
+        &self,
+        (synapse, read, rows): (&Synapse, &Read, &[PropertyRow]),
+        previewed: &Runtime,
+        (vizlet, node): (VizletId, NodeId),
+    ) -> Vec<Entry> {
+        let now = |line: Option<&Line>, given: Option<LineNow>| {
+            let mut errors = self.errors.iter();
+            let wrong = line.and_then(|line| errors.find(|(index, _)| *index == line.index));
+            if let Some((_, wrong)) = wrong {
+                return Some(Err(wrong.clone()));
+            }
+            let given = given?;
+            Some(
+                given
+                    .map(starcalc::shown)
+                    .map_err(|error| error.to_string()),
+            )
+        };
+        let variables = synapse.locals.iter().enumerate().map(|(at, local)| {
+            let line = read.variables().find(|line| line.name == local.name);
+            Entry {
+                is: Is::Variable(at),
+                name: local.name.clone(),
+                formula: Some(local.expression.clone()),
+                now: now(line, previewed.variable(vizlet, node, &local.name)),
+            }
+        });
+        let copies = synapse.copies.text.lines().enumerate();
+        let copies = copies.filter(|(_, line)| synapse.copies.on && !line.trim().is_empty());
+        let copies = copies.map(|(at, line)| Entry {
+            is: Is::Copies(at),
+            name: String::new(),
+            formula: Some(line.to_owned()),
+            now: now(None, previewed.copy_line(vizlet, node, at)),
+        });
+        let rows = rows.iter().map(|row| {
+            let given = previewed.row(vizlet, node, &row.field);
+            let given = given.map(|now| now.failure.map_or(Ok(now.value), Err));
+            Entry {
+                is: Is::Row(row.field.clone()),
+                name: row.field.clone(),
+                formula: row.formula.clone(),
+                now: now(read.property(&row.field), given),
+            }
+        });
+        variables.chain(copies).chain(rows).collect()
+    }
+
+    /// Does what was asked for in ALL FORMULAS.
+    fn carry_out(
+        &mut self,
+        asked: Asked,
+        (document, node): (&Document, NodeId),
+        library: &mut Library,
+        plugins: Plugins,
+    ) -> Edits {
+        let graph = &document.vizlet.graph;
+        let Some(before) = synapse_at(graph, library, node) else {
+            return Edits::default();
+        };
+        let mut after = before.clone();
+        match asked {
+            Asked::GoTo(is) => {
+                self.tab = Tab::StarCalc;
+                self.going_to = Some(is);
+            }
+            Asked::AddVariable => {
+                self.tab = Tab::StarCalc;
+                self.going_to = Some(Is::Variable(after.locals.len()));
+                after.locals.push(Local {
+                    name: suggest_name("Variable", before),
+                    expression: "0".to_owned(),
+                });
+            }
+            Asked::TakeAway(at) => {
+                after.locals.remove(at);
+            }
+            Asked::Put(is, piece) => {
+                let on = On::new(graph, node, library, plugins);
+                if let Err(reason) = put(&mut after, &is, &piece, &on) {
+                    return Edits::refused(reason);
+                }
+            }
+        }
+        if after == *before {
+            return Edits::default();
+        }
+        library.insert_synapse(after.clone());
+        Edits {
+            items: vec![Item::Synapse(after)],
+            ..Edits::default()
+        }
+    }
+
+    /// Puts the cursor on the line `going_to`, its formula selected if it is a Variable. A row without a
+    /// line gets one with its node's value. Returns whether that changed the text.
+    fn go(
+        &mut self,
+        ui: &Ui,
+        field: Id,
+        going_to: &Is,
+        (synapse, rows, on): (&Synapse, &[PropertyRow], &On),
+    ) -> bool {
+        let mut read = starcalc::read(&self.text, synapse, rows, on);
+        let mut changed = false;
+        if let Is::Row(name) = going_to
+            && read.property(name).is_none()
+            && let Some(row) = rows.iter().find(|row| row.field == *name)
+        {
+            self.text = starcalc::with_row(&self.text, &read, row, on);
+            read = starcalc::read(&self.text, synapse, rows, on);
+            changed = true;
+        }
+        let index = match going_to {
+            Is::Variable(at) => synapse.locals.get(*at).and_then(|local| {
+                let line = read.variables().find(|line| line.name == local.name);
+                line.map(|line| line.index)
+            }),
+            Is::Copies(at) => {
+                let lines = starcalc::lines_in_box(&read, synapse, on);
+                let mut lines = lines.into_iter();
+                lines.find(|(_, in_box)| in_box == at).map(|line| line.0)
+            }
+            Is::Row(name) => read.property(name).map(|line| line.index),
+        };
+        let Some(index) = index else {
+            return changed;
+        };
+        let formula = starcalc::formula_on(&self.text, index);
+        let selected = match going_to {
+            Is::Variable(_) => formula,
+            Is::Copies(_) | Is::Row(_) => formula.end..formula.end,
+        };
+        starcalc_area::select(ui.ctx(), field, selected);
+        ui.memory_mut(|memory| memory.request_focus(field));
+        changed
     }
 
     /// Brings the text up to date with what was done elsewhere, and finishes typing when the user has
@@ -128,6 +336,8 @@ impl SynapseText {
         let is_here = pointer
             .zip(self.area)
             .is_some_and(|(at, area)| area.contains(at));
+        // WHY: the text is not there in the other tab, so nothing is typed.
+        let is_here = is_here && self.tab == Tab::StarCalc;
         !is_here && !ui.memory(|memory| memory.has_focus(field))
     }
 
@@ -151,7 +361,7 @@ impl SynapseText {
         for row in rows.iter().filter(is_new) {
             let read = starcalc::read(&self.text, synapse, &rows, on);
             if read.property(&row.field).is_none() {
-                self.text = starcalc::with_row(&self.text, &read, row);
+                self.text = starcalc::with_row(&self.text, &read, row, on);
             }
         }
     }
@@ -260,8 +470,10 @@ impl SynapseText {
         };
         let on = On::new(graph, node, library, plugins);
         let rows = on.rows(synapse);
-        let read = starcalc::read(&self.text, synapse, &rows, &on);
         let field = starcalc_area::field_id(id);
+        let going_to = self.going_to.take();
+        let went = going_to.is_some_and(|is| self.go(ui, field, &is, (synapse, &rows, &on)));
+        let read = starcalc::read(&self.text, synapse, &rows, &on);
         let line = starcalc_area::cursor(ui.ctx(), field).map(|at| line_at(&self.text, at));
         let groups = starcalc::pieces(synapse, &read, (&rows, &on), line);
 
@@ -294,7 +506,7 @@ impl SynapseText {
             let read = starcalc::read(&self.text, synapse, &rows, &on);
             self.start_further_in(ui, field, &read);
         }
-        changed
+        changed || went
     }
 
     /// What each right line of the text gave in the preview, by its line and with its formula. A line
@@ -351,6 +563,27 @@ impl SynapseText {
             self.text = text;
             starcalc_area::select(ui.ctx(), field, at..at);
         }
+    }
+}
+
+/// Puts `piece`, let go on the line `is` of ALL FORMULAS, into its formula in `synapse`.
+fn put(synapse: &mut Synapse, is: &Is, piece: &Piece, on: &On) -> Result<(), String> {
+    match is {
+        Is::Variable(at) => {
+            let Some(inside) = &piece.inside else {
+                return Err("this goes on a line of its own in STARCALC".to_owned());
+            };
+            let expression = &mut synapse.locals[*at].expression;
+            *expression = starcalc_area::at_the_end(expression, inside);
+            Ok(())
+        }
+        Is::Row(field) => {
+            let rows = on.rows(synapse);
+            let row = rows.iter().find(|row| row.field == *field);
+            let row = row.ok_or_else(|| "that row is gone".to_owned())?;
+            synapse_rows::put_piece(synapse, row, piece)
+        }
+        Is::Copies(_) => Ok(()),
     }
 }
 

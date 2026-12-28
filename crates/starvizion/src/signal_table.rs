@@ -2,10 +2,11 @@
 //! nodes show them. Filled from the input layer's events at the start of each frame. Plain data, so the
 //! rules are tested without a device.
 
+use std::collections::HashMap;
 use std::num::NonZeroU16;
 
 use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalKind, SignalValue};
-use starvizion_model::DeviceIdentity;
+use starvizion_model::{DeviceIdentity, Signal};
 
 /// One device. It stays when the device is unplugged, so a replugged device comes back to it.
 #[derive(Debug, Clone, PartialEq)]
@@ -157,6 +158,30 @@ impl SignalTable {
         self.devices
             .iter_mut()
             .find(|device| device.key == Some(key))
+    }
+}
+
+/// The Signals held at a value in Try it, in one Synapse's editor (Refactor 25c). Its preview reads
+/// them before the devices' own, which are left as they are.
+#[derive(Debug, Default)]
+pub struct TriedSignals(HashMap<Signal, SignalValue>);
+
+impl TriedSignals {
+    pub fn hold(&mut self, signal: Signal, value: SignalValue) {
+        self.0.insert(signal, value);
+    }
+
+    pub fn value(&self, signal: &Signal) -> Option<SignalValue> {
+        self.0.get(signal).copied()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Lets every Signal be what its device says again.
+    pub fn let_go(&mut self) {
+        self.0.clear();
     }
 }
 

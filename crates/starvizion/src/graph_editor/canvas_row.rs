@@ -7,9 +7,7 @@ use std::sync::Arc;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use eframe::egui::{
-    self, Color32, Galley, Id, Key, Pos2, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
-};
+use eframe::egui::{self, Galley, Id, Key, Pos2, RichText, Ui};
 use egui_snarl::{InPinId, Snarl};
 use starvizion_model::{FIELD_CANVAS, NodeId, NodeKind};
 use starvizion_starcalc::Value;
@@ -22,8 +20,6 @@ use crate::synapse_rows::{self, PropertyRow};
 use crate::synapse_step::CanvasNow;
 use crate::theme;
 
-/// How tall a button of an item is.
-const BUTTON_HEIGHT: f32 = 21.0;
 /// How many lines the Canvas formula shows at first.
 const FORMULA_ROWS: usize = 2;
 
@@ -99,7 +95,7 @@ impl Viewer<'_> {
         let nib = Nib::Value(synapse_rows::model_type(read.input.value_type));
         let id = button_id(self.drawn_in, model, name);
         let widest = self.body_width - 2.0 * NIB_SIZE;
-        let response = piece_button(ui, id, (name, nib), widest);
+        let response = pieces::button(ui, id, (name, nib), widest);
         let value = shown(self.plugins.value(&read.node, &read.item));
         let response = response.on_hover_text(format!(
             "{name}: {value}\nDrag into the formula, or double-click to add it at the end."
@@ -205,29 +201,6 @@ impl Viewer<'_> {
             _ => self.edits.merge(Edits::refused(ITEM_GOES.to_owned())),
         }
     }
-}
-
-/// A button to drag or double-click, called `name`, in the colour of `nib`; cut short if it would be
-/// wider than `widest`.
-pub(super) fn piece_button(
-    ui: &mut Ui,
-    id: Id,
-    (name, nib): (&str, Nib),
-    widest: f32,
-) -> egui::Response {
-    let galley = pieces::elided(ui, name, widest);
-    let size = vec2(galley.size().x + 12.0, BUTTON_HEIGHT);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let response = ui.interact(rect, id, Sense::click_and_drag());
-    let colour = pieces::colour(ui.ctx(), nib);
-    let fill = pieces::body_fill(theme::palette(ui.ctx()), colour);
-    let width = if response.hovered() { 2.0 } else { 1.5 };
-    let edge = Stroke::new(width, colour);
-    let painter = ui.painter();
-    painter.rect(rect, 4.0, fill, edge, StrokeKind::Inside);
-    let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
-    painter.galley(text_at, galley, Color32::WHITE);
-    response
 }
 
 /// What the line under the Canvas formula says, and whether it is an error: what the running
@@ -498,6 +471,7 @@ mod tests {
             let readings = Readings {
                 signals: &bench.table,
                 plugins: Plugins::new(&list),
+                tried: None,
             };
             let shown = [bench.document.vizlet.id()];
             bench.runtime.library_changed();

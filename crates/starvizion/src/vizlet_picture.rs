@@ -123,6 +123,20 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
     }
 }
 
+impl Picture {
+    /// Nothing in it is to be seen any more: what has effects leaves by them, the rest is gone.
+    pub fn hide(&mut self) {
+        for (at, layer) in self.layers.iter_mut().enumerate() {
+            if !self.effects.iter().any(|play| play.layer == at) {
+                layer.motion.fade = 0.0;
+            }
+        }
+        for play in &mut self.effects {
+            play.here = false;
+        }
+    }
+}
+
 /// The effects of `drawn`, with the speed of its long lines as they are before its scale, which its
 /// lines are placed in too ([`place_text`]).
 fn as_drawn(drawn: &DrawnEngram) -> Effects {

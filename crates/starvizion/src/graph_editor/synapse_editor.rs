@@ -1,7 +1,7 @@
 //! A Synapse's editor (Refactor 25a; plan 1.6, D59): a tab beside its Vizlet's. The Synapse's node is
 //! in the middle, drawn by the graph's own code with what each row gives now beside it, its preview is
-//! on the right (`synapse_preview.rs`) over its StarCalc text (`synapse_text.rs`), and what is attached
-//! to it is in the left pane. What is done here is done on the graph, so Undo, saving and the Vizlet's
+//! on the right (`synapse_preview.rs`) over Try it (`try_it.rs`) and its StarCalc text
+//! (`synapse_text.rs`), and what is attached to it is in the left pane. What is done here is done on the graph, so Undo, saving and the Vizlet's
 //! window follow as they do there.
 
 use std::collections::HashMap;
@@ -23,6 +23,7 @@ use super::stack::Stack;
 use super::synapse_node::{SMALLEST_PIECE, SynapseUi, button_width};
 use super::synapse_preview::Preview;
 use super::synapse_text::SynapseText;
+use super::try_it::TryIt;
 use super::{Document, DrawnIn, Edits, Naming, Viewer};
 use crate::devices::Devices;
 use crate::fonts::SystemFonts;
@@ -31,7 +32,6 @@ use crate::pieces;
 use crate::plugins::Plugins;
 use crate::runtime::Runtime;
 use crate::synapse_rows::{NodeOf, PropertyRow};
-use crate::synapse_step::Readings;
 use crate::{glia_rows, kinesis_rows, theme, vizlet_picture};
 
 /// What the editor needs besides the graph and the library. The `Runtime` is that of the shown
@@ -49,6 +49,7 @@ pub struct SynapseEditor {
     synapse_ui: SynapseUi,
     preview: Preview,
     starcalc: SynapseText,
+    try_it: TryIt,
     /// The attached node whose settings show under the tiles.
     picked: Option<NodeId>,
 }
@@ -62,7 +63,7 @@ const EDIT_HINT: &str = "Open this Synapse in a tab of its own, beside the Vizle
 const EDIT_ENGRAM_HINT: &str = "Open this Engram in a tab of its own, beside the Vizlet's";
 
 impl SynapseEditor {
-    /// The tab: the node of the Synapse at `node`, then the preview with the StarCalc area under it.
+    /// The tab: the node of the Synapse at `node`, then the preview, with Try it and the StarCalc area under it.
     /// Returns what was done, and how many Synapses the preview evaluated.
     pub(super) fn show(
         &mut self,
@@ -72,13 +73,11 @@ impl SynapseEditor {
         parts: Parts,
     ) -> (Edits, u32) {
         let (devices, fonts, plugins, runtime) = parts;
-        let readings = Readings {
-            signals: devices.table,
-            plugins,
-        };
         let vizlet = &document.vizlet;
         let of = (vizlet, node);
-        let evaluated = (self.preview).update(ui.ctx(), of, library, (runtime, readings));
+        let evaluated = (self.try_it).read(devices.table, plugins, |readings| {
+            (self.preview).update(ui.ctx(), of, library, (runtime, readings))
+        });
         let own_size = vizlet.window.size;
         let id = editor_id(vizlet.id(), node);
         ui.style_mut().interaction.selectable_labels = false;
@@ -92,6 +91,11 @@ impl SynapseEditor {
         let typed = egui::CentralPanel::default().show(ui, |ui| {
             let run = (plugins, self.preview.runtime(), runtime.revision());
             let typed = (self.starcalc).show(ui, id, (document, node), library, run);
+            egui::Panel::bottom(id.with("try_it")).show(ui, |ui| {
+                let on = (document.vizlet.id(), &document.vizlet.graph, node);
+                let real = (devices.table, plugins);
+                (self.try_it).show(ui, on, library, real, &mut self.preview);
+            });
             self.preview.show(ui, id, own_size, fonts);
             typed
         });

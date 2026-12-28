@@ -6,6 +6,7 @@
 //! Plain data, tested without a window.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use starvizion_model::{
     Engram, FIELD_CANVAS, FIELD_GLOW, FIELD_OUTLINE_COLOUR, FIELD_TEXT, Graph, KINESIS_PROPERTIES,
@@ -151,7 +152,7 @@ impl Read {
         lines.find(|line| line.sets == Sets::Property && line.name == field)
     }
 
-    fn variables(&self) -> impl Iterator<Item = &Line> {
+    pub fn variables(&self) -> impl Iterator<Item = &Line> {
         let lines = self.lines.iter();
         lines.filter(|line| line.sets == Sets::Variable)
     }
@@ -666,14 +667,26 @@ pub fn with_formula(text: &str, (index, name): (usize, &str), formula: &str) -> 
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// `text` with the line of `row` above the copies.
-pub fn with_row(text: &str, read: &Read, row: &PropertyRow) -> String {
-    let formula = on_one_line(row.formula.as_deref().unwrap_or_default());
+/// `text` with the line of `row` above the copies: its formula, or else its node's value.
+pub fn with_row(text: &str, read: &Read, row: &PropertyRow, on: &On) -> String {
+    let formula = (row.formula.as_deref()).map_or_else(|| own(row, on), on_one_line);
     let line = format!("{} = {formula}", row.field);
     let mut lines: Vec<&str> = text.lines().collect();
     let last = read.lines.iter().map(|line| line.index + 1).max();
     lines.insert(last.unwrap_or(0).min(lines.len()), &line);
     lines.join("\n")
+}
+
+/// Where the formula is on the line `index` of `text`, in characters: after its `=`, to its end.
+pub fn formula_on(text: &str, index: usize) -> Range<usize> {
+    let above = text.split('\n').take(index);
+    let start: usize = above.map(|line| line.chars().count() + 1).sum();
+    let line = text.split('\n').nth(index).unwrap_or_default();
+    let end = start + line.chars().count();
+    let equals = line.chars().position(|c| c == '=');
+    let after = equals.map_or(end, |at| start + at + 1);
+    let spaces = line.chars().skip(after - start);
+    after + spaces.take_while(|c| *c == ' ').count()..end
 }
 
 /// `value` as a line would write it.

@@ -77,11 +77,7 @@ pub fn piece_id(area: Id, group: &str, label: &str) -> Id {
 /// Draws `area`, with `bar` after the error line, for what the editor adds there. Returns whether
 /// the text changed: typed, or a piece let go in it or double-clicked.
 pub fn show(ui: &mut Ui, id: Id, area: Area<'_>, bar: impl FnOnce(&mut Ui)) -> bool {
-    let mut double_clicked = None;
-    egui::Panel::right(id.with("pieces"))
-        .resizable(true)
-        .default_size(PIECES_WIDTH)
-        .show(ui, |ui| double_clicked = pane(ui, id, area.groups));
+    let double_clicked = pieces_at_right(ui, id, area.groups);
     let mut changed = false;
     egui::CentralPanel::default().show(ui, |ui| {
         egui::Panel::bottom(id.with("bar")).show(ui, |ui| {
@@ -100,11 +96,38 @@ pub fn show(ui: &mut Ui, id: Id, area: Area<'_>, bar: impl FnOnce(&mut Ui)) -> b
         });
     });
     if let Some(piece) = double_clicked {
-        let at = cursor(ui.ctx(), field_id(id));
-        put_and_focus(ui, id, area.text, at, &piece);
+        put_at_cursor(ui, id, area.text, &piece);
         changed = true;
     }
     changed
+}
+
+/// The pane of pieces, at the right of `ui`. Returns the piece double-clicked.
+pub fn pieces_at_right(ui: &mut Ui, id: Id, groups: &[Group]) -> Option<Piece> {
+    let pane_at_right = egui::Panel::right(id.with("pieces"))
+        .resizable(true)
+        .default_size(PIECES_WIDTH);
+    pane_at_right.show(ui, |ui| pane(ui, id, groups)).inner
+}
+
+/// Puts `piece` into `text` where the cursor of the area `id` is, and goes on typing after it.
+pub fn put_at_cursor(ui: &Ui, id: Id, text: &mut String, piece: &Piece) {
+    let at = cursor(ui.ctx(), field_id(id));
+    put_and_focus(ui, id, text, at, piece);
+}
+
+/// Whether a piece of a pane is being dragged.
+pub fn is_dragging(context: &egui::Context) -> bool {
+    egui::DragAndDrop::has_payload_of_type::<Dragged>(context)
+}
+
+/// Takes the piece being dragged, let go outside the text.
+pub fn take_dragged(context: &egui::Context) -> Option<Piece> {
+    if !is_dragging(context) {
+        return None;
+    }
+    let dragged = egui::DragAndDrop::take_payload::<Dragged>(context)?;
+    Some(dragged.0.clone())
 }
 
 /// The text, which takes a piece let go on it, with the results in a column on its right.
@@ -121,6 +144,13 @@ fn text_and_results(ui: &mut Ui, id: Id, text: &mut String, results: &[(usize, S
             .lock_focus(true)
             .show(ui);
         changed = output.response.changed();
+        if output.response.gained_focus()
+            && let Some(range) = output.cursor_range
+        {
+            // WHY: a line gone to from elsewhere can be out of sight.
+            let cursor = output.galley.pos_from_cursor(range.primary);
+            ui.scroll_to_rect(cursor.translate(output.galley_pos.to_vec2()), None);
+        }
         if let Some(range) = output.cursor_range.filter(|_| output.response.clicked())
             && range.is_empty()
             && let Some(gap) = gap_at(text, range.primary.index.0)
@@ -174,7 +204,7 @@ fn line_tops(galley: &Galley) -> Vec<f32> {
 /// Where a dragged piece is let go in the field at `field`, if one is let go there now: on a
 /// character, or `None` below the last line, which puts it on a line of its own at the end (ours).
 fn let_go_on(ui: &Ui, field: Rect, (galley, at): (&Arc<Galley>, Pos2)) -> Option<Option<usize>> {
-    if !egui::DragAndDrop::has_payload_of_type::<Dragged>(ui.ctx()) {
+    if !is_dragging(ui.ctx()) {
         return None;
     }
     let (released, pointer) =
@@ -324,6 +354,26 @@ pub fn put(text: &str, at: Option<usize>, piece: &Piece) -> (String, Range<usize
     let text: String = letters.into_iter().collect();
     let gap = gap.and_then(|at| gap_at(&text, at + 1));
     (text, gap.unwrap_or(after..after))
+}
+
+/// `formula` with what `written` says at its end, or in place of its first gap: a sign as it is, and
+/// anything else after a `+` where it would run into what is there (ours).
+pub fn at_the_end(formula: &str, written: &str) -> String {
+    let formula = formula.trim_end();
+    if let Some(gap) = first_gap(formula) {
+        return formula.replacen(gap, written, 1);
+    }
+    let is_name = |c: char| c.is_alphanumeric() || c == '_';
+    let is_value = |c: char| is_name(c) || matches!(c, '"' | '#' | '‹');
+    let starts_a_value = written.starts_with(|c| is_value(c) || c == '(') && written != "()";
+    let ends_a_value = formula.ends_with(|c| is_name(c) || matches!(c, '"' | ')'));
+    match (starts_a_value, ends_a_value) {
+        (true, true) => format!("{formula} + {written}"),
+        (true, false) if !formula.is_empty() && !formula.ends_with(['(', '!']) => {
+            format!("{formula} {written}")
+        }
+        _ => format!("{formula}{written}"),
+    }
 }
 
 /// `at`, or the end of the name it is inside.
@@ -494,5 +544,20 @@ mod tests {
         assert_eq!(moved_cursor(3, before, now), 3);
         let below = "Width = 100\nHeight = 5";
         assert_eq!(moved_cursor(11, "Width = 100\nHeight = 20", below), 11);
+    }
+
+    #[test]
+    fn a_piece_let_go_on_a_row_goes_at_the_end_or_into_the_first_gap() {
+        for (formula, written, both) in [
+            ("", "time", "time"),
+            ("Axis1", "time", "Axis1 + time"),
+            ("Axis1", " * ", "Axis1 * "),
+            ("Axis1 * ", "time", "Axis1 * time"),
+            ("(", "time", "(time"),
+            ("clamp(‹value›, ‹min›, 1)", "time", "clamp(time, ‹min›, 1)"),
+            ("Axis1", "sin(‹radians›)", "Axis1 + sin(‹radians›)"),
+        ] {
+            assert_eq!(at_the_end(formula, written), both);
+        }
     }
 }

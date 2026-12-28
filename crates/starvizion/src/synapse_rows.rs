@@ -24,6 +24,7 @@ use starvizion_model::{
 };
 use starvizion_starcalc::{self as starcalc, VIZLET_HEIGHT, VIZLET_WIDTH, VizletSize};
 
+use crate::starcalc_area::{self, Piece};
 use crate::synapse_check::{
     PluggedNodes, PluginInput, engram_fields, engram_takes, filled_slots, suggest_name,
 };
@@ -1276,6 +1277,39 @@ pub fn put_in_formula(synapse: &mut Synapse, row: &PropertyRow, piece: &str, at:
     let formula = synapse.slots.formula(&row.field).unwrap_or_default();
     let joined = joined(formula, at, piece);
     set_row_formula(synapse, row, &joined);
+}
+
+/// Puts `piece` of the StarCalc area into the formula of `row`, let go on the row. On a row with nothing
+/// on it, a piece that holds a value gets the formula a Signal of its type does; otherwise it goes at
+/// the end, or into the first gap.
+///
+/// # Errors
+///
+/// Why the piece was refused; nothing is changed.
+pub fn put_piece(synapse: &mut Synapse, row: &PropertyRow, piece: &Piece) -> Result<(), String> {
+    let Some(inside) = &piece.inside else {
+        return Err("this goes on a line of its own in STARCALC".to_owned());
+    };
+    let is_first = row.takes_a_first();
+    let is_words = row.value_type == ValueType::Text && row.list.is_none();
+    let written = match piece.value_type {
+        Some(value_type) if is_first || is_words => {
+            let target = (row.field.as_str(), row.value_type);
+            let value = (value_type, inside.as_str());
+            let formula = auto_formula(target, value, false, Picked::on(row));
+            let formula = formula.ok_or_else(|| refusal(row).to_owned())?;
+            match value_type {
+                // WHY: a `+` after it would be part of its last choice.
+                ValueType::Boolean if !is_first => format!("({formula})"),
+                _ => formula,
+            }
+        }
+        _ => inside.clone(),
+    };
+    let before = row.formula.as_deref().filter(|_| !is_first);
+    let formula = starcalc_area::at_the_end(before.unwrap_or_default(), &written);
+    synapse.slots.set_formula(&row.field, Some(&formula));
+    Ok(())
 }
 
 /// `formula` with `piece` put in at the character `at`, or at its end, with ` + ` between it and a

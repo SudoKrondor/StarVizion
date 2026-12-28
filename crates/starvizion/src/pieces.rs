@@ -10,7 +10,8 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, Galley, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Style, Ui,
+    self, Color32, Galley, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    Style, Ui,
     epaint::PathShape,
     pos2,
     text::{LayoutJob, TextWrapping},
@@ -25,6 +26,8 @@ use crate::theme::{self, Palette};
 /// The size of a nib, across and down, in graph points.
 pub const NIB_SIZE: f32 = 14.0;
 
+/// How tall a [`button`] is.
+const BUTTON_HEIGHT: f32 = 21.0;
 /// Space around a name inside its box.
 const PADDING: f32 = 6.0;
 const CORNER: f32 = 4.0;
@@ -655,6 +658,24 @@ fn rounded(corners: &[Pos2], radius: f32) -> Vec<Pos2> {
     }
     path.push(corners[corners.len() - 1]);
     path
+}
+
+/// A button to drag or double-click, called `name`, in the colour of `nib`; cut short if it would be
+/// wider than `widest`.
+pub fn button(ui: &mut Ui, id: Id, (name, nib): (&str, Nib), widest: f32) -> Response {
+    let galley = elided(ui, name, widest);
+    let size = vec2(galley.size().x + 12.0, BUTTON_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let colour = colour(ui.ctx(), nib);
+    let fill = body_fill(theme::palette(ui.ctx()), colour);
+    let width = if response.hovered() { 2.0 } else { 1.5 };
+    let edge = Stroke::new(width, colour);
+    let painter = ui.painter();
+    painter.rect(rect, 4.0, fill, edge, StrokeKind::Inside);
+    let text_at = pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0);
+    painter.galley(text_at, galley, Color32::WHITE);
+    response
 }
 
 #[cfg(test)]
