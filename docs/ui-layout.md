@@ -75,12 +75,14 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   closes with its Vizlet's tab, and when its Engram is taken off the graph or undone away. It is kept with the window's
   layout, so it is open again after a restart. Undo of a change made in it stays on it.
 - **The left pane** is **Shapes**: "⏵ Input sources" on one line at the top, which a click opens there and folds again, then
-  the tiles in three groups, five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT AND FORMULA (Text box, Text
+  the tiles in three groups, up to five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT AND FORMULA (Text box, Text
   canvas, Custom formula, and Bitmap greyed, for later). The grid tiles come with slice 24. Each tile is its preset drawn
   by the app's own drawing, in one look, light grey at 85%, on the dark of a card in every theme; a text shape shows
   "Abc". Hovering one names it, with its shape and values for a familiar name ("Bar = Rectangle, Width 100, Height
   10"). The tile of the Engram's preset is outlined. A click gives the Engram that preset, as the node's shape picker
   does, and is one Undo step. The mockup's group subtitles and the note under the tiles are left out (D80, rule 2).
+  All tiles are equally wide and grow and shrink with the pane; where five would be narrower than 48 px each, a row has
+  fewer (*Alan, 2026-12-28; the 48 is ours*).
 - **In the middle** is the Engram's node: its name and ENGRAM, Visible, then WHAT IT DRAWS, LOOK and STARCALC with the rows
   Selected Node has; STARCALC is read only there since slice 23b, as the StarCalc area has it. Its sections fold apart from
   the graph node's, and that is not saved.

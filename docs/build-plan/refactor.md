@@ -230,7 +230,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 ## Open questions
 
-- **Slice 24:** two questions on the Grid, in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`, under "Still open".
+None on the Grid (slice 24) any more: Alan answered both on 2026-12-28 ([D91](../DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).
 
 Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.md#d81-alans-answers-on-the-05-plan).
 
@@ -275,6 +275,13 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, bug fixed: the shape tiles in the Engram editor were not equally wide (reported by Alan, with a screenshot). Each tile took a
+  fifth of the room left in its row, not of the whole row, so they got narrower from left to right. No slice of its own.
+  - `engram_editor::tile_columns` now works out the row once for the whole pane: up to five tiles, all equally wide, growing and shrinking with
+    the pane. A pane too narrow for five has fewer in a row, as Alan suggested. A tile is never narrower than it is high, 48 px **(ours)**.
+  - By test: `every_tile_is_as_wide_as_the_others_and_a_narrow_pane_has_fewer_in_a_row`, which failed before the fix. No test was changed.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan): the pane dragged from narrow to wide.
 
 - 2026-12-27, slice 18d built. Krondor approved the sources and the picks. fmt, clippy and all tests pass. Nobody has looked at it on a screen.
   - **Tell Alan before he starts this build:** the database is upgraded (`0027__outer_glow.sql`), and an older build cannot open it after
@@ -616,7 +623,7 @@ Hand-off notes, newest first:
     became `a_fitted_window_is_enlarged_at_most_so_much`. None was removed otherwise.
   - **Known limits:** a Text box with Wrap Width 0 still wraps at the edge of the real window, and is shown unwrapped in the preview. An
     Engram's card in the Library is still drawn without working out its formulas first, as slice 23a found.
-  - **For slice 24 (Grids):** two questions for Alan are open, in the answers file. A Fill grid has to be sized where the window is known,
+  - **For slice 24 (Grids):** the two questions for Alan are answered ([D91](../DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). A Fill grid has to be sized where the window is known,
     in `vizlet_picture::drawn_layer` (`half`), not by a formula; `of_engram` calls it with a square.
   - **For slice 25 (Synapse editor):** its preview keeps W and H, and Try it is where a pretend stick or button goes (Alan). `Fitted` in
     `engram_editor.rs` fits a window into a rectangle. The VIZLET pieces went from `engram_starcalc::pieces`; the Synapse editor lists its own.
@@ -2176,13 +2183,13 @@ says which of it is its own.*
 
 **Depends on:** 22a, 23b.
 
-#### 24. Grids: todo, waits for Alan's answers
+#### 24. Grids: todo
 
 **Produces:** the Grid shape in Lines, Dots and Polar, with the choice Fill or Pixels ([D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)), and the four grid tiles.
 **Removes or replaces:** Nothing.
 **Must keep working:** The other shapes and their tiles.
-**Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% of the window's width and height; one set to Pixels keeps the size the user sets; in the preview a Fill grid is drawn in a square, whatever the Vizlet's size. It is for plain backgrounds; repeating a drawing is the Multiplier's job.
-**Ask Alan first** (in `docs/decisions/Engram-Editor-Answers-2026-12-27.md`, under "Still open"): what sets the cells of a Pixels grid, and what a polar Fill grid does in a window that is not square.
+**Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% of the window's width and height; one set to Pixels keeps the size the user sets, with the columns and rows the user sets; a polar Fill grid in a window that is not square has oval rings, the outer one touching all four edges, and full stick straight up, down, left or right in Fit lands on it; in the preview a Fill grid is drawn in a square, whatever the Vizlet's size. It is for plain backgrounds; repeating a drawing is the Multiplier's job.
+**Answered by Alan** (2026-12-28, [D91](../DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)): a Pixels grid has columns and rows, not a cell size; a polar Fill grid stretches into ovals. So the mockups' choice of cells by Count or Size is not built.
 **Depends on:** 6, 23a, 23b.
 
 #### 25. Synapse editor

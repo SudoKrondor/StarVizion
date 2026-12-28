@@ -473,7 +473,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 ## 1.5a Engram editor
 
 - It opens in a tab of its own (section 1.1). **The shapes are in the left pane,** where Input sources is on a Vizlet's tab, and Input sources is folded to one line above them. The Engram's node is in the middle, and the preview is on the right, as in the mockup (Alan, 2026-12-23). Under the preview is only StarCalc: a tab that holds nothing in the app is not shown (Alan, 2026-12-27, D86; before, there were also Into a Synapse and Into a NeuroNode).
-- Tiles: the 15 shapes and 20 familiar names the app has, Text box, Text canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, and Bitmap greyed out for later.
+- Tiles: the 15 shapes and 20 familiar names the app has, Text box, Text canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, and Bitmap greyed out for later. All tiles in the pane are equally wide and grow and shrink with it, five to a row, or fewer where the pane is too narrow for five (Alan, 2026-12-28).
 - **One preview: the Engram alone,** with no preview buttons and no W and H (Alan, 2026-12-27, D86). In this editor the Engram is built, not the end result, which is the real Vizlet window, open and live while you edit. The preview shows everything set on the node and typed in StarCalc as soon as it changes. A Text box shows its own words, a Text canvas sample text. Under it stands how large the Engram is shown **(ours)**. Trying things out with a pretend stick or button belongs in the Synapse editor's Try it.
 - **StarCalc is edited here.** Editing a preset's formula turns it into a custom shape; the preset itself stays as it is. "Back to" the preset is **(ours)**. A list of pieces beside the formula is dragged in or double-clicked.
 - **Everything on the Engram is also a piece beside StarCalc, for every shape** (Alan, 2026-12-22): what it draws and its look. Dragging one into the text writes `BendAmount = 20`, with the value from its box on the node, and the value can be changed there.
@@ -486,7 +486,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 - **A Line's bend shows in the StarCalc area and can be edited there**, not only in its BendAmount box (Alan, 2026-12-22). The box and the text always show the same number. A Line's two points can be typed there too **(ours)**.
 - A Path has a bend for each stretch between two points, dragged in the preview or typed on its own line, such as `Bend3 = 10` for the stretch that ends at P3, as in the mockup **(ours)**. In the app today, a Path's stretches are always straight.
 - The other shapes the app draws directly, such as Crosshair, Text and Grid, have no drawing formula to change **(ours)**. Their properties can still be dragged in and edited like any other shape's.
-- **Grid** has Lines, Dots or Polar, with settings for each, and a choice, **Fill or Pixels** (Alan, 2026-12-27, D86). **Fill:** the grid covers the whole window and the user sets columns and rows, so 5 by 5 makes each cell 20% of the window's width and height, also with the Grid plugged straight into a NeuroNode. **Pixels:** the grid has the size in pixels that the user sets. In the preview a Fill grid is drawn in a square. Only the Grid has this choice for now.
+- **Grid** has Lines, Dots or Polar, with settings for each, and a choice, **Fill or Pixels** (Alan, 2026-12-27, D86). **Fill:** the grid covers the whole window and the user sets columns and rows, so 5 by 5 makes each cell 20% of the window's width and height, also with the Grid plugged straight into a NeuroNode. **Pixels:** the grid has the size in pixels that the user sets, and the user sets its columns and rows too, not the size of a cell (Alan, 2026-12-28, [D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). **A polar Fill grid** stretches into ovals, so its outer ring touches all four edges of the window; for round rings the window is made square or Pixels is used (Alan, D91). In the preview a Fill grid is drawn in a square. Only the Grid has this choice for now.
 
 ## 1.6 Synapse editor
 
@@ -820,7 +820,7 @@ Still standing: a drawing is moved off the centre only by a Synapse (D26, D33), 
 
 ## 1.10 What is open
 
-**For Alan:** two questions on the Grid ([slice 24](decisions/Engram-Editor-Answers-2026-12-27.md), under "Still open"). Every earlier question has been answered ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
+**For Alan:** nothing on the Grid any more: both questions were answered on 2026-12-28 ([D91](DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)). Every earlier question has been answered too ([D81](DECISIONS.md#d81-alans-answers-on-the-05-plan)), and the answers are part of the design above.
 
 What is left for Krondor to decide is how the database is built (section 1.6a), in slice 3, and how YouTube is shown (section 1.4, Plugin), in slice 21. Krondor also decides the Linux side (section 1.7a).
 
@@ -1218,7 +1218,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Produces:** the Grid shape in Lines, Dots and Polar, and the four grid tiles.
 **Removes or replaces:** Nothing.
 **Must keep working:** The other shapes and their tiles.
-**Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% each way; one set to Pixels keeps its size; in the preview a Fill grid is a square, whatever the Vizlet's size (Alan, 2026-12-27, D86). It is for plain backgrounds; repeating a drawing is the Multiplier's job.
+**Done when:** a Grid set to Fill covers the Vizlet with no Synapse and follows a resize, 5 by 5 giving cells of 20% each way; one set to Pixels keeps its size, with the columns and rows the user sets; a polar Fill grid in a window that is not square has oval rings, the outer one touching all four edges; in the preview a Fill grid is a square, whatever the Vizlet's size (Alan, 2026-12-27 and 2026-12-28, D86, D91). It is for plain backgrounds; repeating a drawing is the Multiplier's job.
 **Depends on:** 6, 23.
 
 #### 25. Synapse editor: built 2026-12-27, as 25a, 25b and 25c (see the [refactor brief](build-plan/refactor.md))

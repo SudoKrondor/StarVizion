@@ -384,9 +384,11 @@ impl Group {
     }
 }
 
-/// How many tiles a row has, as in the mockup.
+/// The most tiles a row has, as in the mockup.
 const PER_ROW: usize = 5;
 const TILE_HEIGHT: f32 = 48.0;
+/// The narrowest a tile gets, a square. A pane too narrow for five of these has fewer in a row.
+const TILE_MIN_WIDTH: f32 = TILE_HEIGHT;
 const TILE_GAP: f32 = 4.0;
 /// What a tile is drawn in: one look for all (ours), light grey at 85%, as in the mockup.
 const TILE_COLOUR: Rgba = Rgba {
@@ -506,16 +508,17 @@ pub fn shape_tiles(
 ) -> Option<&'static Preset> {
     let mut clicked = None;
     egui::ScrollArea::vertical().show(ui, |ui| {
+        let (per_row, width) = tile_columns(ui.available_width());
         for group in Group::ALL {
             ui.add_space(4.0);
             ui.label(RichText::new(group.title()).small().strong());
             let in_group = tiles.iter().filter(|(of, _)| *of == group);
             let all: Vec<&Tile> = in_group.map(|(_, tile)| tile).collect();
-            for row in all.chunks(PER_ROW) {
+            for row in all.chunks(per_row) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = TILE_GAP;
                     for tile in row {
-                        if let Some(preset) = tile_button(ui, tile, picked, fonts) {
+                        if let Some(preset) = tile_button(ui, tile, width, picked, fonts) {
                             clicked = Some(preset);
                         }
                     }
@@ -526,15 +529,24 @@ pub fn shape_tiles(
     clicked
 }
 
-/// One tile. Returns its preset if it was clicked.
+/// How many tiles a row has in a pane with this much room, and how wide each of them is: the same
+/// for every tile in the pane.
+fn tile_columns(room: f32) -> (usize, f32) {
+    let fit = ((room + TILE_GAP) / (TILE_MIN_WIDTH + TILE_GAP)).floor() as usize;
+    let per_row = fit.clamp(1, PER_ROW);
+    let gaps = TILE_GAP * (per_row - 1) as f32;
+    let width = ((room - gaps) / per_row as f32).floor();
+    (per_row, width.max(TILE_MIN_WIDTH))
+}
+
+/// One tile, so wide. Returns its preset if it was clicked.
 fn tile_button(
     ui: &mut Ui,
     tile: &Tile,
+    width: f32,
     picked: &str,
     fonts: &SystemFonts,
 ) -> Option<&'static Preset> {
-    let gaps = TILE_GAP * (PER_ROW - 1) as f32;
-    let width = ((ui.available_width().max(PER_ROW as f32 * 30.0) - gaps) / PER_ROW as f32).floor();
     let name = tile.preset.map_or("Bitmap", Preset::name);
     let sense = if tile.preset.is_some() {
         Sense::click()
@@ -633,6 +645,44 @@ mod tests {
         assert_eq!(hint_of("Chevron"), "Chevron = Arrow, Shaft off");
         assert_eq!(hint_of("Rectangle"), "Rectangle");
         assert_eq!(hint_of("Text canvas"), "Text canvas");
+    }
+
+    /// Where each tile is, in order, in a shapes pane so wide.
+    fn tile_rects(pane: f32) -> Vec<Rect> {
+        let context = egui::Context::default();
+        let (tiles, fonts) = (tiles(), SystemFonts::none());
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(pane, 2000.0))),
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                shape_tiles(ui, &tiles, "Circle", &fonts);
+            });
+            output.textures_delta.clear();
+        }
+        let name = |tile: &Tile| tile.preset.map_or("Bitmap", Preset::name);
+        let ids = tiles.iter().map(|(_, tile)| tile_id(name(tile)));
+        ids.map(|id| context.read_response(id).unwrap().rect)
+            .collect()
+    }
+
+    #[test]
+    fn every_tile_is_as_wide_as_the_others_and_a_narrow_pane_has_fewer_in_a_row() {
+        let mut widths = Vec::new();
+        for (pane, per_row) in [(600.0, 5), (388.0, 5), (240.0, 4), (150.0, 2), (30.0, 1)] {
+            let rects = tile_rects(pane);
+            let first = rects[0];
+            for rect in &rects {
+                assert_eq!(rect.width(), first.width(), "in a pane of {pane}");
+                assert!(rect.right() <= pane || per_row == 1, "in a pane of {pane}");
+            }
+            let in_first_row = rects.iter().filter(|rect| rect.top() == first.top());
+            assert_eq!(in_first_row.count(), per_row, "in a pane of {pane}");
+            assert!(first.width() >= TILE_MIN_WIDTH, "in a pane of {pane}");
+            widths.push(first.width());
+        }
+        assert!(widths[0] > widths[1], "they grow with the pane");
     }
 
     #[test]

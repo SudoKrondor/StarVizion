@@ -2635,7 +2635,8 @@ live while you edit.
   settings, points and formulas cannot read them.
 - **A Grid (slice 24) is Fill or Pixels.** Fill covers the whole window with the columns and rows the user sets, also plugged
   straight into a NeuroNode; in the preview it is drawn in a square. Pixels has the size the user sets. Only the Grid has
-  this choice for now.
+  this choice for now. *Its cells in Pixels and a polar Fill grid:
+  [D91](#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window).*
 - The mockup's "Ideas for this shape" text is left out.
 
 **Chosen while building** (*Refactor slice 23e; Krondor approved the first; ours, for Alan to change*)
@@ -2874,3 +2875,21 @@ A new Vizlet is empty, opened over the graph and was easy to lose.
   taskbar. The outline is thin, inside the edge, on top of everything, saved with the Vizlet, and off for Vizlets there were before.
 
 **Replaces:** the place 200, 200 (Krondor, 2026-12-05).
+
+## D91. A Grid's cells, and a polar Grid that fills the window
+
+*Alan, 2026-12-28, in [Engram-Editor-Answers-2026-12-27.md](decisions/Engram-Editor-Answers-2026-12-27.md). To be built in Refactor slice 24.*
+
+**Decided**
+
+- **In a Pixels grid the user sets the number of columns and rows,** not the size of one cell. So the only difference from Fill is that the
+  user also sets the grid's size.
+- **A polar Fill grid stretches into ovals,** so its outer ring touches all four edges of the window. Fill stretches a square grid to the
+  window too, so both kinds work the same way. In Fit a stick moves a dot to every edge, so full stick straight up, down, left or right lands
+  on the outer ring.
+- **For round rings** the user makes the window square or uses Pixels.
+
+This is the one exception to "a circle is never stretched into an oval" by the window (Alan, 2026-12-04). It is only for a polar Grid set to
+Fill; every other shape keeps its proportions.
+
+**Replaces:** the mockups' choice of cells by Count or Size.

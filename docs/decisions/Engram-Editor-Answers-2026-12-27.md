@@ -40,9 +40,9 @@ Alan's answers to [Questions-for-Alan-23e.md](Questions-for-Alan-23e.md), as Kro
 >
 > This replaces what the plan and Engram-Mockup.html show for these parts. Please update the plan to match, and tell Alan if anything here conflicts with what is already built.
 
-## Still open
+## The note back to Alan
 
-The note to Alan, with what conflicts and the two questions slice 24 waits for:
+What conflicts, and two questions for slice 24, answered on 2026-12-28 (below):
 
 ---
 
@@ -73,3 +73,20 @@ The Engram editor now has one preview, the Engram alone, with only StarCalc unde
 - **A.** The rings stay round, and the largest one touches the nearest edges. *(our pick: your rule is that a circle is never stretched into an oval)*
 - **B.** The rings stretch into ovals and reach all four edges.
 - **C.** The rings stay round and go on past the nearest edges, until the corners are covered.
+
+---
+
+## Alan's answers on the Grid, 2026-12-28
+
+As Krondor passed them on: 1A 2B. Recorded as D91 in [DECISIONS.md](../DECISIONS.md).
+
+> A. In a Pixels grid the user sets the number of columns and rows, not the size of one cell.
+>
+> B. A polar Fill grid stretches into ovals, so its outer ring touches all four edges of the window. The reasons:
+>
+> - Fill already stretches a square grid to the window, so both kinds work the same way.
+> - In Fit, a stick moves a dot all the way to every edge. With ovals, full stick straight up, down, left or right lands on the outer ring.
+> - Someone who wants round rings makes the window square or uses Pixels.
+
+The same message reported that the shape tiles in the Engram editor were not equally wide. Fixed the same day; see the hand-off
+notes in [refactor.md](../build-plan/refactor.md).
