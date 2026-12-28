@@ -11,10 +11,11 @@ use eframe::egui::{
 };
 use starvizion_model::{
     EndCaps, Engram, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
-    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT,
-    FIELD_VISIBLE, Look, OutlineAlign, OutlineStyle, PRESETS, Setting, SettingValue, Shape,
-    ShapeKind, Size, Text, TextAlignment, TextGrowth, point_of_coordinate,
+    FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,
+    FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR,
+    FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_TEXT, FIELD_VISIBLE, GridSize, GridStyle, Look,
+    OutlineAlign, OutlineStyle, PRESETS, Setting, SettingValue, Shape, ShapeKind, Size, Text,
+    TextAlignment, TextGrowth, point_of_coordinate,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -76,9 +77,13 @@ impl EngramRows<'_> {
         self.with_switches(engram, |engram, switches| {
             self.grid(ui, "draws", |ui| {
                 self.shape_choice(ui, engram);
+                self.grid_rows(ui, engram, switches);
                 let now = engram_formulas::worked_out(engram);
                 let mut sizes = Vec::new();
                 for index in 0..engram.settings().len() {
+                    if !engram.uses_setting(engram.settings()[index].name()) {
+                        continue;
+                    }
                     let row = self.setting_row(ui, engram, index, &now, switches);
                     if row.removed {
                         removed = Some(engram.settings()[index].name().to_owned());
@@ -589,6 +594,28 @@ impl EngramRows<'_> {
         }
     }
 
+    /// What a Grid is made of and how big it is; nothing for another shape.
+    fn grid_rows(&self, ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
+        let Shape::Grid(mut grid) = *engram.shape() else {
+            return;
+        };
+        let styles = [
+            (GridStyle::Lines, "lines", ""),
+            (GridStyle::Dots, "dots", ""),
+            (GridStyle::Polar, "polar", "Rings and spokes"),
+        ];
+        let style_row = ("Style", FIELD_GRID_STYLE);
+        self.choice_row(ui, style_row, &mut grid.style, styles, switches);
+        let sizes = [
+            (GridSize::Fill, "fill", "As big as the Vizlet's window"),
+            (GridSize::Pixels, "pixels", "As big as its Width and Height"),
+        ];
+        let size_row = ("Size", FIELD_GRID_SIZE);
+        self.choice_row(ui, size_row, &mut grid.size, sizes, switches);
+        engram.set_option(FIELD_GRID_STYLE, grid.style.option_name());
+        engram.set_option(FIELD_GRID_SIZE, grid.size.option_name());
+    }
+
     /// Bold and italic, as buttons that stay down, each with its In Synapse switch after it.
     fn style_row(&self, ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
         ui.label("Style");
@@ -1044,6 +1071,7 @@ fn setting_help(name: &str) -> Option<&'static str> {
              the window's edge, so words never run off it."
         }
         "Steps" => "How many points the outline has. More are smoother and take longer to draw.",
+        "Subdivisions" => "How many fainter lines divide each cell, across and down.",
         "TypeWriterSpeed" => "Characters a second. 0 shows the whole text at once.",
         _ => return None,
     })
@@ -1066,7 +1094,8 @@ fn added_numbers(value: f64) -> Numbers {
 fn setting_numbers(name: &str) -> Numbers {
     let range = setting_range(name);
     match name {
-        "Sides" | "PointCount" | "Count" | "Steps" => Numbers {
+        "Sides" | "PointCount" | "Count" | "Steps" | "Columns" | "Rows" | "Subdivisions"
+        | "Rings" | "Spokes" => Numbers {
             whole: true,
             ..Numbers::within(range)
         },
@@ -1078,14 +1107,17 @@ fn setting_numbers(name: &str) -> Numbers {
     }
 }
 
-/// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks from 0)
-/// to 100, a custom shape's steps to 1000, angles up to a turn either way, a Triangle's top point and the Heart's ratio in their
-/// own ranges, lengths that may run either way (an offset, a bend, a point's X or Y) signed, every
-/// other length from 0. Each ends well inside what a window can draw.
+/// The values a setting's field takes, by the setting's name: counts from 3 (Tick marks and spokes from 0,
+/// columns, rows and rings from 1) to 100, the lines that divide a Grid's cell to 20, a custom shape's
+/// steps to 1000, angles up to a turn either way, a Triangle's top point and the Heart's ratio in
+/// their own ranges, lengths that may run either way (an offset, a bend, a point's X or Y) signed,
+/// every other length from 0. Each ends well inside what a window can draw.
 fn setting_range(name: &str) -> RangeInclusive<f64> {
     match name {
         "Sides" | "PointCount" => 3.0..=100.0,
-        "Count" => 0.0..=100.0,
+        "Count" | "Spokes" => 0.0..=100.0,
+        "Columns" | "Rows" | "Rings" => 1.0..=100.0,
+        "Subdivisions" => 0.0..=20.0,
         "Steps" => f64::from(custom_shape::FEWEST_STEPS)..=f64::from(custom_shape::MOST_STEPS),
         "StartAngle" | "Angle" | "Sweep" => -360.0..=360.0,
         "TopPointPosition" => -1.0..=1.0,

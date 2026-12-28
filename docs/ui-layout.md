@@ -76,8 +76,8 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   closes with its Vizlet's tab, and when its Engram is taken off the graph or undone away. It is kept with the window's
   layout, so it is open again after a restart. Undo of a change made in it stays on it.
 - **The left pane** is **Shapes**: "⏵ Input sources" on one line at the top, which a click opens there and folds again, then
-  the tiles in three groups, up to five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT AND FORMULA (Text box, Text
-  canvas, Custom formula, and Bitmap greyed, for later). The grid tiles come with slice 24. Each tile is its preset drawn
+  the tiles in three groups, up to five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT, GRID AND FORMULA (Text box, Text
+  canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, and Bitmap greyed, for later; the grids since slice 24, 2026-12-28). Each tile is its preset drawn
   by the app's own drawing, in one look, light grey at 85%, on the dark of a card in every theme; a text shape shows
   "Abc". Hovering one names it, with its shape and values for a familiar name ("Bar = Rectangle, Width 100, Height
   10"). The tile of the Engram's preset is outlined. A click gives the Engram that preset, as the node's shape picker
@@ -379,7 +379,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Under the title:** Visible on the left, then Edit, which opens the Engram's editor (*since Refactor slice 23a*), and the
   Engram's piece on the right.
 - **WHAT IT DRAWS:** the shape, its settings, and what only that shape has: for text the style (B, I), Lines align, Lines grow and
-  font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps.
+  font, with the words on a Text box and only the Canvas switch on a Text canvas; a Line's end caps; a Grid's Style and Size, above
+  its settings, of which only those they use are shown (*Refactor slice 24, 2026-12-28*).
 - **LOOK:** Fill, Fill colour, Fill alpha, Outline, Outline thickness, Outline alignment, Outline style, Dash spacing, Outline colour
   (with "same as fill" once it has its own), Outline alpha.
 - **Outline alignment and style** (*built 2026-12-26, Refactor slice 7a, [D67](DECISIONS.md#d67-an-engram-is-only-a-shape-and-its-look)*)**.**
@@ -414,7 +415,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **In Synapse** (*built 2026-12-25, Refactor slice 5,
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
   end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have one since slice 7b
-  (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow. A button on such a row in a Synapse
+  (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow, and since slice 24 a Grid's Style and Size. A button on such a row in a Synapse
   gets the pickers Off = and On = on a line under it.
 
 ### A Synapse's Node
@@ -560,7 +561,7 @@ are the Synapse's own five and the properties switched on:*
   disappears.
 - **An Engram's What it draws:** a list of every preset; picking one switches the shape. Below it, one row per
   setting by its formula name (a number or an on/off box), a Text box's words, the font and alignment of text, a Line's end caps.
-  Each number field has a range (*code-integrity review, 2026-12-12*): counts 3 to 100 (Tick marks 0 to 100),
+  Each number field has a range (*code-integrity review, 2026-12-12*): counts 3 to 100 (Tick marks 0 to 100; a Grid's columns, rows and rings 1 to 100, spokes 0 to 100, subdivisions 0 to 20),
   angles −360 to 360, Top point position −1 to 1, Width-to-height ratio 0.05 to 20, Top offset and Bend amount
   −10,000 to 10,000, every other length 0 to 10,000; a value that is not finite is refused. **Look:** the rows of [the Engram's node](#an-engrams-node) (*before Refactor slice 17b* also a gradient's stop
   colours, which are on the Glia now), opacity and Visible. **Anchors** are shown read-only until the 9-dot grid.

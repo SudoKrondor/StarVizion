@@ -3,8 +3,8 @@
 //! existing database means.
 
 use crate::{
-    DeviceIcon, EndCaps, GradientKind, OutlineAlign, OutlineStyle, RowsView, SavedKind, Section,
-    Shape, SignalKind, SlideFrom, TextAlignment, TextGrowth, Units, ValueType,
+    DeviceIcon, EndCaps, GradientKind, GridSize, GridStyle, OutlineAlign, OutlineStyle, RowsView,
+    SavedKind, Section, Shape, SignalKind, SlideFrom, TextAlignment, TextGrowth, Units, ValueType,
 };
 
 /// A value the database holds as one word.
@@ -119,6 +119,17 @@ words!(EndCaps {
     EndCaps::Square => "square",
 });
 
+words!(GridStyle {
+    GridStyle::Lines => "lines",
+    GridStyle::Dots => "dots",
+    GridStyle::Polar => "polar",
+});
+
+words!(GridSize {
+    GridSize::Fill => "fill",
+    GridSize::Pixels => "pixels",
+});
+
 words!(TextAlignment {
     TextAlignment::Left => "left",
     TextAlignment::Center => "center",
@@ -147,9 +158,10 @@ pub(super) const LINE: &str = "line";
 pub(super) const PATH: &str = "path";
 pub(super) const TEXT_BOX: &str = "text_box";
 pub(super) const TEXT_CANVAS: &str = "text_canvas";
+pub(super) const GRID: &str = "grid";
 pub(super) const CUSTOM: &str = "custom";
 
-/// The shape's word. A Line, a Path and the two for text have more to them, in columns and tables of their
+/// The shape's word. A Line, a Path, a Grid and the two for text have more to them, in columns and tables of their
 /// own.
 pub(super) fn of_shape(shape: &Shape) -> &'static str {
     match shape {
@@ -170,6 +182,7 @@ pub(super) fn of_shape(shape: &Shape) -> &'static str {
         Shape::Heart => "heart",
         Shape::TextBox(_) => TEXT_BOX,
         Shape::TextCanvas(_) => TEXT_CANVAS,
+        Shape::Grid(_) => GRID,
         Shape::Custom(_) => CUSTOM,
     }
 }

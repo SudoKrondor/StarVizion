@@ -1079,8 +1079,8 @@ fn write_field(
         },
         // WHY: StarCalc lets only one of its options through; anything else keeps the incoming one.
         FieldKind::List(name) => match (value, incoming.engram.option(name)) {
-            (Some(Value::Text(option)), _) => out.engram.set_option(name, option),
-            (_, Some(stored)) => out.engram.set_option(name, stored),
+            (Some(Value::Text(option)), _) => out.engram.drive_option(name, option),
+            (_, Some(stored)) => out.engram.drive_option(name, stored),
             (_, None) => false,
         },
         FieldKind::Setting(name) | FieldKind::Coordinate(name) => match on {

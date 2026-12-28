@@ -13,8 +13,8 @@ use eframe::egui::{
     emath::TSTransform, vec2,
 };
 use starvizion_model::{
-    Engram, EngramId, Look, PRESETS, Preset, Renumbered, Rgba, Section, SettingValue, Shape,
-    WindowSize,
+    Engram, EngramId, LIST_PROPERTIES, Look, PRESETS, Preset, Renumbered, Rgba, Section,
+    SettingValue, Shape, WindowSize,
 };
 
 use super::engram_node::{fold_line, title};
@@ -368,22 +368,26 @@ pub struct Tile {
     window: WindowSize,
 }
 
-/// The groups of the shapes pane, as in the mockup. The grids come in slice 24.
+/// The groups of the shapes pane, as in the mockup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
     Shapes,
     FamiliarNames,
-    TextAndFormula,
+    TextGridAndFormula,
 }
 
 impl Group {
-    const ALL: [Group; 3] = [Group::Shapes, Group::FamiliarNames, Group::TextAndFormula];
+    const ALL: [Group; 3] = [
+        Group::Shapes,
+        Group::FamiliarNames,
+        Group::TextGridAndFormula,
+    ];
 
     fn title(self) -> &'static str {
         match self {
             Group::Shapes => "SHAPES",
             Group::FamiliarNames => "FAMILIAR NAMES",
-            Group::TextAndFormula => "TEXT AND FORMULA",
+            Group::TextGridAndFormula => "TEXT, GRID AND FORMULA",
         }
     }
 }
@@ -423,19 +427,18 @@ pub fn tiles() -> Vec<(Group, Tile)> {
         },
         window: WindowSize::new(1.0, 1.0).expect("a window of one point is one"),
     };
-    tiles.push((Group::TextAndFormula, bitmap));
+    tiles.push((Group::TextGridAndFormula, bitmap));
     tiles
 }
 
-/// A familiar name is a shape whose preset comes before it; the text shapes and the custom
-/// formula have their own group.
+/// The text shapes, every grid and the custom formula have their own group. A familiar name is another
+/// shape whose preset comes before it.
 fn group_of(preset: &Preset) -> Group {
-    let shape = tile_engram(preset).shape().clone();
-    if first_of(&shape).name() != preset.name() {
-        return Group::FamiliarNames;
-    }
-    match shape {
-        Shape::TextBox(_) | Shape::TextCanvas(_) | Shape::Custom(_) => Group::TextAndFormula,
+    match tile_engram(preset).shape() {
+        Shape::TextBox(_) | Shape::TextCanvas(_) | Shape::Grid(_) | Shape::Custom(_) => {
+            Group::TextGridAndFormula
+        }
+        shape if first_of(shape).name() != preset.name() => Group::FamiliarNames,
         _ => Group::Shapes,
     }
 }
@@ -482,6 +485,10 @@ fn hint(preset: &Preset, engram: &Engram) -> String {
         return preset.name().to_owned();
     }
     let own = Engram::new("", shape, Look::solid(TILE_COLOUR));
+    let options = (LIST_PROPERTIES.iter())
+        .filter(|list| engram.option(list) != own.option(list))
+        .filter_map(|list| engram.option(list))
+        .map(str::to_owned);
     let changed = engram.settings().iter().filter(|setting| {
         own.settings()
             .iter()
@@ -493,7 +500,7 @@ fn hint(preset: &Preset, engram: &Engram) -> String {
         SettingValue::OnOff(on) => format!("{} {}", setting.name(), if on { "on" } else { "off" }),
     });
     let mut words = vec![shape.name().to_owned()];
-    words.extend(values);
+    words.extend(options.chain(values));
     format!("{} = {}", preset.name(), words.join(", "))
 }
 
@@ -610,9 +617,9 @@ mod tests {
         assert_eq!(count(Group::Shapes), 15);
         assert_eq!(count(Group::FamiliarNames), 20);
         assert_eq!(
-            count(Group::TextAndFormula),
-            4,
-            "Text box, Text canvas, Custom formula, Bitmap"
+            count(Group::TextGridAndFormula),
+            8,
+            "Text box, Text canvas, the four grids, Custom formula, Bitmap"
         );
         assert_eq!(tiles.len(), PRESETS.len() + 1);
         let (_, last) = tiles.last().unwrap();
@@ -649,6 +656,16 @@ mod tests {
         assert_eq!(hint_of("Chevron"), "Chevron = Arrow, Shaft off");
         assert_eq!(hint_of("Rectangle"), "Rectangle");
         assert_eq!(hint_of("Text canvas"), "Text canvas");
+        assert_eq!(hint_of("Grid"), "Grid");
+        assert_eq!(
+            hint_of("Dot grid"),
+            "Dot grid = Grid, Dots, Columns 8, Rows 8"
+        );
+        assert_eq!(hint_of("Polar grid"), "Polar grid = Grid, Polar");
+        assert_eq!(
+            hint_of("Radar"),
+            "Radar = Grid, Polar, Pixels, Width 160, Height 100, Rings 3, Spokes 12, CentreLines on"
+        );
     }
 
     /// Where each tile is, in order, in a shapes pane so wide.

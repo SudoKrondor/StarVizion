@@ -18,7 +18,7 @@ use crate::synapse::{Copies, PinId};
 use crate::{
     CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint,
     Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition,
-    GraphSize, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look, ModeVisibility,
+    GraphSize, Grid, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look, ModeVisibility,
     NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port, Rgba, RowInput,
     Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind,
     SignalNaming, Size, SizeLock, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId,
@@ -770,7 +770,8 @@ impl Place<'_> {
             };
             Ok((point, join))
         })?;
-        let columns = "SELECT shape, end_caps, text, font, alignment, grows, formula FROM engrams";
+        let columns = "SELECT shape, end_caps, text, font, alignment, grows, formula, \
+                       grid_style, grid_size FROM engrams";
         self.one(columns, "node", |row| {
             let shape: String = row.get(0)?;
             Ok(match shape.as_str() {
@@ -789,6 +790,10 @@ impl Place<'_> {
                 words::PATH => Shape::Path(Path::new(points)),
                 words::TEXT_BOX => Shape::TextBox(text(row, row.get(2)?)?),
                 words::TEXT_CANVAS => Shape::TextCanvas(text(row, String::new())?),
+                words::GRID => Shape::Grid(Grid {
+                    style: word(row, 7)?,
+                    size: word(row, 8)?,
+                }),
                 words::CUSTOM => Shape::Custom(Custom {
                     formula: row.get(6)?,
                     made_from: None,

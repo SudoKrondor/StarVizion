@@ -104,7 +104,7 @@ fn everything() -> WholeVizlet {
         // WHY: the last option of each, which no new Engram starts on.
         for name in LIST_PROPERTIES {
             engram.set_in_synapse(name, true);
-            engram.set_option(name, list_options(name).unwrap()[2]);
+            engram.set_option(name, list_options(name).unwrap().last().unwrap());
         }
         let kind = NodeKind::Engram(engram.id());
         graph.add_node(kind, at, &library).unwrap();
@@ -446,6 +446,9 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 
 /// Takes back what the script for the lock between Width and Height did to the tables.
 const BEFORE_LOCK: &str = "
+    ALTER TABLE engrams DROP COLUMN grid_style;
+    ALTER TABLE engrams DROP COLUMN grid_size;
+    DELETE FROM upgrades WHERE name = '0028__grid';
     ALTER TABLE kineses DROP COLUMN leave_same_way;
     DELETE FROM upgrades WHERE name = '0022__effects_by_value';
     ALTER TABLE synapses DROP COLUMN copies_on;
@@ -532,6 +535,9 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE engrams DROP COLUMN grid_style;
+    ALTER TABLE engrams DROP COLUMN grid_size;
+    DELETE FROM upgrades WHERE name = '0028__grid';
     ALTER TABLE kineses DROP COLUMN leave_same_way;
     DELETE FROM upgrades WHERE name = '0022__effects_by_value';
     ALTER TABLE synapses DROP COLUMN copies_on;
@@ -1121,6 +1127,26 @@ fn a_custom_shape_made_from_a_preset_reads_back_with_its_preset_and_values() {
     let read = read(&path, &whole);
     assert_eq!(read, whole);
     assert_eq!(read.engrams[0].made_from(), Some("Chevron"));
+}
+
+#[test]
+fn a_grid_reads_back_in_every_style_and_size_with_the_settings_it_does_not_use() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = StickDot::new().whole();
+    whole.engrams[0].apply_preset(Preset::named("Radar").unwrap());
+    whole.engrams[0].set_number("Columns", 5.0);
+    for style in list_options("GridStyle").unwrap() {
+        for size in list_options("GridSize").unwrap() {
+            let engram = &mut whole.engrams[0];
+            engram.set_option("GridStyle", style);
+            engram.set_option("GridSize", size);
+            engram.set_in_synapse("GridStyle", true);
+            engram.set_in_synapse("Border", true);
+            save(&path, &[&whole]);
+            assert_eq!(read(&path, &whole), whole, "{style}, {size}");
+        }
+    }
 }
 
 /// Layout 19: a Width and a Height could not be locked together.

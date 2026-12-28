@@ -11,13 +11,13 @@ use std::ops::Range;
 
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, EndCaps, Engram, EngramId, Gradient, GradientKind, Look, OutlineAlign,
-    OutlineStyle, Point, Rgba, SettingValue, Shape, SynapseId, TextAlignment, TextGrowth, Vizlet,
-    WindowSize,
+    CaptureBackground, EndCaps, Engram, EngramId, FIELD_GRID_SIZE, Gradient, GradientKind,
+    GridSize, GridStyle, Look, OutlineAlign, OutlineStyle, Point, Rgba, SettingValue, Shape,
+    SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
-    Caps, Dashes, Form, GradientStop, Layer, Letters, LineScroll, Motion, Outline, Paint,
-    PathPoint, Primitive, Shadow, Spread, TextFont, Transform,
+    Caps, Dashes, Form, GradientStop, Grid, GridPattern, Layer, Letters, LineScroll, Motion,
+    Outline, Paint, PathPoint, Primitive, Shadow, Spread, TextFont, Transform,
 };
 
 use crate::custom_shape::{self, CustomShape};
@@ -33,6 +33,12 @@ const MAX_COUNT: f32 = 100.0;
 // WHY: a Synapse can drive a length to any number, and one too large for f32 becomes infinite,
 // which egui cannot tessellate.
 const LONGEST: f64 = 10_000.0;
+
+/// The most lines that divide a Grid's cell, as in the mockup.
+const MAX_SUBDIVISIONS: u32 = 20;
+
+/// How large a Grid that fills its window is drawn alone, both ways: as a new one in pixels is.
+const FILLED_ALONE: f64 = 120.0;
 
 /// The room around an Engram alone on its card, for its line too.
 const MARGIN: f32 = 1.25;
@@ -294,11 +300,18 @@ fn is_here(drawn: &DrawnEngram) -> bool {
     drawn.engram.look.shown && !(drawn.effects.leaves && empty)
 }
 
-/// `engram` alone, its numbers worked out already, in a square window that it fills.
+/// `engram` alone, its numbers worked out already, in a square window that it fills. A Grid as big as its
+/// window is a square, as an Engram does not know the Vizlet's size (D86).
 pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
-    let drawn = DrawnEngram::stored(engram.clone());
+    let mut drawn = DrawnEngram::stored(engram.clone());
+    if engram.fills_window() {
+        let alone = &mut drawn.engram;
+        alone.drive_option(FIELD_GRID_SIZE, GridSize::Pixels.option_name());
+        alone.set_number("Width", FILLED_ALONE);
+        alone.set_number("Height", FILLED_ALONE);
+    }
     let around_nothing = drawn_layer(&drawn, Vec2::ZERO);
-    let reach = around_nothing.map_or(0.0, |layer| reach(&layer, engram));
+    let reach = around_nothing.map_or(0.0, |layer| reach(&layer, engram).max_elem());
     let side = (2.0 * MARGIN * reach).max(1.0);
     let picture = Picture {
         layers: drawn_layer(&drawn, Vec2::splat(side / 2.0))
@@ -321,22 +334,28 @@ pub fn extent<'a>(
 ) -> Option<Rect> {
     let half = Vec2::new(size.width(), size.height()) / 2.0;
     let each = engrams.filter_map(|drawn| {
-        let reach = reach(&layer(drawn, Pos2::ZERO)?, &drawn.engram);
+        let reach = reach(&layer(drawn, Pos2::ZERO, half * 2.0)?, &drawn.engram);
+        // WHY: a square around any other shape, however it is turned. A Grid as big as the window would seem to
+        // go far over its edges.
+        let reach = match drawn.engram.fills_window() {
+            true => reach,
+            false => Vec2::splat(reach.max_elem()),
+        };
         let turned = drawn_layer(drawn, half)?.transform;
         let (x, y) = turned.map_or((Vec2::X, Vec2::Y), |turned| (turned.x_axis, turned.y_axis));
         let (pivot_at, _) = pivot_at(drawn, half);
         Some(Rect::from_center_size(
             pivot_at,
-            (x.abs() + y.abs()) * reach * 2.0,
+            (x.abs() * reach.x + y.abs() * reach.y) * 2.0,
         ))
     });
     each.reduce(Rect::union)
 }
 
-/// How far a layer drawn around 0, 0, that of `engram`, gets from there, across or down.
-fn reach(layer: &Layer, engram: &Engram) -> f32 {
+/// How far a layer drawn around 0, 0, that of `engram`, gets from there, across and down.
+fn reach(layer: &Layer, engram: &Engram) -> Vec2 {
     let of_rect = |rect: Rect| rect.min.to_vec2().abs().max(rect.max.to_vec2().abs());
-    let furthest = match &layer.primitive {
+    match &layer.primitive {
         Primitive::Ellipse { center, radius } => center.to_vec2().abs() + *radius,
         Primitive::Rectangle { rect, .. } => of_rect(*rect),
         // WHY: how wide words are is known only once they are laid out; this is on the wide side.
@@ -368,8 +387,7 @@ fn reach(layer: &Layer, engram: &Engram) -> f32 {
         Primitive::Figure { figure } => figure.points().fold(Vec2::ZERO, |furthest, point| {
             furthest.max(point.to_vec2().abs())
         }),
-    };
-    furthest.max_elem()
+    }
 }
 
 /// The longest line, in letters, and how many lines there are once `line` is wrapped between words
@@ -415,7 +433,7 @@ fn pivot_at(drawn: &DrawnEngram, half: Vec2) -> (Pos2, Vec2) {
 fn drawn_layer(drawn: &DrawnEngram, half: Vec2) -> Option<Layer> {
     let place = &drawn.place;
     let (pivot_at, offset) = pivot_at(drawn, half);
-    let mut layer = layer(drawn, pivot_at)?;
+    let mut layer = layer(drawn, pivot_at, half * 2.0)?;
     place_text(
         &mut layer.primitive,
         drawn,
@@ -506,9 +524,9 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
     (left, right.max(left + size))
 }
 
-/// How `drawn` is drawn with its pivot at `pivot_at`, not turned or resized yet; `None` if it is not
-/// shown.
-fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
+/// How `drawn` is drawn with its pivot at `pivot_at` in a window of size `window`, not turned or resized
+/// yet; `None` if it is not shown.
+fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
     let (engram, place) = (&drawn.engram, &drawn.place);
     let (look, gradient) = (&engram.look, drawn.gradient.as_ref());
     // WHY: a drawing that leaves as it came is still drawn while it does (`effects.rs`).
@@ -551,7 +569,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
             wrap: f32::INFINITY,
         },
         shape => {
-            let form = form(drawn, shape);
+            let form = form(drawn, shape, window);
             Primitive::Figure {
                 figure: form.figure(origin_for(place, pivot_at, form.bounds())),
             }
@@ -569,10 +587,10 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2) -> Option<Layer> {
     })
 }
 
-/// A native shape other than Ellipse, Rectangle and Text, from its settings.
+/// A native shape other than Ellipse, Rectangle and Text, from its settings, in a window of size `window`.
 // WHY: one arm per shape, each reading that shape's settings by name; split up it would only
 // scatter the list of shapes.
-fn form(drawn: &DrawnEngram, shape: &Shape) -> Form {
+fn form(drawn: &DrawnEngram, shape: &Shape, window: Vec2) -> Form {
     let engram = &drawn.engram;
     let n = |name| number(engram, name);
     match shape {
@@ -655,6 +673,7 @@ fn form(drawn: &DrawnEngram, shape: &Shape) -> Form {
             size: n("Size"),
             width_to_height: n("WidthToHeightRatio"),
         },
+        Shape::Grid(grid) => Form::Grid(sized_grid(engram, *grid, window)),
         Shape::Custom(_) => {
             let points = drawn.custom.as_ref().map_or(&[][..], CustomShape::points);
             let points = points.iter().map(|&[x, y]| within_reach(x, y));
@@ -675,6 +694,42 @@ fn form(drawn: &DrawnEngram, shape: &Shape) -> Form {
         Shape::Ellipse | Shape::Rectangle | Shape::TextBox(_) | Shape::TextCanvas(_) => {
             unreachable!("Ellipse, Rectangle and Text are drawn as egui's own shapes")
         }
+    }
+}
+
+/// The Grid of `engram`, as big as `window` if it fills that. The lines along the window's edge then lie
+/// inside it, so none is cut off.
+fn sized_grid(engram: &Engram, grid: starvizion_model::Grid, window: Vec2) -> Grid {
+    let fills = grid.size == GridSize::Fill;
+    let size = if fills { window } else { box_size(engram) };
+    let centre_lines = on_off(engram, "CentreLines");
+    let thickness = number(engram, "Thickness");
+    Grid {
+        width: size.x,
+        height: size.y,
+        pattern: match grid.style {
+            GridStyle::Lines => GridPattern::Lines {
+                columns: count(engram, "Columns"),
+                rows: count(engram, "Rows"),
+                subdivisions: count(engram, "Subdivisions").min(MAX_SUBDIVISIONS),
+                thickness,
+                centre_lines,
+            },
+            GridStyle::Dots => GridPattern::Dots {
+                columns: count(engram, "Columns"),
+                rows: count(engram, "Rows"),
+                size: number(engram, "DotSize"),
+            },
+            GridStyle::Polar => GridPattern::Polar {
+                rings: count(engram, "Rings"),
+                spokes: count(engram, "Spokes"),
+                start_angle: number(engram, "StartAngle"),
+                thickness,
+                centre_lines,
+            },
+        },
+        border: on_off(engram, "Border"),
+        border_inside: fills,
     }
 }
 
@@ -1178,7 +1233,12 @@ mod tests {
     #[test]
     fn a_bar_with_its_pivot_at_the_left_end_grows_to_the_right() {
         let bar = engram("Bar", Rgba::opaque(0, 255, 0));
-        let layer = layer(&placed(bar.clone(), pivoted(-1.0, 0.0)), CENTER).unwrap();
+        let layer = layer(
+            &placed(bar.clone(), pivoted(-1.0, 0.0)),
+            CENTER,
+            CENTER.to_vec2() * 2.0,
+        )
+        .unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -1195,7 +1255,12 @@ mod tests {
         capsule.look.fill = false;
         capsule.look.outline = true;
         capsule.look.outline_thickness = 3.0;
-        let layer = layer(&placed(capsule.clone(), pivoted(1.0, 1.0)), CENTER).unwrap();
+        let layer = layer(
+            &placed(capsule.clone(), pivoted(1.0, 1.0)),
+            CENTER,
+            CENTER.to_vec2() * 2.0,
+        )
+        .unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Rectangle {
@@ -1210,7 +1275,7 @@ mod tests {
     #[test]
     fn a_text_is_placed_at_the_centre_at_its_font_size() {
         let label = engram("Text box", Rgba::WHITE);
-        let layer = layer(&stored(label.clone()), CENTER).unwrap();
+        let layer = layer(&stored(label.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
         assert_eq!(
             layer.primitive,
             Primitive::Text {
@@ -1303,7 +1368,7 @@ mod tests {
                 shadow: Some(shadow(2.0, 2.0, Rgba::BLACK, 0.6)),
                 ..stored(label.clone())
             };
-            let layer = layer(&drawn, CENTER).unwrap();
+            let layer = layer(&drawn, CENTER, CENTER.to_vec2() * 2.0).unwrap();
             let Primitive::Text { font, .. } = &layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -1347,17 +1412,17 @@ mod tests {
         disc.look.fill_alpha = 0.2;
         disc.look.outline_alpha = 0.4;
 
-        let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
         assert!(drawn.filled);
         assert_eq!(drawn.paint, solid(0xFF, 0, 0, 51));
         assert_eq!(drawn.outline.unwrap().paint, solid(0xFF, 0, 0, 102));
 
         disc.look.color = Rgba::opaque(0, 0xFF, 0);
-        let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0xFF, 0, 102));
 
         disc.look.outline_color = Some(Rgba::opaque(0, 0, 0xFF));
-        let drawn = layer(&stored(disc.clone()), CENTER).unwrap();
+        let drawn = layer(&stored(disc.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
         assert_eq!(drawn.outline.unwrap().paint, solid(0, 0, 0xFF, 102));
     }
 
@@ -1365,7 +1430,7 @@ mod tests {
     fn the_outlines_place_style_and_spacing_reach_its_layer() {
         let mut star = engram("Star", Rgba::opaque(0xFF, 0, 0));
         star.look.outline = true;
-        let drawn = layer(&stored(star.clone()), CENTER)
+        let drawn = layer(&stored(star.clone()), CENTER, CENTER.to_vec2() * 2.0)
             .unwrap()
             .outline
             .unwrap();
@@ -1380,7 +1445,10 @@ mod tests {
         star.look.outline_align = OutlineAlign::Outside;
         star.look.outline_style = OutlineStyle::Dotted;
         star.look.dash_spacing = 9.0;
-        let drawn = layer(&stored(star), CENTER).unwrap().outline.unwrap();
+        let drawn = layer(&stored(star), CENTER, CENTER.to_vec2() * 2.0)
+            .unwrap()
+            .outline
+            .unwrap();
         assert_eq!(
             (drawn.align, drawn.style, drawn.spacing),
             (
@@ -1395,10 +1463,10 @@ mod tests {
     fn every_preset_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
-            let layer = layer(&stored(engram.clone()), CENTER)
+            let layer = layer(&stored(engram.clone()), CENTER, CENTER.to_vec2() * 2.0)
                 .unwrap_or_else(|| panic!("{} is not drawn", preset.name()));
             if let Primitive::Figure { figure, .. } = &layer.primitive {
-                let drawn = figure.areas.len() + figure.strokes.len();
+                let drawn = figure.areas.len() + figure.strokes.len() + figure.dots.len();
                 assert!(drawn > 0, "{} draws nothing", preset.name());
             }
         }
@@ -1447,10 +1515,11 @@ mod tests {
     #[test]
     fn every_preset_is_drawn_as_before_kinesis() {
         let mut lines = include_str!("drawn_presets.txt").lines();
-        // WHY: there was no custom shape then.
+        // WHY: there was no custom shape and no Grid then.
+        let later = |engram: &Engram| matches!(engram.shape(), Shape::Custom(_) | Shape::Grid(_));
         let before = PRESETS
             .iter()
-            .filter(|preset| preset.name() != "Custom formula");
+            .filter(|preset| !later(&engram(preset.name(), Rgba::WHITE)));
         for preset in before {
             for degrees in [0.0, 30.0] {
                 let mut engram = engram(preset.name(), Rgba::WHITE);
@@ -1511,7 +1580,7 @@ mod tests {
                     .collect()
             }
             shape => {
-                let form = form(&stored(engram.clone()), shape);
+                let form = form(&stored(engram.clone()), shape, Vec2::ZERO);
                 form.figure(Pos2::ZERO).points().collect()
             }
         }
@@ -1608,7 +1677,7 @@ mod tests {
         let mut flower = engram("Custom formula", Rgba::WHITE);
         flower.set_custom_formula("x = t < 0.5 ? 0 : 60\ny = t * 20");
         let figure = |flower: &Engram| {
-            let layer = layer(&stored(flower.clone()), CENTER).unwrap();
+            let layer = layer(&stored(flower.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
             let Primitive::Figure { figure } = layer.primitive else {
                 panic!("{:?}", layer.primitive);
             };
@@ -1636,7 +1705,12 @@ mod tests {
     #[test]
     fn a_shape_is_placed_by_its_pivot_on_its_box() {
         let triangle = engram("Triangle", Rgba::WHITE);
-        let layer = layer(&placed(triangle.clone(), pivoted(-1.0, -1.0)), CENTER).unwrap();
+        let layer = layer(
+            &placed(triangle.clone(), pivoted(-1.0, -1.0)),
+            CENTER,
+            CENTER.to_vec2() * 2.0,
+        )
+        .unwrap();
         let expected = Form::Triangle {
             width: 40.0,
             height: 40.0,
@@ -1649,7 +1723,7 @@ mod tests {
     #[test]
     fn a_star_is_centred_on_its_full_circle() {
         let star = engram("Star", Rgba::WHITE);
-        let layer = layer(&stored(star.clone()), CENTER).unwrap();
+        let layer = layer(&stored(star.clone()), CENTER, CENTER.to_vec2() * 2.0).unwrap();
         let expected = Form::Star {
             points: 5,
             outer_radius: 20.0,
@@ -1730,6 +1804,118 @@ mod tests {
         assert_eq!(background(&vizlet), Color32::TRANSPARENT);
         vizlet.window.capture_window = true;
         assert_eq!(background(&vizlet), Color32::BLACK);
+    }
+
+    /// The figure `engram` is drawn as in a window of size `window`.
+    fn figure_in(engram: &Engram, window: Vec2) -> starvizion_render::Figure {
+        let layer = drawn_layer(&stored(engram.clone()), window / 2.0).unwrap();
+        let Primitive::Figure { figure } = layer.primitive else {
+            panic!("not a figure");
+        };
+        figure
+    }
+
+    #[test]
+    fn full_stick_in_fit_lands_on_the_outer_oval_of_a_polar_grid_at_every_edge() {
+        let mut polar = engram("Polar grid", Rgba::WHITE);
+        polar.set_number("Thickness", 3.0);
+        for window in [Vec2::new(640.0, 160.0), Vec2::new(200.0, 500.0)] {
+            let half = window / 2.0;
+            let figure = figure_in(&polar, window);
+            let outer = figure.strokes.last().unwrap();
+            assert!(outer.closed);
+            for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                let mut dot = placed(circle(5.0), Placement::CENTRED);
+                dot.place.x = f64::from(half.x) * x;
+                dot.place.y = f64::from(half.y) * y;
+                let (at, _) = pivot_at(&dot, half);
+                let off = distance(at, &outer.points);
+                assert!((off - 1.5).abs() < 0.1, "{at:?} is {off} from its middle");
+            }
+        }
+    }
+
+    #[test]
+    fn a_grid_in_pixels_keeps_its_size_and_its_cells_in_any_window() {
+        let mut grid = engram("Dot grid", Rgba::WHITE);
+        grid.set_option("GridSize", "Pixels");
+        set(&mut grid, "Width", 90.0);
+        set(&mut grid, "Height", 40.0);
+        set(&mut grid, "Columns", 3.0);
+        set(&mut grid, "Rows", 2.0);
+        for window in [Vec2::new(300.0, 200.0), Vec2::new(50.0, 900.0)] {
+            let figure = figure_in(&grid, window);
+            assert_eq!(figure.dots.len(), 4 * 3);
+            let centres: Vec<Pos2> = figure.dots.iter().map(|dot| dot.center).collect();
+            let centre = (window / 2.0).to_pos2();
+            let expected = Rect::from_center_size(centre, Vec2::new(90.0, 40.0));
+            assert_eq!(Rect::from_points(&centres), expected);
+        }
+    }
+
+    #[test]
+    fn a_grid_that_fills_its_window_is_a_square_alone_and_reaches_only_its_windows_edges() {
+        for name in ["Grid", "Dot grid", "Polar grid"] {
+            let grid = engram(name, Rgba::WHITE);
+            let (picture, window) = of_engram(&grid);
+            assert_eq!(window.width(), window.height());
+            let Primitive::Figure { figure } = &picture.layers[0].primitive else {
+                panic!("not a figure");
+            };
+            let points: Vec<Pos2> = figure.points().collect();
+            let drawn = Rect::from_points(&points).size();
+            assert!((drawn - Vec2::splat(120.0)).length() < 0.1, "{name}");
+
+            let size = WindowSize::new(400.0, 100.0).unwrap();
+            let around = extent([&stored(grid)].into_iter(), size).unwrap();
+            let all = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 100.0));
+            assert!(all.expand(0.01).contains_rect(around), "{name}: {around:?}");
+            assert!(around.contains_rect(all.shrink(1.5)), "{name}: {around:?}");
+        }
+    }
+
+    /// Run with `cargo test --release -p starvizion what_a_large_grid_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "measures how long the largest grids take to draw"]
+    fn what_a_large_grid_costs() {
+        let context = eframe::egui::Context::default();
+        let window = Vec2::new(1920.0, 1080.0);
+        for (style, turned) in [
+            ("Lines", false),
+            ("Dots", false),
+            ("Polar", false),
+            ("Dots", true),
+        ] {
+            let mut grid = engram("Grid", Rgba::WHITE);
+            grid.set_option("GridStyle", style);
+            for (name, most) in [
+                ("Columns", 100.0),
+                ("Rows", 100.0),
+                ("Subdivisions", 20.0),
+                ("Rings", 100.0),
+                ("Spokes", 100.0),
+            ] {
+                set(&mut grid, name, most);
+            }
+            let mut drawn = stored(grid);
+            drawn.place.rotation = if turned { 30.0 } else { 0.0 };
+            let mut times: Vec<f64> = (0..20)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    let layer = drawn_layer(&drawn, window / 2.0).unwrap();
+                    let output = context.run_ui(eframe::egui::RawInput::default(), |ui| {
+                        starvizion_render::paint(ui.painter(), &layer, &|font| {
+                            starvizion_render::Face::bundled(font)
+                        });
+                    });
+                    let mesh = context.tessellate(output.shapes, output.pixels_per_point);
+                    assert!(!mesh.is_empty());
+                    start.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!("{style}, turned {turned}: {:.2} ms", times[10]);
+        }
     }
 
     #[test]

@@ -336,6 +336,7 @@ y = -(c + 2.55) / 28.9 * Size"
         | Shape::BracketCorners
         | Shape::TextBox(_)
         | Shape::TextCanvas(_)
+        | Shape::Grid(_)
         | Shape::Custom(_) => return None,
     })
 }
@@ -349,6 +350,7 @@ pub fn note(shape: &Shape) -> Option<&'static str> {
             "Drawn as separate lines, so it has no formula."
         }
         Shape::TextBox(_) | Shape::TextCanvas(_) => "Text has no formula.",
+        Shape::Grid(_) => "Drawn as separate lines or dots, so it has no formula.",
         _ => return None,
     })
 }

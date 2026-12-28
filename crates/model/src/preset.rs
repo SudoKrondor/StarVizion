@@ -1,4 +1,4 @@
-//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, the custom formula, and the familiar names that set a
+//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, the grids, the custom formula, and the familiar names that set a
 //! shape's values, such as Circle (an Ellipse with equal sides) and Hexagon (a Polygon with 6
 //! sides) (`docs/vizlet-and-node-system.md`, Shape Presets; D33).
 //!
@@ -6,7 +6,8 @@
 //! adjusts it. Lengths are logical pixels, angles degrees (0 right, 90 down).
 
 use crate::engram::{
-    Custom, EndCaps, Line, Path, Setting, SettingValue, Shape, Text, TextAlignment, TextGrowth,
+    Custom, EndCaps, Grid, GridSize, GridStyle, Line, Path, Setting, SettingValue, Shape, Text,
+    TextAlignment, TextGrowth,
 };
 use crate::point::{Join, Point};
 
@@ -24,7 +25,8 @@ pub struct Preset {
 /// The name of the preset a custom shape is picked as.
 pub const CUSTOM_PRESET: &str = "Custom formula";
 
-/// The shapes first, in the order of the design doc's table, then the familiar names.
+/// The shapes first, in the order of the design doc's table, then the familiar names. The grids are
+/// together, as their tiles are.
 pub const PRESETS: &[Preset] = &[
     shape("Ellipse", || Shape::Ellipse),
     shape("Rectangle", || Shape::Rectangle),
@@ -43,6 +45,24 @@ pub const PRESETS: &[Preset] = &[
     shape("Heart", || Shape::Heart),
     shape("Text box", || Shape::TextBox(text("Text"))),
     shape("Text canvas", || Shape::TextCanvas(text(""))),
+    shape("Grid", || grid(GridStyle::Lines, GridSize::Fill)),
+    familiar(
+        "Dot grid",
+        || grid(GridStyle::Dots, GridSize::Fill),
+        &[("Columns", Number(8.0)), ("Rows", Number(8.0))],
+    ),
+    familiar("Polar grid", || grid(GridStyle::Polar, GridSize::Fill), &[]),
+    familiar(
+        "Radar",
+        || grid(GridStyle::Polar, GridSize::Pixels),
+        &[
+            ("Width", Number(160.0)),
+            ("Height", Number(100.0)),
+            ("Rings", Number(3.0)),
+            ("Spokes", Number(12.0)),
+            ("CentreLines", OnOff(true)),
+        ],
+    ),
     shape(CUSTOM_PRESET, custom),
     familiar("Circle", || Shape::Ellipse, &[]),
     familiar("Square", || Shape::Rectangle, &[]),
@@ -222,6 +242,21 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
             ("Italic", OnOff(false)),
             ("WrapWidth", Number(0.0)),
         ],
+        // WHY: those of all three styles, so changing the style and back keeps them.
+        Shape::Grid(_) => &[
+            ("Width", Number(120.0)),
+            ("Height", Number(120.0)),
+            ("Columns", Number(6.0)),
+            ("Rows", Number(6.0)),
+            ("Subdivisions", Number(0.0)),
+            ("Rings", Number(4.0)),
+            ("Spokes", Number(8.0)),
+            ("StartAngle", Number(270.0)),
+            ("Thickness", Number(1.0)),
+            ("DotSize", Number(2.0)),
+            ("Border", OnOff(true)),
+            ("CentreLines", OnOff(false)),
+        ],
         // WHY: `Thickness` is only drawn while it is not closed.
         Shape::Custom(_) => &[
             ("Steps", Number(240.0)),
@@ -274,6 +309,10 @@ fn custom() -> Shape {
         formula: CUSTOM_FORMULA.to_owned(),
         made_from: None,
     })
+}
+
+fn grid(style: GridStyle, size: GridSize) -> Shape {
+    Shape::Grid(Grid { style, size })
 }
 
 fn text(words: &str) -> Text {
@@ -354,12 +393,12 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_has_the_15_shapes_the_two_for_text_and_the_custom_one() {
+    fn the_picker_has_the_15_shapes_the_two_for_text_the_grid_and_the_custom_one() {
         let shapes: HashSet<_> = PRESETS
             .iter()
             .map(|preset| std::mem::discriminant(&preset.shape()))
             .collect();
-        assert_eq!(shapes.len(), 18);
+        assert_eq!(shapes.len(), 19);
     }
 
     #[test]

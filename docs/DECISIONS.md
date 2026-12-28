@@ -665,7 +665,7 @@ panel and the window drawing.
 
 **Settings:** Alan listed 15 shapes and their settings the same evening (folding a first list of 31, then splitting
 Path from Line); they are in [Shape Presets](vizlet-and-node-system.md#shape-presets), with on/off settings drivable
-from a Synapse and End caps set on the Engram only. Grid comes later.
+from a Synapse and End caps set on the Engram only. Grid came later (Refactor slice 24, 2026-12-28, [D91](#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).
 
 ## D34. Panels dock, tab or tear off; the Synapse editor is script only
 
@@ -1738,6 +1738,7 @@ Alan to change*)
 - **Five have the switch:** Outline alignment (`OutlineAlign`) and Outline style (`OutlineStyle`) on every Engram, End caps
   (`EndCaps`) on a Line, and Lines align (`LinesAlign`) and Lines grow (`LinesGrow`) on a Text box and a Text canvas. The shape
   has none (above), nor the Font, whose names have spaces and depend on the computer. `LinesGrow` is our name; the mockup has none.
+  *Since Refactor slice 24 (2026-12-28) a Grid has two more, `GridStyle` and `GridSize` ([D91](#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window)).*
 - **The options, as a formula writes them:** `Inside`, `Centre`, `Outside`; `Solid`, `Dashed`, `Dotted`; `Flat`, `Round`,
   `Square`; `Left`, `Centre`, `Right`; `Up`, `Both`, `Down`. Lines align says `Centre`, as the node and Outline alignment do.
 - **To StarCalc an option is text.** Only in the formula of its own row is a bare name that is one of its options that option:
@@ -2900,7 +2901,7 @@ A new Vizlet is empty, opened over the graph and was easy to lose.
 
 ## D91. A Grid's cells, and a polar Grid that fills the window
 
-*Alan, 2026-12-28, in [Engram-Editor-Answers-2026-12-27.md](decisions/Engram-Editor-Answers-2026-12-27.md). To be built in Refactor slice 24.*
+*Alan, 2026-12-28, in [Engram-Editor-Answers-2026-12-27.md](decisions/Engram-Editor-Answers-2026-12-27.md). Built the same day in Refactor slice 24.*
 
 **Decided**
 
@@ -2913,6 +2914,24 @@ A new Vizlet is empty, opened over the graph and was easy to lose.
 
 This is the one exception to "a circle is never stretched into an oval" by the window (Alan, 2026-12-04). It is only for a polar Grid set to
 Fill; every other shape keeps its proportions.
+
+**How it is built** (slice 24, 2026-12-28). The settings, their starting values, their limits and the drawing are the mockup's. The rest is
+**(ours)**, approved by Krondor and for Alan to change:
+
+- **Two settings picked from a list,** each with an In Synapse switch: `GridStyle` (Lines, Dots, Polar) and `GridSize` (Fill, Pixels).
+- **What each tile starts with:** Grid, Dot grid and Polar grid fill the window, as they are backgrounds. Radar is 160 × 100 pixels, as in
+  the mockup, so its rings are ovals: the user sets that size, the window does not stretch it.
+- **A setting the Grid does not use is not shown:** those of its other styles, and Width and Height in Fill. It keeps its value. Its In
+  Synapse switch goes off and its row in a Synapse goes, as in the mockup.
+- **A Synapse that changes the style or the size** draws with the values stored for it. A row can only be for a setting the Grid uses as
+  it is stored.
+- **In Fill the lines and dots of the Border lie wholly inside the window,** so none is cut in half. The lines between them stay at exact
+  parts of the window. In Pixels the Border is on the edge of the box, as an outline is.
+- **Alone,** in the editor's preview, on a tile and on a card, a Fill grid is drawn as one of 120 × 120.
+- **Where two lines cross** in a see-through colour, or two of the fainter lines, both are painted, so the crossing is a little brighter.
+  Cutting every line there would take far too many pieces with subdivisions.
+- **The names** `Border`, `CentreLines`, `GridStyle` and `GridSize` cannot be given to a custom shape's own value any more, as other shapes'
+  on/off settings and lists cannot.
 
 **Replaces:** the mockups' choice of cells by Count or Size.
 

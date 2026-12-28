@@ -63,8 +63,7 @@ enum Body {
 /// (its settings, its own lists, a Text's words and font, the points of a Line or a Path), then LOOK.
 pub fn properties(engram: &Engram) -> [(&'static str, Vec<(String, Kind)>); 2] {
     let mut draws: Vec<(String, Kind)> = engram
-        .settings()
-        .iter()
+        .used_settings()
         .map(|setting| (setting.name().to_owned(), setting_kind(setting)))
         .collect();
     let lists = LIST_PROPERTIES
@@ -118,7 +117,7 @@ pub fn written(engram: &Engram, name: &str) -> Option<String> {
     if engram.follower().is_some_and(|size| size.name() == name) {
         return Some(size_lock::size_now(engram, name)?.to_string());
     }
-    if let Some(setting) = engram.settings().iter().find(|s| s.name() == name) {
+    if let Some(setting) = engram.used_settings().find(|s| s.name() == name) {
         return Some(setting_written(setting));
     }
     if let Some(option) = engram.option(name) {
@@ -1128,7 +1127,7 @@ mod tests {
             for property in LOOK_PROPERTIES {
                 assert!(names.contains(&property), "{}: {property}", preset.name());
             }
-            for setting in engram.settings() {
+            for setting in engram.used_settings() {
                 assert!(names.contains(&setting.name()), "{}", preset.name());
             }
         }

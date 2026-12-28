@@ -646,6 +646,10 @@ impl Place<'_> {
             Shape::Line(line) => Some(line),
             _ => None,
         };
+        let grid = match engram.shape() {
+            Shape::Grid(grid) => Some(grid),
+            _ => None,
+        };
         let text = engram.shape().text();
         let lock = engram.size_lock();
         let proportion = lock.and_then(SizeLock::proportion);
@@ -659,9 +663,9 @@ impl Place<'_> {
              (item_id, node, shape, preset, fill, \
               outline_thickness, colour, shown, end_caps, text, font, alignment, grows, fill_alpha, outline, \
               outline_colour, outline_alpha, formula, outline_align, outline_style, dash_spacing, \
-              sizes_locked, locked_width, locked_height, following_size) \
+              sizes_locked, locked_width, locked_height, following_size, grid_style, grid_size) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
             params![
                 item,
                 node,
@@ -690,6 +694,8 @@ impl Place<'_> {
                 proportion.map(|[width, _]| width),
                 proportion.map(|[_, height]| height),
                 engram.follower().map(Size::name),
+                grid.map(|grid| grid.style.word()),
+                grid.map(|grid| grid.size.word()),
             ],
         )?;
         for (position, setting) in engram.settings().iter().enumerate() {

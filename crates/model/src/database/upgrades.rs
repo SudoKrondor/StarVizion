@@ -124,6 +124,10 @@ const UPGRADES: &[Upgrade] = &[
         name: "0027__outer_glow",
         sql: include_str!("upgrades/0027__outer_glow.sql"),
     },
+    Upgrade {
+        name: "0028__grid",
+        sql: include_str!("upgrades/0028__grid.sql"),
+    },
 ];
 
 /// What the name of every copy starts with.

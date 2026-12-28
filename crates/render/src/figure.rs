@@ -26,6 +26,15 @@ pub struct Figure {
     pub inside: Vec<Area>,
     /// Drawn at their own thickness, filled or not.
     pub strokes: Vec<Polyline>,
+    /// Round dots, filled whatever the layer says, as its lines are.
+    pub dots: Vec<Dot>,
+}
+
+/// A round dot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dot {
+    pub center: Pos2,
+    pub radius: f32,
 }
 
 /// A filled region: its edges and the triangles that fill it.
@@ -46,6 +55,8 @@ pub struct Polyline {
     /// On both ends of the line, or of every dash.
     pub caps: Caps,
     pub dashes: Option<Dashes>,
+    /// How solid it is beside the figure's other lines: 1 as they are, 0 not seen.
+    pub strength: f32,
 }
 
 /// How a line's ends are drawn.
@@ -76,9 +87,15 @@ impl Figure {
             Vec::new()
         };
         for stroke in &self.strokes {
-            stroke.shapes(color, &mut shapes);
+            stroke.shapes(color.gamma_multiply(stroke.strength), &mut shapes);
         }
+        self.dot_shapes(color, &mut shapes);
         shapes
+    }
+
+    fn dot_shapes(&self, color: Color32, shapes: &mut Vec<Shape>) {
+        let seen = self.dots.iter().filter(|dot| dot.radius > 0.0);
+        shapes.extend(seen.map(|dot| Shape::circle_filled(dot.center, dot.radius, color)));
     }
 
     /// The inside of its areas and of a closed Path in `color`, filled or not.
@@ -89,7 +106,8 @@ impl Figure {
             .collect()
     }
 
-    /// Its lines in `color`, a closed one whole though it is dashed: that is the edge of an inside.
+    /// Its lines and dots in `color`, a closed line whole though it is dashed: that is the edge of an
+    /// inside. A faint line is as solid as the others.
     pub(crate) fn whole_lines(&self, color: Color32) -> Vec<Shape> {
         let mut shapes = Vec::new();
         for stroke in &self.strokes {
@@ -100,12 +118,14 @@ impl Figure {
             };
             whole.shapes(color, &mut shapes);
         }
+        self.dot_shapes(color, &mut shapes);
         shapes
     }
 
-    /// Whether it has a line thick enough to be drawn.
+    /// Whether it has a line or a dot thick enough to be drawn.
     pub(crate) fn has_lines(&self) -> bool {
         self.strokes.iter().any(|stroke| stroke.thickness > 0.0)
+            || self.dots.iter().any(|dot| dot.radius > 0.0)
     }
 
     /// The edges of its areas, each moved `by` points outward, or inward when negative.
@@ -151,16 +171,23 @@ impl Figure {
                     ..stroke
                 })
                 .collect(),
+            dots: (self.dots.into_iter())
+                .map(|dot| Dot {
+                    center: dot.center + by,
+                    ..dot
+                })
+                .collect(),
         }
     }
 
-    /// Every point the figure's edges and lines pass through.
+    /// Every point the figure's edges and lines pass through, and the middle of every dot.
     pub fn points(&self) -> impl Iterator<Item = Pos2> + '_ {
         let areas = self.areas.iter().chain(&self.inside);
         areas
             .flat_map(|area| area.contours.iter().flatten())
             .chain(self.strokes.iter().flat_map(|stroke| &stroke.points))
             .copied()
+            .chain(self.dots.iter().map(|dot| dot.center))
     }
 }
 
@@ -382,6 +409,7 @@ pub(crate) fn closed_edge(
         thickness: stroke.width,
         caps: Caps::Flat,
         dashes: Some(dashes),
+        strength: 1.0,
     };
     let EdgeStyle::Dotted { .. } = style else {
         line.shapes(stroke.color, shapes);
@@ -703,6 +731,7 @@ mod tests {
                 dash: 0.2,
                 gap: 0.2,
             }),
+            strength: 1.0,
         };
         let mut shapes = Vec::new();
         line.shapes(Color32::WHITE, &mut shapes);
@@ -720,6 +749,7 @@ mod tests {
                 dash: 6.0,
                 gap: 4.0,
             }),
+            strength: 1.0,
         };
         for end in [1e9, f32::INFINITY, f32::NAN] {
             let mut shapes = Vec::new();

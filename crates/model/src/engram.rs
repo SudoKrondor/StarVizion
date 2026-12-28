@@ -15,10 +15,11 @@ use crate::point::{self, Coordinate, Join, Point, Renumbered};
 use crate::size_lock::{Size, SizeLock};
 use crate::{
     EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GRADIENT_TYPE, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
-    FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
-    FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GradientKind,
-    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, is_glia_property, preset::CUSTOM_PRESET,
+    FIELD_FILL_ALPHA, FIELD_GRADIENT_TYPE, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,
+    FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
+    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT,
+    FIELD_VISIBLE, GradientKind, KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom,
+    is_glia_property, preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -38,14 +39,16 @@ pub const LOOK_PROPERTIES: [&str; 11] = [
 ];
 
 /// The settings picked from a list that a Synapse can change (D66), by the name formulas read them
-/// by: the outline's two, which every Engram has, a Line's ends, and how a Text's lines lie. The
-/// shape itself is not one, nor a Text's font, whose names depend on the computer (Refactor 7b).
-pub const LIST_PROPERTIES: [&str; 5] = [
+/// by: the outline's two, which every Engram has, a Line's ends, how a Text's lines lie, and a Grid's
+/// two. The shape itself is not one, nor a Text's font, whose names depend on the computer (Refactor 7b).
+pub const LIST_PROPERTIES: [&str; 7] = [
     FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_STYLE,
     FIELD_END_CAPS,
     FIELD_LINES_ALIGN,
     FIELD_LINES_GROW,
+    FIELD_GRID_STYLE,
+    FIELD_GRID_SIZE,
 ];
 
 /// The options of the setting picked from a list called `name`, an Engram's, a Kinesis's or a Glia's, as a
@@ -57,6 +60,8 @@ pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
         FIELD_END_CAPS => &EndCaps::OPTIONS,
         FIELD_LINES_ALIGN => &TextAlignment::OPTIONS,
         FIELD_LINES_GROW => &TextGrowth::OPTIONS,
+        FIELD_GRID_STYLE => &GridStyle::OPTIONS,
+        FIELD_GRID_SIZE => &GridSize::OPTIONS,
         FIELD_SLIDE_FROM => &SlideFrom::OPTIONS,
         FIELD_GRADIENT_TYPE => &GradientKind::OPTIONS,
         _ => return None,
@@ -117,6 +122,15 @@ options!(TextGrowth {
     Both = "Both",
     Down = "Down",
 });
+options!(GridStyle {
+    Lines = "Lines",
+    Dots = "Dots",
+    Polar = "Polar",
+});
+options!(GridSize {
+    Fill = "Fill",
+    Pixels = "Pixels",
+});
 
 /// One Engram. It belongs to one Vizlet (D77). Its values are plain values set in the editor, not
 /// StarCalc. Its settings always match its shape: they change only together, through a
@@ -140,8 +154,8 @@ pub struct Engram {
 }
 
 /// What an Engram draws, with the values a shape has that are not settings: points and text.
-/// The 15 shapes of D33, the two of the Text kind (D68) and the one typed as a formula (D76); Bitmap
-/// comes later.
+/// The 15 shapes of D33, the two of the Text kind (D68), the Grid (D86) and the one typed as a formula
+/// (D76); Bitmap comes later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
@@ -165,11 +179,13 @@ pub enum Shape {
     /// Text from a plugin: its words come only from a Synapse's Canvas formula, so its own are
     /// always empty.
     TextCanvas(Text),
+    /// A plain background of evenly spaced lines or dots, or rings and spokes.
+    Grid(Grid),
     /// Drawn by the formula typed on it.
     Custom(Custom),
 }
 
-/// The three kinds of shape (D33). Bitmap comes later.
+/// The kinds of shape: the three of D33 and the Grid. Bitmap comes later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeKind {
     /// Line and Path: drawn through their points.
@@ -177,6 +193,8 @@ pub enum ShapeKind {
     /// Drawn by a formula with settings; natively in Rust while the formula is a preset's (D36).
     Formula,
     Text,
+    /// Drawn in the app's own way, with no formula to change.
+    Grid,
 }
 
 /// A Line: strictly two points.
@@ -194,6 +212,50 @@ pub enum EndCaps {
     Flat,
     Round,
     Square,
+}
+
+/// What a Grid has besides its settings. It has the settings of every style, and uses those of the one
+/// it has ([`Engram::uses_setting`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grid {
+    pub style: GridStyle,
+    pub size: GridSize,
+}
+
+/// What a Grid is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GridStyle {
+    Lines,
+    /// A dot where two lines would cross.
+    Dots,
+    /// Rings and spokes.
+    Polar,
+}
+
+/// How big a Grid is (D86).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GridSize {
+    /// As big as the Vizlet's window, whatever its size; a polar one stretches into ovals (D91).
+    Fill,
+    /// Its Width and Height.
+    Pixels,
+}
+
+impl Grid {
+    /// Whether the setting called `name` changes what it draws.
+    fn uses(self, name: &str) -> bool {
+        match name {
+            "Width" | "Height" => self.size == GridSize::Pixels,
+            "Columns" | "Rows" => self.style != GridStyle::Polar,
+            "Subdivisions" => self.style == GridStyle::Lines,
+            "DotSize" => self.style == GridStyle::Dots,
+            "Rings" | "Spokes" | "StartAngle" => self.style == GridStyle::Polar,
+            "Thickness" | "CentreLines" => self.style != GridStyle::Dots,
+            _ => true,
+        }
+    }
 }
 
 /// A Path: a line through any number of points, closed or not (its Closed setting), in one part or,
@@ -421,6 +483,27 @@ impl Engram {
         &self.settings
     }
 
+    /// Whether the setting called `name` does anything as the shape is now. Only a Grid has settings that
+    /// do not: those of its other styles, and Width and Height while it fills the window. They keep their
+    /// values, and are neither shown nor a property a Synapse can change.
+    pub fn uses_setting(&self, name: &str) -> bool {
+        match &self.shape {
+            Shape::Grid(grid) => grid.uses(name),
+            _ => true,
+        }
+    }
+
+    /// Its settings that do something as the shape is now, in their order.
+    pub fn used_settings(&self) -> impl Iterator<Item = &Setting> {
+        let settings = self.settings.iter();
+        settings.filter(|setting| self.uses_setting(&setting.name))
+    }
+
+    /// Whether it is as big as the window it is drawn in: a Grid set to Fill.
+    pub fn fills_window(&self) -> bool {
+        matches!(&self.shape, Shape::Grid(grid) if grid.size == GridSize::Fill)
+    }
+
     pub fn settings_mut(&mut self) -> &mut [Setting] {
         &mut self.settings
     }
@@ -610,7 +693,7 @@ impl Engram {
     pub fn has_property(&self, name: &str) -> bool {
         LOOK_PROPERTIES.contains(&name)
             || self.option(name).is_some()
-            || self.setting(name).is_some()
+            || (self.setting(name).is_some() && self.uses_setting(name))
             || self.coordinate(name).is_some()
             || self.words_property() == Some(name)
     }
@@ -657,14 +740,27 @@ impl Engram {
             (FIELD_LINES_GROW, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
                 text.grows.option_name()
             }
+            (FIELD_GRID_STYLE, Shape::Grid(grid)) => grid.style.option_name(),
+            (FIELD_GRID_SIZE, Shape::Grid(grid)) => grid.size.option_name(),
             _ => return None,
         })
     }
 
     /// Picks the option called `option` for the setting picked from a list called `name`.
     /// Returns whether it changed: nothing does for a setting this Engram does not have, or a
-    /// name that is not one of its options.
+    /// name that is not one of its options. The In Synapse switches of settings that do nothing any more
+    /// go ([`Engram::uses_setting`]).
     pub fn set_option(&mut self, name: &str, option: &str) -> bool {
+        let changed = self.drive_option(name, option);
+        if changed {
+            self.drop_switches_it_lacks();
+        }
+        changed
+    }
+
+    /// [`Engram::set_option`] by a Synapse, on the copy it draws: every In Synapse switch stays, as the
+    /// option may be another one a moment later.
+    pub fn drive_option(&mut self, name: &str, option: &str) -> bool {
         fn pick<T: PartialEq>(place: &mut T, picked: Option<T>) -> bool {
             match picked {
                 Some(picked) if *place != picked => {
@@ -691,8 +787,20 @@ impl Engram {
             (FIELD_LINES_GROW, Shape::TextBox(text) | Shape::TextCanvas(text)) => {
                 pick(&mut text.grows, TextGrowth::from_option(option))
             }
+            (FIELD_GRID_STYLE, Shape::Grid(grid)) => {
+                pick(&mut grid.style, GridStyle::from_option(option))
+            }
+            (FIELD_GRID_SIZE, Shape::Grid(grid)) => {
+                pick(&mut grid.size, GridSize::from_option(option))
+            }
             _ => false,
         }
+    }
+
+    fn drop_switches_it_lacks(&mut self) {
+        let mut kept = std::mem::take(&mut self.in_synapse);
+        kept.retain(|name| self.has_switch(name));
+        self.in_synapse = kept;
     }
 
     /// The property a Synapse changes its words by; `None` for a shape without words.
@@ -732,9 +840,7 @@ impl Engram {
         if let Some(sizes) = self.sizes().filter(|_| preset.starts_locked()) {
             self.lock_sizes(sizes);
         }
-        let mut kept = std::mem::take(&mut self.in_synapse);
-        kept.retain(|name| self.has_switch(name));
-        self.in_synapse = kept;
+        self.drop_switches_it_lacks();
         if let Some(words) = self.words_property()
             && words_before != Some(words)
         {
@@ -832,7 +938,7 @@ impl Engram {
     /// D76). Its settings become the custom shape's: one of the same name and type as a setting every
     /// custom shape has (an Arc's `Thickness`) is that setting, and the others are its values, the
     /// on/off ones too. Each keeps its formula and its In Synapse switch, and Width and Height their lock. Nothing happens on a Line, a
-    /// Path, a Text or a custom shape.
+    /// Path, a Text, a Grid or a custom shape.
     pub fn make_custom(&mut self, formula: &str) {
         if self.shape.kind() != ShapeKind::Formula || matches!(self.shape, Shape::Custom(_)) {
             return;
@@ -859,9 +965,7 @@ impl Engram {
         self.shape = preset.shape();
         self.preset = preset.name().to_owned();
         self.settings = carried(preset.settings(), &before).collect();
-        let mut kept = std::mem::take(&mut self.in_synapse);
-        kept.retain(|name| self.has_switch(name));
-        self.in_synapse = kept;
+        self.drop_switches_it_lacks();
         true
     }
 
@@ -1024,6 +1128,7 @@ impl Shape {
         match self {
             Shape::Line(_) | Shape::Path(_) => ShapeKind::Points,
             Shape::TextBox(_) | Shape::TextCanvas(_) => ShapeKind::Text,
+            Shape::Grid(_) => ShapeKind::Grid,
             Shape::Ellipse
             | Shape::Rectangle
             | Shape::Triangle
@@ -1358,6 +1463,7 @@ mod tests {
             assert_eq!(engram.add_value(name), expected);
         }
         for name in [
+            "Border",
             "Size",
             "Steps",
             "Colour",
@@ -1557,6 +1663,51 @@ mod tests {
             (TextAlignment::Left, TextGrowth::Up)
         );
         assert!(label.has_property(FIELD_LINES_GROW) && !star.has_property(FIELD_LINES_GROW));
+    }
+
+    #[test]
+    fn a_grid_uses_the_settings_of_its_style_and_its_size_only_in_pixels() {
+        let grid = Preset::named("Grid").unwrap();
+        let mut engram = Engram::new("Back", grid, Look::solid(Rgba::WHITE));
+        let used = |engram: &Engram| -> Vec<String> {
+            let used = engram.used_settings();
+            used.map(|setting| setting.name().to_owned()).collect()
+        };
+        assert!(engram.fills_window());
+        let lines = ["Columns", "Rows", "Subdivisions", "Thickness", "Border"];
+        assert_eq!(used(&engram)[..5], lines);
+        assert_eq!(used(&engram)[5..], ["CentreLines"]);
+
+        engram.set_option("GridStyle", "Dots");
+        assert_eq!(used(&engram), ["Columns", "Rows", "DotSize", "Border"]);
+
+        engram.set_option("GridStyle", "Polar");
+        engram.set_option("GridSize", "Pixels");
+        assert!(!engram.fills_window());
+        assert_eq!(used(&engram)[..2], ["Width", "Height"]);
+        assert_eq!(used(&engram)[2..5], ["Rings", "Spokes", "StartAngle"]);
+        assert_eq!(used(&engram)[5..], ["Thickness", "Border", "CentreLines"]);
+    }
+
+    #[test]
+    fn a_setting_a_grid_stops_using_keeps_its_value_and_loses_its_switch() {
+        let grid = Preset::named("Grid").unwrap();
+        let mut engram = Engram::new("Back", grid, Look::solid(Rgba::WHITE));
+        engram.set_number("Columns", 5.0);
+        engram.set_in_synapse("Columns", true);
+        engram.set_in_synapse("Border", true);
+        engram.set_in_synapse("Rings", true);
+        assert!(!engram.in_synapse("Rings") && !engram.has_property("Rings"));
+
+        let mut driven = engram.clone();
+        assert!(driven.drive_option("GridStyle", "Polar"));
+        assert!(driven.in_synapse("Columns"), "a Synapse changes no switch");
+
+        assert!(engram.set_option("GridStyle", "Polar"));
+        assert!(engram.has_property("Rings") && !engram.has_property("Columns"));
+        engram.set_option("GridStyle", "Lines");
+        assert!(!engram.in_synapse("Columns") && engram.in_synapse("Border"));
+        assert_eq!(engram.setting("Columns"), Some(SettingValue::Number(5.0)));
     }
 
     #[test]

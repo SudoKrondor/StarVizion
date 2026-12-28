@@ -2714,6 +2714,106 @@ mod tests {
         );
     }
 
+    /// The points of the lines of the only drawing, a Grid.
+    fn grid_lines(bench: &Bench) -> Vec<Vec<Pos2>> {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let [layer] = picture.layers.as_slice() else {
+            panic!("not one drawing");
+        };
+        let Primitive::Figure { figure } = &layer.primitive else {
+            panic!("not a Grid");
+        };
+        let lines = figure.strokes.iter();
+        lines.map(|line| line.points.clone()).collect()
+    }
+
+    #[test]
+    fn a_grid_straight_into_a_neuronode_fills_the_window_and_follows_its_size() {
+        let mut bench = Bench::new();
+        let mut grid = Engram::new(
+            "Back",
+            Preset::named("Grid").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        grid.set_number("Columns", 5.0);
+        grid.set_number("Rows", 5.0);
+        let id = grid.id();
+        bench.library.insert_engram(grid);
+        let engram = bench.add(NodeKind::Engram(id));
+        let layer = bench.neuronode(true);
+        bench.draw(engram, layer);
+        bench.layers(vec![layer]);
+        for (width, height) in [(300.0, 200.0), (1000.0, 100.0), (250.0, 640.0)] {
+            bench.resize(width, height);
+            bench.frame();
+            let lines = grid_lines(&bench);
+            for i in 0..4 {
+                let part = (i + 1) as f32 / 5.0;
+                let (down, across) = (&lines[i], &lines[4 + i]);
+                assert!((down[0].x - width * part).abs() < 0.01, "{down:?}");
+                assert_eq!((down[0].y, down[1].y), (0.0, height));
+                assert!((across[0].y - height * part).abs() < 0.01, "{across:?}");
+                assert_eq!((across[0].x, across[1].x), (0.0, width));
+            }
+            let border = eframe::egui::Rect::from_points(&lines[8]);
+            let window =
+                eframe::egui::Rect::from_min_size(Pos2::ZERO, eframe::egui::vec2(width, height));
+            assert_eq!(border, window.shrink(0.5), "all of it is inside");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn a_synapse_picks_a_grids_style_and_size_and_they_go_back_without_it() {
+        let mut bench = Bench::new();
+        let mut grid = Engram::new(
+            "Back",
+            Preset::named("Grid").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        for name in ["GridStyle", "GridSize", "Columns"] {
+            grid.set_in_synapse(name, true);
+        }
+        let id = grid.id();
+        bench.library.insert_engram(grid);
+        let engram = bench.add(NodeKind::Engram(id));
+        let mut synapse = changer("Picks");
+        let fire = synapse.add_input("Fire", ValueType::Boolean);
+        for (field, formula) in [
+            ("GridStyle", "Fire ? Polar : Lines"),
+            ("GridSize", "Fire ? Pixels : Fill"),
+            ("Columns", "engram.Columns / 2"),
+        ] {
+            synapse.slots.set_formula(field, Some(formula));
+        }
+        let node = bench.synapse(&synapse);
+        let object = Port::Pin(synapse.objects()[0]);
+        bench.wire((engram, Port::Fixed), (node, object));
+        let device = bench.axis(1).0;
+        let button = Port::Signal(SignalKind::Button, NonZeroU16::new(1).unwrap());
+        bench.wire((device, button), (node, Port::Pin(fire)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        for pressed in [false, true, false] {
+            press(&mut bench, pressed);
+            let lines = grid_lines(&bench);
+            // 8 spokes and 4 rings; 2 lines down of 3 columns, 5 across and the border.
+            assert_eq!(lines.len(), if pressed { 12 } else { 8 });
+            let all = eframe::egui::Rect::from_points(&lines.concat());
+            let size = if pressed {
+                (120.0, 120.0)
+            } else {
+                (300.0, 200.0)
+            };
+            assert!(
+                (all.size() - eframe::egui::vec2(size.0, size.1)).length() < 0.1,
+                "{all:?}"
+            );
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
     #[test]
     fn a_line_and_a_text_have_their_lists_driven_and_keep_them_without_a_formula() {
         let mut bench = Bench::new();

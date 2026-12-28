@@ -512,7 +512,15 @@ mod tests {
                     matches!(setting.value(), starvizion_model::SettingValue::Number(_));
                 if is_number {
                     let shown = box_rect(&bench, node, setting.name());
-                    assert!(shown.is_some(), "{} {}", preset.name(), setting.name());
+                    // WHY: a Grid shows only those of its style, and its size only in pixels.
+                    let is_used = before.uses_setting(setting.name());
+                    assert_eq!(
+                        shown.is_some(),
+                        is_used,
+                        "{} {}",
+                        preset.name(),
+                        setting.name()
+                    );
                 }
             }
             for label in [
@@ -524,6 +532,24 @@ mod tests {
                 assert!(box_rect(&bench, node, label).is_some(), "{label}");
             }
         }
+    }
+
+    #[test]
+    fn a_grids_style_and_size_are_picked_on_the_node_which_shows_what_they_use() {
+        let (mut bench, node) = bench("Grid");
+        let shows = |bench: &Bench, name: &str| box_rect(bench, node, name).is_some();
+        assert!(shows(&bench, "Columns") && !shows(&bench, "DotSize"));
+        assert!(!shows(&bench, "Width"));
+        for (words, now) in [("dots", ["Dots", "Fill"]), ("pixels", ["Dots", "Pixels"])] {
+            let at = drawn_at(&mut bench, words);
+            bench.click_screen(at);
+            let engram = engram(&bench, node);
+            let picked = ["GridStyle", "GridSize"].map(|list| engram.option(list).unwrap());
+            assert_eq!(picked, now);
+        }
+        bench.frame(Vec::new());
+        assert!(shows(&bench, "Columns") && shows(&bench, "DotSize"));
+        assert!(shows(&bench, "Width") && !shows(&bench, "Thickness"));
     }
 
     #[test]

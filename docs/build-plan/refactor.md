@@ -234,6 +234,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/off_screen.rs` | `OffScreen`: a thread that draws pictures with soft effects and gives them back as images; `View`, which part of a picture and how large | 18c |
 | `crates/starvizion/src/gpu_effects.rs`, `own_window.rs` | `Effects`, moved from `own_window.rs`, with `paint` for a window or a `Target`, a picture that is read back; `Host::open_hidden`, the window never shown; `Gl::with_current` | 18c |
 | `crates/starvizion/src/graph_editor/synapse_preview.rs`, `still.rs`, `vizlet_picture.rs` | `Softened`: the preview's image, one drawn at a time; `draw_soft`, a card's; `SoftEffects::enlarged` | 18c |
+| `crates/model/src/engram.rs`, `preset.rs`, `database/upgrades/0028__grid.sql` | `Shape::Grid` with `GridStyle` and `GridSize`, and its four presets; `Engram::uses_setting`, `used_settings`, `fills_window`; `drive_option`, `set_option` for a Synapse, which leaves the switches | 24 |
+| `crates/render/src/form.rs`, `figure.rs` | `Form::Grid`, `Grid`, `GridPattern`; `Dot`; `Polyline::strength`: a line fainter than the others | 24 |
+| `crates/starvizion/src/vizlet_picture.rs` | `sized_grid`: a Grid as big as its window, or its box | 24 |
 
 ## Open questions
 
@@ -286,6 +289,28 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 24 built. Krondor approved the sources and six picks. fmt, clippy and all tests pass, and so do the pixel tests of the
+  effects and of drawing off screen on Krondor's Linux machine. The four grids were looked at as images, drawn alone and in a window of 480 × 200, but
+  nobody has looked at one in a Vizlet's window, and **nothing has run on Windows.**
+  - **Tell Alan before he starts this build:** the database is upgraded (`0028__grid.sql`), and an older build cannot open it after that. A custom
+    shape with a value of its own called `Border`, `CentreLines`, `GridStyle` or `GridSize` is refused when it is read.
+  - Decided: "How it is built" under [D91](../DECISIONS.md#d91-a-grids-cells-and-a-polar-grid-that-fills-the-window), all **(ours)** for Alan to change;
+    `vizlet-and-node-system.md` and `ui-layout.md` follow it.
+  - "Done when", by tests: a 5 by 5 straight into a NeuroNode at three window sizes, one after the other (`runtime.rs`, `a_grid_straight_into_…`); Pixels
+    keeps its size, full stick on the outer oval at all four edges, and the square alone (`vizlet_picture.rs`). By others: a Synapse picks the style
+    and the size and they go back (`runtime.rs`); a row goes with its setting (`synapse_rows.rs`); the buttons on the node (`engram_node.rs`); every style and
+    size saved (`tests/database.rs`).
+  - **Tests changed,** none removed, all for the new shape: the counts of shapes and tiles; `everything()` picks the last option of each list, as `GridSize` has two;
+    `every_preset_is_drawn_as_before_kinesis` leaves the grids out; the test of the numbers on the node, and that of the StarCalc pieces, go by `uses_setting`;
+    `BEFORE_LOCK` and `BEFORE_PLUGINS` also take back 0028.
+  - **What the largest cost,** a release build on that machine, without the graphics card, at 1920 × 1080 (`what_a_large_grid_costs`, `#[ignore]`d): 100 by 100 cells with 20
+    subdivisions 1.2 ms a frame, 100 by 100 dots 1.1, 100 rings and spokes 1.8. The dots turned by a Kinesis are the dear ones, 7.9.
+  - **Known limit:** crossings are a little brighter in a see-through colour (D91).
+  - **Known limit:** a wrong formula on a setting that is not shown stays in Problems until the style that shows it is picked again.
+  - **For slice 19:** a Grid is lines and dots only, so it has an outer glow and no inside, as a Crosshair.
+  - **To check by hand,** on Linux with OBS (Krondor) and on Windows, in OBS and in VR (Alan): each tile clicked; the window resized with a Fill grid in it; a stick's dot over a
+    Polar grid in a window that is not square; the edge lines on all four sides; a Grid behind other drawings, click-through; the style changed with a Synapse row on Columns.
 
 - 2026-12-28, slice 18c built, and with it slice 18. Krondor approved the sources and five picks. fmt, clippy and all tests pass, and so do the
   tests that need a graphics card on Krondor's Linux machine. Nobody has looked at a preview or a card with a glow on a screen, and
@@ -2168,7 +2193,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** four circles make range rings that follow the window; `Dot * (5, 3)` makes an even grid; a Kinesis moves all the copies together; when the Kinesis position reaches the Vizlet's edge it stops, while copies spaced further out go over it; one property that Glia adds, such as opacity, differs per copy; switching Copies off draws each Engram once and keeps the text.
 **Depends on:** 9, 15.
 
-#### 21. Chat history and the Super Chat queue: todo
+#### 21. Chat history and the Super Chat queue: **next**
 
 **Today:** chat history exists as a field. Super Chats replace each other.
 **Produces:** history as an item in the Chat group with its number of lines; each item's Showing deciding how long it stays; and what Krondor decides for how history looks, for Super Chats that arrive together, and for any special look of Super Chats and memberships. Start by asking Krondor those three.
@@ -2278,7 +2303,7 @@ says which of it is its own.*
 
 **Depends on:** 22a, 23b.
 
-#### 24. Grids: **next**
+#### 24. Grids: **built** 2026-12-28, to be checked by hand
 
 **Produces:** the Grid shape in Lines, Dots and Polar, with the choice Fill or Pixels ([D86](../DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)), and the four grid tiles.
 **Removes or replaces:** Nothing.

@@ -128,6 +128,10 @@ pub const FIELD_END_CAPS: &str = "EndCaps";
 pub const FIELD_LINES_ALIGN: &str = "LinesAlign";
 /// Which way a Text's lines grow: an option of [`crate::TextGrowth`].
 pub const FIELD_LINES_GROW: &str = "LinesGrow";
+/// What a Grid is made of: an option of [`crate::GridStyle`].
+pub const FIELD_GRID_STYLE: &str = "GridStyle";
+/// Whether a Grid fills the window: an option of [`crate::GridSize`].
+pub const FIELD_GRID_SIZE: &str = "GridSize";
 
 /// A formula driving one property by name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

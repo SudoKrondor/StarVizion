@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use crate::figure::{Area, Caps, Dashes, Figure, Polyline};
+use crate::figure::{Area, Caps, Dashes, Dot, Figure, Polyline};
 
 /// Points on a rounded corner, beside the two where it meets its sides.
 const CORNER_SEGMENTS: u32 = 8;
@@ -118,9 +118,53 @@ pub enum Form {
         thickness: f32,
     },
     /// `size` high and `size × width_to_height` wide.
-    Heart { size: f32, width_to_height: f32 },
+    Heart {
+        size: f32,
+        width_to_height: f32,
+    },
     /// The inside of an outline through `points`, which may cross itself.
-    Outline { points: Vec<Pos2> },
+    Outline {
+        points: Vec<Pos2>,
+    },
+    Grid(Grid),
+}
+
+/// A plain background of evenly spaced lines or dots, or of rings and spokes, `width` × `height` big.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grid {
+    pub width: f32,
+    pub height: f32,
+    pub pattern: GridPattern,
+    /// Whether it has the lines or dots along its edge; the outer ring of a polar one.
+    pub border: bool,
+    /// Whether those lie wholly inside its box, so a window as big as the box cuts none of them in half.
+    pub border_inside: bool,
+}
+
+/// What a [`Grid`] is made of. Cells and rings are counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GridPattern {
+    /// `subdivisions` fainter lines divide each cell, across and down.
+    Lines {
+        columns: u32,
+        rows: u32,
+        subdivisions: u32,
+        thickness: f32,
+        /// A cross through the middle, twice as thick.
+        centre_lines: bool,
+    },
+    /// A dot `size` across wherever two lines would cross.
+    Dots { columns: u32, rows: u32, size: f32 },
+    /// Rings evenly apart, which are ovals if the box is not square, and spokes from the middle to the
+    /// edge, the first at `start_angle`.
+    Polar {
+        rings: u32,
+        spokes: u32,
+        start_angle: f32,
+        thickness: f32,
+        /// A cross through the middle, twice as thick.
+        centre_lines: bool,
+    },
 }
 
 /// A point of a part of a [`Form::Path`].
@@ -148,7 +192,8 @@ impl Form {
         match self {
             Form::Triangle { width, height, .. }
             | Form::Polygon { width, height, .. }
-            | Form::BracketCorners { width, height, .. } => centred(*width, *height),
+            | Form::BracketCorners { width, height, .. }
+            | Form::Grid(Grid { width, height, .. }) => centred(*width, *height),
             Form::Heart {
                 size,
                 width_to_height,
@@ -236,6 +281,7 @@ impl Form {
                 thickness: *thickness,
                 caps: *caps,
                 dashes: *dashes,
+                strength: 1.0,
             }),
             Form::Path {
                 parts,
@@ -293,6 +339,7 @@ impl Form {
             } => heart(*size, *width_to_height),
             Form::Outline { points } if points.len() < 3 => Figure::default(),
             Form::Outline { points } => area(points.clone()),
+            Form::Grid(grid) => grid.figure(),
         }
     }
 }
@@ -319,6 +366,7 @@ fn plain(points: Vec<Pos2>, thickness: f32) -> Polyline {
         thickness,
         caps: Caps::Flat,
         dashes: None,
+        strength: 1.0,
     }
 }
 
@@ -445,6 +493,7 @@ fn path(parts: &[Vec<PathPoint>], thickness: f32, closed: bool, dashes: Option<D
             thickness,
             caps: Caps::Flat,
             dashes,
+            strength: 1.0,
         });
     }
     figure
@@ -567,6 +616,7 @@ fn crosshair(arm: f32, thickness: f32, gap: f32, dot: bool) -> Figure {
             thickness: 2.0 * thickness,
             caps: Caps::Round,
             dashes: None,
+            strength: 1.0,
         });
     }
     Figure {
@@ -626,6 +676,161 @@ fn bracket_corners(width: f32, height: f32, arm: f32, thickness: f32) -> Figure 
         strokes,
         ..Figure::default()
     }
+}
+
+/// How solid the lines that divide a Grid's cells are beside its other lines, and a polar one's spokes, as
+/// in the mockup.
+const SUBDIVISION_STRENGTH: f32 = 0.35;
+const SPOKE_STRENGTH: f32 = 0.6;
+
+impl Grid {
+    /// What it draws, back to front: the faint lines, the others, the border and the centre lines.
+    fn figure(&self) -> Figure {
+        let half = vec2(self.width.max(0.0), self.height.max(0.0)) / 2.0;
+        match self.pattern {
+            GridPattern::Lines {
+                columns,
+                rows,
+                subdivisions,
+                thickness,
+                centre_lines,
+            } => {
+                let cells = [columns.max(1), rows.max(1)];
+                let parts = subdivisions + 1;
+                let mut strokes = Vec::new();
+                if subdivisions > 0 {
+                    let between = |i: u32| !i.is_multiple_of(parts);
+                    let faint = |points| Polyline {
+                        strength: SUBDIVISION_STRENGTH,
+                        ..plain(points, thickness / 2.0)
+                    };
+                    let fine = cells.map(|count| count * parts);
+                    strokes.extend(lines_across(half, fine, between).map(faint));
+                }
+                let whole = lines_across(half, cells, |_| true);
+                strokes.extend(whole.map(|points| plain(points, thickness)));
+                if self.border {
+                    let edge = self.edge(half, thickness / 2.0).to_pos2();
+                    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+                    let corners = corners.map(|(x, y)| pos2(x * edge.x, y * edge.y));
+                    strokes.push(closed(corners.into(), thickness));
+                }
+                strokes.extend(centre_cross(half, thickness, centre_lines));
+                Figure {
+                    strokes,
+                    ..Figure::default()
+                }
+            }
+            GridPattern::Dots {
+                columns,
+                rows,
+                size,
+            } => {
+                let radius = size.max(0.0) / 2.0;
+                let edge = self.edge(half, radius);
+                let along = |count: u32, half: f32, edge: f32| -> Vec<f32> {
+                    let count = count.max(1);
+                    let inner = (1..count).map(|i| half * (2.0 * fraction(i, count) - 1.0));
+                    let ends = [-edge, edge].into_iter().filter(|_| self.border);
+                    inner.chain(ends).collect()
+                };
+                let down = along(rows, half.y, edge.y);
+                let across = along(columns, half.x, edge.x).into_iter();
+                let centers = across.flat_map(|x| down.iter().map(move |&y| pos2(x, y)));
+                Figure {
+                    dots: centers.map(|center| Dot { center, radius }).collect(),
+                    ..Figure::default()
+                }
+            }
+            GridPattern::Polar {
+                rings,
+                spokes,
+                start_angle,
+                thickness,
+                centre_lines,
+            } => {
+                let rings = rings.max(1);
+                let ellipse = |size: Vec2| {
+                    let steps = ellipse_steps(size.max_elem());
+                    let points = ring(steps, 2.0 * size.x, 2.0 * size.y, |_| 1.0, 0.0);
+                    closed(points, thickness)
+                };
+                let inner = (1..rings).map(|k| ellipse(half * fraction(k, rings)));
+                let outer = self
+                    .border
+                    .then(|| ellipse(self.edge(half, thickness / 2.0)));
+                let spokes = (0..spokes).map(|i| {
+                    let end = at(start_angle + 360.0 * fraction(i, spokes), half.x, half.y);
+                    Polyline {
+                        strength: SPOKE_STRENGTH,
+                        ..plain(vec![Pos2::ZERO, end], thickness)
+                    }
+                });
+                let cross = centre_cross(half, thickness, centre_lines);
+                Figure {
+                    strokes: spokes.chain(inner).chain(outer).chain(cross).collect(),
+                    ..Figure::default()
+                }
+            }
+        }
+    }
+
+    /// How far from the middle the border's own middle is, across and down, when it reaches `reach` to
+    /// either side of it.
+    fn edge(&self, half: Vec2, reach: f32) -> Vec2 {
+        if self.border_inside {
+            (half - Vec2::splat(reach.max(0.0))).max(Vec2::ZERO)
+        } else {
+            half
+        }
+    }
+}
+
+/// The lines down and then across that cut a box reaching `half` from its middle into `cells`, without
+/// those on its edge: each whose number, counted from the edge, is `wanted`.
+fn lines_across(
+    half: Vec2,
+    [columns, rows]: [u32; 2],
+    wanted: impl Fn(u32) -> bool + Copy,
+) -> impl Iterator<Item = Vec<Pos2>> {
+    let place = |i, count, half: f32| half * (2.0 * fraction(i, count) - 1.0);
+    let down = (1..columns).filter(move |&i| wanted(i)).map(move |i| {
+        let x = place(i, columns, half.x);
+        vec![pos2(x, -half.y), pos2(x, half.y)]
+    });
+    let across = (1..rows).filter(move |&i| wanted(i)).map(move |i| {
+        let y = place(i, rows, half.y);
+        vec![pos2(-half.x, y), pos2(half.x, y)]
+    });
+    down.chain(across)
+}
+
+/// The cross through the middle of a Grid, if it has one.
+fn centre_cross(half: Vec2, thickness: f32, shown: bool) -> impl Iterator<Item = Polyline> {
+    let lines = [vec2(half.x, 0.0), vec2(0.0, half.y)];
+    let lines = lines.into_iter().filter(move |_| shown);
+    lines.map(move |end| plain(vec![(-end).to_pos2(), end.to_pos2()], 2.0 * thickness))
+}
+
+fn closed(points: Vec<Pos2>, thickness: f32) -> Polyline {
+    Polyline {
+        closed: true,
+        ..plain(points, thickness)
+    }
+}
+
+/// How many points an ellipse reaching `radius` from its middle is drawn with, so its straight pieces
+/// leave the curve by less than a tenth of a point.
+fn ellipse_steps(radius: f32) -> u32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 24..=360 first"
+    )]
+    let steps = (std::f32::consts::PI * (5.0 * radius.max(0.0)).sqrt())
+        .ceil()
+        .clamp(24.0, 360.0) as u32;
+    steps
 }
 
 /// The classic heart curve, fitted into its box.
@@ -1117,6 +1322,131 @@ mod tests {
         for points in [Vec::new(), vec![Pos2::ZERO, pos2(1.0, 0.0)]] {
             let nothing = Form::Outline { points }.figure(Pos2::ZERO);
             assert_eq!(nothing, Figure::default());
+        }
+    }
+
+    fn grid(size: Vec2, border_inside: bool, pattern: GridPattern) -> Grid {
+        Grid {
+            width: size.x,
+            height: size.y,
+            pattern,
+            border: true,
+            border_inside,
+        }
+    }
+
+    fn lines(columns: u32, rows: u32, subdivisions: u32) -> GridPattern {
+        GridPattern::Lines {
+            columns,
+            rows,
+            subdivisions,
+            thickness: 4.0,
+            centre_lines: false,
+        }
+    }
+
+    #[test]
+    fn a_grid_of_5_by_5_has_cells_of_a_fifth_each_way_and_its_border_can_lie_inside() {
+        let mut five = grid(vec2(500.0, 200.0), false, lines(5, 5, 0));
+        let drawn = strokes(&Form::Grid(five));
+        let (down, across) = (&drawn[..4], &drawn[4..8]);
+        for (i, x) in [-150.0, -50.0, 50.0, 150.0].into_iter().enumerate() {
+            assert_all_near(&down[i], &[pos2(x, -100.0), pos2(x, 100.0)]);
+        }
+        for (i, y) in [-60.0, -20.0, 20.0, 60.0].into_iter().enumerate() {
+            assert_all_near(&across[i], &[pos2(-250.0, y), pos2(250.0, y)]);
+        }
+        assert_eq!((drawn.len(), drawn[8][2]), (9, pos2(250.0, 100.0)));
+
+        five.border_inside = true;
+        let inside = strokes(&Form::Grid(five));
+        assert_eq!(inside[..8], drawn[..8], "only the border moves");
+        assert_eq!(inside[8][2], pos2(248.0, 98.0), "by half its thickness");
+
+        five.border = false;
+        assert_eq!(strokes(&Form::Grid(five)).len(), 8);
+        assert_eq!(
+            Form::Grid(five).bounds(),
+            Rect::from_center_size(Pos2::ZERO, vec2(500.0, 200.0))
+        );
+    }
+
+    #[test]
+    fn subdivisions_are_thinner_and_fainter_and_never_on_a_line_of_the_grid() {
+        let figure = grid(vec2(120.0, 120.0), false, lines(2, 3, 3)).figure();
+        let (faint, whole): (Vec<&Polyline>, Vec<&Polyline>) =
+            figure.strokes.iter().partition(|line| line.strength < 1.0);
+        assert_eq!(faint.len(), 2 * 3 + 3 * 3);
+        assert_eq!(whole.len(), 1 + 2 + 1);
+        assert!(faint.iter().all(|line| line.thickness == 2.0));
+        assert!(faint.iter().all(|line| line.points[0].x != 0.0));
+    }
+
+    #[test]
+    fn a_dot_grid_has_a_dot_at_every_crossing_and_those_of_the_border_inside_the_box() {
+        let dots = |columns, rows| GridPattern::Dots {
+            columns,
+            rows,
+            size: 6.0,
+        };
+        let mut drawn = grid(vec2(80.0, 40.0), true, dots(4, 2));
+        let figure = drawn.figure();
+        assert_eq!(figure.dots.len(), 5 * 3);
+        let boxed = Rect::from_center_size(Pos2::ZERO, vec2(80.0, 40.0));
+        for dot in &figure.dots {
+            let covers = Rect::from_center_size(dot.center, Vec2::splat(2.0 * dot.radius));
+            assert!(boxed.contains_rect(covers), "{dot:?}");
+        }
+        drawn.border = false;
+        let inner = drawn.figure().dots;
+        let inner: Vec<Pos2> = inner.iter().map(|dot| dot.center).collect();
+        assert_eq!(inner, [pos2(-20.0, 0.0), pos2(0.0, 0.0), pos2(20.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_polar_grid_that_is_not_square_has_ovals_and_its_outer_one_touches_all_four_edges() {
+        let polar = |centre_lines| GridPattern::Polar {
+            rings: 2,
+            spokes: 4,
+            start_angle: 270.0,
+            thickness: 4.0,
+            centre_lines,
+        };
+        let figure = grid(vec2(400.0, 100.0), true, polar(false)).figure();
+        let [_, _, _, _, inner, outer] = figure.strokes.as_slice() else {
+            panic!("not 4 spokes and 2 rings: {figure:?}");
+        };
+        let half = |line: &Polyline| Rect::from_points(&line.points).max;
+        // The points of a ring need not lie on its very top.
+        assert!(half(inner).distance(pos2(100.0, 25.0)) < 0.1, "{inner:?}");
+        assert!(half(outer).distance(pos2(198.0, 48.0)) < 0.1, "{outer:?}");
+        assert_near(figure.strokes[0].points[1], pos2(0.0, -50.0));
+        assert!(figure.strokes[..4].iter().all(|line| line.strength < 1.0));
+
+        let crossed = grid(vec2(400.0, 100.0), true, polar(true)).figure();
+        assert_eq!(crossed.strokes.len(), 8);
+        assert_eq!(crossed.strokes[7].thickness, 8.0);
+    }
+
+    #[test]
+    fn a_grid_of_no_size_and_no_cells_is_drawn_without_a_panic() {
+        for pattern in [
+            lines(0, 0, 0),
+            GridPattern::Dots {
+                columns: 0,
+                rows: 0,
+                size: -1.0,
+            },
+            GridPattern::Polar {
+                rings: 0,
+                spokes: 0,
+                start_angle: 0.0,
+                thickness: 1.0,
+                centre_lines: true,
+            },
+        ] {
+            let figure = grid(vec2(-5.0, 0.0), true, pattern).figure();
+            assert!(figure.points().all(|point| point == Pos2::ZERO));
         }
     }
 }

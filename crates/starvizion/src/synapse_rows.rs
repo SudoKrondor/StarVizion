@@ -1918,6 +1918,22 @@ mod tests {
     }
 
     #[test]
+    fn a_grid_that_stops_using_a_setting_takes_its_row_along() {
+        let mut bench = bench(&[("Back", "Grid")]);
+        bench.switch(0, "Columns", true);
+        bench.switch(0, "Border", true);
+        bench.plug("Columns", bench.button, "Fire").unwrap();
+        bench.plug("Border", bench.button, "Fire").unwrap();
+        assert_eq!(bench.drop_rows(), []);
+        bench.edit(0, |engram| {
+            engram.set_option("GridStyle", "Polar");
+        });
+        assert_eq!(bench.drop_rows().len(), 1);
+        assert_eq!(bench.synapse().slots.formula("Columns"), None);
+        assert!(bench.synapse().slots.formula("Border").is_some());
+    }
+
+    #[test]
     fn x_on_a_list_rows_button_gives_its_pickers_to_the_next_button() {
         let mut bench = bench(&[("New Line", "Line"), ("Label", "Text box")]);
         bench.switch(0, "EndCaps", true);
