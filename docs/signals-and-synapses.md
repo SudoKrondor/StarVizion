@@ -264,7 +264,7 @@ into an XY position, turning a fuel percentage into a warning colour. It shows i
 - **Synapses chain.** A drawing goes from one Synapse into another. A loop is an error shown in the editor, never at run time.
 - **The window.** A Synapse reads `VizletWidth` and `VizletHeight`, in logical pixels
   ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)). It also reads `time` and `deltaTime`.
-- **State.** Stateful functions such as `smooth()` and `rising()` keep their state per Synapse. A Variable never
+- **State.** Stateful functions such as `smooth()`, `rising()` and `spin()` keep their state per Synapse. A Variable never
   remembers its own last value (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*): where memory is needed it lives in the
   source (a chat Signal keeps its last lines) or inside a built-in function.
 
@@ -348,7 +348,7 @@ no input pins. A Synapse is where it is moved and changed:
   `OutlineAlpha`. Angles are degrees, clockwise from right (D33). `engram` and `kinesis` exist only in property rows: Variables run once per Synapse, not once
   per Engram.
 - **Per Engram** (*Alan, 2026-12-11, [D41](DECISIONS.md#d41-engram-slots-memory-per-engram-a-missing-setting-fails-one-engram-a-gradient-is-kept)*). A formula runs once for every Engram it changes, and its
-  `smooth()` and `rising()` calls remember separately for each. One that reads a setting an Engram does not
+  `smooth()`, `rising()` and `spin()` calls remember separately for each. One that reads a setting an Engram does not
   have fails for that Engram only, with a warning in Problems. An Engram has one colour since
   Refactor slice 17b (2026-12-27), so the rule for reading a gradient's `engram.Colour` is gone.
 - **Position units.** Position X and Position Y have a button each, on the row and on the Kinesis, one setting in two places ([D48](DECISIONS.md#d48-the-synapse-node-engram-properties-box-outputs-box-fit-and-pixels)). **Fit** (the default): 1
@@ -398,7 +398,7 @@ StarVizion does not recalculate everything every frame:
 
 Anything that reads `time` or `deltaTime`, and a `smooth()` that has not settled, is **ticking** and is evaluated
 every frame while it ticks. *Settled by Krondor, 2026-12-11, StarCalc slice 4:* for now an expression that calls
-`smooth()` or `rising()` ticks for as long as it holds the call, settled or not: `rising()` has to be evaluated
+`smooth()`, `rising()` or (since 2026-12-29) `spin()` ticks for as long as it holds the call, settled or not: `rising()` has to be evaluated
 again the frame after it fires to turn false, and telling when a `smooth()` has settled needs a threshold not yet
 chosen ([StarCalc — Helper Functions](starcalc-expression-engine.md#helper-functions)).
 
@@ -439,7 +439,7 @@ the bottom bar shows Synapse evaluations and window redraws per second; both are
 ## Open
 
 - Which further stateful helpers ship (`hysteresis`, `falling`, `hold`, `rate`, `average`). `rising` is
-  decided and `toggle` is dropped (D33). `spin()` is planned as Refactor slice 22c ([D93](DECISIONS.md#d93-spin-adds-up-over-time)), and `deadzone()` comes with it (Alan, 2026-12-29).
+  decided and `toggle` is dropped (D33). `spin()` and `deadzone()` are built (Refactor slice 22c, 2026-12-29, [D93](DECISIONS.md#d93-spin-adds-up-over-time)).
 - Whether every typed Synapse must convert to a graph and back without loss.
 - Each shape preset's settings (Alan, D33), and how far Formula shapes go: Alan expects them to draw much more than
   the fixed shapes; worked out as StarCalc grows.

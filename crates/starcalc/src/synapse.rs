@@ -241,7 +241,7 @@ impl SynapseBuilder {
 
     /// Adds the slot driving the field `field`, computed by `source` once for each Engram.
     /// It produces the field's type and may read every input and local, `engram.<name>` for the
-    /// Engram it runs for, `Pressed` for the button of its copy (without one, the Engram keeps its value), `time` and `deltaTime`. Its `smooth()` and `rising()` calls remember
+    /// Engram it runs for, `Pressed` for the button of its copy (without one, the Engram keeps its value), `time` and `deltaTime`. Its `smooth()`, `rising()` and `spin()` calls remember
     /// separately for each Engram (D41).
     ///
     /// # Errors
@@ -385,7 +385,7 @@ pub struct Clock {
 impl CompiledSynapse {
     /// A fresh state for `engram_count` Engrams on the Object pins, as before the first
     /// evaluation: every output at its type's default, every slot leaving each Engram its own
-    /// value, every `smooth()` and `rising()` on its first frame. This allocates, so make it once.
+    /// value, every `smooth()`, `rising()` and `spin()` on its first frame. This allocates, so make it once.
     pub fn state(&self, engram_count: usize) -> SynapseState {
         self.state_with_copies(&vec![None; engram_count])
     }
@@ -399,7 +399,7 @@ impl CompiledSynapse {
     pub fn state_with_copies(&self, engrams: &[Option<CopyOf>]) -> SynapseState {
         let engram_count = engrams.len();
         let memory = |expression: Option<&CompiledExpr>| {
-            expression.map_or_else(|| Memory::new(0, 0), CompiledExpr::memory)
+            expression.map_or_else(|| Memory::new(0, 0, 0), CompiledExpr::memory)
         };
         SynapseState {
             locals: self
@@ -452,7 +452,7 @@ impl CompiledSynapse {
         assert!(copy.index < count.total(), "one of the block's copies");
         let memory = |line: &Slot| {
             let expression = line.compiled.as_ref().map(|line| &line.expression);
-            expression.map_or_else(|| Memory::new(0, 0), CompiledExpr::memory)
+            expression.map_or_else(|| Memory::new(0, 0, 0), CompiledExpr::memory)
         };
         KeptCopy {
             block: copy.block,
@@ -466,8 +466,8 @@ impl CompiledSynapse {
     }
 
     /// Whether the Synapse is evaluated every frame, not only when an input changes (D22): one of
-    /// its locals, outputs or slots reads `time` or `deltaTime`, or calls `smooth()` or
-    /// `rising()`.
+    /// its locals, outputs or slots reads `time` or `deltaTime`, or calls `smooth()`,
+    /// `rising()` or `spin()`.
     pub fn ticks(&self) -> bool {
         let locals = self.locals.iter().flatten().map(|local| &local.expression);
         let outputs = self
@@ -761,7 +761,7 @@ fn frame<'a>(
 }
 
 /// What a [`CompiledSynapse`] keeps between evaluations: its outputs' values, its locals, its
-/// slots' results for each Engram and what its `smooth()` and `rising()` calls remember. Owned by
+/// slots' results for each Engram and what its `smooth()`, `rising()` and `spin()` calls remember. Owned by
 /// the caller, made once by [`CompiledSynapse::state`].
 #[derive(Debug, Clone)]
 pub struct SynapseState {
@@ -1383,6 +1383,35 @@ mod tests {
             );
             assert_eq!(state.slot(engram, 1), Some(Value::Number(1.0)), "fired");
         }
+    }
+
+    #[test]
+    fn each_engram_and_each_copy_turns_by_itself() {
+        let tick = Clock {
+            time: 0.5,
+            delta_time: 0.5,
+        };
+        let mut synapse = with_engram_fields();
+        synapse.add_slot("X", "spin(engram.X, 180)").unwrap();
+        let synapse = synapse.build();
+        assert!(synapse.ticks());
+        let mut state = synapse.state(2);
+        let engrams = [engram(1.0, None, RED), engram(-0.5, None, RED)].concat();
+        for clock in [STILL, tick, tick] {
+            synapse.evaluate(&inputs(0.0, 0.0, false), &engrams, clock, SIZE, &mut state);
+        }
+        assert_eq!(state.slot(0, 0), Some(Value::Number(180.0)));
+        assert_eq!(state.slot(1, 0), Some(Value::Number(-90.0)));
+
+        let count = CopyCount::new(3, 1).unwrap();
+        let line = "spin(deadzone(a, 0.05) * copy, 180)";
+        let synapse = copied(count, &[(CopyTarget::Number("OffsetX"), line)]);
+        let mut state = synapse.state_with_copies(&all_copies(count));
+        let engrams = [EngramValue::Missing; 3];
+        for clock in [STILL, tick, tick] {
+            synapse.evaluate(&inputs(1.0, 0.0, false), &engrams, clock, SIZE, &mut state);
+        }
+        assert_eq!(numbers_of(&state, 3, 0), [180.0, 360.0, 540.0]);
     }
 
     #[test]

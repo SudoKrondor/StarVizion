@@ -3000,7 +3000,7 @@ Fill; every other shape keeps its proportions.
 
 ## D93. `spin()` adds up over time
 
-*Alan, 2026-12-28, passed on by Krondor. To be built in Refactor slice 22c. Alan answered the three questions in
+*Alan, 2026-12-28, passed on by Krondor. Built in Refactor slice 22c, 2026-12-29. Alan answered the three questions in
 [Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md) on 2026-12-29: 1A 2A 3A ([Alan's words](decisions/Requests-2026-12-29.md)).*
 
 **Asked for by Alan:** a way in StarCalc to keep turning while a stick is held. Alan is building a Vizlet with a tunnel of squares that shows
@@ -3027,6 +3027,18 @@ time is a large number by then.
   after that, without a step. `spin(deadzone(Roll, 0.05), 180)`. The question called it `deadband`; Alan is fine with either, and players know "dead zone" from
   their games. `spin()` itself takes the value as it is.
 - **The angle goes back to 0 when the Synapse is changed,** as the other functions forget what they remembered. Alan is fine with either way.
+
+**Decided by Krondor, 2026-12-29**
+
+- **Full stick stays full with `deadzone()`.** It is there so that a drawing does not jump around from small input within the dead zone, and full input still
+  moves it the whole distance. So past `size` the value is stretched, not only made smaller by `size`: `deadzone(1, 0.05)` is 1. It is meant for a value from
+  −1 to 1.
+
+**How it is built (ours)**
+
+- `spin()` works in a Variable too, as `smooth()` does; Engrams that read the Variable turn together. `deadzone()` remembers nothing, so an Engram's formulas
+  may use it.
+- A second pass in the same frame counts as no time, or `spin()` would add that time up twice (`crates/starvizion/src/runtime.rs`).
 
 **Fits** D33, which keeps memory in built-in functions.
 

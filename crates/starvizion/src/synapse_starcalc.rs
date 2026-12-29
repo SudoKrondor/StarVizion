@@ -846,12 +846,27 @@ fn calls(variable: &str) -> Vec<Piece> {
     let calls = functions().map(|(name, _)| {
         let gaps: Vec<String> = gaps(name).iter().map(|gap| format!("‹{gap}›")).collect();
         let call = format!("{name}({})", gaps.join(", "));
-        plain(name, &call, &call)
+        let hint = help(name).map(|help| format!("{call}\n{help}"));
+        plain(name, hint.as_ref().unwrap_or(&call), &call)
     });
     let constants = [("pi", "pi: 3.14159…"), ("e", "e: 2.71828…")];
     let constants = constants.map(|(name, hint)| plain(name, hint, name));
     let all = [choose].into_iter().chain(calls).chain(constants);
     all.map(starting).collect()
+}
+
+/// What the function `name` does, for those whose name and gaps do not say enough.
+fn help(name: &str) -> Option<&'static str> {
+    match name {
+        "spin" => Some(
+            "An angle that keeps turning while the value is not 0. The speed is in degrees a second \
+             when the value is 1",
+        ),
+        "deadzone" => Some(
+            "0 while a stick is within the size of its middle, such as 0.05. Full stick stays full",
+        ),
+        _ => None,
+    }
 }
 
 /// What the function `name` takes, in words.
@@ -867,6 +882,8 @@ fn gaps(name: &str) -> &'static [&'static str] {
         "lerp" => &["a", "b", "how far"],
         "smooth" => &["value", "speed"],
         "rising" => &["on/off"],
+        "spin" => &["value", "speed"],
+        "deadzone" => &["value", "size"],
         "format" => &["number", "decimals"],
         "rgba" => &["red", "green", "blue", "alpha"],
         "dark" => &["colour", "amount"],
@@ -1071,6 +1088,19 @@ mod tests {
             "",
             "a formula can go on below"
         );
+    }
+
+    #[test]
+    fn spin_and_deadzone_are_offered_with_their_gaps_and_help() {
+        let calls = calls("Value");
+        for (name, line) in [
+            ("spin", "Value = spin(‹value›, ‹speed›)"),
+            ("deadzone", "Value = deadzone(‹value›, ‹size›)"),
+        ] {
+            let piece = calls.iter().find(|piece| piece.label == name).unwrap();
+            assert_eq!(piece.alone.as_deref(), Some(line));
+            assert!(piece.hint.contains('\n'), "{}", piece.hint);
+        }
     }
 
     #[test]

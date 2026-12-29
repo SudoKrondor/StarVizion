@@ -271,6 +271,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor/place_buttons.rs` | `Marker`, `Placing`: Place buttons in the preview, the box of each button, dragging it, and the handle that turns it | 40b |
 | `crates/starvizion/src/graph_editor/synapse_preview.rs` | `Run`: a Vizlet run for the preview; a second one is the Vizlet behind the buttons, without this Synapse's drawing | 40b |
 | `crates/starvizion/src/runtime.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `Runtime::preview_window`; `copies`: which copy is which button's; `boxed`: the box around a drawing, also a hidden one | 40b |
+| `crates/starcalc/src/functions.rs`, `compile.rs`, `evaluate.rs` | `spin()`, with an angle for each call in `Memory`, and `deadzone()` | 22c |
+| `crates/starvizion/src/synapse_starcalc.rs` | `help`: a sentence on hover for a function whose name does not say enough | 22c |
 
 ## Open questions
 
@@ -280,7 +282,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 None on triggers (slice 43): Krondor answered the three on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)). Sound (44) starts with a plan for Krondor.
 
-None on `spin()` (slice 22c) any more: Alan answered the three on 2026-12-29 ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
+None on `spin()` (slice 22c) any more: it is built. Alan answered the three on 2026-12-29, and Krondor what `deadzone()` gives at full stick ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
 
 None on the glows (slice 18e) any more: Alan answered both, and the nine picks of its plan, on 2026-12-28 ([D92](../DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both)).
 
@@ -330,6 +332,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 22c built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests.
+  - Decided: [D93](../DECISIONS.md#d93-spin-adds-up-over-time), with Krondor's answer that full stick stays full with `deadzone()`, and what is **(ours)**.
+    `starcalc-expression-engine.md`, `signals-and-synapses.md` and `ui-layout.md` follow it. No new dependency; the database and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: the speed at 60 and 144 frames a second, half stick, the other way, standing still, past 360 and below 0, evenly after a day, a branch not
+    taken, around `smooth()` and `deadzone()`, and `deadzone()` itself (`evaluate.rs`); each Engram and each copy by itself, in the Multiplier box too (`synapse.rs`);
+    refused in an Engram (`engram_formula.rs`); a drawing that keeps turning, and starts again at 0 when its Synapse is changed (`runtime.rs`).
+  - **Found and fixed in `runtime.rs`:** when egui ran a second pass in a frame and an input had changed, the time since the first pass was counted then and again at the
+    next frame. `smooth()` hid it; `spin()` would have added it up. A second pass now counts as no time.
+  - **Known, and left as it is:** a Synapse with `spin()` is worked out every frame, also while the stick is at 0, as one with `smooth()` is. The Vizlet is redrawn only when something changed.
+  - **Next is 19,** the last slice of round 13. After it comes 41, in round 13a.
+  - **To check by hand** (Krondor, and Alan with the tunnel of squares):
+    - `Rotation = spin(Roll, 180)` with a real stick: half and full, both ways, and let go. Then with `deadzone(Roll, 0.05)` around it, hands off the stick.
+    - `Position X = deadzone(Axis1, 0.05)`: the dot rests in the middle, and full stick still brings it to the edge.
+    - `spin()` and `deadzone()` under FUNCTIONS in the Synapse editor, and whether their help on hover is clear.
 
 - 2026-12-29, no slice built: Alan's answers on `spin()` and new requests of Alan and Krondor are in the plan ([Requests-2026-12-29.md](../decisions/Requests-2026-12-29.md)).
   - Decided: [D93](../DECISIONS.md#d93-spin-adds-up-over-time) is complete, so 22c waits for nobody; [D102](../DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold) and
@@ -2406,7 +2423,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 - **A chain.** A Glia on Synapse 2 works on the drawing of Synapse 1 as one picture (plan 1.4, **(ours)**). Whether its glows go to each Engram in that drawing is not said.
 **Depends on:** 18d.
 
-#### 19. Blend modes, tint, pulse and flicker: todo
+#### 19. Blend modes, tint, pulse and flicker: **next**
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value; Blend mode starts at Normal.*
 
@@ -2457,7 +2474,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, and a property set in the text is the same value as on the node.
 **Depends on:** 22a.
 
-#### 22c. `spin()`: **next**
+#### 22c. `spin()`: **built** 2026-12-29, to be checked by hand
 
 *Asked for by Alan, 2026-12-28 ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)). Its place, in round 13 before 26c, is **(ours)**: it needs nothing that is not built, and Alan can have it earlier.*
 
@@ -2467,7 +2484,6 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 **Must keep working:** `smooth()` and `rising()`, for each Engram and each copy. A formula without `spin()` costs what it did.
 **Done when:** with `Rotation = spin(Roll, 180)` full stick turns 180 degrees a second at 60 and at 144 frames a second, half stick 90, a negative value turns the other way, and at 0 the angle stays; each Engram and each copy turns by itself; `spin(smooth(Roll, Lag), 180)` and `spin(deadzone(Roll, 0.05), 180)` work, also in the Multiplier box; the number goes on past 360 and below 0; `deadzone` gives 0 within its size and has no step at its edge; a changed Synapse starts again at 0; after hours of turning nothing jumps; in an Engram it is refused with a message. **To check on screen:** Alan's tunnel of squares.
 **Answered by Alan** (2026-12-29): 1A 2A 3A, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md).
-**For the plan of this slice:** the memory is `Memory` in `crates/starcalc/src/evaluate.rs`, a slot for each call, given out in `compile.rs`. The argument names are in `synapse_starcalc.rs`. `placement.rs` already takes any angle within one turn. A Synapse that is changed gets new memory in `synapse_step.rs`.
 **Depends on:** 20, 25b.
 
 #### 23. Engram editor: split into 23a, 23b, 23c, 23d and 23e

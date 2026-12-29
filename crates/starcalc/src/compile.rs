@@ -33,6 +33,8 @@ pub struct CompiledExpr {
     smooth_calls: usize,
     /// How many `rising()` calls the expression makes, each with its own memory slot.
     rising_calls: usize,
+    /// How many `spin()` calls the expression makes, each with its own memory slot.
+    spin_calls: usize,
 }
 
 impl CompiledExpr {
@@ -41,11 +43,11 @@ impl CompiledExpr {
         self.result_type
     }
 
-    /// A fresh [`Memory`] for this expression's `smooth()` and `rising()` calls, as on their first
+    /// A fresh [`Memory`] for this expression's `smooth()`, `rising()` and `spin()` calls, as on their first
     /// frame. Make it once and hand it to every [`CompiledExpr::evaluate`]; this allocates, so it
     /// does not belong on the per-frame path.
     pub(crate) fn memory(&self) -> Memory {
-        Memory::new(self.smooth_calls, self.rising_calls)
+        Memory::new(self.smooth_calls, self.rising_calls, self.spin_calls)
     }
 
     /// Whether it reads the input at `index` in its context, in any branch.
@@ -54,7 +56,7 @@ impl CompiledExpr {
     }
 
     /// Evaluates the expression against `frame`. The value has [`CompiledExpr::result_type`]'s
-    /// type. Its `smooth()` and `rising()` calls read and update `memory`; a call in a branch that
+    /// type. Its `smooth()`, `rising()` and `spin()` calls read and update `memory`; a call in a branch that
     /// is not taken leaves its slot as it was. Text it builds with `+` or `format()` is written
     /// into `memory`'s buffers, which the value borrows, so this allocates only when a text grows
     /// longer than any before it.
@@ -79,15 +81,15 @@ impl CompiledExpr {
         memory: &'a mut Memory,
     ) -> Result<Value<'a>, Halt> {
         assert!(
-            memory.fits(self.smooth_calls, self.rising_calls),
+            memory.fits(self.smooth_calls, self.rising_calls, self.spin_calls),
             "the memory was made by this expression's `memory()`"
         );
         evaluate::evaluate(&self.root, self.result_type, frame, memory)
     }
 
     /// Whether the expression is evaluated every frame, not only when an input changes (D22): it
-    /// reads `time` or `deltaTime`, or calls `smooth()` (which moves on every frame) or `rising()`
-    /// (which must turn false again the frame after it fires). A branch that is not taken still
+    /// reads `time` or `deltaTime`, or calls `smooth()` or `spin()` (which move on every frame) or
+    /// `rising()` (which must turn false again the frame after it fires). A branch that is not taken still
     /// counts.
     pub fn ticks(&self) -> bool {
         self.root.ticks()
@@ -139,6 +141,7 @@ pub(crate) fn compile_with_options(
         list,
         smooth_calls: 0,
         rising_calls: 0,
+        spin_calls: 0,
     };
     let (root, result_type) = checker.check(expr)?;
     let expected = match expect {
@@ -157,6 +160,7 @@ pub(crate) fn compile_with_options(
         result_type,
         smooth_calls: checker.smooth_calls,
         rising_calls: checker.rising_calls,
+        spin_calls: checker.spin_calls,
     })
 }
 
@@ -200,6 +204,12 @@ pub(crate) enum Node {
         slot: usize,
         value: Box<Node>,
     },
+    /// `spin(value, speed)`, remembering the angle it reached in its memory slot.
+    Spin {
+        slot: usize,
+        value: Box<Node>,
+        speed: Box<Node>,
+    },
     /// `pick(which, first, second, ...)`.
     Pick {
         which: Box<Node>,
@@ -215,6 +225,7 @@ impl Node {
                 Node::Variable(Variable::Time | Variable::DeltaTime)
                     | Node::Smooth { .. }
                     | Node::Rising { .. }
+                    | Node::Spin { .. }
             )
         })
     }
@@ -240,7 +251,9 @@ impl Node {
                     if_false,
                 } => condition.any(is_it) || if_true.any(is_it) || if_false.any(is_it),
                 Node::Call { args, .. } => args.iter().any(|arg| arg.any(is_it)),
-                Node::Smooth { value, speed, .. } => value.any(is_it) || speed.any(is_it),
+                Node::Smooth { value, speed, .. } | Node::Spin { value, speed, .. } => {
+                    value.any(is_it) || speed.any(is_it)
+                }
                 Node::Rising { value, .. } => value.any(is_it),
                 Node::Pick { which, values } => {
                     which.any(is_it) || values.iter().any(|value| value.any(is_it))
@@ -261,6 +274,8 @@ struct Checker<'a> {
     smooth_calls: usize,
     /// The `rising()` calls checked so far, which number their memory slots.
     rising_calls: usize,
+    /// The `spin()` calls checked so far, which number their memory slots.
+    spin_calls: usize,
 }
 
 impl Checker<'_> {
@@ -499,12 +514,13 @@ impl Checker<'_> {
             Signature::Lerp => return self.lerp(args),
             Signature::Dark => return self.dark(args),
             Signature::Pick => return self.pick(args),
-            Signature::Smooth | Signature::Rising if self.context.is_engram() => {
+            Signature::Smooth | Signature::Rising | Signature::Spin if self.context.is_engram() => {
                 let kind = CompileErrorKind::NotInEngram(format!("{}()", builtin.name));
                 return Err(CompileError::new(kind, name_span));
             }
             Signature::Smooth => return self.smooth(args),
             Signature::Rising => return self.rising(args),
+            Signature::Spin => return self.spin(args),
             Signature::Numbers { function, result } => (function, result),
         };
         let args = args
@@ -597,6 +613,21 @@ impl Checker<'_> {
         };
         self.rising_calls += 1;
         Ok((node, ValueType::Boolean))
+    }
+
+    /// `spin(value, speed)` takes the next `spin()` memory slot.
+    fn spin(&mut self, args: Vec<Expr>) -> Checked {
+        let [value, speed] =
+            <[Expr; 2]>::try_from(args).expect("the caller checked that spin has 2 arguments");
+        let value = self.argument("spin", value, ValueType::Number)?;
+        let speed = self.argument("spin", speed, ValueType::Number)?;
+        let node = Node::Spin {
+            slot: self.spin_calls,
+            value: Box::new(value),
+            speed: Box::new(speed),
+        };
+        self.spin_calls += 1;
+        Ok((node, ValueType::Number))
     }
 
     fn argument(
@@ -877,6 +908,9 @@ mod tests {
             ("lerp", Arity::Exactly(3)),
             ("smooth", Arity::Exactly(2)),
             ("rising", Arity::Exactly(1)),
+            ("spin", Arity::Exactly(2)),
+            ("spread", Arity::Exactly(3)),
+            ("deadzone", Arity::Exactly(2)),
             ("format", Arity::Exactly(2)),
             ("rgba", Arity::Exactly(4)),
             ("dark", Arity::Exactly(2)),
@@ -920,6 +954,7 @@ mod tests {
         assert_eq!(type_of("\"Speed: \" + format(wheel, 1)"), Text);
         assert_eq!(type_of("smooth(wheel, 2)"), Number);
         assert_eq!(type_of("rising(fire)"), Boolean);
+        assert_eq!(type_of("spin(deadzone(wheel, 0.05), 180)"), Number);
         assert_eq!(type_of("length(wheel, 1)"), Number);
         assert_eq!(type_of("dark(tint, wheel)"), Color);
         assert_eq!(
@@ -1002,6 +1037,7 @@ mod tests {
         for (source, name) in [
             ("smooth(t, 1)", "smooth()"),
             ("rising(t > 0)", "rising()"),
+            ("spin(t, 180)", "spin()"),
             ("time", "time"),
         ] {
             assert_eq!(error_in(source, &shape, Expect::Any).0, refused(name));
@@ -1198,6 +1234,8 @@ mod tests {
             ("smooth(wheel, 2)", true),
             ("fire ? 0 : smooth(wheel, 2)", true),
             ("rising(fire)", true),
+            ("fire ? spin(wheel, 180) : 0", true),
+            ("deadzone(wheel, 0.05)", false),
         ] {
             let compiled = compile(source, &synapse(), Expect::Any).unwrap();
             assert_eq!(compiled.ticks(), expected, "{source}");

@@ -281,7 +281,7 @@ impl fmt::Display for CompileErrorKind {
             Self::NotInEngram(name) => write!(
                 f,
                 "an Engram cannot read `{name}`, only its own settings; for the Vizlet's size, a \
-                 Signal, time, smooth() or rising(), use a Synapse"
+                 Signal, time, smooth(), rising() or spin(), use a Synapse"
             ),
             Self::UnknownInShape(name) => write!(
                 f,

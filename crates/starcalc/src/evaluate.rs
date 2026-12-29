@@ -1,5 +1,5 @@
 //! Evaluates a compiled expression against a [`Frame`] of variable values and the [`Memory`] of its
-//! `smooth()` and `rising()` calls, following the design doc's Language Rules (Runtime failures,
+//! `smooth()`, `rising()` and `spin()` calls, following the design doc's Language Rules (Runtime failures,
 //! Functions and evaluation) and Helper Functions.
 //!
 //! Evaluation walks the compiled tree on the stack: it parses nothing, and it allocates nothing
@@ -90,7 +90,7 @@ pub(crate) struct CopyFrame<'a> {
     pub(crate) lines: &'a [KeptSlot],
 }
 
-/// What one expression's `smooth()` and `rising()` calls remember between evaluations: a slot for
+/// What one expression's `smooth()`, `rising()` and `spin()` calls remember between evaluations: a slot for
 /// each call, fixed when the expression is compiled, so two calls never share one. It also keeps
 /// the buffers the expression builds text in, reused from one evaluation to the next.
 ///
@@ -102,6 +102,8 @@ pub(crate) struct Memory {
     smoothed: Vec<Option<f64>>,
     /// Whether each `rising()` call's value was on last time, `None` before its first frame.
     was_on: Vec<Option<bool>>,
+    /// The angle each `spin()` call reached, in degrees and past 360, 0 before its first frame.
+    angles: Vec<f64>,
     /// The text value of an expression whose result is text; the value borrows from it.
     text: String,
     /// Buffers for the two sides of a text `==` or `!=`, each taken out while in use, so a
@@ -110,18 +112,21 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    pub(crate) fn new(smooth_calls: usize, rising_calls: usize) -> Self {
+    pub(crate) fn new(smooth_calls: usize, rising_calls: usize, spin_calls: usize) -> Self {
         Self {
             smoothed: vec![None; smooth_calls],
             was_on: vec![None; rising_calls],
+            angles: vec![0.0; spin_calls],
             text: String::new(),
             spare: Vec::new(),
         }
     }
 
     /// Whether this memory has a slot for each of these calls and no more.
-    pub(crate) fn fits(&self, smooth_calls: usize, rising_calls: usize) -> bool {
-        self.smoothed.len() == smooth_calls && self.was_on.len() == rising_calls
+    pub(crate) fn fits(&self, smooth_calls: usize, rising_calls: usize, spin_calls: usize) -> bool {
+        self.smoothed.len() == smooth_calls
+            && self.was_on.len() == rising_calls
+            && self.angles.len() == spin_calls
     }
 }
 
@@ -168,7 +173,7 @@ const MAX_SMOOTH_SPEED: f64 = 10.0;
 /// Seconds of time constant per unit of `smooth()` speed: speed 10 is a time constant of 1 second.
 const SECONDS_PER_SMOOTH_SPEED: f64 = 0.1;
 
-/// One evaluation: the frame it reads and the memory its `smooth()` and `rising()` calls change.
+/// One evaluation: the frame it reads and the memory its `smooth()`, `rising()` and `spin()` calls change.
 struct Evaluation<'e, 'a> {
     frame: &'e Frame<'a>,
     memory: &'e mut Memory,
@@ -200,6 +205,7 @@ impl<'a> Evaluation<'_, 'a> {
             Node::Call { function, args } => self.call(*function, args),
             Node::Smooth { slot, value, speed } => self.smooth(*slot, value, speed),
             Node::Rising { slot, value } => self.rising(*slot, value),
+            Node::Spin { slot, value, speed } => self.spin(*slot, value, speed),
             Node::Pick { which, values } => {
                 let picked = self.at_place(which, values)?;
                 self.value(picked)
@@ -253,8 +259,8 @@ impl<'a> Evaluation<'_, 'a> {
         if_true: &'a Node,
         if_false: &'a Node,
     ) -> Result<&'a Node, Halt> {
-        // WHY: only the branch picked is evaluated, so a `smooth()` or `rising()` in the other
-        // one keeps its memory as it was (D39).
+        // WHY: only the branch picked is evaluated, so a `smooth()`, `rising()` or `spin()` in the
+        // other one keeps its memory as it was (D39).
         Ok(if self.boolean(condition)? {
             if_true
         } else {
@@ -420,6 +426,10 @@ impl<'a> Evaluation<'_, 'a> {
                 let [which, how_many, distance] = self.numbers(args)?;
                 divide((which - (how_many + 1.0) / 2.0) * distance, how_many)?
             }
+            Function::Deadzone => {
+                let [value, size] = self.numbers(args)?;
+                deadzone(value, size)
+            }
             Function::WalkX => self.walk(args, 0)?,
             Function::WalkY => self.walk(args, 1)?,
             Function::Rgba | Function::LerpColor | Function::Dark | Function::Format => {
@@ -475,6 +485,15 @@ impl<'a> Evaluation<'_, 'a> {
         let was_off = self.memory.was_on[slot] == Some(false);
         self.memory.was_on[slot] = Some(on);
         Ok(Value::Boolean(on && was_off))
+    }
+
+    /// `spin(value, speed)`: the angle it reached before, and what `value` × `speed` degrees a second
+    /// add to it since the previous frame. It goes on past 360 and below 0 (D93).
+    fn spin(&mut self, slot: usize, value: &'a Node, speed: &'a Node) -> Evaluated<'a> {
+        let turned = self.number(value)? * self.number(speed)? * self.frame.delta_time;
+        let angle = finite(self.memory.angles[slot] + turned)?;
+        self.memory.angles[slot] = angle;
+        Ok(Value::Number(angle))
     }
 
     /// Whether two texts are the same. Either may be built with `+` or `format()`, so both are
@@ -600,6 +619,18 @@ fn write_number(out: &mut String, number: f64, decimals: u8) {
 /// `-1`, `0` or `1`. Unlike `f64::signum`, zero gives `0`.
 fn sign(x: f64) -> f64 {
     if x == 0.0 { 0.0 } else { x.signum() }
+}
+
+/// `deadzone(value, size)`: 0 while `value` is within `size` of 0. Past that it grows evenly from 0, and
+/// is 1 (or -1) where `value` is, so full stick stays full. A `size` below 0 counts as 0, and one of 1
+/// or more leaves nothing of a stick's range: always 0.
+fn deadzone(value: f64, size: f64) -> f64 {
+    let size = size.max(0.0);
+    let past = value.abs() - size;
+    if past <= 0.0 || size >= 1.0 {
+        return 0.0;
+    }
+    (past / (1.0 - size)).copysign(value)
 }
 
 fn divide(dividend: f64, divisor: f64) -> Result<f64, EvalError> {
@@ -1251,6 +1282,94 @@ mod tests {
             booleans_over(source, &released_meanwhile),
             [false, false, false, false]
         );
+    }
+
+    /// `seconds` of frames at `rate` a second with `a` held, after a first one that takes no time.
+    fn held(a: f64, rate: u32, seconds: u32) -> Vec<Step> {
+        let frame = |delta_time| Step {
+            a,
+            fire: true,
+            delta_time,
+        };
+        let frames = (0..rate * seconds).map(|_| frame(1.0 / f64::from(rate)));
+        [frame(0.0)].into_iter().chain(frames).collect()
+    }
+
+    #[test]
+    fn spin_turns_by_its_value_times_its_speed_each_second_at_any_frame_rate() {
+        for rate in [60, 144] {
+            for (a, expected) in [(1.0, 180.0), (0.5, 90.0), (-1.0, -180.0), (0.0, 0.0)] {
+                let angles = numbers_over("spin(a, 180)", &held(a, rate, 1));
+                assert_eq!(angles[0], 0.0, "it starts at 0");
+                assert_close(*angles.last().unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn spin_stays_where_it_is_at_0_and_goes_on_past_a_turn_both_ways() {
+        let steps = [held(1.0, 60, 3), held(0.0, 60, 1), held(-1.0, 60, 6)].concat();
+        let angles = numbers_over("spin(a, 180)", &steps);
+        assert_close(angles[180], 540.0);
+        assert_eq!(angles[180..=241], [angles[180]; 62]);
+        assert_close(*angles.last().unwrap(), -540.0);
+    }
+
+    #[test]
+    fn spin_turns_as_evenly_after_hours_as_at_the_start() {
+        let mut steps = held(1.0, 144, 1);
+        // WHY: a day in one step, in place of millions of frames.
+        steps[0].delta_time = 86_400.0;
+        let angles = numbers_over("spin(a, 180)", &steps);
+        for pair in angles.windows(2) {
+            assert!((pair[1] - pair[0] - 1.25).abs() < 1e-6, "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn spin_in_a_branch_not_taken_stands_still() {
+        let step = |fire| Step {
+            a: 1.0,
+            fire,
+            delta_time: 0.5,
+        };
+        let steps = [true, false, false, true].map(step);
+        let angles = numbers_over("fire ? spin(a, 180) : -1", &steps);
+        assert_eq!(angles, [90.0, -1.0, -1.0, 180.0]);
+    }
+
+    #[test]
+    fn spin_works_around_smooth_and_deadzone_and_each_call_has_its_own_angle() {
+        let resting = held(0.04, 60, 1);
+        let angles = numbers_over("spin(deadzone(a, 0.05), 180)", &resting);
+        assert!(angles.iter().all(|&angle| angle == 0.0));
+        let full = held(1.0, 60, 1);
+        for source in [
+            "spin(deadzone(a, 0.05), 180)",
+            "spin(smooth(a, 3), 180)",
+            "spin(a, 270) - spin(a, 90)",
+        ] {
+            assert_close(*numbers_over(source, &full).last().unwrap(), 180.0);
+        }
+    }
+
+    #[test]
+    fn deadzone_is_0_within_its_size_and_full_at_full_stick() {
+        for (source, expected) in [
+            ("deadzone(0.03, 0.05)", 0.0),
+            ("deadzone(-0.05, 0.05)", 0.0),
+            ("deadzone(0.6, 0.2)", 0.5),
+            ("deadzone(-0.6, 0.2)", -0.5),
+            ("deadzone(1, 0.05)", 1.0),
+            ("deadzone(-1, 0.05)", -1.0),
+            ("deadzone(0.3, 0)", 0.3),
+            ("deadzone(0.3, -1)", 0.3),
+            ("deadzone(1, 1)", 0.0),
+            ("deadzone(5, 2)", 0.0),
+        ] {
+            assert_number(source, expected);
+        }
+        assert!(number("deadzone(0.050001, 0.05)") < 0.00001, "no step");
     }
 
     #[test]

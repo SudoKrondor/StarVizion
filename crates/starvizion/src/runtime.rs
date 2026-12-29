@@ -494,7 +494,12 @@ impl Program {
     fn run(&mut self, vizlet: &Vizlet, readings: Readings, now: f64, tick: bool) -> u32 {
         let clock = Clock {
             time: now - self.started,
-            delta_time: self.last_tick.map_or(0.0, |last| now - last),
+            // WHY: only a tick moves `last_tick` on. Time that passed at another run would be counted
+            // again at the next tick, and `spin()` would add it up twice.
+            delta_time: match self.last_tick {
+                Some(last) if tick => now - last,
+                _ => 0.0,
+            },
         };
         if tick {
             self.last_tick = Some(now);
@@ -1905,6 +1910,76 @@ mod tests {
                 .starts_with("plugin item YouTubeChatCount"),
             "{problems:?}"
         );
+    }
+
+    /// How far a turn from `from` to `to` is, in degrees, less than half a turn either way.
+    fn turned(from: f32, to: f32) -> f32 {
+        (to - from + 180.0).rem_euclid(360.0) - 180.0
+    }
+
+    /// A Rectangle turned by `spin(Axis1, 180)`, the node of its Synapse, and how it is turned.
+    fn spinning() -> (Bench, NodeId, impl Fn(&Bench) -> f32) {
+        let mut spin = xy_position();
+        for (field, formula) in [
+            ("PositionX", "0"),
+            ("PositionY", "0"),
+            ("Rotation", "spin(Axis1, 180)"),
+        ] {
+            spin.slots.set_formula(field, Some(formula));
+        }
+        let mut bench = Bench::new();
+        let node = bench.synapse(&spin);
+        let axis = bench.axis(1);
+        bench.wire(axis, (node, Port::Pin(spin.inputs()[0].id())));
+        let square = bench.sized_rectangle("40", "20");
+        bench.wire((square, Port::Fixed), (node, Port::Pin(spin.objects()[0])));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let angle = |bench: &Bench| {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let transform = picture.layers[0].transform;
+            transform.map_or(0.0, |moved| moved.x_axis.angle().to_degrees())
+        };
+        (bench, node, angle)
+    }
+
+    #[test]
+    fn a_held_stick_keeps_a_drawing_turning_and_an_edit_starts_it_again_at_0() {
+        let (mut bench, node, angle) = spinning();
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        for _ in 0..25 {
+            let before = angle(&bench);
+            bench.frame();
+            let step = turned(before, angle(&bench));
+            assert!((step - 18.0).abs() < 0.01, "{step}");
+        }
+        bench.move_axis(1, 0.0);
+        let before = angle(&bench);
+        bench.frame();
+        assert_eq!(angle(&bench), before, "it stays where it is");
+
+        bench.edit_synapse(node, |spin| spin.slots.set_formula("PositionX", Some("1")));
+        bench.frame();
+        assert!(angle(&bench).abs() < 0.01, "{}", angle(&bench));
+    }
+
+    #[test]
+    fn a_second_pass_in_a_frame_adds_no_time() {
+        let (mut bench, _, angle) = spinning();
+        bench.move_axis(1, 0.5);
+        bench.frame();
+        bench.frame();
+        let before = angle(&bench);
+        bench.now += 0.05;
+        bench.move_axis(1, 1.0);
+        assert_eq!(bench.update(false), 1, "the stick moved");
+        assert_eq!(angle(&bench), before);
+        bench.now += 0.05;
+        bench.update(true);
+        let step = turned(before, angle(&bench));
+        assert!((step - 18.0).abs() < 0.01, "a tenth of a second: {step}");
     }
 
     #[test]

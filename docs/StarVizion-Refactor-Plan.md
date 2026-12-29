@@ -470,7 +470,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 | Signals and plugin items | No | Yes, those plugged in |
 | Time | No | Yes |
 | Maths functions, such as sin, cos, tan, atan2, deg | Yes, to bend and twist shapes | Yes |
-| `smooth()` and `rising()`, and `spin()` from slice 22c | No, they need time or input **(ours)** | Yes |
+| `smooth()`, `rising()` and `spin()` | No, they need time or input **(ours)** | Yes |
 | Signs | Yes | Yes |
 
 ## 1.5a Engram editor
@@ -1197,7 +1197,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 **Done when:** StarCalc 6's tests pass, the node of every shape that has a formula shows it, a stick moves one point of a Path and leaves the others, a name such as `Spike` in a custom shape changes the drawing from its box and from a Signal, a shape can follow the Vizlet's size, a Path's points can switch from an upright to a lying layout, and a property set in the text is the same value as on the node.
 **Depends on:** 5, 6.
 
-#### 22c. `spin()`: todo
+#### 22c. `spin()`: built 2026-12-29
 
 *Asked for by Alan, 2026-12-28 ([D93](DECISIONS.md#d93-spin-adds-up-over-time)). [The brief](build-plan/refactor.md) has the slice, and
 [Questions-for-Alan-22c.md](decisions/Questions-for-Alan-22c.md) Alan's three answers.*

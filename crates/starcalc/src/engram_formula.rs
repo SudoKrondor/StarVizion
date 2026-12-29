@@ -117,6 +117,7 @@ mod tests {
             ("engram", "engram"),
             ("smooth(Radius, 1)", "smooth()"),
             ("rising(true) ? 1 : 0", "rising()"),
+            ("spin(Radius, 180)", "spin()"),
         ] {
             let error = formula(source).unwrap_err();
             let expected = CompileErrorKind::NotInEngram(name.to_owned());
@@ -133,6 +134,7 @@ mod tests {
             "time",
             "smooth(Radius, 1)",
             "rising(Closed) ? 1 : 0",
+            "spin(Radius, 180)",
         ] {
             let message = formula(source).unwrap_err().to_string();
             assert!(message.contains("use a Synapse"), "{message}");

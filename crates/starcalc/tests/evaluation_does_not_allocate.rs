@@ -1,5 +1,5 @@
 //! Evaluating a Synapse again and again allocates nothing, whether its parts succeed or fail,
-//! remember through `smooth()` and `rising()`, keep text, build text with `+` and `format()`, or
+//! remember through `smooth()`, `rising()` and `spin()`, keep text, build text with `+` and `format()`, or
 //! run slots for several Engrams and lines for a copy, one of them with settings missing
 //! (`docs/CODING_STANDARD.md`, Concurrency and the Render Loop).
 
@@ -78,6 +78,10 @@ fn synapse() -> CompiledSynapse {
             "spread(row, rows, VizletWidth)",
         ),
         (CopyTarget::Number("OffsetY"), "part / zero"),
+        (
+            CopyTarget::Value("turned"),
+            "spin(deadzone(throttle, 0.05), 180)",
+        ),
     ] {
         synapse.add_copy_line(target, source).unwrap();
     }

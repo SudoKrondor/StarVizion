@@ -52,7 +52,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   fold of GRADIENT are shared with it.
 - **On the right is PREVIEW:** what this Synapse draws, with the real Signals, in one of two views, or three with many buttons (Place buttons, below). **In the Vizlet window** shows
   it where it is in a window of W by H. **Close up** fits what is drawn into the preview. W and H start at the Vizlet's size, are
-  not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()` and effects there
+  not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()`, `spin()` and effects there
   are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
   of the bottom bar. *Since Refactor slice 18c, 2026-12-28 ([D70](DECISIONS.md#d70-glia-effects)),* it shows the Glia's glows, edge fade and
   blurs as the window does.

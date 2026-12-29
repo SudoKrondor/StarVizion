@@ -18,7 +18,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
 | Its own properties | yes | yes, those of what is plugged in |
 | `VizletWidth`, `VizletHeight` | no, with a message that says to use a Synapse (*Alan, 2026-12-27, [D86](DECISIONS.md#d86-the-engram-editor-previews-the-engram-alone-and-an-engram-does-not-read-the-vizlets-size)*) | yes |
 | Signals and plugin items | no | yes, those plugged in |
-| `time`, `smooth()`, `rising()` | no, with a message that says to use a Synapse | yes |
+| `time`, `smooth()`, `rising()`, `spin()` | no, with a message that says to use a Synapse | yes |
 | Maths functions and signs, `? :` included | yes | yes |
 
 - **A line sets a property:** `Width = Radius * 2`. In a Synapse, any other name makes a **Variable**, which is what the
@@ -32,7 +32,7 @@ StarCalc is used in two places, a **Synapse** and an **Engram**:
 - **Copies:** `Dot * (5, 3)`, with `copy`, `copies`, `column`, `columns`, `row`, `rows`, `spread()`, `OffsetX` and
   `OffsetY`. *Built 2026-12-27, Refactor slice 20 ([D73](DECISIONS.md#d73-copies-and-the-multiplier)):* this text is in the
   Multiplier box and, since slice 25b, in the Synapse's StarCalc text. A count is a plain number or `(across, down)`, 1 to 100 copies
-  in all. Under it each line runs once for every copy, with its own memory for `smooth()` and `rising()`, and reads what a
+  in all. Under it each line runs once for every copy, with its own memory for `smooth()`, `rising()` and `spin()`, and reads what a
   property row does, the six words and the lines above it. The words count from 1, across and then down; in `Dot * 4` there
   is one row of four.
 - **A Path's points** can be formulas: `P5 = (0, Thickness * 10)`.
@@ -210,7 +210,7 @@ A Synapse can define **local expressions** — named computed values evaluated b
 
 **Scope:** locals are per [Synapse](signals-and-synapses.md#synapses). A local defined in one Synapse is not visible to others. A calculation that more than one needs belongs in a Synapse of its own, as an output wired to the others (this replaces the roadmap's Vizlet-wide shared locals). Of the window, a Synapse has only `VizletWidth` and `VizletHeight`.
 
-**Locals do not remember** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*). A local is a pure calculation: it cannot read its own last value, so there is no user-written toggle (`on = rising(Press) ? !on : on` is not allowed). Controller buttons are momentary, and StarVizion shows the input rather than toggling things. Memory lives in the source (a chat Signal that keeps its last lines) or inside built-in functions (`smooth()`, `rising()`).
+**Locals do not remember** (*Alan, 2026-12-06, [D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)*). A local is a pure calculation: it cannot read its own last value, so there is no user-written toggle (`on = rising(Press) ? !on : on` is not allowed). Controller buttons are momentary, and StarVizion shows the input rather than toggling things. Memory lives in the source (a chat Signal that keeps its last lines) or inside built-in functions (`smooth()`, `rising()`, `spin()`).
 
 **In the editor:** locals appear as an editable list above the outputs in the Selected Node panel. Each row is a name and an expression field; rows can be added, removed, and reordered.
 
@@ -229,7 +229,7 @@ y = sin(t * 2 * pi) * r
 - **`x` and `y`** are where the outline is, in logical pixels, for a `t` from 0 to 1. Both are needed. All lines run once for each of the `Steps`. A closed outline has `Steps` points and goes back to the first; an open one has `Steps` points with both ends included.
 - **A line that names a setting sets it:** `Size = 40`, `Closed = false`, `Petals = Size / 5`. It is the same value as in the setting's box: changing one changes the other.
 - **Any other line** is a value for the lines below it, a number or on/off. A name is used once.
-- **It reads** the lines above, the shape's settings, the values the user added, `t`, `pi`, `e` and functions. `VizletWidth`, `VizletHeight` (*since 2026-12-27, D86*), `time`, `deltaTime`, `smooth()` and `rising()` are refused with a message that says to use a Synapse. *Krondor had settled this for `smooth()` (2026-11-27) and `rising()` (2026-12-11): each step would count as a frame.*
+- **It reads** the lines above, the shape's settings, the values the user added, `t`, `pi`, `e` and functions. `VizletWidth`, `VizletHeight` (*since 2026-12-27, D86*), `time`, `deltaTime`, `smooth()`, `rising()` and `spin()` are refused with a message that says to use a Synapse. *Krondor had settled this for `smooth()` (2026-11-27) and `rising()` (2026-12-11): each step would count as a frame.*
 - **An error says which line it is on.** An empty line is skipped. There are no comments.
 - **When it is wrong** nothing is drawn, and Problems lists it. When it fails only for what a Signal gives, the shape is drawn as it is without the Signal, and Problems lists it.
 
@@ -324,8 +324,8 @@ In addition to the standard math functions above, StarCalc provides:
 | `walky(t, x1, y1, x2, y2, ...)` | The Y of the same place |
 | `spread(which, how many, distance)` | An even space between things around the middle: `(which - (how many + 1) / 2) * distance / how many`. `spread(column, columns, VizletWidth)` spaces columns over the Vizlet (*Refactor slice 20, 2026-12-27*) |
 | `pick(which, first, second, ...)` | The value at that place, from 1: `pick(copy, Button1, Button2)`. Numbers, on/off, colours or text, all of one type. Only the one picked is worked out. Any other `which`, 1.5 too, is an error while it runs (`EvalError::NothingToPick`) (*Refactor slice 40a, 2026-12-28*) |
-
-*Planned, Refactor slice 22c (Alan, 2026-12-28, [D93](DECISIONS.md#d93-spin-adds-up-over-time)):* `spin(value, speed)`, an angle that adds up over time, `speed` degrees a second when `value` is 1. Its number keeps counting past 360. For Synapses only. With it comes `deadzone(value, size)` (Alan, 2026-12-29): 0 while the value is within `size` of 0, and growing from 0 after that.
+| `spin(value, speed)` | An angle that keeps turning while `value` is not 0, `speed` degrees a second when `value` is 1 (see below) (*Refactor slice 22c, 2026-12-29*) |
+| `deadzone(value, size)` | 0 while `value` is within `size` of 0, then growing evenly to 1 where `value` is 1: for a stick that does not rest at exactly 0 (see below) (*Refactor slice 22c, 2026-12-29*) |
 
 *`length`, `rising` and `dark`: Alan, 2026-12-06 ([D33](DECISIONS.md#d33-engram-shapes-are-formulas-synapses-drive-their-settings)).*
 `rising()` keeps state the way `smooth()` does: each call remembers whether its value was on last time, and a formula
@@ -352,7 +352,20 @@ can neither read nor set that memory. It is true for exactly one frame, the fram
   Object pins, so `X = smooth(Axis1, 3)` keeps one memory per Engram and moves each the same, once a frame.
   `rising()` follows the same rule.
 
-**Evaluated every frame** (*settled by Krondor, 2026-12-11, StarCalc slice 4*). An expression that calls `smooth()`
+**`spin()` behaviour** (*Alan, 2026-12-28 and 2026-12-29, [D93](DECISIONS.md#d93-spin-adds-up-over-time); built in Refactor slice 22c*):
+- It starts at 0, and each frame adds `value * speed * deltaTime` degrees, so it turns as fast at any frame rate. A negative value turns the other
+  way, and at 0 the angle stays where it is.
+- The number keeps counting past 360, and below 0. Who wants 0 to 360 writes `% 360`.
+- It remembers as `smooth()` does: each call, each Engram and each copy has its own angle. In a branch not taken it stands still. When the Synapse is
+  changed it starts again at 0.
+- It works wherever `smooth()` does, in a Variable too **(ours)**. A Variable runs once for the Synapse, so Engrams that read it turn together.
+
+**`deadzone()` behaviour** (*Alan, 2026-12-29, D93; full stick staying full: Krondor, 2026-12-29*):
+- Past `size` it gives `(abs(value) - size) / (1 - size)` with the sign of `value`. So there is no step at the edge, and full stick still gives 1.
+- It is meant for a value from −1 to 1. A `size` below 0 counts as 0, and with 1 or more it always gives 0 **(ours)**.
+- It remembers nothing, so an Engram's formulas may use it too.
+
+**Evaluated every frame** (*settled by Krondor, 2026-12-11, StarCalc slice 4; `spin()` too since 2026-12-29*). An expression that calls `smooth()`, `spin()`
 or `rising()` is ticking, like one that reads `time`, for as long as it holds the call (D22 asks only "while a
 `smooth()` has not settled"). `rising()` needs this to be true for one frame only: evaluated only when its value
 changes, it would stay true until the button is released. Stopping once every `smooth()` has settled needs a
