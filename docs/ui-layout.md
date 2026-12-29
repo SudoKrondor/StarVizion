@@ -50,7 +50,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   changed on a row counts in this Synapse only (D88). A row that changes several Engrams shows the first one's value. A row whose
   formula fails shows its last good value in red. Which ƒ lines are open is apart from the graph's node; Filled only and the
   fold of GRADIENT are shared with it.
-- **On the right is PREVIEW:** what this Synapse draws, with the real Signals, in one of two views. **In the Vizlet window** shows
+- **On the right is PREVIEW:** what this Synapse draws, with the real Signals, in one of two views, or three with many buttons (Place buttons, below). **In the Vizlet window** shows
   it where it is in a window of W by H. **Close up** fits what is drawn into the preview. W and H start at the Vizlet's size, are
   not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()` and effects there
   are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
@@ -66,6 +66,8 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
 - **BUTTONS** (*Refactor slice 40b, [D101](DECISIONS.md#d101-each-button-its-own-place-and-engram)*) is a third tab while there is a copy for each of many buttons. A line for each: its lamp, lit while the
   button is pressed or held in TRY IT, its name, a list of the Engrams on the Synapse, X, Y and its angle. A click picks a line, Ctrl or Shift more, and All every one; a change on a picked line is for
   all of them. Over the lines are Ring, Row, Column and Grid for the picked ones, with their numbers, and the Fit or Pixels button for all the places.
+- **Place buttons** (*Refactor slice 40b, D101*) is a third view of PREVIEW, there while BUTTONS is: the whole Vizlet in its own size, all but this Synapse's drawing dimmed. A button is dragged to its
+  place, with all the picked ones if it is one of them; a click picks as in BUTTONS. The button pressed on the device or held in TRY IT is boxed in green, with its name. The one picked has a handle that turns it.
 - **TRY IT** is between PREVIEW and the tabs, while there is something to try: a slider for each axis on the rows and a button to hold for
   each button, a plugin's Try buttons, and with a Kinesis Play again and Hide. It reaches the preview only and is not saved.
   **Back to real** ends it.

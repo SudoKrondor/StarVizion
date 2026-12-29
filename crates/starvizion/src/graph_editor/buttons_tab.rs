@@ -48,13 +48,13 @@ pub struct ButtonsTab {
 /// What the tab shows of one Synapse.
 pub struct View<'a> {
     synapse: &'a Synapse,
-    buttons: Buttons,
+    pub(super) buttons: Buttons,
     /// Whether each of them is pressed.
-    pressed: Vec<bool>,
+    pub(super) pressed: Vec<bool>,
     /// The Engrams plugged straight in, and what each goes by.
     engrams: Vec<&'a Engram>,
     called: Vec<String>,
-    size: WindowSize,
+    pub(super) size: WindowSize,
 }
 
 /// What was asked for.
@@ -118,7 +118,7 @@ impl<'a> View<'a> {
 impl ButtonsTab {
     /// The tab, in the editor `editor`. Returns what was asked for.
     pub fn show(&mut self, ui: &mut Ui, editor: Id, view: &View) -> Option<Asked> {
-        self.picked.retain(|name| view.position(name).is_some());
+        self.follow(view);
         let mut asked = self.over_the_lines(ui, editor, view);
         asked = self.arrange(ui, editor, view).or(asked);
         ui.separator();
@@ -137,6 +137,15 @@ impl ButtonsTab {
             ui.ctx().request_repaint();
         }
         asked
+    }
+
+    /// Lets go of the picked buttons that are not there any more.
+    pub(super) fn follow(&mut self, view: &View) {
+        self.picked.retain(|name| view.position(name).is_some());
+    }
+
+    pub(super) fn is_picked(&self, name: &str) -> bool {
+        self.picked.contains(name)
     }
 
     /// How many are picked, All, and what the places are in.
@@ -269,7 +278,7 @@ impl ButtonsTab {
             let modifiers = ui.input(|input| input.modifiers);
             self.pick(view, &copy.button, modifiers);
         }
-        let is_picked = self.picked.contains(&copy.button);
+        let is_picked = self.is_picked(&copy.button);
         let fill = if is_picked {
             ui.visuals().selection.bg_fill.gamma_multiply(0.5)
         } else if body.hovered() {
@@ -299,7 +308,7 @@ impl ButtonsTab {
 
     /// Picks the button called `name`: only that one, or with Ctrl also or not any more, or with Shift all from the
     /// one clicked before.
-    fn pick(&mut self, view: &View, name: &str, modifiers: egui::Modifiers) {
+    pub(super) fn pick(&mut self, view: &View, name: &str, modifiers: egui::Modifiers) {
         let at = view.position(name);
         let from = self.last.as_deref().and_then(|last| view.position(last));
         if modifiers.shift
@@ -528,7 +537,7 @@ impl Viewer<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput};
     use starvizion_model::{GraphPosition, Look, NodeKind, Preset, Rgba};
 
@@ -541,18 +550,18 @@ mod tests {
     use crate::plugins::Plugins;
 
     /// The editor of a Synapse with a Capsule, a Triangle under it, and the twelve buttons of the stick.
-    struct Tab {
-        pressing: Pressing,
+    pub(in crate::graph_editor) struct Tab {
+        pub(in crate::graph_editor) pressing: Pressing,
         editor: SynapseEditor,
         triangle: NodeId,
         time: f64,
-        texts: Vec<(String, Pos2)>,
+        pub(in crate::graph_editor) texts: Vec<(String, Pos2)>,
         refused: Option<String>,
     }
 
     impl Tab {
         /// With BUTTONS open.
-        fn new() -> Tab {
+        pub(in crate::graph_editor) fn new() -> Tab {
             let mut pressing = Pressing::with_a_capsule();
             let title = pressing.title();
             assert_eq!(pressing.drop_buttons(None, title).refused, None);
@@ -590,7 +599,11 @@ mod tests {
             tab
         }
 
-        fn frame(&mut self, mut events: Vec<Event>, modifiers: Modifiers) {
+        pub(in crate::graph_editor) fn frame(
+            &mut self,
+            mut events: Vec<Event>,
+            modifiers: Modifiers,
+        ) {
             self.time += 0.05;
             events.insert(0, Event::ModifiersChanged(modifiers));
             let input = RawInput {
@@ -627,7 +640,7 @@ mod tests {
             }
         }
 
-        fn click(&mut self, at: Pos2, modifiers: Modifiers) {
+        pub(in crate::graph_editor) fn click(&mut self, at: Pos2, modifiers: Modifiers) {
             self.frame(vec![Event::PointerMoved(at)], modifiers);
             for pressed in [true, false] {
                 let click = Event::PointerButton {
@@ -642,26 +655,26 @@ mod tests {
         }
 
         /// Clicks the lowest `text`.
-        fn click_text(&mut self, text: &str) {
+        pub(in crate::graph_editor) fn click_text(&mut self, text: &str) {
             let places = self.texts.iter().filter(|(words, _)| words == text);
             let lowest = places.max_by(|a, b| a.1.y.total_cmp(&b.1.y));
             let at = lowest.unwrap_or_else(|| panic!("no {text}: {:?}", self.texts));
             self.click(at.1, Modifiers::NONE);
         }
 
-        fn id(&self) -> Id {
+        pub(in crate::graph_editor) fn id(&self) -> Id {
             editor_id(
                 self.pressing.bench.document.vizlet.id(),
                 self.pressing.synapse,
             )
         }
 
-        fn rect(&self, id: Id) -> Rect {
+        pub(in crate::graph_editor) fn rect(&self, id: Id) -> Rect {
             let drawn = self.pressing.bench.context.read_response(id);
             drawn.expect("it was drawn").rect
         }
 
-        fn pick(&mut self, name: &str, modifiers: Modifiers) {
+        pub(in crate::graph_editor) fn pick(&mut self, name: &str, modifiers: Modifiers) {
             let line = self.rect(line_id(self.id(), name));
             self.click(line.left_center() + vec2(4.0, 0.0), modifiers);
         }
@@ -690,14 +703,14 @@ mod tests {
             self.click(rect.center(), Modifiers::NONE);
         }
 
-        fn buttons(&self) -> Buttons {
+        pub(in crate::graph_editor) fn buttons(&self) -> Buttons {
             let names = self.pressing.names();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let size = self.pressing.bench.document.vizlet.window.size;
             each_button::read(&self.pressing.synapse(), &names, size).unwrap()
         }
 
-        fn places(&self) -> Vec<[f64; 2]> {
+        pub(in crate::graph_editor) fn places(&self) -> Vec<[f64; 2]> {
             let copies = self.buttons().copies.into_iter();
             copies.map(|copy| copy.place.unwrap()).collect()
         }

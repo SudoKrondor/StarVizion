@@ -33,6 +33,8 @@ pub struct ButtonCopy {
     pub button: String,
     /// What its Engram goes by in the box, which may have been taken out.
     pub engram: String,
+    /// Which of the copies of that Engram it is, from 0.
+    pub copy: usize,
     /// Across and down from where the Kinesis puts them all, or why it cannot be changed.
     pub place: Result<[f64; 2], &'static str>,
     /// How far it is turned from the Kinesis's Rotation, or why that cannot be changed.
@@ -44,6 +46,8 @@ pub struct ButtonCopy {
 pub enum Change {
     /// The place across (0) or down (1), in the units they are in.
     Place(usize, f64),
+    /// A place for each of them, in the order they are named, in pixels.
+    Places(Vec<[f64; 2]>),
     Angle(f64),
     /// The Engram each is drawn with, by what it goes by in the box.
     Engram(String),
@@ -72,6 +76,7 @@ pub fn read(synapse: &Synapse, names: &[&str], size: WindowSize) -> Option<Butto
         Some(ButtonCopy {
             button: name.to_owned(),
             engram: blocks.blocks[block].engram.clone(),
+            copy,
             place: off
                 .map_or(place, Err)
                 .map(|at| in_units(at[copy], units, size)),
@@ -176,6 +181,13 @@ pub fn change(
             for (block, copy) in copies {
                 let places = places_of(&mut blocks.blocks[block])?;
                 places[copy][axis] = value;
+            }
+        }
+        Change::Places(places) => {
+            for (name, &place) in names.iter().zip(places) {
+                if let Some((block, copy)) = blocks.of_button(name) {
+                    places_of(&mut blocks.blocks[block])?[copy] = in_units(place, units, size);
+                }
             }
         }
         &Change::Angle(value) => {
@@ -370,6 +382,23 @@ mod tests {
         assert_eq!(angles, [-90.0, 0.0, 90.0, 180.0], "as the ring turned them");
         let arranged = many_buttons::arranged(&synapse).unwrap();
         assert!(arranged.now.is_none() && arranged.refused.unwrap().contains("BUTTONS"));
+    }
+
+    #[test]
+    fn each_gets_the_place_given_for_it_in_pixels_whatever_the_units() {
+        let mut synapse = four();
+        let ring = places(&synapse);
+        let moved = Change::Places(vec![[-30.0, 15.0], [60.0, 75.0]]);
+        changed(&mut synapse, &["D", "B"], moved.clone()).unwrap();
+        let expected = [ring[0], [60.0, 75.0], ring[2], [-30.0, 15.0]];
+        assert_eq!(places(&synapse), expected);
+
+        let mut synapse = four();
+        set_units(&mut synapse, Units::Fit, window());
+        changed(&mut synapse, &["D", "B"], moved).unwrap();
+        assert_eq!(places(&synapse)[1], [0.4, 0.5]);
+        set_units(&mut synapse, Units::Pixels, window());
+        assert_eq!(places(&synapse), expected);
     }
 
     #[test]

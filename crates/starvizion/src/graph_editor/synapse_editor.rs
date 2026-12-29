@@ -17,6 +17,7 @@ use starvizion_model::{
 };
 use starvizion_starcalc::{Color, Value};
 
+use super::buttons_tab;
 use super::device_match::DeviceUi;
 use super::engram_editor::{self, Fitted, MOST_ENLARGED};
 use super::graph_place::GraphView;
@@ -108,14 +109,17 @@ impl SynapseEditor {
                 (self.try_it).is_pressed(signal, on_graph, devices.table)
             };
             let on = (&mut *document, node);
-            let typed = (self.starcalc).show(ui, id, on, library, run, &is_pressed);
+            let (typed, asked) = (self.starcalc).show(ui, id, on, library, run, &is_pressed);
+            let buttons = buttons_tab::View::of((&*document, node), library, &is_pressed);
             egui::Panel::bottom(id.with("try_it")).show(ui, |ui| {
                 let on = (document.vizlet.id(), &document.vizlet.graph, node);
                 let real = (devices.table, plugins);
                 (self.try_it).show(ui, on, library, real, &mut self.preview);
             });
-            self.preview.show(ui, id, own_size, fonts);
-            typed
+            let buttons = buttons.as_ref();
+            let buttons = buttons.map(|view| (self.starcalc.buttons(), view));
+            let placed = self.preview.show(ui, id, own_size, fonts, buttons);
+            (typed, placed.or(asked))
         });
         let (typed, asked) = typed.inner;
         edits.inner.merge(typed);

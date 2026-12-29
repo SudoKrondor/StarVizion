@@ -589,6 +589,17 @@ impl Step {
         }
     }
 
+    /// The copies the Multiplier box makes, as this Synapse leaves them: what their Engram goes by in the box, and
+    /// which of its copies each is, from 0.
+    pub fn copies(&self) -> impl Iterator<Item = (&str, usize, &DrawnEngram)> {
+        let copies = self.copies.iter().zip(&self.outgoing);
+        copies.filter_map(|(copy, drawn)| {
+            let copy = (*copy)?;
+            let engram = &self.plan.blocks[copy.block].name;
+            Some((engram.as_str(), copy.index as usize, drawn))
+        })
+    }
+
     /// What the Multiplier box, else the formula in `slot`, gives the property `field` of the Engram
     /// at `engram`.
     fn given(&self, engram: usize, field: &str, slot: Option<usize>) -> Option<Value<'_>> {

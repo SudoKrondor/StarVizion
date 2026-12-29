@@ -352,6 +352,23 @@ pub fn extent<'a>(
     each.reduce(Rect::union)
 }
 
+/// Where `drawn` is in a window of `size`, in its points, also while it is hidden: its pivot, and the corners of a
+/// box around it that is turned and resized with it.
+pub fn boxed(drawn: &DrawnEngram, size: WindowSize) -> (Pos2, [Pos2; 4]) {
+    let half = Vec2::new(size.width(), size.height()) / 2.0;
+    let mut seen = drawn.clone();
+    seen.engram.look.shown = true;
+    let (pivot_at, _) = pivot_at(&seen, half);
+    let around_nothing = layer(&seen, Pos2::ZERO, half * 2.0);
+    let reach = around_nothing.map_or(Vec2::ZERO, |layer| reach(&layer, &seen.engram));
+    let turned = drawn_layer(&seen, half).and_then(|layer| layer.transform);
+    let (x, y) = turned.map_or((Vec2::X, Vec2::Y), |turned| (turned.x_axis, turned.y_axis));
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let corners =
+        corners.map(|(across, down)| pivot_at + x * (across * reach.x) + y * (down * reach.y));
+    (pivot_at, corners)
+}
+
 /// How large `engram` is drawn in a window of `size`, as its node has it; `None` if it is not shown.
 pub fn size_of(engram: &Engram, size: WindowSize) -> Option<Vec2> {
     let window = Vec2::new(size.width(), size.height());
@@ -1038,6 +1055,23 @@ mod tests {
         let mut hidden = circle(10.0);
         hidden.look.shown = false;
         assert_eq!(extent([&stored(hidden)].into_iter(), size), None);
+    }
+
+    #[test]
+    fn a_box_is_turned_with_its_drawing_and_there_while_that_is_hidden() {
+        let mut bar = engram("Bar", Rgba::WHITE);
+        set(&mut bar, "Width", 100.0);
+        set(&mut bar, "Height", 10.0);
+        bar.look.shown = false;
+        let mut drawn = placed(bar, at(20.0, 0.0));
+        drawn.place.rotation = 90.0;
+        drawn.offset = [0.0, 30.0];
+        let (pivot, corners) = boxed(&drawn, window().size);
+        let centre = Pos2::new(window().size.width(), window().size.height()) / 2.0;
+        assert_eq!(pivot, centre + Vec2::new(20.0, 30.0));
+        let around = Rect::from_points(&corners);
+        assert!((around.width() - 10.0).abs() < 0.01, "{around:?}");
+        assert!((around.height() - 100.0).abs() < 0.01, "{around:?}");
     }
 
     #[test]

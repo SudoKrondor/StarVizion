@@ -1,17 +1,22 @@
 //! The preview of a Synapse's editor (Refactor 25a): what that Synapse gives now, evaluated and
 //! painted by the code of the Vizlet's window, in a window of the size set here. It runs apart from
 //! the Vizlet, so it also shows a Synapse of a Vizlet that is off, or one that no layer shows.
+//! Place buttons (D101) shows the rest of the Vizlet behind it; what is dragged there is in `place_buttons.rs`.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{
-    self, Button, ColorImage, Id, Rect, Sense, StrokeKind, TextureHandle, TextureOptions, Ui,
-    UiBuilder, Vec2, vec2,
+    self, Button, ColorImage, Id, LayerId, Painter, Rect, Response, Sense, StrokeKind,
+    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, vec2,
 };
-use starvizion_model::{Library, NodeId, Vizlet, WindowSize};
+use starvizion_model::{Library, NodeId, NodeKind, Vizlet, WindowSize, Wire};
 
+use super::buttons_tab::{self, Asked, ButtonsTab};
 use super::engram_editor::{Fitted, MARGIN, MOST_ENLARGED, centre_cross, paint_part, say_scale};
+use super::place_buttons::{self, Placing};
+use super::synapse_at;
 use crate::fonts::SystemFonts;
+use crate::many_buttons;
 use crate::number_box::{self, Numbers};
 use crate::off_screen::{self, OffScreen};
 use crate::runtime::Runtime;
@@ -22,17 +27,27 @@ use crate::vizlet_picture::{self, Picture};
 /// The preview of one Synapse.
 #[derive(Default)]
 pub struct Preview {
-    /// It has a `Runtime` of its own, so `smooth()` and the effects here do not touch the window's.
-    runtime: Runtime,
-    /// The Vizlet as it is previewed, its window as large as set here.
-    vizlet: Option<Vizlet>,
-    /// What that was made from.
-    made_from: Option<MadeFrom>,
+    /// What the Synapse draws.
+    drawing: Run,
+    /// The rest of the Vizlet, behind the buttons while they are placed.
+    behind: Run,
+    placing: Placing,
     /// The size set here; `None` while it is the Vizlet's own.
     size: Option<WindowSize>,
     view: View,
     /// How much of the window Close up showed last.
     close_up: Vec2,
+}
+
+/// A Vizlet run for the preview.
+#[derive(Default)]
+struct Run {
+    /// It has a `Runtime` of its own, so `smooth()` and the effects here do not touch the window's.
+    runtime: Runtime,
+    /// The Vizlet as it is previewed.
+    vizlet: Option<Vizlet>,
+    /// What that was made from.
+    made_from: Option<MadeFrom>,
     softened: Softened,
 }
 
@@ -42,7 +57,7 @@ pub(super) struct Softened {
     /// `None` if there is nothing to draw it with.
     off_screen: Option<OffScreen>,
     /// What was asked for last.
-    asked: Option<Asked>,
+    asked: Option<AskedFor>,
     /// Gives the image of that; `None` once it is here. The next one is asked for only then, so they never
     /// queue up.
     coming: Option<Receiver<Option<ColorImage>>>,
@@ -53,7 +68,7 @@ pub(super) struct Softened {
 }
 
 #[derive(PartialEq)]
-struct Asked {
+struct AskedFor {
     picture: Picture,
     view: off_screen::View,
     /// Whether the installed fonts were found: before that a Text is in the bundled one.
@@ -78,7 +93,7 @@ impl Softened {
         fonts_found: bool,
     ) -> Option<&TextureHandle> {
         self.take_in(context);
-        let same = |asked: &Asked| {
+        let same = |asked: &AskedFor| {
             asked.picture == *picture && asked.view == view && asked.fonts_found == fonts_found
         };
         if self.can_draw() && self.coming.is_none() && !self.asked.as_ref().is_some_and(same) {
@@ -137,7 +152,7 @@ impl Softened {
         };
         off_screen.draw(picture.clone(), view, Box::new(then));
         self.coming = Some(coming);
-        self.asked = Some(Asked {
+        self.asked = Some(AskedFor {
             picture: picture.clone(),
             view,
             fonts_found,
@@ -169,6 +184,8 @@ enum View {
     Window,
     /// Only the drawing, wherever it is in the window.
     CloseUp,
+    /// The whole Vizlet, on which the buttons are dragged to their places (D101).
+    Place,
 }
 
 /// The sizes the W and H boxes take, as in the mockup.
@@ -180,14 +197,112 @@ const AROUND_MORE: f32 = 30.0;
 /// What the preview says of a picture whose soft effects it cannot show.
 const LEFT_OUT: &str =
     "Glows, blur and soft edges cannot be drawn here, only in the Vizlet's window";
+/// What it says while the buttons are placed and another Synapse takes the drawing on.
+const CHANGED_LATER: &str =
+    "A Synapse after this one may move or change the buttons, which does not show here";
+/// How much of what is behind the buttons is covered while they are placed.
+const DIMMED: f32 = 0.6;
+/// What Place buttons paints on, the lowest first: the image of a picture with soft effects, or that picture.
+// WHY: a picture is on a layer of its own above all that its `Ui` paints, so the rest needs one too. egui keeps them in
+// the order they are first made in, so all are made before any is painted on.
+const LAYERS: [&str; 6] = [
+    "behind image",
+    "behind",
+    "dim",
+    "buttons image",
+    "buttons",
+    "markers",
+];
 /// How much of its size Close up keeps from one frame to the next as the drawing gets smaller.
 const SHRINKS: f32 = 0.98;
+
+impl Run {
+    fn new(off_screen: Option<OffScreen>) -> Run {
+        Run {
+            softened: Softened::new(off_screen),
+            ..Run::default()
+        }
+    }
+
+    /// Brings it up to date, and asks for the next frame if it moves by itself. `previewed` gives the Vizlet to run,
+    /// asked for when what it is `made_from` changes; `draws` is the Synapse whose drawing it is, or all of the
+    /// Vizlet's. Returns how many Synapses were evaluated.
+    fn update(
+        &mut self,
+        context: &egui::Context,
+        (made_from, draws): (MadeFrom, Option<NodeId>),
+        previewed: impl FnOnce() -> Vizlet,
+        library: &Library,
+        readings: Readings,
+    ) -> u32 {
+        if self.made_from != Some(made_from) {
+            self.made_from = Some(made_from);
+            self.runtime.library_changed();
+            self.vizlet = None;
+        }
+        let vizlet = &*self.vizlet.get_or_insert_with(previewed);
+        let now = context.input(|input| input.time);
+        // WHY: egui may run the pass again; a second tick would hide a `rising()` from this frame.
+        let tick = context.current_pass_index() == 0;
+        let evaluated = match draws {
+            Some(node) => (self.runtime).preview((vizlet, node), library, readings, now, tick),
+            None => (self.runtime).preview_window(vizlet, library, readings, now, tick),
+        };
+        if self.runtime.ticks(readings.plugins) {
+            context.request_repaint();
+        }
+        evaluated
+    }
+
+    /// Runs it from the start again.
+    fn start_again(&mut self) {
+        self.runtime = Runtime::default();
+        self.made_from = None;
+    }
+
+    /// Paints the part `shown` of its picture where `fitted` puts it, known by `id`; `image_on` is where the image of
+    /// one with soft effects goes. Returns whether those are left out, as they cannot be drawn.
+    fn paint(
+        &mut self,
+        ui: &Ui,
+        (id, image_on): (Id, &Painter),
+        (shown, fitted): (Rect, Fitted),
+        fonts: &SystemFonts,
+    ) -> bool {
+        let Some(vizlet) = self.vizlet.as_ref().map(Vizlet::id) else {
+            return false;
+        };
+        let Some(picture) = self.runtime.picture(vizlet) else {
+            return false;
+        };
+        let mut image = None;
+        if picture.soft.is_empty() {
+            self.softened.clear();
+        } else {
+            let context = ui.ctx();
+            let view = view_of(context.pixels_per_point(), shown, fitted);
+            let fonts_found = fonts.families().is_some();
+            image = (self.softened).image(context, picture, view, fonts_found);
+        }
+        // WHY: with an image it is laid out all the same, only not seen: whether a line goes by, and that
+        // a font is still looked for, is found out here.
+        let onto = (id, image.is_none());
+        let goes_by = paint_part(ui, onto, (picture, shown), fitted, fonts);
+        if let Some(image) = image {
+            paint_image(image_on, image, fitted.on_screen);
+        }
+        let left_out = !picture.soft.is_empty() && !self.softened.can_draw();
+        self.runtime.lines_go_by(vizlet, goes_by);
+        left_out
+    }
+}
 
 impl Preview {
     /// One whose soft effects `off_screen` draws.
     pub fn new(off_screen: Option<OffScreen>) -> Preview {
         Preview {
-            softened: Softened::new(off_screen),
+            drawing: Run::new(off_screen.clone()),
+            behind: Run::new(off_screen),
             ..Preview::default()
         }
     }
@@ -202,74 +317,114 @@ impl Preview {
         library: &Library,
         (shown, readings): (&Runtime, Readings),
     ) -> u32 {
+        let has_buttons = || {
+            let synapse = synapse_at(&vizlet.graph, library, node);
+            synapse.is_some_and(many_buttons::is_picking)
+        };
+        if self.view == View::Place && !has_buttons() {
+            self.view = View::Window;
+        }
         let made_from = MadeFrom {
             revision: shown.revision(),
             node,
             size: self.size(vizlet.window.size),
         };
-        if self.made_from != Some(made_from) {
-            self.made_from = Some(made_from);
-            self.runtime.library_changed();
-            self.vizlet = None;
-        }
-        let previewed = self.vizlet.get_or_insert_with(|| {
+        let previewed = || {
             let mut previewed = vizlet.clone();
             previewed.window.size = made_from.size;
             // WHY: a capture window's solid colour is for OBS to take out.
             previewed.window.capture_window = false;
             previewed
-        });
-        let now = context.input(|input| input.time);
-        // WHY: egui may run the pass again; a second tick would hide a `rising()` from this frame.
-        let tick = context.current_pass_index() == 0;
-        let on = (&*previewed, node);
-        let evaluated = self.runtime.preview(on, library, readings, now, tick);
-        if self.runtime.ticks(readings.plugins) {
-            context.request_repaint();
+        };
+        let of = (made_from, Some(node));
+        let evaluated = (self.drawing).update(context, of, previewed, library, readings);
+        if self.view != View::Place {
+            self.behind.start_again();
+            return evaluated;
         }
-        evaluated
+        let without_it = || {
+            let mut rest = previewed();
+            let mut wires = vizlet.graph.wires().to_vec();
+            wires.retain(|wire| wire.from.node == node);
+            for wire in wires {
+                rest.graph.unplug(wire);
+            }
+            rest
+        };
+        let of = (made_from, None);
+        evaluated + (self.behind).update(context, of, without_it, library, readings)
     }
 
     pub fn runtime(&self) -> &Runtime {
-        &self.runtime
+        &self.drawing.runtime
     }
 
     /// For Try it, which plays and hides what is previewed.
     pub fn runtime_mut(&mut self) -> &mut Runtime {
-        &mut self.runtime
+        &mut self.drawing.runtime
     }
 
     /// Runs the preview from the start, as when its tab was opened.
     pub fn start_again(&mut self) {
-        self.runtime = Runtime::default();
-        self.made_from = None;
+        self.drawing.start_again();
+        self.behind.start_again();
     }
 
     /// The size of the window previewed; `own` is the Vizlet's.
     pub fn size(&self, own: WindowSize) -> WindowSize {
-        self.size.unwrap_or(own)
+        match self.view {
+            // WHY: the places are kept, so they are those in the Vizlet's own window.
+            View::Place => own,
+            View::Window | View::CloseUp => self.size.unwrap_or(own),
+        }
     }
 
-    /// PREVIEW, with its views and its size, then the picture. `own` is the Vizlet's size.
-    pub fn show(&mut self, ui: &mut Ui, id: Id, own: WindowSize, fonts: &SystemFonts) {
+    /// PREVIEW, with its views and its size, then the picture. `own` is the Vizlet's size. `buttons` is there while
+    /// the Synapse draws a copy for each of many buttons: BUTTONS, and what it shows. Returns what was asked for by
+    /// placing them.
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        own: WindowSize,
+        fonts: &SystemFonts,
+        buttons: Option<(&mut ButtonsTab, &buttons_tab::View)>,
+    ) -> Option<Asked> {
         ui.horizontal_wrapped(|ui| {
             ui.strong("PREVIEW");
             for (view, name) in [
                 (View::Window, "In the Vizlet window"),
                 (View::CloseUp, "Close up"),
+                (View::Place, "Place buttons"),
             ] {
+                if view == View::Place && buttons.is_none() {
+                    continue;
+                }
                 let button = Button::new(name).small().selected(self.view == view);
                 if ui.add(button).clicked() {
                     self.view = view;
                     self.close_up = Vec2::ZERO;
+                    // WHY: what this view shows is worked out as the next frame starts.
+                    ui.ctx().request_repaint();
                 }
             }
-            self.size_boxes(ui, id, own);
+            let has_a_size = self.view != View::Place;
+            ui.add_enabled_ui(has_a_size, |ui| self.size_boxes(ui, id, own));
         });
-        let (area, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let sense = match self.view {
+            View::Place => Sense::click_and_drag(),
+            View::Window | View::CloseUp => Sense::hover(),
+        };
+        let (area, response) = ui.allocate_exact_size(ui.available_size(), sense);
         let mut inside = ui.new_child(UiBuilder::new().max_rect(area));
         inside.set_clip_rect(area.intersect(ui.clip_rect()));
-        self.picture(&inside, id, area, fonts);
+        match buttons.filter(|_| self.view == View::Place) {
+            Some(buttons) => self.place(&inside, id, &response, fonts, buttons),
+            None => {
+                self.picture(&inside, id, area, fonts);
+                None
+            }
+        }
     }
 
     /// W and H of the window previewed. They are not the Vizlet's and are not saved.
@@ -284,10 +439,12 @@ impl Preview {
         for (side, name) in sides.iter_mut().zip(["W", "H"]) {
             ui.label(name);
             let (response, typed) = number_box::show(ui, side_id(id, name), side, &numbers, None);
-            response.on_hover_text("The size of the window here only. The Vizlet keeps its own.");
+            response
+                .on_hover_text("The size of the window here only. The Vizlet keeps its own.")
+                .on_disabled_hover_text("Buttons are placed in the Vizlet's own size");
             changed |= typed;
         }
-        if !changed {
+        if !changed || !ui.is_enabled() {
             return;
         }
         let [width, height] = sides.map(|side| side as f32);
@@ -299,57 +456,70 @@ impl Preview {
     }
 
     fn picture(&mut self, ui: &Ui, id: Id, area: Rect, fonts: &SystemFonts) {
-        let Some(vizlet) = &self.vizlet else {
+        let Some(vizlet) = &self.drawing.vizlet else {
             return;
         };
         let (vizlet, size) = (vizlet.id(), vizlet.window.size);
-        let window = Rect::from_min_size(egui::Pos2::ZERO, vec2(size.width(), size.height()));
-        let into = area.shrink(MARGIN);
+        let window = whole(size);
         let (shown, fitted) = match self.view {
-            View::Window => {
-                let fitted = Fitted::of(window.size(), into, MOST_ENLARGED);
-                let edge = ui.visuals().widgets.noninteractive.bg_stroke;
-                let back = theme::POSTER.back;
-                (ui.painter()).rect(fitted.on_screen, 0.0, back, edge, StrokeKind::Outside);
-                centre_cross(ui, fitted.on_screen.center());
-                (window, fitted)
-            }
+            View::Window | View::Place => (window, window_in(ui, window, area)),
             View::CloseUp => {
-                let drawn = vizlet_picture::extent(self.runtime.drawn(vizlet), size);
+                let drawn = vizlet_picture::extent(self.runtime().drawn(vizlet), size);
                 self.close_up(ui.ctx(), drawn.unwrap_or(window), area)
             }
         };
-        let mut left_out = false;
-        if let Some(picture) = self.runtime.picture(vizlet) {
-            let mut image = None;
-            if picture.soft.is_empty() {
-                self.softened.clear();
-            } else {
-                let context = ui.ctx();
-                let view = view_of(context.pixels_per_point(), shown, fitted);
-                let fonts_found = fonts.families().is_some();
-                image = (self.softened).image(context, picture, view, fonts_found);
-            }
-            // WHY: with an image it is laid out all the same, only not seen: whether a line goes by, and that
-            // a font is still looked for, is found out here.
-            let onto = (id.with("picture"), image.is_none());
-            let goes_by = paint_part(ui, onto, (picture, shown), fitted, fonts);
-            if let Some(image) = image {
-                paint_image(ui, image, fitted.on_screen);
-            }
-            left_out = !picture.soft.is_empty() && !self.softened.can_draw();
-            self.runtime.lines_go_by(vizlet, goes_by);
-        }
+        let onto = (id.with("picture"), ui.painter());
+        let left_out = (self.drawing).paint(ui, onto, (shown, fitted), fonts);
         say_scale(ui, area, fitted.scale);
         if left_out {
-            let at = area.left_bottom() + vec2(6.0, -4.0);
-            let (font, colour) = (
-                egui::TextStyle::Small.resolve(ui.style()),
-                ui.visuals().weak_text_color(),
-            );
-            let words = LEFT_OUT;
-            (ui.painter()).text(at, egui::Align2::LEFT_BOTTOM, words, font, colour);
+            say_under(ui, area, LEFT_OUT);
         }
+    }
+
+    /// The whole Vizlet, dimmed but for the buttons, which are placed there (D101).
+    fn place(
+        &mut self,
+        ui: &Ui,
+        id: Id,
+        response: &Response,
+        fonts: &SystemFonts,
+        (tab, view): (&mut ButtonsTab, &buttons_tab::View),
+    ) -> Option<Asked> {
+        let (Some(vizlet), Some(node)) = (&self.drawing.vizlet, self.drawing.made_from) else {
+            return None;
+        };
+        let (area, node) = (response.rect, node.node);
+        let window = whole(vizlet.window.size);
+        let goes_on = |wire: &Wire| {
+            let to = || vizlet.graph.node(wire.to.node).map(|node| &node.kind);
+            wire.from.node == node && matches!(to(), Some(NodeKind::Synapse(_)))
+        };
+        let is_changed_later = vizlet.graph.wires().iter().any(goes_on);
+        let vizlet = vizlet.id();
+        let fitted = window_in(ui, window, area);
+        // WHY: a drag goes by where the picture was as it started.
+        let fitted = self.placing.held().unwrap_or(fitted);
+        let [behind_image, behind, dim, image, buttons, markers_on] = LAYERS.map(|name| {
+            let id = layer_id(id, name);
+            (id, sublayer(ui, id))
+        });
+        let onto = (behind.0, &behind_image.1);
+        let mut left_out = (self.behind).paint(ui, onto, (window, fitted), fonts);
+        let cover = theme::POSTER.back.gamma_multiply(DIMMED);
+        dim.1.rect_filled(fitted.on_screen, 0.0, cover);
+        let onto = (buttons.0, &image.1);
+        left_out |= (self.drawing).paint(ui, onto, (window, fitted), fonts);
+        let copies = self.drawing.runtime.copies(vizlet, node);
+        let markers = place_buttons::markers(view, copies);
+        let on = (id, &markers_on.1);
+        let asked = (self.placing).show(ui, on, (response, fitted), &markers, (tab, view));
+        say_scale(ui, area, fitted.scale);
+        if is_changed_later {
+            say_under(ui, area, CHANGED_LATER);
+        } else if left_out {
+            say_under(ui, area, LEFT_OUT);
+        }
+        asked
     }
 
     /// The part of the window around `drawn` that fills `area`, and where it goes: `area`. It gets
@@ -370,6 +540,41 @@ impl Preview {
     }
 }
 
+/// All of a window of `size`.
+fn whole(size: WindowSize) -> Rect {
+    Rect::from_min_size(egui::Pos2::ZERO, vec2(size.width(), size.height()))
+}
+
+/// The empty `window`, fitted into `area`.
+fn window_in(ui: &Ui, window: Rect, area: Rect) -> Fitted {
+    let fitted = Fitted::of(window.size(), area.shrink(MARGIN), MOST_ENLARGED);
+    let edge = ui.visuals().widgets.noninteractive.bg_stroke;
+    let back = theme::POSTER.back;
+    (ui.painter()).rect(fitted.on_screen, 0.0, back, edge, StrokeKind::Outside);
+    centre_cross(ui, fitted.on_screen.center());
+    fitted
+}
+
+/// Paints on a layer of its own just above that of `ui`, known by `id`.
+fn sublayer(ui: &Ui, id: Id) -> Painter {
+    let layer = LayerId::new(ui.layer_id().order, id);
+    ui.ctx().set_sublayer(ui.layer_id(), layer);
+    ui.painter().clone().with_layer_id(layer)
+}
+
+/// The id of the layer called `name`, one of [`LAYERS`], in the editor `editor`.
+fn layer_id(editor: Id, name: &str) -> Id {
+    editor.with(("placing", name))
+}
+
+/// Says `words` at the bottom left of `area`.
+fn say_under(ui: &Ui, area: Rect, words: &str) {
+    let at = area.left_bottom() + vec2(6.0, -4.0);
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let colour = ui.visuals().weak_text_color();
+    (ui.painter()).text(at, egui::Align2::LEFT_BOTTOM, words, font, colour);
+}
+
 /// The part `shown` of a picture, as large as `fitted` puts it on a screen of so many pixels to a point.
 fn view_of(pixels_per_point: f32, shown: Rect, fitted: Fitted) -> off_screen::View {
     let size = fitted.on_screen.size() * pixels_per_point;
@@ -384,14 +589,12 @@ fn view_of(pixels_per_point: f32, shown: Rect, fitted: Fitted) -> off_screen::Vi
 }
 
 /// Paints `image` where the picture it is of would be, a pixel of it on one of the screen.
-fn paint_image(ui: &Ui, image: &TextureHandle, on_screen: Rect) {
-    let pixels_per_point = ui.ctx().pixels_per_point();
+fn paint_image(painter: &Painter, image: &TextureHandle, on_screen: Rect) {
+    let pixels_per_point = painter.ctx().pixels_per_point();
     let corner = (on_screen.min.to_vec2() * pixels_per_point).round() / pixels_per_point;
     let rect = Rect::from_min_size(corner.to_pos2(), image.size_vec2() / pixels_per_point);
     let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-    let painter = ui
-        .painter()
-        .with_clip_rect(on_screen.intersect(ui.clip_rect()));
+    let painter = painter.with_clip_rect(on_screen.intersect(painter.clip_rect()));
     painter.image(image.id(), rect, whole, egui::Color32::WHITE);
 }
 
@@ -403,6 +606,7 @@ pub fn side_id(editor: Id, name: &str) -> Id {
 #[cfg(test)]
 mod tests {
     use eframe::egui::{Color32, Context, Pos2, RawInput};
+    use starvizion_model::{Endpoint, GraphPosition, NeuroNode, Port};
 
     use super::*;
     use crate::off_screen::tests::{Asked as ToDraw, glowing, stand_in};
@@ -523,5 +727,84 @@ mod tests {
             let nothing = |shape: &egui::epaint::ClippedShape| shape.shape == egui::Shape::Noop;
             assert_eq!(output.shapes.iter().all(nothing), !seen);
         }
+    }
+
+    #[test]
+    fn behind_the_buttons_is_the_vizlet_without_them_and_it_runs_only_in_that_view() {
+        use super::super::buttons_tab::tests::Tab;
+        let tab = Tab::new();
+        let bench = &tab.pressing.bench;
+        let mut vizlet = bench.document.vizlet.clone();
+        let mut library = bench.library.clone();
+        let layer = NeuroNode::new("Everything");
+        let kind = NodeKind::NeuroNode(layer.id());
+        library.insert_neuronode(layer);
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        let layer = vizlet.graph.add_node(kind, at, &library).unwrap();
+        for from in [tab.pressing.synapse, tab.pressing.engram] {
+            let port = Port::Fixed;
+            let [from, to] = [from, layer].map(|node| Endpoint { node, port });
+            vizlet.graph.connect(from, to, &library).unwrap();
+        }
+        vizlet.graph.set_layers(vec![layer], &library).unwrap();
+        let readings = Readings {
+            signals: &bench.table,
+            plugins: crate::plugins::Plugins::none(),
+            tried: None,
+        };
+        let mut preview = Preview::default();
+        let context = Context::default();
+        let update = |preview: &mut Preview| {
+            let mut evaluated = 0;
+            let mut output = context.run_ui(RawInput::default(), |ui| {
+                let on = (&vizlet, tab.pressing.synapse);
+                let run = (&bench.runtime, readings);
+                evaluated = preview.update(ui.ctx(), on, &library, run);
+            });
+            output.textures_delta.clear();
+            evaluated
+        };
+        let layers = |run: &Run| {
+            let picture = run.runtime.picture(vizlet.id());
+            picture.map(|picture| picture.layers.len())
+        };
+        assert!(update(&mut preview) > 0);
+        assert_eq!(layers(&preview.behind), None, "not asked for yet");
+        let drawn = layers(&preview.drawing).unwrap();
+        assert!(drawn >= 12);
+
+        preview.view = View::Place;
+        update(&mut preview);
+        assert_eq!(
+            layers(&preview.behind),
+            Some(1),
+            "the Engram wired straight in"
+        );
+        assert_eq!(layers(&preview.drawing), Some(drawn));
+        assert_eq!(update(&mut preview), 0, "nothing changes, so nothing runs");
+
+        preview.view = View::Window;
+        update(&mut preview);
+        assert_eq!(layers(&preview.behind), None);
+    }
+
+    #[test]
+    fn the_buttons_lie_over_what_is_dimmed_and_that_over_the_rest_of_the_vizlet() {
+        use super::super::buttons_tab::tests::Tab;
+        let mut tab = Tab::new();
+        tab.click_text("Place buttons");
+        for _ in 0..2 {
+            tab.frame(Vec::new(), egui::Modifiers::NONE);
+        }
+        let context = &tab.pressing.bench.context;
+        let order: Vec<Id> = context.memory(|memory| {
+            let layers = memory.layer_ids();
+            layers.map(|layer| layer.id).collect()
+        });
+        let expected = LAYERS.map(|name| layer_id(tab.id(), name));
+        let ours: Vec<Id> = (order.into_iter())
+            .filter(|id| expected.contains(id))
+            .collect();
+        assert_eq!(ours, expected);
     }
 }

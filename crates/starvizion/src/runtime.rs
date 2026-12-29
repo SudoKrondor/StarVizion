@@ -161,6 +161,21 @@ impl Runtime {
         evaluations
     }
 
+    /// As [`Runtime::preview`], for all that the window of `vizlet` draws, whose graph need not be the one in the
+    /// library either.
+    pub fn preview_window(
+        &mut self,
+        vizlet: &Vizlet,
+        library: &Library,
+        readings: Readings,
+        now: f64,
+        tick: bool,
+    ) -> u32 {
+        let evaluations = self.run((vizlet, Draws::Layers), library, readings, now, tick);
+        self.stale = false;
+        evaluations
+    }
+
     /// Builds the program of `vizlet` again if it has to be, and runs it.
     fn run(
         &mut self,
@@ -257,6 +272,15 @@ impl Runtime {
             let layers = program.layers.iter();
             layers.map(|layer| layer.engram(&program.steps))
         })
+    }
+
+    /// The copies the Synapse at `node` in the Vizlet `id` draws, as of the last update ([`Step::copies`]).
+    pub fn copies(
+        &self,
+        id: VizletId,
+        node: NodeId,
+    ) -> impl Iterator<Item = (&str, usize, &DrawnEngram)> {
+        self.step(id, node).into_iter().flat_map(Step::copies)
     }
 
     /// Why a line of the Multiplier box of the Synapse at `node` in the Vizlet `id` failed at the

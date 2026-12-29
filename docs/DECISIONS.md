@@ -3281,7 +3281,7 @@ In code: `crates/starvizion/src/many_buttons.rs`, `arrangement.rs`, `when_presse
 ## D101. Each button its own place and Engram
 
 *Krondor, 2026-12-28: users want to put each button wherever they want on the Vizlet, and may show some as a capsule, some as a triangle or anything else. Krondor approved the plan with its four
-picks (marked). The rest is **(ours)**, for Alan and Krondor to change. Part 1, the list, is built in Refactor slice 40b; part 2, dragging them in a picture, is not.*
+picks (marked), and on the same day that of part 2 with its three. The rest is **(ours)**, for Alan and Krondor to change. Built in Refactor slice 40b: part 1, the list, and part 2, dragging them in a picture.*
 
 **BUTTONS is a tab in a Synapse's editor,** beside STARCALC and ALL FORMULAS, while the Synapse draws a copy for each button ([D100](#d100-one-look-for-many-buttons)). It has a line for each:
 its lamp, its name, its Engram, X, Y and its angle.
@@ -3319,4 +3319,19 @@ In Fit the lists are parts of half the window: `OffsetX = VizletWidth / 2 * pick
 - **A line the user typed is never written over.** An `OffsetX`, `OffsetY` or `Rotation` of the user's shows as "in the box" with the reason. An Engram whose block has lines of the user's keeps
   at least one button: the move of its last one is refused.
 
-In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `each_button.rs` changes them, `graph_editor/buttons_tab.rs` is the tab; `show_on` in `when_pressed.rs`.
+**Place buttons** (*part 2, 2026-12-28*) is a third view of PREVIEW in that editor, while the Synapse draws a copy for each button. It is the whole Vizlet, with all but this Synapse's drawing dimmed
+behind it, and the buttons on top.
+
+- **A button is dragged to its place,** by whole pixels, in Fit too. A picked one takes all the picked ones along; one that is not picked is picked and goes alone. A click picks as in BUTTONS, and what is
+  picked is the same in both. One drag is one Undo.
+- **The middle of a button stops at the window's edge** (*Krondor*), so none gets lost; with several, all stop as the first gets there. X and Y in BUTTONS go further.
+- **Each has a thin box around it,** also while it is hidden, as Appear leaves it when released, so it can still be dragged. The box of a picked one is thick.
+- **The button pressed on the device, or held in TRY IT,** has a second box around it, with its name.
+- **A handle turns the one picked,** when it is the only one, by whole degrees, and with Shift in steps of 15°. With several picked there is none: the Angle box in BUTTONS sets one angle for all.
+- **It has the Vizlet's own size** (*Krondor*), so W and H are grey there: the places are kept.
+- **If a Synapse after this one moves or changes the drawing,** the buttons show where this Synapse puts them (*Krondor*), as In the Vizlet window does, and a line says so.
+- **What the user typed** is not dragged over: such a button stays, and says why on hover.
+- **The rest of the Vizlet runs only in this view,** apart from the Vizlet's window, and not while nothing changes.
+
+In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `each_button.rs` changes them, `graph_editor/buttons_tab.rs` is the tab; `show_on` in `when_pressed.rs`. Place buttons is
+`graph_editor/place_buttons.rs`, in the preview of `graph_editor/synapse_preview.rs`.

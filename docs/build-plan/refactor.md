@@ -268,10 +268,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/each_button.rs` | `read`, `change`, `set_units`: the place, the angle and the Engram of each button, without a window | 40b |
 | `crates/starvizion/src/graph_editor/buttons_tab.rs` | BUTTONS in a Synapse's editor: `ButtonsTab`, `View`, `Asked` | 40b |
 | `crates/starvizion/src/when_pressed.rs` | `show_on`: what the effects need on an Engram that gets its first button | 40b |
+| `crates/starvizion/src/graph_editor/place_buttons.rs` | `Marker`, `Placing`: Place buttons in the preview, the box of each button, dragging it, and the handle that turns it | 40b |
+| `crates/starvizion/src/graph_editor/synapse_preview.rs` | `Run`: a Vizlet run for the preview; a second one is the Vizlet behind the buttons, without this Synapse's drawing | 40b |
+| `crates/starvizion/src/runtime.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `Runtime::preview_window`; `copies`: which copy is which button's; `boxed`: the box around a drawing, also a hidden one | 40b |
 
 ## Open questions
 
-**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b, 40a and part 1 of 40b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b, 40a and 40b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
 
 **On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
 
@@ -323,6 +326,23 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 40b part 2 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the view was looked at in a picture
+  a test drew.
+  - Decided: [D101](../DECISIONS.md#d101-each-button-its-own-place-and-engram), under "Place buttons", with Krondor's three picks marked. `ui-layout.md` and `signals-and-synapses.md` follow it. No new
+    dependency; StarCalc, the database, the Vizlet windows and `starvizion-provider-api` are not changed.
+  - By tests: a button dragged alone and several together, the edge, the handle with and without Shift, a hidden button, the user's lines, the button held in TRY IT, and the line about a later
+    Synapse (`place_buttons.rs`); what is behind the buttons, that it runs only in this view and not while nothing changes, and what lies over what (`synapse_preview.rs`); one Undo for a drag, Redo
+    and a restart (`app.rs`). No test was removed or changed.
+  - **Found:** egui keeps layers in the order they are first made in, and the picture behind is there a frame later than the view. So all the layers of the view are made before any is painted on.
+  - **Not covered by a test:** glows behind the buttons and on them, which are drawn off screen.
+  - **Next is 19,** the last slice of round 13 that waits for nobody: 22c waits for Alan's answers.
+  - **To check by hand** (Krondor), beside what part 1 and 40a have open below:
+    - a real stick with its axes on the same Vizlet: Edit, Place buttons, press a button and drag the one that is marked, until all are where they are on the stick. Compare with the Vizlet's window.
+    - several picked with Ctrl, in the picture and in BUTTONS; then the handle, with and without Shift.
+    - whether what is behind is dimmed enough, and the boxes are not in the way, in a light theme too.
+    - with a Glia that glows on the buttons, and on what is behind them.
+    - with Appear on, that a released button can be found.
 
 - 2026-12-28, slice 40b part 1 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the tab was looked at in a picture
   a test drew.
@@ -2771,7 +2791,7 @@ No new dependency, no change to `starvizion-provider-api`.
 4. **Wires:** one while the group is folded, single ones when it is open.
 5. **Turning with the ring** is on at the start, unless the Engram is as wide as it is tall. A Kinesis is added if there is none.
 
-#### 40b. Each button its own place and shape: part 1 **built** 2026-12-28, to be checked by hand; part 2 is **next** ([D101](../DECISIONS.md#d101-each-button-its-own-place-and-engram))
+#### 40b. Each button its own place and shape: **built** 2026-12-28, both parts, to be checked by hand ([D101](../DECISIONS.md#d101-each-button-its-own-place-and-engram))
 
 *Krondor, 2026-12-28: users want to put each button wherever they want on the Vizlet, and may show some as a capsule, some as a triangle or anything else. How it is solved is **(ours)**.*
 
@@ -2794,7 +2814,7 @@ No new dependency, no change to `starvizion-provider-api`.
 - **Arrange** for the picked ones, and the Fit or Pixels switch for all.
 - **A block for each Engram** in the Multiplier box, with a list of places and angles.
 
-**Part 2. The picture: next**
+**Part 2. The picture: built** 2026-12-28, to be checked by hand
 
 - **"Place buttons",** a third view of PREVIEW: the whole Vizlet, with everything but this Synapse's drawing dimmed behind it.
 - **Dragging** one button, or all the picked ones together, to their place.
@@ -2807,7 +2827,7 @@ No new dependency, no change to `starvizion-provider-api`.
 | Fit and Pixels | `Units` in `crates/model/src/kinesis.rs`; `VizletWidth` and `VizletHeight` |
 | The lamp | TRY IT's value, or else the device's: `try_it.rs`, `signal_table.rs` |
 | Built in part 1 | `button_blocks.rs`, `each_button.rs`, `graph_editor/buttons_tab.rs` |
-| The Vizlet behind the buttons, in part 2 | a `Runtime` run without this Synapse's drawing: to build |
+| Built in part 2 | `graph_editor/place_buttons.rs`; the Vizlet behind the buttons is a second `Run` in `graph_editor/synapse_preview.rs`, without the wires out of this Synapse |
 
 **Answered by Krondor, 2026-12-28: 1A 2A 3A 4A**
 
@@ -2815,6 +2835,12 @@ No new dependency, no change to `starvizion-provider-api`.
 2. **Fit or Pixels** is one switch for all the buttons, and starts in Pixels.
 3. **One button is turned, not sized:** a size for each would override Grow, and a duplicated Engram gives another size.
 4. **WHEN PRESSED is the same for every Engram.** In Synapse switches, or a line typed in a block, can make one differ.
+
+**Answered by Krondor for part 2, 2026-12-28: 1A 2A 3A**
+
+1. **A later Synapse that moves the drawing:** the buttons show where this Synapse puts them, and a line says so.
+2. **W and H** are grey in this view, which has the Vizlet's own size.
+3. **The middle of a dragged button stops at the window's edge.** The boxes in BUTTONS go further.
 
 ### Stage D. Library and start screen
 

@@ -118,6 +118,11 @@ impl SynapseText {
         (edits, change)
     }
 
+    /// BUTTONS, whose picked buttons are those of Place buttons too.
+    pub(super) fn buttons(&mut self) -> &mut ButtonsTab {
+        &mut self.buttons
+    }
+
     /// The tabs; BUTTONS only while each button has a copy.
     fn tabs(&mut self, ui: &mut Ui, has_buttons: bool) {
         ui.horizontal(|ui| {

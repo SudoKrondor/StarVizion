@@ -32,6 +32,7 @@ pub mod graph_place;
 mod kinesis_node;
 mod list_drag;
 mod node_resize;
+pub mod place_buttons;
 pub mod plugin_node;
 pub mod point_handles;
 mod second_one;
