@@ -4,9 +4,9 @@
 use std::num::NonZeroU16;
 
 use starvizion_model::{
-    DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, GraphError, GraphPosition, Kinesis,
-    Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType, PluginNode, Port,
-    Preset, Rgba, Section, SignalKind, Synapse, ValueType, Wire, button_group,
+    DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, GraphError, GraphPosition,
+    GraphSize, Kinesis, Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType,
+    PluginNode, Port, Preset, Rgba, Section, SignalKind, Synapse, ValueType, Wire, button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -558,6 +558,28 @@ fn removing_a_pins_wires_takes_every_wire_at_that_pin_and_no_other() {
     assert_eq!(bench.graph.wires().len(), 1);
     assert_eq!(bench.graph.wires()[0].to, pin(tint, input));
     assert!(!bench.graph.remove_pin_wires(tint_id, Port::Fixed));
+}
+
+#[test]
+fn a_node_takes_over_the_size_and_folds_of_another() {
+    let mut bench = Bench::new();
+    let (one, other) = (bench.engram("One"), bench.engram("Other"));
+    let size = GraphSize {
+        width: Some(420.0),
+        ..GraphSize::default()
+    };
+    bench.graph.resize_node(one, size).unwrap();
+    bench.graph.toggle_section(one, Section::Look).unwrap();
+    let folds = |graph: &Graph, id| graph.node(id).unwrap().folded.clone();
+    assert_ne!(folds(&bench.graph, one), folds(&bench.graph, other));
+
+    bench.graph.show_like(other, one).unwrap();
+    assert_eq!(folds(&bench.graph, one), folds(&bench.graph, other));
+    assert_eq!(bench.graph.node(other).unwrap().size, size);
+    let gone = bench.engram("Gone");
+    bench.graph.remove_node(gone).unwrap();
+    assert!(bench.graph.show_like(gone, one).is_err());
+    assert!(bench.graph.show_like(one, gone).is_err());
 }
 
 fn plugin_socket(node: NodeId) -> Endpoint {

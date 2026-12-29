@@ -53,11 +53,11 @@ NeuroNode ──► Vizlet
 
 | Property row | Axis, or a number | Button, or on/off | Text | Colour |
 |---|---|---|---|---|
-| Number | the value | 1 when on, 0 when off | refused | refused |
+| Number | the value | one of two values, Released and Pressed | refused | refused |
 | On/off | on above 0 | as it is | refused | refused |
 | Text | two decimals | the word on or off | as it is | refused |
-| Colour | blends: own colour at −1, picked colour at 1 | own colour off, picked colour on | refused | used as it is |
-| Picked from a list | refused | two pickers, Off = and On = | refused | refused |
+| Colour | blends: own colour at −1, picked colour at 1 | one of two colours, Released and Pressed | refused | used as it is |
+| Picked from a list | refused | two pickers, Released and Pressed | refused | refused |
 
   *Built 2026-12-26, Refactor slice 7b ([D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)):* the
   button's formula is `Fire ? Dashed : Solid`, and the two pickers are on a line under the row. The five settings picked from
@@ -305,18 +305,22 @@ no input pins. A Synapse is where it is moved and changed:
   dropped on a row with only such a plain value takes its place.
 - **Signals on a row.** The first Signal gives the row its formula, by the table below. Every further Signal, of any type,
   is listed under it and changes nothing until the formula uses it. Example: Rotation with two axes,
-  `deg(atan2(StickY, StickX))`. × takes one Signal off.
+  `deg(atan2(StickY, StickX))`. × takes one Signal off. Dropped on the name of a Signal of the same type, a Signal takes that one's place
+  on every row of the Synapse, and the formulas stay (*slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*).
 
 | Row | An axis or a number | A button | Text | A colour |
 |---|---|---|---|---|
-| Number | the value | 0 or 1 | refused | refused |
+| Number | the value | its Released and its Pressed value, `Fire ? 1 : glia.OuterGlow` | refused | refused |
 | Rotation | up to 90° either way from the Kinesis's, `kinesis.Rotation + Yaw * 90` | 90° from it while pressed | refused | refused |
 | Angle, bend or offset | either way from the node's value, `engram.StartAngle + Yaw * 90` | that far while pressed | refused | refused |
-| Size | from nothing to the size on the node, `(Throttle + 1) / 2 * 100` | twice the size while pressed, `Fire ? 200 : engram.Width` | refused | refused |
+| Size | from nothing to the size on the node, `(Throttle + 1) / 2 * 100` | the same, `Fire ? 200 : engram.Width` | refused | refused |
 | On/off | on above 0 | on while pressed | refused | refused |
-| Colour | from the Engram's colour (−1) to the picked one (1) | the picked colour while pressed | refused | the colour |
+| Colour | from the Engram's colour (−1) to the picked one (1) | its Released and its Pressed colour | refused | the colour |
 | Text, Canvas | the number with two decimals | "on" or "off" | the text | refused |
 
+- **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a button switches a number, a colour or an option between two values, each with a box
+  under the row. Released is the value on the node, in grey, until another is set; a × goes back to it. Pressed starts at something that shows. A
+  percentage or an alpha that is full on its node starts at 35% released and 100% pressed.
 - **Rows in degrees or pixels** (*2026-12-28, [D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*): how far the
   Signal goes has a box on the row, which writes it into the formula. Rotation also has a round button that turns the other way. For a
   steering wheel of 900° in all, set 450.

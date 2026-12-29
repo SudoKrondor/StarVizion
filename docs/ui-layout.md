@@ -355,6 +355,9 @@ The text below describes what slice 3 built; where it differs, the list above ho
   Right-clicking a pin, or clicking a wire twice, takes wires off.
 - **Selecting.** A click selects a node and outlines it in orange; a click on empty graph space clears it.
   Shift+click or a Shift+drag box selects several.
+- **Duplicate** (*built 2026-12-28, Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**.** Ctrl+D copies the selected nodes. A right-click on a node has
+  Duplicate too, and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
+  in the same way, and is selected if it is the only one. A copied Synapse draws at once, 20 pixels to the right and down of the original.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
   NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final once StarVizion closes ([Undo](#undo-and-redo) brings a Vizlet back until then); the
@@ -418,7 +421,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   [D66](DECISIONS.md#d66-the-in-synapse-switch-and-the-synapse-properties-box)*)**.** Every property has a small switch at the
   end of its row, in a column with that heading; Visible has its beside it. Settings picked from a list have one since slice 7b
   (2026-12-26): Outline alignment, Outline style, End caps, Lines align and Lines grow, and since slice 24 a Grid's Style and Size. A button on such a row in a Synapse
-  gets the pickers Off = and On = on a line under it.
+  gets the pickers Released and Pressed on a line under it.
 
 ### A Synapse's Node
 
@@ -432,13 +435,19 @@ The text below describes what slice 3 built; where it differs, the list above ho
   ([which, and what a Signal does there](signals-and-synapses.md#engrams-and-property-rows)). A row has its hole, its name
   (on Position X and Y a button that inverts, on Rotation one that turns the other way, on Fill colour the colour), "New Square only" when it does not change every Engram,
   its first Signal, and at the right Fit / Pixels on Position X and Y and ƒ, which opens the formula. ƒ is red while the formula has
-  an error. A colour row with a Signal has the picked colour before ƒ, and one in degrees or
+  an error. A colour row with an axis has the picked colour before ƒ, and one in degrees or
   pixels a box for how far the Signal goes (*[D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*), which a node
   too narrow for it leaves out.
+- **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a number, colour or list row that a button
+  drives has two boxes on a line under it, or on two lines on a narrow node: number boxes with the unit, colour boxes or pickers. A value that follows the node
+  is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y
+  swaps the two. Rotation, angles, bends and offsets keep their one box for how far the button goes.
 - **Vizlet Width and Vizlet Height** (*built 2026-12-25, Refactor slice 6*) are the first two rows, also without an Engram and with
   "Filled only" on: the size now, and "used by Rotation, Glow" or "not used". The number is dragged onto an empty row, or its
   name typed in a formula. Nothing plugs into them. Selected Node has them under VIZLET SIZE.
 - **Several Signals:** each further one has a line of its own under the row, with its hole and its ×.
+- **Another Signal in its place** (*Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**:** a Signal of the same type dropped on the name of
+  one, which gets a frame while it is dragged over, replaces it on every row of the Synapse, and the formula stays.
 - **Nothing on the row:** the value from the Engram's node, in grey; several different ones with commas between. A row of the
   Kinesis or the Glia has the box of its node: a number box, the Glia's colour box, or the four buttons of Slide from. Changed
   there, the value counts in this Synapse only (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*):

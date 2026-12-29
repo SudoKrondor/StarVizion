@@ -527,6 +527,51 @@ mod tests {
         plugged
     }
 
+    #[test]
+    fn a_button_on_opacity_has_a_released_and_a_pressed_box_and_a_way_back_to_the_glia() {
+        let mut plugged = Plugged::new();
+        plugged.change_first();
+        let stick = plugged.bench.stick_node();
+        let one = std::num::NonZeroU16::MIN;
+        let from = Endpoint {
+            node: stick,
+            port: Port::Signal(starvizion_model::SignalKind::Button, one),
+        };
+        let graph = &mut plugged.bench.document.vizlet.graph;
+        let on = (plugged.synapse, FIELD);
+        synapse_rows::plug_row(graph, &mut plugged.bench.library, on, from, "Fire").unwrap();
+        for _ in 0..3 {
+            plugged.bench.frame(Vec::new());
+        }
+        let vizlet = plugged.bench.document.vizlet.id();
+        let on_row = |what: &str| Id::unique((what, vizlet, plugged.synapse, FIELD));
+        let boxes = ["row_released", "row_pressed", "row_released_back"].map(on_row);
+        let [released, pressed, back] = boxes;
+        let formula = |plugged: &Plugged| plugged.row(FIELD).unwrap().formula.unwrap();
+        assert_eq!(formula(&plugged), "Fire ? 1 : glia.Opacity");
+        let is_drawn = |plugged: &Plugged, id| plugged.bench.context.read_response(id).is_some();
+        assert!(!is_drawn(&plugged, back), "it follows the Glia already");
+        assert_eq!(plugged.at(released).y, plugged.at(pressed).y, "on one line");
+
+        for (id, typed, expected) in [
+            (released, "20", "Fire ? 1 : 0.2"),
+            (pressed, "90", "Fire ? 0.9 : 0.2"),
+        ] {
+            plugged.click(id);
+            plugged.bench.type_text(typed);
+            plugged.bench.press(Key::Enter);
+            for _ in 0..3 {
+                plugged.bench.frame(Vec::new());
+            }
+            assert_eq!(formula(&plugged), expected);
+            assert!(!plugged.row(FIELD).unwrap().typed);
+        }
+
+        plugged.click(back);
+        assert_eq!(formula(&plugged), "Fire ? 0.9 : glia.Opacity");
+        assert_eq!(plugged.glia(plugged.first).opacity, 0.3, "it keeps its own");
+    }
+
     /// The places of the first Glia's stops between the ends, in the order they were added.
     fn middle_stops(plugged: &Plugged) -> Vec<f64> {
         let stops = plugged.glia(plugged.first).gradient;

@@ -347,6 +347,12 @@ pub fn numbers(field: &str, units: Option<Units>) -> Numbers {
     }
 }
 
+/// The unit after an effect's value, "s" or "px"; "" for what has none.
+pub fn effect_unit(field: &str) -> &'static str {
+    let line = EFFECT_LINES.iter().find(|line| line.0 == field);
+    line.map_or("", |line| line.2)
+}
+
 /// What the line of the Kinesis property `field` is called: "Fade in", "Position X".
 pub fn label(field: &str) -> String {
     match EFFECT_LINES.iter().find(|line| line.0 == field) {

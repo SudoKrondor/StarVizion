@@ -1696,7 +1696,7 @@ one value in two places. Built in slice 17a.
 - **Vizlet Width and Vizlet Height** are always the first two property rows.
 - A property row can take several Signals, each with its own ×. With one Signal it works as it does today.
 - Settings picked from a list have the switch too, and formulas name the option without quotation marks:
-  `OutlineStyle = Fire ? Dashed : Solid`. A button there gets two pickers, Off = and On =. The choice of shape itself
+  `OutlineStyle = Fire ? Dashed : Solid`. A button there gets two pickers, Off = and On = (called Released and Pressed since [D98](#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)). The choice of shape itself
   has no switch.
 - An unwired property row of a Kinesis or a Glia has the same number box as the node: one value in two places.
 - A property row belongs to the Engrams whose switch is on.
@@ -1751,7 +1751,7 @@ Alan to change*)
   OutlineStyle; write Solid, Dashed or Dotted". It is in Problems, and the Engram keeps its own option.
 - **A text that is none of them,** from a text Signal for example, fails when it runs. The Engram keeps the last good option,
   or its own, and Problems lists it.
-- **A button on a list row** gets the formula `Fire ? Dashed : Solid`, and the two pickers Off = and On = on a line of their own
+- **A button on a list row** gets the formula `Fire ? Dashed : Solid`, and the two pickers Off = and On = (Released and Pressed since [D98](#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)) on a line of their own
   under the row, as in the mockup. Off starts on the option of the first Engram the row changes, On on the first other one.
   The pickers are kept in the formula, as a colour row's picked colour is, so a formula typed in that form shows them too.
   × moves them to the next button; with no button left, the formula goes. An axis, a text or a colour is refused as the first
@@ -3084,7 +3084,7 @@ the rows of sizes and angles. How it is solved is ours, for Alan and Krondor to 
   ([D93](#d93-spin-adds-up-over-time)).
 
 **Not changed:** the points of a Line or a Path, the shadow's offset, Position in Pixels, the Kinesis's effects, and counts such as Sides still
-get the Signal's own value.
+get the Signal's own value. *Since slice 39a* a button switches these, and the sizes above, between two values: [D98](#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value).
 
 In code: `crates/starvizion/src/signal_reach.rs`. The database is not changed.
 
@@ -3099,3 +3099,72 @@ In code: `crates/starvizion/src/signal_reach.rs`. The database is not changed.
   Set Angle to 0 to have it point right again. The database is not changed.
 - **The Shape list on an Engram is sorted by name,** the familiar names among the shapes. The tiles of the Engram editor keep their groups, and the
   Library its order.
+
+## D97. A node can be duplicated, and a Signal dropped on another takes its place
+
+*Krondor, 2026-12-28, for a stick with two dozen buttons: an Engram could not be duplicated, so each had to be set up again. How it works is
+**(ours)**, for Alan and Krondor to change, but for the two points marked as Krondor's. Built in Refactor slice 38.*
+
+**Duplicate** is for an Engram, a Synapse, a Kinesis, a Glia and a plugin's node: Ctrl+D, a right-click on the node, or the button in Selected Node.
+
+- **The copy is its own** ([D44](#d44-nothing-is-shared-live-between-vizlets)): the same settings, formulas, In Synapse switches, size and folds, with a numbered name.
+- **What goes into the original goes into the copy.** Nodes duplicated together are wired to one another as their originals are.
+- **A copied Synapse draws at once:** its drawing goes where the original's goes, just in front of it. A copied Engram, Kinesis, Glia or plugin's node
+  by itself is plugged in nowhere.
+- **It draws 20 pixels to the right and down** (*Krondor*), so that both can be seen, or the other way at the edge of the Vizlet. That is set on its Position rows, for this
+  Synapse only ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)), as the Kinesis is shared. A row that a Signal or a formula drives is left alone. With neither row to
+  set, the copy lies on the original, and a line says so.
+- **Not** for a device, as a second node of one comes from Input sources; for a NeuroNode, which is only a name, and whose copy would draw everything
+  twice; or for the Vizlet node.
+
+**A Signal dropped on the name of one on a row takes its place,** and the formula, the picked colour and the amount stay. The new name comes into the
+formulas.
+
+- **On every row of that Synapse the old Signal is on** (*Krondor*), so one drop makes a copied button the next one.
+- Beside the name, the Signal is added to the row, as before.
+- Only for a Signal of the same type: an axis dropped on a button's name is added. If one of the rows has the new Signal already, nothing is changed
+  and a line says so.
+
+The database is not changed.
+
+## D98. A button switches a row between a Released and a Pressed value
+
+*Krondor, 2026-12-28: nobody could find how to have something dim at rest and bright while a button is pressed. How it works is **(ours)**, for Alan and Krondor to
+change, but for the point marked as Krondor's. Built in Refactor slice 39a.*
+
+**Why:** a button gave a number row 0 or 1, whatever its node said. "35%, and 100% while pressed" took a typed formula.
+
+A row of a number, a colour or an option that a button drives has two boxes, **Released** and **Pressed**. Both are in the row's formula and nowhere else, so
+the database is not changed.
+
+- **Released follows the node** until another value is set: `Fire ? 1 : glia.OuterGlow`, then `Fire ? 1 : 0.2`. A × goes back to following. A value set for this
+  Synapse only ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)) becomes Released when a button is dropped on it. An option is always
+  written out: `Fire ? Dashed : Solid`.
+- **A percentage or an alpha that is full on its node starts at 35% released** and 100% pressed (*Krondor*), as nothing would show otherwise.
+- **Pressed starts at something that shows,** kept to what the row's box takes:
+
+| Row | Pressed starts at |
+|---|---|
+| A percentage or an alpha | 100% |
+| Position | half-way to the edge in Fit; 50 px in Pixels |
+| Scale | 1.3 |
+| Pivot | 1, the edge of the drawing |
+| Fade in, Slide in | twice the node's value, or 1 s if that is 0 |
+| Sizes | twice the node's value, 10 at least, as in [D95](#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula) |
+| Any other number | twice the node's value, or 10 if that is 0 |
+| A colour | red |
+| An option | the first other one |
+
+  Where that is what the node has already, it is half the node's value.
+- **The round button of Position X and Y swaps the two** while a button drives the row.
+- **Switching a position between Fit and Pixels** takes both values along, as it does a typed number (D69).
+- **× on the button gives both values to the next button** on the row. Another button dropped in its place
+  ([D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)) has them too.
+- **A formula of this form typed by hand shows in the boxes.** So does what a button got before, `(Fire ? 1 : 0)`: Released 0, Pressed 1. It stays as it is
+  until a box is changed.
+- **The words replace Off = and On =** of Alan's mockup ([D66](#d66-the-in-synapse-switch-and-the-synapse-properties-box)), so that one pair of words is used everywhere.
+
+**Not changed:** axes; on/off rows, which are on while pressed; words; and Rotation, angles, bends and offsets, whose one box says how far the button goes from the node's value
+(D95).
+
+In code: `crates/starvizion/src/button_values.rs`.

@@ -1079,7 +1079,7 @@ fn setting_help(name: &str) -> Option<&'static str> {
 
 /// The numbers a value the user added takes: any, in steps that fit how big it is now, as only the
 /// user knows what it is for.
-fn added_numbers(value: f64) -> Numbers {
+pub(crate) fn added_numbers(value: f64) -> Numbers {
     let step = match value.abs() {
         small if small < 2.0 => 0.05,
         small if small < 10.0 => 0.25,

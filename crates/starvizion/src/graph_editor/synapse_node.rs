@@ -16,24 +16,27 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, GradientProperty, Graph,
-    Item, Library, NodeId, PinId, Rgba, RowsView, Section, Units, ValueType,
+    Endpoint, FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, FIELD_SHADOW_X,
+    FIELD_SHADOW_Y, GradientProperty, Graph, Item, Library, NodeId, PinId, Rgba, RowsView, Section,
+    SignalKind, Units, ValueType,
 };
 
 use super::engram_node::section_id;
-use super::{DraggedPiece, Edits, NameField, Viewer, collapse, synapse_at};
+use super::{DraggedPiece, Dropped, Edits, NameField, Viewer, collapse, synapse_at};
+use crate::button_values::{ButtonValues, When};
 use crate::colour_picker;
 use crate::gradient_bar::{self, Editing};
 use crate::graph_view::{
     self, GraphNode, Nib, Piece, PinRole, Plugged, RowView, Source, SynapseView,
 };
+use crate::input_sources::DraggedInput;
 use crate::multiplier;
 use crate::number_box;
 use crate::pieces::{self, NIB_SIZE, PieceLook, PinState};
 use crate::plugins::{self, Plugins};
 use crate::signal_reach::{self, Reach};
 use crate::synapse_check::{ErrorCache, FormulaErrors};
-use crate::synapse_rows::{self, ListRow, NodeOf, NodeValue, Picks, PropertyRow, SizeRow};
+use crate::synapse_rows::{self, NodeOf, NodeValue, PropertyRow, SizeRow};
 use crate::theme;
 use crate::{glia_rows, kinesis_rows};
 
@@ -44,10 +47,15 @@ const ROW_HEIGHT: f32 = 34.0;
 /// How tall the line of a second or later Signal on a row is, and how far in its chip starts.
 const SIGNAL_HEIGHT: f32 = 28.0;
 const SIGNAL_INDENT: f32 = 30.0;
-/// How tall the line of a list row's two pickers is, under its first.
-const PICKS_HEIGHT: f32 = 26.0;
-/// How wide each of the two pickers is.
+/// How tall the line of a button's two values is, under a row's first, and the space between its items.
+const VALUES_HEIGHT: f32 = 26.0;
+const VALUES_SPACING: Vec2 = vec2(4.0, 4.0);
+/// The narrowest a node's rows are with both values on one line.
+const ROOM_FOR_BOTH_VALUES: f32 = 310.0;
+/// How wide the picker of a list row's value is.
 const PICK_WIDTH: f32 = 64.0;
+/// How strongly a value that follows its node is drawn.
+const FOLLOWING: f32 = 0.55;
 /// How much of a row is left of ƒ when it has the box of how far its Signal goes: the box and its unit, the
 /// row's name, and enough of the Signal's.
 const ROOM_FOR_AMOUNT: f32 = number_box::WIDTH + 100.0 + SMALLEST_CHIP;
@@ -567,10 +575,8 @@ impl Viewer<'_> {
         let plugged = view.plugged.first();
         let mut line = self.row_line(ui, snarl, first, plugged, ROW_HEIGHT);
         self.first_line(&mut line, first, model, view, wrong);
-        if let Some(list) = view.row.list
-            && let Some(picks) = list.picks
-        {
-            self.picks_line(ui, model, &view.row, (list, picks));
+        if let Some(values) = view.row.values {
+            self.values_lines(ui, model, &view.row, values);
         }
         for (pin, plugged) in pins.zip(view.plugged.iter().skip(1)) {
             let mut line = self.row_line(ui, snarl, pin, Some(plugged), SIGNAL_HEIGHT);
@@ -579,18 +585,40 @@ impl Viewer<'_> {
         }
     }
 
-    /// Under a list row whose button has the formula StarVizion made for it: the two pickers, Off =
-    /// and On =, joined to the line above as in the mockup (D66).
-    fn picks_line(
+    /// Under a row whose button has the formula StarVizion made for it: Released and Pressed, what the row is
+    /// while that button is up and while it is pressed (D98), joined to the line above. On a node too narrow
+    /// for both, each has a line of its own.
+    fn values_lines(
         &mut self,
         ui: &mut Ui,
         model: NodeId,
         row: &PropertyRow,
-        (list, picks): (ListRow, Picks),
+        values: ButtonValues,
     ) {
-        // WHY: the pickers belong to the line above, so no gap parts them.
+        let on_a_line = if self.body_width < ROOM_FOR_BOTH_VALUES {
+            1
+        } else {
+            2
+        };
+        let mut wanted = values;
+        for whens in [When::Released, When::Pressed].chunks(on_a_line) {
+            let mut line = self.joined_line(ui, ("values", &row.field, on_a_line == whens.len()));
+            for &when in whens {
+                self.value_at(&mut line, model, row, (when, &mut wanted));
+            }
+        }
+        if wanted != values {
+            self.edit_synapse(model, |synapse| {
+                synapse_rows::set_values(synapse, row, wanted);
+            });
+        }
+    }
+
+    /// A line without a hole that belongs to the one above, to be filled.
+    fn joined_line(&self, ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug) -> Ui {
+        // WHY: it belongs to the line above, so no gap parts them.
         ui.add_space(-ui.spacing().item_spacing.y);
-        let size = vec2(self.body_width, PICKS_HEIGHT);
+        let size = vec2(self.body_width, VALUES_HEIGHT);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let joined = Rect::from_min_max(rect.min - vec2(0.0, 4.0), rect.max);
         ui.painter()
@@ -599,43 +627,60 @@ impl Viewer<'_> {
             UiBuilder::new()
                 .max_rect(inside_row(rect))
                 .layout(Layout::left_to_right(Align::Center))
-                .id_salt(("picks", &row.field)),
+                .id_salt(salt),
         );
-        line.spacing_mut().item_spacing = SPACING;
-        let mut picked = picks;
-        let pickers = [
-            (
-                "Off =",
-                "pick_off",
-                &mut picked.off,
-                "while the button is up",
-            ),
-            (
-                "On =",
-                "pick_on",
-                &mut picked.on,
-                "while the button is pressed",
-            ),
-        ];
-        for (label, what, value, when) in pickers {
-            line.label(RichText::new(label).small());
-            let id = self.row_id(what, model, &row.field);
-            egui::ComboBox::from_id_salt(id)
-                .selected_text(*value)
-                .width(PICK_WIDTH)
-                .show_ui(&mut line, |ui| {
-                    for &option in list.options {
-                        ui.selectable_value(value, option, option);
-                    }
-                })
-                .response
-                .on_hover_text(format!("{} {when}", row.label));
+        line.spacing_mut().item_spacing = VALUES_SPACING;
+        line
+    }
+
+    /// The word and the box of one of the two values of `row`, and after a Released that was set a × that
+    /// lets it follow the node again.
+    fn value_at(
+        &self,
+        ui: &mut Ui,
+        model: NodeId,
+        row: &PropertyRow,
+        (when, wanted): (When, &mut ButtonValues),
+    ) {
+        let (word, what) = match when {
+            When::Released => ("Released", "row_released"),
+            When::Pressed => ("Pressed", "row_pressed"),
+        };
+        let set = wanted.at(when);
+        let Some(value) = set.or(row.now) else {
+            return;
+        };
+        ui.label(RichText::new(word).small());
+        let id = self.row_id(what, model, &row.field);
+        let shown = ui.scope(|ui| {
+            if set.is_none() {
+                ui.multiply_opacity(FOLLOWING);
+            }
+            button_value_box(ui, id, row, value)
+        });
+        shown.response.on_hover_text(value_tip(row, when, set));
+        if let Some(changed) = shown.inner {
+            wanted.set(when, Some(changed));
         }
-        if picked != picks {
-            self.edit_synapse(model, |synapse| {
-                synapse_rows::set_picks(synapse, row, picked);
-            });
+        let unit = unit_of(row);
+        if !unit.is_empty() {
+            ui.label(RichText::new(unit).small().weak());
         }
+        let can_follow = when == When::Released && row.list.is_none() && wanted.pressed.is_some();
+        if can_follow && set.is_some() && self.follow_button(ui, model, row) {
+            wanted.released = None;
+        }
+    }
+
+    /// The × after a Released that was set. Returns whether it was clicked.
+    fn follow_button(&self, ui: &mut Ui, model: NodeId, row: &PropertyRow) -> bool {
+        let size = vec2(pieces::CLOSE_SIZE, pieces::CLOSE_SIZE);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let id = self.row_id("row_released_back", model, &row.field);
+        let back = ui.interact(rect, id, Sense::click());
+        pieces::paint_close(ui.painter(), rect, back.hovered());
+        back.on_hover_text(format!("Back to the value on {}", node_of(row)))
+            .clicked()
     }
 
     /// One line of a row, `height` tall, with the hole of `plugged` or of what the row takes. It
@@ -652,7 +697,8 @@ impl Viewer<'_> {
         let id = self.id("row", NameField::Slot(pin));
         let response = ui.interact(rect, id, Sense::hover());
         let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
-        let hot = dragging && self.pointer_on(&response);
+        let swapped = plugged.and_then(|plugged| Some((plugged, self.swapped(ui, pin, plugged)?)));
+        let hot = dragging && self.pointer_on(&response) && swapped.is_none();
         let fill = if hot {
             theme::palette(ui.ctx()).hot_fill
         } else {
@@ -670,8 +716,19 @@ impl Viewer<'_> {
                 StrokeKind::Outside,
             );
         }
+        if let Some((_, chip)) = swapped {
+            ui.painter().rect_stroke(
+                chip.expand(1.0),
+                4.0,
+                Stroke::new(2.0, theme::palette(ui.ctx()).hot),
+                StrokeKind::Outside,
+            );
+        }
         if self.pointer_on(&response) && ui.input(|input| input.pointer.any_released()) {
-            self.take_drop_at(ui.ctx(), snarl, pin);
+            match swapped {
+                Some((plugged, _)) => self.swap_at(ui.ctx(), snarl, pin, plugged),
+                None => self.take_drop_at(ui.ctx(), snarl, pin),
+            }
         }
         let mut line = ui.new_child(
             UiBuilder::new()
@@ -790,7 +847,7 @@ impl Viewer<'_> {
                 .on_hover_text(format!("{} ({units}): {state}", row.label));
                 if response.clicked() {
                     self.edit_synapse(model, |synapse| {
-                        synapse_rows::toggle_inverted(synapse, &row.field);
+                        synapse_rows::toggle_inverted(synapse, row);
                     });
                 }
             }
@@ -806,7 +863,7 @@ impl Viewer<'_> {
                 .on_hover_text(format!("{}: {way}", row.label));
                 if response.clicked() {
                     self.edit_synapse(model, |synapse| {
-                        synapse_rows::toggle_inverted(synapse, &row.field);
+                        synapse_rows::toggle_inverted(synapse, row);
                     });
                 }
             }
@@ -1009,6 +1066,69 @@ impl Viewer<'_> {
         }
     }
 
+    /// Where the chip of `plugged` is, if a Signal is dragged over it that can take its place: another one of the
+    /// same type (Refactor 38). Beside the chip, a Signal is added to the row.
+    fn swapped(&self, ui: &Ui, pin: InPinId, plugged: &Plugged) -> Option<Rect> {
+        let same_type = if let Some(dragged) = egui::DragAndDrop::payload::<DraggedPiece>(ui.ctx())
+        {
+            let is_other =
+                matches!(dragged.piece, Piece::Output(from) if Some(from) != plugged.from);
+            is_other && dragged.nib == plugged.nib
+        } else if let Some(input) = egui::DragAndDrop::payload::<DraggedInput>(ui.ctx()) {
+            let nib = match &*input {
+                DraggedInput::Signal { kind, .. } => Nib::Value(match kind {
+                    SignalKind::Axis => ValueType::Number,
+                    SignalKind::Button => ValueType::Boolean,
+                }),
+                DraggedInput::Device(_) | DraggedInput::Plugin(_) => return None,
+            };
+            nib == plugged.nib
+        } else {
+            false
+        };
+        if !same_type || plugged.from.is_none() {
+            return None;
+        }
+        // WHY: the chip is drawn after its row takes the drop, so this is where it was last.
+        let chip = ui
+            .ctx()
+            .read_response(self.id("piece", NameField::Slot(pin)))?;
+        self.pointer_on(&chip).then_some(chip.rect)
+    }
+
+    /// Puts the Signal let go over the chip of `plugged` in the place of that one, on every row of the Synapse.
+    fn swap_at(
+        &mut self,
+        context: &egui::Context,
+        snarl: &Snarl<GraphNode>,
+        pin: InPinId,
+        plugged: &Plugged,
+    ) {
+        let Source::Node(model) = snarl[pin.node].source else {
+            return;
+        };
+        let at = (model, plugged.input);
+        let swap = |viewer: &mut Self, from: Endpoint, label: &str| {
+            let result = synapse_rows::swap_signal(viewer.graph, viewer.library, at, from, label);
+            match result {
+                Ok(()) => Edits {
+                    graph_changed: true,
+                    ..Edits::default()
+                },
+                Err(reason) => Edits::refused(reason),
+            }
+        };
+        let edits = match super::take_dropped(context) {
+            Some(Dropped::Piece(dragged)) => match dragged.piece {
+                Piece::Output(from) => swap(self, from, &dragged.label),
+                _ => return,
+            },
+            Some(Dropped::Input(input)) => self.plug_input(snarl, (&input, pin), swap),
+            _ => return,
+        };
+        self.edits.merge(edits);
+    }
+
     /// Takes the Signal on `input` off its row of the Synapse at `model`.
     pub(super) fn unplug_signal(&mut self, model: NodeId, input: PinId) {
         if let Some(synapse) = synapse_rows::unplug_signal(self.graph, self.library, model, input) {
@@ -1048,6 +1168,74 @@ impl Viewer<'_> {
             items: vec![Item::Synapse(after)],
             ..Edits::default()
         });
+    }
+}
+
+/// The box of `value`, one of a button's two on `row`. Returns what it was changed to.
+fn button_value_box(ui: &mut Ui, id: Id, row: &PropertyRow, value: NodeValue) -> Option<NodeValue> {
+    match value {
+        NodeValue::Number(mut number) => {
+            let numbers = row.numbers.as_ref()?;
+            let (_, changed) = number_box::show(ui, id, &mut number, numbers, None);
+            changed.then_some(NodeValue::Number(number))
+        }
+        NodeValue::Colour(mut colour) => {
+            let alpha = glia_rows::alpha(&row.field);
+            let changed = colour_picker::button(ui, &mut colour, alpha);
+            changed.then_some(NodeValue::Colour(colour))
+        }
+        NodeValue::Option(now) => {
+            let mut picked = now;
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(now)
+                .width(PICK_WIDTH)
+                .show_ui(ui, |ui| {
+                    for &option in row.list.map_or(&[][..], |list| list.options) {
+                        ui.selectable_value(&mut picked, option, option);
+                    }
+                });
+            (picked != now).then_some(NodeValue::Option(picked))
+        }
+    }
+}
+
+/// What one of a button's two values says when hovered; `set` is `None` while it follows the node.
+fn value_tip(row: &PropertyRow, when: When, set: Option<NodeValue>) -> String {
+    let state = match when {
+        When::Released => "while the button is up",
+        When::Pressed => "while the button is pressed",
+    };
+    if set.is_some() {
+        return format!("{} {state}, in this Synapse only", row.label);
+    }
+    let several = row.own.as_deref().filter(|own| own.contains(", "));
+    let several = several.map_or(String::new(), |own| {
+        format!(" Each Engram has its own here: {own}.")
+    });
+    format!(
+        "{} {state}: as on {}. Change it here to set another, in this Synapse only.{several}",
+        row.label,
+        node_of(row)
+    )
+}
+
+/// What the node a row's own value is on is called.
+fn node_of(row: &PropertyRow) -> &str {
+    let on_node = row.on_node.as_ref();
+    on_node.map_or("the Engram", |on_node| on_node.name.as_str())
+}
+
+/// The unit of the number `row` drives, as beside its box on its node; "" if it has none.
+fn unit_of(row: &PropertyRow) -> &'static str {
+    let Some(numbers) = &row.numbers else {
+        return "";
+    };
+    match row.units {
+        Some(Units::Pixels) => "px",
+        _ if numbers.percent => "%",
+        _ if Reach::of(&row.field).is_some() => signal_reach::unit(&row.field),
+        _ if matches!(row.field.as_str(), FIELD_SHADOW_X | FIELD_SHADOW_Y) => "px",
+        _ => kinesis_rows::effect_unit(&row.field),
     }
 }
 
@@ -1156,7 +1344,7 @@ fn chip(ui: &mut Ui, id: Id, plugged: &Plugged) -> (Response, Response) {
     let (colour, tip) = match plugged.from {
         Some(_) => (
             pieces::colour(ui.ctx(), plugged.nib),
-            "Drag to pull it off; click to rename",
+            "Drag to pull it off; click to rename. Drop another Signal on it to put that in its place",
         ),
         None => (Color32::GRAY, "Not wired: what it came from is gone"),
     };

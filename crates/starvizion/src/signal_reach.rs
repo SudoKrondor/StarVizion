@@ -5,8 +5,9 @@
 //! Plain data, tested without a window.
 
 use starvizion_model::{
-    FIELD_BLUR, FIELD_DASH_SPACING, FIELD_EDGE_FADE, FIELD_GRADIENT_ANGLE, FIELD_INNER_GLOW_SIZE,
-    FIELD_OUTER_GLOW_SIZE, FIELD_OUTLINE, FIELD_ROTATION, FIELD_SHADOW_BLUR, is_glia_property,
+    FIELD_BLUR, FIELD_DASH_SPACING, FIELD_EDGE_FADE, FIELD_FILL_ALPHA, FIELD_GRADIENT_ANGLE,
+    FIELD_INNER_GLOW_SIZE, FIELD_OUTER_GLOW_SIZE, FIELD_OUTLINE, FIELD_OUTLINE_ALPHA,
+    FIELD_ROTATION, FIELD_SHADOW_BLUR, KINESIS_PROPERTIES, is_glia_property,
 };
 
 use crate::number_box::Numbers;
@@ -27,8 +28,8 @@ pub enum Reach {
     Turn,
     /// An angle, a bend or an offset: goes either way from the value on the node.
     Swing,
-    /// A size, or how far an arc runs: an axis takes it from nothing to the amount, and a button from the
-    /// value on the node to the amount.
+    /// A size, or how far an arc runs: an axis takes it from nothing to the amount. A button switches it
+    /// between two values instead ([`crate::button_values`]).
     Grow,
 }
 
@@ -90,7 +91,8 @@ impl Reach {
     }
 
     /// The formula of the Signal called `name`, a button if `is_button`, for `field`, going as far as
-    /// `amount` says, the other way if `inverted`. `None` for a value taken as it is.
+    /// `amount` says, the other way if `inverted`. `None` for a value taken as it is, and for a button on a
+    /// size.
     pub fn formula(
         self,
         field: &str,
@@ -99,7 +101,7 @@ impl Reach {
     ) -> Option<String> {
         let amount = match amount {
             Amount::Plain => return None,
-            Amount::First { own } => self.first(field, is_button, own),
+            Amount::First { own } => self.first(field, own),
             Amount::Set(amount) => amount,
         };
         let amount = NodeValue::Number(amount).formula();
@@ -111,7 +113,7 @@ impl Reach {
         let way = if inverted { '-' } else { '+' };
         Some(match self {
             Reach::Turn | Reach::Swing => format!("{} {way} {moved}", on_node(field)),
-            Reach::Grow if is_button => format!("{name} ? {amount} : {}", on_node(field)),
+            Reach::Grow if is_button => return None,
             Reach::Grow => format!("({name} + 1) / 2 * {amount}"),
         })
     }
@@ -126,20 +128,13 @@ impl Reach {
     }
 
     /// The amount a Signal starts with: a quarter turn, a small shift, or for a size what it has on the
-    /// node, `own`; twice that for a button, which would change nothing otherwise.
-    fn first(self, field: &str, is_button: bool, own: f64) -> f64 {
+    /// node, `own`.
+    fn first(self, field: &str, own: f64) -> f64 {
         let amount = match self {
             Reach::Turn => FIRST_TURN,
             Reach::Swing if is_angle(field) => FIRST_TURN,
             Reach::Swing => FIRST_SHIFT,
-            Reach::Grow => {
-                let grown = if is_button { own * 2.0 } else { own };
-                if grown.abs() < LEAST_GROWTH {
-                    LEAST_GROWTH
-                } else {
-                    grown
-                }
-            }
+            Reach::Grow => grown(own),
         };
         let range = numbers(field).range;
         amount.clamp(*range.start(), *range.end())
@@ -157,10 +152,18 @@ impl Reach {
                  a button is pressed. Below 0 it goes the other way."
             }
             Reach::Grow => {
-                "What it grows to: an axis takes it from nothing at one end to this at the other, a \
-                 button from the value on the node to this while pressed."
+                "What it grows to: an axis takes it from nothing at one end to this at the other."
             }
         }
+    }
+}
+
+/// What a size that is to be `size` grows to, so that it shows.
+pub fn grown(size: f64) -> f64 {
+    if size.abs() < LEAST_GROWTH {
+        LEAST_GROWTH
+    } else {
+        size
     }
 }
 
@@ -169,6 +172,7 @@ pub fn numbers(field: &str) -> Numbers {
     match field {
         FIELD_ROTATION => kinesis_rows::turns(),
         FIELD_OUTLINE | FIELD_DASH_SPACING => Numbers::within(0.0..=engram_rows::LONGEST),
+        FIELD_FILL_ALPHA | FIELD_OUTLINE_ALPHA => Numbers::fraction(),
         _ if is_glia_property(field) => glia_rows::numbers(field),
         _ => engram_rows::setting_numbers(field),
     }
@@ -187,8 +191,8 @@ fn is_angle(field: &str) -> bool {
 }
 
 /// The value of `field` on its node, as a formula reads it.
-fn on_node(field: &str) -> String {
-    let owner = if field == FIELD_ROTATION {
+pub fn on_node(field: &str) -> String {
+    let owner = if KINESIS_PROPERTIES.contains(&field) {
         "kinesis"
     } else if is_glia_property(field) {
         "glia"
@@ -225,34 +229,19 @@ mod tests {
                 "engram.BendAmount + Yaw * 20",
                 "engram.BendAmount + (Fire ? 20 : 0)",
             ),
-            (
-                "Width",
-                100.0,
-                "(Yaw + 1) / 2 * 100",
-                "Fire ? 200 : engram.Width",
-            ),
-            (
-                "Thickness",
-                2.0,
-                "(Yaw + 1) / 2 * 10",
-                "Fire ? 10 : engram.Thickness",
-            ),
-            (
-                "Sweep",
-                270.0,
-                "(Yaw + 1) / 2 * 270",
-                "Fire ? 360 : engram.Sweep",
-            ),
-            (
-                "Sweep",
-                -90.0,
-                "(Yaw + 1) / 2 * -90",
-                "Fire ? -180 : engram.Sweep",
-            ),
-            ("Blur", 0.0, "(Yaw + 1) / 2 * 10", "Fire ? 10 : glia.Blur"),
+            ("Width", 100.0, "(Yaw + 1) / 2 * 100", ""),
+            ("Thickness", 2.0, "(Yaw + 1) / 2 * 10", ""),
+            ("Sweep", 270.0, "(Yaw + 1) / 2 * 270", ""),
+            ("Sweep", -90.0, "(Yaw + 1) / 2 * -90", ""),
+            ("Blur", 0.0, "(Yaw + 1) / 2 * 10", ""),
         ] {
             let reach = Reach::of(field).unwrap();
             for (signal, expected) in [(axis, of_axis), (button, of_button)] {
+                if expected.is_empty() {
+                    let first = Amount::First { own };
+                    assert_eq!(reach.formula(field, signal, (first, false)), None);
+                    continue;
+                }
                 let formula = |amount| reach.formula(field, signal, (amount, false)).unwrap();
                 let first = formula(Amount::First { own });
                 assert_eq!(first, expected);

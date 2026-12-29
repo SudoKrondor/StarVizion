@@ -270,6 +270,15 @@ impl Synapse {
         id
     }
 
+    /// Adds an Object pin just above the one at `below`, so its drawing is just in front of that one's; at
+    /// the bottom if there is no such pin.
+    pub fn add_object_above(&mut self, below: PinId) -> PinId {
+        let id = self.next_pin_id();
+        let at = self.objects.iter().position(|&object| object == below);
+        self.objects.insert(at.unwrap_or(self.objects.len()), id);
+        id
+    }
+
     /// The value input with this id, to rename, retype or give a new default. Its id stays.
     pub fn input_mut(&mut self, id: PinId) -> Option<&mut ValueInput> {
         self.inputs.iter_mut().find(|input| input.id == id)
@@ -313,6 +322,15 @@ mod tests {
         assert_eq!(synapse.pin(x), Some(SynapsePin::Input(ValueType::Number)));
         assert_eq!(synapse.pin(object), Some(SynapsePin::Object));
         assert_eq!(synapse.pin(PinId(99)), None);
+    }
+
+    #[test]
+    fn an_object_goes_just_above_another_or_at_the_bottom() {
+        let mut synapse = Synapse::new("Layers");
+        let (top, bottom) = (synapse.add_object(), synapse.add_object());
+        let between = synapse.add_object_above(bottom);
+        let last = synapse.add_object_above(PinId(99));
+        assert_eq!(synapse.objects(), [top, between, bottom, last]);
     }
 
     #[test]

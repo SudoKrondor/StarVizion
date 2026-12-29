@@ -2630,6 +2630,113 @@ mod tests {
     }
 
     #[test]
+    fn a_signal_dropped_on_another_takes_its_place_with_its_formula_and_one_undo_takes_it_back() {
+        let mut bench = Bench::new("synapse-signal-swap");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        drag_axis(&mut bench, &stick, 1, "Fill alpha");
+        let at = (id, node);
+        assert_eq!(formula(&bench, at, "FillAlpha").as_deref(), Some("Axis1"));
+        let wires = |bench: &Bench| {
+            let graph = &bench.app.library.vizlet(id).unwrap().graph;
+            graph.wires().to_vec()
+        };
+        let before = wires(&bench);
+
+        let middle = bench.context.content_rect().center().x;
+        let on_the_row = row_of_the_node(&bench, "Fill alpha").y;
+        let chip = bench.texts.iter().find(|(text, at)| {
+            text.contains("Axis1") && at.x < middle && (at.y - on_the_row).abs() < 12.0
+        });
+        let chip = chip.unwrap_or_else(|| panic!("{:?}", bench.texts)).1;
+        let second = std::num::NonZeroU16::new(2).unwrap();
+        let axis = input_sources::signal_id(&stick, starvizion_input::SignalKind::Axis, second);
+        let from = on_screen(&bench, axis);
+        drag_from(&mut bench, from, chip);
+        assert_eq!(wires(&bench).len(), before.len());
+        assert_ne!(wires(&bench), before);
+        assert_eq!(formula(&bench, at, "FillAlpha").as_deref(), Some("Axis2"));
+
+        bench.undo();
+        assert_eq!(wires(&bench), before);
+        assert_eq!(formula(&bench, at, "FillAlpha").as_deref(), Some("Axis1"));
+    }
+
+    #[test]
+    fn a_buttons_two_values_are_undone_redone_and_there_after_a_restart() {
+        let mut bench = Bench::new("synapse-released-pressed");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        let first = std::num::NonZeroU16::MIN;
+        let button = input_sources::signal_id(&stick, starvizion_input::SignalKind::Button, first);
+        let (from, to) = (
+            on_screen(&bench, button),
+            row_of_the_node(&bench, "Fill alpha"),
+        );
+        drag_from(&mut bench, from, to);
+        let at = |bench: &Bench| formula(bench, (id, node), "FillAlpha").unwrap();
+        let dim = at(&bench);
+        assert!(
+            dim.ends_with(" ? 1 : 0.35"),
+            "it is full on its node: {dim}"
+        );
+        assert!(bench.has_text("Released") && bench.has_text("Pressed"));
+
+        let released = bench.place_of("Released") + vec2(50.0, 0.0);
+        click_at(&mut bench, released);
+        bench.frame(vec![Event::Text("0.2".to_owned())]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        bench.frame(Vec::new());
+        let set = at(&bench);
+        assert!(set.ends_with(" ? 1 : 0.2"), "{set}");
+        bench.undo();
+        assert_eq!(at(&bench), dim);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(at(&bench), set);
+        bench.restart();
+        assert_eq!(at(&bench), set);
+    }
+
+    #[test]
+    fn a_duplicate_goes_back_in_one_undo_comes_again_and_is_there_after_a_restart() {
+        let mut bench = Bench::new("duplicate");
+        let (id, _) = an_engram_through_two_synapses(&mut bench);
+        let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
+        let before = graph(&bench);
+        let synapse = |node: &&starvizion_model::Node| matches!(node.kind, NodeKind::Synapse(_));
+        let node = before.nodes().iter().find(synapse).unwrap().id;
+        bench.app.graph_editor.show_node(id, node);
+        bench.frame(Vec::new());
+
+        bench.press(Modifiers::COMMAND, Key::D);
+        let after = graph(&bench);
+        assert_eq!(after.nodes().len(), before.nodes().len() + 1);
+        assert_eq!(after.wires().len(), before.wires().len() + 2);
+        bench.undo();
+        assert_eq!(graph(&bench), before, "one step");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(graph(&bench), after);
+
+        bench.click("Library · Selected Node · Vizlet Window");
+        bench.app.graph_editor.show_node(id, node);
+        bench.frame(Vec::new());
+        bench.click("Duplicate");
+        let twice = graph(&bench);
+        assert_eq!(twice.nodes().len(), before.nodes().len() + 2);
+        bench.restart();
+        assert_eq!(graph(&bench), twice);
+        let copy = twice.nodes().last().unwrap();
+        assert!(
+            bench.app.library.part(&copy.kind).is_some(),
+            "its Synapse too"
+        );
+    }
+
+    #[test]
     fn a_signal_refused_leaves_no_device_on_the_graph() {
         let mut bench = Bench::new("synapse-signal-refused");
         let (id, _, _) = a_synapse_in_its_tab(&mut bench);

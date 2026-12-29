@@ -9,6 +9,7 @@
 #![deny(unsafe_code)]
 
 mod app;
+mod button_values;
 mod card;
 mod card_pictures;
 mod colour_picker;

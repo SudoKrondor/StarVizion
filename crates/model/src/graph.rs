@@ -608,6 +608,25 @@ impl Graph {
         Ok(())
     }
 
+    /// Gives the node `id` the size, the folds and the rows shown of the node `other`.
+    ///
+    /// # Errors
+    ///
+    /// [`GraphError::UnknownNode`] if the graph does not have both.
+    pub fn show_like(&mut self, id: NodeId, other: NodeId) -> Result<(), GraphError> {
+        let like = self.node(other).ok_or(GraphError::UnknownNode(other))?;
+        let (size, rows_view, folded) = (like.size, like.rows_view, like.folded.clone());
+        let node = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .ok_or(GraphError::UnknownNode(id))?;
+        node.size = size;
+        node.rows_view = rows_view;
+        node.folded = folded;
+        Ok(())
+    }
+
     /// Folds and shows the parts of each node as `other` does, for the nodes both have. Nothing
     /// that is drawn depends on it.
     pub fn keep_folds_of(&mut self, other: &Graph) {

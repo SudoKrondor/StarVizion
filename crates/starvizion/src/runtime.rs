@@ -1125,10 +1125,12 @@ mod tests {
                 let turned = layer.transform.unwrap().x_axis.angle().to_degrees();
                 assert!((turned - degrees).abs() < 1e-3, "{turned}, not {degrees}");
             }
-            assert!(crate::synapse_rows::toggle_inverted(
-                &mut synapse,
-                "Rotation"
-            ));
+            let (graph, library) = (&bench.vizlet.graph, &bench.library);
+            let engrams = crate::synapse_rows::engrams_reaching(graph, node, library);
+            let plugged = crate::synapse_rows::plugged_on(graph, node, library);
+            let rows = crate::synapse_rows::property_rows(&synapse, &engrams, plugged);
+            let row = rows.iter().find(|row| row.field == "Rotation").unwrap();
+            assert!(crate::synapse_rows::toggle_inverted(&mut synapse, row));
             bench.library.insert_synapse(synapse.clone());
         }
         assert_eq!(bench.problems(), []);
@@ -2227,6 +2229,42 @@ mod tests {
     }
 
     #[test]
+    fn a_button_on_opacity_switches_between_its_two_values_and_released_follows_the_glia() {
+        let mut bench = Bench::new();
+        let mut synapse = changer("Glow");
+        let fire = synapse.add_input("Fire", ValueType::Boolean);
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+        bench.glia(node, |glia| {
+            glia.opacity = 0.25;
+            glia.set_in_synapse("Opacity", true);
+        });
+        let formula = Some("Fire ? 1 : glia.Opacity");
+        synapse.slots.set_formula("Opacity", formula);
+        bench.library.insert_synapse(synapse);
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let stick = bench.add(NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 1)));
+        let button = Port::Signal(SignalKind::Button, NonZeroU16::MIN);
+        bench.wire((stick, button), (node, Port::Pin(fire)));
+        for (pressed, opacity) in [(false, 0.25), (true, 1.0), (false, 0.25)] {
+            bench.signals.apply(InputEvent::SignalChanged {
+                signal: SignalId {
+                    device: DeviceKey::new(1),
+                    kind: SignalKind::Button,
+                    number: NonZeroU16::MIN,
+                },
+                value: SignalValue::Button(pressed),
+            });
+            bench.frame();
+            assert_eq!(bench.opacities(), [opacity], "pressed: {pressed}");
+        }
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
     fn in_a_chain_the_opacities_of_each_synapses_glia_multiply() {
         let mut bench = Bench::new();
         let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
@@ -2764,7 +2802,7 @@ mod tests {
         use starvizion_render::OutlineStyle as Drawn;
         let mut synapse = changer("Fire");
         let fire = synapse.add_input("Fire", ValueType::Boolean);
-        // WHY: what the two pickers make, Off = Solid and On = Dashed (`synapse_rows`).
+        // WHY: what the two pickers make, Released Solid and Pressed Dashed (`button_values`).
         let picked = "Fire ? Dashed : Solid";
         synapse.slots.set_formula("OutlineStyle", Some(picked));
         let mut bench = Bench::new();

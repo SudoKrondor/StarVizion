@@ -91,7 +91,7 @@ impl Numbers {
     }
 
     /// `value` as the box can hold it: in the range, and with four decimals at most.
-    fn fitted(&self, value: f64) -> f64 {
+    pub(crate) fn fitted(&self, value: f64) -> f64 {
         let value = if self.whole {
             value.round()
         } else {

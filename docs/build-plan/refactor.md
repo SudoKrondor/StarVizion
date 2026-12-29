@@ -122,8 +122,8 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/engram.rs`, `synapse.rs` | `LIST_PROPERTIES` and `list_options`: the five settings picked from a list and their options; `Engram::option`, `set_option`; each list's `OPTIONS`, `option_name` and `from_option`; `FIELD_OUTLINE_ALIGN` and the four others | 7b |
 | `crates/starcalc/src/context.rs`, `compile.rs`, `synapse.rs`, `error.rs` | `SynapseBuilder::add_list_field`: a field of text whose row's formula names its options bare; `CompileErrorKind::UnknownOption`, which lists them; `EvalError::NotAnOption` | 7b |
 | `crates/starvizion/src/synapse_check.rs`, `synapse_step.rs` | `FieldKind::List`: what each Engram has, what a formula reads and what is written onto the Engram | 7b |
-| `crates/starvizion/src/synapse_rows.rs` | `ListRow`, `Picks`, `set_picks`: a list row, the formula a button gets there and the two options it picks between | 7b |
-| `crates/starvizion/src/graph_editor/synapse_node.rs` | `picks_line`: the pickers Off = and On = under a list row | 7b |
+| `crates/starvizion/src/synapse_rows.rs` | `ListRow`: a list row's options and the one it has now. The two options a button picks between are its `ButtonValues` since 39a | 7b |
+| `crates/starvizion/src/graph_editor/synapse_node.rs` | The pickers under a list row, part of `values_lines` since 39a | 7b |
 | `crates/starvizion/src/colour_picker.rs` | The colour picker: `button` and `see_through_button` (`Alpha`: whether the colour has an alpha box of its own), the dialog, the wheel and the bar, and the palette, handed between the app and every colour box by `set_palette` and `changed_palette`. Replaces `engram_rows::colour_button` and `see_through_colour_button` | 7c |
 | `crates/starvizion/src/settings_dialog.rs` | `AppSettings::palette` and `SettingsDialog::set_palette`: the palette in `settings.json` | 7c |
 | `crates/provider-api/src/lib.rs` | `Description`, `Group`, `Item`, `ValueType`, `Behaviour`, `NodeNumber`, `Unit`, `Icon`, `Uses`: what a plugin says about itself, a draft (D83); `Description::problems` | 13a |
@@ -245,8 +245,17 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/new_vizlet_place.rs` | `place`: where the next new Vizlet's window opens; `NEW_SIZE` | 26c |
 | `crates/starvizion/src/vizlet_windows.rs`, `graph_editor/window_controls.rs`, `window_panel.rs` | `Frame::outline`, `paint_outline`; `Switch::Outline`; the checkbox and `OUTLINE_HELP` | 26c |
 | `crates/starvizion/src/graph_editor.rs`, `app.rs` | `take_new_vizlet_asked`, in place of `take_created`: the app makes the Vizlet, as it knows the screen; `place_of_new_vizlet`, `MainWindowLink` | 26c |
+| `crates/starvizion/src/graph_editor/duplicate.rs` | `duplicate`: copies of nodes, wired as their originals; Ctrl+D, a node's right-click menu, the button in Selected Node | 38 |
+| `crates/starvizion/src/synapse_rows.rs` | `swap_signal`: another Signal in the place of one, on every row it is on; `shift`: moves what a Synapse draws, in that Synapse only | 38 |
+| `crates/starvizion/src/graph_editor/synapse_node.rs`, `graph_editor.rs` | `swapped`, `swap_at`: the drop on a Signal's name; `plug_input`: a Signal from Input sources, its device's node added if missing | 38 |
+| `crates/model/src/graph.rs`, `synapse.rs` | `Graph::show_like`: the size, folds and rows shown of another node; `Synapse::add_object_above` | 38 |
+| `crates/starvizion/src/button_values.rs` | `ButtonValues`: a row's Released and Pressed value, what they start with, and how they are written into the formula and read back | 39a |
+| `crates/starvizion/src/synapse_rows.rs` | `PropertyRow::values`, `now` and `numbers`: the two values, what the node has and what the box takes; `set_values` | 39a |
+| `crates/starvizion/src/graph_editor/synapse_node.rs` | `values_lines`: Released and Pressed under a row a button drives, in place of Off = and On = | 39a |
 
 ## Open questions
+
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38 and 39a are built, and the plan of 39b is approved. 39b, 40a and 40b change what a user sees on a Synapse, so Alan may want a say before each is planned.
 
 **On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
 
@@ -258,7 +267,7 @@ Alan answered the earlier ones on 2026-12-24 and 2026-12-25: [D81](../DECISIONS.
 
 ## The order
 
-**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions, a to c. Slice 18 is five, and 18c comes last, after 18d and 18e, so that it draws the glows as they will be.
+**Go through the table row by row, each row from left to right.** Slice numbers are names, not the order. The order is **(ours)**, worked out from what each slice needs. Slice 25 is three sessions, a to c. Round 13a was added on 2026-12-28 (Krondor): its slices all change the Synapse, so they go one after the other, and before the templates (29), which use them. Slice 18 is five, and 18c comes last, after 18d and 18e, so that it draws the glows as they will be.
 
 The slices in one row do not depend on each other, so Krondor can also run a row side by side in separate branches. That is optional.
 
@@ -277,6 +286,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
+| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape | | |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -297,6 +307,41 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 39a built. Krondor approved the plan of 39 and took all picks (1A 2A 3A 4A). fmt, clippy and all tests pass. **Nobody has used it in
+  the app yet:** it ran only in tests, which draw the graph without a window. 38 was not committed yet when it was built.
+  - Decided: [D98](../DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value), where what is **(ours)** is marked. `ui-layout.md` and
+    `signals-and-synapses.md` follow it. No new dependency; the database and `starvizion-provider-api` are not changed.
+  - **Not said in the plan:** a pivot starts at 1 pressed, not 10, which is far outside the drawing. In Pixels a position starts at 50 px, as a row does not
+    know the window's size. A start that is what the node has already becomes half of it. A piece added to such a formula from the StarCalc pane puts brackets around
+    what was there, so that it counts for both values.
+  - "Done when", by tests: 35% and 100% on an alpha, and every kind of start (`button_values.rs`); a rename, a swap, × and a second Signal, a formula made before,
+    Fit and Pixels (`synapse_rows.rs`); the boxes and the way back (`glia_node.rs`); what is drawn (`runtime.rs`); Undo, Redo and a restart (`app.rs`).
+  - "Must keep working": the tests of axes, the amount boxes of D95 and typed formulas pass; those that expected `(Button1 ? 1 : 0)` expect the two values now.
+  - **For slice 39b:** its effects can fill rows through `ButtonValues::formula`. A row's values are read back only for the Signal on that row
+    (`made_from`), so rows that read the button by name need their own way to be recognised.
+  - **Next is 39b** in this branch. 19 is still open in round 13, and 22c waits for Alan's answers.
+  - **To check by hand** (Krondor):
+    - a button on Opacity, on the outer glow and on Fill colour: whether Released and Pressed are found and understood without a manual.
+    - whether grey reads as "follows the node", in the light and the dark theme.
+    - the two boxes on a node made narrow, and the colour boxes, whose picker no test opened.
+
+- 2026-12-28, slice 38 built. Krondor approved the plan and took both picks (1A 2A). fmt, clippy and all tests pass. **Nobody has used it in the
+  app yet:** it ran only in tests, which draw the graph without a window.
+  - Decided: [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place), where what is **(ours)** is marked.
+    `ui-layout.md` and `signals-and-synapses.md` follow it. No new dependency; the database and `starvizion-provider-api` are not changed.
+  - **Not as in the brief:** after several nodes selected with Shift are duplicated, the originals stay selected, not the copies. egui-snarl keeps
+    that selection to itself and cannot be told another. One node by itself: its copy is selected.
+  - "Done when", by tests: the copy looks the same and is its own, the wires, the place in a NeuroNode's list and in a later Synapse, several at
+    once, the Multiplier box, Ctrl+D also while typing, the menu (`duplicate.rs`); the swap on every row and refused whole, the 20 pixels and
+    the edge (`synapse_rows.rs`); the name in the formula after a swap, one Undo, Redo, and a restart (`app.rs`).
+  - "Must keep working": the tests of Save to Library, Delete, several Signals on a row and the order in a NeuroNode pass unchanged.
+  - **For slice 39:** `swap_signal` changes only wires, so what 39 writes into a formula stays through a swap.
+  - **Next is 39** in this branch. 19 is still open in round 13, and 22c waits for Alan's answers.
+  - **To check by hand** (Krondor):
+    - a stick's button set up once, its Synapse duplicated with Ctrl+D, and the next button dropped on the name of the first.
+    - whether the frame around the name is clear enough while a Signal is dragged over it, and whether adding a second Signal beside it is still easy.
+    - the right-click on a title bar, on the name and on an empty part of a node.
 
 - 2026-12-28, slice 26c built. Krondor approved the sources and the five picks, with `GetMonitorInfoW` for the taskbar on Windows. fmt, clippy and all tests
   pass. **Nobody has made a new Vizlet on a screen yet, and the Windows call has never been compiled for Windows or run there:** it was only type-checked on
@@ -2443,6 +2488,176 @@ says which of it is its own.*
 
 **Depends on:** 26.
 
+#### 38. Duplicate a node: **built** 2026-12-28, to be checked by hand
+
+*Asked for by Krondor, 2026-12-28. How it works is **(ours)**.*
+
+**Today:** only a whole Vizlet can be duplicated. A node has to be saved to the Library and taken out again. `GraphError::AlreadyInGraph` says "duplicate it to use it twice", which nobody can do. A Signal dropped on a row that has one is only listed under it, so giving a row another button means × first, and the colour or amount picked there is lost with it.
+**Produces:**
+- **Duplicate,** for an Engram, a Synapse, a Kinesis, a Glia and a Plugin node: Ctrl+D, a right-click on the node, and a button in Selected Node next to Save to Library. With several nodes selected, all of them at once, and the wires between them run between the copies.
+- **The copy** has every setting, formula, In Synapse switch, fold and node size, is numbered ("Capsule 2"), lies just beside the original on the graph and is selected. It has no link to the original (D44).
+- **A copied Synapse is wired as the original:** the same Signals, Engrams, Kinesis, Glia and Plugin go in, and its drawing goes where the original's goes, just in front of it. A copied Engram, Kinesis, Glia or Plugin node by itself is plugged in nowhere.
+- **Swapping a Signal:** a Signal dropped on the name of one already on a row takes its place, and the formula, the picked colour, the amounts and the options stay. Dropped elsewhere on the row, it is added, as today.
+
+**Not for** a Device (a second node of it comes from Input sources), a NeuroNode (it has only a name, and a copy would draw everything twice) and the Vizlet node.
+**Removes or replaces:** Nothing.
+**Must keep working:** Save to Library. Delete. Ctrl+D while typing in a field does nothing to the graph. A row still takes several Signals. The order in a NeuroNode. Vizlets share nothing.
+**Done when:** a set-up Engram is duplicated with one key and looks the same; changing one does not change the other; a duplicated Synapse draws at once; another button dropped on its button's name lights it instead, with the same colours; one Undo takes back all of a duplicate, and Redo brings it back; it is there after a restart.
+**Depends on:** 28, 33.
+
+**The plan** (2026-12-28)
+
+| What | Where from |
+|---|---|
+| A copy with an id of its own | `Library::part`, `Part::copy` (`user_library.rs`), as Save to Library uses them |
+| Putting it on the graph, with a free name | `add_part`, `free_node_name` (`graph_editor.rs`) |
+| Its size, folds and "Filled only" | `Graph::resize_node`, `set_rows_view`; to build: taking over the folds of another node (`graph.rs`) |
+| Its wires | `Graph::connect`; pins keep their ids in a copied Synapse, so each wire is made again with the new node. `Graph::move_drawing` for its place in a NeuroNode's list |
+| An Engram's new name in the Multiplier box, when it is copied with its Synapse | `rename_copied`, through `multiplier.rs` |
+| Which nodes | `delete_selected`'s way of finding them: the one clicked and those selected with Shift |
+| Ctrl+D | beside the Delete key in `Document::show`, with the same guards |
+| Right-click | egui-snarl's `has_node_menu` and `show_node_menu`, not used until now |
+| Swapping a Signal | `plug_row` and `unplug_signal` (`synapse_rows.rs`); the new name in the formulas comes from `pin_names::sync`. The drop on the name is in `synapse_node.rs` |
+| Undo, saving | one `Edits`, so one step; nothing new |
+| To build | `crates/starvizion/src/graph_editor/duplicate.rs` |
+
+No new dependency, no change to the database or to `starvizion-provider-api`.
+
+**Answered by Krondor** (2026-12-28), as picked: a copied Synapse draws 20 pixels to the right and down, and a swap goes for every row of the Synapse the old Signal is on. How both are built is under [D97](../DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place).
+
+#### 39. Released and Pressed: **39a built** 2026-12-28, to be checked by hand; **39b next**, its plan approved 2026-12-28
+
+*Asked for by Krondor, 2026-12-28: that an outline fills when a button is pressed works, but nobody finds it without a manual. How it is solved is **(ours)**.*
+
+**Today:** the user has to know to switch on In Synapse for Fill on the Engram, then to drop the button on the Fill row that appears on the Synapse. A button on a percentage (glow, opacity, an alpha) goes from 0 to 100%, whatever the node says, so "dim at rest, bright when pressed" takes a typed formula.
+**Produces:**
+- **WHEN PRESSED on the Synapse,** as soon as an Engram and a button are plugged in, with two small pictures: Released and Pressed. Under them are buttons for what can happen: **Fill in**, **Change colour**, **Light up**, **Brighten**, **Grow**, **Appear**. Each one switches on the In Synapse switches it needs and fills the rows; a click again takes it off. Light up needs a Glia, and adds one if there is none.
+- **A button dropped on the Synapse itself,** not only on a row, plugs in and opens WHEN PRESSED.
+- **A Released and a Pressed value on every number, colour and list row a button drives.** Released starts at the node's value, as D88 says, and Pressed at something that shows. They are written into the row's formula, as the amount is (D95).
+
+**Removes or replaces:** 0 and 1 as what a button gives a percentage row (D48, D95).
+**Must keep working:** Formulas typed by hand. Axes. The amount boxes of D95. Rows a user has set up already.
+**Done when:** starting from a new Engram, "an outline that fills and glows when pressed" is made without a formula and without opening the Engram's In Synapse switches; an outline is at 35% released and 100% pressed without a formula. **To check with a person** who has not read the docs.
+**Depends on:** 18e, 25a.
+
+**The plan** (2026-12-28). Too much for one session, so in two: **39a**, the values on the rows, then **39b**, WHEN PRESSED, which writes them.
+
+**39a. A Released and a Pressed value on a row a button drives: built** 2026-12-28, to be checked by hand ([D98](../DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value))
+
+- **Two boxes on a line of their own under the row,** where a list row has Off = and On = now: "Released" and "Pressed". A number has number boxes, with the
+  unit and the limits of its node's box, a colour has two colour buttons, a list its two pickers, now with these words.
+- **The formula:** `Fire ? 1 : glia.OuterGlow`, or `Fire ? 1 : 0.35` once Released is set by hand. Until then Released follows the node, and shows its value in
+  grey. A × on it goes back to that. A button dropped on a row with an "only here" value starts Released at that value.
+- **Pressed starts at something that shows:** 100% on a percentage, 1.3 on a scale, half-way to the edge on a position, and for the rest twice the node's value, or 10 if that
+  is 0 (1 for seconds), kept to what the box takes.
+- **Sizes** have this formula already (`Fire ? 200 : engram.Width`, D95), and get the Released box. **Rotation, angles, bends and offsets of D95 stay as they are:** their
+  box says how far it turns from the node's value.
+- **The round button of Position X and Y** swaps the two values while a button drives the row.
+- **A formula made before,** `(Fire ? 1 : 0)`, is read as Pressed 1 and Released 0, and written anew only when a box is changed.
+- **Not changed:** axes, on/off rows (on while pressed), words, and formulas typed by hand.
+
+| What | Where from |
+|---|---|
+| The formula of a row and what is picked in it | `auto_formula`, `made_from`, `Picked` (`synapse_rows.rs`); built: `ButtonValues` (`button_values.rs`), one pair of values for a number, a colour and an option, in place of `Picks` |
+| Sizes, and how far the rows of D95 go | `Reach::Grow`, `Reach::amount_in` (`signal_reach.rs`) |
+| Where Released starts | `PropertyRow::now`, `on_node`, `only_here` |
+| Limits, steps and units of the boxes | `numbers` in `glia_rows.rs` and `kinesis_rows.rs`, `setting_numbers` in `engram_rows.rs`; `number_box::show` |
+| The line under the row | `values_lines` (`graph_editor/synapse_node.rs`), which replaces the line of the two pickers; `colour_picker::button` |
+| Swapping a Signal, Undo, saving | nothing new: it is all in the formula (D97) |
+
+**Done when:** an Opacity row with a button is at 35% released and 100% pressed without a formula; every kind of row keeps both values through a rename and a swap of the button, ×
+and a second Signal, Undo and a restart; a formula made before draws as it did.
+
+**39b. WHEN PRESSED: next**, plan approved 2026-12-28
+
+- **A group at the top of Synapse properties,** there as soon as an Engram is plugged in, with one row: "drop a button here". A button dropped there, or anywhere on the
+  Synapse but on a row or a socket, goes onto it. An axis dropped there is refused, saying which rows take one.
+- **One wire for the button,** however many effects it has: the rows the effects fill read it by name and say "when pressed" in place of a Signal. So a swap (38) is one
+  drop, and 40a can put many buttons in this one place.
+- **Two small pictures,** Released and Pressed, in the same scale, so growing shows. They are drawn when something changes, not every frame, and not while the group
+  is folded, or the node is collapsed or out of view.
+- **Six buttons, lit while on,** each of which fills rows as 39a does and switches on what it needs:
+
+| Button | Fills | Released, then Pressed |
+|---|---|---|
+| Fill in | Fill | an outline, then filled |
+| Change colour | Colour | the Engram's, then a picked one |
+| Light up | Outer glow | the Glia's (0% on a new one), then 100% |
+| Brighten | Opacity | 35%, then 100% |
+| Grow | Scale X and Y | the Kinesis's, then 1.3 times that |
+| Appear | Visible | hidden, then shown |
+
+- **A click again takes it off:** the rows are as before it. The In Synapse switches stay on, and so does a Glia or a Kinesis it added. × on the button takes it and its
+  effects off.
+- **A Glia for Light up and Brighten, a Kinesis for Grow,** is added and plugged in if there is none. All of it is one Undo.
+- **A row the user filled is never written over:** its button is grey and says why. So is Fill in on a shape with no inside, such as a Line.
+
+| What | Where from |
+|---|---|
+| Where the button is kept | `Slots::rows` with a name of its own, `WhenPressed`, in the table `synapse_rows`, which takes any name: **no change to the database** |
+| Its row, chip, × and swap | `row_line`, `signal_chip`, `swap_at` (`synapse_node.rs`), `plug_row`, `unplug_signal`, `swap_signal` (`synapse_rows.rs`) |
+| Keeping it while no Engram takes such a row | `drop_rows_without_engram`, to change |
+| A drop on the Synapse itself | `refuse_off_row` (`graph_editor.rs`), which refuses it today |
+| The switches | `set_in_synapse` on an Engram, a Kinesis and a Glia |
+| Adding a Glia or a Kinesis | `add_part`, `new_part` (`graph_editor.rs`), `plug_one` (`second_one.rs`) |
+| What each picture shows | `Runtime::preview` with the button held by `TriedSignals`, as Try it does |
+| Drawing them, with their glow | `Preview` and `Softened` (`synapse_preview.rs`), `off_screen.rs`; to build: two in one scale |
+| Folding | a new `Section`, stored by name |
+| Which shapes have no inside | the list in D92; to build: a question the model answers |
+| To build | `crates/starvizion/src/when_pressed.rs` (the effects), `graph_editor/when_pressed_box.rs` (the group) |
+
+**Done when:** as above, and: a button let go on a Synapse opens the group and draws at once; each effect on, off and on again; a button with five effects has one wire; an idle graph
+draws no picture. **The pictures' cost is measured** with 24 Synapses on a graph.
+
+No new dependency, no change to `starvizion-provider-api`.
+
+**What the docs disagree about**
+
+- D88 lets a row start from the node's value. For a percentage that is at 100% already, nothing would show: answer 2.
+- `signals-and-synapses.md` says a Synapse has no row of its own any more. WHEN PRESSED is one.
+- Off = and On = are from Alan's mockup (D66). Released and Pressed replace the words, for Alan to change.
+
+**Answered by Krondor, 2026-12-28: 1A 2A 3A 4A**
+
+1. **Two sessions:** 39a, then 39b.
+2. **A button dropped on a percentage that is at 100% on its node,** as Opacity and the alphas are: Released starts at 35% and Pressed at 100%.
+3. **Fill in on an Engram without an outline,** as every new one is: the outline is switched on in this Synapse only, so other Synapses with this Engram
+   stay as they are (D88).
+4. **A button dropped on the Synapse with no effect on yet:** Fill in goes on at once, or Light up for a shape with no inside, so the user sees that it works.
+
+#### 40a. One look for many buttons: todo, approved 2026-12-28
+
+*Asked for by Krondor, 2026-12-28: a stick has two dozen buttons that look and behave the same, and the user has to repeat all of it for each. How it is solved is **(ours)**. Split in two when Krondor added that buttons go anywhere on the Vizlet and can have different shapes (40b).*
+
+**Today:** one Synapse can do it with Copies, but each button is dropped by itself, and the Multiplier box needs a line such as `copy == 1 ? Button1 : copy == 2 ? Button2 : ...` for all of them. Tried in StarCalc with 24 buttons, 2026-12-28: it works, and nobody would find it.
+**Produces:**
+- **Pull-offs on BUTTONS and on each group of eight** on a device node. Dropped on a Synapse, all the buttons in it plug in at once, and Copies draws one copy for each. More can be dropped later, one or a group, and each adds a copy.
+- **The look is set once.** WHEN PRESSED (39b) is for all the copies, and each follows its own button.
+- **Arrange:** Ring, Row, Column or Grid, with boxes for the size and the spacing, and a switch that turns the copies with the ring. It is where the buttons start; 40b moves them.
+- **`pick(which, first, second, ...)` in StarCalc:** the value at that place, from 1. The box has `Pressed = pick(copy, Button1, Button2, ...)`, written by StarVizion, and stays open to typing.
+
+**Removes or replaces:** Nothing.
+**Must keep working:** Copies and the Multiplier box as typed by hand. The limit of 100 copies. A missing device: its buttons count as off, and matching another device's (3b) follows in the box.
+**Done when:** a new Engram, a new Synapse and one drag give a ring of 24 capsules, each lighting with its own button, without a formula; changing the Engram changes all 24; a button taken off takes its copy along.
+**To settle in its plan:** whether 24 wires from one group are drawn as one.
+**Depends on:** 20, 39b.
+
+#### 40b. Each button its own place and shape: todo, approved 2026-12-28
+
+*Krondor, 2026-12-28: users want to put each button wherever they want on the Vizlet, and may show some as a capsule, some as a triangle or anything else. How it is solved is **(ours)**.*
+
+**Today:** copies are placed by a formula only, and nothing is placed by dragging it in a picture of the Vizlet. A Synapse takes several Engrams, and the Multiplier box has a block for each.
+**Produces:**
+- **Placing by hand:** in the Synapse's editor, a picture of the whole Vizlet in which each button is dragged to its place. What else the Vizlet draws shows behind them, such as the stick's axes. The button being pressed on the device is marked, so the user sees which one to drag.
+- **A list of the buttons on the Synapse:** each with its lamp, its name, its Engram and its place. **The Engram is picked from those plugged into the Synapse,** so plugging in a Triangle beside the Capsule makes it a choice. Several lines can be changed at once.
+- Arrange (40a) can be used again on the selected ones, and does not touch the others.
+
+**Removes or replaces:** Nothing.
+**Must keep working:** Everything of 40a. A box typed by hand is never written over.
+**Done when:** of 24 buttons, 20 are capsules and 4 triangles, on one Synapse, each dragged to where it is on the real stick, without a formula; changing the Triangle changes those 4 only; a place stays when another button is added or taken off.
+**To settle in its plan:** whether places are in pixels or go along when the window is resized; turning and sizing one button in the picture; whether WHEN PRESSED can differ per Engram; and whether the text of the Multiplier box holds it all, with a block for each Engram and `OffsetX = pick(copy, ...)`, so that the database does not change.
+**Depends on:** 40a.
+
 ### Stage D. Library and start screen
 
 #### 27. Start screen: **built** 2026-12-25, to be checked by hand
@@ -2469,7 +2684,7 @@ says which of it is its own.*
 **Removes or replaces:** Nothing.
 **Must keep working:** Vizlets of the user are never changed when the templates are added or replaced.
 **Done when:** the throttle gauge's I-bar is one Path and its marker goes through a Synapse; it lies down when its window is made wider than it is tall, with the triangle pointing the right way; each template works on a clean install, one that needs a device shows it as a missing device, and one that needs a plugin says so.
-**Depends on:** 3b, 14, 20, 22b, 23, 24, 28.
+**Depends on:** 3b, 14, 20, 22b, 23, 24, 28, 40b (for a stick with buttons).
 
 #### 30. New Vizlet from template: todo
 

@@ -21,6 +21,7 @@ mod collapse;
 pub mod copies_box;
 mod device_match;
 mod device_node;
+mod duplicate;
 pub mod engram_editor;
 mod engram_node;
 mod find;
@@ -749,10 +750,25 @@ impl GraphEditor {
             Source::Vizlet => None,
         };
         let part = part.and_then(|node| library.part(&node.kind));
-        if let Some(part) = part
-            && ui.button("Save to Library").clicked()
-        {
-            edits.save = Some(part);
+        let mut duplicated = None;
+        if let Some(part) = part {
+            ui.horizontal(|ui| {
+                if duplicate::can_duplicate(&part.node_kind()) && duplicate::button(ui) {
+                    duplicated = Some(source);
+                }
+                if ui.button("Save to Library").clicked() {
+                    edits.save = Some(part);
+                }
+            });
+        }
+        if let Some(Source::Node(node)) = duplicated {
+            let (made, copies) = document.duplicate(&[node], library);
+            if let Some((_, copy)) = copies.last() {
+                document.selected = Some(Source::Node(*copy));
+            }
+            edits.items.extend(self.take_edits(id, made, library));
+            ui.ctx().request_repaint();
+            return edits;
         }
         let mut typing = self.panel_name.take().map(|(_, text)| text);
         let mut typed_name = None;
@@ -1253,9 +1269,9 @@ impl Document {
         self.vizlet.graph.wires().len() < before
     }
 
-    /// The graph, a device or a field dropped on it, selecting by a click, and the Delete key.
+    /// The graph, a device or a field dropped on it, selecting by a click, and the Delete key and Ctrl+D.
     ///
-    /// Only the document in `focused` takes the Delete key: with two graphs shown, a key press
+    /// Only the document in `focused` takes the keys: with two graphs shown, a key press
     /// belongs to the one last clicked.
     fn show(
         &mut self,
@@ -1379,14 +1395,16 @@ impl Document {
         if let Some((card, pos)) = card_dropped(ui, graph_area) {
             edits.card = Some((card, self.to_graph(pos)));
         }
-        let delete = focused
-            && self.second_one.is_none()
+        let takes_keys =
+            focused && self.second_one.is_none() && ui.memory(|memory| memory.focused().is_none());
+        let delete = takes_keys
             && ui
-                .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace))
-            && ui.memory(|memory| memory.focused().is_none());
+                .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
         if delete {
             edits.merge(self.delete_selected(id, ui));
         }
+        let asked = (edits.duplicate.take(), takes_keys);
+        edits.merge(self.duplicate_asked(ui, id, library, asked));
         // WHY: a device's × takes its node off, and the click on it selects the node.
         if let Some(Source::Node(node)) = self.selected
             && self.vizlet.graph.node(node).is_none()
@@ -1718,6 +1736,8 @@ struct Edits {
     open_engram: Option<EngramId>,
     /// The editor of this Synapse was asked for: its tab is to open.
     open_synapse: Option<SynapseId>,
+    /// Duplicate was picked in this node's menu.
+    duplicate: Option<NodeId>,
 }
 
 impl Edits {
@@ -1745,6 +1765,9 @@ impl Edits {
         }
         if other.open_synapse.is_some() {
             self.open_synapse = other.open_synapse;
+        }
+        if other.duplicate.is_some() {
+            self.duplicate = other.duplicate;
         }
     }
 
@@ -2393,6 +2416,19 @@ impl Viewer<'_> {
     /// the device's if it is not on the graph yet, goes left of the node it feeds, and goes again if the
     /// drop is refused. A device is refused: it has many Signals, and nothing says which one is meant.
     fn drop_input(&mut self, snarl: &Snarl<GraphNode>, input: &DraggedInput, to: InPinId) -> Edits {
+        self.plug_input(snarl, (input, to), |viewer, from, label| {
+            viewer.drop_piece(snarl, Piece::Output(from), label, to)
+        })
+    }
+
+    /// Gives `plug` the output of what was dragged from Input sources onto `to`, its node put on the graph if it
+    /// is not there and taken off again if `plug` refuses.
+    fn plug_input(
+        &mut self,
+        snarl: &Snarl<GraphNode>,
+        (input, to): (&DraggedInput, InPinId),
+        plug: impl FnOnce(&mut Self, Endpoint, &str) -> Edits,
+    ) -> Edits {
         let (known, port, label) = match input {
             DraggedInput::Device(_) => {
                 return Edits::refused(device_node::DEVICE_GOES_ON_THE_GRAPH.to_owned());
@@ -2416,7 +2452,7 @@ impl Viewer<'_> {
             },
         };
         let node = known.or(added).expect("it is there or was just added");
-        let edits = self.drop_piece(snarl, Piece::Output(Endpoint { node, port }), label, to);
+        let edits = plug(self, Endpoint { node, port }, label);
         if edits.refused.is_some()
             && let Some(node) = added
         {
@@ -2955,6 +2991,10 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
                 ui.add(label)
             };
             let title = title.on_hover_text("Double-click to rename");
+            if self.has_menu(kind) {
+                // WHY: the name takes the clicks on it, so the node's own menu does not open there.
+                title.context_menu(|ui| self.menu(ui, source));
+            }
             if title.double_clicked() {
                 self.start_naming(field, of);
             }
@@ -2983,6 +3023,21 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         let bar = ui.min_rect().with_min_x(left);
         self.bar = bar;
         self.double_click_on_bar(ui, (node, &snarl[node]), bar);
+    }
+
+    fn has_node_menu(&mut self, node: &GraphNode) -> bool {
+        self.has_menu(node.kind)
+    }
+
+    fn show_node_menu(
+        &mut self,
+        node: egui_snarl::NodeId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        ui: &mut Ui,
+        snarl: &mut Snarl<GraphNode>,
+    ) {
+        self.menu(ui, snarl[node].source);
     }
 
     fn has_node_style(
@@ -3744,7 +3799,7 @@ mod tests {
 
     impl Bench {
         /// The stick's node, put on the graph out of the way the first time.
-        fn stick_node(&mut self) -> NodeId {
+        pub(super) fn stick_node(&mut self) -> NodeId {
             let graph = &mut self.document.vizlet.graph;
             let mut nodes = graph.nodes().iter();
             if let Some(node) = nodes.find(|node| matches!(node.kind, NodeKind::Device(_))) {
@@ -6573,7 +6628,7 @@ mod tests {
     }
 
     #[test]
-    fn a_button_on_the_outline_style_row_gets_off_and_on_pickers_that_change_its_formula() {
+    fn a_button_on_the_outline_style_row_gets_two_pickers_that_change_its_formula() {
         let mut bench = Bench::new();
         let [xy, engram, _, _] = bench_nodes(&bench);
         plug_engram(&mut bench, xy);
@@ -6587,7 +6642,11 @@ mod tests {
         for _ in 0..3 {
             bench.frame(Vec::new());
         }
-        assert_eq!(words_at(&mut bench, "Off ="), None, "not before a button");
+        assert_eq!(
+            words_at(&mut bench, "Released"),
+            None,
+            "not before a button"
+        );
         let button = DraggedPiece {
             piece: Piece::Output(Endpoint {
                 node: bench.stick_node(),
@@ -6609,9 +6668,11 @@ mod tests {
             synapse.slots.formula("OutlineStyle").map(str::to_owned)
         };
         assert_eq!(formula(&bench).as_deref(), Some("Fire ? Dashed : Solid"));
-        assert!(words_at(&mut bench, "Off =").is_some() && words_at(&mut bench, "On =").is_some());
+        for word in ["Released", "Pressed"] {
+            assert!(words_at(&mut bench, word).is_some(), "{word}");
+        }
 
-        let picker = words_at(&mut bench, "Dashed").expect("On = shows Dashed");
+        let picker = words_at(&mut bench, "Dashed").expect("Pressed shows Dashed");
         bench.click_screen(picker);
         let dotted = words_at(&mut bench, "Dotted").expect("the picker lists the options");
         bench.click_screen(dotted);
