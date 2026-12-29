@@ -542,6 +542,12 @@ impl Place<'_> {
         let triggers = self.list("SELECT item FROM plugin_triggers", |row| {
             Ok(row.get::<_, String>(0)?)
         })?;
+        let picks_off = list(
+            self.connection,
+            &format!("SELECT item, pick FROM plugin_picks_off {of_node}"),
+            params![self.item, self.node],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
         let plugin = self.one("SELECT plugin FROM plugin_nodes", "node", |row| {
             Ok(row.get::<_, String>(0)?)
         })?;
@@ -556,6 +562,7 @@ impl Place<'_> {
         }
         node.folded = folded.into_iter().collect();
         node.triggers = triggers;
+        node.picks_off = picks_off.into_iter().collect();
         Ok(node)
     }
 

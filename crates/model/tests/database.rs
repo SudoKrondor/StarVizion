@@ -610,6 +610,8 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    DROP TABLE plugin_picks_off;
+    DELETE FROM upgrades WHERE name = '0033__plugin_picks';
     DROP TABLE plugin_triggers;
     DELETE FROM upgrades WHERE name = '0032__plugin_triggers';
     ALTER TABLE windows DROP COLUMN outline;
@@ -1907,7 +1909,7 @@ fn a_picture_stays_when_its_vizlet_is_saved_again_and_goes_with_it() {
     assert_eq!(picture(), None);
 }
 
-/// A YouTube node with a switch on, a number set, a group folded and two triggers.
+/// A YouTube node with a switch on, a number set, a group folded, two triggers and two picks off.
 fn youtube_node() -> PluginNode {
     let mut youtube = PluginNode::new("youtube", "YouTube");
     youtube.switch("chat.author", true);
@@ -1918,6 +1920,8 @@ fn youtube_node() -> PluginNode {
     // WHY: not in the order of the alphabet, which a wire's place in the list must survive.
     youtube.add_trigger("superchat.showing");
     youtube.add_trigger("chat.showing");
+    youtube.set_picked("superchat.showing", "1", false);
+    youtube.set_picked("superchat.showing", "2", false);
     youtube
 }
 
@@ -2012,6 +2016,7 @@ fn deleting_in_the_user_library_leaves_the_vizlet_and_the_other_way_round() {
         "plugin_node_items",
         "folded_plugin_groups",
         "plugin_triggers",
+        "plugin_picks_off",
     ];
     for table in tables.into_iter().chain(plugin_tables) {
         let count = format!("SELECT COUNT(*) FROM {table}");

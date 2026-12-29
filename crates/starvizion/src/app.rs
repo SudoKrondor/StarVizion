@@ -2255,6 +2255,25 @@ mod tests {
         bench.press(Modifiers::COMMAND, Key::Y);
         assert!(plugin_node(&bench, 0).is_on("chat.count"), "redone");
 
+        let square = crate::graph_editor::plugin_node::pick_square(
+            place,
+            "superchat",
+            "superchat.showing",
+            "1",
+        );
+        let square = bench.context.read_response(square);
+        let at = square.expect("Selected Node has the squares").rect.center();
+        let is_picked = |bench: &Bench| plugin_node(bench, 0).is_picked("superchat.showing", "1");
+        bench.frame(vec![Event::PointerMoved(at)]);
+        bench.button(at, true);
+        bench.button(at, false);
+        bench.frame(Vec::new());
+        assert!(!is_picked(&bench), "clicked off");
+        bench.undo();
+        assert!(is_picked(&bench), "undone");
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert!(!is_picked(&bench), "redone");
+
         bench.click("Save to Library");
         bench.restart();
         let saved = bench.app.user_library.saved();
@@ -2267,6 +2286,10 @@ mod tests {
         bench.until(Bench::is_idle);
         let copy = plugin_node(&bench, 1);
         assert!(copy.is_on("chat.count"), "the copy keeps its switches");
+        assert!(
+            !copy.is_picked("superchat.showing", "1"),
+            "and its picks, after a restart"
+        );
         assert_eq!(copy.name, "YouTube", "and its plugin's name");
     }
 

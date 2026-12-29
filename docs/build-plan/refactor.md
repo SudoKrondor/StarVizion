@@ -287,6 +287,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/plugins.rs`, `app.rs` | `triggers`: which items of a description are; `with_triggers`: pieces for those a node lacks; `read_by` without the ones wired in, `switched_on` with them; `first_number`, `input_name`: the name of a trigger's input | 43a |
 | `crates/starvizion/src/graph_editor/plugin_node.rs`, `graph_view.rs` | `trigger_pieces`, `TriggerPlace`: the piece at the end of a Showing's row, and where its wire starts without one; `plugin_pins` | 43a |
 | `crates/starvizion/src/signal_table.rs`, `graph_editor/try_it.rs`, `buttons_tab.rs` | `TriedSignals::hold_trigger`; `is_pressed` of a button or a trigger; `IsPressed` | 43a |
+| `crates/provider-api/src/lib.rs`, `crates/youtube/src/description.rs`, `feed.rs` | `Pick`, `Item::picks`: the kinds of event a Showing can be set to; YouTube's seven tiers; `ChatFeed::pick`: which one the event on the screen is; the history without Super Chats | 43b |
+| `crates/model/src/plugin_node.rs`, `database/upgrades/0033__plugin_picks.sql` | `PluginNode::is_picked`, `set_picked`: the picks switched off | 43b |
+| `crates/starvizion/src/plugins.rs`, `graph_editor/plugin_node.rs` | `YouTube::is_picked`: a Showing stays off for a tier that is off; `pick_row`: the squares | 43b |
 
 ## Open questions
 
@@ -294,7 +297,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 **On copying a node to another Vizlet (slice 42b):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
 
-None on triggers (slices 43a and 43b) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). Sound (44) starts with a plan for Krondor.
+None on triggers (slices 43a and 43b, both built) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). Sound (44) starts with a plan for Krondor.
 
 None on `spin()` (slice 22c) any more: it is built. Alan answered the three on 2026-12-29, and Krondor what `deadzone()` gives at full stick ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
 
@@ -346,6 +349,24 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 43b built. Krondor approved the sources, and that a tier that is off turns Showing off everywhere. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which
+  were not run: nothing they draw was changed. **Nobody has seen or used it in the app yet.**
+  - **Tell Alan before he starts this build:** the database is upgraded (`0033__plugin_picks.sql`), and an older build cannot open it after that. And Super Chats are gone from the chat history of Vizlets he has.
+  - Decided: "Picking by a Super Chat's tier" under [D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), and the note under [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history), whose title stays because of
+    the links to it. `signals-and-synapses.md`, `ui-layout.md`, `plugin-development.md` and the plan follow. No new dependency; StarCalc is not changed.
+  - **`starvizion-provider-api` is added to,** compatibly: `Pick`, `Item::picks` and `Item::pick`. Nothing that was there changed.
+  - "Done when", by tests, but not in the app: with tiers 1 to 4 off, a small Super Chat on WHEN PRESSED draws nothing, costs nothing and has its turn, and a large one waiting behind it appears for its
+    seconds (`runtime.rs`); every other item is the same with a tier off (`plugins.rs`); the history without Super Chats and memberships (`feed.rs`).
+  - Also by tests: a square clicked in Selected Node, Undo, Redo, and the node saved to the Library and used after a restart (`app.rs`); the squares inside the node at its usual and its narrowest width
+    (`when_pressed_box.rs`); the upgrade and the reading back (`tests/database.rs`).
+  - Tests changed: two in `feed.rs` that expected Super Chats in the history now expect them out of it, and "each try is the next example" (`youtube_chat.rs`) looks at whose turn it is instead of the history.
+    `BEFORE_PLUGINS` in `tests/database.rs` takes the new table back too. No test was removed.
+  - **Good to know when trying it:** Try Super Chat goes through tiers 1, 2, 3, 5 and 7, so with only high tiers on the first clicks start nothing, and each still has its turn. "Type your own" has the tier.
+  - **For later slices:** Twitch's bits (32) can have picks the same way; which pick an event is, is for its `Plugin` in `plugins.rs` to say, as `YouTube::is_picked` does.
+  - **Next is 44,** which starts with a plan for Krondor and builds nothing before that is agreed.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: how the squares look on the node and in Selected Node, light and dark, and whether an off one can be told from an on one;
+    a click on a square on the node, also zoomed out; two YouTube nodes, one for the small tiers and one for the large, each starting its own drawing; a chat Vizlet with Super Chats coming in.
 
 - 2026-12-29, slice 43 split into 43a and 43b (Krondor), and 43a built. Krondor approved the sources. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they
   draw was changed. **Nobody has seen or used it in the app yet.**
@@ -3065,9 +3086,9 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 
 **Depends on:** 14, 39b, 41.
 
-#### 43b. A trigger only for some Super Chats: **next**
+#### 43b. A trigger only for some Super Chats: **built** 2026-12-29, to be checked by hand
 
-**Today:** `superchat.tier` is a number and can be compared in a formula: `YouTubeSuperchatShowing && YouTubeSuperchatTier >= 4`. Nothing does it without typing.
+**Before:** `superchat.tier` is a number and can be compared in a formula: `YouTubeSuperchatShowing && YouTubeSuperchatTier >= 4`. Nothing did it without typing.
 **Produces:** picking on the Plugin node which tiers start the Super Chat's trigger, without a formula. One Plugin node for each pick gives a big one another drawing than a small one. And `chat.history` holds chat lines only.
 **Removes or replaces:** The Super Chats in `chat.history` (D94), with the tests that expect them there.
 **Must keep working:** 43a. The items read by name. Super Chats that take turns (D94). `starvizion-provider-api` changes only compatibly.
@@ -3079,11 +3100,13 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 2. **A Super Chat of a tier that is off still takes its turn,** so the author, the message and the count go on as today, and only the trigger stays off.
 3. **Super Chats leave the chat history,** for everyone and without a switch ([D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). Chat can fly by fast while Super Chats queue, and the two are usually shown apart, perhaps as two Vizlets.
 
+**Chosen while building** (*approved by Krondor, 2026-12-29*): a tier that is off turns the Super Chat's Showing off everywhere, also where a formula reads it by name.
+
 **Found for its plan:** `amount_micros` in `stream_list.proto` is the amount as a number, but the tier compares across currencies and that does not, so it is left out. What can be picked belongs in the description, as an optional addition to
 `Item` in `starvizion-provider-api`, so that Twitch can use it for bits; the pick itself goes on `PluginNode`, with one more upgrade of the database. The tiers' colours are `TIER_COLOURS` in `crates/youtube/src/feed.rs`. A Super Chat goes into the history in `ChatFeed::receive` there; the hint of `chat.history` in `description.rs` and the table in `signals-and-synapses.md` may say so too.
 **Depends on:** 43a.
 
-#### 44. Sound: todo, starts with a plan for Krondor
+#### 44. Sound: **next**, starts with a plan for Krondor
 
 *Asked for by Krondor, 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)): "we also do not have audio playback. We should." Its place, after 43b and before the templates, is **(ours)**, so that an alert in a template can have a sound.*
 

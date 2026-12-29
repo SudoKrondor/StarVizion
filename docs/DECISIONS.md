@@ -1334,7 +1334,7 @@ for long lines), which move each letter on its own and wait for Krondor and Alan
 
 ## D56. A chat history field, texts of several lines, and events that last up to ten minutes
 
-*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). The lines of a history and the time of a Showing are set on the Plugin node, and in the panel ([D71](#d71-one-plugin-node-described-by-the-plugin)). The history, Lines grow and the ten minutes stand. *Since Refactor slice 21 (2026-12-28)* Super Chats are in the history, and they and memberships take turns ([D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)).
+*Partly replaced by the 0.5 design (Alan, recorded 2026-12-24):* Text becomes a Text box and a Text canvas ([D68](#d68-text-box-and-text-canvas)). The lines of a history and the time of a Showing are set on the Plugin node, and in the panel ([D71](#d71-one-plugin-node-described-by-the-plugin)). The history, Lines grow and the ten minutes stand. *Since Refactor slice 21 (2026-12-28)* they and memberships take turns ([D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). *Since slice 43b (2026-12-29)* Super Chats are not in the history, as item 1 has it; between the two slices they were.
 
 *Krondor, 2026-12-21, trying a chat Vizlet without a live stream: it showed only the latest line, with no history,
 and a Super Chat could not stay on screen for a few minutes above the chat. Built by Claude, 2026-12-21. Changes
@@ -3075,6 +3075,9 @@ time is a large number by then.
 
 ## D94. Super Chats and memberships take turns, and Super Chats are in the chat history
 
+*The second half of the title no longer holds: Super Chats left the chat history in Refactor slice 43b (2026-12-29). The title stays because other
+docs link to it.*
+
 *Krondor, 2026-12-28, deciding how YouTube is shown (D71 leaves it to Krondor). Built in Refactor slice 21.*
 
 **Decided**
@@ -3088,7 +3091,7 @@ time is a large number by then.
 - **Super Chats are in the history too,** from when they arrive and without waiting for their turn: `NightOwl ($5.00): Fly safe!`, or only
   `NightOwl ($5.00)` for a Super Sticker. Memberships are not.
   *Changed by Krondor, 2026-12-29: Super Chats leave the history, for everyone and without a switch. Chat can fly by fast while Super Chats
-  queue, and the two are usually shown apart, perhaps as two Vizlets. To be built in Refactor slice 43b; until then they are in it.*
+  queue, and the two are usually shown apart, perhaps as two Vizlets. Built in Refactor slice 43b the same day.*
 - **`superchat.colour` is the colour of the Super Chat's tier,** for a formula such as `Colour = YouTubeSuperchatColour`. A ready-made card can
   come with the templates (Refactor slice 29).
 
@@ -3106,7 +3109,8 @@ time is a large number by then.
   Tiers above 7 are red too. Before the first Super Chat it is the blue of tier 1, so a drawing can be seen while it is made.
 - `starvizion-provider-api` is not changed.
 
-**Replaces:** that the next Super Chat or membership replaces the last at once (D53), and that Super Chats are not in the history (D56).
+**Replaces:** that the next Super Chat or membership replaces the last at once (D53). That Super Chats are not in the history (D56) was replaced
+too, until slice 43b brought it back.
 
 ## D95. A Signal on a row in degrees or pixels works without a formula
 
@@ -3464,7 +3468,7 @@ kept:* at 13 places of the stick, every colour was within 2 of 255 of a fixed gr
 
 ## D104. Triggers, sound, and a plugin that reacts to an event
 
-*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). To be built in Refactor slices 43a, 43b and 44.*
+*Krondor, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). Triggers are built in Refactor slices 43a and 43b; sound is to be built in 44.*
 
 **Decided**
 
@@ -3498,7 +3502,15 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
   brings once its Vizlet is open. A plugin that is not installed keeps its wires, and its triggers are off.
 - **The pictures of WHEN PRESSED** show it off and on, as a button up and pressed. Try it has the plugin's Try buttons as soon as one of its triggers is on the Synapse.
 
-**Picking by a Super Chat's tier** (*Krondor, 2026-12-29; to be built in Refactor slice 43b*)
+**Picking by a Super Chat's tier** (*2026-12-29, Refactor slice 43b. Krondor decided the first three, and approved the sources; the rest is ours, for Krondor and Alan to change*)
 
 - **Seven small squares in the tiers' colours** under the Super Chat's Showing on the Plugin node, all on at first, each clicked on or off.
 - **A Super Chat of a tier that is off still takes its turn** (D94): only the trigger stays off.
+- **Its Showing is then off everywhere:** the piece, the value on its row and `YouTubeSuperchatShowing` typed in a formula, as those are one
+  name. The author, the message, the amount, the tier, the colour, the count, the waiting and the age go on as for any other.
+- **What can be picked is in the plugin's description,** as `Item::picks` in `starvizion-provider-api`: an id, a label and a colour for each, for a
+  Showing only. It is an addition, and a plugin that has none needs no change. Twitch can use it for bits. How a plugin says which pick an
+  event is stays inside StarVizion until D8.
+- **The node keeps the picks that are off,** by their ids, so one that a newer plugin brings starts on. Every node made before has them all on.
+- A tier YouTube did not give counts as the first square, and one above 7 as the last, as for `superchat.colour`.
+- **By tier, not by amount:** the tier compares across currencies, and the amount as a number does not.

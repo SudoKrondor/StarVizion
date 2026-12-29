@@ -25,7 +25,7 @@ pub const MOST_HISTORY_LINES: usize = 50;
 
 /// What `superchat.colour` is for each tier, from 1 up, close to the colours YouTube gives them:
 /// blue, light blue, green, yellow, orange, magenta, red. YouTube sends the tier only.
-const TIER_COLOURS: [[u8; 3]; 7] = [
+pub(crate) const TIER_COLOURS: [[u8; 3]; 7] = [
     [0x1E, 0x88, 0xE5],
     [0x00, 0xE5, 0xFF],
     [0x1D, 0xE9, 0xB6],
@@ -34,6 +34,9 @@ const TIER_COLOURS: [[u8; 3]; 7] = [
     [0xE9, 0x1E, 0x63],
     [0xE6, 0x21, 0x17],
 ];
+
+/// The tiers of [`TIER_COLOURS`] by the ids of their picks, which saved nodes remember (D104).
+pub(crate) const TIER_PICKS: [&str; 7] = ["1", "2", "3", "4", "5", "6", "7"];
 
 /// What the chat connection has reported, kept as fields. Values stay after a disconnect, like a
 /// missing device's last values.
@@ -115,15 +118,9 @@ impl ChatFeed {
                 self.chat_count = self.chat_count.saturating_add(1);
                 self.chat_at = Some(now);
             }
-            ChatMessage::SuperChat(super_chat) => {
-                // WHY: in the history at once, not when its turn comes, as it is part of the talk.
-                let head = format!("{} ({})", super_chat.author, super_chat.amount);
-                self.history.add(&head, &super_chat.comment);
-                self.super_chats.arrive(super_chat, now);
-            }
-            ChatMessage::Membership(membership) => {
-                self.memberships.arrive(membership, now);
-            }
+            // WHY: neither goes into the history: it is usually shown apart from them (D94).
+            ChatMessage::SuperChat(super_chat) => self.super_chats.arrive(super_chat, now),
+            ChatMessage::Membership(membership) => self.memberships.arrive(membership, now),
         }
     }
 
@@ -181,8 +178,21 @@ impl ChatFeed {
         waiting.is_some_and(|waiting| waiting > 0)
     }
 
+    /// The id of the pick, in the description of `kind`'s Showing, that the event on the screen or
+    /// the last one there is (D104): a Super Chat's tier. `None` for a kind without picks, and before
+    /// the first event.
+    pub fn pick(&self, kind: EventKind, now: f64, seconds: f64) -> Option<&'static str> {
+        match kind {
+            EventKind::SuperChat => {
+                let turn = self.super_chats.turn(now, seconds)?;
+                Some(TIER_PICKS[tier_place(turn.event.tier)])
+            }
+            EventKind::Chat | EventKind::Membership => None,
+        }
+    }
+
     /// The latest `lines` chat lines, "Author: message", oldest first, one to a line: fewer
-    /// before that many have come. A Super Chat is one too, "Author ($5.00): message".
+    /// before that many have come. Super Chats and memberships are not among them.
     pub fn history(&self, lines: usize) -> &str {
         self.history.latest(lines)
     }
@@ -273,16 +283,14 @@ struct History {
 }
 
 impl History {
-    /// Adds the line "head: message", or only `head` for no message, as a Super Sticker has none.
-    fn add(&mut self, head: &str, message: &str) {
+    /// Adds the line "author: message".
+    fn add(&mut self, author: &str, message: &str) {
         if !self.text.is_empty() {
             self.text.push('\n');
         }
         self.starts.push_back(self.text.len());
-        self.text.push_str(head);
-        if !message.is_empty() {
-            self.text.push_str(": ");
-        }
+        self.text.push_str(author);
+        self.text.push_str(": ");
         // WHY: a line break inside a message would read as two chat lines.
         let one_line = message.split(['\r', '\n']).filter(|part| !part.is_empty());
         for (at, part) in one_line.enumerate() {
@@ -307,12 +315,17 @@ impl History {
     }
 }
 
-/// The colour of a Super Chat's `tier`. Tiers above the last are red too, as on YouTube, and 0, for
-/// none yet or one YouTube did not give, is the first, so a drawing can be seen before one comes.
+/// The colour of a Super Chat's `tier`.
 fn tier_colour(tier: u32) -> [u8; 3] {
+    TIER_COLOURS[tier_place(tier)]
+}
+
+/// Where a Super Chat's `tier` is in [`TIER_COLOURS`]. Tiers above the last are red too, as on YouTube,
+/// and 0, for none yet or one YouTube did not give, is the first, so a drawing can be seen before one
+/// comes.
+fn tier_place(tier: u32) -> usize {
     let last = TIER_COLOURS.len() - 1;
-    let at = usize::try_from(tier.saturating_sub(1)).map_or(last, |at| at.min(last));
-    TIER_COLOURS[at]
+    usize::try_from(tier.saturating_sub(1)).map_or(last, |at| at.min(last))
 }
 
 /// A text field of something not received yet: empty.
@@ -432,20 +445,38 @@ mod tests {
             value(&feed, "chat.history"),
             FieldValue::Text("Ann: hi\nBo: o7\nCy: gg")
         );
-        feed.receive(super_chat("thanks"), 0.0);
-        assert_eq!(feed.history(2), "Cy: gg\nViewer ($5.00): thanks");
-        feed.receive(super_chat(""), 0.0);
-        assert_eq!(feed.history(1), "Viewer ($5.00)", "a Super Sticker");
     }
 
     #[test]
-    fn a_super_chat_is_in_the_history_before_its_turn_and_a_membership_is_not() {
+    fn super_chats_and_memberships_are_not_in_the_history_and_have_their_own_fields() {
         let mut feed = ChatFeed::default();
+        chat(&mut feed, "Ann", "hi");
         feed.receive(super_chat("first"), 0.0);
         feed.receive(super_chat("second"), 0.0);
         feed.receive(membership("Ann"), 0.0);
+        assert_eq!(feed.history(5), "Ann: hi");
         assert_eq!(value(&feed, "superchat.message"), FieldValue::Text("first"));
-        assert_eq!(feed.history(1), "Viewer ($5.00): second");
+        assert_eq!(value(&feed, "superchat.waiting"), FieldValue::Number(1.0));
+        assert_eq!(value(&feed, "membership.count"), FieldValue::Number(1.0));
+    }
+
+    #[test]
+    fn the_pick_is_the_tier_of_the_super_chat_whose_turn_it_is() {
+        let mut feed = ChatFeed::default();
+        assert_eq!(feed.pick(EventKind::SuperChat, 0.0, 5.0), None);
+        for tier in [2, 0, 11] {
+            let super_chat = SuperChat {
+                author: "Viewer".to_owned(),
+                comment: "o7".to_owned(),
+                amount: "$5.00".to_owned(),
+                tier,
+            };
+            feed.receive(ChatMessage::SuperChat(super_chat), 0.0);
+        }
+        let picks = [0.0, 5.0, 10.0].map(|now| feed.pick(EventKind::SuperChat, now, 5.0));
+        assert_eq!(picks, [Some("2"), Some("1"), Some("7")]);
+        feed.receive(membership("Ann"), 0.0);
+        assert_eq!(feed.pick(EventKind::Membership, 0.0, 5.0), None);
     }
 
     fn membership(author: &str) -> ChatMessage {

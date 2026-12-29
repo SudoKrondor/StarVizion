@@ -562,6 +562,12 @@ impl Place<'_> {
                 params![self.item, self.node, id.0, item],
             )?;
         }
+        for (item, pick) in &node.picks_off {
+            self.execute(
+                "INSERT INTO plugin_picks_off (item_id, node, item, pick) VALUES (?1, ?2, ?3, ?4)",
+                params![self.item, self.node, item, pick],
+            )?;
+        }
         Ok(())
     }
 

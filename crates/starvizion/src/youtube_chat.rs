@@ -421,9 +421,13 @@ mod tests {
             chat.chat.try_super_chat();
         }
         assert_eq!(text(&chat, "superchat.amount"), "$2.00", "the rest wait");
-        let lines: Vec<&str> = chat.feed().history(SUPER_CHATS.len() + 1).lines().collect();
-        assert!(lines[1].starts_with("NightOwl ($5.00): "), "{lines:?}");
-        assert_eq!(lines[SUPER_CHATS.len()], lines[0], "back to the first");
+        // WHY: half a second into each turn, as they were not all tried at the same moment.
+        let amounts: Vec<_> = (0..=SUPER_CHATS.len())
+            .map(|turn| chat.now() + turn as f64 * SHOWING_SECONDS + 0.5)
+            .map(|now| chat.feed().field("superchat.amount", now, SHOWING_SECONDS))
+            .collect();
+        assert_eq!(amounts[1], Some(FieldValue::Text("$5.00")));
+        assert_eq!(amounts[SUPER_CHATS.len()], amounts[0], "back to the first");
     }
 
     #[test]

@@ -86,6 +86,23 @@ pub struct Item {
     pub hint: String,
     /// Whether its In Synapse switch is on in a new node.
     pub starts_on: bool,
+    /// The kinds of event the user can pick from for a [`Behaviour::Showing`], such as how much was
+    /// given. Empty where there is nothing to pick.
+    pub picks: Vec<Pick>,
+}
+
+/// One kind of event of a [`Behaviour::Showing`], such as a tier of what was given: a small square in
+/// its colour on the node, which the user clicks on or off. All are on in a new node. An event whose
+/// pick is off does not turn the Showing on; the other items of its group give it as any other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Pick {
+    /// Never changes, because saved nodes remember which are off: `4`.
+    pub id: String,
+    /// What it is, shown when the mouse is over its square: `Tier 4`.
+    pub label: String,
+    /// Its square's colour, red, green and blue.
+    pub colour: [u8; 3],
 }
 
 /// The type of an item's value, one of StarCalc's four. StarCalc converts nothing by itself, so an
@@ -256,8 +273,9 @@ impl Description {
         self.items().find(|item| item.id == id)
     }
 
-    /// What is wrong with it: an empty id or name, an id used twice, or a number whose range is
-    /// empty or does not hold its first value. StarVizion leaves out a plugin that has any.
+    /// What is wrong with it: an empty id or name, an id used twice, a number whose range is
+    /// empty or does not hold its first value, or picks on an item that is not a Showing. StarVizion
+    /// leaves out a plugin that has any.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         if self.id.trim().is_empty() || self.name.trim().is_empty() {
@@ -276,6 +294,7 @@ impl Description {
                 if item.id.trim().is_empty() || !items.insert(item.id.as_str()) {
                     problems.push(format!("item \"{}\" has no id or one used before", item.id));
                 }
+                problems.extend(item.pick_problems());
                 if let Behaviour::Showing(number) | Behaviour::History(number) = item.behaviour
                     && !(1 <= number.least
                         && number.least <= number.first
@@ -340,6 +359,7 @@ impl Item {
             behaviour,
             hint: hint.to_owned(),
             starts_on: false,
+            picks: Vec::new(),
         }
     }
 
@@ -350,11 +370,39 @@ impl Item {
         self
     }
 
+    /// With `pick` after the picks it has. Only a [`Behaviour::Showing`] takes any.
+    #[must_use]
+    pub fn pick(mut self, pick: Pick) -> Item {
+        self.picks.push(pick);
+        self
+    }
+
+    /// Picks on an item that is not a Showing; a pick's id that is empty or used twice.
+    fn pick_problems(&self) -> Vec<String> {
+        let ids = self.picks.iter().map(|pick| pick.id.as_str());
+        let mut problems = unused_ids(&format!("pick of item \"{}\"", self.id), ids);
+        if !self.picks.is_empty() && !matches!(self.behaviour, Behaviour::Showing(_)) {
+            problems.push(format!("item \"{}\" has picks and is no Showing", self.id));
+        }
+        problems
+    }
+
     /// The number the user sets on the node for it, if it has one.
     pub fn number(&self) -> Option<NodeNumber> {
         match self.behaviour {
             Behaviour::Showing(number) | Behaviour::History(number) => Some(number),
             Behaviour::Value | Behaviour::Count | Behaviour::Age => None,
+        }
+    }
+}
+
+impl Pick {
+    /// A pick called `label`, whose square is in `colour` (red, green and blue).
+    pub fn new(id: &str, label: &str, colour: [u8; 3]) -> Pick {
+        Pick {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            colour,
         }
     }
 }
@@ -600,6 +648,23 @@ mod tests {
             "",
         ));
         assert_eq!(plugin().group(lines).problems().len(), 1);
+    }
+
+    #[test]
+    fn a_pick_used_twice_or_on_an_item_that_is_no_showing_is_a_problem() {
+        let small = || Pick::new("1", "Small", [0, 0, 255]);
+        let with = |behaviour, picks: &[Pick]| {
+            let item = Item::new("bits.showing", "Showing", ValueType::OnOff, behaviour, "");
+            let item = picks.iter().cloned().fold(item, Item::pick);
+            let group = Group::new("bits", "BITS", true).item(item);
+            plugin().group(group).problems().len()
+        };
+        let showing = Behaviour::Showing(seconds());
+        let large = Pick::new("2", "Large", [255, 0, 0]);
+        assert_eq!(with(showing, &[small(), large]), 0);
+        assert_eq!(with(showing, &[small(), small()]), 1);
+        assert_eq!(with(Behaviour::Value, &[small()]), 1);
+        assert_eq!(with(Behaviour::Value, &[]), 0);
     }
 
     #[test]

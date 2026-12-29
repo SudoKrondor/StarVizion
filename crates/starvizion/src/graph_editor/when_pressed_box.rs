@@ -1176,6 +1176,19 @@ pub(super) mod tests {
                 );
                 assert!(piece.right() <= frame.right(), "{item} at {width:?}");
             }
+            let place =
+                super::super::plugin_node::rows_place(pressing.bench.document.vizlet.id(), youtube);
+            for tier in ["1", "7"] {
+                let square = super::super::plugin_node::pick_square(
+                    place,
+                    "superchat",
+                    "superchat.showing",
+                    tier,
+                );
+                let square = pressing.bench.context.read_response(square).unwrap().rect;
+                let square = pressing.bench.document.view.to_screen() * square;
+                assert!(frame.contains_rect(square), "tier {tier} at {width:?}");
+            }
         }
     }
 

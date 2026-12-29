@@ -34,6 +34,10 @@ pub struct PluginNode {
     /// by its place here, so none is ever moved or taken out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) triggers: Vec<String>,
+    /// The picks the user switched off, each as its item's id and its own (D104): the kinds of event that do not
+    /// start that trigger. One that is not here is on, so one a newer plugin brings is too.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) picks_off: BTreeSet<(String, String)>,
 }
 
 impl PluginNode {
@@ -46,6 +50,7 @@ impl PluginNode {
             numbers: BTreeMap::new(),
             folded: BTreeSet::new(),
             triggers: Vec::new(),
+            picks_off: BTreeSet::new(),
         }
     }
 
@@ -68,6 +73,22 @@ impl PluginNode {
             self.triggers.push(item.to_owned());
         }
         is_new
+    }
+
+    /// Whether the pick `pick` of the item `item` is on, as each is at first.
+    pub fn is_picked(&self, item: &str, pick: &str) -> bool {
+        let mut off = self.picks_off.iter();
+        !off.any(|(of, id)| of == item && id == pick)
+    }
+
+    /// Switches the pick `pick` of the item `item` on or off. Returns whether that changed anything.
+    pub fn set_picked(&mut self, item: &str, pick: &str, on: bool) -> bool {
+        let pick = (item.to_owned(), pick.to_owned());
+        if on {
+            self.picks_off.remove(&pick)
+        } else {
+            self.picks_off.insert(pick)
+        }
     }
 
     /// Whether the item `item`'s In Synapse switch is on.
@@ -139,6 +160,19 @@ mod tests {
         assert_eq!(node.triggers().count(), 2);
         assert_eq!(node.trigger_item(id), Some("superchat.showing"));
         assert_eq!(node.trigger_item(TriggerId(2)), None);
+    }
+
+    #[test]
+    fn every_pick_is_on_until_it_is_switched_off() {
+        let mut node = PluginNode::new("youtube", "YouTube");
+        assert!(node.is_picked("superchat.showing", "1"));
+        assert!(!node.set_picked("superchat.showing", "1", true));
+        assert!(node.set_picked("superchat.showing", "1", false));
+        assert!(!node.is_picked("superchat.showing", "1"));
+        assert!(node.is_picked("superchat.showing", "2"));
+        assert!(node.is_picked("chat.showing", "1"));
+        assert!(node.set_picked("superchat.showing", "1", true));
+        assert_eq!(node, PluginNode::new("youtube", "YouTube"));
     }
 
     #[test]

@@ -1907,6 +1907,63 @@ mod tests {
     }
 
     #[test]
+    fn with_only_the_high_tiers_picked_a_small_super_chat_starts_nothing_and_a_large_one_does() {
+        let mut bench = Bench::new();
+        let mut synapse = Synapse::new("Alert");
+        let object = synapse.add_object();
+        let dot = bench.circle(10.0);
+        let node = bench.synapse(&synapse);
+        bench.wire((dot, Port::Fixed), (node, Port::Pin(object)));
+        let layer = bench.neuronode(true);
+        bench.draw(node, layer);
+        bench.layers(vec![layer]);
+        let mut youtube = plugins::new_node(starvizion_youtube::description());
+        for tier in ["1", "2", "3", "4"] {
+            youtube.set_picked("superchat.showing", tier, false);
+        }
+        let youtube = bench.add(NodeKind::Plugin(youtube));
+        bench.set_number(youtube, "superchat.showing", 3);
+        let from = trigger(&bench, youtube, "superchat.showing");
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let label = "YouTubeSuperchatShowing".to_owned();
+        let size = bench.vizlet.window.size;
+        when_pressed::plug(graph, library, node, &[(from, label)], size).unwrap();
+        when_pressed::turn_on(graph, library, node, when_pressed::Effect::Appear).unwrap();
+        bench.runtime.library_changed();
+        bench.frame();
+
+        bench.super_chat();
+        for _ in 0..3 {
+            bench.frame();
+        }
+        assert!(bench.circles().is_empty(), "tier 2 is off");
+        assert!(!bench.ticks(), "and nothing is to come");
+        assert_eq!(bench.frame(), 0);
+
+        let large = SuperChat {
+            author: "Whale".to_owned(),
+            comment: String::new(),
+            amount: "$100.00".to_owned(),
+            tier: 6,
+        };
+        bench.now += 1.0;
+        bench.feed.receive(ChatMessage::SuperChat(large), bench.now);
+        bench.frame();
+        assert!(bench.circles().is_empty(), "the small one has its turn");
+        assert!(bench.ticks(), "the large one waits");
+        bench.now += 2.0;
+        bench.frame();
+        assert_eq!(bench.circles().len(), 1);
+        bench.now += 3.0;
+        for _ in 0..3 {
+            bench.frame();
+        }
+        assert!(bench.circles().is_empty(), "gone by itself");
+        assert!(!bench.ticks());
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
     fn a_trigger_of_an_attached_plugin_is_one_name_with_the_item_read_by_name() {
         let mut bench = Bench::new();
         let mut youtube = plugins::new_node(starvizion_youtube::description());

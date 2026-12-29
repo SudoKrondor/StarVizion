@@ -22,7 +22,8 @@ pub trait Plugin {
 
     /// What `item` gives now on `node`, which has the numbers the user set ([`number_of`]): a
     /// history's lines, or the seconds an event shows, on which the other items of its group can
-    /// depend too; `None` while it has nothing to give.
+    /// depend too; `None` while it has nothing to give. A Showing is off for an event whose pick
+    /// is off there ([`PluginNode::is_picked`]).
     fn value(&self, item: &Item, node: &PluginNode) -> Option<Value<'_>>;
 
     /// Whether `item` is changing on `node` with time alone, such as an age still counting, a
@@ -414,6 +415,16 @@ fn showing_seconds(node: &PluginNode, kind: EventKind) -> f64 {
     f64::from(number_of(node, showing))
 }
 
+impl YouTube<'_> {
+    /// Whether `node` lets the event of `kind` on the screen turn the Showing `item` on: that its tier's
+    /// pick is on, for a Super Chat (D104).
+    fn is_picked(&self, item: &Item, node: &PluginNode, kind: EventKind) -> bool {
+        let seconds = showing_seconds(node, kind);
+        let pick = self.feed.pick(kind, self.now, seconds);
+        pick.is_none_or(|pick| node.is_picked(&item.id, pick))
+    }
+}
+
 impl Plugin for YouTube<'_> {
     fn description(&self) -> &Description {
         starvizion_youtube::description()
@@ -426,6 +437,11 @@ impl Plugin for YouTube<'_> {
         }
         // WHY: the connection's items belong to no event, and do not read the seconds.
         let kind = EventKind::of_field(&item.id);
+        if let (Behaviour::Showing(_), Some(kind)) = (item.behaviour, kind)
+            && !self.is_picked(item, node, kind)
+        {
+            return Some(Value::Boolean(false));
+        }
         let seconds = kind.map_or(SHOWING_SECONDS, |kind| showing_seconds(node, kind));
         Some(match self.feed.field(&item.id, self.now, seconds)? {
             FieldValue::Boolean(value) => Value::Boolean(value),
@@ -442,7 +458,9 @@ impl Plugin for YouTube<'_> {
         let (feed, now, seconds) = (self.feed, self.now, showing_seconds(node, kind));
         let changing = match item.behaviour {
             Behaviour::Age => feed.is_counting(kind, now, seconds),
-            Behaviour::Showing(_) => feed.showing(kind, now, seconds),
+            Behaviour::Showing(_) => {
+                feed.showing(kind, now, seconds) && self.is_picked(item, node, kind)
+            }
             _ => false,
         };
         changing || feed.is_waiting(kind, now, seconds)
@@ -812,6 +830,42 @@ pub mod tests {
         assert_eq!(read(16.0, &short), ("Bo".to_owned(), false));
         assert_eq!(read(16.0, &long), ("Ann".to_owned(), true));
         assert_eq!(read(70.0, &long), ("Bo".to_owned(), false));
+    }
+
+    #[test]
+    fn a_super_chat_of_a_tier_that_is_off_has_its_turn_and_only_its_showing_stays_off() {
+        let mut feed = ChatFeed::default();
+        for (author, tier) in [("Small", 1), ("Large", 6), ("Again", 1)] {
+            let super_chat = SuperChat {
+                author: author.to_owned(),
+                comment: "o7".to_owned(),
+                amount: "$5.00".to_owned(),
+                tier,
+            };
+            feed.receive(ChatMessage::SuperChat(super_chat), 10.0);
+        }
+        let all = PluginNode::new("youtube", "YouTube");
+        let mut large = all.clone();
+        large.set_picked("superchat.showing", "1", false);
+        let read = |now: f64, node: &PluginNode| {
+            let youtube = youtube_at(&feed, now);
+            let list: [&dyn Plugin; 1] = [&youtube];
+            let plugins = Plugins::new(&list);
+            let showing = plugins.value(node, "superchat.showing");
+            let changing = plugins.is_changing(node, "superchat.showing");
+            (showing == Some(Value::Boolean(true)), changing)
+        };
+        assert_eq!(read(10.0, &large), (false, true), "others wait");
+        assert_eq!(read(15.0, &large), (true, true));
+        assert_eq!(read(20.0, &large), (false, false), "nothing is to come");
+        for now in [10.0, 15.0, 20.0] {
+            assert_eq!(read(now, &all), (true, true));
+            let youtube = youtube_at(&feed, now);
+            let items = youtube.description().items();
+            for item in items.filter(|item| item.id != "superchat.showing") {
+                assert_eq!(youtube.value(item, &large), youtube.value(item, &all));
+            }
+        }
     }
 
     #[test]

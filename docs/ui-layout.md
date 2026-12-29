@@ -316,6 +316,8 @@ Nodes are wired left to right: **Device → Sensory Synapse** (or a **Motor Syna
   The Synapse's formulas read the items switched on by name, such as `YouTubeChatAuthor`; they are not wired onto rows, but for a trigger.
   **A trigger** (*Refactor slice 43a, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)*) is a Showing: at the right end of its row is a small piece with a button's nib and no name,
   dragged onto WHEN PRESSED or a row as a button is. While its group is folded, its wires start at the group's line. On a narrow node the values get less room.
+  Under a Super Chat's Showing are **seven small squares** in the tiers' colours (*slice 43b*), on the node and in Selected Node: filled while that tier turns it on, an outline while
+  it does not. A click switches one, and hovering says which tier it is. All are on in a new node.
   A node of a plugin StarVizion does not have says it is not installed and keeps its switches.
 - **Pulling off.** Dragging a plugged piece's name off its slot pulls it off and leaves the slot empty, read as its
   default; let go on another slot or socket, it plugs in there. Right-clicking a slot also takes its piece off. × on a

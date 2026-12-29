@@ -6,10 +6,12 @@ use std::sync::LazyLock;
 
 use starvizion_provider_api::{
     Behaviour, BoxKind, Connection, Description, Form, Group, Icon, InputBox, Item, NodeNumber,
-    TryButton, Unit, ValueType,
+    Pick, TryButton, Unit, ValueType,
 };
 
-use crate::feed::{AGE_LIMIT, HISTORY_LINES, MOST_HISTORY_LINES, SHOWING_SECONDS};
+use crate::feed::{
+    AGE_LIMIT, HISTORY_LINES, MOST_HISTORY_LINES, SHOWING_SECONDS, TIER_COLOURS, TIER_PICKS,
+};
 
 /// The plugin's id, which saved Vizlets name.
 pub const ID: &str = "youtube";
@@ -71,8 +73,8 @@ fn describe() -> Description {
             "History",
             Text,
             Behaviour::History(lines),
-            "The latest chat lines, \"Author: message\", oldest first, with the Super Chats among them. Set \
-             how many here, up to 50.",
+            "The latest chat lines, \"Author: message\", oldest first, without the Super Chats. Set how \
+             many here, up to 50.",
         ))
         .item(count("chat.count", "chat line"))
         .item(age("chat.age", "chat line"))
@@ -125,7 +127,9 @@ fn describe() -> Description {
         .item(count("superchat.count", "Super Chat"))
         .item(waiting("superchat.waiting", "Super Chat"))
         .item(age("superchat.age", "Super Chat"))
-        .item(queued("superchat.showing", "Super Chat").switched_on());
+        .item(with_tiers(
+            queued("superchat.showing", "Super Chat").switched_on(),
+        ));
     let membership = Group::new("membership", "MEMBERSHIP", false)
         .item(Item::new(
             "membership.author",
@@ -174,6 +178,17 @@ fn describe() -> Description {
         .group(membership)
         .group(connection)
         .connection(connection_needs())
+}
+
+/// `showing`, a Super Chat's, with a pick for each tier.
+fn with_tiers(mut showing: Item) -> Item {
+    let hint =
+        " Only the tiers whose squares are on turn it on; each one has its turn all the same.";
+    showing.hint.push_str(hint);
+    let tiers = TIER_PICKS.iter().zip(TIER_COLOURS);
+    tiers.fold(showing, |showing, (id, colour)| {
+        showing.pick(Pick::new(id, &format!("Tier {id}"), colour))
+    })
 }
 
 /// The key and the stream for going live; the Try buttons and the forms for trying a Vizlet

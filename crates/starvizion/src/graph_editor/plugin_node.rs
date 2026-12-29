@@ -4,12 +4,16 @@
 //! is plugged into reads the items switched on, by their names in formulas.
 //!
 //! At the right end of a Showing's row is the piece of that trigger, which goes wherever a button goes and needs no
-//! plugin on the Synapse (D104). While its group is folded its wires start at the group's line.
+//! plugin on the Synapse (D104). While its group is folded its wires start at the group's line. Under a Showing with
+//! picks, such as a Super Chat's tiers, is a small square for each, clicked on or off.
 //!
 //! egui-snarl draws the node's first output; that draws all of this, and says where the others are. What is changed
 //! is the node's, in the graph, like a device's: it goes into the Vizlet, and undo takes it back.
 
-use eframe::egui::{self, Align, Color32, Layout, Pos2, Rect, RichText, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{
+    self, Align, Color32, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, WidgetInfo, pos2, vec2,
+};
 use egui_snarl::{OutPinId, Snarl};
 use starvizion_model::{NodeId, NodeKind, PluginNode, Port, VizletId};
 use starvizion_provider_api::{Behaviour, Description, Group, Item, Unit};
@@ -271,6 +275,10 @@ fn group_rows(
             };
             let tip = format!("{name}: {state} (click to switch)");
             switches.end_row_saying(ui, &item.id, &tip);
+            if !item.picks.is_empty() {
+                pick_row(ui, id, item, at, right);
+                ui.end_row();
+            }
         }
     });
     if let Some(item) = switches.flipped() {
@@ -278,6 +286,55 @@ fn group_rows(
         at.switch(item, !on);
     }
     triggers
+}
+
+/// The squares of the picks of `item`, up to `right`: filled while on, an outline while off. A click switches one.
+/// `id` is that of the group's rows.
+fn pick_row(ui: &mut Ui, id: egui::Id, item: &Item, at: &mut PluginNode, right: f32) {
+    let step = PICK + PICK_GAP;
+    let left = ui.cursor().left();
+    let columns = (((right - left + PICK_GAP) / step) as usize).max(1);
+    let lines = item.picks.len().div_ceil(columns);
+    // WHY: only as wide as the first column is anyway, as the squares go on under the others.
+    let height = lines as f32 * step - PICK_GAP;
+    let (room, _) = ui.allocate_exact_size(vec2(1.0, height), Sense::hover());
+    for (place, pick) in item.picks.iter().enumerate() {
+        let from = vec2((place % columns) as f32, (place / columns) as f32) * step;
+        let square = Rect::from_min_size(room.min + from, vec2(PICK, PICK));
+        let response = ui.interact(square, pick_id(id, &item.id, &pick.id), Sense::click());
+        let is_on = at.is_picked(&item.id, &pick.id);
+        let [r, g, b] = pick.colour;
+        let colour = Color32::from_rgb(r, g, b);
+        let edge = if response.hovered() {
+            ui.style().interact(&response).fg_stroke
+        } else {
+            Stroke::new(1.0, colour)
+        };
+        let fill = if is_on { colour } else { Color32::TRANSPARENT };
+        ui.painter()
+            .rect(square, 2.0, fill, edge, StrokeKind::Inside);
+        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_on, &pick.label));
+        if response.clicked() {
+            at.set_picked(&item.id, &pick.id, !is_on);
+        }
+        let state = if is_on { "turns" } else { "does not turn" };
+        let tip = format!(
+            "{}: {state} {} on (click to switch)",
+            pick.label, item.label
+        );
+        response.on_hover_text(tip);
+    }
+}
+
+/// The square of the pick `pick` of `item`, among the rows `rows` of a group.
+fn pick_id(rows: egui::Id, item: &str, pick: &str) -> egui::Id {
+    rows.with(("pick", item, pick))
+}
+
+/// The square of the pick `pick` of `item`, in the group `group` of the Plugin node whose rows are at `place`.
+#[cfg(test)]
+pub fn pick_square(place: egui::Id, group: &str, item: &str, pick: &str) -> egui::Id {
+    pick_id(place.with(group), item, pick)
 }
 
 /// The In Synapse switch of `item`, in the group `group` of the Plugin node at `node`, on the
@@ -307,6 +364,10 @@ pub fn not_installed(ui: &mut Ui, node: &PluginNode) -> Vec<TriggerPlace> {
     });
     places.collect()
 }
+
+/// How big the square of a pick is, and the room between two.
+const PICK: f32 = 14.0;
+const PICK_GAP: f32 = 4.0;
 
 /// How wide an item's value is on its row, and on a narrow node.
 const VALUE_WIDTH: f32 = 90.0;

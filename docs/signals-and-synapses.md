@@ -173,7 +173,7 @@ disconnect, as a missing device keeps its last values. Text from YouTube is cut 
 | `connected` | boolean | The chat stream is open |
 | `status` | text | `off`, `looking up`, `connected`, `reconnecting` or `ended` |
 | `chat.author`, `chat.message` | text | The latest chat line and who wrote it, without YouTube's `@` |
-| `chat.history` | text | The latest chat lines, `Author: message`, oldest first, one to a line: 5, or what its node is set to, 1 to 50 (D56). Super Chats are in it from when they arrive, `Author ($5.00): message`; membership events are not (D94) |
+| `chat.history` | text | The latest chat lines, `Author: message`, oldest first, one to a line: 5, or what its node is set to, 1 to 50 (D56). Super Chats and membership events are not in it (D94) |
 | `chat.count` | number | Rises by one with every chat line |
 | `superchat.author`, `superchat.message` | text | The Super Chat or Super Sticker whose turn it is, or the last one that had it; a sticker has no message |
 | `superchat.amount` | text | What was paid, as the viewer sees it: `$5.00`, `€2.00` |
@@ -328,6 +328,7 @@ no input pins. A Synapse is where it is moved and changed:
   `OuterGlow = Fire ? 1 : glia.OuterGlow`, and switches on what it needs In Synapse. A row with something of the user's on it is left alone.
 - **Triggers** (*Refactor slice 43a, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)*): an event's `showing` has a piece on the Plugin node that goes wherever a button goes. On WHEN PRESSED the
   drawing appears for the seconds set on the node, with no formula typed: `Visible = YouTubeSuperchatShowing`. The plugin need not be plugged into the Synapse.
+  *Refactor slice 43b:* the node also picks which Super Chat tiers turn `superchat.showing` on, all of them at first. One of another tier has its turn, with its author and message, and its `showing` stays off.
 - **Many buttons, one look** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): with several buttons on WHEN PRESSED, the Synapse draws its top Engram once for each, in a ring at
   first, or in a row, a column or a grid. The effects read `Pressed`, the button of the copy being drawn: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. StarVizion writes the Multiplier box for it, with
   `Pressed = pick(copy, Button1, Button2, ...)`.
