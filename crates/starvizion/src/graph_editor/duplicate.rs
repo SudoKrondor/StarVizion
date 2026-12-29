@@ -1,7 +1,8 @@
 //! Duplicate (Refactor 38): copies of nodes, beside them on the same graph and wired as they are. A copy has
 //! an id of its own, so changing one never changes the other (D44).
 //!
-//! Asked for with Ctrl+D, with a right-click on a node or in Selected Node.
+//! Asked for with Ctrl+D, with a right-click on a node or in Selected Node. The menu of that right-click is here
+//! too, with Save to Library under Duplicate.
 
 use eframe::egui::{self, Id, Key, Modifiers, Ui};
 use starvizion_model::{
@@ -19,6 +20,8 @@ const BESIDE: f32 = 40.0;
 const SHIFT: f64 = 20.0;
 const KEYS: &str = "Ctrl+D";
 const HELP: &str = "A copy with the same settings, wired in the same way (Ctrl+D)";
+/// What saving a node is called, in its menu and in Selected Node.
+pub(super) const SAVE_TO_LIBRARY: &str = "Save to Library";
 const NOT_THESE: &str = "a device, a NeuroNode and the Vizlet cannot be duplicated";
 
 /// Whether a node can be duplicated: an Engram, a Synapse, a Kinesis, a Glia or a plugin's node.
@@ -315,6 +318,14 @@ impl Viewer<'_> {
             && let Source::Node(node) = source
         {
             self.edits.duplicate = Some(node);
+            ui.close();
+        }
+        // WHY: only the node clicked, whatever is selected: what is saved is one card with one name.
+        if ui.button(SAVE_TO_LIBRARY).clicked()
+            && let Source::Node(node) = source
+            && let Some(node) = self.graph.node(node)
+        {
+            self.edits.save = self.library.part(&node.kind);
             ui.close();
         }
     }

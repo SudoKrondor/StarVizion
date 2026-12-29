@@ -282,12 +282,13 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/gradient.rs`, `database/upgrades/0031__gradient_over.sql` | `GradientOver`, `Gradient::over`, `GradientProperty::Over`; `option` and `set_option`: a gradient's lists by the names formulas have | 17d |
 | `crates/render/src/gradient.rs`, `layer.rs` | `Gradient::over`: a box of the window it lies over; `apply_to_words_in_window`; `Placed::in_window`: where a letter ends up | 17d |
 | `crates/starvizion/src/vizlet_picture.rs`, `glia_rows.rs` | `Colouring`: what a Glia lays over a drawing's colours, with the window's size; the buttons of Stretch over | 17d |
+| `crates/starvizion/src/graph_editor/duplicate.rs`, `graph_editor.rs`, `app/user_library.rs` | Save to Library in a node's menu; `take_save_asked`; `say_done`: a line above the graph for what went well, without the ⚠ | 42a |
 
 ## Open questions
 
 **On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b, 40a and 40b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
 
-**On copying a node to another Vizlet (slice 42):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
+**On copying a node to another Vizlet (slice 42b):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
 
 None on triggers (slice 43): Krondor answered the three on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)). Sound (44) starts with a plan for Krondor.
 
@@ -320,7 +321,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
-| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42 The node's menu and Copy, then 43 Triggers, then 44 Sound | | |
+| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43 Triggers, then 44 Sound; 42b Copy to another Vizlet once Alan has answered | | |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -341,6 +342,16 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 42 split into 42a and 42b (Krondor), and 42a built. Krondor approved the sources and three picks. fmt, clippy and all tests pass, but for those that need a graphics card, which were not
+  run: nothing they draw was changed. **Nobody has used it in the app yet.**
+  - Decided: under "How the Library is built" in [D60](../DECISIONS.md#d60-the-start-screen). `ui-layout.md` follows it. No new dependency; the database, StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when", by tests in `app.rs`: a node saved from its menu with the right pane folded and open, Undo, a restart; only the node clicked, with another one selected; and what is said when nothing can be saved.
+  - **Found and fixed while building:** when the Library cannot be used, Save to Library said so only in the Library, which may be folded away or behind Selected Node. It now says so above the graph too.
+  - **For later slices:** `say_done` (`graph_editor.rs`) is for something that went well where the user cannot see it.
+  - **42b waits for Alan's answer.** What was found for it is in its entry: where a pasted drawing goes, and the clipboard.
+  - **Next is 43.**
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: a right-click on a node's name and on the rest of it, with the right pane folded and open.
 
 - 2026-12-29, slice 17d built. Krondor approved the sources and five picks. fmt, clippy and all tests pass; so do the 18 tests that need a graphics
   card, on Krondor's Linux machine; those that measure were not run. **Nobody has used it in the app yet.**
@@ -2979,24 +2990,36 @@ No new dependency, no change to `starvizion-provider-api`.
 **For the plan of this slice:** the sockets are made in `synapse_pins`, `kinesis_slot`, `glia_slot` and `plugin_slots` in `graph_view.rs`, and what a drop does is picked there by the pin's role, not by what is dropped, so the one role `Socket` has to look at the piece. The question is `second_one.rs`. Folds are `Section` in `crates/model/src/graph.rs`, saved by name in `folded_sections`, so the database needs no upgrade. The result line is `Status` in `multiplier.rs`, shown by `copies_box.rs`.
 **Depends on:** 20, 40b.
 
-#### 42. The node's menu, and copying a node to another Vizlet: **next**, its second part waits for Alan
+#### 42a. Save to Library in the node's menu: **done** (2026-12-29)
 
-*Asked for by Alan, 2026-12-29: Duplicate and Add to Library on a right-click, and "maybe even copy", to take something to another Vizlet.*
+*Asked for by Alan, 2026-12-29: Duplicate and Add to Library on a right-click, and "maybe even copy", to take something to another Vizlet. Split in two on 2026-12-29 (Krondor), as only Copy waits for Alan.*
 
-**Today:** a right-click on a node has Duplicate only (slice 38). Save to Library is in Selected Node. Something goes to another Vizlet by way of the Library, one item at a time and without its wires.
-**Produces:**
-- **Part 1:** Save to Library in the menu, under Duplicate. It keeps the name it has everywhere else.
-- **Part 2:** Copy in the menu and Ctrl+C, and Paste by a right-click on empty graph and Ctrl+V, in the same Vizlet or another. What is pasted has the settings, formulas, switches and folds of what was copied, a free name, the wires between the nodes copied together, and no link to the original (D44).
+**Produces:** Save to Library in the menu of a right-click on a node, under Duplicate. It keeps the name it has everywhere else. How it works is in "How the Library is built" under [D60](../DECISIONS.md#d60-the-start-screen).
+**Not for** a Device, a NeuroNode and the Vizlet node, as for Duplicate **(ours)**.
+**Removes or replaces:** Nothing.
+**Must keep working:** Duplicate. The menu on a node's name. Save to Library in Selected Node.
+**Done when:** a node saved from its menu is in the Library, and there after a restart; Undo takes it back; and the user can tell that it is saved while the right pane is folded.
+**Depends on:** 38.
 
+#### 42b. Copying a node to another Vizlet: blocked, waits for Alan
+
+*Asked for by Alan, 2026-12-29, with 42a.*
+
+**Today:** something goes to another Vizlet by way of the Library, one item at a time and without its wires.
+**Produces:** Copy in the node's menu and Ctrl+C, and Paste by a right-click on empty graph and Ctrl+V, in the same Vizlet or another. What is pasted has the settings, formulas, switches and folds of what was copied, a free name, the wires between the nodes copied together, and no link to the original (D44).
 **Not for** a Device, a NeuroNode and the Vizlet node, as for Duplicate **(ours)**.
 **Removes or replaces:** Nothing.
 **Must keep working:** Ctrl+C and Ctrl+V in a text field, a formula or the Multiplier box. Duplicate. The menu on a node's name. A right-click on a pin or a wire.
 **Done when:** a Synapse with its Engram, Kinesis and Glia is copied in one Vizlet and pasted into another, looks the same there, and changing one does not change the other; one Undo takes the paste back; and it is there after a restart.
-**Waits for:** Alan's answer in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md), part 2 only.
-**For the plan of this slice:** the menu is `menu` in `graph_editor/duplicate.rs`; Save to Library is `edits.save` in `graph_editor.rs`. `duplicate` there wires copies inside one graph, so pasting needs its wiring for two.
-**Depends on:** 38.
+**Waits for:** Alan's answer in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md).
+**For the plan of this slice:**
+- The menu is `menu` in `graph_editor/duplicate.rs`. `duplicate` there wires copies inside one graph, so pasting needs its wiring for two. egui-snarl has a menu for empty graph, `has_graph_menu` and `show_graph_menu`, not used yet.
+- **A pasted Synapse may draw nothing.** A NeuroNode is not copied, and a new Vizlet has none, so "looks the same there" needs a rule for where the drawing goes: to settle in the plan, with Krondor.
+- **Ctrl+C and Ctrl+V come from egui as `Event::Copy` and `Event::Paste`,** not as keys, and it sends no `Event::Paste` while the system's clipboard holds no text. So Copy has to put some text there as well.
 
-#### 43. Triggers: stream events that start something: todo
+**Depends on:** 42a.
+
+#### 43. Triggers: stream events that start something: **next**
 
 *Asked for by Krondor, 2026-12-29: follows, subscriptions, raids, Super Chats and the like should work as a button does and start an animation, such as a dancing hamster. Their example: a Twitch raid happens, and something the user made shows on the screen. D83 left this for later.*
 

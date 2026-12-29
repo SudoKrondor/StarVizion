@@ -12,6 +12,8 @@ use crate::library_view::Column;
 use crate::shell::{RightTab, View};
 use crate::synapse_rows;
 
+const NOTHING_IS_SAVED: &str = "The Library cannot be used while nothing is saved.";
+
 /// What is to be done with something in the User Library once it is read.
 #[derive(Debug, Clone)]
 pub(super) enum ForSaved {
@@ -64,6 +66,8 @@ impl StarVizionApp {
             _ => part.copy(&name),
         };
         if !self.add_saved(Saved::Part(Box::new(copy.clone()))) {
+            // WHY: the Library, which says so too, may be folded away or behind another tab.
+            self.graph_editor.refuse(NOTHING_IS_SAVED.to_owned());
             return;
         }
         if let Part::Engram(engram) = &copy {
@@ -71,13 +75,16 @@ impl StarVizionApp {
         }
         // WHY: so the user sees that it is there, and where.
         self.shell.right_tab = RightTab::Library;
+        if self.shell.right_folded {
+            let message = format!("{} is saved to the Library", copy.name());
+            self.graph_editor.say_done(message);
+        }
     }
 
     /// Adds something new to the Library and shows it there. Returns whether it could.
     fn add_saved(&mut self, saved: Saved) -> bool {
         let Ok(autosave) = &self.autosave else {
-            let message = "The Library cannot be used while nothing is saved.";
-            self.library_panel.refuse(message.to_owned());
+            self.library_panel.refuse(NOTHING_IS_SAVED.to_owned());
             return false;
         };
         tracing::info!(name = saved.name(), "saved to the Library");
@@ -280,6 +287,7 @@ impl StarVizionApp {
     /// Undo or Redo: something in the Library is to be `saved`, or gone.
     pub(super) fn put_back_saved(&mut self, id: ItemId, saved: Option<Saved>) {
         let Some(saved) = saved else {
+            self.graph_editor.forget_done();
             self.remove_saved(id);
             return;
         };

@@ -211,7 +211,7 @@ What can be used again, as cards. The same panel is the first tab of the Editor'
 - **A card** shows the picture of a Vizlet, the shape of an Engram, or a line on what a Synapse, Kinesis or NeuroNode does; its kind at the top left; and its name.
 - **To use one,** click its **+**, double-click it, or drag it to where it goes. That always makes a separate copy. A Vizlet goes on the Vizlets column or into the Editor, a node onto a graph. Anywhere else a short message says where it goes.
 - **"···"** on the user's own cards: **Rename…** and **Delete** (**Delete…** for a Vizlet, which asks first). Templates have no menu: they cannot be changed or deleted.
-- **To save one,** use **Save to Library** in a Vizlet card's "···" menu, or in Selected Node. A Synapse is saved without its Signals.
+- **To save one,** use **Save to Library** in a Vizlet card's "···" menu, in Selected Node, or in the menu of a right-click on a node (*Refactor slice 42a, 2026-12-29*). That menu saves only the node clicked, and with the right pane folded a line above the graph says that it is saved. A Synapse is saved without its Signals.
 - **Plugins** (*Refactor slice 13b, 2026-12-26*): under Nodes and Template there is a card for each plugin StarVizion has, which adds that plugin's node as a new one starts. A Plugin node saved from Selected Node keeps its switches, numbers and folds. Its card says "Data from a program, read by name in formulas" **(ours)**.
 
 Nothing done in the Library changes a Vizlet, and the other way round. Undo and Redo work here too.
@@ -363,7 +363,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Selecting.** A click selects a node and outlines it in orange; a click on empty graph space clears it.
   Shift+click or a Shift+drag box selects several.
 - **Duplicate** (*built 2026-12-28, Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**.** Ctrl+D copies the selected nodes. A right-click on a node has
-  Duplicate too, and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
+  Duplicate too, with Save to Library under it (*Refactor slice 42a*), and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
   in the same way, and is selected if it is the only one. A copied Synapse draws at once, 20 pixels to the right and down of the original.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
   NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.

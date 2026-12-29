@@ -1494,6 +1494,9 @@ plan; our picks, for Alan to change*)
   user left it.
 - **Save to Library** is in a Vizlet card's "···" menu, and a button in Selected Node for a Synapse, an Engram, a Kinesis,
   a NeuroNode and, since Refactor slice 13b (2026-12-26), a Plugin node, which keeps its switches, numbers and folds. The copy is separate. If its name is taken by the same kind of thing in the Library, it gets a number. The Library then shows it.
+- **Save to Library is also in a node's right-click menu,** under Duplicate (*asked for by Alan, 2026-12-29; built the same day, Refactor slice 42a, Krondor approving the picks*).
+  It is on the nodes that can be duplicated ([D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)), so a NeuroNode is saved from Selected Node only. It saves the node
+  that was clicked, also when several are selected. While the right pane is folded it stays folded, and a line above the graph says "New Kinesis is saved to the Library", until the next edit, its × or Undo.
 - **A saved Synapse is the node alone.** Its typed formulas and its Variables stay. Its Signals, and the formulas
   StarVizion wrote for them, do not, as the Signals belong to a device. A typed formula shows an error until a Signal
   of that name is plugged in. A Synapse together with its Engram and Signals is a Cortex (slice 35).

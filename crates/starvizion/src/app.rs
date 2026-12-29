@@ -1024,7 +1024,7 @@ impl StarVizionApp {
         if self.graph_editor.take_new_vizlet_asked() {
             self.create_vizlet();
         }
-        if let Some(part) = save {
+        if let Some(part) = save.or_else(|| self.graph_editor.take_save_asked()) {
             self.save_part(&part);
         }
         if let Some(action) = in_panel {
@@ -1913,6 +1913,74 @@ mod tests {
         bench.app.panel_action(PanelAction::Use(card));
         bench.until(Bench::is_idle);
         assert_eq!(bench.nodes(id).len(), 2);
+    }
+
+    /// Picks Save to Library in the menu of the node whose kind tag is `tag`.
+    fn save_from_the_menu(bench: &mut Bench, tag: &str) {
+        let title = bench.place_of(tag);
+        click_with(bench, title, PointerButton::Secondary, Modifiers::NONE);
+        bench.frame(Vec::new());
+        assert!(bench.has_text("Duplicate"), "the menu is open");
+        bench.click("Save to Library");
+        assert!(!bench.has_text("Duplicate"), "the menu is closed");
+    }
+
+    #[test]
+    fn a_node_saved_from_its_menu_is_there_after_a_restart_and_undo_takes_it_back() {
+        let mut bench = Bench::new("library-menu");
+        let id = bench.vizlet();
+        bench.click("+ Kinesis");
+        bench.press(Modifiers::NONE, Key::Enter);
+        let nodes = bench.nodes(id);
+        let done = "New Kinesis is saved to the Library";
+
+        save_from_the_menu(&mut bench, "KINESIS");
+        assert!(bench.has_text(done), "said, as the Library is folded away");
+        assert!(bench.app.shell.right_folded);
+        assert_eq!(bench.app.user_library.saved().len(), 1);
+        assert_eq!(bench.nodes(id), nodes, "nothing changed on the graph");
+        bench.undo();
+        assert!(bench.app.user_library.saved().is_empty());
+        assert!(!bench.has_text(done), "it is not there any more");
+
+        bench.app.shell.right_folded = false;
+        // WHY: the graph is fitted into the narrower area over a few frames.
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        save_from_the_menu(&mut bench, "KINESIS");
+        assert!(bench.has_text("···"), "its card shows at once");
+        assert!(!bench.has_text(done), "so nothing has to be said");
+        bench.restart();
+        let saved = bench.app.user_library.saved();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(
+            (saved[0].kind, saved[0].name.as_str()),
+            (SavedKind::Kinesis, "New Kinesis")
+        );
+    }
+
+    #[test]
+    fn the_menu_saves_only_its_own_node_and_says_when_it_cannot() {
+        let mut bench = Bench::new("library-menu-one");
+        an_engram_through_two_synapses(&mut bench);
+        bench.click("Fit all");
+        for _ in 0..4 {
+            bench.frame(Vec::new());
+        }
+        let synapse = bench.place_of("SYNAPSE");
+        click_with(&mut bench, synapse, PointerButton::Primary, Modifiers::NONE);
+        save_from_the_menu(&mut bench, "ENGRAM");
+        let kinds = |bench: &Bench| -> Vec<SavedKind> {
+            let saved = bench.app.user_library.saved();
+            saved.iter().map(|saved| saved.kind).collect()
+        };
+        assert_eq!(kinds(&bench), [SavedKind::Engram]);
+
+        bench.app.autosave = Err(DatabaseError::Failed("closed".to_owned()));
+        save_from_the_menu(&mut bench, "ENGRAM");
+        assert!(bench.has_text("⚠ The Library cannot be used while nothing is saved."));
+        assert_eq!(kinds(&bench).len(), 1);
     }
 
     #[test]

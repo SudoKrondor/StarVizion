@@ -93,6 +93,7 @@ use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use copies_box::DraggedCopy;
 use device_match::DeviceUi;
+use duplicate::SAVE_TO_LIBRARY;
 use engram_editor::{EngramEditor, Group, Tile};
 pub use engram_node::title;
 use find::Finding;
@@ -123,8 +124,12 @@ pub struct GraphEditor {
     new_vizlet_asked: bool,
     /// A card from the Library dropped on a graph, or where one would be, until the app takes it.
     dropped_card: Option<DroppedCard>,
+    /// Save to Library was picked in this node's menu, until the app takes it.
+    save_asked: Option<Part>,
     /// Why the last edit was refused, or what to do after it, until the next edit or until dismissed.
     refused: Option<String>,
+    /// What was just done where the user cannot see it, until the next edit or until dismissed.
+    done: Option<String>,
     /// The StarCalc errors of the Synapse the right panel shows.
     synapse_check: CheckCache,
     /// The tab whose name is being typed, after a double-click on it.
@@ -249,7 +254,9 @@ impl Default for GraphEditor {
             dock_touched: false,
             new_vizlet_asked: false,
             dropped_card: None,
+            save_asked: None,
             refused: None,
+            done: None,
             synapse_check: CheckCache::default(),
             renaming: None,
             finding: None,
@@ -439,6 +446,9 @@ impl GraphEditor {
             if let Some((card, at)) = edits.card.take() {
                 let at = Some((id, at));
                 self.dropped_card = Some(DroppedCard { card, at });
+            }
+            if let Some(part) = edits.save.take() {
+                self.save_asked = Some(part);
             }
             for (from, to) in std::mem::take(&mut edits.moved) {
                 names.moved(&from, &to);
@@ -691,6 +701,9 @@ impl GraphEditor {
     /// Keeps what one document's graph did: a refused edit's reason, the items it changed, and
     /// the Vizlet if its graph or its window settings changed.
     fn take_edits(&mut self, id: VizletId, edits: Edits, library: &mut Library) -> Vec<Item> {
+        if edits.refused.is_some() || edits.hint.is_some() || edits.graph_changed {
+            self.done = None;
+        }
         if let Some(message) = edits.refused {
             tracing::warn!("{message}");
             self.refused = Some(message);
@@ -764,7 +777,7 @@ impl GraphEditor {
                 if duplicate::can_duplicate(&part.node_kind()) && duplicate::button(ui) {
                     duplicated = Some(source);
                 }
-                if ui.button("Save to Library").clicked() {
+                if ui.button(SAVE_TO_LIBRARY).clicked() {
                     edits.save = Some(part);
                 }
             });
@@ -854,6 +867,28 @@ impl GraphEditor {
     /// The card from the Library dropped here since the last call.
     pub fn take_dropped_card(&mut self) -> Option<DroppedCard> {
         self.dropped_card.take()
+    }
+
+    /// The node whose menu was asked to save it to the Library since the last call.
+    pub fn take_save_asked(&mut self) -> Option<Part> {
+        self.save_asked.take()
+    }
+
+    /// Says above the graph that something was done, in place of what was said there.
+    pub fn say_done(&mut self, message: String) {
+        self.refused = None;
+        self.done = Some(message);
+    }
+
+    /// Takes that away: it was undone.
+    pub fn forget_done(&mut self) {
+        self.done = None;
+    }
+
+    /// Says above the graph why something could not be done.
+    pub fn refuse(&mut self, message: String) {
+        self.done = None;
+        self.refused = Some(message);
     }
 
     /// Where a node added without saying where goes: the middle of the graph in focus.
@@ -962,6 +997,7 @@ impl GraphEditor {
             }
             self.find_field(ui);
             show_refusal(ui, &mut self.refused);
+            show_done(ui, &mut self.done);
         });
         let changed = match renamed {
             Renamed::Typing => None,
@@ -1774,6 +1810,8 @@ struct Edits {
     open_synapse: Option<SynapseId>,
     /// Duplicate was picked in this node's menu.
     duplicate: Option<NodeId>,
+    /// Save to Library was picked in this node's menu.
+    save: Option<Part>,
 }
 
 impl Edits {
@@ -1804,6 +1842,9 @@ impl Edits {
         }
         if other.duplicate.is_some() {
             self.duplicate = other.duplicate;
+        }
+        if other.save.is_some() {
+            self.save = other.save;
         }
     }
 
@@ -1867,8 +1908,23 @@ fn show_refusal(ui: &mut Ui, refused: &mut Option<String>) {
     };
     ui.separator();
     ui.colored_label(ui.visuals().warn_fg_color, format!("⚠ {message}"));
+    dismiss(ui, refused);
+}
+
+/// As [`show_refusal`], for what went well: nothing about it is a warning.
+fn show_done(ui: &mut Ui, done: &mut Option<String>) {
+    let Some(message) = done.as_ref() else {
+        return;
+    };
+    ui.separator();
+    ui.label(message);
+    dismiss(ui, done);
+}
+
+/// The × that takes a message above the graph away.
+fn dismiss(ui: &mut Ui, message: &mut Option<String>) {
     if ui.small_button("×").on_hover_text("Dismiss").clicked() {
-        *refused = None;
+        *message = None;
     }
 }
 
