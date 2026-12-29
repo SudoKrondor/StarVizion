@@ -177,8 +177,9 @@ pub(super) const TEXT_BOX: &str = "text_box";
 pub(super) const TEXT_CANVAS: &str = "text_canvas";
 pub(super) const GRID: &str = "grid";
 pub(super) const CUSTOM: &str = "custom";
+pub(super) const AUDIO: &str = "audio";
 
-/// The shape's word. A Line, a Path, a Grid and the two for text have more to them, in columns and tables of their
+/// The shape's word. A Line, a Path, a Grid, an Audio and the two for text have more to them, in columns and tables of their
 /// own.
 pub(super) fn of_shape(shape: &Shape) -> &'static str {
     match shape {
@@ -201,6 +202,7 @@ pub(super) fn of_shape(shape: &Shape) -> &'static str {
         Shape::TextCanvas(_) => TEXT_CANVAS,
         Shape::Grid(_) => GRID,
         Shape::Custom(_) => CUSTOM,
+        Shape::Audio(_) => AUDIO,
     }
 }
 

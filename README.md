@@ -79,6 +79,7 @@ Dangerous. It will ship with StarVizion and stay idle until Elite Intel runs. Ne
 | `crates/starcalc` | The StarCalc expression language |
 | `crates/input` | Controllers, through SDL3's joystick API |
 | `crates/render` | Turns shapes, looks and effects into what a Vizlet window draws |
+| `crates/sound` | Reads sound files and plays them |
 | `crates/youtube` | YouTube live chat ([D31](docs/DECISIONS.md#d31-youtube-live-chat-is-built-in-like-controller-input)) |
 | `crates/provider-api` | The API for plugins, a draft |
 | `plugins/elite-intel` | The Elite Intel plugin, a placeholder so far |
@@ -111,8 +112,9 @@ If CMake is missing, the build stops in `sdl3-sys` with `failed to execute comma
 
 **Linux**
 
-Install `cmake` and a C compiler (`gcc` or `clang`) from your distribution. Nothing else: SDL is built without its
-window system, so no X11 or Wayland headers are needed.
+Install `cmake`, a C compiler (`gcc` or `clang`) and the ALSA headers (`libasound2-dev` on Debian and Ubuntu,
+`alsa-lib-devel` on Fedora) from your distribution. Nothing else: SDL is built without its window system, so no X11 or
+Wayland headers are needed.
 
 Rust 1.95 or newer is needed (eframe and egui-snarl require it). RustRover picks up the shared run configurations in
 `.run/`: **Run starvizion**, **Test StarVizion** and **Signals example**.

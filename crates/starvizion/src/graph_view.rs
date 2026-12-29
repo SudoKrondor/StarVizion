@@ -1162,10 +1162,14 @@ fn nib_of(graph: &Graph, from: Endpoint, library: &Library) -> Nib {
     }
 }
 
-/// The preset the Engram's shape was picked as, and a Text box's words.
+/// The preset the Engram's shape was picked as, with a Text box's words or the file of an Audio.
 fn engram_summary(engram: &Engram) -> String {
     match engram.shape() {
         Shape::TextBox(text) => format!("{} \"{}\"", engram.preset(), text.content),
+        Shape::Audio(_) => match engram.sound_file() {
+            Some(file) => format!("{} {file}", engram.preset()),
+            None => engram.preset().to_owned(),
+        },
         _ => engram.preset().to_owned(),
     }
 }

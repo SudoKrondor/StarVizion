@@ -39,6 +39,9 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       # WHY: CMake and a C compiler (sdl3-sys builds SDL from source) are already on both runner images.
+      # WHY: cpal, which plays sounds (crates/sound), builds against ALSA's headers, which the runner lacks.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes libasound2-dev
       - run: rustup update stable --no-self-update && rustup component add clippy
       - uses: actions/cache@v4
         with:
@@ -66,6 +69,9 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.95"
     steps:
       - uses: actions/checkout@v4
+      # WHY: cpal, which plays sounds (crates/sound), builds against ALSA's headers, which the runner lacks.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes libasound2-dev
       # WHY: the version from the expression, not `$RUSTUP_TOOLCHAIN`, which PowerShell on Windows would not expand.
       - run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --component clippy --no-self-update
       - uses: actions/cache@v4

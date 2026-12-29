@@ -476,7 +476,7 @@ The Engram editor and the Synapse editor have the same StarCalc area: the text, 
 ## 1.5a Engram editor
 
 - It opens in a tab of its own (section 1.1). **The shapes are in the left pane,** where Input sources is on a Vizlet's tab, and Input sources is folded to one line above them. The Engram's node is in the middle, and the preview is on the right, as in the mockup (Alan, 2026-12-23). Under the preview is only StarCalc: a tab that holds nothing in the app is not shown (Alan, 2026-12-27, D86; before, there were also Into a Synapse and Into a NeuroNode).
-- Tiles: the 15 shapes and 20 familiar names the app has, Text box, Text canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, and Bitmap greyed out for later. All tiles in the pane are equally wide and grow and shrink with it, five to a row, or fewer where the pane is too narrow for five (Alan, 2026-12-28).
+- Tiles: the 15 shapes and 20 familiar names the app has, Text box, Text canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, Audio (*since 44a, 2026-12-29*), and Bitmap greyed out for later. All tiles in the pane are equally wide and grow and shrink with it, five to a row, or fewer where the pane is too narrow for five (Alan, 2026-12-28).
 - **One preview: the Engram alone,** with no preview buttons and no W and H (Alan, 2026-12-27, D86). In this editor the Engram is built, not the end result, which is the real Vizlet window, open and live while you edit. The preview shows everything set on the node and typed in StarCalc as soon as it changes. A Text box shows its own words, a Text canvas sample text. Under it stands how large the Engram is shown **(ours)**. Trying things out with a pretend stick or button belongs in the Synapse editor's Try it.
 - **StarCalc is edited here.** Editing a preset's formula turns it into a custom shape; the preset itself stays as it is. "Back to" the preset is **(ours)**. A list of pieces beside the formula is dragged in or double-clicked.
 - **Everything on the Engram is also a piece beside StarCalc, for every shape** (Alan, 2026-12-22): what it draws and its look. Dragging one into the text writes `BendAmount = 20`, with the value from its box on the node, and the value can be changed there.
@@ -1392,7 +1392,7 @@ The Selected Node panel shows the same values, here and in every later slice tha
 
 ## 2.6 Out of scope
 
-Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, any action but sound (sound is slice 44 since 2026-12-29, [D104](DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)), Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).
+Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, any action but sound (sound is slices 44a and 44b since 2026-12-29, [D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)), Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).
 
 ## 2.7 The prompts, for Krondor to paste
 

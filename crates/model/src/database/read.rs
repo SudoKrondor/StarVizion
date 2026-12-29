@@ -17,13 +17,14 @@ use crate::plugin_node::TriggerId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::{Copies, PinId};
 use crate::{
-    CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode, Endpoint,
-    Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph, GraphPosition,
-    GraphSize, Grid, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look, ModeVisibility,
-    NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port, Rgba, RowInput,
-    Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape, SignalKind,
-    SignalNaming, Size, SizeLock, Slots, Synapse, SynapseId, Text, ValueInput, Vizlet, VizletId,
-    VizletSummary, WholeVizlet, WindowPosition, WindowSettings, WindowSize, Wire,
+    Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode,
+    Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph,
+    GraphPosition, GraphSize, Grid, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look,
+    ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port,
+    Rgba, RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
+    SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId, Text,
+    ValueInput, Vizlet, VizletId, VizletSummary, WholeVizlet, WindowPosition, WindowSettings,
+    WindowSize, Wire,
 };
 
 pub(super) fn summaries(connection: &Connection) -> Result<Vec<VizletSummary>, RowError> {
@@ -794,7 +795,7 @@ impl Place<'_> {
             Ok((point, join))
         })?;
         let columns = "SELECT shape, end_caps, text, font, alignment, grows, formula, \
-                       grid_style, grid_size FROM engrams";
+                       grid_style, grid_size, sound_file FROM engrams";
         self.one(columns, "node", |row| {
             let shape: String = row.get(0)?;
             Ok(match shape.as_str() {
@@ -821,6 +822,13 @@ impl Place<'_> {
                     formula: row.get(6)?,
                     made_from: None,
                 }),
+                words::AUDIO => {
+                    let file: Option<String> = row.get(9)?;
+                    let file = file.map(SoundFile::try_from).transpose();
+                    Shape::Audio(Audio {
+                        file: file.map_err(invalid)?,
+                    })
+                }
                 plain => words::plain_shape(plain).ok_or_else(|| unknown_word(plain))?,
             })
         })

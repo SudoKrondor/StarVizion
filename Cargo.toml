@@ -16,6 +16,7 @@ starvizion-model = { path = "crates/model" }
 starvizion-starcalc = { path = "crates/starcalc" }
 starvizion-input = { path = "crates/input" }
 starvizion-render = { path = "crates/render" }
+starvizion-sound = { path = "crates/sound" }
 starvizion-provider-api = { path = "crates/provider-api" }
 starvizion-plugin-elite-intel = { path = "plugins/elite-intel" }
 starvizion-youtube = { path = "crates/youtube" }
@@ -75,6 +76,12 @@ fontdb = { version = "0.24", default-features = false, features = ["std", "fs", 
 # WHY: the still picture on a Vizlet's card is kept in the database as a PNG (D60, D77). eframe already builds this
 # version, so it adds no crate.
 png = "0.18"
+# WHY: plays sounds (D105): it mixes them, resamples them for the device and reads the four kinds of file StarVizion
+# takes. Without `recording`, and without the mp4 decoder of its default features. On Linux it needs ALSA's headers to
+# build (`libasound2-dev`).
+rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "mp3", "vorbis", "flac"] }
+# WHY: the system's own window for choosing a file. On Linux it asks the desktop's portal, so it needs no GTK.
+rfd = "0.18"
 # WHY: the per-user data folder the User Library lives in by default, on Windows and Linux.
 directories = "6.0"
 # WHY: 0.37, not the newest, because egui-snarl 0.13 (the graph editor, D21) is built on egui 0.37.

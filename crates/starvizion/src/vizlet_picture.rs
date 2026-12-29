@@ -325,6 +325,9 @@ fn is_here(drawn: &DrawnEngram) -> bool {
 /// `engram` alone, its numbers worked out already, in a square window that it fills. A Grid as big as its
 /// window is a square, as an Engram does not know the Vizlet's size (D86).
 pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
+    if !engram.is_drawn() {
+        return sound_sign(&engram.look);
+    }
     let mut drawn = DrawnEngram::stored(engram.clone());
     if engram.fills_window() {
         let alone = &mut drawn.engram;
@@ -346,6 +349,70 @@ pub fn of_engram(engram: &Engram) -> (Picture, WindowSize) {
     let window =
         WindowSize::new(side, side).expect("every length is kept to LONGEST, so a side is finite");
     (picture, window)
+}
+
+/// What stands for a sound where an Engram is shown alone, in a window of its own: a loudspeaker, in the
+/// colour of `look`. It is never in a Vizlet.
+fn sound_sign(look: &Look) -> (Picture, WindowSize) {
+    const SIDE: f32 = 60.0;
+    let straight = |(x, y): (f32, f32)| PathPoint {
+        at: pos2(x, y),
+        bend: 0.0,
+    };
+    // WHY: from the middle of an edge, as the ends of a line do not make a corner.
+    let box_and_cone = [
+        (-22.0, 0.0),
+        (-22.0, -7.0),
+        (-13.0, -7.0),
+        (-2.0, -17.0),
+        (-2.0, 17.0),
+        (-13.0, 7.0),
+        (-22.0, 7.0),
+        (-22.0, 0.0),
+    ];
+    let wave = |x: f32, half: f32, bend: f32| {
+        let end = PathPoint {
+            at: pos2(x, half),
+            bend,
+        };
+        vec![straight((x, -half)), end]
+    };
+    let form = Form::Path {
+        parts: vec![
+            box_and_cone.map(straight).into(),
+            wave(6.0, 8.0, 5.0),
+            wave(13.0, 15.0, 9.0),
+        ],
+        thickness: 3.0,
+        closed: false,
+        dashes: None,
+    };
+    let window = Vec2::splat(SIDE);
+    let colouring = Colouring {
+        gradient: None,
+        tint: None,
+        window,
+    };
+    let layer = Layer {
+        primitive: Primitive::Figure {
+            figure: form.figure((window / 2.0).to_pos2()),
+        },
+        paint: paint(look.color, look.fill_alpha, colouring),
+        filled: true,
+        outline: None,
+        opacity: 1.0,
+        transform: None,
+        shadow: None,
+        motion: Motion::NONE,
+    };
+    let picture = Picture {
+        layers: vec![layer],
+        background: Color32::TRANSPARENT,
+        effects: Vec::new(),
+        soft: Vec::new(),
+    };
+    let size = WindowSize::new(SIDE, SIDE).expect("a window of 60 points is one");
+    (picture, size)
 }
 
 /// How far `engrams` get in a window of `size`, in its points, also over its edges; `None` if none of
@@ -581,7 +648,7 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
         window,
     };
     // WHY: a drawing that leaves as it came is still drawn while it does (`effects.rs`).
-    if !look.shown && !drawn.effects.leaves {
+    if (!look.shown && !drawn.effects.leaves) || !engram.is_drawn() {
         return None;
     }
     let primitive = match engram.shape() {
@@ -746,6 +813,7 @@ fn form(drawn: &DrawnEngram, shape: &Shape, window: Vec2) -> Form {
         Shape::Ellipse | Shape::Rectangle | Shape::TextBox(_) | Shape::TextCanvas(_) => {
             unreachable!("Ellipse, Rectangle and Text are drawn as egui's own shapes")
         }
+        Shape::Audio(_) => unreachable!("a sound is not drawn (`layer`)"),
     }
 }
 
@@ -1572,11 +1640,21 @@ mod tests {
     }
 
     #[test]
-    fn every_preset_draws_something() {
+    fn every_preset_but_audio_draws_something() {
         for preset in PRESETS {
             let engram = engram(preset.name(), Rgba::WHITE);
-            let layer = layer(&stored(engram.clone()), CENTER, CENTER.to_vec2() * 2.0)
-                .unwrap_or_else(|| panic!("{} is not drawn", preset.name()));
+            let layer = layer(&stored(engram.clone()), CENTER, CENTER.to_vec2() * 2.0);
+            assert_eq!(
+                layer.is_some(),
+                preset.name() != "Audio",
+                "{}",
+                preset.name()
+            );
+            let Some(layer) = layer else {
+                let (sign, _) = of_engram(&engram);
+                assert_eq!(sign.layers.len(), 1, "alone, a sign stands for it");
+                continue;
+            };
             if let Primitive::Figure { figure, .. } = &layer.primitive {
                 let drawn = figure.areas.len() + figure.strokes.len() + figure.dots.len();
                 assert!(drawn > 0, "{} draws nothing", preset.name());
@@ -1627,8 +1705,11 @@ mod tests {
     #[test]
     fn every_preset_is_drawn_as_before_kinesis() {
         let mut lines = include_str!("drawn_presets.txt").lines();
-        // WHY: there was no custom shape and no Grid then.
-        let later = |engram: &Engram| matches!(engram.shape(), Shape::Custom(_) | Shape::Grid(_));
+        // WHY: there was no custom shape, no Grid and no Audio then.
+        let later = |engram: &Engram| {
+            let shape = engram.shape();
+            matches!(shape, Shape::Custom(_) | Shape::Grid(_) | Shape::Audio(_))
+        };
         let before = PRESETS
             .iter()
             .filter(|preset| !later(&engram(preset.name(), Rgba::WHITE)));

@@ -2767,6 +2767,7 @@ mod tests {
                     FIELD_FILL_ALPHA,
                     FIELD_OUTLINE_ALPHA,
                 ];
+                let look = look.into_iter().filter(|name| engram.has_property(name));
                 numbers.extend(look.map(str::to_owned));
                 for name in &numbers {
                     engram.set_in_synapse(name, true);

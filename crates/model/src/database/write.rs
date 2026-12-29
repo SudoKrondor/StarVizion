@@ -9,8 +9,8 @@ use crate::graph::NodeId;
 use crate::{
     CaptureBackground, DeviceNode, Endpoint, Engram, FIELD_COLOUR, FIELD_TEXT, Glia, GraphPosition,
     GraphSize, ItemId, Kinesis, ModeVisibility, NeuroNode, Node, NodeKind, Part, PluginNode, Port,
-    RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, Synapse, Vizlet, VizletId,
-    WholeVizlet,
+    RowsView, Saved, SavedKind, SettingValue, Shape, Size, SizeLock, SoundFile, Synapse, Vizlet,
+    VizletId, WholeVizlet,
 };
 
 /// The number of the one node of a saved part.
@@ -676,9 +676,10 @@ impl Place<'_> {
              (item_id, node, shape, preset, fill, \
               outline_thickness, colour, shown, end_caps, text, font, alignment, grows, fill_alpha, outline, \
               outline_colour, outline_alpha, formula, outline_align, outline_style, dash_spacing, \
-              sizes_locked, locked_width, locked_height, following_size, grid_style, grid_size) \
+              sizes_locked, locked_width, locked_height, following_size, grid_style, grid_size, \
+              sound_file) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+              ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
             params![
                 item,
                 node,
@@ -709,6 +710,7 @@ impl Place<'_> {
                 engram.follower().map(Size::name),
                 grid.map(|grid| grid.style.word()),
                 grid.map(|grid| grid.size.word()),
+                engram.sound_file().map(SoundFile::name),
             ],
         )?;
         for (position, setting) in engram.settings().iter().enumerate() {

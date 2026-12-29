@@ -43,6 +43,7 @@ mod preset;
 mod replacement;
 mod signal;
 mod size_lock;
+mod sound_file;
 mod synapse;
 mod user_library;
 mod vizlet;
@@ -54,7 +55,7 @@ pub use database::{Database, DatabaseError, ReadSaved, ReadVizlet};
 pub use device::DeviceIdentity;
 pub use device_node::{BUTTONS_IN_A_GROUP, DeviceNode, button_group};
 pub use engram::{
-    Custom, EndCaps, Engram, EngramNumber, Grid, GridSize, GridStyle, LIST_PROPERTIES,
+    Audio, Custom, EndCaps, Engram, EngramNumber, Grid, GridSize, GridStyle, LIST_PROPERTIES,
     LOOK_PROPERTIES, Line, Look, OutlineAlign, OutlineStyle, Path, Setting, SettingError,
     SettingValue, Shape, ShapeKind, Text, TextAlignment, TextGrowth, ValueNameError, list_options,
 };
@@ -92,6 +93,7 @@ pub use preset::{CUSTOM_PRESET, PRESETS, Preset};
 pub use replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 pub use signal::{Signal, SignalKind};
 pub use size_lock::{Size, SizeLock};
+pub use sound_file::{NotAFileName, SoundFile};
 pub use synapse::{
     Copies, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
     FIELD_FILL_ALPHA, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW,

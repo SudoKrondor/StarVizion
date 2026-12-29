@@ -52,6 +52,7 @@ use crate::runtime::{Problem, Runtime};
 use crate::settings_dialog::SettingsDialog;
 use crate::shell::{Drawer, RightTab, Shell, View};
 use crate::signal_table::SignalTable;
+use crate::sounds::{self, Sounds};
 use crate::storage::{self, Opened};
 use crate::synapse_step::Readings;
 use crate::ui_layout::{Layout as UiLayout, LayoutFile, MainWindow, Placement};
@@ -119,6 +120,10 @@ pub struct StarVizionApp {
     fonts: Arc<SystemFonts>,
     /// Evaluates the shown Vizlets.
     runtime: Runtime,
+    /// The sound files of the Vizlets in use, and Listen.
+    sounds: Sounds,
+    /// How the Vizlets were in use when the sounds were last looked at, and the library's revision then.
+    sounds_seen: (HashSet<sounds::Use>, u64),
     started: Instant,
     /// Synapses evaluated and Vizlet windows redrawn, for the bottom bar.
     evaluations: PerSecond,
@@ -224,6 +229,8 @@ impl StarVizionApp {
             .map(|(off_screen, _)| off_screen.clone());
         let youtube = YouTubeChat::load(&folders);
         let library_panel = LibraryPanel::new(&[Control::description(&youtube)]);
+        let sounds = Sounds::start(context, folders.sounds());
+        sounds.share(context);
         let mut app = StarVizionApp {
             shell: layout.placement.shell.clone(),
             input,
@@ -259,6 +266,8 @@ impl StarVizionApp {
             windows: VizletWindows::new(own_windows, Arc::clone(&fonts)),
             fonts,
             runtime: Runtime::default(),
+            sounds,
+            sounds_seen: (HashSet::new(), 0),
             started: Instant::now(),
             evaluations: PerSecond::default(),
             redraws: PerSecond::default(),
@@ -395,6 +404,37 @@ impl StarVizionApp {
         for id in unused {
             self.library.unload(id);
         }
+    }
+
+    /// Puts the sound files chosen on their Engrams, and has the files of the Vizlets in use read: those not
+    /// known yet, and once more those of a Vizlet just switched on or opened (Krondor, 2026-12-29).
+    fn keep_sounds(&mut self) {
+        for (id, file) in self.sounds.take_chosen() {
+            // WHY: its Vizlet may be closed, or it may be another shape, by the time a file is chosen.
+            let engram = self.library.engram(id).filter(|engram| !engram.is_drawn());
+            let Some(mut engram) = engram.cloned() else {
+                continue;
+            };
+            engram.set_sound_file(file);
+            self.library.insert_engram(engram.clone());
+            self.gestures.single();
+            self.library_changed(vec![Item::Engram(engram)], By::User);
+        }
+        let on = self.windows.shown().iter().map(|&id| (id, true));
+        let open = self.graph_editor.open_vizlets().map(|id| (id, false));
+        let uses: HashSet<sounds::Use> = on
+            .chain(open)
+            .filter(|&(id, _)| self.library.vizlet(id).is_some())
+            .collect();
+        if (&uses, self.library_revision) == (&self.sounds_seen.0, self.sounds_seen.1) {
+            return;
+        }
+        let files_of = |&(id, _): &sounds::Use| sounds::files_of(&self.library, id);
+        let files = uses.iter().flat_map(files_of).collect();
+        let again = uses.difference(&self.sounds_seen.0);
+        let again = again.flat_map(files_of).collect();
+        self.sounds.keep_only(&files, &again);
+        self.sounds_seen = (uses, self.library_revision);
     }
 
     /// A Vizlet was read: it goes into the library, and what waited for it is done.
@@ -1220,6 +1260,7 @@ impl eframe::App for StarVizionApp {
         self.youtube.drain();
         self.window_actions(context);
         self.keep_loaded();
+        self.keep_sounds();
         self.save_shown_and_names();
         // WHY: egui runs the pass again when a layout asks for it; ticking the clock twice in one
         // frame would let the second run hide a `rising()` the first one saw.
@@ -1254,6 +1295,10 @@ impl eframe::App for StarVizionApp {
         self.card_pictures.update(self.autosave.as_ref().ok());
         self.graph_editor.moving_dashes = self.settings.settings().moving_dashes;
         let mut problems = self.runtime.problems(&self.library);
+        let mut in_use: Vec<VizletId> = self.windows.shown().to_vec();
+        let open = self.graph_editor.open_vizlets();
+        in_use.extend(open.filter(|id| !self.windows.is_shown(*id)));
+        problems.extend(self.sounds.problems(&self.library, &in_use));
         problems.extend(self.load_problems.values().flatten().cloned());
         problems.extend(self.name_problems.iter().cloned());
         let on = self.windows.shown().iter();
@@ -2416,6 +2461,64 @@ mod tests {
             bench.frame(Vec::new());
         }
         (id, engram)
+    }
+
+    #[test]
+    fn a_sound_chosen_is_on_its_engram_and_when_its_file_is_gone_the_link_stays_and_is_a_problem() {
+        let mut bench = Bench::new("app-sound");
+        let id = bench.vizlet();
+        bench.click("+ Engram");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let node = bench.app.library.vizlet(id).unwrap().graph.nodes()[0].clone();
+        let NodeKind::Engram(horn) = node.kind else {
+            panic!("not an Engram");
+        };
+        let mut engram = bench.app.library.engram(horn).unwrap().clone();
+        engram.name = "Horn".to_owned();
+        engram.apply_preset(starvizion_model::Preset::named("Audio").unwrap());
+        bench.app.library.insert_engram(engram.clone());
+        (bench.app).library_changed(vec![Item::Engram(engram)], By::User);
+        let own = bench.folder.file().with_file_name("horn.wav");
+        let beep = include_bytes!("../../sound/tests/files/beep.wav");
+        std::fs::write(&own, beep).unwrap();
+        bench.app.sounds.choose_at(horn, &own);
+        let file = |app: &StarVizionApp| {
+            let engram = app.library.engram(horn)?;
+            engram.sound_file().map(ToString::to_string)
+        };
+        bench.until(|app| file(app).is_some());
+        assert_eq!(file(&bench.app).unwrap(), "horn.wav");
+        assert!(bench.has_text("Listen") && bench.has_text("horn.wav"));
+        assert!(bench.has_text("Problems"));
+        bench.undo();
+        assert_eq!(file(&bench.app), None);
+        bench.app.go(Way::Redo);
+        assert_eq!(file(&bench.app).unwrap(), "horn.wav");
+
+        let copy = folders(bench.folder.file()).sounds().join("horn.wav");
+        std::fs::remove_file(&copy).unwrap();
+        bench.restart();
+        let problems = |app: &StarVizionApp| app.sounds.problems(&app.library, &[id]);
+        bench.until(|app| !problems(app).is_empty());
+        let said = Problem {
+            vizlet: bench.name(id).unwrap(),
+            node: Some("Horn".to_owned()),
+            message: "horn.wav is missing".to_owned(),
+            place: Some(InGraph {
+                vizlet: id,
+                node: Some(node.id),
+            }),
+        };
+        assert_eq!(problems(&bench.app), [said]);
+        assert_eq!(file(&bench.app).unwrap(), "horn.wav", "the link stays");
+        assert!(bench.has_text("Problems (1)") && bench.has_text("⚠ horn.wav is missing"));
+
+        std::fs::write(&copy, beep).unwrap();
+        bench.app.switch(id, false);
+        bench.frame(Vec::new());
+        assert_eq!(problems(&bench.app).len(), 1, "it is not read again yet");
+        bench.app.switch(id, true);
+        bench.until(|app| problems(app).is_empty());
     }
 
     /// Where the widget `id` is on screen.

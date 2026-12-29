@@ -159,7 +159,7 @@ When a brief is written, set its status here to "in progress". When its last sli
 
 *For the Packaging brief (code-integrity review, 2026-12-12):* the setup `.exe`, `.deb` and `.rpm` must ship the
 licence notices of third-party components, among them the bundled fonts (SIL Open Font License and the Ubuntu Font
-Licence), `option-ext` (MPL-2.0) and `aws-lc-sys`. See the README's Licence section.
+Licence), `option-ext` and `symphonia` (MPL-2.0) and `aws-lc-sys`. The `.deb` and `.rpm` depend on ALSA's library (`libasound2`, `alsa-lib`). See the README's Licence section.
 
 *For the Plugins and Elite Intel plugin briefs (code-integrity review, 2026-12-12):* `crates/provider-api` gets
 `#![forbid(unsafe_code)]`; `plugins/elite-intel/Cargo.toml` drops its unused `starvizion-provider-api` dependency

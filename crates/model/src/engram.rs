@@ -19,7 +19,8 @@ use crate::{
     FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE,
     FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON,
     FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GradientKind, GradientOver,
-    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, is_glia_property, preset::CUSTOM_PRESET,
+    KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom, SoundFile, is_glia_property,
+    preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -157,7 +158,7 @@ pub struct Engram {
 
 /// What an Engram draws, with the values a shape has that are not settings: points and text.
 /// The 15 shapes of D33, the two of the Text kind (D68), the Grid (D86) and the one typed as a formula
-/// (D76); Bitmap comes later.
+/// (D76), and Audio, which is heard and not seen (D105); Bitmap comes later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
@@ -185,9 +186,11 @@ pub enum Shape {
     Grid(Grid),
     /// Drawn by the formula typed on it.
     Custom(Custom),
+    /// A sound: it draws nothing and has no look.
+    Audio(Audio),
 }
 
-/// The kinds of shape: the three of D33 and the Grid. Bitmap comes later.
+/// The kinds of shape: the three of D33, the Grid and the sound. Bitmap comes later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeKind {
     /// Line and Path: drawn through their points.
@@ -197,6 +200,8 @@ pub enum ShapeKind {
     Text,
     /// Drawn in the app's own way, with no formula to change.
     Grid,
+    /// Heard, not drawn.
+    Sound,
 }
 
 /// A Line: strictly two points.
@@ -303,6 +308,13 @@ pub struct Custom {
     /// back (Refactor 23b); `None` for one picked as Custom formula.
     #[serde(default)]
     pub made_from: Option<String>,
+}
+
+/// What an Audio has besides its settings, which is its Volume.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Audio {
+    /// The sound it plays; `None` until one is picked.
+    pub file: Option<SoundFile>,
 }
 
 /// What a Text box and a Text canvas have besides their settings, which are the same: the font size,
@@ -693,11 +705,16 @@ impl Engram {
     /// setting of its shape, a coordinate of one of its points (`P5X`), or the words of a Text box
     /// (`Text`) or a Text canvas (`Canvas`).
     pub fn has_property(&self, name: &str) -> bool {
-        LOOK_PROPERTIES.contains(&name)
+        (LOOK_PROPERTIES.contains(&name) && self.is_drawn())
             || self.option(name).is_some()
             || (self.setting(name).is_some() && self.uses_setting(name))
             || self.coordinate(name).is_some()
             || self.words_property() == Some(name)
+    }
+
+    /// Whether it draws anything, and so has a look: everything but a sound.
+    pub fn is_drawn(&self) -> bool {
+        !matches!(self.shape, Shape::Audio(_))
     }
 
     /// Whether it has an inside, which its Fill fills. What is only a stroke has none (D92): a Line, a Path or a
@@ -711,7 +728,8 @@ impl Engram {
             | Shape::Crosshair
             | Shape::TickMarks
             | Shape::BracketCorners
-            | Shape::Grid(_) => false,
+            | Shape::Grid(_)
+            | Shape::Audio(_) => false,
             Shape::Ellipse
             | Shape::Rectangle
             | Shape::Triangle
@@ -758,6 +776,9 @@ impl Engram {
     /// The option the setting picked from a list called `name` has now, as a formula names it
     /// (`Dashed`); `None` for one this Engram does not have ([`LIST_PROPERTIES`]).
     pub fn option(&self, name: &str) -> Option<&'static str> {
+        if !self.is_drawn() {
+            return None;
+        }
         let look = &self.look;
         Some(match (name, &self.shape) {
             (FIELD_OUTLINE_ALIGN, _) => look.outline_align.option_name(),
@@ -790,6 +811,9 @@ impl Engram {
     /// [`Engram::set_option`] by a Synapse, on the copy it draws: every In Synapse switch stays, as the
     /// option may be another one a moment later.
     pub fn drive_option(&mut self, name: &str, option: &str) -> bool {
+        if !self.is_drawn() {
+            return false;
+        }
         fn pick<T: PartialEq>(place: &mut T, picked: Option<T>) -> bool {
             match picked {
                 Some(picked) if *place != picked => {
@@ -845,12 +869,12 @@ impl Engram {
     /// 2026-12-05*). The In Synapse switches of the
     /// properties the new shape has too stay as they are, and a shape turned into a Text box or a
     /// Text canvas has its words on. Between those two everything stays but the words (D68). A custom shape
-    /// stays as it is when it is picked again, so its formula is not lost. Width and Height are locked
+    /// and an Audio stay as they are when picked again, so the formula or the file is not lost. Width and Height are locked
     /// together for a preset that starts so, and for no other (D87).
     pub fn apply_preset(&mut self, preset: &Preset) {
         if matches!(
             (&self.shape, preset.shape()),
-            (Shape::Custom(_), Shape::Custom(_))
+            (Shape::Custom(_), Shape::Custom(_)) | (Shape::Audio(_), Shape::Audio(_))
         ) {
             return;
         }
@@ -939,6 +963,21 @@ impl Engram {
         }
     }
 
+    /// The file of an Audio; `None` for one without, and for any other shape.
+    pub fn sound_file(&self) -> Option<&SoundFile> {
+        match &self.shape {
+            Shape::Audio(audio) => audio.file.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Gives an Audio the sound it plays; nothing happens on another shape.
+    pub fn set_sound_file(&mut self, file: SoundFile) {
+        if let Shape::Audio(audio) = &mut self.shape {
+            audio.file = Some(file);
+        }
+    }
+
     /// The formula of a custom shape, as typed.
     pub fn custom_formula(&self) -> Option<&str> {
         match &self.shape {
@@ -967,7 +1006,7 @@ impl Engram {
     /// D76). Its settings become the custom shape's: one of the same name and type as a setting every
     /// custom shape has (an Arc's `Thickness`) is that setting, and the others are its values, the
     /// on/off ones too. Each keeps its formula and its In Synapse switch, and Width and Height their lock. Nothing happens on a Line, a
-    /// Path, a Text, a Grid or a custom shape.
+    /// Path, a Text, a Grid, an Audio or a custom shape.
     pub fn make_custom(&mut self, formula: &str) {
         if self.shape.kind() != ShapeKind::Formula || matches!(self.shape, Shape::Custom(_)) {
             return;
@@ -1158,6 +1197,7 @@ impl Shape {
             Shape::Line(_) | Shape::Path(_) => ShapeKind::Points,
             Shape::TextBox(_) | Shape::TextCanvas(_) => ShapeKind::Text,
             Shape::Grid(_) => ShapeKind::Grid,
+            Shape::Audio(_) => ShapeKind::Sound,
             Shape::Ellipse
             | Shape::Rectangle
             | Shape::Triangle
@@ -1465,6 +1505,30 @@ mod tests {
 
     fn names(engram: &Engram) -> Vec<&str> {
         engram.settings().iter().map(Setting::name).collect()
+    }
+
+    #[test]
+    fn an_audio_has_a_volume_and_a_file_and_no_look() {
+        let named = |name| Preset::named(name).unwrap();
+        let mut engram = Engram::new("Horn", named("Audio"), Look::solid(Rgba::WHITE));
+        assert_eq!(names(&engram), ["Volume"]);
+        assert!(!engram.is_drawn());
+        for name in LOOK_PROPERTIES.iter().chain(&LIST_PROPERTIES) {
+            engram.set_in_synapse(name, true);
+            assert!(!engram.has_property(name), "{name}");
+            assert_eq!(engram.option(name), None, "{name}");
+        }
+        assert_eq!(engram.properties_in_synapse().count(), 0);
+
+        let file = SoundFile::try_from("airhorn.mp3".to_owned()).unwrap();
+        engram.set_sound_file(file.clone());
+        engram.apply_preset(named("Audio"));
+        assert_eq!(engram.sound_file(), Some(&file), "picked again, it stays");
+        engram.apply_preset(named("Circle"));
+        assert_eq!(engram.sound_file(), None);
+        engram.set_sound_file(file);
+        assert_eq!(engram.sound_file(), None, "a Circle plays nothing");
+        assert!(engram.has_property(FIELD_COLOUR));
     }
 
     #[test]

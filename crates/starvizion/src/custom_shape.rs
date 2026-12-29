@@ -339,7 +339,8 @@ y = -(c + 2.55) / 28.9 * Size"
         | Shape::TextBox(_)
         | Shape::TextCanvas(_)
         | Shape::Grid(_)
-        | Shape::Custom(_) => return None,
+        | Shape::Custom(_)
+        | Shape::Audio(_) => return None,
     })
 }
 
@@ -352,6 +353,7 @@ pub fn note(shape: &Shape) -> Option<&'static str> {
             "Drawn as separate lines, so it has no formula."
         }
         Shape::TextBox(_) | Shape::TextCanvas(_) => "Text has no formula.",
+        Shape::Audio(_) => "A sound is heard, not drawn, so it has no formula.",
         Shape::Grid(_) => "Drawn as separate lines or dots, so it has no formula.",
         _ => return None,
     })

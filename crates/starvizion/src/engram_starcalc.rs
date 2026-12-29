@@ -60,7 +60,7 @@ enum Body {
 }
 
 /// The properties of `engram` the area writes, by the name formulas read them by: WHAT IT DRAWS
-/// (its settings, its own lists, a Text's words and font, the points of a Line or a Path), then LOOK.
+/// (SOUND for an Audio; its settings, its own lists, a Text's words and font, the points of a Line or a Path), then LOOK.
 pub fn properties(engram: &Engram) -> [(&'static str, Vec<(String, Kind)>); 2] {
     let mut draws: Vec<(String, Kind)> = engram
         .used_settings()
@@ -79,9 +79,14 @@ pub fn properties(engram: &Engram) -> [(&'static str, Vec<(String, Kind)>); 2] {
     }
     let points = (0..engram.points().len()).map(|index| engram.point_name(index));
     draws.extend(points.map(|name| (name, Kind::Point)));
-    let look = LOOK_PROPERTIES.iter();
+    let look = LOOK_PROPERTIES.iter().filter(|_| engram.is_drawn());
     let look = look.map(|name| ((*name).to_owned(), look_kind(name)));
-    [("WHAT IT DRAWS", draws), ("LOOK", look.collect())]
+    let own = if engram.is_drawn() {
+        "WHAT IT DRAWS"
+    } else {
+        "SOUND"
+    };
+    [(own, draws), ("LOOK", look.collect())]
 }
 
 /// What the property called `name` holds; `None` if the area does not write it.
@@ -1125,7 +1130,9 @@ mod tests {
             assert_eq!(engram, before, "{}", preset.name());
             let names: Vec<&str> = draws.iter().chain(&look).map(|(n, _)| n.as_str()).collect();
             for property in LOOK_PROPERTIES {
-                assert!(names.contains(&property), "{}: {property}", preset.name());
+                let has_look = engram.is_drawn();
+                let name = preset.name();
+                assert_eq!(names.contains(&property), has_look, "{name}: {property}");
             }
             for setting in engram.used_settings() {
                 assert!(names.contains(&setting.name()), "{}", preset.name());

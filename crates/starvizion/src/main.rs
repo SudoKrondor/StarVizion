@@ -63,6 +63,7 @@ mod shell;
 mod signal_reach;
 mod signal_table;
 mod size_lock;
+mod sounds;
 mod starcalc_area;
 mod still;
 mod storage;

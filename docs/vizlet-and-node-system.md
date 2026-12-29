@@ -140,7 +140,7 @@ An **Engram** is a stored drawing: a **shape** plus its **base look**. It has **
 
 **A shape is a formula with settings.** The shape is a path its formula draws, and the formula reads the shape's named **settings**: an Ellipse's Width and Height, a Polygon's number of Sides, a Text's font and type-writer effect. There is no generic size, width or height: an Engram is not a box, and its settings say how big it is. Settings are in logical pixels (they follow the OS display scaling). A Synapse drives a setting by name (`Width = Throttle * 200`), so a horizontal bar, a Rectangle 10 high and 0 wide anchored at its left end, grows as the axis moves. *Alan, 2026-12-06.*
 
-**Shape kinds:** Points/Line (Line is strictly two points, Start and End; Path is a line through any number of points, closed or not), Formula (StarCalc, see [Parametric Primitive](#parametric-primitive)), Text and, later, Bitmap. Text has two shapes (*since 2026-12-25, Refactor slice 10*): a **Text box** is a label, its words typed on it or driven by a Synapse's Text row; a **Text canvas** has only the formatting (font, colour, effects, alignment), and its words come from a Synapse's Canvas row.
+**Shape kinds:** Points/Line (Line is strictly two points, Start and End; Path is a line through any number of points, closed or not), Formula (StarCalc, see [Parametric Primitive](#parametric-primitive)), Text, Audio (*since 2026-12-29*, see [Audio](#audio)) and, later, Bitmap. Text has two shapes (*since 2026-12-25, Refactor slice 10*): a **Text box** is a label, its words typed on it or driven by a Synapse's Text row; a **Text canvas** has only the formatting (font, colour, effects, alignment), and its words come from a Synapse's Canvas row.
 
 **The shape picker is a library of presets.** It lists the shapes and the familiar names as presets that set a shape's values: Circle is an Ellipse with equal sides, Hexagon a Polygon with 6 sides, Chevron an Arrow with no shaft, Ring an Arc (*Alan, 2026-12-06*). Picking one puts the formula that draws it, and its settings, into the Engram. Users see that every shape is a formula without having to write one; an advanced user can change the formula, as with After Effects expressions. The shapes and their settings are listed in [Shape Presets](#shape-presets). A bar is a Rectangle: there is no Bar type. Moving single points of a shape from a Synapse comes later.
 
@@ -291,6 +291,10 @@ Content (which can itself be a StarCalc expression producing a formatted string)
 ### Bitmap Asset Handling
 
 When a user adds a Bitmap node and selects an image file, StarVizion copies that file into its own managed resource folder. The Vizlet's saved data stores the relative path to the copy, not the original location — moving, renaming, or deleting the original file afterward does not break the Vizlet. When exporting a Vizlet or HoloFrame, the resource file is included in the export package. If a referenced resource file is later missing (a manual deletion, a corrupted export), the node renders as an empty placeholder and flags a warning in the editor.
+
+### Audio
+
+*Krondor, 2026-12-29 ([D105](DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)), Refactor slice 44a.* An Engram whose shape is **Audio** is a sound: a file, WAV, MP3, Ogg Vorbis or FLAC of at most 10 MB, and a **Volume** from 0 to 1. It draws nothing and has no look. **Choose file** opens the system's window; StarVizion checks the file and copies it into its `sounds` folder, and the Engram keeps the copy's name. **Listen** plays it once. A file that is missing or damaged stays linked, and is said on the node and in Problems. Until slice 44b only Listen plays it.
 
 ### Binding a NeuroNode
 

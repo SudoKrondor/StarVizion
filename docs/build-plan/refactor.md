@@ -290,6 +290,10 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/provider-api/src/lib.rs`, `crates/youtube/src/description.rs`, `feed.rs` | `Pick`, `Item::picks`: the kinds of event a Showing can be set to; YouTube's seven tiers; `ChatFeed::pick`: which one the event on the screen is; the history without Super Chats | 43b |
 | `crates/model/src/plugin_node.rs`, `database/upgrades/0033__plugin_picks.sql` | `PluginNode::is_picked`, `set_picked`: the picks switched off | 43b |
 | `crates/starvizion/src/plugins.rs`, `graph_editor/plugin_node.rs` | `YouTube::is_picked`: a Showing stays off for a tier that is off; `pick_row`: the squares | 43b |
+| `crates/sound` | `Sound`: a file that was read to its end; `SoundError`: why one cannot play; `Speaker`, `Playback`: the thread that plays them | 44a |
+| `crates/model/src/engram.rs`, `sound_file.rs`, `database/upgrades/0034__audio.sql` | `Shape::Audio`, `Engram::is_drawn`, `sound_file`; `SoundFile`: a name in the `sounds` folder, never a path | 44a |
+| `crates/starvizion/src/sounds.rs`, `folders.rs` | `Sounds`: chooses, copies and checks the files, Listen, and the Problems about them; `Folders::sounds` | 44a |
+| `crates/starvizion/src/engram_rows.rs`, `vizlet_picture.rs`, `app.rs` | `sound_rows`; `sound_sign`: the loudspeaker; `keep_sounds`: which files are read, and when again | 44a |
 
 ## Open questions
 
@@ -297,7 +301,7 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 
 **On copying a node to another Vizlet (slice 42b):** one question for Alan, in [Questions-for-Alan-42.md](../decisions/Questions-for-Alan-42.md): what comes along that was not selected.
 
-None on triggers (slices 43a and 43b, both built) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). Sound (44) starts with a plan for Krondor.
+None on triggers (slices 43a and 43b, both built) any more: Krondor answered them on 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event), [D94](../DECISIONS.md#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)). None on sound (44a, built, and 44b) either ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 
 None on `spin()` (slice 22c) any more: it is built. Alan answered the three on 2026-12-29, and Krondor what `deadzone()` gives at full stick ([D93](../DECISIONS.md#d93-spin-adds-up-over-time)).
 
@@ -328,7 +332,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 11 | 20 Copies | 23f Width and Height lock, then 24 Grids | 17a to 17c Gradient |
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
-| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44 Sound; 42b Copy to another Vizlet once Alan has answered | | |
+| 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it; 42b Copy to another Vizlet once Alan has answered | | |
 | 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
@@ -350,6 +354,14 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 
 Hand-off notes, newest first:
 
+- 2026-12-29, slice 44 split into 44a and 44b (Krondor), and 44a built. Krondor chose the design, an Engram and not a node, and approved the sources with the two new dependencies, `rodio` and `rfd`. fmt, clippy and all tests pass, but for
+  those that need a graphics card or measure, which were not run. A test sound was played through the real output on Linux. **Nobody has used it in the app yet, and nothing was tried on Windows.**
+  - **Tell Alan before he starts this build:** the database is upgraded (`0034__audio.sql`), and an older build cannot open it after that. On Linux, building now needs ALSA's headers (`libasound2-dev`); CI installs them.
+  - Decided: [D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy). `vizlet-and-node-system.md`, `ui-layout.md` and the plan follow it. StarCalc, `crates/youtube` and `starvizion-provider-api` are not changed.
+  - An Audio is the first shape without a look. `Engram::is_drawn` says so; what goes over all shapes has to ask it.
+  - Found: `rodio` skips what it cannot decode without saying so, so `Sound::read` compares the length. Its default way to open an output tries every other one when the first fails, which is not used.
+  - To check by hand: the window of Choose file on both systems, and Listen on Windows, also after changing the default output while it plays.
+  - **Next is 44b.** What was found for it is in its entry.
 - 2026-12-29, slice 43b built. Krondor approved the sources, and that a tier that is off turns Showing off everywhere. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which
   were not run: nothing they draw was changed. **Nobody has seen or used it in the app yet.**
   - **Tell Alan before he starts this build:** the database is upgraded (`0033__plugin_picks.sql`), and an older build cannot open it after that. And Super Chats are gone from the chat history of Vizlets he has.
@@ -3106,17 +3118,29 @@ How it works is under "How a trigger is built" in [D104](../DECISIONS.md#d104-tr
 `Item` in `starvizion-provider-api`, so that Twitch can use it for bits; the pick itself goes on `PluginNode`, with one more upgrade of the database. The tiers' colours are `TIER_COLOURS` in `crates/youtube/src/feed.rs`. A Super Chat goes into the history in `ChatFeed::receive` there; the hint of `chat.history` in `description.rs` and the table in `signals-and-synapses.md` may say so too.
 **Depends on:** 43a.
 
-#### 44. Sound: **next**, starts with a plan for Krondor
+#### 44. Sound: split into 44a and 44b (Krondor, 2026-12-29)
 
-*Asked for by Krondor, 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)): "we also do not have audio playback. We should." Its place, after 43b and before the templates, is **(ours)**, so that an alert in a template can have a sound.*
+*Asked for by Krondor, 2026-12-29 ([D104](../DECISIONS.md#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)): "we also do not have audio playback. We should." Its place, after 43b and before the templates, is **(ours)**, so that an alert in a template can have a sound. Krondor decided how it looks on the graph, and approved the sources ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).*
 
-**Today:** StarVizion plays nothing. SDL3 is built without its audio (`no-sdl-audio` in `Cargo.toml`).
-**Produces:** a sound file of the user's that plays when a trigger or a button goes on. How it looks on the graph is open; D53 thought of a node that an on/off value fires.
-**Removes or replaces:** "Sounds" under "Out of scope".
-**Must keep working:** The Vizlet windows and the VR overlay run as smoothly while a sound loads and plays. An idle StarVizion costs nothing. Linux and Windows.
-**Done when:** "Try Super Chat" plays a sound together with the drawing it starts; a second one while it plays does what the plan says; a missing file is a Problem and not a crash; and it can be heard in a stream made with OBS on both systems.
-**The plan settles, with Krondor:** the node; the kinds of file, the volume, and a way to silence everything; the output device; what happens when events overlap; where the file is kept, so that it goes along with export (36) and backups (37); how OBS gets the sound, as it captures a Vizlet's window as a picture only; and which crate plays it, a new dependency.
-**Depends on:** 43a.
+#### 44a. The Audio Engram: **built** 2026-12-29, to be checked by hand
+
+**Before:** StarVizion played nothing.
+**Produces:** Audio as a shape of an Engram, with a tile beside Bitmap: a file, a Volume and Listen. The file is checked and copied into the `sounds` folder. A missing or damaged one stays linked, and is said on the node and in Problems.
+**Removes or replaces:** Nothing.
+**Must keep working:** The Vizlet windows run as smoothly while a sound loads and plays. An idle StarVizion costs nothing. Linux and Windows.
+**Done when:** a file chosen plays with Listen, also after a restart; one that is no sound is refused with the reason; and a file taken out of the folder is a Problem and not a crash, until it is put back and the Vizlet is switched on again.
+**Depends on:** 4, 23a.
+
+#### 44b. An event plays it: **next**
+
+**Today:** only Listen plays an Audio. On a Synapse it does nothing.
+**Produces:** a trigger on WHEN PRESSED plays the Audios on that Synapse once, together with the drawing it starts. Mute in the top bar, and an overall volume in Settings.
+**Removes or replaces:** "sound" under "Out of scope".
+**Must keep working:** 43a and 43b. The Vizlet windows run as smoothly while a sound plays. An idle StarVizion costs nothing. Previews and Try it stay silent. `starvizion-provider-api` and StarCalc do not change.
+**Done when:** "Try Super Chat" plays a sound together with the drawing it starts; the next one in the queue plays it again; a Vizlet that is switched off stops its sound; mute silences all of it; and it can be heard in a stream made with OBS on both systems.
+**Approved by Krondor with the plan:** only the events of a plugin play it, and with a controller's button there the node says that it stays silent. A sound that is still playing starts again from its beginning, and different ones play at once. It plays to its end. The Volume is the one its Synapse gives it at that moment.
+**Found for its plan:** Showing has no gap between two turns (D94), so the event's count has to be watched too, or the second Super Chat is silent. A Synapse draws a copy of its top Engram for each trigger (D100), and an Audio has to be left out of that. `Runtime::update` runs twice in a frame. An event that was already on when the Vizlet is switched on plays nothing. `Speaker::play` and `Playback` in `crates/sound` are ready for it, and `Sounds` in `crates/starvizion/src/sounds.rs` has the checked file. Appear needs Visible, which an Audio does not have.
+**Depends on:** 43a, 44a.
 
 ### Stage D. Library and start screen
 
@@ -3194,6 +3218,7 @@ and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it i
 **Removes or replaces:** Nothing.
 **Must keep working:** Vizlets that are there already never change when a file is brought in.
 **Done when:** a Vizlet exported on one computer opens on another with everything in it, and its marked device shows its name, model, numbers and Signal names; the file has no serial number in it; importing the same file twice gives two separate Vizlets; and a damaged file, or one from a newer version, is refused with a clear message and changes nothing.
+**Since 44a:** the file has to hold the sounds of its Audio Engrams too. One coming in that is there already is not copied again, and another of the same name gets a number, as `take` in `sounds.rs` does ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
 **Depends on:** 3, 3b, 28, 35.
 
 #### 37. Backups, and putting things back: todo (in 0.5 since 2026-12-26, D84; round 14 **(ours)**, as it needs only 3)
@@ -3203,6 +3228,8 @@ and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it i
 **Removes or replaces:** Nothing.
 **Must keep working:** Saving goes on while a backup is made, and a flight is not disturbed.
 **Done when:** a second start on the same day makes no second backup; at the limit only the oldest automatic one goes, and the user's own ones stay; and one deleted Vizlet can be put back without changing the others.
+**Since 44a:** a backup has to take the `sounds` folder along, best without a copy of every sound every day. Here is also the place to clear up copies that nothing uses, in no Vizlet, no backup and no User Library ([D105](../DECISIONS.md#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).
+**Idea of Krondor's, 2026-12-29, not planned yet:** a check of a whole Vizlet, for anything it links to that is gone. Problems says it only for Vizlets that are on or open. Such a check would look at all of them and at the User Library, where putting back or bringing in is most likely to leave a gap.
 **Depends on:** 3.
 
 ### Stage E. Cortexes
@@ -3311,4 +3338,4 @@ The settings are in columns now (D77), so the JSON is made from the rows. An exp
 
 ## Out of scope
 
-Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, any action but sound (sound is slice 44 since 2026-12-29), Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).
+Changes to the line shapes (section 2.8), bitmap Engrams, tooltips and user documentation, the Excel-style formula helper, 3D, any action but sound (sound is slices 44a and 44b since 2026-12-29), chat read aloud (it gets a spec of its own, D105), Elite Intel and Frameshift Command plugins (slice 13 prepares for them), and pulling editors off onto another monitor (Alan wants it after 0.5).

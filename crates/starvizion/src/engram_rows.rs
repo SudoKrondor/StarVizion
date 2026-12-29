@@ -25,6 +25,7 @@ use crate::fonts::SystemFonts;
 use crate::number_box::{self, Entered, FORMULA_WIDTH, Formula, Numbers};
 use crate::pieces;
 use crate::size_lock;
+use crate::sounds::{Shown, Sounds};
 use crate::starcalc_area;
 use crate::theme;
 
@@ -78,6 +79,7 @@ impl EngramRows<'_> {
             self.grid(ui, "draws", |ui| {
                 self.shape_choice(ui, engram);
                 self.grid_rows(ui, engram, switches);
+                self.sound_rows(ui, engram);
                 let now = engram_formulas::worked_out(engram);
                 let mut sizes = Vec::new();
                 for index in 0..engram.settings().len() {
@@ -123,7 +125,16 @@ impl EngramRows<'_> {
         if let Some(before) = before {
             custom_shape::follow_boxes(engram, &before);
         }
+        if let Some(wrong) = sound_shown(ui, engram).wrong {
+            let text = RichText::new(format!("⚠ {wrong}")).small();
+            let text = text.color(ui.visuals().error_fg_color);
+            ui.add(Label::new(text).wrap());
+        }
         if self.place == Place::Node {
+            return;
+        }
+        if !engram.is_drawn() {
+            ui.weak(SOUND_HELP);
             return;
         }
         if engram.shape().kind() == ShapeKind::Points {
@@ -616,6 +627,49 @@ impl EngramRows<'_> {
         engram.set_option(FIELD_GRID_SIZE, grid.size.option_name());
     }
 
+    /// The file of an Audio, with the buttons to choose one and to listen to it; nothing for another shape.
+    fn sound_rows(&self, ui: &mut Ui, engram: &Engram) {
+        if engram.is_drawn() {
+            return;
+        }
+        let shown = sound_shown(ui, engram);
+        ui.label("File");
+        let width = self.field_width(ui, FORMULA_WIDTH);
+        ui.scope(|ui| {
+            ui.set_max_width(width);
+            let name = match engram.sound_file() {
+                Some(file) => RichText::new(file.name()),
+                None => RichText::new("none chosen").weak(),
+            };
+            ui.add(Label::new(name).truncate());
+        });
+        ui.end_row();
+        ui.label("");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let choose = ui.add_enabled(shown.can_choose, egui::Button::new("Choose file"));
+            let (words, can_click) = match shown.is_playing {
+                true => ("Stop", true),
+                false => ("Listen", shown.can_listen),
+            };
+            let listen = ui.add_enabled(can_click, egui::Button::new(words));
+            let Some(sounds) = Sounds::shared(ui.ctx()) else {
+                return;
+            };
+            if choose.clicked() {
+                sounds.choose(engram.id());
+            }
+            if listen.clicked() && shown.is_playing {
+                sounds.stop();
+            } else if listen.clicked() {
+                let now = engram_formulas::resolved(engram);
+                let volume = now.number("Volume").map_or(1.0, |volume| volume.value);
+                sounds.listen(engram, volume);
+            }
+        });
+        ui.end_row();
+    }
+
     /// Bold and italic, as buttons that stay down, each with its In Synapse switch after it.
     fn style_row(&self, ui: &mut Ui, engram: &mut Engram, switches: &mut Switches) {
         ui.label("Style");
@@ -1077,6 +1131,16 @@ fn setting_help(name: &str) -> Option<&'static str> {
     })
 }
 
+/// What an Audio's rows say under them.
+const SOUND_HELP: &str = "WAV, MP3, Ogg Vorbis or FLAC, up to 10 MB. StarVizion keeps a copy of its own, so the file \
+                          you choose can be moved or deleted afterwards.";
+
+/// What to show of the sound of `engram`; nothing for another shape than an Audio.
+fn sound_shown(ui: &Ui, engram: &Engram) -> Shown {
+    let sounds = Sounds::shared(ui.ctx()).filter(|_| !engram.is_drawn());
+    sounds.map_or_else(Shown::default, |sounds| sounds.shown(engram))
+}
+
 /// The numbers a value the user added takes: any, in steps that fit how big it is now, as only the
 /// user knows what it is for.
 pub(crate) fn added_numbers(value: f64) -> Numbers {
@@ -1100,7 +1164,7 @@ pub(crate) fn setting_numbers(name: &str) -> Numbers {
             whole: true,
             ..Numbers::within(range)
         },
-        "TopPointPosition" | "WidthToHeightRatio" => Numbers {
+        "TopPointPosition" | "WidthToHeightRatio" | "Volume" => Numbers {
             step: 0.05,
             ..Numbers::within(range)
         },
@@ -1122,6 +1186,7 @@ fn setting_range(name: &str) -> RangeInclusive<f64> {
         "Steps" => f64::from(custom_shape::FEWEST_STEPS)..=f64::from(custom_shape::MOST_STEPS),
         "StartAngle" | "Angle" | "Sweep" => -360.0..=360.0,
         "TopPointPosition" => -1.0..=1.0,
+        "Volume" => 0.0..=1.0,
         "WidthToHeightRatio" => 0.05..=20.0,
         "TopOffset" | "BendAmount" => -LONGEST..=LONGEST,
         name if point_of_coordinate(name).is_some() => -LONGEST..=LONGEST,

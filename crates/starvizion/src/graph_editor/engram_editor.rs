@@ -107,6 +107,11 @@ impl EngramEditor {
             ui.label(kind);
         });
         let rows = EngramRows::new(engram, Place::Editor, fonts);
+        if !engram.is_drawn() {
+            ui.separator();
+            rows.what_it_draws(ui, engram);
+            return;
+        }
         rows.visible(ui, engram);
         for section in [Section::Draws, Section::Look, Section::StarCalc] {
             let open = !self.folded.contains(&section);
@@ -173,6 +178,9 @@ impl EngramEditor {
             None => Fitted::new(window, area.shrink(MARGIN), MOST_ENLARGED),
         };
         paint_fitted(ui, id.with("alone"), (&picture, window), fitted, fonts);
+        if !shown.is_drawn() {
+            return Renumbered::default();
+        }
         let centre = fitted.on_screen.center();
         centre_cross(ui, centre);
         say_scale(ui, area, fitted.scale);
@@ -373,21 +381,21 @@ pub struct Tile {
 pub enum Group {
     Shapes,
     FamiliarNames,
-    TextGridAndFormula,
+    TextGridFormulaAndSound,
 }
 
 impl Group {
     const ALL: [Group; 3] = [
         Group::Shapes,
         Group::FamiliarNames,
-        Group::TextGridAndFormula,
+        Group::TextGridFormulaAndSound,
     ];
 
     fn title(self) -> &'static str {
         match self {
             Group::Shapes => "SHAPES",
             Group::FamiliarNames => "FAMILIAR NAMES",
-            Group::TextGridAndFormula => "TEXT, GRID AND FORMULA",
+            Group::TextGridFormulaAndSound => "TEXT, GRID, FORMULA AND SOUND",
         }
     }
 }
@@ -427,7 +435,7 @@ pub fn tiles() -> Vec<(Group, Tile)> {
         },
         window: WindowSize::new(1.0, 1.0).expect("a window of one point is one"),
     };
-    tiles.push((Group::TextGridAndFormula, bitmap));
+    tiles.push((Group::TextGridFormulaAndSound, bitmap));
     tiles
 }
 
@@ -435,9 +443,11 @@ pub fn tiles() -> Vec<(Group, Tile)> {
 /// shape whose preset comes before it.
 fn group_of(preset: &Preset) -> Group {
     match tile_engram(preset).shape() {
-        Shape::TextBox(_) | Shape::TextCanvas(_) | Shape::Grid(_) | Shape::Custom(_) => {
-            Group::TextGridAndFormula
-        }
+        Shape::TextBox(_)
+        | Shape::TextCanvas(_)
+        | Shape::Grid(_)
+        | Shape::Custom(_)
+        | Shape::Audio(_) => Group::TextGridFormulaAndSound,
         shape if first_of(shape).name() != preset.name() => Group::FamiliarNames,
         _ => Group::Shapes,
     }
@@ -617,9 +627,9 @@ mod tests {
         assert_eq!(count(Group::Shapes), 15);
         assert_eq!(count(Group::FamiliarNames), 20);
         assert_eq!(
-            count(Group::TextGridAndFormula),
-            8,
-            "Text box, Text canvas, the four grids, Custom formula, Bitmap"
+            count(Group::TextGridFormulaAndSound),
+            9,
+            "Text box, Text canvas, the four grids, Custom formula, Audio, Bitmap"
         );
         assert_eq!(tiles.len(), PRESETS.len() + 1);
         let (_, last) = tiles.last().unwrap();

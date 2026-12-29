@@ -17,8 +17,8 @@ use starvizion_model::{
     GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
     LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
     OutlineStyle, PRESETS, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved, SavedKind,
-    SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots, StopAt, Synapse, Units, ValueType,
-    WholeVizlet, list_options,
+    SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots, SoundFile, StopAt, Synapse, Units,
+    ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -107,6 +107,9 @@ fn everything() -> WholeVizlet {
             engram.set_in_synapse(name, true);
             engram.set_option(name, list_options(name).unwrap().last().unwrap());
         }
+        // On an Audio only.
+        let file = SoundFile::try_from("Air horn (2).mp3".to_owned()).unwrap();
+        engram.set_sound_file(file);
         let kind = NodeKind::Engram(engram.id());
         graph.add_node(kind, at, &library).unwrap();
         whole.engrams.push(engram);
@@ -497,6 +500,8 @@ fn a_database_from_a_newer_starvizion_is_refused_and_left_as_it_is() {
 const BEFORE_LOCK: &str = "
     ALTER TABLE windows DROP COLUMN outline;
     DELETE FROM upgrades WHERE name = '0029__window_outline';
+    ALTER TABLE engrams DROP COLUMN sound_file;
+    DELETE FROM upgrades WHERE name = '0034__audio';
     ALTER TABLE engrams DROP COLUMN grid_style;
     ALTER TABLE engrams DROP COLUMN grid_size;
     DELETE FROM upgrades WHERE name = '0028__grid';
@@ -616,6 +621,8 @@ const BEFORE_PLUGINS: &str = "
     DELETE FROM upgrades WHERE name = '0032__plugin_triggers';
     ALTER TABLE windows DROP COLUMN outline;
     DELETE FROM upgrades WHERE name = '0029__window_outline';
+    ALTER TABLE engrams DROP COLUMN sound_file;
+    DELETE FROM upgrades WHERE name = '0034__audio';
     ALTER TABLE engrams DROP COLUMN grid_style;
     ALTER TABLE engrams DROP COLUMN grid_size;
     DELETE FROM upgrades WHERE name = '0028__grid';

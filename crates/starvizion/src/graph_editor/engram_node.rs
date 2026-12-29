@@ -37,7 +37,10 @@ impl Viewer<'_> {
                 ui.set_width(width);
                 let look = ui
                     .horizontal(|ui| {
-                        EngramRows::new(&engram, Place::Node, self.fonts).visible(ui, &mut engram);
+                        if engram.is_drawn() {
+                            let rows = EngramRows::new(&engram, Place::Node, self.fonts);
+                            rows.visible(ui, &mut engram);
+                        }
                         if ui.small_button("Edit").on_hover_text(EDIT_HINT).clicked() {
                             self.edits.open_engram = Some(engram.id());
                         }
@@ -71,7 +74,7 @@ impl Viewer<'_> {
         Some((node, self.library.engram(engram)?.clone()))
     }
 
-    /// WHAT IT DRAWS, LOOK and STARCALC, left of `right`. Folded, the first leaves `summary`, the shape's name and size.
+    /// WHAT IT DRAWS, LOOK and STARCALC, left of `right`; the rows of an Audio, which has only those, alone. Folded, the first leaves `summary`, the shape's name and size.
     fn engram_sections(
         &mut self,
         ui: &mut Ui,
@@ -80,6 +83,10 @@ impl Viewer<'_> {
         summary: Option<&str>,
     ) {
         let rows = EngramRows::new(engram, Place::Node, self.fonts).up_to(right);
+        if !engram.is_drawn() {
+            rows.what_it_draws(ui, engram);
+            return;
+        }
         if self.section(ui, node, Section::Draws, "").open {
             rows.what_it_draws(ui, engram);
         } else if let Some(summary) = summary {
@@ -485,13 +492,23 @@ mod tests {
         assert_eq!(number(&bench, node, "Width"), 78.0);
     }
 
+    /// The line of a section on a new node, which is as wide as the node of any other shape.
+    fn width_of_a_star() -> Rect {
+        let (bench, node) = bench("Star");
+        let title = section_id(bench.document.vizlet.id(), node, Section::Look);
+        rect_of(&bench, title).unwrap()
+    }
+
     #[test]
     fn every_property_has_an_in_synapse_switch_that_fits_on_the_node() {
         for preset in PRESETS {
             let (bench, node) = bench(preset.name());
             let engram = engram(&bench, node);
+            // An Audio has no sections, and a node as wide as any other.
             let title = section_id(bench.document.vizlet.id(), node, Section::Look);
-            let line = rect_of(&bench, title).unwrap();
+            let title = rect_of(&bench, title);
+            assert_eq!(title.is_some(), engram.is_drawn(), "{}", preset.name());
+            let line = title.unwrap_or_else(width_of_a_star);
             let look = LOOK_PROPERTIES.iter().copied();
             let look = look.chain(LIST_PROPERTIES);
             let settings = engram.settings().iter().map(|setting| setting.name());
@@ -545,7 +562,8 @@ mod tests {
                 "Dash spacing",
                 "Outline alpha",
             ] {
-                assert!(box_rect(&bench, node, label).is_some(), "{label}");
+                let is_there = box_rect(&bench, node, label).is_some();
+                assert_eq!(is_there, before.is_drawn(), "{} {label}", preset.name());
             }
         }
     }

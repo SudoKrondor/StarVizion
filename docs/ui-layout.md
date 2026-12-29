@@ -81,8 +81,8 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   closes with its Vizlet's tab, and when its Engram is taken off the graph or undone away. It is kept with the window's
   layout, so it is open again after a restart. Undo of a change made in it stays on it.
 - **The left pane** is **Shapes**: "⏵ Input sources" on one line at the top, which a click opens there and folds again, then
-  the tiles in three groups, up to five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT, GRID AND FORMULA (Text box, Text
-  canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, and Bitmap greyed, for later; the grids since slice 24, 2026-12-28). Each tile is its preset drawn
+  the tiles in three groups, up to five to a row: SHAPES (the 15), FAMILIAR NAMES (the 20) and TEXT, GRID, FORMULA AND SOUND (Text box, Text
+  canvas, Grid, Dot grid, Polar grid, Radar, Custom formula, Audio, and Bitmap greyed, for later; the grids since slice 24, 2026-12-28, Audio since 44a, 2026-12-29). Each tile is its preset drawn
   by the app's own drawing, in one look, light grey at 85%, on the dark of a card in every theme; a text shape shows
   "Abc". Hovering one names it, with its shape and values for a familiar name ("Bar = Rectangle, Width 100, Height
   10"). The tile of the Engram's preset is outlined. A click gives the Engram that preset, as the node's shape picker

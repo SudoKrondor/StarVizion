@@ -1279,7 +1279,7 @@ Chats, memberships, subs, raids) trigger animations and later sounds. Built by C
   made-up examples, and "Type your own" sends a made-up event with exactly the text typed. None reaches YouTube.
 
 **Open:** a queue, so a burst of events (a raid, then ten gift subs) each shows for its time in turn instead of
-overwriting the last (*decided 2026-12-28 for YouTube: [D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)*); and sounds, a new capability, probably a node a true/false value fires. *Sounds are slice 44 since 2026-12-29 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)).*
+overwriting the last (*decided 2026-12-28 for YouTube: [D94](#d94-super-chats-and-memberships-take-turns-and-super-chats-are-in-the-chat-history)*); and sounds, a new capability, probably a node a true/false value fires. *Sounds are slice 44 since 2026-12-29 ([D104](#d104-triggers-sound-and-a-plugin-that-reacts-to-an-event)), and an Engram, not a node ([D105](#d105-a-sound-is-an-engram-and-its-file-is-starvizions-own-copy)).*
 
 ## D54. A Synapse takes any value for its formulas: "drop a Signal or value here"
 
@@ -3514,3 +3514,41 @@ in the contract so far. It is an open question in [plugin-development.md](plugin
 - **The node keeps the picks that are off,** by their ids, so one that a newer plugin brings starts on. Every node made before has them all on.
 - A tier YouTube did not give counts as the first square, and one above 7 as the last, as for `superchat.colour`.
 - **By tier, not by amount:** the tier compares across currencies, and the amount as a number does not.
+
+## D105. A sound is an Engram, and its file is StarVizion's own copy
+
+*Krondor, 2026-12-29, on the plan for Refactor slice 44. Built in two parts: 44a (the Audio Engram, its file, Listen and what is said of a file that is gone) is built; 44b (a stream event plays it, mute, the overall volume) is not yet.*
+
+**Decided by Krondor**
+
+- **Audio is a shape of an Engram,** beside Bitmap. There is no node of its own, which D53 thought of. So a Vizlet can be silent and see-through until an event comes, then show its animation and play the sound with it.
+- **A trigger plays it once** (44b). Only the events of YouTube, and of Twitch later, do; a controller's button "probably not".
+- **WAV, MP3, Ogg Vorbis and FLAC.**
+- **A file that is missing or damaged is said to the user,** and nothing empty is ever given to the player.
+- **Chat read aloud is not part of this.** It gets a spec and slices of its own; the sound crate has to be ready for it.
+- `rodio` plays the sounds and `rfd` opens the system's window to choose a file: two new dependencies.
+
+**Where the files are** (*Krondor left this to us*): in a folder, `sounds`, next to the database, which has only the file's name.
+
+- Some users will have many sounds. In the database they would make it, and each copy made before an upgrade, as large as all of them together.
+- StarVizion copies the file chosen, so the user's own can be moved or deleted. It is what "Bitmap Asset Handling" in [vizlet-and-node-system.md](vizlet-and-node-system.md#bitmap-asset-handling) planned for pictures.
+- The same file chosen twice is there once. Another file of the same name gets a number: `airhorn (2).mp3`. What Windows does not allow in a name becomes `_`.
+- A copy no Engram uses any more stays. Undo, the User Library and Vizlets that are not loaded may still need it, so clearing up is for backups (slice 37).
+- Export (36) and backups (37) have to take the files along.
+
+**A file that is gone or damaged** (*Krondor asked for it; how is ours and was shown to them*)
+
+- **The link stays.** The file may come back, and without the name nobody would know which it was. A missing device or plugin is treated the same way.
+- It is said on the Engram's node, where Listen is greyed, and in Problems. The drawing beside it goes on as always.
+- A file is decoded to its end when it is chosen, and one that cannot play is refused and not copied. It is read again each time a Vizlet with it is switched on or opened. That is also when a file put back is found.
+- Only a file that was read to its end without trouble becomes a `Sound` in `crates/sound`, and only a `Sound` can be played. `rodio` leaves out what it cannot read without saying so. So a file that turns out much shorter than it claims is damaged; a small hole in the middle is not noticed, and is heard as a click.
+
+**Ours, for Krondor and Alan to change**
+
+- At most 10 MB for a file. The system's default output, with nothing to pick.
+- Audio has a Volume, from 0 to 1, which is a setting like any other: it takes a formula and has an In Synapse switch. It has no look, no Visible and no sections. Where an Engram is shown alone, a loudspeaker stands for it.
+- **One thread owns the output and mixes all that plays.** The output is opened for a sound and let go 5 seconds after the last one, so StarVizion costs nothing while it is silent. It is not closed between sounds that follow each other, and starts with 20 ms of silence: both keep it from popping, as found in the vocalization of our other projects.
+- **Ready for chat read aloud:** `crates/sound` knows nothing of Engrams, and each sound it plays can be stopped and says when it is over. A voice can be a second source beside the effects, with a queue of its own.
+- On Linux it plays through ALSA, which PipeWire and PulseAudio take over. Building then needs ALSA's headers.
+
+**Changes:** that sounds are probably a node (D53).

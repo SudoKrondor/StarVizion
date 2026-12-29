@@ -1,4 +1,4 @@
-//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, the grids, the custom formula, and the familiar names that set a
+//! The shape picker's library of presets: the 15 shapes, Text box, Text canvas, the grids, the custom formula, Audio, and the familiar names that set a
 //! shape's values, such as Circle (an Ellipse with equal sides) and Hexagon (a Polygon with 6
 //! sides) (`docs/vizlet-and-node-system.md`, Shape Presets; D33).
 //!
@@ -6,8 +6,8 @@
 //! adjusts it. Lengths are logical pixels, angles degrees (0 right, 90 down).
 
 use crate::engram::{
-    Custom, EndCaps, Grid, GridSize, GridStyle, Line, Path, Setting, SettingValue, Shape, Text,
-    TextAlignment, TextGrowth,
+    Audio, Custom, EndCaps, Grid, GridSize, GridStyle, Line, Path, Setting, SettingValue, Shape,
+    Text, TextAlignment, TextGrowth,
 };
 use crate::point::{Join, Point};
 
@@ -64,6 +64,7 @@ pub const PRESETS: &[Preset] = &[
         ],
     ),
     shape(CUSTOM_PRESET, custom),
+    shape("Audio", || Shape::Audio(Audio::default())),
     familiar("Circle", || Shape::Ellipse, &[]),
     familiar("Square", || Shape::Rectangle, &[]),
     familiar(
@@ -264,6 +265,7 @@ fn own_settings(shape: &Shape) -> &'static [(&'static str, SettingValue)] {
             ("Closed", OnOff(true)),
             ("Thickness", Number(2.0)),
         ],
+        Shape::Audio(_) => &[("Volume", Number(1.0))],
     }
 }
 
@@ -394,12 +396,12 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_has_the_15_shapes_the_two_for_text_the_grid_and_the_custom_one() {
+    fn the_picker_has_the_15_shapes_the_two_for_text_the_grid_the_custom_one_and_audio() {
         let shapes: HashSet<_> = PRESETS
             .iter()
             .map(|preset| std::mem::discriminant(&preset.shape()))
             .collect();
-        assert_eq!(shapes.len(), 19);
+        assert_eq!(shapes.len(), 20);
     }
 
     #[test]

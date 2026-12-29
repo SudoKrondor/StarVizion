@@ -188,8 +188,12 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
         name_field(ui, &mut engram.name);
     });
     let rows = EngramRows::new(engram, Place::Panel, fonts);
-    section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
-    section(ui, "STARCALC", |ui| rows.starcalc(ui, engram));
+    if engram.is_drawn() {
+        section(ui, "WHAT IT DRAWS", |ui| rows.what_it_draws(ui, engram));
+        section(ui, "STARCALC", |ui| rows.starcalc(ui, engram));
+    } else {
+        section(ui, "SOUND", |ui| rows.what_it_draws(ui, engram));
+    }
     section(ui, "USED BY", |ui| {
         let feeds = if used_by.is_empty() {
             "(nothing wired)".to_owned()
@@ -199,6 +203,9 @@ pub fn engram(ui: &mut Ui, engram: &mut Engram, used_by: &[String], fonts: &Syst
         read_only_rows(ui, "engram_used_by", &[("Feeds", feeds)]);
         ui.weak("One Engram can feed several Synapses. Each changes its own copy.");
     });
+    if !engram.is_drawn() {
+        return;
+    }
     section(ui, "LOOK", |ui| {
         rows.look(ui, engram);
         rows.visible(ui, engram);
