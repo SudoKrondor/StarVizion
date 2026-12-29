@@ -207,11 +207,10 @@ fn give_textures(painter: &mut egui_glow::Painter, textures: &mut TexturesDelta)
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use eframe::egui::{Color32, pos2, vec2};
+    use eframe::egui::Color32;
 
     use super::*;
-    use crate::gpu_effects::tests::{glow, inner_glow, on_the_card, picture_of, soft, square};
-    use crate::gpu_effects::{GpuEffects, Needs};
+    use crate::gpu_effects::tests::{glow, inner_glow, picture_of, soft, square};
     use crate::vizlet_picture::SoftEffects;
     use starvizion_model::Rgba;
 
@@ -258,150 +257,160 @@ pub(crate) mod tests {
         picture_of(vec![square(50.0, 150.0, orange)], effects)
     }
 
-    const SIZE: [u32; 2] = [203, 201];
+    /// What the graphics card draws. Linux only, as `gpu_effects`'s `on_the_card` is.
+    #[cfg(target_os = "linux")]
+    mod drawn {
+        use eframe::egui::{pos2, vec2};
 
-    fn view(size: [u32; 2], pixels_per_point: f32, shown: Rect, enlarged: f32) -> View {
-        View {
-            size,
-            pixels_per_point,
-            shown,
-            enlarged,
+        use super::*;
+        use crate::gpu_effects::tests::on_the_card;
+        use crate::gpu_effects::{GpuEffects, Needs};
+
+        const SIZE: [u32; 2] = [203, 201];
+
+        fn view(size: [u32; 2], pixels_per_point: f32, shown: Rect, enlarged: f32) -> View {
+            View {
+                size,
+                pixels_per_point,
+                shown,
+                enlarged,
+            }
         }
-    }
 
-    fn window() -> Rect {
-        Rect::from_min_size(Pos2::ZERO, vec2(SIZE[0] as f32, SIZE[1] as f32))
-    }
-
-    /// The images of `picture` as each of `views` has it, one after the other with the same OpenGL.
-    fn images(picture: &Picture, views: &[View]) -> Vec<ColorImage> {
-        let mut screen = on_the_card::OffScreen::new([16, 16]);
-        let (mut artist, mut effects) = (Artist::default(), Effects::NotNeeded);
-        let fonts = SystemFonts::none();
-        let draw = |view: &View| {
-            let with = (&mut screen.painter, &mut effects);
-            artist.draw(with, &fonts, picture, *view).unwrap()
-        };
-        views.iter().map(draw).collect()
-    }
-
-    fn at(image: &ColorImage, x: usize, y: usize) -> [i32; 4] {
-        (image.pixels[y * image.width() + x].to_array()).map(i32::from)
-    }
-
-    fn assert_close(one: [i32; 4], other: [i32; 4], most: i32, place: &str) {
-        let apart = one.iter().zip(other).map(|(a, b)| (a - b).abs()).max();
-        assert!(apart <= Some(most), "{place}: {one:?} and {other:?}");
-    }
-
-    #[test]
-    #[ignore = "needs a graphics card, which the build server has none of"]
-    fn a_picture_off_screen_is_the_same_as_in_its_window() {
-        let picture = glowing();
-        let mut screen = on_the_card::OffScreen::new(SIZE);
-        let gl = Arc::clone(screen.painter.gl());
-        let effects = GpuEffects::new(gl, SIZE, Needs::of(&picture.soft[0].1)).unwrap();
-        screen.draw(&effects, &picture);
-        let places = (0..SIZE[1] as usize).step_by(5);
-        let places = places.flat_map(|y| (0..SIZE[0] as usize).step_by(5).map(move |x| (x, y)));
-        let there = places.map(|(x, y)| ((x, y), screen.pixel(x as i32, y as i32)));
-        // WHY: all read before `images` makes another context the current one.
-        let there: Vec<_> = there.collect();
-        effects.destroy();
-        drop(screen);
-
-        let image = &images(&picture, &[view(SIZE, 1.0, window(), 1.0)])[0];
-        let lit = |x: usize, y: usize| at(image, x, y)[3] > 0;
-        assert!(lit(100, 45) && !lit(5, 5), "it glows");
-        for ((x, y), there) in there {
-            let place = format!("at {x}, {y}");
-            assert_close(at(image, x, y), there.map(i32::from), 1, &place);
+        fn window() -> Rect {
+            Rect::from_min_size(Pos2::ZERO, vec2(SIZE[0] as f32, SIZE[1] as f32))
         }
-    }
 
-    #[test]
-    #[ignore = "needs a graphics card, which the build server has none of"]
-    fn a_part_farther_from_the_corner_than_the_image_is_large_is_drawn() {
-        let orange = Color32::from_rgb(0xFF, 0x70, 0);
-        let around = Rect::from_min_max(pos2(70.0, 127.0), pos2(230.0, 173.0));
-        let part = view([320, 92], 2.0, around, 1.0);
-        for soft in [soft_glow(), SoftEffects::default()] {
-            let picture = picture_of(vec![square(140.0, 160.0, orange)], soft);
-            let image = &images(&picture, &[part])[0];
-            assert_close(at(image, 160, 46), [0xFF, 0x70, 0, 0xFF], 2, "its middle");
-            assert_eq!(at(image, 4, 4)[3], 0, "its corner");
+        /// The images of `picture` as each of `views` has it, one after the other with the same OpenGL.
+        fn images(picture: &Picture, views: &[View]) -> Vec<ColorImage> {
+            let mut screen = on_the_card::OffScreen::new([16, 16]);
+            let (mut artist, mut effects) = (Artist::default(), Effects::NotNeeded);
+            let fonts = SystemFonts::none();
+            let draw = |view: &View| {
+                let with = (&mut screen.painter, &mut effects);
+                artist.draw(with, &fonts, picture, *view).unwrap()
+            };
+            views.iter().map(draw).collect()
         }
-    }
 
-    fn soft_glow() -> SoftEffects {
-        SoftEffects {
-            glow: glow(8.0, None),
-            ..SoftEffects::default()
+        fn at(image: &ColorImage, x: usize, y: usize) -> [i32; 4] {
+            (image.pixels[y * image.width() + x].to_array()).map(i32::from)
         }
-    }
 
-    /// How long Released and Pressed of 24 Synapses take, as large as WHEN PRESSED shows them and all with soft
-    /// effects: `cargo test --release -- --ignored --nocapture forty_eight`.
-    #[test]
-    #[ignore = "needs a graphics card, measures and prints"]
-    fn forty_eight_small_pictures() {
-        let picture = glowing();
-        let small = view([292, 92], 2.0, window(), 0.25);
-        for _ in 0..3 {
-            let start = std::time::Instant::now();
-            let drawn = images(&picture, &[small; 48]);
-            let took = start.elapsed().as_secs_f64() * 1000.0;
-            let is_lit = |image: &ColorImage| image.pixels.iter().any(|pixel| pixel.a() > 0);
-            assert!(drawn.len() == 48 && drawn.iter().all(is_lit));
-            println!("48 pictures, the graphics card made ready first: {took:.1} ms");
+        fn assert_close(one: [i32; 4], other: [i32; 4], most: i32, place: &str) {
+            let apart = one.iter().zip(other).map(|(a, b)| (a - b).abs()).max();
+            assert!(apart <= Some(most), "{place}: {one:?} and {other:?}");
         }
-    }
 
-    #[test]
-    #[ignore = "needs a graphics card, which the build server has none of"]
-    fn effects_are_as_much_larger_or_smaller_as_the_drawing() {
-        let half = SIZE.map(|side| side / 2);
-        let part = Rect::from_min_size(pos2(20.0, 30.0), vec2(100.0, 90.0));
-        let views = [
-            view(SIZE, 1.0, window(), 1.0),
-            view(SIZE.map(|side| side * 2), 1.0, window(), 2.0),
-            view(SIZE.map(|side| side * 2), 2.0, window(), 1.0),
-            view(half, 0.5, window(), 1.0),
-            view([200, 180], 1.0, part, 2.0),
-        ];
-        let images = images(&glowing(), &views);
-        // Outside, in the light; inside, in the light; in the middle.
-        for x in [36, 40, 44, 58, 62, 100] {
-            let place = |image: &str| format!("{image} at {x}");
-            let once = at(&images[0], x, 100);
-            assert_close(at(&images[1], x * 2, 200), once, 14, &place("enlarged"));
-            assert_close(
-                at(&images[2], x * 2, 200),
-                once,
-                14,
-                &place("a fine screen"),
-            );
-            assert_close(at(&images[3], x / 2, 50), once, 40, &place("a card"));
-            let moved = at(&images[4], (x - 20) * 2, (100 - 30) * 2);
-            assert_close(moved, at(&images[1], x * 2, 200), 2, &place("a part"));
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn a_picture_off_screen_is_the_same_as_in_its_window() {
+            let picture = glowing();
+            let mut screen = on_the_card::OffScreen::new(SIZE);
+            let gl = Arc::clone(screen.painter.gl());
+            let effects = GpuEffects::new(gl, SIZE, Needs::of(&picture.soft[0].1)).unwrap();
+            screen.draw(&effects, &picture);
+            let places = (0..SIZE[1] as usize).step_by(5);
+            let places = places.flat_map(|y| (0..SIZE[0] as usize).step_by(5).map(move |x| (x, y)));
+            let there = places.map(|(x, y)| ((x, y), screen.pixel(x as i32, y as i32)));
+            // WHY: all read before `images` makes another context the current one.
+            let there: Vec<_> = there.collect();
+            effects.destroy();
+            drop(screen);
+
+            let image = &images(&picture, &[view(SIZE, 1.0, window(), 1.0)])[0];
+            let lit = |x: usize, y: usize| at(image, x, y)[3] > 0;
+            assert!(lit(100, 45) && !lit(5, 5), "it glows");
+            for ((x, y), there) in there {
+                let place = format!("at {x}, {y}");
+                assert_close(at(image, x, y), there.map(i32::from), 1, &place);
+            }
         }
-    }
 
-    #[test]
-    #[ignore = "needs a graphics card, which the build server has none of"]
-    fn a_picture_without_soft_effects_after_one_with_them_is_drawn_too() {
-        let mut screen = on_the_card::OffScreen::new([16, 16]);
-        let (mut artist, mut effects) = (Artist::default(), Effects::NotNeeded);
-        let fonts = SystemFonts::none();
-        let mut plain = glowing();
-        plain.soft.clear();
-        plain.background = Color32::GREEN;
-        for (picture, corner) in [(glowing(), [0; 4]), (plain, [0, 255, 0, 255])] {
-            let with = (&mut screen.painter, &mut effects);
-            let whole = view(SIZE, 1.0, window(), 1.0);
-            let image = artist.draw(with, &fonts, &picture, whole).unwrap();
-            assert_eq!(at(&image, 2, 2), corner);
-            assert!(at(&image, 100, 100)[0] > 200);
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn a_part_farther_from_the_corner_than_the_image_is_large_is_drawn() {
+            let orange = Color32::from_rgb(0xFF, 0x70, 0);
+            let around = Rect::from_min_max(pos2(70.0, 127.0), pos2(230.0, 173.0));
+            let part = view([320, 92], 2.0, around, 1.0);
+            for soft in [soft_glow(), SoftEffects::default()] {
+                let picture = picture_of(vec![square(140.0, 160.0, orange)], soft);
+                let image = &images(&picture, &[part])[0];
+                assert_close(at(image, 160, 46), [0xFF, 0x70, 0, 0xFF], 2, "its middle");
+                assert_eq!(at(image, 4, 4)[3], 0, "its corner");
+            }
+        }
+
+        fn soft_glow() -> SoftEffects {
+            SoftEffects {
+                glow: glow(8.0, None),
+                ..SoftEffects::default()
+            }
+        }
+
+        /// How long Released and Pressed of 24 Synapses take, as large as WHEN PRESSED shows them and all with soft
+        /// effects: `cargo test --release -- --ignored --nocapture forty_eight`.
+        #[test]
+        #[ignore = "needs a graphics card, measures and prints"]
+        fn forty_eight_small_pictures() {
+            let picture = glowing();
+            let small = view([292, 92], 2.0, window(), 0.25);
+            for _ in 0..3 {
+                let start = std::time::Instant::now();
+                let drawn = images(&picture, &[small; 48]);
+                let took = start.elapsed().as_secs_f64() * 1000.0;
+                let is_lit = |image: &ColorImage| image.pixels.iter().any(|pixel| pixel.a() > 0);
+                assert!(drawn.len() == 48 && drawn.iter().all(is_lit));
+                println!("48 pictures, the graphics card made ready first: {took:.1} ms");
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn effects_are_as_much_larger_or_smaller_as_the_drawing() {
+            let half = SIZE.map(|side| side / 2);
+            let part = Rect::from_min_size(pos2(20.0, 30.0), vec2(100.0, 90.0));
+            let views = [
+                view(SIZE, 1.0, window(), 1.0),
+                view(SIZE.map(|side| side * 2), 1.0, window(), 2.0),
+                view(SIZE.map(|side| side * 2), 2.0, window(), 1.0),
+                view(half, 0.5, window(), 1.0),
+                view([200, 180], 1.0, part, 2.0),
+            ];
+            let images = images(&glowing(), &views);
+            // Outside, in the light; inside, in the light; in the middle.
+            for x in [36, 40, 44, 58, 62, 100] {
+                let place = |image: &str| format!("{image} at {x}");
+                let once = at(&images[0], x, 100);
+                assert_close(at(&images[1], x * 2, 200), once, 14, &place("enlarged"));
+                assert_close(
+                    at(&images[2], x * 2, 200),
+                    once,
+                    14,
+                    &place("a fine screen"),
+                );
+                assert_close(at(&images[3], x / 2, 50), once, 40, &place("a card"));
+                let moved = at(&images[4], (x - 20) * 2, (100 - 30) * 2);
+                assert_close(moved, at(&images[1], x * 2, 200), 2, &place("a part"));
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn a_picture_without_soft_effects_after_one_with_them_is_drawn_too() {
+            let mut screen = on_the_card::OffScreen::new([16, 16]);
+            let (mut artist, mut effects) = (Artist::default(), Effects::NotNeeded);
+            let fonts = SystemFonts::none();
+            let mut plain = glowing();
+            plain.soft.clear();
+            plain.background = Color32::GREEN;
+            for (picture, corner) in [(glowing(), [0; 4]), (plain, [0, 255, 0, 255])] {
+                let with = (&mut screen.painter, &mut effects);
+                let whole = view(SIZE, 1.0, window(), 1.0);
+                let image = artist.draw(with, &fonts, &picture, whole).unwrap();
+                assert_eq!(at(&image, 2, 2), corner);
+                assert!(at(&image, 100, 100)[0] > 200);
+            }
         }
     }
 }
