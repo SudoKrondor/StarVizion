@@ -15,8 +15,8 @@ use crate::number_box::Numbers;
 /// The smallest ring, as a part of the window's shorter side.
 const SMALLEST_RING: f32 = 0.25;
 /// From one copy to the next where there is room: so many times its size, and at least so many pixels.
-const APART: f32 = 1.25;
-const APART_AT_LEAST: f32 = 12.0;
+pub const APART: f32 = 1.25;
+pub const APART_AT_LEAST: f32 = 12.0;
 /// The farthest a box takes, in pixels.
 const FARTHEST: f64 = 10_000.0;
 
@@ -145,6 +145,32 @@ impl Arrangement {
                 times(down, down_the_grid(columns)),
             ],
         }
+    }
+
+    /// Where its formulas put each of `count` copies, across and down.
+    pub fn places(self, count: usize) -> Vec<[f64; 2]> {
+        let in_line = |copy: usize, count: usize| copy as f64 - (count as f64 - 1.0) / 2.0;
+        let place = |copy: usize| match self {
+            Arrangement::Ring { radius } => {
+                let angle = copy as f64 / count as f64 * std::f64::consts::TAU;
+                [radius * angle.sin(), -radius * angle.cos()]
+            }
+            Arrangement::Row { spacing } => [spacing * in_line(copy, count), 0.0],
+            Arrangement::Column { spacing } => [0.0, spacing * in_line(copy, count)],
+            Arrangement::Grid {
+                columns,
+                across,
+                down,
+            } => {
+                let columns = usize::from(columns);
+                let rows = count.div_ceil(columns);
+                [
+                    across * in_line(copy % columns, columns),
+                    down * in_line(copy / columns, rows),
+                ]
+            }
+        };
+        (0..count).map(place).collect()
     }
 
     /// What the formulas `offsets` give, if they are as [`Arrangement::offsets`] makes them, also with other numbers.

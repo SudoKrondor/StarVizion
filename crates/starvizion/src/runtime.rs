@@ -3997,6 +3997,72 @@ mod tests {
         assert_eq!(bench.problems(), []);
     }
 
+    #[test]
+    fn a_button_with_another_engram_stays_where_it_is_and_each_still_lights_its_own_copy() {
+        use crate::each_button::{Change, change};
+        let mut bench = Bench::new();
+        let (node, dots) = copying(&mut bench, "", 2);
+        bench.edit_synapse(node, |synapse| synapse.copies.on = false);
+        let stick = NodeKind::Device(DeviceNode::new(device(), "Stick", 0, 4));
+        let stick = bench.add(stick);
+        let buttons: Vec<(Endpoint, String)> = (1..=4)
+            .map(|number| {
+                let port = Port::Signal(SignalKind::Button, NonZeroU16::new(number).unwrap());
+                (Endpoint { node: stick, port }, format!("Button{number}"))
+            })
+            .collect();
+        let (graph, library) = (&mut bench.vizlet.graph, &mut bench.library);
+        let size = bench.vizlet.window.size;
+        when_pressed::plug(graph, library, node, &buttons, size).unwrap();
+        when_pressed::turn_on(graph, library, node, when_pressed::Effect::FillIn).unwrap();
+        bench.runtime.library_changed();
+        bench.frame();
+        let sorted = |bench: &Bench| {
+            let mut centres = copy_centres(bench);
+            centres.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            centres
+        };
+        let ring = [(60.0, 100.0), (150.0, 10.0), (150.0, 190.0), (240.0, 100.0)];
+        let with_the_one_drawn_once = {
+            let mut all = ring.to_vec();
+            all.insert(2, (150.0, 100.0));
+            all
+        };
+        assert_eq!(sorted(&bench), with_the_one_drawn_once);
+
+        let engrams: Vec<Engram> = (dots.iter())
+            .map(|&dot| {
+                let NodeKind::Engram(id) = bench.vizlet.graph.node(dot).unwrap().kind else {
+                    panic!("not an Engram");
+                };
+                bench.library.engram(id).unwrap().clone()
+            })
+            .collect();
+        let engrams: Vec<&Engram> = engrams.iter().collect();
+        let names: Vec<&str> = buttons.iter().map(|(_, name)| name.as_str()).collect();
+        bench.edit_synapse(node, |synapse| {
+            let other = Change::Engram("Dot 2".to_owned());
+            change(synapse, &names[1..3], &other, (&engrams, size)).unwrap();
+        });
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(sorted(&bench), ring, "nothing moved");
+        assert_eq!(bench.problems(), []);
+
+        let filled = |bench: &Bench| -> Vec<(f32, f32)> {
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let layers = picture.layers.iter().zip(copy_centres(bench));
+            let filled = layers.filter(|(layer, _)| layer.filled);
+            filled.map(|(_, at)| at).collect()
+        };
+        assert_eq!(filled(&bench), []);
+        for (number, at) in [(1, ring[1]), (2, ring[3]), (3, ring[2]), (4, ring[0])] {
+            press_number(&mut bench, number, true);
+            assert_eq!(filled(&bench), [at], "Button{number}");
+            press_number(&mut bench, number, false);
+        }
+    }
+
     /// What a stick of 24 buttons costs with all of them pressed and glowing: working the copies out, and drawing
     /// them on the graphics card. `cargo test --release -- --ignored --nocapture twenty_four_lit`.
     #[cfg(target_os = "linux")]

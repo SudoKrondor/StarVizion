@@ -63,6 +63,9 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
 - **ALL FORMULAS** is the tab beside STARCALC: every Variable, the copies while they are on, and every row, each with its formula and
   what it gives now or what is wrong with it. A click on a line goes to it in STARCALC. "+ Add a Variable" and the × of each are here.
   A piece can be dropped on a line, as on a row of the node.
+- **BUTTONS** (*Refactor slice 40b, [D101](DECISIONS.md#d101-each-button-its-own-place-and-engram)*) is a third tab while there is a copy for each of many buttons. A line for each: its lamp, lit while the
+  button is pressed or held in TRY IT, its name, a list of the Engrams on the Synapse, X, Y and its angle. A click picks a line, Ctrl or Shift more, and All every one; a change on a picked line is for
+  all of them. Over the lines are Ring, Row, Column and Grid for the picked ones, with their numbers, and the Fit or Pixels button for all the places.
 - **TRY IT** is between PREVIEW and the tabs, while there is something to try: a slider for each axis on the rows and a button to hold for
   each button, a plugin's Try buttons, and with a Kinesis Play again and Hide. It reaches the preview only and is not saved.
   **Back to real** ends it.
@@ -448,8 +451,8 @@ The text below describes what slice 3 built; where it differs, the list above ho
 - **Many buttons on WHEN PRESSED** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): the row says "24 buttons" and is folded at first. Open, it has a line for each button, with its
   hole and its ×, which takes that button's copy along. More buttons are dropped on that row or anywhere on the node. The two pictures show one copy.
 - **Arrange** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*), under the six effects while there is a copy for each button: Ring, Row, Column and Grid, the one in use
-  lit, and a line for each of its numbers: Radius; Spacing; Columns, Spacing across and Spacing down. A ring has the switch "Turn with the ring". Where the user typed an offset in the Multiplier box
-  the four are grey and say why.
+  lit, and a line for each of its numbers: Radius; Spacing; Columns, Spacing across and Spacing down. A ring has the switch "Turn with the ring". Where the user typed an offset in the Multiplier box,
+  or the buttons have places or Engrams of their own (D101), the four are grey and say why.
 - **Released and Pressed** (*Refactor slice 39a, [D98](DECISIONS.md#d98-a-button-switches-a-row-between-a-released-and-a-pressed-value)*): a number, colour or list row that a button
   drives has two boxes on a line under it, or on two lines on a narrow node: number boxes with the unit, colour boxes or pickers. A value that follows the node
   is grey. Changed there, it counts in this Synapse only, and the × after Released puts the node's value back. The round button of Position X and Y

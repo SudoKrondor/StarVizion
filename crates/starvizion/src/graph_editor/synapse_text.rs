@@ -1,13 +1,16 @@
 //! STARCALC in a Synapse's editor (Refactor 25b): the whole Synapse as one text, under its preview.
 //! What the text means is `synapse_starcalc.rs`'s; here it is kept between frames, follows the Synapse
 //! when that is changed elsewhere, and goes into it as it is typed. ALL FORMULAS (Refactor 25c,
-//! `all_formulas.rs`) is the tab beside it.
+//! `all_formulas.rs`) is the tab beside it, and BUTTONS (D101, `buttons_tab.rs`) while the Synapse draws a copy for
+//! each of many buttons.
 
 use eframe::egui::{self, Id, Key, Rect, RichText, Ui};
-use starvizion_model::{Item, Library, Local, NodeId, Synapse, VizletId};
+use starvizion_model::{DeviceIdentity, Item, Library, Local, NodeId, Signal, Synapse, VizletId};
 
 use super::all_formulas::{self, Asked, Entry, Is};
+use super::buttons_tab::{self, ButtonsTab};
 use super::{Document, Edits, synapse_at};
+use crate::many_buttons;
 use crate::multiplier;
 use crate::plugins::Plugins;
 use crate::runtime::Runtime;
@@ -36,6 +39,7 @@ pub struct SynapseText {
     taken: Vec<String>,
     errors: Vec<(usize, String)>,
     tab: Tab,
+    buttons: ButtonsTab,
     /// The line to go to once the text has it.
     going_to: Option<Is>,
     /// Where the area was, to tell a click in it from one elsewhere.
@@ -48,6 +52,7 @@ enum Tab {
     #[default]
     StarCalc,
     AllFormulas,
+    Buttons,
 }
 
 /// A line of the text, its formula, and what that gave.
@@ -63,7 +68,8 @@ pub fn starcalc_id(editor: Id) -> Id {
 
 impl SynapseText {
     /// STARCALC, at the bottom of `ui`. `previewed` is the run of the preview, which has what each line
-    /// gives, and `revision` that of the library. Returns what was done.
+    /// gives, and `revision` that of the library. `is_pressed` says so of a device's button, for the lamps of
+    /// BUTTONS. Returns what was done, and what was asked for in BUTTONS, which may take another node.
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
@@ -71,17 +77,29 @@ impl SynapseText {
         (document, node): (&mut Document, NodeId),
         library: &mut Library,
         (plugins, previewed, revision): (Plugins, &Runtime, u64),
-    ) -> Edits {
+        is_pressed: &dyn Fn(&Signal, &[DeviceIdentity]) -> bool,
+    ) -> (Edits, Option<buttons_tab::Asked>) {
         let id = starcalc_id(editor);
         let mut edits = self.follow(ui, id, (document, node), library, (plugins, revision));
+        let synapse = synapse_at(&document.vizlet.graph, library, node);
+        let has_buttons = synapse.is_some_and(many_buttons::is_picking);
+        if !has_buttons && self.tab == Tab::Buttons {
+            self.tab = Tab::StarCalc;
+        }
+        let mut change = None;
         let panel = egui::Panel::bottom(editor.with("starcalc_panel"))
             .resizable(true)
             .default_size(HEIGHT)
             .show(ui, |ui| {
-                self.tabs(ui);
+                self.tabs(ui, has_buttons);
+                if self.tab == Tab::Buttons {
+                    let view = buttons_tab::View::of((document, node), library, is_pressed);
+                    change = view.and_then(|view| self.buttons.show(ui, editor, &view));
+                    return (false, None);
+                }
                 let (on, run) = ((&*document, node), (plugins, previewed));
                 match self.tab {
-                    Tab::StarCalc => (self.area(ui, id, on, library, run), None),
+                    Tab::StarCalc | Tab::Buttons => (self.area(ui, id, on, library, run), None),
                     Tab::AllFormulas => self.all_formulas(ui, id, on, library, run),
                 }
             });
@@ -97,15 +115,20 @@ impl SynapseText {
             // WHY: what the lines give, and the node, are of the Synapse as it was.
             ui.ctx().request_repaint();
         }
-        edits
+        (edits, change)
     }
 
-    fn tabs(&mut self, ui: &mut Ui) {
+    /// The tabs; BUTTONS only while each button has a copy.
+    fn tabs(&mut self, ui: &mut Ui, has_buttons: bool) {
         ui.horizontal(|ui| {
             for (tab, name) in [
                 (Tab::StarCalc, "STARCALC"),
                 (Tab::AllFormulas, "ALL FORMULAS"),
+                (Tab::Buttons, "BUTTONS"),
             ] {
+                if tab == Tab::Buttons && !has_buttons {
+                    continue;
+                }
                 let words = RichText::new(name).small().strong();
                 ui.selectable_value(&mut self.tab, tab, words);
             }

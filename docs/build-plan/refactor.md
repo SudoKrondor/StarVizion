@@ -257,17 +257,21 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_editor.rs`, `graph_view.rs` | `drop_off_row`: a button let go on a Synapse beside its rows; `PinRole::WhenPressed`, `DropEdit::WhenPressed` | 39b |
 | `crates/model/src/engram.rs`, `graph.rs` | `Engram::has_inside`; `Section::WhenPressed` | 39b |
 | `crates/starcalc/src/functions.rs`, `context.rs`, `synapse.rs` | `pick()`; `PRESSED`, the line of the Multiplier box that a property row can read, for which the box is worked out before the rows | 40a |
-| `crates/starvizion/src/many_buttons.rs` | What StarVizion writes in the Multiplier box for many buttons, and reads back: `write`, `pick_from`, `turn`, `clear`, `only_one`, `is_picking` | 40a |
+| `crates/starvizion/src/many_buttons.rs` | What StarVizion writes in the Multiplier box for many buttons, and reads back: `write`, `follow_lost`, `turn`, `clear`, `only_one`, `is_picking` | 40a |
 | `crates/starvizion/src/when_pressed.rs` | `buttons_on`, `read_by`, `follow_lost_button`; `plug` takes any number of buttons | 40a |
 | `crates/starvizion/src/graph_editor/device_node.rs`, `pieces.rs`, `graph_view.rs` | `pull_off_all`, `pieces::pull_off`: the piece on BUTTONS and on each group; `Piece::Buttons`, `DropEdit::Buttons` | 40a |
 | `crates/starvizion/src/graph_editor/when_pressed_box.rs` | `button_list`: "24 buttons", which unfolds; `turn_with_the_ring` | 40a |
 | `crates/starvizion/src/arrangement.rs`, `many_buttons.rs` | `Arrangement` and its `Kind`: Ring, Row, Column, Grid, as formulas and read back; `arranged`, `arrange`, `turn`, `stop_turning` | 40a |
 | `crates/starvizion/src/graph_editor/arrange_box.rs` | Arrange in WHEN PRESSED | 40a |
 | `crates/starvizion/src/graph_editor.rs`, `device_node.rs`, `wires.rs` | `folded_wires`, `drawn_as_one`, `drop_repeated`: one wire for buttons folded away | 40a |
+| `crates/starvizion/src/button_blocks.rs` | `Blocks`, `Block`: the blocks for buttons in the Multiplier box, one for each Engram, read and written; `Placed`, `Turned`: by formula, a value for each, or the user's | 40b |
+| `crates/starvizion/src/each_button.rs` | `read`, `change`, `set_units`: the place, the angle and the Engram of each button, without a window | 40b |
+| `crates/starvizion/src/graph_editor/buttons_tab.rs` | BUTTONS in a Synapse's editor: `ButtonsTab`, `View`, `Asked` | 40b |
+| `crates/starvizion/src/when_pressed.rs` | `show_on`: what the effects need on an Engram that gets its first button | 40b |
 
 ## Open questions
 
-**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b and 40a are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
+**On buttons (slices 38 to 40b):** Krondor approved them on 2026-12-28. 38, 39a, 39b, 40a and part 1 of 40b are built. 40a and 40b change what a user sees on a Synapse, as 39b did, so Alan may want a say: of 40a, answers 2, 3 and 5 are the ones to show Alan, and that wired buttons now fold away on a device's node (D64 was Alan's).
 
 **On `spin()` (slice 22c):** three questions for Alan, in [Questions-for-Alan-22c.md](../decisions/Questions-for-Alan-22c.md): whether its number wraps at 360, a stick that does not rest at exactly 0, and what a change to the Synapse does to the angle.
 
@@ -319,6 +323,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-28, slice 40b part 1 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the tab was looked at in a picture
+  a test drew.
+  - Decided: [D101](../DECISIONS.md#d101-each-button-its-own-place-and-engram), with Krondor's four picks marked. `ui-layout.md` and `signals-and-synapses.md` follow it. No new dependency; StarCalc,
+    the database and `starvizion-provider-api` are not changed.
+  - By tests: a change on picked lines, another Engram, Arrange for some and for all, an angle, Fit, an Engram taken out, and the pictures of two shapes (`buttons_tab.rs`); every copy stays where it is
+    when a ring becomes places, and lights with its own button (`runtime.rs`, 4 buttons); the user's lines stay (`each_button.rs`, `button_blocks.rs`); Undo, Redo and a restart (`app.rs`).
+  - **Known, and left as it is:** a number is one Undo each time it is typed, also for many lines; and the tab does not follow the button that is pressed, it only lights its lamp.
+  - **For part 2:** `each_button::change` with `Change::Place` sets one axis to one value for all the named buttons. Dragging several needs a move by a distance, which is to build. `ButtonsTab` keeps
+    which buttons are picked; the picture has to share that.
+  - **Next is part 2 of 40b.** 19 is still open in round 13, and 22c waits for Alan's answers.
+  - **To check by hand** (Krondor), beside what 40a has open below:
+    - a real stick on a Synapse with a Capsule and a Triangle: Edit, BUTTONS, pick four lines and give them the Triangle; then press them.
+    - whether the lamps are enough to find a button in a list of 24, and whether the lines have room in a narrow window.
+    - Fit, then resize the Vizlet's window.
 
 - 2026-12-28, slice 40a part 2 built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests, and the nodes were looked at in a picture
   a test drew.
@@ -2752,7 +2771,7 @@ No new dependency, no change to `starvizion-provider-api`.
 4. **Wires:** one while the group is folded, single ones when it is open.
 5. **Turning with the ring** is on at the start, unless the Engram is as wide as it is tall. A Kinesis is added if there is none.
 
-#### 40b. Each button its own place and shape: **next**, approved 2026-12-28; its plan has to be made
+#### 40b. Each button its own place and shape: part 1 **built** 2026-12-28, to be checked by hand; part 2 is **next** ([D101](../DECISIONS.md#d101-each-button-its-own-place-and-engram))
 
 *Krondor, 2026-12-28: users want to put each button wherever they want on the Vizlet, and may show some as a capsule, some as a triangle or anything else. How it is solved is **(ours)**.*
 
@@ -2765,8 +2784,37 @@ No new dependency, no change to `starvizion-provider-api`.
 **Removes or replaces:** Nothing.
 **Must keep working:** Everything of 40a. A box typed by hand is never written over.
 **Done when:** of 24 buttons, 20 are capsules and 4 triangles, on one Synapse, each dragged to where it is on the real stick, without a formula; changing the Triangle changes those 4 only; a place stays when another button is added or taken off.
-**To settle in its plan:** whether places are in pixels or go along when the window is resized; turning and sizing one button in the picture; whether WHEN PRESSED can differ per Engram; and whether the text of the Multiplier box holds it all, with a block for each Engram and `OffsetX = pick(copy, ...)`, so that the database does not change.
 **Depends on:** 40a.
+
+**The plan** (2026-12-28). Too much for one session, so in two.
+
+**Part 1. Shapes and places: built** 2026-12-28, to be checked by hand
+
+- **BUTTONS,** a tab beside STARCALC and ALL FORMULAS: a line for each button with its lamp, its name, its Engram, X, Y and its angle. Several lines are changed at once.
+- **Arrange** for the picked ones, and the Fit or Pixels switch for all.
+- **A block for each Engram** in the Multiplier box, with a list of places and angles.
+
+**Part 2. The picture: next**
+
+- **"Place buttons",** a third view of PREVIEW: the whole Vizlet, with everything but this Synapse's drawing dimmed behind it.
+- **Dragging** one button, or all the picked ones together, to their place.
+- **The button pressed on the device is marked,** so the user sees which one to drag.
+- **A handle** that turns the picked one.
+
+| What | Where from |
+|---|---|
+| The blocks of the box, `pick` and `Pressed` | D73 and D100: `many_buttons.rs`, `multiplier.rs`, `crates/starcalc` |
+| Fit and Pixels | `Units` in `crates/model/src/kinesis.rs`; `VizletWidth` and `VizletHeight` |
+| The lamp | TRY IT's value, or else the device's: `try_it.rs`, `signal_table.rs` |
+| Built in part 1 | `button_blocks.rs`, `each_button.rs`, `graph_editor/buttons_tab.rs` |
+| The Vizlet behind the buttons, in part 2 | a `Runtime` run without this Synapse's drawing: to build |
+
+**Answered by Krondor, 2026-12-28: 1A 2A 3A 4A**
+
+1. **Two sessions:** part 1, then part 2.
+2. **Fit or Pixels** is one switch for all the buttons, and starts in Pixels.
+3. **One button is turned, not sized:** a size for each would override Grow, and a duplicated Engram gives another size.
+4. **WHEN PRESSED is the same for every Engram.** In Synapse switches, or a line typed in a block, can make one differ.
 
 ### Stage D. Library and start screen
 

@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{Button, RichText, ScrollArea, Slider, Ui};
 use starvizion_input::SignalValue;
-use starvizion_model::{Endpoint, Graph, Library, NodeId, NodeKind, Port, Signal, VizletId};
+use starvizion_model::{
+    DeviceIdentity, Endpoint, Graph, Library, NodeId, NodeKind, Port, Signal, VizletId,
+};
 
 use super::synapse_at;
 use super::synapse_preview::Preview;
@@ -51,6 +53,18 @@ impl TryIt {
             plugins: Plugins::new(&list),
             tried: Some(&self.signals),
         })
+    }
+
+    /// Whether the button `signal` is pressed, or held here, on a graph with the devices `on_graph`.
+    pub fn is_pressed(
+        &self,
+        signal: &Signal,
+        on_graph: &[DeviceIdentity],
+        table: &SignalTable,
+    ) -> bool {
+        let port = devices::port_of(&signal.device, on_graph);
+        let real = table.value((&signal.device, port), signal.kind, signal.number);
+        self.signals.value(signal).or(real) == Some(SignalValue::Button(true))
     }
 
     /// TRY IT, for the Synapse at `node`; nothing while it has nothing to try.

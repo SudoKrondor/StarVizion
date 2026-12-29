@@ -17,6 +17,7 @@
 
 pub mod all_formulas;
 mod arrange_box;
+pub mod buttons_tab;
 mod canvas_row;
 mod collapse;
 pub mod copies_box;

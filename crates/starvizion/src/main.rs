@@ -10,6 +10,7 @@
 
 mod app;
 mod arrangement;
+mod button_blocks;
 mod button_values;
 mod card;
 mod card_pictures;
@@ -18,6 +19,7 @@ mod custom_shape;
 mod device_icon;
 mod device_names;
 mod devices;
+mod each_button;
 mod editor_tab;
 mod editor_view;
 mod effects;

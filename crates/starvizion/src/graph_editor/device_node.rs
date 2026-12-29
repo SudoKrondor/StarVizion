@@ -30,7 +30,7 @@ use crate::{pieces, theme};
 pub(super) const BESIDE_TITLE: f32 = 108.0;
 const SPACING: Vec2 = vec2(6.0, 4.0);
 const BAR: Vec2 = vec2(80.0, 8.0);
-const LAMP: f32 = 5.0;
+pub(super) const LAMP: f32 = 5.0;
 /// How large the piece that takes many buttons is.
 const PULL_OFF: f32 = 18.0;
 /// Said when a device is dropped where only a Signal goes.
@@ -447,7 +447,8 @@ fn dot(ui: &mut Ui, lit: Option<Color32>) -> Response {
     response
 }
 
-fn paint_dot(ui: &Ui, at: Pos2, lit: Option<Color32>) {
+/// A lamp, in the colour `lit` while it is on.
+pub(super) fn paint_dot(ui: &Ui, at: Pos2, lit: Option<Color32>) {
     let colour = lit.unwrap_or(ui.visuals().extreme_bg_color);
     let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
     ui.painter().circle(at, LAMP, colour, stroke);

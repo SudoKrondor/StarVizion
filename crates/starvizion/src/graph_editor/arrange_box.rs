@@ -76,10 +76,20 @@ impl Viewer<'_> {
         };
         let count = when_pressed::buttons_on(synapse).count();
         let arrangement = many_buttons::fitting(kind, count, &engram, self.window.size);
+        self.arrange_as(model, arrangement);
+    }
+
+    /// Puts all the copies of the Synapse at `model`, which are of one Engram, in `arrangement`.
+    pub(super) fn arrange_as(&mut self, model: NodeId, arrangement: Arrangement) {
+        let now = synapse_at(self.graph, self.library, model).and_then(many_buttons::arranged);
+        let was_ring = now
+            .and_then(|arranged| arranged.now)
+            .is_some_and(|now| now.kind() == Kind::Ring);
         self.edit_synapse(model, |synapse| {
             many_buttons::arrange(synapse, arrangement);
         });
-        if kind == Kind::Ring {
+        // WHY: with only another radius the switch stays as the user has it.
+        if arrangement.kind() == Kind::Ring && !was_ring {
             let turned = self.turn_if_it_shows(model);
             self.edits.merge_newest(turned);
         }

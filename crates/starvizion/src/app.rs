@@ -2732,6 +2732,49 @@ mod tests {
     }
 
     #[test]
+    fn a_place_typed_in_buttons_is_one_undo_and_lasts_through_a_restart() {
+        use crate::graph_editor::buttons_tab;
+        let mut bench = Bench::new("synapse-each-button");
+        let (id, _, node) = a_synapse_in_its_tab(&mut bench);
+        let stick = plug_in_a_stick(&mut bench);
+        bench.click("⏵ Input sources");
+        bench.click("Gladiator");
+        let to = row_of_the_node(&bench, "Synapse properties");
+        for number in [1, 2] {
+            let number = std::num::NonZeroU16::new(number).unwrap();
+            let button = starvizion_input::SignalKind::Button;
+            let from = on_screen(&bench, input_sources::signal_id(&stick, button, number));
+            drag_from(&mut bench, from, to);
+        }
+        let tabs = (bench.texts.iter()).filter(|(text, _)| text == "BUTTONS");
+        let tab = tabs.max_by(|a, b| a.1.x.total_cmp(&b.1.x)).unwrap().1;
+        click_at(&mut bench, tab);
+        let now = |bench: &Bench| {
+            let library = &bench.app.library;
+            let graph = &library.vizlet(id).unwrap().graph;
+            crate::synapse_rows::synapse_at(graph, library, node).unwrap()
+        };
+        let ring = now(&bench);
+        assert!(!ring.copies.text.contains("OffsetX = pick("));
+
+        let line = buttons_tab::line_id(synapse_editor::editor_id(id, node), "Button2");
+        let x = bench.context.read_response(line.with("x")).unwrap().rect;
+        click_at(&mut bench, x.left_center() + egui::vec2(8.0, 0.0));
+        bench.frame(vec![Event::Text("33".to_owned())]);
+        bench.press(Modifiers::NONE, Key::Enter);
+        let placed = now(&bench);
+        let text = &placed.copies.text;
+        assert!(text.contains("OffsetX = pick(copy, 0, 33)"), "{text}");
+
+        bench.undo();
+        assert_eq!(now(&bench), ring);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(now(&bench), placed);
+        bench.restart();
+        assert_eq!(now(&bench), placed);
+    }
+
+    #[test]
     fn a_signal_dropped_on_another_takes_its_place_with_its_formula_and_one_undo_takes_it_back() {
         let mut bench = Bench::new("synapse-signal-swap");
         let (id, _, node) = a_synapse_in_its_tab(&mut bench);

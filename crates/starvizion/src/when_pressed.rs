@@ -9,9 +9,9 @@
 //! Plain data, tested without a window. The group on the node is `graph_editor/when_pressed_box.rs`.
 
 use starvizion_model::{
-    Endpoint, Engram, FIELD_COLOUR, FIELD_FILL, FIELD_OPACITY, FIELD_OUTER_GLOW, FIELD_OUTLINE_ON,
-    FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_VISIBLE, Graph, Item, Library, NodeId, Port, RowInput,
-    Shape, Synapse, ValueInput, ValueType, WindowSize,
+    Endpoint, Engram, EngramId, FIELD_COLOUR, FIELD_FILL, FIELD_OPACITY, FIELD_OUTER_GLOW,
+    FIELD_OUTLINE_ON, FIELD_SCALE_X, FIELD_SCALE_Y, FIELD_VISIBLE, Graph, Item, Library, NodeId,
+    Port, RowInput, Shape, Synapse, ValueInput, ValueType, WindowSize,
 };
 use starvizion_starcalc::{self as starcalc, PRESSED};
 
@@ -341,7 +341,7 @@ pub fn follow_lost_button(synapse: &mut Synapse) {
         .map(|button| button.name.clone())
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    many_buttons::pick_from(synapse, &names);
+    many_buttons::follow_lost(synapse, &names);
 }
 
 /// Turns `effect` on for the button of the Synapse at `node`: switches on what it needs In Synapse, and fills its
@@ -483,6 +483,42 @@ fn switch_engrams_on(
     let items = changed.iter().cloned().map(Item::Engram).collect();
     for engram in changed {
         library.insert_engram(engram);
+    }
+    items
+}
+
+/// Has the effects of the Synapse at `node` show on its `engram`, which got its first button (D101): switches on In
+/// Synapse there what they drive. Returns what changed, each once and already in the library.
+pub fn show_on(graph: &Graph, library: &mut Library, node: NodeId, engram: EngramId) -> Vec<Item> {
+    let Ok(mut synapse) = synapse_rows::synapse_at(graph, library, node) else {
+        return Vec::new();
+    };
+    let Some(before) = library.engram(engram).cloned() else {
+        return Vec::new();
+    };
+    let mut engram = before.clone();
+    let of_engrams = Effect::ALL.iter().filter(|effect| effect.node().is_none());
+    for effect in of_engrams.filter(|effect| effect.shows_on(&before)) {
+        for field in effect.fields() {
+            if is_filled(&synapse, field) {
+                engram.set_in_synapse(field, true);
+            }
+        }
+    }
+    let mut items = Vec::new();
+    if is_filled(&synapse, FIELD_FILL) && needs_outline(&engram) {
+        engram.set_in_synapse(FIELD_OUTLINE_ON, true);
+        if use_of(&synapse, FIELD_OUTLINE_ON) == Use::Free
+            && let Some(button) = read_as(&synapse).map(str::to_owned)
+        {
+            (synapse.slots).set_formula(FIELD_OUTLINE_ON, Some(&always_on(&button)));
+            library.insert_synapse(synapse.clone());
+            items.push(Item::Synapse(synapse));
+        }
+    }
+    if engram != before {
+        library.insert_engram(engram.clone());
+        items.push(Item::Engram(engram));
     }
     items
 }

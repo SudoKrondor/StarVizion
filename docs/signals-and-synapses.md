@@ -329,6 +329,8 @@ no input pins. A Synapse is where it is moved and changed:
 - **Many buttons, one look** (*Refactor slice 40a, [D100](DECISIONS.md#d100-one-look-for-many-buttons)*): with several buttons on WHEN PRESSED, the Synapse draws its top Engram once for each, in a ring at
   first, or in a row, a column or a grid. The effects read `Pressed`, the button of the copy being drawn: `OuterGlow = Pressed ? 1 : glia.OuterGlow`. StarVizion writes the Multiplier box for it, with
   `Pressed = pick(copy, Button1, Button2, ...)`.
+- **Each button its own place and Engram** (*Refactor slice 40b, [D101](DECISIONS.md#d101-each-button-its-own-place-and-engram)*): in the Synapse's editor, BUTTONS gives any of them another Engram that is
+  plugged in, a place and an angle. The box then has a block for each Engram, with `OffsetX = pick(copy, 0, 120, ...)`. The effects are the same for all.
 - **Rows in degrees or pixels** (*2026-12-28, [D95](DECISIONS.md#d95-a-signal-on-a-row-in-degrees-or-pixels-works-without-a-formula)*): how far the
   Signal goes has a box on the row, which writes it into the formula. Rotation also has a round button that turns the other way. For a
   steering wheel of 900° in all, set 450.

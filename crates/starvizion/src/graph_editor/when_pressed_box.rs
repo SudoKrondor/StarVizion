@@ -12,8 +12,8 @@ use eframe::egui::{
 use egui_snarl::{InPinId, NodeId as SnarlId, Snarl};
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Endpoint, Engram, FIELD_OUTLINE_ON, FIELD_ROTATION, Graph, GraphPosition, Item, Library,
-    NodeId, NodeKind, Port, Section, Signal, SignalKind, Vizlet, button_group,
+    Endpoint, Engram, FIELD_OUTLINE_ON, FIELD_ROTATION, FIELD_VISIBLE, Graph, GraphPosition, Item,
+    Library, NodeId, NodeKind, Port, Section, Signal, SignalKind, Vizlet, button_group,
 };
 
 use super::engram_editor::{Fitted, MOST_ENLARGED};
@@ -75,8 +75,8 @@ struct Pair {
 
 /// What a Synapse gives with its button up, and with it pressed.
 #[derive(Debug, Clone, PartialEq)]
-struct Seen {
-    pictures: [Picture; 2],
+pub(super) struct Seen {
+    pub(super) pictures: [Picture; 2],
     /// Around the drawing in both, in the Vizlet's window.
     around: Rect,
 }
@@ -136,8 +136,8 @@ impl Seen {
         // WHY: with a copy for each of many buttons, each would be too small to see what it does.
         let one = synapse_at(&vizlet.graph, library, node)
             .and_then(|synapse| many_buttons::only_one(synapse, name))
-            .map(|synapse| {
-                let mut with_one = library.clone();
+            .map(|(synapse, others)| {
+                let mut with_one = without(&others, (&vizlet.graph, node), library);
                 with_one.insert_synapse(synapse);
                 with_one
             });
@@ -180,6 +180,22 @@ impl Seen {
             around: around.expand(more),
         })
     }
+}
+
+/// `library` with the Engrams on the Synapse at `node` hidden that go by the names `others` in its box.
+fn without(others: &[String], (graph, node): (&Graph, NodeId), library: &Library) -> Library {
+    let mut without = library.clone();
+    let straight = multiplier::straight_engrams(graph, node, library);
+    let called = multiplier::box_names(&straight);
+    for (engram, called) in straight.into_iter().zip(called) {
+        if others.contains(&called) {
+            let mut hidden = engram.clone();
+            hidden.set_in_synapse(FIELD_VISIBLE, false);
+            hidden.look.shown = false;
+            without.insert_engram(hidden);
+        }
+    }
+    without
 }
 
 /// How far the light and the blur of `picture` go beyond its drawings, in its points.
@@ -530,10 +546,11 @@ impl Viewer<'_> {
         }
     }
 
-    /// The Engram that the Synapse at `model` draws for each of its buttons.
+    /// The Engram that the Synapse at `model` draws for its buttons, the first one if there are several.
     pub(super) fn copied_engram(&self, model: NodeId) -> Option<Engram> {
         let engrams = multiplier::straight_engrams(self.graph, model, self.library);
-        engrams.first().map(|&engram| engram.clone())
+        let synapse = synapse_at(self.graph, self.library, model)?;
+        many_buttons::copied(synapse, &engrams).cloned()
     }
 
     /// Turns the copies of the Synapse at `model` with their ring, with a Kinesis added if it has none. Where the
@@ -545,21 +562,26 @@ impl Viewer<'_> {
         let Some(engram) = self.copied_engram(model).filter(|_| is_free) else {
             return Edits::default();
         };
-        let mut edits = self.add_missing(model, Some(NodeOf::Kinesis));
-        let Some(kinesis) = synapse_rows::kinesis_on(self.graph, model, self.library) else {
-            return edits;
-        };
-        if !kinesis.in_synapse(FIELD_ROTATION) {
-            let mut kinesis = kinesis.clone();
-            kinesis.set_in_synapse(FIELD_ROTATION, true);
-            self.library.insert_kinesis(kinesis.clone());
-            edits.keep_newest(vec![Item::Kinesis(kinesis)]);
-        }
+        let mut edits = self.switch_rotation_on(model);
         if let Some(synapse) = synapse_at(self.graph, self.library, model) {
             let mut synapse = synapse.clone();
             many_buttons::turn(&mut synapse, &engram, self.window.size);
             self.library.insert_synapse(synapse.clone());
             edits.keep_newest(vec![Item::Synapse(synapse)]);
+        }
+        edits
+    }
+
+    /// Switches Rotation on In Synapse for the Synapse at `model`, on its Kinesis, which is added if it has none.
+    pub(super) fn switch_rotation_on(&mut self, model: NodeId) -> Edits {
+        let mut edits = self.add_missing(model, Some(NodeOf::Kinesis));
+        if let Some(kinesis) = synapse_rows::kinesis_on(self.graph, model, self.library)
+            && !kinesis.in_synapse(FIELD_ROTATION)
+        {
+            let mut kinesis = kinesis.clone();
+            kinesis.set_in_synapse(FIELD_ROTATION, true);
+            self.library.insert_kinesis(kinesis.clone());
+            edits.keep_newest(vec![Item::Kinesis(kinesis)]);
         }
         edits
     }
@@ -651,7 +673,7 @@ pub(super) mod tests {
     pub(in crate::graph_editor) struct Pressing {
         pub(in crate::graph_editor) bench: Bench,
         pub(in crate::graph_editor) synapse: NodeId,
-        engram: NodeId,
+        pub(in crate::graph_editor) engram: NodeId,
         to_draw: Asked,
     }
 
@@ -780,10 +802,15 @@ pub(super) mod tests {
         }
 
         fn seen(&self) -> Seen {
+            self.seen_of(0)
+        }
+
+        /// What the pictures show of the button at `at` on WHEN PRESSED.
+        pub(in crate::graph_editor) fn seen_of(&self, at: usize) -> Seen {
             let mut vizlet = self.bench.document.vizlet.clone();
             vizlet.window.capture_window = false;
             let synapse = self.synapse();
-            let button = when_pressed::buttons_on(&synapse).next().unwrap();
+            let button = when_pressed::buttons_on(&synapse).nth(at).unwrap();
             let to = Port::Pin(button.id());
             let mut wires = vizlet.graph.wires().iter();
             let wire = wires.find(|wire| wire.to.port == to).unwrap();

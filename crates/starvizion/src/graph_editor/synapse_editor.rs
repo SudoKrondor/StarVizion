@@ -12,7 +12,8 @@ use eframe::egui::{
 };
 use egui_snarl::{InPinId, NodeId as SnarlId, Snarl};
 use starvizion_model::{
-    Endpoint, EngramId, FIELD_CANVAS, Graph, Library, NodeId, NodeKind, PinId, Port, SynapseId,
+    DeviceIdentity, Endpoint, EngramId, FIELD_CANVAS, Graph, Library, NodeId, NodeKind, PinId,
+    Port, Signal, SynapseId,
 };
 use starvizion_starcalc::{Color, Value};
 
@@ -103,7 +104,11 @@ impl SynapseEditor {
             });
         let typed = egui::CentralPanel::default().show(ui, |ui| {
             let run = (plugins, self.preview.runtime(), runtime.revision());
-            let typed = (self.starcalc).show(ui, id, (document, node), library, run);
+            let is_pressed = |signal: &Signal, on_graph: &[DeviceIdentity]| {
+                (self.try_it).is_pressed(signal, on_graph, devices.table)
+            };
+            let on = (&mut *document, node);
+            let typed = (self.starcalc).show(ui, id, on, library, run, &is_pressed);
             egui::Panel::bottom(id.with("try_it")).show(ui, |ui| {
                 let on = (document.vizlet.id(), &document.vizlet.graph, node);
                 let real = (devices.table, plugins);
@@ -112,7 +117,16 @@ impl SynapseEditor {
             self.preview.show(ui, id, own_size, fonts);
             typed
         });
-        edits.inner.merge(typed.inner);
+        let (typed, asked) = typed.inner;
+        edits.inner.merge(typed);
+        if let Some(asked) = asked {
+            let context = ui.ctx().clone();
+            let on = (document, node);
+            let changed = self.with_viewer(&context, on, library, parts, |viewer, _, _| {
+                viewer.change_buttons(node, asked);
+            });
+            edits.inner.merge(changed);
+        }
         super::paint_dragged(ui.ctx());
         (edits.inner, evaluated)
     }

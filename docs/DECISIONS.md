@@ -3273,7 +3273,50 @@ Capsule * 24
 **Measured** in a release build on Krondor's Linux computer, 24 round copies, all lit with an outer glow: 0.1 ms to work out a press, and 0.6 to 1.8 ms to draw them, 4.9 ms at worst, in windows of
 300 and 1000 pixels, also with all of them on each other. The test that prints it is `twenty_four_lit_copies`.
 
-**Not there:** places are in pixels, so the copies do not follow a window whose size is changed. The last line of a grid starts at the left. Slice 40b settles both.
+**Not there:** places are in pixels, so the copies do not follow a window whose size is changed. The last line of a grid starts at the left. [D101](#d101-each-button-its-own-place-and-engram) settles both: places can be in Fit, and the last line is picked and moved.
 
 In code: `crates/starvizion/src/many_buttons.rs`, `arrangement.rs`, `when_pressed.rs`, `graph_editor/when_pressed_box.rs` and `graph_editor/arrange_box.rs`; `graph_editor/device_node.rs` and
 `graph_editor/wires.rs` for the wire; `pick` and `Pressed` in `crates/starcalc`.
+
+## D101. Each button its own place and Engram
+
+*Krondor, 2026-12-28: users want to put each button wherever they want on the Vizlet, and may show some as a capsule, some as a triangle or anything else. Krondor approved the plan with its four
+picks (marked). The rest is **(ours)**, for Alan and Krondor to change. Part 1, the list, is built in Refactor slice 40b; part 2, dragging them in a picture, is not.*
+
+**BUTTONS is a tab in a Synapse's editor,** beside STARCALC and ALL FORMULAS, while the Synapse draws a copy for each button ([D100](#d100-one-look-for-many-buttons)). It has a line for each:
+its lamp, its name, its Engram, X, Y and its angle.
+
+- **The Engram is picked from those plugged straight into the Synapse.** Every Engram with a button is copied, once for each of its buttons. One without a button is still drawn once.
+- **Lines are picked** with a click, Ctrl, Shift or All. What is changed on a picked line is changed on all of them.
+- **Arrange is for the picked ones** and touches no other. Some are arranged around the middle of where they are, in about half the window; all of them around the middle of the window.
+- **Fit or Pixels is one switch for all the buttons** (*Krondor*), as on Position X and Y. It starts in Pixels. In Fit the buttons go along when the window is resized.
+- **A button is turned by itself, but not sized** (*Krondor*). A size for each would take the place of what Grow does, and a duplicated Engram gives another size. An angle adds a Kinesis if
+  there is none and switches its Rotation on In Synapse, as the ring does.
+- **The effects of WHEN PRESSED are the same for every Engram** (*Krondor*). The In Synapse switches, or a line typed in one Engram's block, can make one differ. An Engram that gets its first button
+  has switched on what the effects need; after that its switches are the user's.
+
+**All of it is in the Multiplier box,** so the database is not changed. Each Engram has a block, and each copy a value in a list:
+
+```
+Capsule * 2
+  Pressed = pick(copy, Button1, Button4)
+  OffsetX = pick(copy, 0, -120)
+  OffsetY = pick(copy, -120, 0)
+  Rotation = kinesis.Rotation + pick(copy, -90, 180)
+
+Triangle * 2
+  Pressed = pick(copy, Button2, Button3)
+  OffsetX = pick(copy, 120, 0)
+  OffsetY = pick(copy, 0, 120)
+```
+
+In Fit the lists are parts of half the window: `OffsetX = VizletWidth / 2 * pick(copy, 0, -0.8)`. Pixels are rounded to 0.01, and Fit to 0.0001.
+
+- **The first change turns the arrangement into places.** A ring becomes a list with every copy where it was, so nothing else moves. After that Arrange on the node is grey and points to the tab.
+  Arrange for all of them, while they have one Engram and are in Pixels, writes the formulas of D100 again.
+- **A button added later** gets the top Engram and a free place near the middle. One taken off moves no other.
+- **An Engram that is unplugged** keeps its block, which the box reports as a mistake (D73). The tab says "(taken out)", and its buttons can be given another Engram.
+- **A line the user typed is never written over.** An `OffsetX`, `OffsetY` or `Rotation` of the user's shows as "in the box" with the reason. An Engram whose block has lines of the user's keeps
+  at least one button: the move of its last one is refused.
+
+In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `each_button.rs` changes them, `graph_editor/buttons_tab.rs` is the tab; `show_on` in `when_pressed.rs`.
