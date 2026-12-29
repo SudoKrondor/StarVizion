@@ -471,7 +471,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   the row then says "only here" instead of "on Move", and a × puts the node's value back. A plain value typed as the formula shows
   the same way. A Signal, or the Vizlet's width or height, dropped on such a row takes its place.
 - **GRADIENT** (*built 2026-12-27, Refactor slice 17c, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*): with the
-  Glia's gradient In Synapse, its rows are one group that folds, folded at the start: the bar, then Amount, Type, Angle and the
+  Glia's gradient In Synapse, its rows are one group that folds, folded at the start: the bar, then Amount, Type, Angle, Stretch over (*slice 17d*) and the
   colours and places of the stops. On this bar a stop is dragged and its colour picked, for this Synapse only; it is not added or
   removed, and one with a Signal or a formula stays where the Glia has it. The folded title says "(in use)", or that a
   formula has an error. A Signal let go on it opens the group.
@@ -536,7 +536,8 @@ only the outside of a shape and the inner glow only the inside, and every Engram
   Shadow blur and Shadow colour.
 - **BLUR** (*slice 18b*): Amount (px; 0 is sharp), for the whole drawing but not its outer glow and its shadow. On a Synapse the row is
   called Blur.
-- **GRADIENT** (*slice 17b*): Amount (a percentage; 0 is no gradient), the bar with its stops, Type (Linear, Radial) and Angle in degrees. A
+- **GRADIENT** (*slice 17b*): Amount (a percentage; 0 is no gradient), the bar with its stops, Type (Linear, Radial), Angle in degrees and Stretch
+  over (*slice 17d, [D103](DECISIONS.md#d103-a-gradient-can-lie-over-the-whole-vizlet)*): Shape, or Vizlet, where the gradient stays in place. A
   click on the bar adds a stop; a stop is dragged to move it, dragged down off the bar to remove it, and clicked to pick its
   colour. The start and the end stay. One In Synapse switch at the top
   of the group hands all of it to the Synapse (*slice 17c*). On hover a stop says its number, which formulas name it by.

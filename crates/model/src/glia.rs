@@ -11,10 +11,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    FIELD_GRADIENT, FIELD_GRADIENT_TYPE, GliaId, Gradient, GradientProperty, Rgba, Section,
-    engram::options,
-};
+use crate::{FIELD_GRADIENT, GliaId, Gradient, GradientProperty, Rgba, Section, engram::options};
 
 /// The names formulas give a Glia's properties, as `glia.Opacity`.
 ///
@@ -316,12 +313,11 @@ impl Glia {
     }
 
     /// The option of the property called `name`, as formulas name it, if it is picked from a list: the
-    /// blend mode, or the gradient's type.
+    /// blend mode, or the gradient's type and what it is stretched over.
     pub fn option(&self, name: &str) -> Option<&'static str> {
         match name {
             FIELD_BLEND_MODE => Some(self.blend_mode.option_name()),
-            FIELD_GRADIENT_TYPE => Some(self.gradient.kind.option_name()),
-            _ => None,
+            _ => self.gradient.option(GradientProperty::named(name)?),
         }
     }
 
@@ -450,6 +446,7 @@ mod tests {
         assert!(!glia.in_synapse("GradientStop3Place"), "a stop it lacks");
         assert!(!glia.in_synapse("Opacity"));
         assert_eq!(glia.option("GradientType"), Some("Linear"));
+        assert_eq!(glia.option("GradientOver"), Some("Shape"));
         assert_eq!(glia.value("GradientStop2Place"), Some(0.65));
         assert_eq!(glia.colour("GradientEndColour"), Some(glia.gradient.end));
     }

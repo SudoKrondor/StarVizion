@@ -1,5 +1,6 @@
-//! The gradient a Glia lays over a drawing (D70, D88; `docs/vizlet-and-node-system.md`, Shape
-//! Presets, "Drawn natively"): in a line at an angle, or from the middle out.
+//! The gradient a Glia lays over a drawing, or over all of its window (D70, D88, D103;
+//! `docs/vizlet-and-node-system.md`, Shape Presets, "Drawn natively"): in a line at an angle, or from the middle
+//! out.
 //!
 //! What is drawn is made in white, then every triangle is cut at the stops so the colour is exact at
 //! each: between two stops it is linear, as a triangle's colours are. From the middle out it is first
@@ -7,14 +8,20 @@
 
 use std::f32::consts::{PI, TAU};
 
-use eframe::egui::{Color32, Galley, Mesh, Pos2, Rect, Vec2, epaint::Vertex};
+use eframe::egui::{
+    Color32, Galley, Mesh, Pos2, Rect, Vec2,
+    epaint::{Vertex, text::Row},
+};
 
-/// A gradient over what is drawn.
+/// A gradient over what is drawn, or over a part of the window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
     /// At least two, in order, the first at 0 and the last at 1.
     pub stops: Vec<GradientStop>,
     pub spread: Spread,
+    /// The box it lies over, in window coordinates, where it stays however a drawing is moved, turned and
+    /// resized; past it are the colours of its ends. `None`: over each drawing, with which it moves and turns.
+    pub over: Option<Rect>,
 }
 
 /// One colour of a gradient: `position` 0.0 is its start, 1.0 its end.
@@ -24,7 +31,7 @@ pub struct GradientStop {
     pub color: Color32,
 }
 
-/// The way a gradient goes over the box of what is drawn.
+/// The way a gradient goes over its box.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Spread {
     /// From one side to the other, in a direction `radians` clockwise from right.
@@ -36,8 +43,13 @@ pub enum Spread {
 /// The fewest and the most wedges a radial gradient is cut into: a circle of so many sides looks round.
 const WEDGES: std::ops::RangeInclusive<f32> = 24.0..=64.0;
 
-/// `mesh` with each vertex's colour multiplied by `gradient`'s there, laid over all of it.
-pub(crate) fn apply(mesh: &Mesh, gradient: &Gradient) -> Mesh {
+/// `mesh` with each vertex's colour multiplied by `gradient`'s there, laid over all of it or over its own box.
+/// `in_window` says where in the window a point of `mesh` will be drawn.
+pub(crate) fn apply(mesh: &Mesh, gradient: &Gradient, in_window: impl Fn(Pos2) -> Pos2) -> Mesh {
+    if let Some(over) = gradient.over {
+        let place = |index: usize| in_window(mesh.vertices[index].pos);
+        return Laid::over(over, gradient).colour(mesh, place);
+    }
     let mut bounds = Rect::NOTHING;
     for vertex in &mesh.vertices {
         bounds.extend_with(vertex.pos);
@@ -45,51 +57,79 @@ pub(crate) fn apply(mesh: &Mesh, gradient: &Gradient) -> Mesh {
     Laid::over(bounds, gradient).colour(mesh, |index| mesh.vertices[index].pos)
 }
 
-/// Colours the letters of `moved` as [`apply`] does. The gradient lies over all the words of
+/// Colours the letters of `moved` in a `gradient` without a box of its own. It lies over all the words of
 /// `resting`, the same letters where each has its place, so a letter keeps its colour as it moves.
 pub(crate) fn apply_to_words(moved: &mut Galley, resting: &Galley, gradient: &Gradient) {
     let laid = Laid::over(resting.mesh_bounds, gradient);
-    (moved.num_vertices, moved.num_indices) = (0, 0);
-    for (row, still) in moved.rows.iter_mut().zip(&resting.rows) {
-        let row = std::sync::Arc::make_mut(&mut row.row);
-        let corner = still.pos.to_vec2();
-        let is_colourful = |index: usize| {
-            let after = (row.glyphs).partition_point(|glyph| glyph.first_vertex as usize <= index);
-            let glyph = after.checked_sub(1).map(|at| &row.glyphs[at]);
-            glyph.is_some_and(|glyph| glyph.is_color && !glyph.uv_rect.is_nothing())
-        };
-        let mesh = &row.visuals.mesh;
-        // WHY: a letter with colours of its own, an emoji, keeps them. egui finds those by their
-        // place in the mesh, which the cuts move, so they are taken care of here.
-        let (colourful, plain): (Vec<[u32; 3]>, Vec<[u32; 3]>) = (mesh.indices.as_chunks::<3>().0)
-            .iter()
-            .partition(|corners| is_colourful(corners[0] as usize));
-        let place = |index: usize| still.visuals.mesh.vertices[index].pos + corner;
-        let part = |triangles: &[[u32; 3]]| Mesh {
-            indices: triangles.as_flattened().to_vec(),
-            vertices: mesh.vertices.clone(),
-            texture_id: mesh.texture_id,
-        };
-        let mut coloured = laid.colour(&part(&plain), place);
-        if !colourful.is_empty() {
-            let mut own = laid.colour(&part(&colourful), place);
-            for vertex in &mut own.vertices {
-                vertex.color = Color32::from_white_alpha(vertex.color.a());
-            }
-            coloured.append(own);
-        }
-        moved.num_vertices += coloured.vertices.len();
-        moved.num_indices += coloured.indices.len();
+    colour_rows(moved, &laid, |row, index, _| {
+        let still = &resting.rows[row];
+        still.visuals.mesh.vertices[index].pos + still.pos.to_vec2()
+    });
+}
+
+/// Colours the letters of `words` in `gradient`, which lies over the box `over` in the window: each has the
+/// colour of the place it is at. `in_window` says where a point of `words` will be drawn.
+pub(crate) fn apply_to_words_in_window(
+    words: &mut Galley,
+    (gradient, over): (&Gradient, Rect),
+    in_window: impl Fn(Pos2) -> Pos2,
+) {
+    let laid = Laid::over(over, gradient);
+    colour_rows(words, &laid, |_, _, point| in_window(point));
+}
+
+/// Colours every letter of `words` as `laid` has it at the place `place` gives for a vertex: its row, its
+/// index there, and where it is in `words`.
+fn colour_rows(words: &mut Galley, laid: &Laid, place: impl Fn(usize, usize, Pos2) -> Pos2) {
+    (words.num_vertices, words.num_indices) = (0, 0);
+    for (at, placed) in words.rows.iter_mut().enumerate() {
+        let corner = placed.pos.to_vec2();
+        let row = std::sync::Arc::make_mut(&mut placed.row);
+        let vertices = &row.visuals.mesh.vertices;
+        let coloured = coloured_row(row, laid, |index| {
+            place(at, index, vertices[index].pos + corner)
+        });
+        words.num_vertices += coloured.vertices.len();
+        words.num_indices += coloured.indices.len();
         row.visuals.mesh = coloured;
         row.visuals.glyph_vertex_range = 0..0;
     }
+}
+
+/// The letters of `row` in the gradient, each vertex coloured for the place `place` gives its index.
+fn coloured_row(row: &Row, laid: &Laid, place: impl Fn(usize) -> Pos2) -> Mesh {
+    let is_colourful = |index: usize| {
+        let after = (row.glyphs).partition_point(|glyph| glyph.first_vertex as usize <= index);
+        let glyph = after.checked_sub(1).map(|at| &row.glyphs[at]);
+        glyph.is_some_and(|glyph| glyph.is_color && !glyph.uv_rect.is_nothing())
+    };
+    let mesh = &row.visuals.mesh;
+    // WHY: a letter with colours of its own, an emoji, keeps them. egui finds those by their
+    // place in the mesh, which the cuts move, so they are taken care of here.
+    let (colourful, plain): (Vec<[u32; 3]>, Vec<[u32; 3]>) = (mesh.indices.as_chunks::<3>().0)
+        .iter()
+        .partition(|corners| is_colourful(corners[0] as usize));
+    let part = |triangles: &[[u32; 3]]| Mesh {
+        indices: triangles.as_flattened().to_vec(),
+        vertices: mesh.vertices.clone(),
+        texture_id: mesh.texture_id,
+    };
+    let mut coloured = laid.colour(&part(&plain), &place);
+    if !colourful.is_empty() {
+        let mut own = laid.colour(&part(&colourful), &place);
+        for vertex in &mut own.vertices {
+            vertex.color = Color32::from_white_alpha(vertex.color.a());
+        }
+        coloured.append(own);
+    }
+    coloured
 }
 
 /// A corner of a triangle, and where it is along the gradient.
 #[derive(Clone, Copy)]
 struct Corner {
     vertex: Vertex,
-    /// From the gradient's centre, before anything moved it.
+    /// From the gradient's centre, where the gradient is looked up.
     from_centre: Vec2,
     along: f32,
 }
@@ -339,7 +379,13 @@ mod tests {
         Gradient {
             stops: stops.to_vec(),
             spread: Spread::Linear { radians: 0.0 },
+            over: None,
         }
+    }
+
+    /// `mesh` in `gradient`, drawn where it is.
+    fn laid_over(mesh: &Mesh, gradient: &Gradient) -> Mesh {
+        apply(mesh, gradient, |point| point)
     }
 
     fn square() -> Mesh {
@@ -367,7 +413,7 @@ mod tests {
     #[test]
     fn every_stop_shows_its_colour_at_its_position() {
         let stops = [stop(0.0, RED), stop(0.25, Color32::WHITE), stop(1.0, BLUE)];
-        let edge = top_edge(&apply(&square(), &across(&stops)));
+        let edge = top_edge(&laid_over(&square(), &across(&stops)));
         assert_eq!(edge, [(0.0, RED), (25.0, Color32::WHITE), (100.0, BLUE)]);
     }
 
@@ -379,7 +425,7 @@ mod tests {
             stop(0.5, BLUE),
             stop(1.0, BLUE),
         ];
-        let gradient = apply(&square(), &across(&stops));
+        let gradient = laid_over(&square(), &across(&stops));
         for vertex in &gradient.vertices {
             let expected = if vertex.pos.x < 50.0 { RED } else { BLUE };
             if vertex.pos.x != 50.0 {
@@ -400,7 +446,10 @@ mod tests {
         for vertex in &mut faded.vertices {
             vertex.color = Color32::WHITE.gamma_multiply(0.5);
         }
-        let edge = top_edge(&apply(&faded, &across(&[stop(0.0, RED), stop(1.0, RED)])));
+        let edge = top_edge(&laid_over(
+            &faded,
+            &across(&[stop(0.0, RED), stop(1.0, RED)]),
+        ));
         assert_eq!(edge[0].1, Color32::WHITE.gamma_multiply(0.5) * RED);
     }
 
@@ -437,14 +486,15 @@ mod tests {
             spread: Spread::Linear {
                 radians: degrees.to_radians(),
             },
+            over: None,
         };
-        let down = apply(&square(), &gradient(90.0));
+        let down = laid_over(&square(), &gradient(90.0));
         assert_all(&down, pos2(100.0, 0.0), RED);
         assert_all(&down, pos2(0.0, 10.0), BLUE);
-        let slanting = apply(&square(), &gradient(45.0));
+        let slanting = laid_over(&square(), &gradient(45.0));
         assert_all(&slanting, pos2(0.0, 0.0), RED);
         assert_all(&slanting, pos2(100.0, 10.0), BLUE);
-        let back = apply(&square(), &gradient(180.0));
+        let back = laid_over(&square(), &gradient(180.0));
         assert_all(&back, pos2(0.0, 0.0), BLUE);
         assert_all(&back, pos2(100.0, 0.0), RED);
     }
@@ -454,8 +504,9 @@ mod tests {
         let gradient = Gradient {
             stops: vec![stop(0.0, RED), stop(0.5, Color32::WHITE), stop(1.0, BLUE)],
             spread: Spread::Radial,
+            over: None,
         };
-        let mesh = apply(&square(), &gradient);
+        let mesh = laid_over(&square(), &gradient);
         assert_all(&mesh, pos2(50.0, 5.0), RED);
         assert_all(&mesh, pos2(100.0, 0.0), BLUE);
         assert_all(&mesh, pos2(0.0, 10.0), BLUE);
@@ -495,8 +546,49 @@ mod tests {
         }
         for spread in [Spread::Linear { radians: 1.0 }, Spread::Radial] {
             let stops = vec![stop(0.0, RED), stop(1.0, BLUE)];
-            let mesh = apply(&dot, &Gradient { stops, spread });
+            let mesh = laid_over(
+                &dot,
+                &Gradient {
+                    stops,
+                    spread,
+                    over: None,
+                },
+            );
             assert_all(&mesh, pos2(3.0, 3.0), RED);
+        }
+    }
+
+    #[test]
+    fn one_over_a_box_of_the_window_has_the_colour_of_the_place_and_past_the_box_that_of_its_end() {
+        let mut gradient = across(&[stop(0.0, RED), stop(1.0, BLUE)]);
+        gradient.over = Some(Rect::from_min_max(pos2(200.0, 0.0), pos2(400.0, 50.0)));
+        let shifted = |by: f32| {
+            let mesh = apply(&square(), &gradient, |point| point + Vec2::new(by, 0.0));
+            top_edge(&mesh)
+        };
+        let half = RED.lerp_to_gamma(BLUE, 0.5);
+        assert_eq!(shifted(200.0), [(0.0, RED), (100.0, half)]);
+        assert_eq!(shifted(300.0), [(0.0, half), (100.0, BLUE)]);
+        assert!(shifted(0.0).iter().all(|(_, colour)| *colour == RED));
+        assert!(shifted(500.0).iter().all(|(_, colour)| *colour == BLUE));
+    }
+
+    #[test]
+    fn a_radial_one_over_the_window_goes_around_the_windows_centre_also_in_a_shape_beside_it() {
+        let gradient = Gradient {
+            stops: vec![stop(0.0, RED), stop(1.0, BLUE)],
+            spread: Spread::Radial,
+            over: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0))),
+        };
+        let mesh = apply(&square(), &gradient, |point| point + Vec2::new(250.0, 20.0));
+        assert!((area(&mesh) - 1000.0).abs() < 0.5, "{}", area(&mesh));
+        for vertex in &mesh.vertices {
+            let place = vertex.pos + Vec2::new(250.0, 20.0);
+            let out = place.distance(pos2(200.0, 100.0)) / 200.0;
+            let expected = RED.lerp_to_gamma(BLUE, out).to_array();
+            for (found, expected) in vertex.color.to_array().into_iter().zip(expected) {
+                assert!(found.abs_diff(expected) <= 3, "at {place:?}");
+            }
         }
     }
 }

@@ -279,6 +279,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/graph_view.rs`, `graph_editor.rs`, `pieces.rs` | `ATTACH`, `PinRole::Socket` and `DropEdit::Attach`: the one drop zone, in place of `DropEdit::AddPin` and the sockets; `attach`: where each kind goes; `show_zone`, `PieceLook::over` | 41 |
 | `crates/starvizion/src/synapse_rows.rs`, `theme.rs` | `where_it_goes`: what a refused piece is told; `Palette::attach` | 41 |
 | `crates/model/src/graph.rs`, `crates/starvizion/src/graph_editor/copies_box.rs`, `engram_node.rs` | `Section::Copies`; `copies_title`; `fold_line_of`: a folding title with anything on it | 41 |
+| `crates/model/src/gradient.rs`, `database/upgrades/0031__gradient_over.sql` | `GradientOver`, `Gradient::over`, `GradientProperty::Over`; `option` and `set_option`: a gradient's lists by the names formulas have | 17d |
+| `crates/render/src/gradient.rs`, `layer.rs` | `Gradient::over`: a box of the window it lies over; `apply_to_words_in_window`; `Placed::in_window`: where a letter ends up | 17d |
+| `crates/starvizion/src/vizlet_picture.rs`, `glia_rows.rs` | `Colouring`: what a Glia lays over a drawing's colours, with the window's size; the buttons of Stretch over | 17d |
 
 ## Open questions
 
@@ -338,6 +341,25 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 17d built. Krondor approved the sources and five picks. fmt, clippy and all tests pass; so do the 18 tests that need a graphics
+  card, on Krondor's Linux machine; those that measure were not run. **Nobody has used it in the app yet.**
+  - **Tell Alan before he starts this build:** the database is upgraded (`0031__gradient_over.sql`), and an older build cannot open it after that. Krondor said he will.
+  - Decided: "How it is built" under [D103](../DECISIONS.md#d103-a-gradient-can-lie-over-the-whole-vizlet). `ui-layout.md`, `signals-and-synapses.md` and `vizlet-and-node-system.md` follow it. No new
+    dependency; StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: Alan's bar from the stick to the pixels of its card, with the In Synapse switch on and off, and that nothing runs while the stick is still; a Signal on `GradientOver`, the window's
+    size and the preview's; a chain and a later Kinesis; copies (`runtime.rs`); a shape with its outline, and words, still, moved, sliding, turned, larger, mirrored and slanted, and words that wave, go by
+    and are bold (`layer.rs`); Linear and Radial over a box (`render/src/gradient.rs`); the buttons on the node and on the row (`glia_node.rs`); the upgrade (`tests/database.rs`).
+  - **Not covered by a test:** the buttons in Selected Node, which draws the same rows as the node, and the gradient over the Vizlet together with a glow or a blend mode by their pixels.
+  - **Tests changed,** none removed: the list of names in `model/src/gradient.rs` and the number of rows in `synapse_rows.rs` have one more; `BEFORE_BLEND` and `BEFORE_GRADIENT` also take back 0031, and the
+    layout 29 test resets the new value.
+  - **For later slices:** `Gradient::over` in `render` is any box of the window, in its coordinates. A new list on a gradient is one more arm in `option` and `set_option` (`model/src/gradient.rs`).
+  - **Next is 42.** Its first part waits for nobody, its second for Alan's answer on Copy.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: over a game, in OBS and in the headset:
+    - Alan's bar with a real stick, In Synapse on and off, and whether the note under GRADIENT is clear.
+    - Radial over the Vizlet, on a shape in a corner and on one that turns.
+    - Words that wave or go by, and copies with an offset, some of them past the edge.
+    - With a glow "as Engram" and with Add. Also the preview in the Synapse's editor, and the Vizlet's card.
 
 - 2026-12-29, slice 41 built, as its approved plan says. fmt, clippy and all tests pass, but for those that need a graphics card, which were not run: nothing they draw was changed. **Nobody has used it in the app
   yet:** it ran only in tests, and the node was looked at in pictures a test drew, dark and light.
@@ -2399,7 +2421,7 @@ a half see-through drawing look right, without a box or an edge around them.
 **Done when:** an axis moves one stop back and forth while the rest stays put, also past another stop, and an axis can drive the amount.
 **Depends on:** 17b.
 
-#### 17d. A gradient over the whole Vizlet: **next**
+#### 17d. A gradient over the whole Vizlet: **built** 2026-12-29, to be checked by hand
 
 *Asked for by Alan, 2026-12-29 ([D103](../DECISIONS.md#d103-a-gradient-can-lie-over-the-whole-vizlet)). Its place, in round 13a after 41, is **(ours)**: it needs nothing that is not built.*
 
@@ -2957,7 +2979,7 @@ No new dependency, no change to `starvizion-provider-api`.
 **For the plan of this slice:** the sockets are made in `synapse_pins`, `kinesis_slot`, `glia_slot` and `plugin_slots` in `graph_view.rs`, and what a drop does is picked there by the pin's role, not by what is dropped, so the one role `Socket` has to look at the piece. The question is `second_one.rs`. Folds are `Section` in `crates/model/src/graph.rs`, saved by name in `folded_sections`, so the database needs no upgrade. The result line is `Status` in `multiplier.rs`, shown by `copies_box.rs`.
 **Depends on:** 20, 40b.
 
-#### 42. The node's menu, and copying a node to another Vizlet: todo, its second part waits for Alan
+#### 42. The node's menu, and copying a node to another Vizlet: **next**, its second part waits for Alan
 
 *Asked for by Alan, 2026-12-29: Duplicate and Add to Library on a right-click, and "maybe even copy", to take something to another Vizlet.*
 

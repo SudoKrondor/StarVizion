@@ -137,6 +137,8 @@ mod tests {
     use starvizion_model::{GraphPosition, Port, Section, StopAt};
 
     use super::super::second_one::{SecondOne, question_id};
+    use starvizion_model::GradientOver;
+
     use super::super::tests::Bench;
     use super::super::{NewNode, add_node};
     use super::*;
@@ -712,6 +714,24 @@ mod tests {
         plugged.bench.press(Key::Enter);
         plugged.bench.frame(Vec::new());
         assert_eq!(plugged.glia(plugged.first).gradient.amount, 0.6);
+    }
+
+    #[test]
+    fn the_gradient_is_stretched_over_the_vizlet_by_its_button_on_the_node_and_on_the_row() {
+        let mut plugged = with_the_bar();
+        let glia = plugged.glia(plugged.first);
+        assert_eq!(glia.gradient.over, GradientOver::Shape);
+        plugged.click(ids::gradient_over(&glia, Place::Node, "Vizlet"));
+        let over = |plugged: &Plugged| plugged.glia(plugged.first).gradient.over;
+        assert_eq!(over(&plugged), GradientOver::Vizlet);
+
+        let mut plugged = with_the_gradient_in_the_synapse();
+        let vizlet = plugged.bench.document.vizlet.id();
+        let row = Id::unique(("row_option", vizlet, plugged.synapse, "GradientOver"));
+        plugged.click(row.with("Vizlet"));
+        assert_eq!(over(&plugged), GradientOver::Shape, "it keeps its own");
+        let here = plugged.row("GradientOver").unwrap().only_here;
+        assert_eq!(here, Some(NodeValue::Option("Vizlet")));
     }
 
     /// [`with_the_bar`] with the gradient switched In Synapse and its group open on the Synapse.

@@ -13,11 +13,12 @@ use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
     Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity,
-    DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind, Graph,
-    GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local,
-    Look, ModeVisibility, NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PinId,
-    PluginNode, Port, Preset, Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind,
-    SignalNaming, Size, Slots, StopAt, Synapse, Units, ValueType, WholeVizlet, list_options,
+    DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind,
+    GradientOver, Graph, GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis,
+    LIST_PROPERTIES, Library, Local, Look, ModeVisibility, NodeId, NodeKind, OutlineAlign,
+    OutlineStyle, PRESETS, Part, PinId, PluginNode, Port, Preset, Rgba, RowInput, Saved, SavedKind,
+    SavedPlugin, Section, SignalKind, SignalNaming, Size, Slots, StopAt, Synapse, Units, ValueType,
+    WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -177,6 +178,7 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     glia.gradient.amount = 0.875;
     glia.gradient.kind = GradientKind::Radial;
     glia.gradient.angle = 45.0;
+    glia.gradient.over = GradientOver::Vizlet;
     glia.gradient.start = Rgba::WHITE;
     glia.gradient.end = Rgba::BLACK;
     glia.gradient.add_stop(0.25);
@@ -473,6 +475,8 @@ const BEFORE_LOCK: &str = "
 
 /// Takes back what the script for the Glia's blend mode, tint, pulse and flicker did to the tables.
 const BEFORE_BLEND: &str = "
+    ALTER TABLE glias DROP COLUMN gradient_over;
+    DELETE FROM upgrades WHERE name = '0031__gradient_over';
     DELETE FROM folded_sections WHERE section IN ('tint', 'pulse');
     ALTER TABLE glias DROP COLUMN blend_mode;
     ALTER TABLE glias DROP COLUMN tint_amount;
@@ -486,6 +490,8 @@ const BEFORE_BLEND: &str = "
 /// Takes back what the scripts for the Glia's gradient, its glow and its soft effects did to the tables; the
 /// Glias saved have no glow and no soft effects.
 const BEFORE_GRADIENT: &str = "
+    ALTER TABLE glias DROP COLUMN gradient_over;
+    DELETE FROM upgrades WHERE name = '0031__gradient_over';
     DELETE FROM folded_sections WHERE section IN ('tint', 'pulse');
     ALTER TABLE glias DROP COLUMN blend_mode;
     ALTER TABLE glias DROP COLUMN tint_amount;
@@ -956,6 +962,27 @@ fn a_glia_of_layout_29_blends_as_normal_and_has_its_new_groups_folded() {
     drop(connection);
 
     without_blend_tint_and_pulse(&mut whole.glias[0]);
+    whole.glias[0].gradient.over = GradientOver::Shape;
+    assert_eq!(read(&path, &whole), whole);
+}
+
+/// Layout 30: a gradient was always stretched over each shape, so a drawing there was before looks as it did.
+#[test]
+fn a_gradient_of_layout_30_is_stretched_over_the_shape() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE glias DROP COLUMN gradient_over;
+             DELETE FROM upgrades WHERE name = '0031__gradient_over';",
+        )
+        .unwrap();
+    drop(connection);
+
+    whole.glias[0].gradient.over = GradientOver::Shape;
     assert_eq!(read(&path, &whole), whole);
 }
 

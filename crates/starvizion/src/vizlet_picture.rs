@@ -12,8 +12,8 @@ use std::ops::Range;
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
     BlendMode, CaptureBackground, EndCaps, Engram, EngramId, FIELD_GRID_SIZE, Gradient,
-    GradientKind, GridSize, GridStyle, Look, OutlineAlign, OutlineStyle, Point, Rgba, SettingValue,
-    Shape, SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
+    GradientKind, GradientOver, GridSize, GridStyle, Look, OutlineAlign, OutlineStyle, Point, Rgba,
+    SettingValue, Shape, SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Grid, GridPattern, Layer, Letters, LineScroll, Motion,
@@ -575,7 +575,11 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
 fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
     let (engram, place) = (&drawn.engram, &drawn.place);
     let look = &engram.look;
-    let over = (drawn.gradient.as_ref(), drawn.tint);
+    let colouring = Colouring {
+        gradient: drawn.gradient.as_ref(),
+        tint: drawn.tint,
+        window,
+    };
     // WHY: a drawing that leaves as it came is still drawn while it does (`effects.rs`).
     if !look.shown && !drawn.effects.leaves {
         return None;
@@ -624,9 +628,9 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
     };
     Some(Layer {
         primitive,
-        paint: paint(look.color, look.fill_alpha, over),
+        paint: paint(look.color, look.fill_alpha, colouring),
         filled: look.fill,
-        outline: look.outline.then(|| outline(look, over)),
+        outline: look.outline.then(|| outline(look, colouring)),
         opacity: to_f32(drawn.opacity),
         transform: None,
         shadow: drawn.shadow,
@@ -839,11 +843,26 @@ fn origin_for(place: &Placement, pivot_at: Pos2, bounds: Rect) -> Pos2 {
     pivot_at - on_box.to_vec2()
 }
 
-/// The outline of `look`, in `gradient` too unless it has a colour of its own (D88).
-fn outline(look: &Look, (gradient, tint): (Option<&Gradient>, Option<Tint>)) -> Outline {
+/// What a Glia lays over the colours of a drawing.
+#[derive(Clone, Copy)]
+struct Colouring<'a> {
+    gradient: Option<&'a Gradient>,
+    tint: Option<Tint>,
+    /// The size of the window, which a gradient may lie over (D103).
+    window: Vec2,
+}
+
+/// The outline of `look`, in the gradient too unless it has a colour of its own (D88).
+fn outline(look: &Look, colouring: Colouring) -> Outline {
     let paint = match look.outline_color {
-        Some(color) => paint(color, look.outline_alpha, (None, tint)),
-        None => paint(look.color, look.outline_alpha, (gradient, tint)),
+        Some(color) => {
+            let alone = Colouring {
+                gradient: None,
+                ..colouring
+            };
+            paint(color, look.outline_alpha, alone)
+        }
+        None => paint(look.color, look.outline_alpha, colouring),
     };
     Outline {
         thickness: to_f32(look.outline_thickness),
@@ -862,9 +881,14 @@ fn outline(look: &Look, (gradient, tint): (Option<&Gradient>, Option<Tint>)) -> 
     }
 }
 
-/// `color` with as much of `gradient` over it as its amount says, both in `tint`, and `alpha` (0 to 1) on top of
-/// the alphas of both.
-fn paint(color: Rgba, alpha: f64, (gradient, tint): (Option<&Gradient>, Option<Tint>)) -> Paint {
+/// `color` with as much of the gradient over it as its amount says, both in the tint, and `alpha` (0 to 1) on top
+/// of the alphas of both.
+fn paint(color: Rgba, alpha: f64, colouring: Colouring) -> Paint {
+    let Colouring {
+        gradient,
+        tint,
+        window,
+    } = colouring;
     let shown = |color: Rgba| {
         let color = tint.map_or(color, |tint| tinted(color, tint));
         color32(with_alpha(color, alpha))
@@ -885,6 +909,10 @@ fn paint(color: Rgba, alpha: f64, (gradient, tint): (Option<&Gradient>, Option<T
                 radians: to_f32(gradient.angle % 360.0).to_radians(),
             },
             GradientKind::Radial => Spread::Radial,
+        },
+        over: match gradient.over {
+            GradientOver::Shape => None,
+            GradientOver::Vizlet => Some(Rect::from_min_size(Pos2::ZERO, window)),
         },
     })
 }
@@ -1833,6 +1861,14 @@ mod tests {
         assert_eq!(count(&polygon, "Sides"), 100);
     }
 
+    fn over(gradient: Option<&Gradient>, tint: Option<Tint>) -> Colouring<'_> {
+        Colouring {
+            gradient,
+            tint,
+            window: CENTER.to_vec2() * 2.0,
+        }
+    }
+
     #[test]
     fn a_tint_moves_every_colour_and_leaves_how_see_through_it_is() {
         let tint = |amount| {
@@ -1846,11 +1882,11 @@ mod tests {
             ..Rgba::opaque(200, 0, 0)
         };
         let half = Paint::Solid(Color32::from_rgba_unmultiplied(100, 0, 100, 128));
-        assert_eq!(paint(red, 1.0, (None, tint(0.5))), half);
+        assert_eq!(paint(red, 1.0, over(None, tint(0.5))), half);
 
         let mut gradient = Gradient::new();
         gradient.amount = 1.0;
-        let Paint::Gradient(shown) = paint(red, 1.0, (Some(&gradient), tint(1.0))) else {
+        let Paint::Gradient(shown) = paint(red, 1.0, over(Some(&gradient), tint(1.0))) else {
             panic!("not a gradient");
         };
         let blue = Color32::from_rgb(0, 0, 200);
@@ -1858,7 +1894,7 @@ mod tests {
 
         let mut look = Look::solid(Rgba::WHITE);
         look.outline_color = Some(Rgba::opaque(200, 0, 0));
-        let of_outline = |tint| outline(&look, (Some(&gradient), tint)).paint;
+        let of_outline = |tint| outline(&look, over(Some(&gradient), tint)).paint;
         let purple = Paint::Solid(Color32::from_rgb(100, 0, 100));
         assert_eq!(of_outline(tint(0.5)), purple, "one of its own colour too");
         let own = Paint::Solid(Color32::from_rgb(200, 0, 0));
@@ -1880,7 +1916,7 @@ mod tests {
             .colour_mut(starvizion_model::StopAt::Middle(1))
             .unwrap() = Rgba::WHITE;
         let colours = |gradient: &Gradient, alpha| -> Vec<(f32, Color32)> {
-            let Paint::Gradient(gradient) = paint(Rgba::BLACK, alpha, (Some(gradient), None))
+            let Paint::Gradient(gradient) = paint(Rgba::BLACK, alpha, over(Some(gradient), None))
             else {
                 panic!("not a gradient");
             };
@@ -1916,6 +1952,32 @@ mod tests {
         assert!(matches!(outline(&disc), Paint::Gradient(_)));
         disc.look.outline_color = Some(Rgba::opaque(0xFF, 0, 0));
         assert_eq!(outline(&disc), Paint::Solid(Color32::RED));
+    }
+
+    #[test]
+    fn a_gradient_over_the_vizlet_lies_over_its_window_for_the_fill_and_the_outline() {
+        let mut disc = engram("Circle", Rgba::WHITE);
+        disc.look.outline = true;
+        let mut drawn = DrawnEngram::stored(disc);
+        let mut gradient = Gradient::new();
+        gradient.amount = 1.0;
+        for (stretched, expected) in [
+            (GradientOver::Shape, None),
+            (
+                GradientOver::Vizlet,
+                Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 200.0))),
+            ),
+        ] {
+            gradient.over = stretched;
+            drawn.gradient = Some(gradient.clone());
+            let layer = alone(&drawn).layers.remove(0);
+            for paint in [layer.paint, layer.outline.unwrap().paint] {
+                let Paint::Gradient(gradient) = paint else {
+                    panic!("no gradient");
+                };
+                assert_eq!(gradient.over, expected);
+            }
+        }
     }
 
     #[test]

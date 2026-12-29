@@ -12,6 +12,7 @@ pub const FIELD_GRADIENT: &str = "Gradient";
 pub const FIELD_GRADIENT_AMOUNT: &str = "GradientAmount";
 pub const FIELD_GRADIENT_TYPE: &str = "GradientType";
 pub const FIELD_GRADIENT_ANGLE: &str = "GradientAngle";
+pub const FIELD_GRADIENT_OVER: &str = "GradientOver";
 pub const FIELD_GRADIENT_START: &str = "GradientStartColour";
 pub const FIELD_GRADIENT_END: &str = "GradientEndColour";
 /// What the names of a stop between the ends start with, before its number: `GradientStop2Place`.
@@ -19,7 +20,7 @@ const STOP: &str = "GradientStop";
 const STOP_COLOUR: &str = "Colour";
 const STOP_PLACE: &str = "Place";
 
-/// A gradient over each drawing. At an amount of 0 there is none.
+/// A gradient over each drawing, or over the whole Vizlet. At an amount of 0 there is none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Gradient {
     /// From the drawing's own colour (0) to the whole gradient (1).
@@ -27,6 +28,7 @@ pub struct Gradient {
     pub kind: GradientKind,
     /// Which way a linear one goes, in degrees: 0 is right, 90 down. A radial one has no use for it.
     pub angle: f64,
+    pub over: GradientOver,
     /// The colour at 0.
     pub start: Rgba,
     /// The colour at 1.
@@ -48,16 +50,32 @@ pub struct GradientStop {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GradientKind {
-    /// Across the drawing, at an angle.
+    /// Across what it lies over, at an angle.
     #[default]
     Linear,
-    /// From the drawing's centre to its farther side.
+    /// From the centre of what it lies over to its farther side.
     Radial,
 }
 
 options!(GradientKind {
     Linear = "Linear",
     Radial = "Radial",
+});
+
+/// What a gradient is stretched over (D103).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradientOver {
+    /// Each drawing by itself, which it turns, grows and moves with.
+    #[default]
+    Shape,
+    /// The whole Vizlet, where it stays: a drawing shows the part it is on top of.
+    Vizlet,
+}
+
+options!(GradientOver {
+    Shape = "Shape",
+    Vizlet = "Vizlet",
 });
 
 /// Which stop of a gradient is meant. A middle one by its number, from 1.
@@ -74,6 +92,7 @@ pub enum GradientProperty {
     Amount,
     Kind,
     Angle,
+    Over,
     Colour(StopAt),
     /// Where the middle stop with this number is. The start and the end stay where they are.
     Place(u32),
@@ -86,6 +105,7 @@ impl GradientProperty {
             FIELD_GRADIENT_AMOUNT => GradientProperty::Amount,
             FIELD_GRADIENT_TYPE => GradientProperty::Kind,
             FIELD_GRADIENT_ANGLE => GradientProperty::Angle,
+            FIELD_GRADIENT_OVER => GradientProperty::Over,
             FIELD_GRADIENT_START => GradientProperty::Colour(StopAt::Start),
             FIELD_GRADIENT_END => GradientProperty::Colour(StopAt::End),
             _ => {
@@ -105,6 +125,7 @@ impl GradientProperty {
             GradientProperty::Amount => FIELD_GRADIENT_AMOUNT.to_owned(),
             GradientProperty::Kind => FIELD_GRADIENT_TYPE.to_owned(),
             GradientProperty::Angle => FIELD_GRADIENT_ANGLE.to_owned(),
+            GradientProperty::Over => FIELD_GRADIENT_OVER.to_owned(),
             GradientProperty::Colour(StopAt::Start) => FIELD_GRADIENT_START.to_owned(),
             GradientProperty::Colour(StopAt::End) => FIELD_GRADIENT_END.to_owned(),
             GradientProperty::Colour(StopAt::Middle(number)) => {
@@ -132,6 +153,7 @@ impl Gradient {
             amount: 0.0,
             kind: GradientKind::Linear,
             angle: 0.0,
+            over: GradientOver::Shape,
             start: Rgba::opaque(0xFF, 0x3B, 0x3B),
             end: Rgba::opaque(0x3D, 0x9B, 0xFF),
             middle: vec![
@@ -162,11 +184,11 @@ impl Gradient {
 
     /// Every part a Synapse can change, in the order it shows them.
     pub fn properties(&self) -> Vec<GradientProperty> {
-        use GradientProperty::{Amount, Angle, Colour, Kind, Place};
+        use GradientProperty::{Amount, Angle, Colour, Kind, Over, Place};
         let middle = self.middle.iter();
         let middle =
             middle.flat_map(|&(number, _)| [Colour(StopAt::Middle(number)), Place(number)]);
-        [Amount, Kind, Angle, Colour(StopAt::Start)]
+        [Amount, Kind, Angle, Over, Colour(StopAt::Start)]
             .into_iter()
             .chain(middle)
             .chain([Colour(StopAt::End)])
@@ -193,7 +215,7 @@ impl Gradient {
                 let stop = middle.find(|(own, _)| *own == number);
                 stop.map(|(_, stop)| stop.position)
             }
-            GradientProperty::Kind | GradientProperty::Colour(_) => None,
+            GradientProperty::Kind | GradientProperty::Over | GradientProperty::Colour(_) => None,
         }
     }
 
@@ -203,7 +225,29 @@ impl Gradient {
             GradientProperty::Amount => self.amount = number.clamp(0.0, 1.0),
             GradientProperty::Angle => self.angle = number,
             GradientProperty::Place(stop) => self.move_stop(StopAt::Middle(stop), number),
-            GradientProperty::Kind | GradientProperty::Colour(_) => {}
+            GradientProperty::Kind | GradientProperty::Over | GradientProperty::Colour(_) => {}
+        }
+    }
+
+    /// The option of `property`, as formulas name it, if it is picked from a list.
+    pub fn option(&self, property: GradientProperty) -> Option<&'static str> {
+        match property {
+            GradientProperty::Kind => Some(self.kind.option_name()),
+            GradientProperty::Over => Some(self.over.option_name()),
+            _ => None,
+        }
+    }
+
+    /// Picks the option formulas call `option` for `property`. Nothing happens for one it does not have.
+    pub fn set_option(&mut self, property: GradientProperty, option: &str) {
+        match property {
+            GradientProperty::Kind => {
+                self.kind = GradientKind::from_option(option).unwrap_or(self.kind);
+            }
+            GradientProperty::Over => {
+                self.over = GradientOver::from_option(option).unwrap_or(self.over);
+            }
+            _ => {}
         }
     }
 
@@ -341,6 +385,7 @@ mod tests {
                 "GradientAmount",
                 "GradientType",
                 "GradientAngle",
+                "GradientOver",
                 "GradientStartColour",
                 "GradientStop2Colour",
                 "GradientStop2Place",
@@ -371,5 +416,16 @@ mod tests {
         gradient.set_number(GradientProperty::Place(1), 1.0);
         assert_eq!(gradient.amount, 0.0);
         assert_eq!(gradient.number(GradientProperty::Place(1)), Some(0.99));
+    }
+
+    #[test]
+    fn an_option_is_picked_by_its_name_and_any_other_changes_nothing() {
+        let mut gradient = Gradient::new();
+        gradient.set_option(GradientProperty::Over, "Vizlet");
+        gradient.set_option(GradientProperty::Kind, "Vizlet");
+        assert_eq!(gradient.over, GradientOver::Vizlet);
+        assert_eq!(gradient.kind, GradientKind::Linear);
+        assert_eq!(gradient.option(GradientProperty::Over), Some("Vizlet"));
+        assert_eq!(gradient.option(GradientProperty::Amount), None);
     }
 }

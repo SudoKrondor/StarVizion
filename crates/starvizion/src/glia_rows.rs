@@ -15,7 +15,8 @@ use starvizion_model::{
     FIELD_INNER_GLOW_SIZE, FIELD_OUTER_GLOW, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE,
     FIELD_PULSE_AMOUNT, FIELD_PULSE_SPEED, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_TINT_AMOUNT, FIELD_TINT_COLOUR,
-    GLIA_GROUPS, Glia, GradientKind, GradientProperty, Rgba, Section, StopAt, is_glia_property,
+    GLIA_GROUPS, Glia, GradientKind, GradientOver, GradientProperty, Rgba, Section, StopAt,
+    is_glia_property,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -128,7 +129,18 @@ impl GliaRows {
             &mut gradient.angle,
             numbers(FIELD_GRADIENT_ANGLE),
         );
+        ui.horizontal(|ui| {
+            ui.label("Stretch over");
+            let id = self.id.with("gradient_over");
+            let picked =
+                option_buttons(ui, id, &GradientOver::OPTIONS, gradient.over.option_name());
+            if let Some(over) = picked.and_then(GradientOver::from_option) {
+                gradient.over = over;
+            }
+        });
         let note = "Laid over each Engram, words too, and over an outline that is \"same as fill\". \
+                    Stretched over the Shape it moves, turns and grows with each; over the Vizlet it stays \
+                    where it is, and each shows the part it is on top of. \
                     Click the bar to add a stop, drag a stop to move it, drag it down to remove it, \
                     click it to pick its colour. Angle in degrees (0 right, 90 down); Radial has no \
                     use for it. Amount 0 is off, 100% the full gradient. In a chain of Synapses the \
@@ -377,6 +389,7 @@ fn gradient_label(part: GradientProperty) -> String {
         GradientProperty::Amount => "Amount".to_owned(),
         GradientProperty::Kind => "Type".to_owned(),
         GradientProperty::Angle => "Angle".to_owned(),
+        GradientProperty::Over => "Stretch over".to_owned(),
         GradientProperty::Colour(StopAt::Start) => "Start colour".to_owned(),
         GradientProperty::Colour(StopAt::End) => "End colour".to_owned(),
         GradientProperty::Colour(StopAt::Middle(number)) => format!("Stop {number} colour"),
@@ -437,5 +450,13 @@ pub mod ids {
 
     pub fn gradient_bar(glia: &Glia, place: Place) -> Id {
         GliaRows::new(glia, place).id.with("gradient_bar")
+    }
+
+    /// The button of what the gradient is stretched over called `option`.
+    pub fn gradient_over(glia: &Glia, place: Place, option: &'static str) -> Id {
+        GliaRows::new(glia, place)
+            .id
+            .with("gradient_over")
+            .with(option)
     }
 }

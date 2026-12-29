@@ -2836,7 +2836,8 @@ change*)
   let go more than 40 px under the bar it is gone. A click on any stop opens the colour picker, with its alpha. The start and the end
   cannot be moved or removed.
 - **It lies over each Engram by itself,** and over each copy. The fill and an outline that is "same as fill" are each measured by
-  themselves, as the Engram's gradient was. It turns with its shape.
+  themselves, as the Engram's gradient was. It turns with its shape. *Since slice 17d* it can lie over the whole Vizlet instead, and
+  then stays where it is ([D103](#d103-a-gradient-can-lie-over-the-whole-vizlet)); this rule and the next two are for Shape.
 - **Linear** goes over the box of what is drawn, whose farthest corners are the start and the end at a slant. **Radial** goes from the
   box's centre to its farther side; past that is the end's colour. Angle does nothing on Radial and is not grey.
 - **Words** have one gradient over the whole block. A letter keeps its colour as it waves, types in or goes by. An emoji with colours
@@ -3423,7 +3424,7 @@ In code: `crates/starvizion/src/button_blocks.rs` reads and writes the blocks, `
 
 ## D103. A gradient can lie over the whole Vizlet
 
-*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). To be built in Refactor slice 17d.*
+*Alan, 2026-12-29, in [Requests-2026-12-29.md](decisions/Requests-2026-12-29.md). Built 2026-12-29, Refactor slice 17d.*
 
 **Asked for by Alan:** a bar that grows up or down from the centre of the Vizlet with a stick, and uncovers colours that stay in place: green in the centre, yellow further out, red at both ends.
 
@@ -3440,7 +3441,19 @@ It works the same with the gradient's In Synapse switch on or off.
 - Linear goes over the box of the Vizlet, and Radial from its centre to its farther side, as both do over a shape.
 - In the Synapse it is a row as Type is, `GradientOver` in formulas (`Fire ? Vizlet : Shape`). In a chain it goes with the gradient it belongs to.
 
-**Until it is built** the bar can be made with formulas that work the colours out again as it grows. They are in [Questions-for-Alan-42.md](decisions/Questions-for-Alan-42.md). *Checked 2026-12-29 in a test that was not
+**How it is built** (*2026-12-29, Refactor slice 17d; Krondor approved the plan and the first five, our picks, for Alan to change*)
+
+- **Its place** is after Angle: Amount, the bar, Type, Angle, Stretch over. The Synapse's rows have the same order.
+- **Past the window's edge,** where a copy or a drawing that slides in may be, a drawing has the colour the gradient ends in on that side.
+- **A later Synapse's Kinesis** moves the drawing and not the gradient, which stays on the Vizlet.
+- **While it slides, shakes or waves** a drawing changes colour as it crosses the gradient.
+- **The Vizlet's size** is the window's own. In the Synapse editor's preview it is the size set there.
+- **D88's rule** that a gradient turns with its shape, and that a letter keeps its colour as it moves, is for Shape only.
+- **A copy** can still have its own `GradientOver` in the Multiplier box. Without one, all copies share the gradient over the Vizlet.
+- A glow "as Engram" shines in the colour of the place. An emoji keeps its own colours and the shadow its one, as with Shape.
+- **The database** (`0031__gradient_over`): Shape on every Glia made before.
+
+**Before it was built** the bar could be made with formulas that work the colours out again as it grows. They are in [Questions-for-Alan-42.md](decisions/Questions-for-Alan-42.md). *Checked 2026-12-29 in a test that was not
 kept:* at 13 places of the stick, every colour was within 2 of 255 of a fixed gradient's.
 
 ## D104. Triggers, sound, and a plugin that reacts to an event

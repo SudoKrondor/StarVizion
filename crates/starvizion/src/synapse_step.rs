@@ -14,8 +14,8 @@ use starvizion_model::{
     FIELD_OPACITY, FIELD_OUTER_GLOW, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE,
     FIELD_PULSE_AMOUNT, FIELD_PULSE_SPEED, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, FIELD_TINT_AMOUNT,
-    FIELD_TINT_COLOUR, Glia, Gradient, GradientKind, GradientProperty, Kinesis, PluginNode, Rgba,
-    SettingValue, Shape, Signal, SlideFrom, Synapse, SynapseId, Text,
+    FIELD_TINT_COLOUR, Glia, Gradient, GradientProperty, Kinesis, PluginNode, Rgba, SettingValue,
+    Shape, Signal, SlideFrom, Synapse, SynapseId, Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -1000,11 +1000,7 @@ fn glia_gradient<'a>(
                     *colour = Rgba { r, g, b, a };
                 }
             }
-            (GradientProperty::Kind, Value::Text(option)) => {
-                if let Some(kind) = GradientKind::from_option(option) {
-                    gradient.to_mut().kind = kind;
-                }
-            }
+            (_, Value::Text(option)) => gradient.to_mut().set_option(part, option),
             // WHY: StarCalc gives a part a value of its own type only.
             _ => {}
         }
@@ -1041,8 +1037,8 @@ fn incoming_value<'a>(
             let Some(gradient) = plugged.glia.map(|glia| &glia.gradient) else {
                 return EngramValue::Missing;
             };
-            if *part == GradientProperty::Kind {
-                Value::Text(gradient.kind.option_name())
+            if let Some(option) = gradient.option(*part) {
+                Value::Text(option)
             } else if let Some(number) = gradient.number(*part) {
                 Value::Number(number)
             } else if let Some(colour) = gradient.colour(*part) {

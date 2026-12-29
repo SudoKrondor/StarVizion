@@ -68,8 +68,8 @@ pub use glia::{
 };
 pub use gradient::{
     FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_GRADIENT_END,
-    FIELD_GRADIENT_START, FIELD_GRADIENT_TYPE, Gradient, GradientKind, GradientProperty,
-    GradientStop, StopAt,
+    FIELD_GRADIENT_OVER, FIELD_GRADIENT_START, FIELD_GRADIENT_TYPE, Gradient, GradientKind,
+    GradientOver, GradientProperty, GradientStop, StopAt,
 };
 pub use graph::{
     Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,

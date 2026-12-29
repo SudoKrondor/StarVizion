@@ -300,7 +300,7 @@ no input pins. A Synapse is where it is moved and changed:
   also has the drop shadow: `ShadowAlpha`, 0 being no shadow, and `ShadowX`, `ShadowY` and `ShadowColour`. `ShadowColour` is a colour row, which takes a Signal as an Engram's colour rows do, going from `glia.ShadowColour`
   to the colour picked. In a chain the shadow of the Glia nearest
   the NeuroNode counts ([D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). *Since slice 17b* it has a gradient too, and since slice 17c one switch gives the Synapse
-  all of it: `GradientAmount`, `GradientType`, `GradientAngle`, `GradientStartColour`, `GradientEndColour`, and `GradientStop1Colour` and
+  all of it: `GradientAmount`, `GradientType`, `GradientAngle`, `GradientOver` (*slice 17d*; `Fire ? Vizlet : Shape`), `GradientStartColour`, `GradientEndColour`, and `GradientStop1Colour` and
   `GradientStop1Place` for each stop by its number. `GradientStop1Place = 0.5 + Axis1 / 2` moves one stop over the whole bar.
 - **A row with nothing on it** changes nothing and shows the value from the Engram's node. A row of the Kinesis or the Glia has the
   box of its node, and a value changed there becomes the row's formula: it counts in this Synapse only (*slice 17a*). A Signal

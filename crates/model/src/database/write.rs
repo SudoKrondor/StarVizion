@@ -776,9 +776,9 @@ impl Place<'_> {
               gradient_amount, gradient_kind, gradient_angle, gradient_start, gradient_end, \
               outer_glow, outer_glow_colour, outer_glow_size, edge_fade, inner_glow, inner_glow_colour, \
               inner_glow_size, shadow_blur, blur, blend_mode, tint_amount, tint_colour, \
-              pulse_amount, pulse_speed, flicker) \
+              pulse_amount, pulse_speed, flicker, gradient_over) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
             params![
                 self.item,
                 self.node,
@@ -807,6 +807,7 @@ impl Place<'_> {
                 glia.pulse_amount,
                 glia.pulse_speed,
                 glia.flicker,
+                gradient.over.word(),
             ],
         )?;
         for (position, (number, stop)) in gradient.middle.iter().enumerate() {

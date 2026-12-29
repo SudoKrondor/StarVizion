@@ -241,7 +241,7 @@ pub fn engram_fields<'a>(
             }
             GliaProperty::Gradient(part) => {
                 let value_type = match part {
-                    GradientProperty::Kind => Text,
+                    GradientProperty::Kind | GradientProperty::Over => Text,
                     GradientProperty::Colour(_) => Color,
                     GradientProperty::Amount
                     | GradientProperty::Angle

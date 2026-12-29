@@ -3127,7 +3127,7 @@ mod tests {
         let of_gradient: Vec<&PropertyRow> = (rows.iter())
             .filter(|row| row.gradient_part().is_some())
             .collect();
-        assert_eq!(of_gradient.len(), 9);
+        assert_eq!(of_gradient.len(), 10);
         let mut changed = glia.gradient.clone();
         *changed.colour_mut(starvizion_model::StopAt::End).unwrap() = Rgba::WHITE;
         set_on_bar(&mut synapse, &of_gradient, (&glia.gradient, &changed));

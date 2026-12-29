@@ -625,12 +625,12 @@ mod tests {
     use std::num::NonZeroU16;
 
     use crate::vizlet_picture::{Soft, SoftEffects};
-    use eframe::egui::{Color32, Pos2, Vec2};
+    use eframe::egui::{Color32, Pos2, Rect, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        BlendMode, DeviceNode, FIELD_GRADIENT, GradientProperty, GraphPosition, KINESIS_PROPERTIES,
-        Look, NeuroNode, Preset, Rgba, SettingValue, Units, ValueType, WindowPosition,
-        WindowSettings, glia_properties,
+        BlendMode, DeviceNode, FIELD_GRADIENT, GradientOver, GradientProperty, GraphPosition,
+        KINESIS_PROPERTIES, Look, NeuroNode, Preset, Rgba, SettingValue, StopAt, Units, ValueType,
+        WindowPosition, WindowSettings, glia_properties,
     };
     use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -2953,6 +2953,189 @@ mod tests {
         assert_eq!(drawn(true, 0.5), drawn(false, 0.5));
         assert!(drawn(false, 0.0).is_some(), "the earlier one's");
         assert_eq!(drawn(true, 0.0), None, "the later Synapse's, also at 0");
+    }
+
+    /// What the gradient of each drawing lies over, back to front: a part of the window, or `None` for itself.
+    fn lies_over(bench: &Bench) -> Vec<Option<Rect>> {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        let layers = picture.layers.iter();
+        layers
+            .map(|layer| match &layer.paint {
+                Paint::Gradient(gradient) => gradient.over,
+                Paint::Solid(_) => panic!("no gradient"),
+            })
+            .collect()
+    }
+
+    fn whole_window(width: f32, height: f32) -> Option<Rect> {
+        Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height)))
+    }
+
+    const YELLOW: Rgba = Rgba::opaque(255, 255, 0);
+    const GREEN: Rgba = Rgba::opaque(0, 255, 0);
+
+    /// Red, yellow, green in the middle, yellow, red: from the top of the Vizlet to its bottom.
+    fn alans_gradient(gradient: &mut starvizion_model::Gradient) {
+        gradient.amount = 1.0;
+        gradient.angle = 90.0;
+        gradient.over = GradientOver::Vizlet;
+        gradient.add_stop(0.75);
+        (gradient.start, gradient.end) = (Rgba::opaque(255, 0, 0), Rgba::opaque(255, 0, 0));
+        for (number, place, colour) in [(1, 0.25, YELLOW), (2, 0.5, GREEN), (3, 0.75, YELLOW)] {
+            let stop = StopAt::Middle(number);
+            gradient.move_stop(stop, place);
+            *gradient.colour_mut(stop).unwrap() = colour;
+        }
+    }
+
+    /// The colour of [`alans_gradient`] so far down, from 0 at the top to 1.
+    fn alans_colour(down: f32) -> [f32; 3] {
+        let out = (down - 0.5).abs() * 2.0;
+        match out {
+            ..0.5 => [out * 510.0, 255.0, 0.0],
+            _ => [255.0, (1.0 - out) * 510.0, 0.0],
+        }
+    }
+
+    // WHY: read from the picture of its card, so what is seen is tested from the stick to the pixels.
+    #[test]
+    fn alans_bar_uncovers_a_gradient_that_stays_where_it_is() {
+        for in_synapse in [false, true] {
+            let mut synapse = xy_position();
+            let slots = &mut synapse.slots;
+            slots.set_formula("PositionX", None);
+            slots.set_formula("PositionY", Some("Axis1 / 2"));
+            slots.set_formula("Height", Some("abs(Axis1) * VizletHeight / 2"));
+            let mut bench = Bench::new();
+            let preset = Preset::named("Rectangle").unwrap();
+            let mut bar = Engram::new("Bar", preset, Look::solid(Rgba::WHITE));
+            bar.set_number("Width", 60.0);
+            bar.set_in_synapse("Height", true);
+            let id = bar.id();
+            bench.library.insert_engram(bar);
+            let bar = bench.add(NodeKind::Engram(id));
+            let node = bench.synapse(&synapse);
+            let (stick, axis) = bench.axis(1);
+            let input = synapse.inputs()[0].id();
+            bench.wire((stick, axis), (node, Port::Pin(input)));
+            bench.wire((bar, Port::Fixed), (node, Port::Pin(synapse.objects()[0])));
+            bench.glia(node, |glia| {
+                alans_gradient(&mut glia.gradient);
+                glia.set_in_synapse(FIELD_GRADIENT, in_synapse);
+            });
+            let layer = bench.neuronode(true);
+            bench.draw(node, layer);
+            bench.layers(vec![layer]);
+
+            let context = eframe::egui::Context::default();
+            for value in [-1.0, -0.6, -0.2, 0.3, 0.75, 1.0] {
+                bench.move_axis(1, value);
+                bench.frame();
+                assert_eq!(bench.problems(), []);
+                let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+                let fonts = crate::fonts::SystemFonts::none();
+                let still =
+                    crate::still::draw(&context, &fonts, picture, (bench.vizlet.window.size, 1.0));
+                let [width, height] = still.size;
+                let ends = [100.0, 100.0 + value as f32 * 100.0];
+                let (top, bottom) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+                for y in (0..height).step_by(3) {
+                    // WHY: a still of this window is a little smaller than the window itself.
+                    let down = (y as f32 + 0.5) * 200.0 / height as f32;
+                    let pixel = still.pixels[y * width + width / 2];
+                    if down < top - 2.0 || down > bottom + 2.0 {
+                        assert_eq!(pixel, Color32::TRANSPARENT, "{value}, {y}");
+                    } else if down > top + 2.0 && down < bottom - 2.0 {
+                        let expected = alans_colour(down / 200.0);
+                        let found = [pixel.r(), pixel.g(), pixel.b()].map(f32::from);
+                        let mut pairs = found.into_iter().zip(expected);
+                        let alike = pairs.all(|(found, expected)| (found - expected).abs() < 4.0);
+                        assert!(alike, "{value}, {y}: {found:?}, not {expected:?}");
+                    }
+                }
+            }
+            bench.frame();
+            assert_eq!(bench.frame(), 0, "nothing to do while the stick is still");
+            assert!(!bench.ticks());
+        }
+    }
+
+    #[test]
+    fn a_signal_stretches_the_gradient_over_the_vizlet_and_it_follows_the_windows_size() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        slots.set_formula("GradientAmount", Some("1"));
+        slots.set_formula(
+            "GradientOver",
+            Some("Axis1 > 0.5 ? Vizlet : glia.GradientOver"),
+        );
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &synapse, &[]);
+        bench.frame();
+        assert_eq!(lies_over(&bench), [None]);
+        bench.move_axis(1, 1.0);
+        bench.frame();
+        assert_eq!(lies_over(&bench), [whole_window(300.0, 200.0)]);
+        bench.vizlet.window.size = WindowSize::new(500.0, 100.0).unwrap();
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(lies_over(&bench), [whole_window(500.0, 100.0)]);
+        assert_eq!(bench.problems(), []);
+
+        let mut preview = Runtime::default();
+        let size = WindowSize::new(1000.0, 400.0).unwrap();
+        bench.preview(&mut preview, nodes[0], size);
+        let picture = preview.picture(bench.vizlet.id()).unwrap();
+        let Paint::Gradient(gradient) = &picture.layers[0].paint else {
+            panic!("no gradient");
+        };
+        assert_eq!(gradient.over, whole_window(1000.0, 400.0));
+    }
+
+    #[test]
+    fn what_a_gradient_is_stretched_over_goes_with_it_and_a_later_kinesis_does_not_move_it() {
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &changer("First"), &[changer("Second")]);
+        bench.glia(nodes[0], |glia| {
+            glia.gradient.amount = 1.0;
+            glia.gradient.over = GradientOver::Vizlet;
+        });
+        bench.kinesis(nodes[1], |kinesis| {
+            kinesis.position_x = 0.5;
+            kinesis.rotation = 30.0;
+        });
+        let later = bench.glia(nodes[1], |_| {});
+        bench.frame();
+        assert_eq!(lies_over(&bench), [whole_window(300.0, 200.0)]);
+
+        let NodeKind::Glia(id) = bench.vizlet.graph.node(later).unwrap().kind else {
+            panic!("not a Glia");
+        };
+        let mut glia = bench.library.glia(id).unwrap().clone();
+        glia.gradient.amount = 1.0;
+        bench.library.insert_glia(glia);
+        bench.runtime.library_changed();
+        bench.frame();
+        assert_eq!(lies_over(&bench), [None], "the later one's own");
+    }
+
+    #[test]
+    fn copies_share_the_gradient_over_the_vizlet_until_the_box_gives_one_its_own() {
+        let mut bench = Bench::new();
+        let text = "Dot * 2\n  OffsetX = copy * 40\n  GradientOver = copy == 1 ? Shape : Vizlet";
+        let (node, _) = copying(&mut bench, "Dot * 2\n  OffsetX = copy * 40", 1);
+        bench.glia(node, |glia| {
+            glia.gradient.amount = 1.0;
+            glia.gradient.over = GradientOver::Vizlet;
+            glia.set_in_synapse(FIELD_GRADIENT, true);
+        });
+        bench.frame();
+        let window = whole_window(300.0, 200.0);
+        assert_eq!(lies_over(&bench), [window, window]);
+        bench.edit_synapse(node, |synapse| synapse.copies.text = text.to_owned());
+        bench.frame();
+        assert_eq!(bench.problems(), []);
+        assert_eq!(lies_over(&bench), [None, window]);
     }
 
     #[test]

@@ -342,7 +342,7 @@ pub enum Primitive {
     Figure { figure: Figure },
 }
 
-/// A layer's colour: one colour, or a gradient over what is drawn (D70).
+/// A layer's colour: one colour, or a gradient over what is drawn (D70) or over the window (D103).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Paint {
     Solid(Color32),
@@ -535,16 +535,16 @@ fn paint_text(
         bold: face.fake_bold.then(|| bold_offset(*size)),
     };
     let corner_of = |galley: &Galley| at.corner(galley);
-    let laid_out = |color, gradient: Option<&Gradient>| {
+    let laid_out = |color, over_words: Option<&Gradient>| {
         let galley = painter.layout_job(words.job(color));
-        if letters.is_plain() && gradient.is_none() {
+        if letters.is_plain() && over_words.is_none() {
             return (galley, None);
         }
         let mut lettered = lettered(&galley, letters, detail);
         let corner = corner_of(&galley).x;
         let longest = (letters.scroll)
             .and_then(|scroll| scroll_lines(&mut lettered, scroll, (corner, detail)));
-        if let Some(gradient) = gradient {
+        if let Some(gradient) = over_words {
             gradient::apply_to_words(&mut lettered, &galley, gradient);
         }
         (Arc::new(lettered), longest)
@@ -553,7 +553,10 @@ fn paint_text(
         Paint::Gradient(gradient) => Some(gradient),
         Paint::Solid(_) => None,
     };
-    let (galley, longest) = laid_out(color, gradient);
+    // WHY: a gradient over the window colours the letters where they end up, so only once they are placed.
+    let over_window = gradient.and_then(|gradient| Some((gradient, gradient.over?)));
+    let over_words = gradient.filter(|gradient| gradient.over.is_none());
+    let (galley, longest) = laid_out(color, over_words);
     let slid = (layer.motion.slide).map_or(Vec2::ZERO, |slide| {
         let mut drawn = at.bounds(&galley);
         if let (Some(longest), Some(scroll)) = (longest, letters.scroll) {
@@ -571,11 +574,11 @@ fn paint_text(
     });
     if let Some((offset, galley)) = shadow {
         at.offset = offset;
-        at.paint(painter, &galley);
+        at.paint(painter, &galley, None);
     }
     if part != Part::Shadow {
         at.offset = offset;
-        at.paint(painter, &galley);
+        at.paint(painter, &galley, over_window);
     }
     longest.is_some()
 }
@@ -621,11 +624,13 @@ fn paint_shapes(
             return;
         }
         (Paint::Solid(_), Some(_)) => tessellate(painter, drawn, detail),
-        (Paint::Gradient(gradient), _) => {
-            gradient::apply(&tessellate(painter, drawn, detail), gradient)
+        (Paint::Gradient(gradient), transform) => {
+            let in_window =
+                |point| transform.map_or(point, |transform| transform.point(point)) + offset;
+            gradient::apply(&tessellate(painter, drawn, detail), gradient, in_window)
         }
     };
-    // WHY: turned after it is coloured, so a gradient turns with its shape.
+    // WHY: turned after it is coloured, so a gradient over the shape turns with it.
     if let Some(transform) = place.transform {
         transform.apply(&mut mesh);
     }
@@ -759,11 +764,31 @@ struct Placed {
 }
 
 impl Placed {
-    fn paint(&self, painter: &Painter, galley: &Arc<Galley>) {
-        let corner = self.corner(galley);
+    /// Paints `galley`, in the gradient that lies over a box of the window if there is one.
+    fn paint(
+        &self,
+        painter: &Painter,
+        galley: &Arc<Galley>,
+        over_window: Option<(&Gradient, Rect)>,
+    ) {
         for nudge in std::iter::once(0.0).chain(self.bold) {
-            painter.add(self.words(corner + Vec2::new(nudge, 0.0), galley));
+            let corner = self.corner(galley) + Vec2::new(nudge, 0.0);
+            let Some(gradient) = over_window else {
+                painter.add(self.words(corner, galley));
+                continue;
+            };
+            let mut coloured = Galley::clone(galley);
+            gradient::apply_to_words_in_window(&mut coloured, gradient, |point| {
+                self.in_window(corner, point)
+            });
+            painter.add(self.words(corner, &Arc::new(coloured)));
         }
+    }
+
+    /// Where `point` of a galley with its corner at `corner` before the transform is drawn.
+    fn in_window(&self, corner: Pos2, point: Pos2) -> Pos2 {
+        let at = corner + point.to_vec2() / self.detail;
+        self.transform.map_or(at, |transform| transform.point(at)) + self.offset
     }
 
     /// Where the point 0, 0 of `galley` goes before the transform.
@@ -796,9 +821,7 @@ impl Placed {
         if let Some(radians) = transform.only_turned() {
             return plain(transform.point(corner)).with_angle(radians);
         }
-        let to =
-            |point: Pos2| transform.point(corner + point.to_vec2() / self.detail) + self.offset;
-        let moved = Arc::new(moved_letters(galley, to));
+        let moved = Arc::new(moved_letters(galley, |point| self.in_window(corner, point)));
         TextShape::new(Pos2::ZERO, moved, Color32::PLACEHOLDER)
     }
 }
@@ -858,6 +881,7 @@ impl Paint {
         Some(Paint::Gradient(Gradient {
             stops: stops.collect(),
             spread: gradient.spread,
+            over: gradient.over,
         }))
     }
 }
@@ -1801,6 +1825,7 @@ mod tests {
             Paint::Gradient(Gradient {
                 stops: vec![stop(0.0, colors[0]), stop(1.0, colors[1])],
                 spread: Spread::Radial,
+                over: None,
             })
         };
         let faint = Color32::RED.gamma_multiply(0.2);
@@ -2235,6 +2260,7 @@ mod tests {
                 stop(1.0, Color32::BLUE),
             ],
             spread: Spread::Linear { radians: 0.0 },
+            over: None,
         })
     }
 
@@ -2402,5 +2428,161 @@ mod tests {
         };
         *letters = going_by(30.0);
         assert_eq!(colours(&text), still);
+    }
+
+    /// Every vertex `drawn` puts in the window that is wholly solid, and its colour.
+    fn solid_vertices(drawn: &[Shape]) -> Vec<(Pos2, Color32)> {
+        let mut vertices = Vec::new();
+        for shape in drawn {
+            match shape {
+                Shape::Mesh(mesh) => {
+                    vertices.extend(
+                        mesh.vertices
+                            .iter()
+                            .map(|vertex| (vertex.pos, vertex.color)),
+                    );
+                }
+                Shape::Text(text) => {
+                    let turn = eframe::egui::emath::Rot2::from_angle(text.angle);
+                    let turned = letter_colours(&[Shape::Text(text.clone())]).into_iter();
+                    let place = |at: Pos2| text.pos + turn * (at - text.pos);
+                    vertices.extend(turned.map(|(at, colour)| (place(at), colour)));
+                }
+                other => panic!("neither a mesh nor a text: {other:?}"),
+            }
+        }
+        vertices.retain(|(_, colour)| colour.a() == 255);
+        vertices
+    }
+
+    /// The window [`over_the_window`] lies over.
+    const WINDOW: Vec2 = Vec2::new(300.0, 200.0);
+
+    /// [`red_white_blue`] over the whole window.
+    fn over_the_window() -> Paint {
+        let Paint::Gradient(gradient) = red_white_blue() else {
+            unreachable!()
+        };
+        Paint::Gradient(Gradient {
+            over: Some(Rect::from_min_size(Pos2::ZERO, WINDOW)),
+            ..gradient
+        })
+    }
+
+    /// Everything solid in `drawn` has the colour of [`over_the_window`] at the place it is at.
+    fn assert_in_the_windows_colours(drawn: &[Shape], what: &str) {
+        let vertices = solid_vertices(drawn);
+        assert!(!vertices.is_empty(), "{what}: nothing is drawn");
+        for (at, colour) in vertices {
+            let along = (at.x / WINDOW.x).clamp(0.0, 1.0) * 2.0;
+            let expected = if along < 1.0 {
+                Color32::RED.lerp_to_gamma(Color32::WHITE, along)
+            } else {
+                Color32::WHITE.lerp_to_gamma(Color32::BLUE, along - 1.0)
+            };
+            let mut pairs = colour.to_array().into_iter().zip(expected.to_array());
+            let alike = pairs.all(|(found, expected)| found.abs_diff(expected) <= 3);
+            assert!(alike, "{what}: {colour:?} at {at:?}, not {expected:?}");
+        }
+    }
+
+    /// Ways a drawing around 150, 100 is turned, resized, mirrored, slanted and moved.
+    fn ways_to_move() -> Vec<(&'static str, Option<Transform>, Motion)> {
+        let pivot = Pos2::new(120.0, 90.0);
+        let axes = |x: [f32; 2], y: [f32; 2]| {
+            Some(Transform {
+                x_axis: x.into(),
+                y_axis: y.into(),
+                pivot,
+            })
+        };
+        let moved = Motion {
+            offset: Vec2::new(60.0, -8.0),
+            ..Motion::NONE
+        };
+        let slid = Motion {
+            slide: Some(Slide {
+                side: Side::Left,
+                away: 0.4,
+                window: WINDOW,
+            }),
+            ..Motion::NONE
+        };
+        vec![
+            ("still", None, Motion::NONE),
+            ("shaken", None, moved),
+            ("sliding in", None, slid),
+            ("turned", Some(Transform::turned(0.7, pivot)), moved),
+            ("larger", axes([2.0, 0.0], [0.0, 1.5]), Motion::NONE),
+            ("mirrored", axes([-1.0, 0.0], [0.0, 1.0]), slid),
+            ("slanted", axes([1.0, 0.3], [-0.5, 1.2]), moved),
+        ]
+    }
+
+    #[test]
+    fn a_gradient_over_the_window_stays_while_a_shape_and_its_outline_move_turn_and_grow() {
+        let mut bar = layer(
+            Primitive::Rectangle {
+                rect: Rect::from_center_size(Pos2::new(150.0, 100.0), Vec2::new(120.0, 30.0)),
+                corner_radius: 6.0,
+            },
+            1.0,
+        );
+        bar.paint = over_the_window();
+        bar.outline = Some(Outline {
+            thickness: 6.0,
+            paint: over_the_window(),
+            align: OutlineAlign::Outside,
+            style: OutlineStyle::Dashed,
+            spacing: 4.0,
+        });
+        for (way, transform, motion) in ways_to_move() {
+            (bar.transform, bar.motion) = (transform, motion);
+            assert_in_the_windows_colours(&painted(&bar), way);
+            let shines = painted_parts(&bar, &[Part::Silhouette]);
+            assert_in_the_windows_colours(&shines, "what a glow goes by");
+        }
+    }
+
+    #[test]
+    fn a_letter_has_the_windows_colour_where_it_is_as_it_moves_waves_and_goes_by() {
+        let wave = Letters {
+            wave: Some(LetterWave {
+                height: 9.0,
+                phase: 1.0,
+            }),
+            ..Letters::default()
+        };
+        let long = "MMMM ".repeat(12);
+        for (content, letters, bold) in [
+            ("MMMM\nMM", Letters::default(), false),
+            ("MMMM\nMM", Letters::default(), true),
+            ("MMMMMMMM", wave, false),
+            (long.as_str(), going_by(330.0), false),
+        ] {
+            let mut text = words(content, letters, f32::INFINITY);
+            text.paint = over_the_window();
+            if let Primitive::Text { font, .. } = &mut text.primitive {
+                font.bold = bold;
+            }
+            for (way, transform, motion) in ways_to_move() {
+                (text.transform, text.motion) = (transform, motion);
+                assert_in_the_windows_colours(&painted(&text), way);
+            }
+        }
+    }
+
+    #[test]
+    fn words_in_a_gradient_over_the_window_are_drawn_where_they_are_without_one() {
+        let mut text = words("MMMM", Letters::default(), f32::INFINITY);
+        for (way, transform, motion) in ways_to_move() {
+            (text.transform, text.motion) = (transform, motion);
+            text.paint = Paint::Solid(Color32::WHITE);
+            let plain = drawn_in(&text);
+            text.paint = over_the_window();
+            let coloured = drawn_in(&text);
+            let apart = (plain.min - coloured.min).length() + (plain.max - coloured.max).length();
+            assert!(apart < 0.01, "{way}: {plain:?} {coloured:?}");
+        }
     }
 }
