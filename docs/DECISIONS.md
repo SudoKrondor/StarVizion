@@ -1073,7 +1073,7 @@ background and a warning in the Output Log, instead of stopping StarVizion. A wi
 logged once, and tried again when its window is switched off and on.
 
 *Amended by Krondor, 2026-12-27 (Refactor slice 18a):* a second module may make `unsafe` OpenGL calls, `gpu_effects.rs`, which draws
-what egui cannot: a Glia's glow, and since slice 18b its inner glow, edge fade and blurs ([D70](#d70-glia-effects)). `deny(unsafe_code)` stays for every other module.
+what egui cannot: a Glia's glow, since slice 18b its inner glow, edge fade and blurs, and since slice 19 its blend mode ([D70](#d70-glia-effects)). `deny(unsafe_code)` stays for every other module.
 
 *Since Refactor slice 18c (2026-12-28)* the event loop also has one window that is never shown, whose OpenGL `off_screen.rs` draws previews and cards with. It needed no third module with `unsafe` code.
 
@@ -2080,12 +2080,38 @@ Alan to change*)
   (`off_screen.rs`), and the finished picture is read back. So it does not matter that the main window is wgpu on Linux
   ([D32](#d32-opengl-on-windows-one-window-per-vizlet)), and a new effect is drawn once for all three.
 - **The OpenGL belongs to a window that is never shown,** made as a Vizlet's window is, when StarVizion starts. A context on Windows needs a window.
-- **Only a picture with a glow, an edge fade or a blur** is drawn that way. Every other one is drawn as before.
+- **Only a picture with a glow, an edge fade or a blur** (*since slice 19 also a blend mode*) is drawn that way. Every other one is drawn as before.
 - **The preview's picture comes a frame or so late.** One is drawn at a time, always the newest. Until the first is there, the
   drawing shows without its effects.
 - **Sizes go with the picture:** a glow of 8 px is about 2 px on the card of a window 1000 px wide.
 - **If the graphics card cannot do it,** the preview says so and cards show the drawing without them, and the Output Log says so.
 - **Pictures already on cards** get their effects the next time they are taken.
+
+**How the blend mode, the tint, the pulse and the flicker are built** (*2026-12-29, Refactor slice 19, Krondor approving the plan and four picks;
+our picks, for Alan to change*)
+
+- **Blend mode** is under Opacity in OPACITY AND BLENDING: Normal, Add, Screen or Multiply, and Normal on a new Glia. Its row on a Synapse is a
+  list, and a button on it switches between two: `Fire ? Add : Normal`.
+- **Each Engram and each copy is mixed by itself** (picked), so copies that overlap with Add light each other up. With any mode but Normal
+  each Engram also has its shadow, its Edge fade and its Blur by itself. An Engram is never mixed with its own shadow.
+- **It mixes only with what is in the same Vizlet,** never with the game behind the window. Where nothing is behind it, it looks as with Normal. No
+  colour gets brighter than it is solid, so there is no box and no glare over the game.
+- **COLOUR TINT:** Amount (0 to 100%, 0 is off) and Colour. Every colour goes that far towards the tint's: the fill, the outline, the stops of
+  the gradient and a glow "as Engram". The drawing stays as see-through as it was; the Colour's own alpha counts as part of the Amount. The
+  shadow is not tinted, the inner glow lies over the tint, and **emoji keep their own colours** (picked), as with the gradient.
+- **PULSE AND FLICKER:** Pulse amount and Flicker (0 to 100%, 0 is off) and Pulse speed (0 to 10 a second, 1 on a new Glia). Both make the drawing
+  more see-through, with its glows and its shadow, as the mockup draws it.
+- **A pulse starts when the drawing appears, wholly there** (picked). A Signal can change the speed without a jump. At speed 0 it stays as it is.
+- **Flicker changes 14 times a second** (picked), as in the mockup, for all drawings at the same time. Strong flicker can trigger seizures in people with
+  photosensitive epilepsy, so the group's note says so.
+- **Formulas** name them `glia.BlendMode`, `glia.TintAmount`, `glia.TintColour`, `glia.PulseAmount`, `glia.PulseSpeed` and `glia.Flicker`. Driven
+  values are kept within the same limits.
+- **In a chain** each is that of the Glia nearest the NeuroNode that has it, also at 0 or Normal if it is In Synapse ([D88](#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)). The tint's
+  colour and the pulse's speed go with their amounts.
+- **Cards** show a drawing that pulses or flickers wholly there.
+- **Known limits:** a capture window with a colour behind it mixes with that colour too. The Synapse's preview has nothing behind the drawing, so
+  a mode shows there only where its own Engrams overlap. A custom shape cannot have a value with one of the six new names. If the
+  graphics card cannot do it, a drawing shows as with Normal.
 
 ## D71. One Plugin node, described by the plugin
 
@@ -2737,7 +2763,7 @@ A user resizing a circle should be able to keep it a circle without entering the
 ## D88. A node's settings always apply, and In Synapse hands them to the Synapse
 
 *Alan, 2026-12-27, in [Gradient-Answers-2026-12-27.md](decisions/Gradient-Answers-2026-12-27.md). Slice 17a built the rule for what
-there was, slice 17b the gradient on the Glia, slice 17c its place in the Synapse (all below), slice 18a the glow and slice 18b the inner glow, the edge fade and the blurs ([D70](#d70-glia-effects)); the other effects follow in 19. It wins wherever the plan or an older decision says something else.*
+there was, slice 17b the gradient on the Glia, slice 17c its place in the Synapse (all below), slice 18a the glow and slice 18b the inner glow, the edge fade and the blurs, and slice 19 the blend mode, the tint, the pulse and the flicker ([D70](#d70-glia-effects)). It wins wherever the plan or an older decision says something else.*
 
 **Decided, for every node**
 

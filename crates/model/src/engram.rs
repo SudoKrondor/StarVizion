@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 use crate::point::{self, Coordinate, Join, Point, Renumbered};
 use crate::size_lock::{Size, SizeLock};
 use crate::{
-    EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_END_CAPS, FIELD_FILL,
-    FIELD_FILL_ALPHA, FIELD_GRADIENT_TYPE, FIELD_GRID_SIZE, FIELD_GRID_STYLE, FIELD_LINES_ALIGN,
-    FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN, FIELD_OUTLINE_ALPHA,
-    FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE, FIELD_SLIDE_FROM, FIELD_TEXT,
-    FIELD_VISIBLE, GradientKind, KINESIS_PROPERTIES, PRESETS, Preset, Rgba, SlideFrom,
-    is_glia_property, preset::CUSTOM_PRESET,
+    BlendMode, EngramId, FIELD_BLEND_MODE, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING,
+    FIELD_END_CAPS, FIELD_FILL, FIELD_FILL_ALPHA, FIELD_GRADIENT_TYPE, FIELD_GRID_SIZE,
+    FIELD_GRID_STYLE, FIELD_LINES_ALIGN, FIELD_LINES_GROW, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
+    FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE,
+    FIELD_SLIDE_FROM, FIELD_TEXT, FIELD_VISIBLE, GradientKind, KINESIS_PROPERTIES, PRESETS, Preset,
+    Rgba, SlideFrom, is_glia_property, preset::CUSTOM_PRESET,
 };
 
 /// The properties of every Engram's look that have an In Synapse switch, by the name formulas
@@ -64,6 +64,7 @@ pub fn list_options(name: &str) -> Option<&'static [&'static str]> {
         FIELD_GRID_SIZE => &GridSize::OPTIONS,
         FIELD_SLIDE_FROM => &SlideFrom::OPTIONS,
         FIELD_GRADIENT_TYPE => &GradientKind::OPTIONS,
+        FIELD_BLEND_MODE => &BlendMode::OPTIONS,
         _ => return None,
     })
 }

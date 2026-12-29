@@ -1,6 +1,7 @@
 # Trial: glow, blur and blending in a see-through window
 
-*Refactor slice 16, 2026-12-24. Program: `trials/effects`, thrown away once slices 18 and 19 are built. **Not finished:**
+*Refactor slice 16, 2026-12-24. Program: `trials/effects`. Slices 18 and 19 are built, but it stays until Alan has measured the cost with Elite Dangerous
+running. **Not finished:**
 Alan has seen it work on Windows, over Elite Dangerous in borderless and in the headset, and the windows stay visible over a
 windowed game. They keep moving on a second monitor beside exclusive fullscreen. OBS works too (Windows, Alan, 2026-12-24). The cost is
 measured on one Linux computer only.*

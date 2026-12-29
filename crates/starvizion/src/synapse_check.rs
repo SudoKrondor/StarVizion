@@ -10,9 +10,9 @@ use starvizion_model::{
     Engram, EngramId, FIELD_CANVAS, FIELD_COLOUR, FIELD_DASH_SPACING, FIELD_FILL, FIELD_FILL_ALPHA,
     FIELD_INNER_GLOW_COLOUR, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTLINE, FIELD_OUTLINE_ALIGN,
     FIELD_OUTLINE_ALPHA, FIELD_OUTLINE_COLOUR, FIELD_OUTLINE_ON, FIELD_OUTLINE_STYLE,
-    FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_VISIBLE, Glia, GliaProperty, GradientProperty,
-    KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, Rgba, SettingValue,
-    Slots, Synapse, ValueType, is_glia_property, list_options,
+    FIELD_SHADOW_COLOUR, FIELD_TEXT, FIELD_TINT_COLOUR, FIELD_VISIBLE, Glia, GliaProperty,
+    GradientProperty, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, LOOK_PROPERTIES, NodeId, Rgba,
+    SettingValue, Slots, Synapse, ValueType, is_glia_property, list_options,
 };
 use starvizion_starcalc::{
     self as starcalc, CompileError, CompiledSynapse, Context, Expect, FieldOwner, LocalError,
@@ -230,9 +230,15 @@ pub fn engram_fields<'a>(
         .flatten()
         .map(|property| match property {
             GliaProperty::Own(
-                name @ (FIELD_OUTER_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR | FIELD_SHADOW_COLOUR),
+                name @ (FIELD_OUTER_GLOW_COLOUR
+                | FIELD_INNER_GLOW_COLOUR
+                | FIELD_SHADOW_COLOUR
+                | FIELD_TINT_COLOUR),
             ) => (FieldKind::Glia(name), Color),
-            GliaProperty::Own(name) => (FieldKind::Glia(name), Number),
+            GliaProperty::Own(name) => {
+                let is_list = list_options(name).is_some();
+                (FieldKind::Glia(name), if is_list { Text } else { Number })
+            }
             GliaProperty::Gradient(part) => {
                 let value_type = match part {
                     GradientProperty::Kind => Text,
@@ -509,7 +515,9 @@ pub fn build_with_copies(
     for field in fields {
         let (owner, name) = (field.kind.owner(), field.kind.name());
         let options = match &field.kind {
-            FieldKind::List(list) | FieldKind::Kinesis(list) => list_options(list),
+            FieldKind::List(list) | FieldKind::Kinesis(list) | FieldKind::Glia(list) => {
+                list_options(list)
+            }
             FieldKind::Gradient(_, name) => list_options(name),
             _ => None,
         };
@@ -900,6 +908,40 @@ mod tests {
             error.ends_with("`Rund` is not an option of EndCaps; write Flat, Round or Square"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_formula_on_a_glias_blend_mode_names_its_modes_and_its_tint_takes_a_colour() {
+        let circle = Engram::new(
+            "Circle",
+            Preset::named("Circle").unwrap(),
+            Look::solid(Rgba::WHITE),
+        );
+        let glia = Glia::new("Look");
+        let fields = engram_fields([&circle], PluggedNodes::glia(&glia));
+        let mut synapse = Synapse::new("Mixes");
+        synapse.add_input("Fire", ValueType::Boolean);
+        for (field, formula, wrong) in [
+            ("BlendMode", "Fire ? Add : Normal", None),
+            ("BlendMode", "Fire ? Add : glia.BlendMode", None),
+            (
+                "BlendMode",
+                "Fire ? Dodge : Normal",
+                Some(
+                    "`Dodge` is not an option of BlendMode; write Normal, Add, Screen or Multiply",
+                ),
+            ),
+            ("TintColour", "Fire ? #FF0000FF : glia.TintColour", None),
+        ] {
+            synapse.slots.set_formula("BlendMode", None);
+            synapse.slots.set_formula(field, Some(formula));
+            let (_, check) = build(&synapse, &fields, &[]);
+            let error = check.slots[0].as_ref().map(ToString::to_string);
+            match wrong {
+                None => assert_eq!(error, None, "{formula}"),
+                Some(end) => assert!(error.unwrap().ends_with(end), "{formula}"),
+            }
+        }
     }
 
     #[test]

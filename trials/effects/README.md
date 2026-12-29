@@ -1,8 +1,8 @@
 # Effects trial
 
 A throwaway program (Refactor slice 16, 2026-12-24): can glow, inner glow, blur, edge fade and blend modes be drawn in
-a see-through Vizlet window, in every way to play? It is not part of StarVizion. It is deleted once slices 18 and 19 are
-built. The results are in [docs/glow-blur-trial.md](../../docs/glow-blur-trial.md).
+a see-through Vizlet window, in every way to play? It is not part of StarVizion. Slices 18 and 19 are built; it is
+deleted once Alan has measured the cost with Elite Dangerous running. The results are in [docs/glow-blur-trial.md](../../docs/glow-blur-trial.md).
 
 ## Run it
 

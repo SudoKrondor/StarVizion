@@ -628,9 +628,9 @@ mod tests {
     use eframe::egui::{Color32, Pos2, Vec2};
     use starvizion_input::{DeviceInfo, DeviceKey, InputEvent, SignalId, SignalKind, SignalValue};
     use starvizion_model::{
-        DeviceNode, FIELD_GRADIENT, GradientProperty, GraphPosition, KINESIS_PROPERTIES, Look,
-        NeuroNode, Preset, Rgba, SettingValue, Units, ValueType, WindowPosition, WindowSettings,
-        glia_properties,
+        BlendMode, DeviceNode, FIELD_GRADIENT, GradientProperty, GraphPosition, KINESIS_PROPERTIES,
+        Look, NeuroNode, Preset, Rgba, SettingValue, Units, ValueType, WindowPosition,
+        WindowSettings, glia_properties,
     };
     use starvizion_render::{Paint, Primitive, Shadow};
     use starvizion_youtube::{ChatFeed, ChatMessage, SuperChat};
@@ -2578,6 +2578,134 @@ mod tests {
         let driven = soft(true);
         assert_eq!(driven.blur, None, "driven to 0");
         assert_eq!(size_of(driven.edge_fade), 2.0);
+    }
+
+    /// What the only drawing is filled with.
+    fn fill_of(bench: &Bench) -> starvizion_render::Paint {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        picture.layers[0].paint.clone()
+    }
+
+    fn solid(r: u8, g: u8, b: u8) -> starvizion_render::Paint {
+        starvizion_render::Paint::Solid(Color32::from_rgb(r, g, b))
+    }
+
+    #[test]
+    fn a_glias_blend_tint_pulse_and_flicker_show_with_no_switch_on() {
+        let mut red = changer("Red");
+        red.slots.color = Some("#C80000FF".to_owned());
+        let mut bench = Bench::new();
+        let nodes = chain(&mut bench, &red, &[]);
+        bench.glia(nodes[0], |glia| {
+            glia.blend_mode = BlendMode::Screen;
+            (glia.tint_amount, glia.tint_colour) = (1.0, Rgba::opaque(0, 0, 200));
+            // Half see-through: half the tint.
+            glia.tint_colour.a = 128;
+        });
+        bench.frame();
+        assert_eq!(soft_of(&bench).blend, BlendMode::Screen);
+        assert_eq!(fill_of(&bench), solid(100, 0, 100));
+        assert!(!bench.ticks(), "nothing moves");
+        assert_eq!(bench.problems(), []);
+
+        for change in [(|glia| glia.pulse_amount = 0.5) as fn(&mut Glia), |glia| {
+            glia.flicker = 0.5
+        }] {
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &changer("Goes on"), &[]);
+            bench.glia(nodes[0], change);
+            bench.frame();
+            assert!(bench.ticks());
+        }
+    }
+
+    /// The pulse and the flicker of the only drawing.
+    fn dimming_of(bench: &Bench) -> crate::effects::Dimming {
+        let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+        (picture.effects.first()).map_or(crate::effects::Dimming::NONE, |play| play.dimming)
+    }
+
+    #[test]
+    fn signals_drive_the_blend_mode_the_tint_the_pulse_and_the_flicker_within_their_boxes() {
+        let mut synapse = xy_position();
+        let slots = &mut synapse.slots;
+        slots.color = Some("#C80000FF".to_owned());
+        for (field, formula) in [
+            ("BlendMode", "Axis1 > 0.2 ? Multiply : glia.BlendMode"),
+            ("TintAmount", "Axis1 * 2"),
+            ("TintColour", "Axis1 > 0.2 ? #0000C8FF : #FFFFFFFF"),
+            ("PulseAmount", "Axis1 * 4"),
+            ("PulseSpeed", "Axis1 * 400"),
+            ("Flicker", "Axis1"),
+        ] {
+            slots.set_formula(field, Some(formula));
+        }
+        let mut bench = Bench::new();
+        chain(&mut bench, &synapse, &[]);
+        bench.move_axis(1, 0.25);
+        bench.frame();
+        assert_eq!(bench.problems(), []);
+        assert_eq!(soft_of(&bench).blend, BlendMode::Multiply);
+        assert_eq!(fill_of(&bench), solid(100, 0, 100));
+        let dimming = dimming_of(&bench);
+        let pulse = dimming.pulse.unwrap();
+        assert_eq!((pulse.amount, pulse.speed), (1.0, 10.0));
+        assert_eq!(dimming.flicker, Some(0.25));
+
+        bench.move_axis(1, -1.0);
+        bench.frame();
+        assert_eq!(soft_of(&bench), SoftEffects::NONE);
+        assert_eq!(fill_of(&bench), solid(200, 0, 0));
+        assert!(dimming_of(&bench).is_none());
+        assert_eq!(bench.problems(), []);
+    }
+
+    #[test]
+    fn in_a_chain_the_blend_tint_pulse_and_flicker_nearest_the_neuronode_count() {
+        let shown = |later: &dyn Fn(&mut Glia)| {
+            let mut red = changer("First");
+            red.slots.color = Some("#C80000FF".to_owned());
+            let mut bench = Bench::new();
+            let nodes = chain(&mut bench, &red, &[changer("Second")]);
+            bench.glia(nodes[0], |glia| {
+                glia.blend_mode = BlendMode::Add;
+                (glia.tint_amount, glia.tint_colour) = (1.0, Rgba::opaque(0, 200, 0));
+                (glia.pulse_amount, glia.pulse_speed, glia.flicker) = (0.5, 2.0, 0.25);
+            });
+            bench.glia(nodes[1], |glia| later(glia));
+            bench.frame();
+            assert_eq!(bench.problems(), []);
+            let dimming = dimming_of(&bench);
+            let pulse = dimming.pulse.map(|pulse| (pulse.amount, pulse.speed));
+            let blend = soft_of(&bench).blend;
+            (blend, fill_of(&bench), pulse, dimming.flicker)
+        };
+        let of_first = (
+            BlendMode::Add,
+            solid(0, 200, 0),
+            Some((0.5, 2.0)),
+            Some(0.25),
+        );
+        assert_eq!(shown(&|_| ()), of_first, "the later has none");
+        let both = shown(&|glia| {
+            glia.blend_mode = BlendMode::Screen;
+            (glia.tint_amount, glia.tint_colour) = (1.0, Rgba::opaque(0, 0, 200));
+            (glia.pulse_amount, glia.flicker) = (1.0, 0.75);
+        });
+        let of_second = (
+            BlendMode::Screen,
+            solid(0, 0, 200),
+            Some((1.0, 1.0)),
+            Some(0.75),
+        );
+        assert_eq!(both, of_second);
+        let held = shown(&|glia| {
+            for field in ["BlendMode", "TintAmount", "PulseAmount", "Flicker"] {
+                glia.set_in_synapse(field, true);
+            }
+        });
+        let none = (BlendMode::Normal, solid(200, 0, 0), None, None);
+        assert_eq!(held, none, "In Synapse it is the later's, also at 0");
     }
 
     #[test]

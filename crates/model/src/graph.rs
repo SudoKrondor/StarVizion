@@ -118,6 +118,10 @@ pub enum Section {
     Gradient,
     /// A Glia's EDGE FADE.
     EdgeFade,
+    /// A Glia's COLOUR TINT.
+    Tint,
+    /// A Glia's PULSE AND FLICKER.
+    Pulse,
     /// A device's AXES.
     Axes,
     /// A device's BUTTONS.

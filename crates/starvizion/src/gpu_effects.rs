@@ -8,6 +8,9 @@
 //! [`Inside`](starvizion_render::Part::Inside), over its fill and not over its outline. The edge fade and
 //! the blur are those of all the drawings that share them, after their inner glows.
 //!
+//! With a blend mode each Engram goes into a picture of its own first, with its shadow and all its effects, and
+//! that is mixed with what the window has by then. So it never mixes with what is behind the window.
+//!
 //! [`paint_picture`](crate::vizlet_windows::paint_picture) puts a [`Mark`] before each part of a drawing that
 //! has any; [`split`] finds them again among what egui made of the shapes. A window in which nothing has
 //! makes no picture and draws as if none of this were here.
@@ -18,6 +21,7 @@
     reason = "every OpenGL call is unsafe in glow; they are kept in this module (D70)"
 )]
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -27,7 +31,7 @@ use eframe::egui::{
 use eframe::egui_glow::{self, ShaderVersion};
 use eframe::glow::{self, HasContext as _, PixelPackData, PixelUnpackData};
 
-use starvizion_model::Rgba;
+use starvizion_model::{BlendMode, Rgba};
 
 use crate::vizlet_picture::{Glow, InnerGlow, SoftEffects};
 
@@ -37,13 +41,18 @@ pub enum Mark {
     /// Drawings that share these.
     Begin(SoftEffects),
     /// An Engram with glows, its silhouette first. Its light is as see-through as it is itself: `opacity`.
-    Silhouette { opacity: f32 },
+    Silhouette {
+        opacity: f32,
+    },
     /// The inside of the same Engram.
     Inside,
     /// The same Engram as it is drawn.
     Drawing,
     /// Drawings without any.
     End,
+    /// One Engram that is mixed with what is behind it, with its shadow, up to [`Mark::Blended`].
+    Blend(BlendMode),
+    Blended,
 }
 
 /// The shape that says what comes after it. `window` is all of the window.
@@ -60,8 +69,18 @@ pub fn mark(window: Rect, mark: Mark) -> Shape {
 #[derive(Debug)]
 pub struct Run<'a> {
     pub soft: Option<SoftEffects>,
+    /// The Engram it is a part of, if that is mixed with what is behind it.
+    pub blended: Option<Blended>,
     /// Back to front: with a glow each Engram by itself, else all of them as one.
     pub drawings: Vec<Drawing<'a>>,
+}
+
+/// An Engram that is mixed with what is behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Blended {
+    pub mode: BlendMode,
+    /// Which of the window's it is, from the back: its shadow and its drawing are two runs.
+    nth: usize,
 }
 
 /// What egui made of an Engram, or of several without a glow.
@@ -108,14 +127,26 @@ pub fn split(primitives: &[ClippedPrimitive]) -> Option<Vec<Run<'_>>> {
     let (first, _) = marks.first()?;
     let mut runs = vec![Run {
         soft: None,
+        blended: None,
         drawings: vec![Drawing::without_glows(&primitives[..*first])],
     }];
+    let mut blended = None;
+    let mut engrams = 0;
     let ends = marks.iter().skip(1).map(|(at, _)| *at);
     for (&(at, mark), end) in marks.iter().zip(ends.chain([primitives.len()])) {
         let part = &primitives[at + 1..end];
         let soft = match mark {
             Mark::Begin(soft) => Some(soft),
             Mark::End => None,
+            Mark::Blend(mode) => {
+                blended = Some(Blended { mode, nth: engrams });
+                engrams += 1;
+                None
+            }
+            Mark::Blended => {
+                blended = None;
+                None
+            }
             Mark::Silhouette { .. } | Mark::Inside | Mark::Drawing => {
                 let run = runs.last_mut().expect("there is one from the start");
                 put(&mut run.drawings, mark, part);
@@ -124,6 +155,7 @@ pub fn split(primitives: &[ClippedPrimitive]) -> Option<Vec<Run<'_>>> {
         };
         runs.push(Run {
             soft,
+            blended,
             drawings: vec![Drawing::without_glows(part)],
         });
     }
@@ -223,25 +255,20 @@ impl Effects {
         runs: &[Run],
         target: Option<&Target>,
     ) -> Result<(), String> {
-        let needs = runs.iter().filter_map(|run| run.soft);
-        let needs = needs.map(|soft| Needs::of(&soft)).reduce(Needs::and);
+        let needs = runs.iter().filter_map(Needs::of_run).reduce(Needs::and);
         let ready = needs.map_or(Ok(()), |needs| self.ready(painter.gl(), size, needs));
         let onto = target.map(|target| target.0.framebuffer);
         // SAFETY: the caller has this context current, as for every call in this module.
         unsafe { (painter.gl()).bind_framebuffer(glow::FRAMEBUFFER, onto) };
         if let Effects::Ready(effects) = self {
-            effects.onto = onto;
+            effects.onto.set(onto);
         }
-        for Run { soft, drawings } in runs {
-            match (&*self, soft) {
-                (Effects::Ready(effects), Some(soft)) => {
-                    effects.draw(painter, (drawings, *soft), pixels_per_point);
-                }
-                // WHY: a drawing without its effects beats none at all.
-                _ => {
-                    for drawing in drawings {
-                        painter.paint_primitives(size, pixels_per_point, drawing.shapes);
-                    }
+        match self {
+            Effects::Ready(effects) => effects.draw_all(painter, runs, pixels_per_point),
+            // WHY: a drawing without its effects beats none at all.
+            Effects::NotNeeded | Effects::Failed => {
+                for drawing in runs.iter().flat_map(|run| &run.drawings) {
+                    painter.paint_primitives(size, pixels_per_point, drawing.shapes);
                 }
             }
         }
@@ -351,6 +378,8 @@ pub struct Needs {
     edges: bool,
     /// For drawings with glows that fade or blur together after that.
     together: bool,
+    /// For an Engram that is mixed with what is behind it.
+    blend: bool,
 }
 
 impl Needs {
@@ -360,7 +389,19 @@ impl Needs {
             glows: soft.has_glows(),
             edges: soft.inner_glow.is_some() || soft.edge_fade.is_some(),
             together: soft.has_glows() && softened,
+            blend: soft.blend != BlendMode::Normal,
         }
+    }
+
+    /// `None` for one that is drawn without them.
+    fn of_run(run: &Run) -> Option<Needs> {
+        let blend = Needs {
+            blend: true,
+            ..Needs::default()
+        };
+        let soft = run.soft.as_ref().map(Needs::of);
+        let blend = run.blended.map(|_| blend);
+        soft.into_iter().chain(blend).reduce(Needs::and)
     }
 
     pub fn and(self, other: Needs) -> Needs {
@@ -368,6 +409,7 @@ impl Needs {
             glows: self.glows || other.glows,
             edges: self.edges || other.edges,
             together: self.together || other.together,
+            blend: self.blend || other.blend,
         }
     }
 }
@@ -502,8 +544,9 @@ pub struct GpuEffects {
     objects: Objects,
     size: [u32; 2],
     needs: Needs,
-    /// What the drawings go into in the end; `None` for the window.
-    onto: Option<glow::Framebuffer>,
+    /// What the drawings go into in the end; `None` for the window. An Engram that is mixed with what is behind it
+    /// goes into its own picture first.
+    onto: Cell<Option<glow::Framebuffer>>,
 }
 
 /// The glows of a run, each with how it is blurred.
@@ -573,6 +616,10 @@ struct Objects {
     // For what `Needs::together` says only.
     under: Option<glow::Program>,
     together: Option<Together>,
+    // For what `Needs::blend` says only.
+    glass: Option<glow::Program>,
+    /// An Engram with its shadow and its light before it is mixed with what is behind it.
+    alone: Option<Picture>,
 }
 
 impl GpuEffects {
@@ -588,7 +635,7 @@ impl GpuEffects {
             objects: Objects::default(),
             size,
             needs,
-            onto: None,
+            onto: Cell::new(None),
         };
         match effects.make() {
             Ok(()) => Ok(effects),
@@ -645,7 +692,107 @@ impl GpuEffects {
                 light_beneath: picture(gl, aligned)?,
             });
         }
+        if self.needs.blend {
+            objects.glass = Some(program(gl, GLASS)?);
+            objects.alone = Some(picture(gl, aligned)?);
+        }
         Ok(())
+    }
+
+    /// Draws `runs`, back to front, into the window, each with its effects. `scale` is how many pixels a point
+    /// has.
+    fn draw_all(&self, painter: &mut egui_glow::Painter, runs: &[Run], scale: f32) {
+        for runs in runs.chunk_by(|one, next| one.blended == next.blended) {
+            match runs[0].blended {
+                Some(blended) => self.draw_blended(painter, runs, blended.mode, scale),
+                None => self.draw_runs(painter, runs, scale),
+            }
+        }
+    }
+
+    fn draw_runs(&self, painter: &mut egui_glow::Painter, runs: &[Run], scale: f32) {
+        for Run { soft, drawings, .. } in runs {
+            if let Some(soft) = soft {
+                self.draw(painter, (drawings, *soft), scale);
+                continue;
+            }
+            for drawing in drawings {
+                painter.paint_primitives(self.size, scale, drawing.shapes);
+            }
+        }
+    }
+
+    /// Draws `runs`, all of one Engram, mixed as `mode` says with what is there.
+    fn draw_blended(
+        &self,
+        painter: &mut egui_glow::Painter,
+        runs: &[Run],
+        mode: BlendMode,
+        scale: f32,
+    ) {
+        let touched = runs.iter().filter_map(|run| self.touched(run, scale));
+        let Some(region) = touched.reduce(Region::with) else {
+            return;
+        };
+        let Some(alone) = &self.objects.alone else {
+            debug_assert!(false, "made without what a blend mode needs");
+            return;
+        };
+        self.clear(alone, region);
+        let window = self.onto.replace(Some(alone.framebuffer));
+        self.draw_runs(painter, runs, scale);
+        self.onto.set(window);
+        self.target_window(region);
+        self.mix(mode);
+        self.leave();
+    }
+
+    /// The part of the window `run` touches with its light and its blur; `None` if it is nothing.
+    fn touched(&self, run: &Run, scale: f32) -> Option<Region> {
+        let size = self.size.map(|side| side as i32);
+        let drawn = (run.drawings.iter()).filter_map(|drawing| drawing.drawn(size, scale));
+        let reach = run.soft.map_or(0, |soft| {
+            let blur = (soft.blur).map_or(0, |blur| Blur::of(blur.size * scale).reach);
+            blur.max(Lights::of(&soft, scale).reach())
+        });
+        Some(drawn.reduce(Region::with)?.grown(reach, size))
+    }
+
+    /// Mixes the Engram drawn alone with what the target has, both premultiplied. No colour gets above its alpha, so
+    /// what is behind the window gets no brighter.
+    fn mix(&self, mode: BlendMode) {
+        let Some(alone) = &self.objects.alone else {
+            return;
+        };
+        let pictures = [("picture", alone)];
+        let copy = |blend: fn(&glow::Context)| {
+            self.pass(self.objects.copy, &pictures, |gl, at| {
+                // SAFETY: as in `make`.
+                unsafe { gl.uniform_2_f32(at("limit").as_ref(), 1.0, 1.0) }
+                blend(gl);
+            });
+        };
+        match mode {
+            BlendMode::Normal => copy(blend_over),
+            BlendMode::Add => copy(blend_add),
+            BlendMode::Screen => copy(blend_screen),
+            // WHY: in two steps, as a window cannot be read while it is drawn into: what is there seen through the
+            // drawing as through a glass, then the drawing where there is nothing.
+            BlendMode::Multiply => {
+                self.pass(self.objects.glass, &pictures, |gl, _| blend_through(gl));
+                copy(blend_where_nothing_is);
+            }
+        }
+    }
+
+    /// Leaves the context as egui's painter expects it.
+    fn leave(&self) {
+        // WHY: an attribute array left bound would be egui's to trip over.
+        // SAFETY: as in `make`.
+        unsafe {
+            self.gl.bind_vertex_array(None);
+            self.gl.disable(glow::SCISSOR_TEST);
+        }
     }
 
     /// Draws `drawings`, back to front, into the window with the effects `soft`, over what is there. `scale` is
@@ -707,12 +854,7 @@ impl GpuEffects {
                 None => self.show(softened, region),
             }
         }
-        // WHY: an attribute array left bound would be egui's to trip over.
-        // SAFETY: as in `make`.
-        unsafe {
-            self.gl.bind_vertex_array(None);
-            self.gl.disable(glow::SCISSOR_TEST);
-        }
+        self.leave();
     }
 
     /// Draws the Engrams of `batch` onto `onto`, each with its light.
@@ -932,7 +1074,7 @@ impl GpuEffects {
         let [width, height] = self.objects.levels[0].drawing.size;
         // SAFETY: as in `make`.
         unsafe {
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, self.onto);
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, self.onto.get());
             self.gl.viewport(0, 0, width, height);
         }
         self.only(region);
@@ -1015,6 +1157,7 @@ impl GpuEffects {
                 [drawings, light, light_beneath]
             });
             let pictures = objects.edges.into_iter().chain(objects.unlit);
+            let pictures = pictures.chain(objects.alone);
             for picture in pictures.chain(together.into_iter().flatten()) {
                 gl.delete_framebuffer(picture.framebuffer);
                 gl.delete_texture(picture.texture);
@@ -1028,6 +1171,7 @@ impl GpuEffects {
                 objects.inner,
                 objects.fade,
                 objects.under,
+                objects.glass,
             ] {
                 program.inspect(|&program| gl.delete_program(program));
             }
@@ -1065,6 +1209,51 @@ fn blend_onto_what_is_there(gl: &glow::Context) {
             glow::ZERO,
             glow::ONE,
         );
+    }
+}
+
+/// Adds what is drawn next to what is there.
+fn blend_add(gl: &glow::Context) {
+    // SAFETY: as in `GpuEffects::make`.
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func(glow::ONE, glow::ONE);
+    }
+}
+
+/// Adds what is drawn next to what is there, the less of that the brighter it is.
+fn blend_screen(gl: &glow::Context) {
+    // SAFETY: as in `GpuEffects::make`.
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func_separate(
+            glow::ONE,
+            glow::ONE_MINUS_SRC_COLOR,
+            glow::ONE,
+            glow::ONE_MINUS_SRC_ALPHA,
+        );
+    }
+}
+
+/// Multiplies what is there by the colour drawn next. It stays as solid as it is.
+fn blend_through(gl: &glow::Context) {
+    // SAFETY: as in `GpuEffects::make`.
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func_separate(glow::ZERO, glow::SRC_COLOR, glow::ZERO, glow::ONE);
+    }
+}
+
+/// Puts what is drawn next under what is there.
+fn blend_where_nothing_is(gl: &glow::Context) {
+    // SAFETY: as in `GpuEffects::make`.
+    unsafe {
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func(glow::ONE_MINUS_DST_ALPHA, glow::ONE);
     }
 }
 
@@ -1185,6 +1374,16 @@ uniform vec2 limit;
 in vec2 uv;
 out vec4 colour;
 void main() { colour = texture(picture, min(uv, limit)); }";
+
+/// What is left of each colour behind the picture, seen through it: all of it where there is no picture.
+const GLASS: &str = "
+uniform sampler2D picture;
+in vec2 uv;
+out vec4 colour;
+void main() {
+    vec4 glass = texture(picture, uv);
+    colour = vec4(1.0 - glass.a + glass.rgb, 1.0);
+}";
 
 const BLUR: &str = "
 uniform sampler2D picture;
@@ -1459,6 +1658,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_engram_with_a_blend_mode_is_mixed_by_itself_with_its_own_shadow() {
+        let add = SoftEffects {
+            blend: BlendMode::Add,
+            shadow_blur: soft(3.0),
+            ..SoftEffects::NONE
+        };
+        let mut shaded = square(30.0, 40.0, ORANGE);
+        shaded.shadow = Some(starvizion_render::Shadow {
+            offset: vec2(5.0, 5.0),
+            color: Color32::BLACK,
+        });
+        let primitives = made_of(&picture_of(vec![shaded, square(60.0, 70.0, ORANGE)], add));
+        let runs = split(&primitives).unwrap();
+        let drawn = |run: &Run| {
+            run.drawings
+                .iter()
+                .any(|one| one.drawn([200, 200], 1.0).is_some())
+        };
+        let shown: Vec<_> = (runs.iter().filter(|run| drawn(run)))
+            .map(|run| (run.blended.unwrap(), run.soft.is_some()))
+            .collect();
+        let of = |nth| Blended {
+            mode: BlendMode::Add,
+            nth,
+        };
+        assert_eq!(shown, [(of(0), true), (of(0), false), (of(1), false)]);
+        let needs = runs.iter().filter_map(Needs::of_run).reduce(Needs::and);
+        assert!(needs.unwrap().blend);
+    }
+
+    #[test]
     fn engrams_whose_light_does_not_meet_are_lit_at_once_and_the_order_stays() {
         let glows = SoftEffects {
             glow: glow(8.0, None),
@@ -1605,16 +1835,7 @@ pub(crate) mod tests {
                     self.painter.paint_primitives(self.size, 1.0, &primitives);
                     return;
                 };
-                for Run { soft, drawings } in &runs {
-                    if let Some(soft) = *soft {
-                        effects.draw(&mut self.painter, (drawings, soft), 1.0);
-                        continue;
-                    }
-                    for drawing in drawings {
-                        self.painter
-                            .paint_primitives(self.size, 1.0, drawing.shapes);
-                    }
-                }
+                effects.draw_all(&mut self.painter, &runs, 1.0);
             }
 
             /// The colour at `x` right and `y` down.
@@ -2158,6 +2379,7 @@ pub(crate) mod tests {
                 edge_fade: soft(4.0),
                 blur: soft(2.0),
                 shadow_blur: None,
+                ..SoftEffects::NONE
             };
             let fade = SoftEffects {
                 edge_fade: soft(12.0),
@@ -2193,6 +2415,152 @@ pub(crate) mod tests {
             effects.destroy();
         }
 
+        fn blending(blend: BlendMode) -> SoftEffects {
+            SoftEffects {
+                blend,
+                ..SoftEffects::NONE
+            }
+        }
+
+        const MODES: [BlendMode; 3] = [BlendMode::Add, BlendMode::Screen, BlendMode::Multiply];
+
+        fn near(shown: [u8; 4], expected: [u8; 4]) -> bool {
+            (shown.iter().zip(expected)).all(|(shown, expected)| shown.abs_diff(expected) <= 2)
+        }
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn each_mode_mixes_with_what_is_behind_it_and_changes_nothing_where_that_is_nothing() {
+            let (mut screen, effects) = screen_for(&MODES.map(blending));
+            let behind = Color32::from_rgb(200, 100, 50);
+            let front = Color32::from_rgb(100, 200, 50);
+            let faint = Color32::from_rgba_unmultiplied(100, 200, 50, 128);
+            for (mode, solid, half) in [
+                (BlendMode::Add, [255, 255, 100, 255], [250, 200, 75, 255]),
+                (BlendMode::Screen, [222, 222, 90, 255], [211, 161, 70, 255]),
+                (BlendMode::Multiply, [78, 78, 10, 255], [139, 89, 30, 255]),
+            ] {
+                for (colour, expected) in [(front, solid), (faint, half)] {
+                    let layers = vec![square(50.0, 110.0, behind), square(80.0, 150.0, colour)];
+                    let mut picture = picture_of(layers, blending(mode));
+                    picture.soft[0].0 = 1..2;
+                    screen.draw(&effects, &picture);
+                    let mixed = screen.pixel(95, 95);
+                    assert!(near(mixed, expected), "{mode:?}: {mixed:?}");
+                    assert_eq!(screen.pixel(60, 60), [200, 100, 50, 255], "not on it");
+                    let alone = screen.pixel(130, 130);
+                    assert!(near(alone, colour.to_array()), "{mode:?}: {alone:?}");
+                    assert_eq!(screen.pixel(170, 170), NOTHING);
+                }
+            }
+            effects.destroy();
+        }
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn engrams_of_one_glia_light_each_other_up_and_nothing_is_brighter_than_it_is_solid() {
+            let (mut screen, effects) = screen_for(&MODES.map(blending));
+            let dim = Color32::from_rgb(100, 40, 0);
+            let three = || vec![square(50.0, 150.0, dim); 3];
+            screen.show_all(&effects, three(), blending(BlendMode::Add));
+            assert!(near(screen.pixel(100, 100), [255, 120, 0, 255]));
+            let faint = Color32::from_rgba_unmultiplied(255, 255, 255, 100);
+            for mode in MODES {
+                let layers = vec![square(50.0, 150.0, faint); 3];
+                screen.show_all(&effects, layers, blending(mode));
+                let [r, g, b, a] = screen.pixel(100, 100);
+                assert!(r.max(g).max(b) <= a.saturating_add(1), "{mode:?}");
+                assert!(a > 100, "{mode:?}: more solid than one");
+            }
+            effects.destroy();
+        }
+
+        #[test]
+        #[ignore = "needs a graphics card, which the build server has none of"]
+        fn an_engram_is_mixed_with_its_glow_and_its_blur_and_never_with_its_own_shadow() {
+            let glowing = SoftEffects {
+                glow: glow(12.0, Some(Rgba::opaque(0, 200, 0))),
+                blend: BlendMode::Add,
+                ..SoftEffects::NONE
+            };
+            let blurred = SoftEffects {
+                blur: soft(6.0),
+                edge_fade: soft(4.0),
+                shadow_blur: soft(6.0),
+                ..glowing
+            };
+            let multiply = blending(BlendMode::Multiply);
+            let (mut screen, effects) = screen_for(&[glowing, blurred, multiply]);
+            let red = Color32::from_rgb(200, 0, 0);
+            for soft in [glowing, blurred] {
+                let layers = vec![square(20.0, 180.0, red), square(80.0, 120.0, ORANGE)];
+                let mut picture = picture_of(layers, soft);
+                picture.soft[0].0 = 1..2;
+                screen.draw(&effects, &picture);
+                let lit = screen.pixel(76, 100);
+                assert!(lit[0] >= 200 && lit[1] > 60, "light added to red: {lit:?}");
+                assert!(near(screen.pixel(100, 100), [255, 0x70, 0, 255]));
+                assert!(near(screen.pixel(25, 25), [200, 0, 0, 255]), "far from it");
+            }
+
+            let mut shaded = square(50.0, 120.0, ORANGE);
+            shaded.shadow = Some(starvizion_render::Shadow {
+                offset: vec2(30.0, 30.0),
+                color: Color32::BLACK,
+            });
+            screen.show(&effects, shaded, multiply);
+            let on_its_shadow = screen.pixel(100, 100);
+            assert!(
+                near(on_its_shadow, [255, 0x70, 0, 255]),
+                "{on_its_shadow:?}"
+            );
+            assert_eq!(screen.pixel(140, 140), [0, 0, 0, 255], "the shadow");
+            effects.destroy();
+        }
+
+        #[test]
+        #[ignore = "measures how long the graphics card takes; run it with --release and --nocapture"]
+        fn what_blend_modes_cost() {
+            let glowing = |blend| SoftEffects {
+                glow: glow(8.0, None),
+                ..blending(blend)
+            };
+            let kinds = [
+                ("nothing", SoftEffects::NONE),
+                ("Add", blending(BlendMode::Add)),
+                ("Multiply", blending(BlendMode::Multiply)),
+                ("outer 8", glowing(BlendMode::Normal)),
+                ("outer 8, Add", glowing(BlendMode::Add)),
+            ];
+            for size in [[300, 300], [1920, 1080]] {
+                let mut screen = OffScreen::new(size);
+                let needs = kinds.iter().map(|(_, soft)| Needs::of(soft));
+                let gl = Arc::clone(screen.painter.gl());
+                let gpu = GpuEffects::new(gl, size, needs.reduce(Needs::and).unwrap()).unwrap();
+                let middle = pos2(size[0] as f32 / 2.0, size[1] as f32 / 2.0);
+                for (layout, count, radius) in [
+                    ("20 dots on each other", 20, 10.0),
+                    ("100 dots on each other", 100, 10.0),
+                    ("100 large ones on each other", 100, 140.0),
+                ] {
+                    for (name, soft) in kinds {
+                        let picture = picture_of(vec![dot(middle, radius, ORANGE); count], soft);
+                        let mut started = std::time::Instant::now();
+                        for frame in 0..40 {
+                            if frame == 10 {
+                                started = std::time::Instant::now();
+                            }
+                            screen.draw(&gpu, &picture);
+                            screen.pixel(0, 0);
+                        }
+                        let each = started.elapsed().as_secs_f64() * 1000.0 / 30.0;
+                        println!("{size:?}, {layout}, {name}: {each:.2} ms a frame");
+                    }
+                }
+                gpu.destroy();
+            }
+        }
+
         #[test]
         #[ignore = "measures how long the graphics card takes; run it with --release and --nocapture"]
         fn what_glows_cost() {
@@ -2215,6 +2583,7 @@ pub(crate) mod tests {
                         edge_fade: soft(8.0),
                         blur: soft(8.0),
                         shadow_blur: None,
+                        ..SoftEffects::NONE
                     },
                 ),
             ];

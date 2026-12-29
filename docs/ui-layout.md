@@ -55,7 +55,7 @@ editors have the same [StarCalc area](starcalc-expression-engine.md#starcalc-in-
   not saved and never change the Vizlet. The preview runs apart from the Vizlet's window, so `smooth()`, `rising()`, `spin()` and effects there
   are not disturbed, and it also works while the Vizlet is off. It runs only while its tab is in view, and counts in the evaluations
   of the bottom bar. *Since Refactor slice 18c, 2026-12-28 ([D70](DECISIONS.md#d70-glia-effects)),* it shows the Glia's glows, edge fade and
-  blurs as the window does.
+  blurs as the window does, and since slice 19 its blend mode where Engrams of the Synapse overlap.
 - **Under PREVIEW is STARCALC:** the whole Synapse as [one text](starcalc-expression-engine.md#starcalc-in-the-05-editors), with what each
   line gives beside it, the first thing wrong under it with its line, and the pieces at the right. Pieces are dragged in or double-clicked:
   CHOICES (the options of the list the cursor's line sets), SIGNALS, PLUGINS, VARIABLES, ENGRAM, KINESIS, GLIA, COPIES, VIZLET AND TIME,
@@ -512,7 +512,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
 
 ### A Glia's Node
 
-*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) the glow (slice 18a), the inner glow, the edge fade and the blurs (slice 18b).*
+*Built 2026-12-26 (Refactor slices 15a and 15b, [D70](DECISIONS.md#d70-glia-effects)), with Opacity and the drop shadow, and 2026-12-27 with the gradient (slices 17b and 17c) the glow (slice 18a), the inner glow, the edge fade and the blurs (slice 18b), and 2026-12-29 with the blend mode, the tint, the pulse and the flicker (slice 19).*
 
 *The names, percentages and order are Alan's of 2026-12-27 ([D89](DECISIONS.md#d89-outer-glow-and-inner-glow-one-side-each-0-to-100-and-the-order-of-the-glia)), built the same day (slice 18d).* The outer glow lights
 only the outside of a shape and the inner glow only the inside, and every Engram has its own two, words too ([D92](DECISIONS.md#d92-every-engram-has-its-own-glows-and-words-have-both); *built 2026-12-28, slice 18e*). A Line, and a shape that is only a stroke, has no inner glow. The tooltip of Fill alpha on the Engram says that at 0 the shape has no fill, so without an outline it has no glow. A Synapse's rows of the Glia have the order of the groups below.
@@ -520,7 +520,8 @@ only the outside of a shape and the inner glow only the inside, and every Engram
 - **Title bar:** its name and GLIA, in teal (the mockup's `#14514a`).
 - **Under the title:** its piece, a diamond, which goes into a Synapse's "drop a Glia here". Anywhere else it is refused, with a
   message that says where it goes; so is an Engram dropped on a Glia.
-- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Blend mode comes in slice 19.
+- **OPACITY AND BLENDING:** Opacity, as a percentage; 100% is solid. Under it Blend mode (*slice 19*), four buttons, two by two: Normal, Add, Screen and
+  Multiply. On a Synapse the row is called Blend mode and has a list that opens.
 - **OUTER GLOW** (*slice 18a, as GLOW*): Amount (0 to 100%; 0 is no glow), Colour and Size (px). Colour says "as Engram" until one is
   picked in its box, and the button "as Engram" goes back to that. On a Synapse the rows are called Outer glow, Outer glow colour and
   Outer glow size.
@@ -537,6 +538,10 @@ only the outside of a shape and the inner glow only the inside, and every Engram
   of the group hands all of it to the Synapse (*slice 17c*). On hover a stop says its number, which formulas name it by.
 - **EDGE FADE** (*slice 18b, its own group since 18d*): Amount (px; 0 is none). On a Synapse the row is called Edge fade, after the
   group GRADIENT.
+- **COLOUR TINT** (*slice 19*): Amount (0 to 100%; 0 is none) and, set in under it, Colour (a colour box, with its alpha). On a Synapse the
+  rows are called Tint amount and Tint colour.
+- **PULSE AND FLICKER** (*slice 19*): Pulse amount (0 to 100%; 0 is none), set in under it Pulse speed (0 to 10 per s), and Flicker (0 to
+  100%; 0 is none). The rows on a Synapse have the same names. The line under them warns that strong flicker and fast pulses can trigger seizures.
 - **An effect works by its value** (*slice 17a, [D88](DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse)*),
   and nothing is ever grey. Each In Synapse switch only gives the Synapse a row. A new Glia has nothing switched on. All groups
   start folded, and a folded one says "(in Synapse)" while a switch in it is on.

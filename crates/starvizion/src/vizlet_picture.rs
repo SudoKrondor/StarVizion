@@ -4,16 +4,16 @@
 //!
 //! Settings are in egui points, which are logical pixels (D33). Every shape and a gradient are
 //! drawn natively (Render slice 12), and so are a drop shadow and a Text's font, bold and italic
-//! (D55). A Glia's glows, blurs and edge fade are drawn by `gpu_effects.rs`, in the Vizlet's own window (D70) and off screen. What a Kinesis's effects do to it each frame
+//! (D55). A Glia's glows, blurs, edge fade and blend mode are drawn by `gpu_effects.rs`, in the Vizlet's own window (D70) and off screen. What a Kinesis's effects do to it each frame
 //! is `effects.rs`'s work.
 
 use std::ops::Range;
 
 use eframe::egui::{Align, Align2, Color32, Pos2, Rect, Vec2, pos2};
 use starvizion_model::{
-    CaptureBackground, EndCaps, Engram, EngramId, FIELD_GRID_SIZE, Gradient, GradientKind,
-    GridSize, GridStyle, Look, OutlineAlign, OutlineStyle, Point, Rgba, SettingValue, Shape,
-    SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
+    BlendMode, CaptureBackground, EndCaps, Engram, EngramId, FIELD_GRID_SIZE, Gradient,
+    GradientKind, GridSize, GridStyle, Look, OutlineAlign, OutlineStyle, Point, Rgba, SettingValue,
+    Shape, SynapseId, TextAlignment, TextGrowth, Vizlet, WindowSize,
 };
 use starvizion_render::{
     Caps, Dashes, Form, GradientStop, Grid, GridPattern, Layer, Letters, LineScroll, Motion,
@@ -21,7 +21,7 @@ use starvizion_render::{
 };
 
 use crate::custom_shape::{self, CustomShape};
-use crate::effects::{Drawing, Effects, Playing};
+use crate::effects::{Dimming, Drawing, Effects, Playing};
 use crate::placement::{Moved, Placement};
 
 /// The most sides, points or ticks a shape is drawn with.
@@ -54,7 +54,7 @@ pub struct Picture {
     pub layers: Vec<Layer>,
     /// Filled before the layers: transparent, or a capture window's solid colour.
     pub background: Color32,
-    /// The layers with a Kinesis's effects on.
+    /// The layers with a Kinesis's effects, a pulse or a flicker on.
     pub effects: Vec<Playing>,
     /// The runs of layers that share their soft effects, back to front; every other layer has none.
     pub soft: Vec<(Range<usize>, SoftEffects)>,
@@ -72,6 +72,9 @@ pub struct SoftEffects {
     pub blur: Option<Soft>,
     /// How blurred the drop shadow is.
     pub shadow_blur: Option<Soft>,
+    /// How each drawing mixes with what is behind it. With any but Normal each has its shadow, its fade and its
+    /// blur by itself too.
+    pub blend: BlendMode,
 }
 
 impl SoftEffects {
@@ -81,6 +84,7 @@ impl SoftEffects {
         edge_fade: None,
         blur: None,
         shadow_blur: None,
+        blend: BlendMode::Normal,
     };
 
     pub fn is_none(&self) -> bool {
@@ -107,6 +111,7 @@ impl SoftEffects {
             edge_fade: soft(self.edge_fade),
             blur: soft(self.blur),
             shadow_blur: soft(self.shadow_blur),
+            blend: self.blend,
         }
     }
 
@@ -115,10 +120,11 @@ impl SoftEffects {
         self.glow.is_some() || self.inner_glow.is_some()
     }
 
-    /// What the drawings have, painted without their shadows; `None` for nothing.
+    /// What the drawings have before they are blended, painted without their shadows; `None` for nothing.
     pub fn of_drawings(&self) -> Option<SoftEffects> {
         let of_drawings = SoftEffects {
             shadow_blur: None,
+            blend: BlendMode::Normal,
             ..*self
         };
         Some(of_drawings).filter(|effects| !effects.is_none())
@@ -131,6 +137,15 @@ impl SoftEffects {
             ..SoftEffects::NONE
         })
     }
+}
+
+/// The colour a Glia gives a drawing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tint {
+    /// Its alpha counts for nothing: it is in the amount.
+    pub colour: Rgba,
+    /// How far every colour goes towards it, above 0 to 1.
+    pub amount: f64,
 }
 
 /// A fade or a blur of a Glia.
@@ -189,6 +204,10 @@ pub struct DrawnEngram {
     pub soft: SoftEffects,
     /// The gradient of the Glia nearest the NeuroNode that has one; `None` for none (D88).
     pub gradient: Option<Gradient>,
+    /// The tint of the Glia nearest the NeuroNode that has one; `None` for none (D70, D88).
+    pub tint: Option<Tint>,
+    /// The pulse and the flicker, each of the Glia nearest the NeuroNode that has it.
+    pub dimming: Dimming,
     /// What a custom shape draws; `None` for any other shape, and for one whose formula is wrong.
     pub custom: Option<CustomShape>,
 }
@@ -207,6 +226,8 @@ impl DrawnEngram {
             shadow: None,
             soft: SoftEffects::NONE,
             gradient: None,
+            tint: None,
+            dimming: Dimming::NONE,
         }
     }
 }
@@ -226,11 +247,12 @@ pub fn picture<'a>(vizlet: &Vizlet, engrams: impl Iterator<Item = &'a DrawnEngra
         let Some(layer) = drawn_layer(drawn, half) else {
             continue;
         };
-        if !drawn.effects.is_none() {
+        if !drawn.effects.is_none() || !drawn.dimming.is_none() {
             effects.push(Playing {
                 layer: layers.len(),
                 drawing: Drawing { engram, nth },
                 effects: as_drawn(drawn),
+                dimming: drawn.dimming,
                 here: is_here(drawn),
                 window: half * 2.0,
             });
@@ -552,7 +574,8 @@ fn text_box(drawn: &DrawnEngram, x: f32, size: f32, window: f32) -> (f32, f32) {
 /// yet; `None` if it is not shown.
 fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
     let (engram, place) = (&drawn.engram, &drawn.place);
-    let (look, gradient) = (&engram.look, drawn.gradient.as_ref());
+    let look = &engram.look;
+    let over = (drawn.gradient.as_ref(), drawn.tint);
     // WHY: a drawing that leaves as it came is still drawn while it does (`effects.rs`).
     if !look.shown && !drawn.effects.leaves {
         return None;
@@ -601,9 +624,9 @@ fn layer(drawn: &DrawnEngram, pivot_at: Pos2, window: Vec2) -> Option<Layer> {
     };
     Some(Layer {
         primitive,
-        paint: paint(look.color, look.fill_alpha, gradient),
+        paint: paint(look.color, look.fill_alpha, over),
         filled: look.fill,
-        outline: look.outline.then(|| outline(look, gradient)),
+        outline: look.outline.then(|| outline(look, over)),
         opacity: to_f32(drawn.opacity),
         transform: None,
         shadow: drawn.shadow,
@@ -817,10 +840,10 @@ fn origin_for(place: &Placement, pivot_at: Pos2, bounds: Rect) -> Pos2 {
 }
 
 /// The outline of `look`, in `gradient` too unless it has a colour of its own (D88).
-fn outline(look: &Look, gradient: Option<&Gradient>) -> Outline {
+fn outline(look: &Look, (gradient, tint): (Option<&Gradient>, Option<Tint>)) -> Outline {
     let paint = match look.outline_color {
-        Some(color) => paint(color, look.outline_alpha, None),
-        None => paint(look.color, look.outline_alpha, gradient),
+        Some(color) => paint(color, look.outline_alpha, (None, tint)),
+        None => paint(look.color, look.outline_alpha, (gradient, tint)),
     };
     Outline {
         thickness: to_f32(look.outline_thickness),
@@ -839,10 +862,13 @@ fn outline(look: &Look, gradient: Option<&Gradient>) -> Outline {
     }
 }
 
-/// `color` with as much of `gradient` over it as its amount says, and `alpha` (0 to 1) on top of the
-/// alphas of both.
-fn paint(color: Rgba, alpha: f64, gradient: Option<&Gradient>) -> Paint {
-    let shown = |color: Rgba| color32(with_alpha(color, alpha));
+/// `color` with as much of `gradient` over it as its amount says, both in `tint`, and `alpha` (0 to 1) on top of
+/// the alphas of both.
+fn paint(color: Rgba, alpha: f64, (gradient, tint): (Option<&Gradient>, Option<Tint>)) -> Paint {
+    let shown = |color: Rgba| {
+        let color = tint.map_or(color, |tint| tinted(color, tint));
+        color32(with_alpha(color, alpha))
+    };
     let own = shown(color);
     let Some(gradient) = gradient else {
         return Paint::Solid(own);
@@ -861,6 +887,21 @@ fn paint(color: Rgba, alpha: f64, gradient: Option<&Gradient>) -> Paint {
             GradientKind::Radial => Spread::Radial,
         },
     })
+}
+
+/// `color` as far towards that of `tint` as its amount says, as see-through as it was.
+fn tinted(color: Rgba, Tint { colour, amount }: Tint) -> Rgba {
+    let mixed = |own: u8, tint: u8| {
+        let (own, tint) = (f64::from(own), f64::from(tint));
+        // WHY: the cast cannot lose anything: between two channels, rounded.
+        (own + (tint - own) * amount).round() as u8
+    };
+    Rgba {
+        r: mixed(color.r, colour.r),
+        g: mixed(color.g, colour.g),
+        b: mixed(color.b, colour.b),
+        a: color.a,
+    }
 }
 
 /// A number setting: an angle within one turn either way, so an ever-growing one keeps its
@@ -1793,6 +1834,38 @@ mod tests {
     }
 
     #[test]
+    fn a_tint_moves_every_colour_and_leaves_how_see_through_it_is() {
+        let tint = |amount| {
+            Some(Tint {
+                colour: Rgba::opaque(0, 0, 200),
+                amount,
+            })
+        };
+        let red = Rgba {
+            a: 128,
+            ..Rgba::opaque(200, 0, 0)
+        };
+        let half = Paint::Solid(Color32::from_rgba_unmultiplied(100, 0, 100, 128));
+        assert_eq!(paint(red, 1.0, (None, tint(0.5))), half);
+
+        let mut gradient = Gradient::new();
+        gradient.amount = 1.0;
+        let Paint::Gradient(shown) = paint(red, 1.0, (Some(&gradient), tint(1.0))) else {
+            panic!("not a gradient");
+        };
+        let blue = Color32::from_rgb(0, 0, 200);
+        assert!(shown.stops.iter().all(|stop| stop.color == blue));
+
+        let mut look = Look::solid(Rgba::WHITE);
+        look.outline_color = Some(Rgba::opaque(200, 0, 0));
+        let of_outline = |tint| outline(&look, (Some(&gradient), tint)).paint;
+        let purple = Paint::Solid(Color32::from_rgb(100, 0, 100));
+        assert_eq!(of_outline(tint(0.5)), purple, "one of its own colour too");
+        let own = Paint::Solid(Color32::from_rgb(200, 0, 0));
+        assert_eq!(of_outline(None), own);
+    }
+
+    #[test]
     fn a_gradient_is_mixed_into_the_own_colour_by_its_amount_and_fill_alpha_goes_on_top() {
         let mut gradient = Gradient::new();
         gradient.amount = 1.0;
@@ -1807,7 +1880,8 @@ mod tests {
             .colour_mut(starvizion_model::StopAt::Middle(1))
             .unwrap() = Rgba::WHITE;
         let colours = |gradient: &Gradient, alpha| -> Vec<(f32, Color32)> {
-            let Paint::Gradient(gradient) = paint(Rgba::BLACK, alpha, Some(gradient)) else {
+            let Paint::Gradient(gradient) = paint(Rgba::BLACK, alpha, (Some(gradient), None))
+            else {
                 panic!("not a gradient");
             };
             let stops = gradient.stops.iter();

@@ -24,13 +24,13 @@ use eframe::egui::{
 };
 
 use crate::own_window::{OwnWindowsLink, Wanted};
-use starvizion_model::{Library, Vizlet, VizletId, WindowPosition};
+use starvizion_model::{BlendMode, Library, Vizlet, VizletId, WindowPosition};
 use starvizion_render::{Face, Layer, Part, TextFont};
 
 use crate::fonts::{self, SystemFonts};
 use crate::gpu_effects::{self, Mark};
 use crate::runtime::Runtime;
-use crate::vizlet_picture::Picture;
+use crate::vizlet_picture::{Picture, SoftEffects};
 
 /// What the pilot did in a Vizlet's window, for the main window to carry out.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -388,38 +388,59 @@ pub(crate) fn paint_picture(
             draw(Part::Whole);
             continue;
         };
-        // WHY: every shadow is under every glow and every drawing (D70).
-        for (part, soft) in [
-            (Part::Shadow, soft.of_shadows()),
-            (Part::Drawing, soft.of_drawings()),
-        ] {
-            let Some(soft) = soft else {
-                draw(part);
-                continue;
-            };
-            let mark = |mark| painter.add(gpu_effects::mark(whole_window, mark));
-            mark(Mark::Begin(soft));
-            if soft.has_glows() {
-                for layer in layers {
-                    let opacity = layer.shown_opacity().clamp(0.0, 1.0);
-                    mark(Mark::Silhouette { opacity });
-                    if soft.glow.is_some() {
-                        paint(layer, Part::Silhouette);
-                    }
-                    if soft.inner_glow.is_some() {
-                        mark(Mark::Inside);
-                        paint(layer, Part::Inside);
-                    }
-                    mark(Mark::Drawing);
-                    paint(layer, part);
-                }
-            } else {
-                draw(part);
-            }
-            mark(Mark::End);
+        let mark = |mark| {
+            painter.add(gpu_effects::mark(whole_window, mark));
+        };
+        if soft.blend == BlendMode::Normal {
+            paint_soft((soft, layers), &mark, &paint);
+            continue;
+        }
+        // WHY: each by itself, so those on each other are mixed too (Refactor 19, D70).
+        for layer in layers {
+            mark(Mark::Blend(soft.blend));
+            paint_soft((soft, std::slice::from_ref(layer)), &mark, &paint);
+            mark(Mark::Blended);
         }
     }
     lines_go_by.get()
+}
+
+/// Draws `layers`, which share the effects `soft`, with `paint`, and a `mark` before each part that has any.
+fn paint_soft(
+    (soft, layers): (SoftEffects, &[Layer]),
+    mark: &dyn Fn(Mark),
+    paint: &dyn Fn(&Layer, Part),
+) {
+    // WHY: every shadow is under every glow and every drawing (D70).
+    for (part, soft) in [
+        (Part::Shadow, soft.of_shadows()),
+        (Part::Drawing, soft.of_drawings()),
+    ] {
+        let draw = || layers.iter().for_each(|layer| paint(layer, part));
+        let Some(soft) = soft else {
+            draw();
+            continue;
+        };
+        mark(Mark::Begin(soft));
+        if soft.has_glows() {
+            for layer in layers {
+                let opacity = layer.shown_opacity().clamp(0.0, 1.0);
+                mark(Mark::Silhouette { opacity });
+                if soft.glow.is_some() {
+                    paint(layer, Part::Silhouette);
+                }
+                if soft.inner_glow.is_some() {
+                    mark(Mark::Inside);
+                    paint(layer, Part::Inside);
+                }
+                mark(Mark::Drawing);
+                paint(layer, part);
+            }
+        } else {
+            draw();
+        }
+        mark(Mark::End);
+    }
 }
 
 fn menu(ui: &mut Ui, shared: &Shared, locked: bool) {
@@ -489,7 +510,7 @@ mod tests {
 
     #[test]
     fn a_blurred_shadow_is_drawn_apart_from_its_drawing_and_before_it() {
-        use crate::vizlet_picture::{Soft, SoftEffects, of_engram, shadow};
+        use crate::vizlet_picture::{Soft, of_engram, shadow};
         use starvizion_model::{Engram, Look, Preset, Rgba, SynapseId};
 
         let look = Look::solid(Rgba::WHITE);

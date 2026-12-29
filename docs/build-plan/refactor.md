@@ -273,6 +273,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/runtime.rs`, `synapse_step.rs`, `vizlet_picture.rs` | `Runtime::preview_window`; `copies`: which copy is which button's; `boxed`: the box around a drawing, also a hidden one | 40b |
 | `crates/starcalc/src/functions.rs`, `compile.rs`, `evaluate.rs` | `spin()`, with an angle for each call in `Memory`, and `deadzone()` | 22c |
 | `crates/starvizion/src/synapse_starcalc.rs` | `help`: a sentence on hover for a function whose name does not say enough | 22c |
+| `crates/model/src/glia.rs`, `database/upgrades/0030__glia_blend_tint_pulse.sql` | `BlendMode`; `Glia::blend_mode`, `tint_amount`, `tint_colour`, `pulse_amount`, `pulse_speed`, `flicker`; `FIELD_BLEND_MODE` and the five others; `Section::Tint`, `Section::Pulse` | 19 |
+| `crates/starvizion/src/gpu_effects.rs`, `vizlet_windows.rs` | `Mark::Blend`, `Blended`: an Engram that is mixed with what is behind it; `draw_blended`, `mix`; `paint_soft` | 19 |
+| `crates/starvizion/src/vizlet_picture.rs`, `effects.rs`, `synapse_step.rs` | `SoftEffects::blend`; `Tint`, `DrawnEngram::tint`; `Dimming`, `Pulse`, played by `Player`; `glia_tint`, `glia_dimming` | 19 |
 
 ## Open questions
 
@@ -332,6 +335,41 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 19 built, and with it all of Glia but 17d. Krondor approved the sources and four picks. fmt, clippy and all tests pass, and so do the tests that need a graphics
+  card on Krondor's Linux machine. **Nobody has looked at it on a screen,** and none of it has run on Windows.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0030__glia_blend_tint_pulse.sql`), and an older build cannot open it after that.
+  - Decided: "How the blend mode, the tint, the pulse and the flicker are built" under [D70](../DECISIONS.md#d70-glia-effects), **(ours)** for Alan to change, with the known limits.
+    `ui-layout.md` and `vizlet-and-node-system.md` follow it. No new dependency; `starvizion-provider-api` is not changed.
+  - "Done when", by tests: each alone, driven and in a chain, and that nothing ticks without a pulse or a flicker (`runtime.rs`); the pulse and the flicker over time (`effects.rs`); the
+    tint on a fill, a gradient and an outline (`vizlet_picture.rs`); the node's boxes and the Synapse's rows (`glia_node.rs`); a formula with a mode's name (`synapse_check.rs`); Undo (`app.rs`);
+    the upgrade (`tests/database.rs`). By pixel tests (`gpu_effects.rs`): each mode over a colour and over nothing, solid and see-through; overlapping copies; Add with a glow, a blur and an
+    edge fade; Multiply with its own shadow.
+  - **Not covered by a test:** a tinted glow "as Engram" and a tinted word by their pixels, and a blend mode in the preview and on a card.
+  - "Must keep working": the pixel tests of slices 18a to 18e and of the preview pass unchanged. A picture without soft effects is drawn as before.
+  - **Found and fixed while building:** four buttons side by side made the Glia's node wider, so that its switches lay under the Synapse beside it. They are two by two, as in the mockup.
+  - **Tests changed,** none removed: `a_glias_rows_are_in_the_order_of_its_groups_the_edge_fade_after_the_gradient` is now `…_the_flicker_last`, as there are groups after it;
+    `a_new_glia_opens_with_every_group_folded` has the two new groups; `BEFORE_GRADIENT` also takes back 0030, and the test that uses it resets the new values.
+  - **What it costs** on that machine (RTX 3090), a release build, no game running, one frame at 300 × 300 (`what_blend_modes_cost`, `#[ignore]`d). Multiply costs what Add does, and
+    1920 × 1080 about the same:
+
+    | | No effects | Add | Outer glow, 8 px | Outer glow and Add |
+    |---|---|---|---|---|
+    | 20 dots on each other | 0.18 | 0.78 | 1.4 | 1.5 |
+    | 100 dots on each other | 0.20 | 2.9 | 6.1 | 6.1 |
+    | 100 large ones on each other | 0.26 | 3.1 | 6.9 | 6.9 |
+
+  - **The trial stays:** `trials/effects` was to go now, but Alan's cost with Elite Dangerous running is still to be measured.
+  - **For later slices:** a new list on a Glia needs its options in `list_options` (`engram.rs`), and more than two show as a list that opens on a Synapse's row. 17d changes the
+    gradient, which the tint goes over (`paint` in `vizlet_picture.rs`).
+  - **Next is 41,** in round 13a.
+  - **To check by hand,** in all the ways to play: over a game, click-through, in OBS, and in the headset. **On Linux (Krondor): not checked yet. On Windows (Alan): not checked yet.**
+    - Add, Screen and Multiply on an Engram over another one, and over nothing with the game behind: no box, and no glare.
+    - Copies that overlap with Add, with a glow too, and whether the game stays smooth.
+    - A tint over a gradient, over words with emoji, and with a glow "as Engram".
+    - A pulse, its speed on an axis, and a light flicker. The Vizlet is idle again when both are at 0.
+    - A button on Blend mode, and its two lists. The Glia's node, Selected Node and a narrow Synapse.
+    - The card in LIBRARY of a Vizlet that pulses.
 
 - 2026-12-29, slice 22c built, as its approved plan says. fmt, clippy and all tests pass. **Nobody has used it in the app yet:** it ran only in tests.
   - Decided: [D93](../DECISIONS.md#d93-spin-adds-up-over-time), with Krondor's answer that full stick stays full with `deadzone()`, and what is **(ours)**.
@@ -2008,7 +2046,7 @@ Hand-off notes, newest first:
 - 2026-12-24, slice 16 built, to be checked in every way to play. The report, with the table to fill in, is
   [glow-blur-trial.md](../glow-blur-trial.md); the program is `trials/effects`, with a README on how to run it.
   - Decided (Krondor, approving the plan): the trial is on this branch as a Cargo project of its own, which the app's build
-    and CI leave out, and it is deleted once slices 18 and 19 are built. The report stays.
+    and CI leave out, and it is deleted once slices 18 and 19 are built (*since slice 19:* once Alan has measured the cost too). The report stays.
   - Found on Linux (RTX 3090): every effect and blend mode can be drawn see-through, and all pixel checks pass. On
     Windows it works over Elite Dangerous in borderless, click-through included, in VR and in OBS (Alan, 2026-12-24). The costs on Alan's computer, and Linux over a game are still open.
   - For slice 18: the mockup's edge fade makes thin lines and text disappear, so the trial does it another way; a glow is
@@ -2423,7 +2461,7 @@ Slice 18 was split in three with Krondor, 2026-12-27.*
 - **A chain.** A Glia on Synapse 2 works on the drawing of Synapse 1 as one picture (plan 1.4, **(ours)**). Whether its glows go to each Engram in that drawing is not said.
 **Depends on:** 18d.
 
-#### 19. Blend modes, tint, pulse and flicker: **next**
+#### 19. Blend modes, tint, pulse and flicker: **built** 2026-12-29, to be checked by hand
 
 *Built to the rule of [D88](../DECISIONS.md#d88-a-nodes-settings-always-apply-and-in-synapse-hands-them-to-the-synapse): each works by its value; Blend mode starts at Normal.*
 
@@ -2881,7 +2919,7 @@ No new dependency, no change to `starvizion-provider-api`.
 2. **W and H** are grey in this view, which has the Vizlet's own size.
 3. **The middle of a dragged button stops at the window's edge.** The boxes in BUTTONS go further.
 
-#### 41. One drop zone on the Synapse, and Copies that fold: todo
+#### 41. One drop zone on the Synapse, and Copies that fold: **next**
 
 *Asked for by Alan, 2026-12-29 ([D102](../DECISIONS.md#d102-the-synapse-node-one-drop-zone-and-copies-that-fold)), and Krondor agrees. Its place is **(ours)**. Both are small and on the same node, so they are one slice.*
 

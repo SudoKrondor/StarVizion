@@ -3760,6 +3760,34 @@ mod tests {
     }
 
     #[test]
+    fn a_glias_blend_mode_tint_pulse_and_flicker_are_undone_and_redone() {
+        let mut bench = Bench::new("undo-glia-blend");
+        let id = bench.vizlet();
+        bench.click("+ Glia");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let glia = |bench: &Bench| {
+            let whole = bench.app.library.whole_vizlet(id).unwrap();
+            whole.glias[0].clone()
+        };
+        let before = glia(&bench);
+        let mut after = before.clone();
+        after.set_in_synapse("BlendMode", true);
+        after.blend_mode = starvizion_model::BlendMode::Screen;
+        (after.tint_amount, after.tint_colour) = (0.5, Rgba::opaque(0, 0, 0xFF));
+        (after.pulse_amount, after.pulse_speed, after.flicker) = (0.6, 2.0, 0.1);
+        bench.app.gestures.single();
+        bench.app.library.insert_glia(after.clone());
+        bench
+            .app
+            .library_changed(vec![Item::Glia(after.clone())], By::User);
+        bench.frame(Vec::new());
+        bench.app.go(Way::Undo);
+        assert_eq!(glia(&bench), before);
+        bench.app.go(Way::Redo);
+        assert_eq!(glia(&bench), after);
+    }
+
+    #[test]
     fn a_glia_saved_to_the_library_is_there_after_a_restart() {
         let mut bench = Bench::new("library-glia");
         let id = bench.vizlet();

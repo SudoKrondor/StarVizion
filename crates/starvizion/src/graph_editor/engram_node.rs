@@ -178,6 +178,8 @@ pub fn title(section: Section) -> &'static str {
         Section::Blur => "BLUR",
         Section::Gradient => "GRADIENT",
         Section::EdgeFade => "EDGE FADE",
+        Section::Tint => "COLOUR TINT",
+        Section::Pulse => "PULSE AND FLICKER",
         Section::Axes => "AXES",
         Section::Buttons => "BUTTONS",
         Section::DeviceInfo => "DEVICE INFO",

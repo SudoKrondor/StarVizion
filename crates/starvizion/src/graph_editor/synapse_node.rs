@@ -18,7 +18,7 @@ use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
     Endpoint, FIELD_CANVAS, FIELD_POSITION_X, FIELD_POSITION_Y, FIELD_ROTATION, FIELD_SHADOW_X,
     FIELD_SHADOW_Y, GradientProperty, Graph, Item, Library, NodeId, PinId, Rgba, RowsView, Section,
-    SignalKind, Units, ValueType,
+    SignalKind, Units, ValueType, list_options,
 };
 
 use super::engram_node::section_id;
@@ -1021,7 +1021,15 @@ impl Viewer<'_> {
                 let id = self.row_id("row_option", model, &row.field);
                 let picked = match of {
                     NodeOf::Kinesis => kinesis_rows::side_buttons(ui, id, now),
-                    NodeOf::Glia => glia_rows::type_buttons(ui, id, now),
+                    NodeOf::Glia => {
+                        let options = list_options(&row.field).unwrap_or_default();
+                        // WHY: the four blend modes side by side would push "only here" off a narrow row.
+                        if options.len() > 2 {
+                            option_list(ui, id, options, now)
+                        } else {
+                            glia_rows::option_buttons(ui, id, options, now)
+                        }
+                    }
                 };
                 picked.map(NodeValue::Option)
             }
@@ -1210,18 +1218,29 @@ fn button_value_box(ui: &mut Ui, id: Id, row: &PropertyRow, value: NodeValue) ->
             changed.then_some(NodeValue::Colour(colour))
         }
         NodeValue::Option(now) => {
-            let mut picked = now;
-            egui::ComboBox::from_id_salt(id)
-                .selected_text(now)
-                .width(PICK_WIDTH)
-                .show_ui(ui, |ui| {
-                    for &option in row.list.map_or(&[][..], |list| list.options) {
-                        ui.selectable_value(&mut picked, option, option);
-                    }
-                });
-            (picked != now).then_some(NodeValue::Option(picked))
+            let options = row.list.map_or(&[][..], |list| list.options);
+            option_list(ui, id, options, now).map(NodeValue::Option)
         }
     }
+}
+
+/// A list of `options` that opens, showing the one it is `now`. Returns another one picked.
+fn option_list(
+    ui: &mut Ui,
+    id: Id,
+    options: &[&'static str],
+    now: &'static str,
+) -> Option<&'static str> {
+    let mut picked = now;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(now)
+        .width(PICK_WIDTH)
+        .show_ui(ui, |ui| {
+            for &option in options {
+                ui.selectable_value(&mut picked, option, option);
+            }
+        });
+    (picked != now).then_some(picked)
 }
 
 /// What one of a button's two values says when hovered; `set` is `None` while it follows the node.

@@ -118,7 +118,8 @@ fn measured(window: WindowSize, most_enlarged: f32) -> (Vec2, f32, [usize; 2]) {
 
 /// `picture` with every drawing there as it settles, and those on their way out gone.
 ///
-/// WHY: a still of a drawing half arrived, or caught mid-wave, says less than one of all of it.
+/// WHY: a still of a drawing half arrived, or caught mid-wave or at the faintest of a pulse, says less than one of
+/// all of it.
 pub fn settled(picture: &Picture) -> Picture {
     let mut picture = picture.clone();
     for layer in &mut picture.layers {
@@ -431,6 +432,7 @@ mod tests {
                         nth: 0,
                     },
                     effects: crate::effects::Effects::NONE,
+                    dimming: crate::effects::Dimming::NONE,
                     here,
                     window: Vec2::new(200.0, 100.0),
                 }],
@@ -443,6 +445,27 @@ mod tests {
         };
         assert_eq!(pixel(&still_of(true), 132, 66), Color32::RED);
         assert_eq!(pixel(&still_of(false), 132, 66), Color32::TRANSPARENT);
+    }
+
+    #[test]
+    fn a_drawing_that_pulses_or_flickers_is_wholly_there_on_a_still() {
+        let mut picture = Picture {
+            layers: vec![circle(30.0, Color32::RED)],
+            background: Color32::TRANSPARENT,
+            effects: Vec::new(),
+            soft: Vec::new(),
+        };
+        // As it is at the faintest.
+        picture.layers[0].motion.fade = 0.0;
+        let window = WindowSize::new(200.0, 100.0).unwrap();
+        let context = egui::Context::default();
+        let still = draw(
+            &context,
+            &SystemFonts::none(),
+            &picture,
+            (window, MOST_ENLARGED),
+        );
+        assert_eq!(pixel(&still, 132, 66), Color32::RED);
     }
 
     #[test]

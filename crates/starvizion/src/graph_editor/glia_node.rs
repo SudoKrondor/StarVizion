@@ -509,6 +509,81 @@ mod tests {
         }
     }
 
+    /// A Glia with only `sections` open.
+    fn with_open(sections: &[Section]) -> Plugged {
+        let mut plugged = Plugged::new();
+        let graph = &mut plugged.bench.document.vizlet.graph;
+        for section in [Section::OuterGlow, Section::Blending, Section::Shadow] {
+            graph.toggle_section(plugged.first, section).unwrap();
+        }
+        for section in sections {
+            graph.toggle_section(plugged.first, *section).unwrap();
+        }
+        for _ in 0..4 {
+            plugged.bench.frame(Vec::new());
+        }
+        plugged
+    }
+
+    #[test]
+    fn a_blend_mode_is_clicked_on_the_node_and_a_button_on_its_row_switches_between_two() {
+        let mut plugged = with_open(&[Section::Blending]);
+        let first = plugged.first;
+        let glia = plugged.glia(first);
+        let modes = ids::number(&glia, Place::Node, "BlendMode");
+        for mode in ["Multiply", "Add", "Normal"] {
+            plugged.click(modes.with(mode));
+            assert_eq!(plugged.glia(first).option("BlendMode"), Some(mode));
+        }
+        plugged.click(ids::switch(&glia, Place::Node, "BlendMode"));
+        let row = plugged.row("BlendMode").unwrap();
+        assert_eq!(row.label, "Blend mode");
+        assert_eq!(row.on_node.unwrap().value, NodeValue::Option("Normal"));
+
+        let stick = plugged.bench.stick_node();
+        let one = std::num::NonZeroU16::MIN;
+        let from = Endpoint {
+            node: stick,
+            port: Port::Signal(starvizion_model::SignalKind::Button, one),
+        };
+        let graph = &mut plugged.bench.document.vizlet.graph;
+        let on = (plugged.synapse, "BlendMode");
+        synapse_rows::plug_row(graph, &mut plugged.bench.library, on, from, "Fire").unwrap();
+        plugged.bench.frame(Vec::new());
+        let formula = plugged.row("BlendMode").unwrap().formula;
+        assert_eq!(formula.as_deref(), Some("Fire ? Add : Normal"));
+    }
+
+    #[test]
+    fn the_tint_the_pulse_and_the_flicker_are_typed_on_the_node_and_have_rows() {
+        for (section, field, typed, value, label) in [
+            (Section::Tint, "TintAmount", "40", 0.4, "Tint amount"),
+            (Section::Pulse, "PulseAmount", "150", 1.0, "Pulse amount"),
+            (Section::Pulse, "PulseSpeed", "2.5", 2.5, "Pulse speed"),
+            (Section::Pulse, "Flicker", "30", 0.3, "Flicker"),
+        ] {
+            let mut plugged = with_open(&[section]);
+            let first = plugged.first;
+            let glia = plugged.glia(first);
+            plugged.click(ids::number(&glia, Place::Node, field));
+            plugged.bench.type_text(typed);
+            plugged.bench.press(Key::Enter);
+            plugged.bench.frame(Vec::new());
+            assert_eq!(plugged.glia(first).value(field), Some(value), "{field}");
+            plugged.click(ids::switch(&glia, Place::Node, field));
+            let row = plugged.row(field).unwrap();
+            assert_eq!(row.label, label);
+            assert_eq!(row.on_node.unwrap().value, NodeValue::Number(value));
+        }
+        let mut plugged = with_open(&[Section::Tint]);
+        let glia = plugged.glia(plugged.first);
+        plugged.click(ids::switch(&glia, Place::Node, "TintColour"));
+        let row = plugged.row("TintColour").unwrap();
+        assert_eq!(row.label, "Tint colour");
+        let colour = NodeValue::Colour(glia.tint_colour);
+        assert_eq!(row.on_node.unwrap().value, colour);
+    }
+
     /// A bench with the first Glia's GRADIENT open and nothing else on it.
     fn with_the_bar() -> Plugged {
         let mut plugged = Plugged::new();

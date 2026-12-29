@@ -100,7 +100,7 @@ fn work(to_do: &Receiver<Message>, fonts: &SystemFonts, link: &OffScreenLink) {
                     failed = true;
                     tracing::warn!(
                         %error,
-                        "previews and cards cannot show the glows and blurs of Glias"
+                        "previews and cards cannot show the glows, blurs and blend modes of Glias"
                     );
                 })
                 .ok(),
@@ -252,6 +252,7 @@ pub(crate) mod tests {
             edge_fade: soft(2.0),
             blur: soft(2.0),
             shadow_blur: None,
+            ..SoftEffects::NONE
         };
         let orange = Color32::from_rgb(0xFF, 0x70, 0);
         picture_of(vec![square(50.0, 150.0, orange)], effects)

@@ -132,6 +132,10 @@ const UPGRADES: &[Upgrade] = &[
         name: "0029__window_outline",
         sql: include_str!("upgrades/0029__window_outline.sql"),
     },
+    Upgrade {
+        name: "0030__glia_blend_tint_pulse",
+        sql: include_str!("upgrades/0030__glia_blend_tint_pulse.sql"),
+    },
 ];
 
 /// What the name of every copy starts with.

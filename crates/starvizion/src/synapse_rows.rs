@@ -3093,7 +3093,7 @@ mod tests {
     }
 
     #[test]
-    fn a_glias_rows_are_in_the_order_of_its_groups_the_edge_fade_after_the_gradient() {
+    fn a_glias_rows_are_in_the_order_of_its_groups_the_flicker_last() {
         let circle = engram("Circle", "Circle");
         let mut glia = Glia::new("Look");
         for name in starvizion_model::glia_properties() {
@@ -3107,8 +3107,8 @@ mod tests {
             .map(starvizion_model::GliaProperty::name)
             .collect();
         assert_eq!(of_glia, expected);
-        assert_eq!((of_glia[0], of_glia[1]), ("Opacity", "OuterGlow"));
-        assert_eq!(of_glia.last(), Some(&"EdgeFade"));
+        assert_eq!(of_glia[..3], ["Opacity", "BlendMode", "OuterGlow"]);
+        assert_eq!(of_glia.last(), Some(&"Flicker"));
     }
 
     #[test]

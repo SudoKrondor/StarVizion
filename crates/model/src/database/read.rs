@@ -716,7 +716,8 @@ impl Place<'_> {
         let columns = "SELECT opacity, shadow_alpha, shadow_x, shadow_y, shadow_colour, \
                        gradient_amount, gradient_kind, gradient_angle, gradient_start, \
                        gradient_end, outer_glow, outer_glow_colour, outer_glow_size, edge_fade, inner_glow, \
-                       inner_glow_colour, inner_glow_size, shadow_blur, blur FROM glias";
+                       inner_glow_colour, inner_glow_size, shadow_blur, blur, blend_mode, \
+                       tint_amount, tint_colour, pulse_amount, pulse_speed, flicker FROM glias";
         let mut glia = self.one(columns, "node", |row| {
             Ok(Glia {
                 id,
@@ -735,6 +736,12 @@ impl Place<'_> {
                 inner_glow_size: row.get(16)?,
                 shadow_blur: row.get(17)?,
                 blur: row.get(18)?,
+                blend_mode: word(row, 19)?,
+                tint_amount: row.get(20)?,
+                tint_colour: colour(row, 21)?,
+                pulse_amount: row.get(22)?,
+                pulse_speed: row.get(23)?,
+                flicker: row.get(24)?,
                 gradient: Gradient {
                     amount: row.get(5)?,
                     kind: word(row, 6)?,

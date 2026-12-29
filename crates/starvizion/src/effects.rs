@@ -18,8 +18,12 @@
 //!   history scrolls. Other words start again. A letter not there yet keeps its place, so the words
 //!   never jump.
 //! - Once they have arrived nothing is drawn again, unless a Wave, a Shake or a long line moves.
+//! - A Glia's pulse and flicker are played here too, as they go on by themselves ([`Dimming`], D70): they make the
+//!   drawing more see-through, with its light and its shadow. A pulse starts with the drawing wholly there.
 //! - In a chain of Synapses, a drawing has the effects of the Kinesis nearest the NeuroNode; one it
 //!   does not have goes through from the Synapse before (Alan, 2026-12-27, D88).
+
+use std::f64::consts::TAU;
 
 use eframe::egui::Vec2;
 use starvizion_model::{
@@ -65,6 +69,52 @@ pub struct Wave {
     pub speed: f64,
 }
 
+/// How a Glia keeps making a drawing more see-through and back.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Dimming {
+    pub pulse: Option<Pulse>,
+    /// How much of the drawing goes at most, at random, above 0 to 1.
+    pub flicker: Option<f64>,
+}
+
+/// How a drawing goes and comes back, evenly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pulse {
+    /// How much of the drawing goes at the faintest, above 0 to 1.
+    pub amount: f64,
+    /// Pulses a second.
+    pub speed: f64,
+}
+
+impl Dimming {
+    pub const NONE: Dimming = Dimming {
+        pulse: None,
+        flicker: None,
+    };
+
+    pub fn is_none(&self) -> bool {
+        *self == Dimming::NONE
+    }
+
+    /// Whether it changes with time.
+    fn keeps_moving(&self) -> bool {
+        self.flicker.is_some() || self.pulse.is_some_and(|pulse| pulse.speed != 0.0)
+    }
+
+    /// How much is left of the drawing `now`, `pulsed` of the way through a pulse, both from 0 to 1.
+    fn left(&self, pulsed: f64, now: f64) -> f32 {
+        let pulse = self.pulse.map_or(0.0, |pulse| {
+            pulse.amount * (1.0 - (pulsed * TAU).cos()) / 2.0
+        });
+        let flicker = self.flicker.map_or(0.0, |flicker| {
+            // WHY: the mockup's, as for a Shake; all drawings that flicker do so together.
+            let step = (now * FLICKERS).floor();
+            flicker * ((step * 78.233).sin() * 43_758.5).abs().fract()
+        });
+        ((1.0 - pulse) * (1.0 - flicker)) as f32
+    }
+}
+
 /// One drawing in a Vizlet's window: its Engram, and which of the drawings of that Engram it is,
 /// counted from the back. It stays the same while what is in front of it or behind it comes and
 /// goes.
@@ -81,6 +131,7 @@ pub struct Playing {
     pub layer: usize,
     pub drawing: Drawing,
     pub effects: Effects,
+    pub dimming: Dimming,
     /// Whether it is to be seen: its Visible is on and it has something to show. One that is not is
     /// in the picture only to leave.
     pub here: bool,
@@ -116,6 +167,8 @@ struct Arrival {
     ways_in: WaysIn,
     /// How far its long lines have gone by, in logical pixels.
     scrolled: f64,
+    /// How far it is through a pulse, and when that was; `None` while it does not pulse.
+    pulsed: Option<(f64, f64)>,
 }
 
 /// Whether a drawing is there, or on its way out.
@@ -140,6 +193,9 @@ const STAGGER: f64 = 0.7;
 
 /// How many times a second a Shake jumps, as in the mockup.
 const SHAKES: f64 = 24.0;
+
+/// How many times a second a Flicker changes, as in the mockup.
+const FLICKERS: f64 = 14.0;
 
 impl Effects {
     pub const NONE: Effects = Effects {
@@ -277,6 +333,7 @@ impl Player {
             };
             let arrival = self.arrival(play, words, now);
             if arrival.stage == Stage::Gone {
+                arrival.pulsed = None;
                 layer.motion = Motion {
                     fade: 0.0,
                     ..Motion::NONE
@@ -284,6 +341,8 @@ impl Player {
                 continue;
             }
             moving |= show(layer, play, arrival, (now, passed));
+            layer.motion.fade *= play.dimming.left(arrival.pulse(&play.dimming, now), now);
+            moving |= play.dimming.keeps_moving();
         }
         moving
     }
@@ -367,6 +426,7 @@ impl Arrival {
             kept: 0,
             ways_in: play.effects.ways_in(),
             scrolled: 0.0,
+            pulsed: None,
         }
     }
 
@@ -446,6 +506,16 @@ impl Arrival {
     fn set_words(&mut self, words: &str) {
         self.words.clear();
         self.words.push_str(words);
+    }
+
+    /// How far it is through a pulse `now`, 0 to 1.
+    // WHY: added up from frame to frame, so a Signal can change the speed without a jump.
+    fn pulse(&mut self, dimming: &Dimming, now: f64) -> f64 {
+        self.pulsed = dimming.pulse.map(|pulse| {
+            let (pulsed, last) = self.pulsed.unwrap_or((0.0, now));
+            ((pulsed + (now - last) * pulse.speed).rem_euclid(1.0), now)
+        });
+        self.pulsed.map_or(0.0, |(pulsed, _)| pulsed)
     }
 
     /// How many seconds of its arrival have played; while it leaves, how many are left.
@@ -561,7 +631,7 @@ fn shake(far: f64, now: f64, layer: usize) -> Vec2 {
 /// Where in its wave a drawing is `age` seconds after it appeared, in radians.
 fn phase(wave: Wave, age: f64) -> f32 {
     // WHY: within one wave, so the angle keeps its precision however long the drawing is up.
-    ((age * wave.speed).rem_euclid(1.0) * std::f64::consts::TAU) as f32
+    ((age * wave.speed).rem_euclid(1.0) * TAU) as f32
 }
 
 /// Whether `new` keeps what `old` had: `new` starts with `old`, or with what is left of it once
@@ -638,6 +708,7 @@ mod tests {
                 layer: 0,
                 drawing,
                 effects,
+                dimming: Dimming::NONE,
                 here: true,
                 window: Vec2::new(300.0, 200.0),
             }],
@@ -761,6 +832,97 @@ mod tests {
         assert_eq!(Effects::of(&kinesis, driven, None), wave(9.0));
         let infinite = Effects::of(&kinesis, |_| Some(f64::INFINITY), None);
         assert_eq!(infinite.wave, None);
+    }
+
+    /// Plays one frame of a dot with `dimming` and `effects` at `now`, and gives how much of it is there and
+    /// whether it is still moving.
+    fn dimmed(
+        player: &mut Player,
+        (drawing, effects, dimming): (Drawing, Effects, Dimming),
+        now: f64,
+    ) -> (f32, bool) {
+        let mut picture = picture("", drawing, effects);
+        picture.effects[0].dimming = dimming;
+        let moving = player.play(&mut picture, now);
+        (picture.layers[0].motion.fade, moving)
+    }
+
+    fn pulse(amount: f64, speed: f64) -> Dimming {
+        Dimming {
+            pulse: Some(Pulse { amount, speed }),
+            flicker: None,
+        }
+    }
+
+    fn close(shown: f32, expected: f32) -> bool {
+        (shown - expected).abs() < 0.001
+    }
+
+    #[test]
+    fn a_pulse_starts_solid_goes_down_by_its_amount_and_comes_back_for_good() {
+        let mut player = Player::default();
+        let one = drawing();
+        for (now, expected) in [(10.0, 1.0), (10.5, 0.7), (11.0, 0.4), (12.0, 1.0)] {
+            let (shown, moving) = dimmed(&mut player, (one, Effects::NONE, pulse(0.6, 0.5)), now);
+            assert!(close(shown, expected), "{shown} at {now}");
+            assert!(moving);
+        }
+    }
+
+    #[test]
+    fn a_pulse_whose_speed_changes_goes_on_from_where_it_was() {
+        let mut player = Player::default();
+        let one = drawing();
+        let mut at = |speed, now| dimmed(&mut player, (one, Effects::NONE, pulse(1.0, speed)), now);
+        at(1.0, 0.0);
+        assert!(close(at(1.0, 0.25).0, 0.5));
+        assert!(close(at(4.0, 0.2501).0, 0.499), "no jump");
+        assert!(
+            close(at(4.0, 0.3126).0, 0.0),
+            "four times as fast from there"
+        );
+        let (held, moving) = at(0.0, 5.0);
+        assert!(close(held, 0.0) && !moving, "at 0 it stays as it is");
+    }
+
+    #[test]
+    fn a_flicker_changes_14_times_a_second_never_by_more_than_its_amount() {
+        let mut player = Player::default();
+        let one = drawing();
+        let half = Dimming {
+            pulse: None,
+            flicker: Some(0.5),
+        };
+        let mut seen = Vec::new();
+        for frame in 0..140 {
+            // The middle of a tenth of a step.
+            let now = (f64::from(frame) + 0.5) / 140.0;
+            let (shown, moving) = dimmed(&mut player, (one, Effects::NONE, half), now);
+            assert!((0.5..=1.0).contains(&shown) && moving, "{shown}");
+            seen.push(shown);
+        }
+        seen.dedup();
+        assert_eq!(seen.len(), 14);
+    }
+
+    #[test]
+    fn a_pulse_goes_with_a_fade_in_and_nothing_moves_without_either() {
+        let mut player = Player::default();
+        let one = drawing();
+        let fading = Effects {
+            fade_in: Some(1.0),
+            ..Effects::NONE
+        };
+        dimmed(&mut player, (one, fading, pulse(1.0, 0.5)), 0.0);
+        let faded = dimmed(&mut Player::default(), (one, fading, Dimming::NONE), 0.0).0;
+        assert!(close(faded, 0.0));
+        let mut alone = Player::default();
+        dimmed(&mut alone, (one, fading, Dimming::NONE), 0.0);
+        let half_in = dimmed(&mut alone, (one, fading, Dimming::NONE), 0.5).0;
+        let (both, _) = dimmed(&mut player, (one, fading, pulse(1.0, 0.5)), 0.5);
+        assert!(close(both, half_in / 2.0), "{both} of {half_in}");
+        let (shown, moving) = dimmed(&mut player, (one, fading, Dimming::NONE), 5.0);
+        assert!(close(shown, 1.0) && !moving);
     }
 
     #[test]

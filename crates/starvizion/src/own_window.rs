@@ -169,7 +169,7 @@ impl<'app> Host<'app> {
                 // WHY: only previews and cards go without their soft effects; the Vizlets have them.
                 tracing::warn!(
                     %error,
-                    "previews and cards cannot show the glows and blurs of Glias"
+                    "previews and cards cannot show the glows, blurs and blend modes of Glias"
                 );
             }
         }
@@ -805,7 +805,7 @@ impl Gl {
                 }
                 let window = (size, pixels_per_point);
                 if let Err(error) = self.effects.paint(&mut self.painter, window, &runs, None) {
-                    tracing::warn!(%error, "a Vizlet window cannot draw the glows and blurs of its Glias");
+                    tracing::warn!(%error, "a Vizlet window cannot draw the glows, blurs and blend modes of its Glias");
                 }
                 for id in textures.free.drain() {
                     self.painter.free_texture(id);

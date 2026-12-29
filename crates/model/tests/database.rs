@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 use common::{StickDot, TempFolder};
 use rusqlite::Connection;
 use starvizion_model::{
-    Autosave, Copies, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity, DeviceNaming,
-    DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind, Graph, GraphPosition,
-    GraphSize, Join, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local, Look,
-    ModeVisibility, NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PinId, PluginNode,
-    Port, Preset, Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind, SignalNaming,
-    Size, Slots, StopAt, Synapse, Units, ValueType, WholeVizlet, list_options,
+    Autosave, BlendMode, Copies, Database, DatabaseError, Delays, DeviceIcon, DeviceIdentity,
+    DeviceNaming, DeviceNode, Endpoint, Engram, GameModeId, Glia, Gradient, GradientKind, Graph,
+    GraphPosition, GraphSize, Join, KINESIS_PROPERTIES, Kinesis, LIST_PROPERTIES, Library, Local,
+    Look, ModeVisibility, NodeId, NodeKind, OutlineAlign, OutlineStyle, PRESETS, Part, PinId,
+    PluginNode, Port, Preset, Rgba, RowInput, Saved, SavedKind, SavedPlugin, Section, SignalKind,
+    SignalNaming, Size, Slots, StopAt, Synapse, Units, ValueType, WholeVizlet, list_options,
 };
 
 /// Saved only when the Autosave stops.
@@ -164,6 +164,12 @@ fn with_a_glia(graph: &mut Graph, library: &Library) -> Glia {
     glia.inner_glow_size = 6.5;
     glia.shadow_blur = 9.5;
     glia.blur = 1.75;
+    glia.blend_mode = BlendMode::Screen;
+    glia.tint_amount = 0.125;
+    glia.tint_colour = Rgba::opaque(0x13, 0x57, 0x9B);
+    glia.pulse_amount = 0.5;
+    glia.pulse_speed = 2.25;
+    glia.flicker = 0.0625;
     glia.shadow_alpha = 0.25;
     glia.shadow_x = -3.5;
     glia.shadow_y = 7.0;
@@ -464,9 +470,29 @@ const BEFORE_LOCK: &str = "
     DELETE FROM upgrades WHERE name = '0020__size_lock';
 ";
 
+/// Takes back what the script for the Glia's blend mode, tint, pulse and flicker did to the tables.
+const BEFORE_BLEND: &str = "
+    DELETE FROM folded_sections WHERE section IN ('tint', 'pulse');
+    ALTER TABLE glias DROP COLUMN blend_mode;
+    ALTER TABLE glias DROP COLUMN tint_amount;
+    ALTER TABLE glias DROP COLUMN tint_colour;
+    ALTER TABLE glias DROP COLUMN pulse_amount;
+    ALTER TABLE glias DROP COLUMN pulse_speed;
+    ALTER TABLE glias DROP COLUMN flicker;
+    DELETE FROM upgrades WHERE name = '0030__glia_blend_tint_pulse';
+";
+
 /// Takes back what the scripts for the Glia's gradient, its glow and its soft effects did to the tables; the
 /// Glias saved have no glow and no soft effects.
 const BEFORE_GRADIENT: &str = "
+    DELETE FROM folded_sections WHERE section IN ('tint', 'pulse');
+    ALTER TABLE glias DROP COLUMN blend_mode;
+    ALTER TABLE glias DROP COLUMN tint_amount;
+    ALTER TABLE glias DROP COLUMN tint_colour;
+    ALTER TABLE glias DROP COLUMN pulse_amount;
+    ALTER TABLE glias DROP COLUMN pulse_speed;
+    ALTER TABLE glias DROP COLUMN flicker;
+    DELETE FROM upgrades WHERE name = '0030__glia_blend_tint_pulse';
     DELETE FROM folded_sections WHERE section = 'edge_fade';
     UPDATE folded_sections SET section = 'glow' WHERE section = 'outer_glow';
     ALTER TABLE glias RENAME COLUMN outer_glow TO glow;
@@ -886,6 +912,7 @@ fn an_engrams_gradient_and_glow_of_layout_22_go_and_a_glia_gets_the_starting_one
         glia.outer_glow_size,
     ) = (0.0, None, 8.0);
     without_soft_effects(glia);
+    without_blend_tint_and_pulse(glia);
     save(&path, &[&whole]);
     let connection = Connection::open(&path).unwrap();
     connection.execute_batch(BEFORE_GRADIENT).unwrap();
@@ -906,6 +933,29 @@ fn without_soft_effects(glia: &mut Glia) {
     (glia.edge_fade, glia.blur, glia.shadow_blur) = (0.0, 0.0, 0.0);
     (glia.inner_glow, glia.inner_glow_size) = (0.0, 4.0);
     glia.inner_glow_colour = Rgba::WHITE;
+}
+
+/// Gives `glia` what one made before layout 30 gets.
+fn without_blend_tint_and_pulse(glia: &mut Glia) {
+    let fresh = Glia::new("Faint");
+    glia.blend_mode = BlendMode::Normal;
+    (glia.tint_amount, glia.tint_colour) = (0.0, fresh.tint_colour);
+    (glia.pulse_amount, glia.pulse_speed, glia.flicker) = (0.0, 1.0, 0.0);
+}
+
+/// Layout 29: a Glia had no blend mode, tint, pulse or flicker, so a drawing there was before looks as it did.
+#[test]
+fn a_glia_of_layout_29_blends_as_normal_and_has_its_new_groups_folded() {
+    let folder = TempFolder::new();
+    let path = folder.database();
+    let mut whole = everything();
+    save(&path, &[&whole]);
+    let connection = Connection::open(&path).unwrap();
+    connection.execute_batch(BEFORE_BLEND).unwrap();
+    drop(connection);
+
+    without_blend_tint_and_pulse(&mut whole.glias[0]);
+    assert_eq!(read(&path, &whole), whole);
 }
 
 /// Layout 28: a Vizlet's window had no outline, so one there was before looks as it did.

@@ -9,12 +9,13 @@ use std::ops::RangeInclusive;
 
 use starvizion_input::SignalValue;
 use starvizion_model::{
-    Engram, FIELD_BLUR, FIELD_CANVAS, FIELD_EDGE_FADE, FIELD_GRADIENT, FIELD_INNER_GLOW,
-    FIELD_INNER_GLOW_COLOUR, FIELD_INNER_GLOW_SIZE, FIELD_OPACITY, FIELD_OUTER_GLOW,
-    FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
-    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, Glia, Gradient,
-    GradientKind, GradientProperty, Kinesis, PluginNode, Rgba, SettingValue, Shape, Signal,
-    SlideFrom, Synapse, SynapseId, Text,
+    BlendMode, Engram, FIELD_BLEND_MODE, FIELD_BLUR, FIELD_CANVAS, FIELD_EDGE_FADE, FIELD_FLICKER,
+    FIELD_GRADIENT, FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR, FIELD_INNER_GLOW_SIZE,
+    FIELD_OPACITY, FIELD_OUTER_GLOW, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE,
+    FIELD_PULSE_AMOUNT, FIELD_PULSE_SPEED, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_SLIDE_FROM, FIELD_TINT_AMOUNT,
+    FIELD_TINT_COLOUR, Glia, Gradient, GradientKind, GradientProperty, Kinesis, PluginNode, Rgba,
+    SettingValue, Shape, Signal, SlideFrom, Synapse, SynapseId, Text,
 };
 use starvizion_render::Shadow;
 use starvizion_starcalc::{
@@ -23,7 +24,7 @@ use starvizion_starcalc::{
 };
 
 use crate::custom_shape::CustomShape;
-use crate::effects::Effects;
+use crate::effects::{Dimming, Effects, Pulse};
 use crate::engram_formulas::EngramFormulas;
 use crate::glia_rows;
 use crate::multiplier::{Block, Gives, Plan};
@@ -33,7 +34,7 @@ use crate::signal_table::{OnPort, SignalTable, TriedSignals};
 use crate::synapse_check::{
     self, EngramField, FieldKind, PluggedNodes, PluginInput, SynapseCheck, filled_slots,
 };
-use crate::vizlet_picture::{self, DrawnEngram, Glow, InnerGlow, Soft, SoftEffects};
+use crate::vizlet_picture::{self, DrawnEngram, Glow, InnerGlow, Soft, SoftEffects, Tint};
 
 /// What inputs read: the devices' Signals and the plugins, as they are now.
 #[derive(Debug, Clone, Copy)]
@@ -392,6 +393,13 @@ impl Step {
                     _ => None,
                 }
             };
+            let driven_option = |name: &str| {
+                let mut values = values.clone();
+                match values.find(|(field, _)| field.name() == name)?.1 {
+                    Some(Value::Text(option)) => Some(option),
+                    _ => None,
+                }
+            };
             let own_shadow =
                 (plugged.glia).and_then(|glia| glia_shadow(glia, driven, driven_colour));
             let shadow = match plugged.glia {
@@ -407,6 +415,9 @@ impl Step {
             changed |= assign(&mut out.shadow, shadow);
             let soft = plugged.glia.map_or(incoming.soft, |glia| {
                 let mut own = glia_soft_effects(glia, self.synapse.id(), driven, driven_colour);
+                own.blend = driven_option(FIELD_BLEND_MODE)
+                    .and_then(BlendMode::from_option)
+                    .unwrap_or(glia.blend_mode);
                 if own_shadow.is_none() {
                     own.shadow_blur = None;
                 }
@@ -435,6 +446,19 @@ impl Step {
                 out.gradient = gradient.cloned();
                 changed = true;
             }
+            let tint = plugged.glia.map_or(incoming.tint, |glia| {
+                let own = glia_tint(glia, driven, driven_colour);
+                nearest(glia, FIELD_TINT_AMOUNT, own, incoming.tint)
+            });
+            changed |= assign(&mut out.tint, tint);
+            let dimming = plugged.glia.map_or(incoming.dimming, |glia| {
+                let (own, incoming) = (glia_dimming(glia, driven), incoming.dimming);
+                Dimming {
+                    pulse: nearest(glia, FIELD_PULSE_AMOUNT, own.pulse, incoming.pulse),
+                    flicker: nearest(glia, FIELD_FLICKER, own.flicker, incoming.flicker),
+                }
+            });
+            changed |= assign(&mut out.dimming, dimming);
             let Some(kinesis) = plugged.kinesis else {
                 changed |= assign(&mut out.place, incoming.place);
                 changed |= assign(&mut out.moved, incoming.moved);
@@ -442,12 +466,7 @@ impl Step {
                 continue;
             };
             let place = Placement::of(kinesis, size, driven);
-            let mut from = values.clone();
-            let from = from.find(|(field, _)| field.name() == FIELD_SLIDE_FROM);
-            let driven_from = from.and_then(|(_, value)| match value {
-                Some(Value::Text(option)) => SlideFrom::from_option(option),
-                _ => None,
-            });
+            let driven_from = driven_option(FIELD_SLIDE_FROM).and_then(SlideFrom::from_option);
             let effects = Effects::of(kinesis, driven, driven_from);
             match source {
                 EngramSource::Stored(_) => {
@@ -863,13 +882,51 @@ fn glia_shadow(
     Some(vizlet_picture::shadow(x, y, colour, alpha))
 }
 
+/// The tint `glia` gives a drawing, its values as [`glia_shadow`] takes them.
+fn glia_tint(
+    glia: &Glia,
+    driven: impl Fn(&str) -> Option<f64>,
+    driven_colour: impl Fn(&str) -> Option<Rgba>,
+) -> Option<Tint> {
+    let colour = driven_colour(FIELD_TINT_COLOUR).unwrap_or(glia.tint_colour);
+    let amount =
+        driven(FIELD_TINT_AMOUNT).map_or(glia.tint_amount, |amount| amount.clamp(0.0, 1.0));
+    let amount = amount * f64::from(colour.a) / 255.0;
+    (amount > 0.0).then_some(Tint { colour, amount })
+}
+
+/// The pulse and the flicker `glia` gives a drawing. Driven values are kept within what their boxes take.
+fn glia_dimming(glia: &Glia, driven: impl Fn(&str) -> Option<f64>) -> Dimming {
+    let part = |name, on_glia: f64| {
+        let value = driven(name).map_or(on_glia, |value| value.clamp(0.0, 1.0));
+        (value > 0.0).then_some(value)
+    };
+    let (slowest, fastest) = glia_rows::PULSE_SPEEDS.into_inner();
+    let speed =
+        driven(FIELD_PULSE_SPEED).map_or(glia.pulse_speed, |speed| speed.clamp(slowest, fastest));
+    Dimming {
+        pulse: part(FIELD_PULSE_AMOUNT, glia.pulse_amount).map(|amount| Pulse { amount, speed }),
+        flicker: part(FIELD_FLICKER, glia.flicker),
+    }
+}
+
+/// The effect called `name` that `glia` gives, `own`, or if it does not have it the one that came in.
+// WHY: an effect that is In Synapse is this Synapse's, also at 0 (D88).
+fn nearest<T>(glia: &Glia, name: &str, own: Option<T>, incoming: Option<T>) -> Option<T> {
+    own.or(incoming.filter(|_| !glia.in_synapse(name)))
+}
+
 /// The soft effects `own`, given by `glia`, and for each it does not have the one that came in.
 fn nearest_soft_effects(glia: &Glia, own: SoftEffects, incoming: SoftEffects) -> SoftEffects {
-    // WHY: an effect that is In Synapse is this Synapse's, also at 0 (D88).
-    fn nearest<T>(glia: &Glia, name: &str, own: Option<T>, incoming: Option<T>) -> Option<T> {
-        own.or(incoming.filter(|_| !glia.in_synapse(name)))
-    }
+    let mixes = |blend: BlendMode| (blend != BlendMode::Normal).then_some(blend);
+    let blend = nearest(
+        glia,
+        FIELD_BLEND_MODE,
+        mixes(own.blend),
+        mixes(incoming.blend),
+    );
     SoftEffects {
+        blend: blend.unwrap_or_default(),
         glow: nearest(glia, FIELD_OUTER_GLOW, own.glow, incoming.glow),
         inner_glow: nearest(glia, FIELD_INNER_GLOW, own.inner_glow, incoming.inner_glow),
         edge_fade: nearest(glia, FIELD_EDGE_FADE, own.edge_fade, incoming.edge_fade),
@@ -886,8 +943,8 @@ fn nearest_soft_effects(glia: &Glia, own: SoftEffects, incoming: SoftEffects) ->
 /// What a glow's light is multiplied by at 100%, its strongest (Alan, D89).
 const STRONGEST_GLOW: f32 = 4.0;
 
-/// The soft effects `glia` gives the drawings of the Synapse `from`, its values as [`glia_shadow`] takes them. A
-/// driven amount and size are kept within what their boxes take. One at 0 is `None`.
+/// The soft effects `glia` gives the drawings of the Synapse `from`, but for its blend mode, its values as
+/// [`glia_shadow`] takes them. A driven amount and size are kept within what their boxes take. One at 0 is `None`.
 fn glia_soft_effects(
     glia: &Glia,
     from: SynapseId,
@@ -924,6 +981,7 @@ fn glia_soft_effects(
         edge_fade: soft(FIELD_EDGE_FADE, glia.edge_fade),
         blur: soft(FIELD_BLUR, glia.blur),
         shadow_blur: soft(FIELD_SHADOW_BLUR, glia.shadow_blur),
+        blend: BlendMode::Normal,
     }
 }
 

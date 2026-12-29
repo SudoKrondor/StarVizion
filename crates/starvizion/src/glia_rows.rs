@@ -10,11 +10,12 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{self, Id, RichText, Sense, Ui};
 use starvizion_model::{
-    FIELD_BLUR, FIELD_EDGE_FADE, FIELD_GRADIENT, FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE,
-    FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR, FIELD_INNER_GLOW_SIZE, FIELD_OUTER_GLOW,
-    FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
-    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, GLIA_GROUPS, Glia, GradientKind,
-    GradientProperty, Rgba, Section, StopAt, is_glia_property,
+    BlendMode, FIELD_BLEND_MODE, FIELD_BLUR, FIELD_EDGE_FADE, FIELD_GRADIENT,
+    FIELD_GRADIENT_AMOUNT, FIELD_GRADIENT_ANGLE, FIELD_INNER_GLOW, FIELD_INNER_GLOW_COLOUR,
+    FIELD_INNER_GLOW_SIZE, FIELD_OUTER_GLOW, FIELD_OUTER_GLOW_COLOUR, FIELD_OUTER_GLOW_SIZE,
+    FIELD_PULSE_AMOUNT, FIELD_PULSE_SPEED, FIELD_SHADOW_ALPHA, FIELD_SHADOW_BLUR,
+    FIELD_SHADOW_COLOUR, FIELD_SHADOW_X, FIELD_SHADOW_Y, FIELD_TINT_AMOUNT, FIELD_TINT_COLOUR,
+    GLIA_GROUPS, Glia, GradientKind, GradientProperty, Rgba, Section, StopAt, is_glia_property,
 };
 
 use crate::colour_picker::{self, Alpha};
@@ -23,7 +24,7 @@ use crate::gradient_bar::{self, Editing};
 use crate::number_box::{self, Numbers};
 
 /// The lines of an effect's second values, set in under it.
-const SECOND_VALUES: [&str; 8] = [
+const SECOND_VALUES: [&str; 10] = [
     FIELD_OUTER_GLOW_COLOUR,
     FIELD_OUTER_GLOW_SIZE,
     FIELD_INNER_GLOW_COLOUR,
@@ -32,6 +33,8 @@ const SECOND_VALUES: [&str; 8] = [
     FIELD_SHADOW_Y,
     FIELD_SHADOW_BLUR,
     FIELD_SHADOW_COLOUR,
+    FIELD_TINT_COLOUR,
+    FIELD_PULSE_SPEED,
 ];
 
 /// The values in logical pixels, which say so after their box.
@@ -49,6 +52,9 @@ const IN_PIXELS: [&str; 7] = [
 pub const GLOW_AMOUNTS: RangeInclusive<f64> = 0.0..=1.0;
 /// How far a glow, a fade or a blur may reach, in logical pixels.
 pub const SOFT_SIZES: RangeInclusive<f64> = 0.0..=100.0;
+
+/// How many times a second a drawing may pulse.
+pub const PULSE_SPEEDS: RangeInclusive<f64> = 0.0..=10.0;
 
 /// How far a shadow's box lets it fall, either way, in logical pixels: as far as an Engram's did.
 const FURTHEST: f64 = 100.0;
@@ -110,7 +116,8 @@ impl GliaRows {
         ui.horizontal(|ui| {
             ui.label("Type");
             let id = self.id.with("gradient_type");
-            let picked = type_buttons(ui, id, gradient.kind.option_name());
+            let picked =
+                option_buttons(ui, id, &GradientKind::OPTIONS, gradient.kind.option_name());
             if let Some(kind) = picked.and_then(GradientKind::from_option) {
                 gradient.kind = kind;
             }
@@ -169,6 +176,8 @@ impl GliaRows {
                     self.id.with("glow_as_drawn"),
                     &mut glia.outer_glow_colour,
                 );
+            } else if field == FIELD_BLEND_MODE {
+                blend_modes(ui, self.id.with(field), &mut glia.blend_mode);
             } else if let Some(value) = glia.value_mut(field) {
                 number_box::show(ui, self.id.with(field), value, &numbers(field), None);
             } else if let Some(colour) = glia.colour_mut(field) {
@@ -176,6 +185,9 @@ impl GliaRows {
             }
             if IN_PIXELS.contains(&field) {
                 ui.weak(RichText::new("px").small());
+            }
+            if field == FIELD_PULSE_SPEED {
+                ui.weak(RichText::new("per s").small());
             }
         });
         switches.end_row(ui, field);
@@ -194,7 +206,9 @@ fn properties_of(group: Section) -> &'static [&'static str] {
 fn explained(group: Section) -> &'static str {
     match group {
         Section::Blending => {
-            "100% is solid. In a chain of Synapses the opacities of their Glias multiply."
+            "100% is solid. In a chain of Synapses the opacities of their Glias multiply. The blend mode \
+             mixes each Engram with what is behind it in this Vizlet, never with the game; in a chain \
+             the Glia nearest the NeuroNode counts."
         }
         Section::OuterGlow => {
             "A soft light around the outside of each Engram and each letter; size in pixels. Amount 0 is \
@@ -216,6 +230,16 @@ fn explained(group: Section) -> &'static str {
         }
         Section::EdgeFade => {
             "Softens the edges inwards, in pixels. 0 is off. In a chain of Synapses the Glia nearest \
+             the NeuroNode counts."
+        }
+        Section::Tint => {
+            "Moves every colour towards the tint's. Amount 0 is off, 100% all tint. In a chain of \
+             Synapses the Glia nearest the NeuroNode counts."
+        }
+        Section::Pulse => {
+            "Pulse fades the drawing out and back, Flicker at random. 0 is off, 100% goes all the way. \
+             Take care: strong flicker and fast pulses can trigger seizures in people with \
+             photosensitive epilepsy, viewers of a stream too. In a chain of Synapses the Glia nearest \
              the NeuroNode counts."
         }
         _ => "",
@@ -262,10 +286,29 @@ fn flip(glia: &mut Glia, switches: &Switches) {
     }
 }
 
-/// The two types of a gradient, a button each and the one it is `now` lit. Returns the one clicked.
-pub fn type_buttons(ui: &mut Ui, id: Id, now: &str) -> Option<&'static str> {
+/// The blend modes, two by two.
+// WHY: as in the mockup: side by side they would make the whole node wider.
+fn blend_modes(ui: &mut Ui, id: Id, mode: &mut BlendMode) {
+    let now = mode.option_name();
+    ui.vertical(|ui| {
+        for pair in BlendMode::OPTIONS.chunks(2) {
+            let picked = ui.horizontal(|ui| option_buttons(ui, id, pair, now)).inner;
+            if let Some(picked) = picked.and_then(BlendMode::from_option) {
+                *mode = picked;
+            }
+        }
+    });
+}
+
+/// A button for each of `options` and the one it is `now` lit. Returns the one clicked.
+pub fn option_buttons(
+    ui: &mut Ui,
+    id: Id,
+    options: &[&'static str],
+    now: &str,
+) -> Option<&'static str> {
     let mut picked = None;
-    for option in GradientKind::OPTIONS {
+    for &option in options {
         let button = ui.selectable_label(option == now, option);
         // WHY: an id of its own, so it stays the same whatever is drawn before it.
         let clicked = ui.interact(button.rect, id.with(option), Sense::click());
@@ -293,6 +336,10 @@ pub fn numbers(field: &str) -> Numbers {
     }
     match field {
         FIELD_GRADIENT_ANGLE => Numbers::within(-360.0..=360.0),
+        FIELD_PULSE_SPEED => Numbers {
+            step: 0.05,
+            ..Numbers::within(PULSE_SPEEDS)
+        },
         FIELD_SHADOW_X | FIELD_SHADOW_Y => Numbers::within(-FURTHEST..=FURTHEST),
         _ if IN_PIXELS.contains(&field) => Numbers::within(SOFT_SIZES),
         _ => Numbers::percent(0.0..=1.0),
@@ -305,13 +352,21 @@ pub fn label(field: &str) -> String {
         return gradient_label(part);
     }
     match field {
-        FIELD_OUTER_GLOW | FIELD_INNER_GLOW | FIELD_BLUR | FIELD_EDGE_FADE => "Amount",
+        FIELD_BLEND_MODE => "Blend mode",
+        FIELD_OUTER_GLOW | FIELD_INNER_GLOW | FIELD_BLUR | FIELD_EDGE_FADE | FIELD_TINT_AMOUNT => {
+            "Amount"
+        }
+        FIELD_PULSE_AMOUNT => "Pulse amount",
+        FIELD_PULSE_SPEED => "Pulse speed",
         FIELD_OUTER_GLOW_SIZE | FIELD_INNER_GLOW_SIZE => "Size",
         FIELD_SHADOW_BLUR => "Blur",
         FIELD_SHADOW_ALPHA => "Alpha",
         FIELD_SHADOW_X => "Offset X",
         FIELD_SHADOW_Y => "Offset Y",
-        FIELD_OUTER_GLOW_COLOUR | FIELD_INNER_GLOW_COLOUR | FIELD_SHADOW_COLOUR => "Colour",
+        FIELD_OUTER_GLOW_COLOUR
+        | FIELD_INNER_GLOW_COLOUR
+        | FIELD_SHADOW_COLOUR
+        | FIELD_TINT_COLOUR => "Colour",
         _ => field,
     }
     .to_owned()
@@ -348,6 +403,11 @@ pub fn row_label(field: &str) -> String {
         FIELD_SHADOW_X => "Shadow X",
         FIELD_SHADOW_Y => "Shadow Y",
         FIELD_SHADOW_COLOUR => "Shadow colour",
+        FIELD_BLEND_MODE => "Blend mode",
+        FIELD_TINT_AMOUNT => "Tint amount",
+        FIELD_TINT_COLOUR => "Tint colour",
+        FIELD_PULSE_AMOUNT => "Pulse amount",
+        FIELD_PULSE_SPEED => "Pulse speed",
         _ => field,
     }
     .to_owned()

@@ -4,7 +4,8 @@
 //!
 //! *Refactor slice 15a* builds Opacity, *15b* the drop shadow, *17b* the gradient, *17c*
 //! its one In Synapse switch, *18a* the glow, and *18b* the inner glow, the edge fade, the blur and the
-//! shadow's blur, and *18d* makes the amounts of the glows a percentage and orders the groups. Blend modes, tint, pulse and flicker follow in slice 19.
+//! shadow's blur, *18d* makes the amounts of the glows a percentage and orders the groups, and *19* adds the blend
+//! mode, the tint, the pulse and the flicker.
 
 use std::collections::BTreeSet;
 
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     FIELD_GRADIENT, FIELD_GRADIENT_TYPE, GliaId, Gradient, GradientProperty, Rgba, Section,
+    engram::options,
 };
 
 /// The names formulas give a Glia's properties, as `glia.Opacity`.
@@ -21,6 +23,8 @@ pub const FIELD_OUTER_GLOW: &str = "OuterGlow";
 pub const FIELD_OUTER_GLOW_COLOUR: &str = "OuterGlowColour";
 pub const FIELD_OUTER_GLOW_SIZE: &str = "OuterGlowSize";
 pub const FIELD_OPACITY: &str = "Opacity";
+/// How the drawing mixes with what is behind it in its Vizlet: a [`BlendMode`].
+pub const FIELD_BLEND_MODE: &str = "BlendMode";
 /// How far the drawing fades out towards its edges, in logical pixels; 0 is not.
 pub const FIELD_EDGE_FADE: &str = "EdgeFade";
 /// How strong the light along the inside of the edges is, 0 (none) to 1 (the strongest there is): its main value.
@@ -35,12 +39,21 @@ pub const FIELD_SHADOW_BLUR: &str = "ShadowBlur";
 pub const FIELD_SHADOW_COLOUR: &str = "ShadowColour";
 /// How blurred the whole drawing is, in logical pixels; 0 is sharp.
 pub const FIELD_BLUR: &str = "Blur";
+/// How far every colour goes towards the tint's, 0 (not) to 1 (all of it): its main value.
+pub const FIELD_TINT_AMOUNT: &str = "TintAmount";
+pub const FIELD_TINT_COLOUR: &str = "TintColour";
+/// How much of the drawing goes at the faintest of each pulse, 0 (nothing) to 1 (all of it): its main value.
+pub const FIELD_PULSE_AMOUNT: &str = "PulseAmount";
+/// Pulses a second.
+pub const FIELD_PULSE_SPEED: &str = "PulseSpeed";
+/// How much of the drawing goes at most, at random, 0 (nothing) to 1 (all of it).
+pub const FIELD_FLICKER: &str = "Flicker";
 
 /// The groups of a Glia with the properties in each, in the one order its node, the Selected Node panel, a
 /// Synapse's rows and formulas all have them (Alan, D89). [`Section::Gradient`] has none here: its
 /// parts depend on its stops, and are [`GradientProperty`]s.
-pub const GLIA_GROUPS: [(Section, &[&str]); 7] = [
-    (Section::Blending, &[FIELD_OPACITY]),
+pub const GLIA_GROUPS: [(Section, &[&str]); 9] = [
+    (Section::Blending, &[FIELD_OPACITY, FIELD_BLEND_MODE]),
     (
         Section::OuterGlow,
         &[
@@ -70,7 +83,34 @@ pub const GLIA_GROUPS: [(Section, &[&str]); 7] = [
     (Section::Blur, &[FIELD_BLUR]),
     (Section::Gradient, &[]),
     (Section::EdgeFade, &[FIELD_EDGE_FADE]),
+    (Section::Tint, &[FIELD_TINT_AMOUNT, FIELD_TINT_COLOUR]),
+    (
+        Section::Pulse,
+        &[FIELD_PULSE_AMOUNT, FIELD_PULSE_SPEED, FIELD_FLICKER],
+    ),
 ];
+
+/// How a drawing mixes with what is behind it in its Vizlet, never with what is behind the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    /// It covers what is behind it.
+    #[default]
+    Normal,
+    /// Its light is added to it.
+    Add,
+    /// As [`BlendMode::Add`], but never brighter than white.
+    Screen,
+    /// It darkens it, as a coloured glass does.
+    Multiply,
+}
+
+options!(BlendMode {
+    Normal = "Normal",
+    Add = "Add",
+    Screen = "Screen",
+    Multiply = "Multiply",
+});
 
 /// A property a Synapse can change on a Glia.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,6 +160,7 @@ pub struct Glia {
     pub outer_glow_size: f64,
     /// How solid the whole drawing is, 0 (see-through) to 1.
     pub opacity: f64,
+    pub blend_mode: BlendMode,
     /// How far the drawing fades out towards its edges, in logical pixels; 0 is not.
     pub edge_fade: f64,
     /// How strong the light along the inside of the edges is, 0 (none) to 1.
@@ -139,6 +180,15 @@ pub struct Glia {
     /// How blurred the whole drawing is, in logical pixels; 0 is sharp.
     pub blur: f64,
     pub gradient: Gradient,
+    /// How far every colour goes towards [`Glia::tint_colour`], 0 (not) to 1.
+    pub tint_amount: f64,
+    pub tint_colour: Rgba,
+    /// How much of the drawing goes at the faintest of each pulse, 0 (nothing) to 1.
+    pub pulse_amount: f64,
+    /// Pulses a second.
+    pub pulse_speed: f64,
+    /// How much of the drawing goes at most, at random, 0 (nothing) to 1.
+    pub flicker: f64,
     /// The properties whose In Synapse switch is on, [`FIELD_GRADIENT`] for the whole gradient.
     pub(crate) in_synapse: BTreeSet<String>,
 }
@@ -155,6 +205,7 @@ impl Glia {
             outer_glow_colour: None,
             outer_glow_size: 8.0,
             opacity: 1.0,
+            blend_mode: BlendMode::Normal,
             edge_fade: 0.0,
             inner_glow: 0.0,
             inner_glow_colour: Rgba::WHITE,
@@ -166,6 +217,11 @@ impl Glia {
             shadow_colour: Rgba::BLACK,
             blur: 0.0,
             gradient: Gradient::new(),
+            tint_amount: 0.0,
+            tint_colour: Rgba::opaque(0xFF, 0x7F, 0x6B),
+            pulse_amount: 0.0,
+            pulse_speed: 1.0,
+            flicker: 0.0,
             in_synapse: BTreeSet::new(),
         }
     }
@@ -184,7 +240,7 @@ impl Glia {
         };
     }
 
-    /// Whether it has a property called `name`: a number, a colour or the gradient's type. The stops of
+    /// Whether it has a property called `name`: a number, a colour or one picked from a list. The stops of
     /// its gradient say which of theirs it has.
     pub fn has(&self, name: &str) -> bool {
         is_own_property(name)
@@ -217,6 +273,10 @@ impl Glia {
             FIELD_SHADOW_Y => Some(self.shadow_y),
             FIELD_SHADOW_BLUR => Some(self.shadow_blur),
             FIELD_BLUR => Some(self.blur),
+            FIELD_TINT_AMOUNT => Some(self.tint_amount),
+            FIELD_PULSE_AMOUNT => Some(self.pulse_amount),
+            FIELD_PULSE_SPEED => Some(self.pulse_speed),
+            FIELD_FLICKER => Some(self.flicker),
             _ => self.gradient.number(GradientProperty::named(name)?),
         }
     }
@@ -235,6 +295,10 @@ impl Glia {
             FIELD_SHADOW_Y => Some(&mut self.shadow_y),
             FIELD_SHADOW_BLUR => Some(&mut self.shadow_blur),
             FIELD_BLUR => Some(&mut self.blur),
+            FIELD_TINT_AMOUNT => Some(&mut self.tint_amount),
+            FIELD_PULSE_AMOUNT => Some(&mut self.pulse_amount),
+            FIELD_PULSE_SPEED => Some(&mut self.pulse_speed),
+            FIELD_FLICKER => Some(&mut self.flicker),
             _ => None,
         }
     }
@@ -246,14 +310,19 @@ impl Glia {
             FIELD_OUTER_GLOW_COLOUR => self.outer_glow_colour,
             FIELD_INNER_GLOW_COLOUR => Some(self.inner_glow_colour),
             FIELD_SHADOW_COLOUR => Some(self.shadow_colour),
+            FIELD_TINT_COLOUR => Some(self.tint_colour),
             _ => self.gradient.colour(GradientProperty::named(name)?),
         }
     }
 
     /// The option of the property called `name`, as formulas name it, if it is picked from a list: the
-    /// gradient's type.
+    /// blend mode, or the gradient's type.
     pub fn option(&self, name: &str) -> Option<&'static str> {
-        (name == FIELD_GRADIENT_TYPE).then(|| self.gradient.kind.option_name())
+        match name {
+            FIELD_BLEND_MODE => Some(self.blend_mode.option_name()),
+            FIELD_GRADIENT_TYPE => Some(self.gradient.kind.option_name()),
+            _ => None,
+        }
     }
 
     /// The colour of the property called `name`, to be changed; not one of its gradient's, nor
@@ -262,6 +331,7 @@ impl Glia {
         match name {
             FIELD_INNER_GLOW_COLOUR => Some(&mut self.inner_glow_colour),
             FIELD_SHADOW_COLOUR => Some(&mut self.shadow_colour),
+            FIELD_TINT_COLOUR => Some(&mut self.tint_colour),
             _ => None,
         }
     }
@@ -317,6 +387,11 @@ mod tests {
             (Some(0.0), Some(0.0))
         );
         assert_eq!(glia.gradient.amount, 0.0);
+        assert_eq!(glia.option("BlendMode"), Some("Normal"));
+        for off in ["TintAmount", "PulseAmount", "Flicker"] {
+            assert_eq!(glia.value(off), Some(0.0), "{off}");
+        }
+        assert_eq!(glia.value("PulseSpeed"), Some(1.0));
         assert_eq!(glia.properties_in_synapse().count(), 0);
     }
 
@@ -327,6 +402,7 @@ mod tests {
         let place = |name: &str| names.iter().position(|own| own == name).unwrap();
         let mains = [
             "Opacity",
+            "BlendMode",
             "OuterGlow",
             "InnerGlow",
             "ShadowAlpha",
@@ -334,6 +410,9 @@ mod tests {
             "GradientAmount",
             "GradientEndColour",
             "EdgeFade",
+            "TintAmount",
+            "PulseAmount",
+            "Flicker",
         ];
         assert!(mains.map(place).is_sorted(), "{names:?}");
         assert!(names.iter().all(|name| glia.has(name)));

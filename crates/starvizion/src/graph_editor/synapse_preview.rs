@@ -196,7 +196,7 @@ const AROUND: f32 = 1.25;
 const AROUND_MORE: f32 = 30.0;
 /// What the preview says of a picture whose soft effects it cannot show.
 const LEFT_OUT: &str =
-    "Glows, blur and soft edges cannot be drawn here, only in the Vizlet's window";
+    "Glows, blur, soft edges and blend modes cannot be drawn here, only in the Vizlet's window";
 /// What it says while the buttons are placed and another Synapse takes the drawing on.
 const CHANGED_LATER: &str =
     "A Synapse after this one may move or change the buttons, which does not show here";
