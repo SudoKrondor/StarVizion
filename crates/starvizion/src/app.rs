@@ -2100,6 +2100,53 @@ mod tests {
     }
 
     #[test]
+    fn making_ungrouping_and_deleting_a_cortex_go_back_in_one_step_each_and_it_is_kept() {
+        let mut bench = Bench::new("undo-cortex");
+        let id = bench.vizlet();
+        for (add, tag, to) in [
+            ("+ Engram", "ENGRAM", pos2(600.0, 200.0)),
+            ("+ Synapse", "SYNAPSE", pos2(1200.0, 200.0)),
+        ] {
+            bench.click(add);
+            bench.press(Modifiers::NONE, Key::Escape);
+            bench.drag(tag, to);
+            bench.frame(Vec::new());
+        }
+        let graph = |bench: &Bench| bench.app.library.vizlet(id).unwrap().graph.clone();
+        let alone = graph(&bench);
+        bench.frame(vec![Event::ModifiersChanged(Modifiers::COMMAND)]);
+        for tag in ["ENGRAM", "SYNAPSE"] {
+            bench.click(tag);
+        }
+        bench.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        bench.frame(Vec::new());
+        bench.click("Make Cortex (2)");
+        bench.press(Modifiers::NONE, Key::Escape);
+        let made = graph(&bench);
+        assert_eq!(made.cortexes()[0].name, "New Cortex");
+        assert_eq!(made.cortexes()[0].members().len(), 2);
+
+        bench.undo();
+        assert_eq!(graph(&bench), alone);
+        bench.press(Modifiers::COMMAND, Key::Y);
+        assert_eq!(graph(&bench), made);
+
+        bench.click("Ungroup");
+        assert_eq!(graph(&bench), alone);
+        bench.undo();
+        assert_eq!(graph(&bench), made);
+
+        bench.click("CORTEX");
+        bench.press(Modifiers::NONE, Key::Delete);
+        assert!(graph(&bench).nodes().is_empty());
+        bench.undo();
+        assert_eq!(graph(&bench), made);
+        bench.restart();
+        bench.until(|app| app.library.vizlet(id).is_some());
+        assert_eq!(graph(&bench), made);
+    }
+
+    #[test]
     fn a_node_resized_goes_back_in_one_step_also_when_pushed_past_its_smallest() {
         let mut bench = Bench::new("undo-resize");
         let id = bench.vizlet();

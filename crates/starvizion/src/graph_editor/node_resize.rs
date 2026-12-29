@@ -203,7 +203,7 @@ impl Viewer<'_> {
         };
         let folded = match shown.source {
             Source::Node(id) => self.graph.node(id).map(|node| &node.folded),
-            Source::Vizlet => None,
+            Source::Vizlet | Source::Cortex(_) => None,
         };
         let folded =
             folded.is_some_and(|folded| sections.iter().all(|section| folded.contains(section)));
@@ -385,6 +385,7 @@ impl Viewer<'_> {
                     return;
                 }
             }
+            Source::Cortex(_) => return,
         }
         snarl[node].size = size;
         self.edits.graph_changed = true;

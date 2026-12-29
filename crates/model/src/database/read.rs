@@ -12,14 +12,14 @@ use super::words::{self, Word};
 use super::write::{FIXED, GLIA, KINESIS, OLD_SIGNAL, PIN, PLUGIN, TRIGGER};
 use super::{DatabaseError, ReadSaved, ReadVizlet, RowError, unknown_word, word};
 use crate::engram::StoredEngram;
-use crate::graph::NodeId;
+use crate::graph::{Cortex, CortexId, NodeId};
 use crate::plugin_node::TriggerId;
 use crate::replacement::{FormerDevice, OldSignal, OldSignalId, Replacement, ReplacementId};
 use crate::synapse::{Copies, PinId};
 use crate::{
     Audio, CUSTOM_PRESET, CaptureBackground, Coordinate, Custom, DeviceIdentity, DeviceNode,
     Endpoint, Engram, EngramId, GameModeId, Glia, GliaId, Gradient, GradientStop, Graph,
-    GraphPosition, GraphSize, Grid, Group, ItemId, Join, Kinesis, KinesisId, Line, Local, Look,
+    GraphPosition, GraphSize, Grid, ItemId, Join, Kinesis, KinesisId, Line, Local, Look,
     ModeVisibility, NeuroNode, NeuroNodeId, Node, NodeKind, Part, Path, PluginNode, Point, Port,
     Rgba, RowInput, Saved, SavedKind, SavedPlugin, SavedSummary, Setting, SettingValue, Shape,
     SignalKind, SignalNaming, Size, SizeLock, Slots, SoundFile, Synapse, SynapseId, Text,
@@ -127,7 +127,7 @@ pub(super) fn vizlet(
         [item],
         node_row,
     )?;
-    let mut groups = groups(connection, item)?;
+    let mut cortexes = cortexes(connection, item)?;
     let mut layers = Vec::new();
     for row in rows {
         let place = Place {
@@ -163,18 +163,16 @@ pub(super) fn vizlet(
         if let Some(layer) = row.layer {
             layers.push((layer, node.id));
         }
-        let group = row
-            .cortex
-            .and_then(|cortex| groups.iter_mut().find(|(number, _)| *number == cortex));
-        if let Some((_, group)) = group {
-            group.members.push(node.id);
+        let mut all = cortexes.iter_mut();
+        if let Some(cortex) = all.find(|cortex| Some(cortex.id.0) == row.cortex) {
+            cortex.members.push(node.id);
         }
         whole.vizlet.graph.nodes.push(node);
     }
     layers.sort_unstable_by_key(|&(layer, _)| layer);
     let graph = &mut whole.vizlet.graph;
     graph.layers = layers.into_iter().map(|(_, node)| node).collect();
-    graph.groups = groups.into_iter().map(|(_, group)| group).collect();
+    graph.cortexes = cortexes;
     graph.replacements = replacements(connection, item)?;
     graph.wires = wires(connection, item)?;
     // WHY: a wire of a node that was left out has nothing to hold on to. The database keeps it.
@@ -289,19 +287,18 @@ fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowErro
     )
 }
 
-/// The groups with their numbers, their members still to be filled in.
-fn groups(connection: &Connection, item: &str) -> Result<Vec<(u32, Group)>, RowError> {
+/// The Cortexes, their members still to be filled in.
+fn cortexes(connection: &Connection, item: &str) -> Result<Vec<Cortex>, RowError> {
     let query = "SELECT number, name, is_open, x, y FROM cortexes WHERE item_id = ?1 \
                  ORDER BY number";
     list(connection, query, [item], |row| {
-        let is_open: bool = row.get(2)?;
-        let group = Group {
+        Ok(Cortex {
+            id: CortexId(row.get(0)?),
             name: row.get(1)?,
             members: Vec::new(),
-            collapsed: !is_open,
-            collapsed_position: position(row, 3)?,
-        };
-        Ok((row.get(0)?, group))
+            open: row.get(2)?,
+            closed_position: position(row, 3)?,
+        })
     })
 }
 

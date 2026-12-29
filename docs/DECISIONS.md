@@ -2263,6 +2263,21 @@ ending `.svcortex` for export.
 
 **Replaces:** groups, their name and `.svgroup` (D27, D45), and any node being allowed in one (D27).
 
+**How it is built** (*2026-12-29, Refactor slice 34a: making one, its open frame and Ungroup. Krondor approved the sources, splitting slice 34 in three, and the first four; all of it is ours, for Alan and Krondor to change*)
+
+- **Selecting several nodes:** Ctrl+click adds a node or leaves it out, and a box dragged over the empty graph with Ctrl held adds the nodes it touches. Shift does the same as Ctrl. A drag without them still moves the graph.
+- **Nothing is pushed aside.** The frame goes around its nodes, 14 pixels from them, so a node that was left out can lie on it and look as if it were in it.
+- **A Cortex starts with two nodes or more.** With a NeuroNode, the Vizlet node, another Cortex or a node that is in one already among them, none is made and a line above the graph says why.
+- **Delete on a selected Cortex deletes its nodes too,** and one Undo brings all of it back. Ungroup takes only the frame away. A Cortex that loses its last node goes with it.
+
+In more detail:
+
+- The selected nodes are StarVizion's own list (`Selection`), as egui-snarl's needs Shift and code can only read it. It does not see Ctrl and Shift any more, except on the piece a wire is pulled from.
+- The frame's title bar has the name, CORTEX and Ungroup. A click on it selects the Cortex, a drag moves its nodes, and a double-click on the name renames it. A name another Cortex has is allowed, as for nodes; a blank one is not taken.
+- Selected Node shows a Cortex's name and what is in it, and nothing to set.
+- Each Cortex has a number of its own in its Vizlet, which is its `number` in the table `cortexes`. The table was there since slice 3, so the database is not upgraded.
+- Ctrl+D on a Cortex says that it cannot yet; copying is slice 34c. A copy of a node that is in a Cortex is not in it.
+
 ## D76. StarCalc in both editors
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.5, 1.5a, 1.6).*

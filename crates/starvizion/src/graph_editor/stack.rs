@@ -28,6 +28,15 @@ impl Stack {
             .find(|(_, rect)| rect.contains(at))
             .map(|&(node, _)| node)
     }
+
+    /// The nodes that `area`, in graph space, touches.
+    pub(super) fn touching(&self, area: Rect) -> impl Iterator<Item = SnarlId> {
+        let touched = self
+            .drawn
+            .iter()
+            .filter(move |(_, rect)| rect.intersects(area));
+        touched.map(|&(node, _)| node)
+    }
 }
 
 impl Viewer<'_> {

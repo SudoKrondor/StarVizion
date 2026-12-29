@@ -1,6 +1,6 @@
 //! A Vizlet's graph: its nodes and their positions, every wire (the Draw wires included), the
-//! layer order and the groups (`docs/ui-layout.md`, Document Tabs and the Graph, Graph Groups;
-//! D26, D27, D29).
+//! layer order and the Cortexes (`docs/ui-layout.md`, Document Tabs and the Graph, Cortexes;
+//! D26, D29, D75).
 //!
 //! Wires are checked as they are added: an output into an input of the same type, one wire per
 //! input, no loops. Only a NeuroNode's Draw input takes any number of wires: they are its list of
@@ -31,7 +31,7 @@ pub struct Graph {
     pub(crate) wires: Vec<Wire>,
     /// NeuroNode nodes, first = top (frontmost) layer.
     pub(crate) layers: Vec<NodeId>,
-    pub(crate) groups: Vec<Group>,
+    pub(crate) cortexes: Vec<Cortex>,
     /// The devices others took the place of, once for all the nodes they were on (D65).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) replacements: Vec<Replacement>,
@@ -209,14 +209,32 @@ pub struct Wire {
     pub to: Endpoint,
 }
 
-/// A named box around nodes (D27). A node is in at most one group, and groups do not nest (D29).
+/// A Cortex's id within its graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CortexId(pub(crate) u32);
+
+/// Nodes of a graph under one name, which draws nothing itself (D75). A node is in at most one Cortex, Cortexes
+/// do not nest, and no NeuroNode is in one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Group {
+pub struct Cortex {
+    pub(crate) id: CortexId,
     pub name: String,
-    pub members: Vec<NodeId>,
-    pub collapsed: bool,
-    /// Where the group's single node sits while it is collapsed.
-    pub collapsed_position: GraphPosition,
+    pub(crate) members: Vec<NodeId>,
+    /// Its nodes show on the graph, in its frame.
+    pub open: bool,
+    /// Where its box sits while it is closed.
+    pub closed_position: GraphPosition,
+}
+
+impl Cortex {
+    pub fn id(&self) -> CortexId {
+        self.id
+    }
+
+    pub fn members(&self) -> &[NodeId] {
+        &self.members
+    }
 }
 
 /// What a wire carries.
@@ -246,8 +264,18 @@ impl Graph {
         &self.layers
     }
 
-    pub fn groups(&self) -> &[Group] {
-        &self.groups
+    pub fn cortexes(&self) -> &[Cortex] {
+        &self.cortexes
+    }
+
+    pub fn cortex(&self, id: CortexId) -> Option<&Cortex> {
+        self.cortexes.iter().find(|cortex| cortex.id == id)
+    }
+
+    /// The Cortex the node `node` is in.
+    pub fn cortex_of(&self, node: NodeId) -> Option<&Cortex> {
+        let mut cortexes = self.cortexes.iter();
+        cortexes.find(|cortex| cortex.members.contains(&node))
     }
 
     pub fn node(&self, id: NodeId) -> Option<&Node> {
@@ -530,8 +558,8 @@ impl Graph {
         before != self.wires.len()
     }
 
-    /// Takes a node out of this graph with its wires, its layer and its group membership. A
-    /// Synapse, Engram, Kinesis, Glia or NeuroNode stays in the library, to be used again.
+    /// Takes a node out of this graph with its wires and its layer, and out of its Cortex, which goes with its
+    /// last node. A Synapse, Engram, Kinesis, Glia or NeuroNode stays in the library, to be used again.
     ///
     /// # Errors
     ///
@@ -546,9 +574,12 @@ impl Graph {
         self.wires
             .retain(|wire| wire.from.node != id && wire.to.node != id);
         self.layers.retain(|&layer| layer != id);
-        for group in &mut self.groups {
-            group.members.retain(|&member| member != id);
-        }
+        self.cortexes.retain_mut(|cortex| {
+            let before = cortex.members.len();
+            cortex.members.retain(|&member| member != id);
+            // WHY: one that had none keeps nodes in the database that could not be read.
+            before == 0 || !cortex.members.is_empty()
+        });
         if let NodeKind::Device(device) = removed.kind
             && let Some(replacement) = device.replacement
         {
@@ -679,36 +710,59 @@ impl Graph {
         Ok(())
     }
 
-    /// Boxes `members` into a new, expanded group.
+    /// Puts `members` under one name, in a new, open Cortex.
     ///
     /// # Errors
     ///
-    /// If a member is not in this graph or is already in a group.
-    pub fn add_group(
+    /// If a member is not in this graph, is a NeuroNode or is in a Cortex already. Nothing is changed then.
+    pub fn add_cortex(
         &mut self,
         name: &str,
         members: Vec<NodeId>,
-        collapsed_position: GraphPosition,
+        closed_position: GraphPosition,
         library: &Library,
-    ) -> Result<(), GraphError> {
+    ) -> Result<CortexId, GraphError> {
         for &id in &members {
-            if self.node(id).is_none() {
-                return Err(GraphError::UnknownNode(id));
-            }
-            if let Some(group) = self.groups.iter().find(|g| g.members.contains(&id)) {
-                return Err(GraphError::AlreadyGrouped {
+            let node = self.node(id).ok_or(GraphError::UnknownNode(id))?;
+            if matches!(node.kind, NodeKind::NeuroNode(_)) {
+                return Err(GraphError::NotInACortex {
                     node: self.label(id, library),
-                    group: group.name.clone(),
+                });
+            }
+            if let Some(cortex) = self.cortex_of(id) {
+                return Err(GraphError::AlreadyInACortex {
+                    node: self.label(id, library),
+                    cortex: cortex.name.clone(),
                 });
             }
         }
-        self.groups.push(Group {
+        let last = self.cortexes.iter().map(|cortex| cortex.id.0).max();
+        let id = CortexId(last.map_or(0, |last| last + 1));
+        self.cortexes.push(Cortex {
+            id,
             name: name.to_owned(),
             members,
-            collapsed: false,
-            collapsed_position,
+            open: true,
+            closed_position,
         });
-        Ok(())
+        Ok(id)
+    }
+
+    /// Takes a Cortex away; its nodes and their wires stay as they are. Returns whether the graph had it.
+    pub fn ungroup(&mut self, id: CortexId) -> bool {
+        let before = self.cortexes.len();
+        self.cortexes.retain(|cortex| cortex.id != id);
+        before != self.cortexes.len()
+    }
+
+    /// Gives a Cortex the name `name`. Returns whether that changed it.
+    pub fn rename_cortex(&mut self, id: CortexId, name: &str) -> bool {
+        let mut cortexes = self.cortexes.iter_mut();
+        let Some(cortex) = cortexes.find(|cortex| cortex.id == id && cortex.name != name) else {
+            return false;
+        };
+        name.clone_into(&mut cortex.name);
+        true
     }
 
     /// The plugin at `node`, to be changed; `None` for another kind of node.
@@ -990,9 +1044,13 @@ pub enum GraphError {
     RepeatedLayer {
         node: String,
     },
-    AlreadyGrouped {
+    /// A node that cannot be in a Cortex: a NeuroNode.
+    NotInACortex {
         node: String,
-        group: String,
+    },
+    AlreadyInACortex {
+        node: String,
+        cortex: String,
     },
 }
 
@@ -1028,9 +1086,13 @@ impl fmt::Display for GraphError {
             Self::Loop { nodes } => write!(f, "a loop through {}", nodes.join(" → ")),
             Self::NotANeuroNode { node } => write!(f, "{node} is not a NeuroNode, so not a layer"),
             Self::RepeatedLayer { node } => write!(f, "{node} is listed as a layer twice"),
-            Self::AlreadyGrouped { node, group } => {
-                write!(f, "{node} is already in the group \"{group}\"")
+            Self::NotInACortex { node } => {
+                write!(f, "{node} is a NeuroNode, which stays outside a Cortex")
             }
+            Self::AlreadyInACortex { node, cortex } => write!(
+                f,
+                "{node} is already in the Cortex \"{cortex}\", and a node can be in only one"
+            ),
         }
     }
 }

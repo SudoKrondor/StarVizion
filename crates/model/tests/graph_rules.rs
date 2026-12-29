@@ -453,35 +453,59 @@ fn layers_are_neuronodes_listed_once_top_first() {
 }
 
 #[test]
-fn a_node_is_in_one_group_at_most() {
+fn a_node_is_in_one_cortex_at_most_and_a_neuronode_in_none() {
     let mut bench = Bench::new();
     let circle = bench.engram("Orange Circle");
+    let halo = bench.engram("Halo");
     let stick_dot = bench.neuronode("Stick Dot");
     let at = GraphPosition::default();
-    bench
-        .graph
-        .add_group(
-            "Stick Dot with Halo",
-            vec![circle, stick_dot],
-            at,
-            &bench.library,
-        )
+    let (graph, library) = (&mut bench.graph, &bench.library);
+    let id = graph
+        .add_cortex("Dot with Halo", vec![circle], at, library)
         .unwrap();
+    assert!(graph.cortex(id).unwrap().open);
+    assert_eq!(graph.cortex_of(circle).map(|cortex| cortex.id()), Some(id));
 
-    let again = bench
-        .graph
-        .add_group("Another", vec![circle], at, &bench.library);
     assert_eq!(
-        again,
-        Err(GraphError::AlreadyGrouped {
+        graph.add_cortex("Another", vec![halo, circle], at, library),
+        Err(GraphError::AlreadyInACortex {
             node: "Orange Circle".to_owned(),
-            group: "Stick Dot with Halo".to_owned()
+            cortex: "Dot with Halo".to_owned()
         })
     );
+    assert_eq!(
+        graph.add_cortex("Another", vec![halo, stick_dot], at, library),
+        Err(GraphError::NotInACortex {
+            node: "Stick Dot".to_owned()
+        })
+    );
+    assert_eq!(graph.cortexes().len(), 1, "a refused one leaves nothing");
 }
 
 #[test]
-fn removing_a_node_takes_its_wires_layer_and_group_membership_with_it() {
+fn a_cortex_is_renamed_and_ungrouped_and_goes_with_its_last_node() {
+    let mut bench = Bench::new();
+    let [circle, halo, bar] = ["Orange Circle", "Halo", "Bar"].map(|name| bench.engram(name));
+    let at = GraphPosition::default();
+    let (graph, library) = (&mut bench.graph, &bench.library);
+    let dot = graph.add_cortex("Dot", vec![circle, halo], at, library);
+    let other = graph.add_cortex("Other", vec![bar], at, library);
+    let (dot, other) = (dot.unwrap(), other.unwrap());
+    assert!(graph.rename_cortex(dot, "Stick Dot"));
+    assert!(!graph.rename_cortex(dot, "Stick Dot"), "it has that name");
+    assert_eq!(graph.cortex(dot).unwrap().name, "Stick Dot");
+
+    graph.remove_node(circle).unwrap();
+    assert_eq!(graph.cortex(dot).unwrap().members(), [halo]);
+    graph.remove_node(halo).unwrap();
+    assert!(graph.cortex(dot).is_none());
+
+    assert!(graph.ungroup(other) && !graph.ungroup(other));
+    assert!(graph.node(bar).is_some(), "only the Cortex goes");
+}
+
+#[test]
+fn removing_a_node_takes_its_wires_and_layer_with_it() {
     let mut bench = Bench::new();
     let axis = bench.signal(SignalKind::Axis, 1);
     let xy = xy_position(&mut bench);
@@ -496,18 +520,12 @@ fn removing_a_node_takes_its_wires_layer_and_group_membership_with_it() {
         .graph
         .set_layers(vec![stick_dot], &bench.library)
         .unwrap();
-    let at = GraphPosition::default();
-    bench
-        .graph
-        .add_group("Dot", vec![stick_dot, circle], at, &bench.library)
-        .unwrap();
 
     bench.graph.remove_node(stick_dot).unwrap();
 
     assert!(bench.graph.node(stick_dot).is_none());
     assert_eq!(bench.graph.wires().len(), 2);
     assert!(bench.graph.layers().is_empty());
-    assert_eq!(bench.graph.groups()[0].members, [circle]);
     assert_eq!(
         bench.graph.remove_node(stick_dot),
         Err(GraphError::UnknownNode(stick_dot))

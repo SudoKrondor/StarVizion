@@ -21,6 +21,7 @@ pub mod buttons_tab;
 mod canvas_row;
 mod collapse;
 pub mod copies_box;
+mod cortex;
 mod device_match;
 mod device_node;
 mod duplicate;
@@ -36,6 +37,7 @@ pub mod place_buttons;
 pub mod plugin_node;
 pub mod point_handles;
 mod second_one;
+mod selection;
 mod stack;
 pub mod synapse_editor;
 mod synapse_node;
@@ -51,7 +53,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, Id, Key, Painter, Pos2, Rect, Response, RichText, Stroke, StrokeKind, Ui,
+    self, Color32, Id, Key, Painter, Pos2, Rect, Response, RichText, Ui,
     emath::TSTransform,
     layers::ShapeIdx,
     text::{CCursor, CCursorRange, LayoutJob, TextFormat},
@@ -103,6 +105,7 @@ use node_resize::Resizing;
 #[cfg(test)]
 pub use node_resize::grip_id;
 use second_one::SecondOne;
+use selection::{Click, Selection};
 use stack::Stack;
 use synapse_editor::SynapseEditor;
 use synapse_node::{Side, SynapseUi};
@@ -183,8 +186,11 @@ pub struct PanelEdits {
 struct Document {
     vizlet: Vizlet,
     snarl: Snarl<GraphNode>,
-    /// The node a plain click selected. egui-snarl itself selects only with Shift held.
-    selected: Option<Source>,
+    selected: Selection,
+    /// Ctrl or Shift was held as the primary button last went down.
+    press_adds: bool,
+    /// The box being dragged to select nodes, on screen.
+    box_dragged: Option<Rect>,
     /// The part of the graph in view.
     view: GraphView,
     /// A node to be brought into view once its size is known.
@@ -269,6 +275,14 @@ impl Default for GraphEditor {
             shape_tiles: None,
         }
     }
+}
+
+/// What was clicked in the toolbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToMake {
+    Node(NewNode),
+    /// A Cortex, of the selected nodes.
+    Cortex,
 }
 
 /// What the toolbar adds.
@@ -398,7 +412,7 @@ impl GraphEditor {
         (fonts, plugins, runtime): (&SystemFonts, Plugins, &Runtime),
     ) -> Vec<Item> {
         self.find_key(ui);
-        let (renamed_tab, add) = self.toolbar(ui, library);
+        let (renamed_tab, make) = self.toolbar(ui, library);
         let mut changed = Vec::from_iter(renamed_tab);
         ui.separator();
         if self.dock.iter_all_tabs().next().is_none() {
@@ -410,16 +424,11 @@ impl GraphEditor {
         }
         let focused = self.focused();
         let mut edits = Vec::new();
-        if let (Some(new), Some(focused)) = (add, focused)
+        if let (Some(make), Some(focused)) = (make, focused)
             && let Some(index) = self.document_index(focused)
         {
-            let document = &mut self.documents[index];
-            let at = document.middle();
-            let (added, node) = add_node(&mut document.vizlet.graph, new, at, library);
-            if let Some(node) = node {
-                document.name_new_node(node, library);
-            }
-            edits.push((focused, added));
+            let made = self.documents[index].make(make, library);
+            edits.push((focused, made));
         }
         let devices = Devices {
             names,
@@ -467,6 +476,11 @@ impl GraphEditor {
             for (of, typed) in renamed {
                 if of == NameOf::Vizlet {
                     changed.extend(self.rename(id, &typed, library));
+                    continue;
+                }
+                if let NameOf::Cortex(cortex) = of {
+                    let edits = self.documents[index].rename_cortex(cortex, &typed);
+                    changed.extend(self.take_edits(id, edits, library));
                     continue;
                 }
                 let graph = &self.documents[index].vizlet.graph;
@@ -753,7 +767,7 @@ impl GraphEditor {
         };
         // WHY: a click on another node or tab takes the name field away before it can report what
         // was typed in it.
-        let field_shown = self.documents[index].selected == Some(Source::Vizlet);
+        let field_shown = self.documents[index].selected.last() == Some(Source::Vizlet);
         if let Some((typed_for, typed)) = self
             .panel_name
             .take_if(|(typed_for, _)| *typed_for != id || !field_shown)
@@ -761,14 +775,14 @@ impl GraphEditor {
             edits.items.extend(self.rename(typed_for, &typed, library));
         }
         let document = &mut self.documents[index];
-        let Some(source) = document.selected else {
+        let Some(source) = document.selected.last() else {
             ui.weak("Select something on the graph.");
             return edits;
         };
         let vizlet = &document.vizlet;
         let part = match source {
             Source::Node(node) => vizlet.graph.node(node),
-            Source::Vizlet => None,
+            Source::Vizlet | Source::Cortex(_) => None,
         };
         let part = part.and_then(|node| library.part(&node.kind));
         let mut duplicated = None;
@@ -785,7 +799,7 @@ impl GraphEditor {
         if let Some(Source::Node(node)) = duplicated {
             let (made, copies) = document.duplicate(&[node], library);
             if let Some((_, copy)) = copies.last() {
-                document.selected = Some(Source::Node(*copy));
+                document.selected.pick(Some(Source::Node(*copy)));
             }
             edits.items.extend(self.take_edits(id, made, library));
             ui.ctx().request_repaint();
@@ -806,6 +820,13 @@ impl GraphEditor {
                             let check = (&mut self.synapse_check, &mut document.synapse_ui);
                             let panel = (signals, names, fonts);
                             edit_node(ui, (vizlet, node), library, panel, (check, plugins))
+                        }
+                        Source::Cortex(id) => {
+                            if let Some(cortex) = vizlet.graph.cortex(id) {
+                                let parts = cortex::parts(&vizlet.graph, cortex, library);
+                                node_panel::cortex(ui, &cortex.name, &parts);
+                            }
+                            None
                         }
                     })
                     .inner
@@ -912,7 +933,7 @@ impl GraphEditor {
         let document = &mut self.documents[index];
         let (edits, node) = add_part(&mut document.vizlet.graph, part, at, library);
         if let Some(node) = node {
-            document.selected = Some(Source::Node(node));
+            document.selected.pick(Some(Source::Node(node)));
         }
         self.take_edits(id, edits, library)
     }
@@ -956,7 +977,7 @@ impl GraphEditor {
         };
         let document = &mut self.documents[index];
         if let Some(node) = devices::node_of(&document.vizlet.graph, device, table) {
-            document.selected = Some(Source::Node(node));
+            document.selected.pick(Some(Source::Node(node)));
         }
     }
 
@@ -981,15 +1002,16 @@ impl GraphEditor {
     /// The one row above the tabs: "+ New Vizlet", what can be added to the graph in focus, the
     /// name field while a tab is renamed (after a double-click on it), the field of Ctrl+F, and the
     /// last refusal.
-    /// Returns the Vizlet it renamed, and what to add.
-    fn toolbar(&mut self, ui: &mut Ui, library: &mut Library) -> (Option<Item>, Option<NewNode>) {
-        let on_graph = self.focused().is_some();
+    /// Returns the Vizlet it renamed, and what to make.
+    fn toolbar(&mut self, ui: &mut Ui, library: &mut Library) -> (Option<Item>, Option<ToMake>) {
+        let focused = self.focused().and_then(|id| self.document_index(id));
+        let picked = focused.map(|index| self.documents[index].picked_for_cortex());
         let mut renamed = Renamed::Typing;
-        let mut add = None;
+        let mut make = None;
         ui.horizontal_wrapped(|ui| {
             self.new_vizlet_asked |= ui.button("+ New Vizlet").clicked();
             ui.separator();
-            add = add_buttons(ui, on_graph);
+            make = make_buttons(ui, picked);
             if let Some(renaming) = self.renaming.as_mut() {
                 ui.separator();
                 ui.label("Rename:");
@@ -1010,7 +1032,7 @@ impl GraphEditor {
                 self.rename(renaming.id, &name, library)
             }
         };
-        (changed, add)
+        (changed, make)
     }
 
     /// Makes a new, empty Vizlet with its window at `at`, opens it in a tab and returns it to be
@@ -1242,7 +1264,9 @@ impl Document {
         Document {
             vizlet,
             snarl: Snarl::new(),
-            selected: None,
+            selected: Selection::default(),
+            press_adds: false,
+            box_dragged: None,
             view: GraphView::new(left_at),
             going_to: None,
             naming: None,
@@ -1262,7 +1286,7 @@ impl Document {
 
     /// Selects a node and brings it into view, at once or when its size is known.
     fn go_to(&mut self, source: Source) {
-        self.selected = Some(source);
+        self.selected.pick(Some(source));
         self.going_to = Some(GoingTo {
             source,
             drawn: None,
@@ -1289,6 +1313,20 @@ impl Document {
             self.view.bring_into_view(rect);
         }
         true
+    }
+
+    /// Makes what the toolbar was asked for, its name open for typing.
+    fn make(&mut self, make: ToMake, library: &mut Library) -> Edits {
+        let new = match make {
+            ToMake::Node(new) => new,
+            ToMake::Cortex => return self.make_cortex(library),
+        };
+        let at = self.middle();
+        let (added, node) = add_node(&mut self.vizlet.graph, new, at, library);
+        if let Some(node) = node {
+            self.name_new_node(node, library);
+        }
+        added
     }
 
     /// Opens a node just added for its name to be typed, its default name selected (Escape keeps
@@ -1343,16 +1381,29 @@ impl Document {
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let to_graph = self.view.to_screen().inverse();
         let front = pointer.and_then(|at| self.stack.front_at(to_graph * at));
-        let (pressed, origin) = ui.input(|input| {
+        let (pressed, origin, modifiers) = ui.input(|input| {
             (
                 input.pointer.primary_pressed(),
                 input.pointer.press_origin(),
+                input.modifiers,
             )
         });
+        let on_nib = |at: Pos2| self.nibs.iter().any(|nib| nib.contains(to_graph * at));
         if pressed {
-            let on_nib = |at: Pos2| self.nibs.iter().any(|nib| nib.contains(to_graph * at));
             self.wiring = origin.is_some_and(on_nib);
+            self.press_adds = selection::adds(modifiers);
         }
+        let click = Click::of(ui);
+        let for_wires = self.wiring || pointer.is_some_and(on_nib);
+        // WHY: egui-snarl would select with them, and keep that to itself. It reads them once, before the graph
+        // is drawn. On a nib they are for its wires.
+        let hidden_modifiers =
+            (!for_wires).then(|| ui.input_mut(|input| std::mem::take(&mut input.modifiers)));
+        let (down, released) = ui.input(|input| {
+            let pointer = &input.pointer;
+            (pointer.primary_down(), pointer.primary_released())
+        });
+        let was_resizing = self.resizing.is_some();
         let mut viewer = Viewer {
             graph: &mut self.vizlet.graph,
             library,
@@ -1367,9 +1418,12 @@ impl Document {
             going_to: self.going_to.as_ref().map(|going_to| going_to.source),
             gone_to: None,
             edits: Edits::default(),
-            click: plain_click(ui),
+            click,
             clicked: None,
-            selected: self.selected,
+            selected: self.selected.all(),
+            hidden_modifiers,
+            holds_view: self.press_adds && (down || released),
+            cortex_dragged: None,
             naming: &mut self.naming,
             vizlet: vizlet_id,
             drawn_in: DrawnIn::Graph(vizlet_id),
@@ -1399,18 +1453,14 @@ impl Document {
         };
         let mut graph_ui = ui.new_child(egui::UiBuilder::new().max_rect(graph_area));
         graph_ui.set_clip_rect(graph_area.intersect(ui.clip_rect()));
-        widget.show(&mut self.snarl, &mut viewer, &mut graph_ui);
+        let response = widget.show(&mut self.snarl, &mut viewer, &mut graph_ui);
         if let Some((painter, wires)) = &viewer.wires {
             self.flow.draw(ui, painter, *wires, &viewer.wire_starts);
         }
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let on_graph = pointer.is_some_and(|pos| graph_area.contains(pos));
-        if viewer.click.is_some() && on_graph && self.selected != viewer.clicked {
-            // WHY: a click on empty graph space clears the selection. The outline is drawn with
-            // the nodes, before this, so the graph is drawn once more to show it.
-            self.selected = viewer.clicked;
-            ui.ctx().request_repaint();
-        }
+        let clicked = viewer.clicked;
+        let cortex_dragged = viewer.cortex_dragged;
         let nodes = viewer.nodes;
         let gone_to = viewer.gone_to;
         self.stack = viewer.stack;
@@ -1419,12 +1469,24 @@ impl Document {
             self.wiring = false;
         }
         let mut edits = viewer.edits;
+        if let Some(click) = click
+            && on_graph
+            && self.select_by(click, clicked)
+        {
+            // WHY: the outline is drawn with the nodes, before this, so the graph is drawn once more to show it.
+            ui.ctx().request_repaint();
+        }
+        self.drag_box(ui, &response, graph_area);
         let fitting = self.view.nodes_drawn(nodes);
         if self.bring_into_view(gone_to, fitting) || fitting {
             ui.ctx().request_repaint();
         }
         self.view.controls(ui, id, &frame);
-        edits.graph_changed |= graph_view::read_positions(&self.snarl, &mut self.vizlet.graph);
+        let resized = was_resizing || self.resizing.is_some();
+        if self.take_moves(cortex_dragged, resized) {
+            edits.graph_changed = true;
+            ui.ctx().request_repaint();
+        }
         paint_dragged(ui.ctx());
         let released = ui.input(|input| input.pointer.any_released());
         // WHY: asked first, as `take_payload` clears what is dragged also when it is a card.
@@ -1448,16 +1510,12 @@ impl Document {
             && ui
                 .input(|input| input.key_pressed(Key::Delete) || input.key_pressed(Key::Backspace));
         if delete {
-            edits.merge(self.delete_selected(id, ui));
+            edits.merge(self.delete_selected());
         }
         let asked = (edits.duplicate.take(), takes_keys);
-        edits.merge(self.duplicate_asked(ui, id, library, asked));
+        edits.merge(self.duplicate_asked(ui, library, asked));
         // WHY: a device's × takes its node off, and the click on it selects the node.
-        if let Some(Source::Node(node)) = self.selected
-            && self.vizlet.graph.node(node).is_none()
-        {
-            self.selected = None;
-        }
+        self.drop_gone_from_selection();
         self.ask_about_second_one(ui, library, &mut edits);
         if edits.graph_changed || !edits.items.is_empty() {
             self.drop_rows_without_engram(library, &mut edits);
@@ -1562,23 +1620,14 @@ impl Document {
         edits.graph_changed = true;
     }
 
-    /// Removes the selected nodes from this Vizlet: the one clicked, and any selected with Shift.
-    /// The Vizlet node stays: it is the window.
-    fn delete_selected(&mut self, id: Id, ui: &Ui) -> Edits {
-        let mut selected: Vec<Source> = egui_snarl::ui::get_selected_nodes(id, ui.ctx())
-            .into_iter()
-            .map(|node| self.snarl[node].source)
-            .collect();
-        selected.extend(self.selected.take());
+    /// Removes the selected nodes from this Vizlet, and those of a selected Cortex. The Vizlet node stays: it
+    /// is the window.
+    fn delete_selected(&mut self) -> Edits {
+        let nodes = self.selected_nodes();
+        self.selected.pick(None);
         let mut edits = Edits::default();
-        for source in selected {
-            let Source::Node(node) = source else {
-                continue;
-            };
-            // WHY: a node selected both ways is in the list twice; the second time it is gone.
-            if self.vizlet.graph.remove_node(node).is_ok() {
-                edits.graph_changed = true;
-            }
+        for node in nodes {
+            edits.graph_changed |= self.vizlet.graph.remove_node(node).is_ok();
         }
         edits
     }
@@ -1896,8 +1945,9 @@ impl Edits {
 }
 
 /// The toolbar's buttons that add a node, greyed while no graph is in focus. Returns what to add.
-fn add_buttons(ui: &mut Ui, on_graph: bool) -> Option<NewNode> {
-    let mut add = None;
+fn make_buttons(ui: &mut Ui, picked: Option<usize>) -> Option<ToMake> {
+    let on_graph = picked.is_some();
+    let mut make = None;
     ui.add_enabled_ui(on_graph, |ui| {
         ui.weak("Add to the graph:");
     });
@@ -1909,10 +1959,18 @@ fn add_buttons(ui: &mut Ui, on_graph: bool) -> Option<NewNode> {
         (NewNode::NeuroNode, "+ NeuroNode"),
     ] {
         if ui.add_enabled(on_graph, egui::Button::new(label)).clicked() {
-            add = Some(new);
+            make = Some(ToMake::Node(new));
         }
     }
-    add
+    let label = match picked {
+        Some(picked) if picked > 1 => format!("Make Cortex ({picked})"),
+        _ => "Make Cortex".to_owned(),
+    };
+    let button = ui.add_enabled(on_graph, egui::Button::new(label));
+    if button.on_hover_text(cortex::MAKE_HINT).clicked() {
+        make = Some(ToMake::Cortex);
+    }
+    make
 }
 
 /// Why the last edit was refused, until it is dismissed.
@@ -2104,8 +2162,8 @@ fn rename(
                 }
             }
         }
-        // WHY: the editor renames the Vizlet, as from its tab, before this is reached.
-        NameOf::Vizlet => return None,
+        // WHY: the editor renames the Vizlet, as from its tab, and a Cortex before this is reached.
+        NameOf::Vizlet | NameOf::Cortex(_) => return None,
     };
     tracing::info!(to = %name, "renamed on its piece");
     insert_item(library, item.clone());
@@ -2174,6 +2232,7 @@ fn title_name_of(shown: &GraphNode) -> NameOf {
     match shown.source {
         Source::Vizlet => NameOf::Vizlet,
         Source::Node(node) => NameOf::Item(node),
+        Source::Cortex(cortex) => NameOf::Cortex(cortex),
     }
 }
 
@@ -2253,12 +2312,18 @@ struct Viewer<'a> {
     going_to: Option<Source>,
     gone_to: Option<Rect>,
     edits: Edits,
-    /// Where a plain click landed this frame, if there was one.
-    click: Option<Pos2>,
-    /// The topmost node under that click.
+    /// The click there was this frame.
+    click: Option<Click>,
+    /// The topmost node or Cortex it was on.
     clicked: Option<Source>,
-    /// The node to outline as selected.
-    selected: Option<Source>,
+    /// What to outline as selected.
+    selected: Vec<Source>,
+    /// The keys held, kept from egui-snarl until it draws the graph.
+    hidden_modifiers: Option<egui::Modifiers>,
+    /// What the mouse does now is not for the view.
+    holds_view: bool,
+    /// The Cortex dragged by its title bar this frame, and how far, in graph space.
+    cortex_dragged: Option<(Source, egui::Vec2)>,
     /// The name being typed in place, if any.
     naming: &'a mut Option<Naming>,
     /// The Vizlet shown.
@@ -2372,6 +2437,9 @@ impl Viewer<'_> {
                 Some(NodeKind::Device(device)) => self.devices.title(device),
                 _ => self.graph.label(*node, self.library),
             },
+            NameOf::Cortex(id) => (self.graph.cortex(*id))
+                .map(|cortex| cortex.name.clone())
+                .unwrap_or_default(),
             NameOf::Vizlet => self
                 .library
                 .vizlet(self.vizlet)
@@ -2406,6 +2474,17 @@ impl Viewer<'_> {
         {
             self.keep(naming);
         }
+    }
+
+    /// The field for the name being typed on a title bar.
+    fn type_title(&mut self, ui: &mut Ui, field: NameField) {
+        let id = self.id("name_field", field);
+        let naming = self.naming.as_mut().expect("a name is being typed here");
+        let output = egui::TextEdit::singleline(&mut naming.text)
+            .id(id)
+            .desired_width(TITLE_FIELD_WIDTH)
+            .show(ui);
+        self.typed(ui, field, output);
     }
 
     /// Hands a typed name on to be given to what it names, unless it is unchanged.
@@ -3147,13 +3226,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         let width = self.node_width(shown).unwrap_or(0.0);
         let field = NameField::Title(source);
         if self.naming_at(field) {
-            let id = self.id("name_field", field);
-            let naming = self.naming.as_mut().expect("a name is being typed here");
-            let output = egui::TextEdit::singleline(&mut naming.text)
-                .id(id)
-                .desired_width(TITLE_FIELD_WIDTH)
-                .show(ui);
-            self.typed(ui, field, output);
+            self.type_title(ui, field);
         } else {
             let of = title_name_of(shown);
             let text = RichText::new(&shown.title).strong().color(Color32::WHITE);
@@ -3176,6 +3249,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             if self.has_menu(kind) {
                 // WHY: the name takes the clicks on it, so the node's own menu does not open there.
                 title.context_menu(|ui| self.menu(ui, source));
+            }
+            if title.clicked() && self.click.is_some_and(|click| click.adds) {
+                self.clicked = Some(source);
             }
             if title.double_clicked() {
                 self.start_naming(field, of);
@@ -3371,14 +3447,23 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         painter: &Painter,
         _snarl: &Snarl<GraphNode>,
     ) {
+        if let Some(modifiers) = self.hidden_modifiers.take() {
+            painter.ctx().input_mut(|input| input.modifiers = modifiers);
+        }
         if let Some(background) = background {
             background.draw(viewport, snarl_style, style, painter);
         }
+        self.cortex_frames(painter, style);
         self.wires = Some((painter.clone(), wires::mark(painter)));
     }
 
     fn current_transform(&mut self, to_global: &mut TSTransform, _snarl: &mut Snarl<GraphNode>) {
-        *to_global = self.view.draw_at(*to_global, self.area);
+        let at = if self.holds_view {
+            self.view.to_screen()
+        } else {
+            *to_global
+        };
+        *to_global = self.view.draw_at(at, self.area);
         self.to_screen = *to_global;
     }
 
@@ -3414,19 +3499,8 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             self.refuse_on_glia(ui, &snarl[node], rect);
             self.take_device(ui, &snarl[node], rect);
         }
-        // WHY: `rect` is in graph space, the click in screen space.
-        let click = self.click.map(|click| self.to_screen.inverse() * click);
-        if click.is_some_and(|click| rect.contains(click)) {
-            self.clicked = Some(source);
-        }
-        if self.selected == Some(source) {
-            ui.painter().rect_stroke(
-                rect.expand(2.0),
-                6.0,
-                Stroke::new(2.0, theme::palette(ui.ctx()).selected),
-                StrokeKind::Outside,
-            );
-        }
+        self.note_click(ui, node, source, rect);
+        self.outline_selected(ui.painter(), source, rect);
     }
 }
 
@@ -3434,19 +3508,6 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
 fn has_summary(node: &GraphNode) -> bool {
     // WHY: an Engram's own body says it, where the section it sums up is folded.
     node.summary.is_some() && node.kind != Kind::Engram
-}
-
-/// Where the primary button was clicked this frame without Shift or Ctrl, which egui-snarl keeps
-/// for its own selection gestures.
-fn plain_click(ui: &Ui) -> Option<Pos2> {
-    // WHY: a click in a list or a colour picker opened on a node is not on what lies under it.
-    let popup_open = egui::Popup::is_any_open(ui.ctx());
-    ui.input(|input| {
-        let plain = !popup_open && !input.modifiers.shift && !input.modifiers.command;
-        (plain && input.pointer.primary_clicked())
-            .then(|| input.pointer.interact_pos())
-            .flatten()
-    })
 }
 
 fn graph_style(ui: &Ui) -> SnarlStyle {
@@ -3502,6 +3563,11 @@ fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
         Kind::Synapse => Color32::from_rgb(0x8F, 0xE3, 0xEF),
         Kind::NeuroNode | Kind::Vizlet => Color32::from_rgb(0xD6, 0xDC, 0xE4),
     };
+    tag_text(kind.tag(), colour, ui)
+}
+
+/// `text` as the tag after a title, in `colour`.
+fn tag_text(text: &str, colour: Color32, ui: &Ui) -> LayoutJob {
     let size = egui::TextStyle::Small.resolve(ui.style()).size;
     let format = TextFormat {
         font_id: egui::FontId::proportional(size),
@@ -3510,7 +3576,7 @@ fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
         valign: egui::Align::Center,
         ..TextFormat::default()
     };
-    LayoutJob::single_section(kind.tag().to_owned(), format)
+    LayoutJob::single_section(text.to_owned(), format)
 }
 
 fn badge_look(badge: Badge) -> (&'static str, Color32) {
@@ -3793,10 +3859,10 @@ mod tests {
 
         for node in &nodes {
             bench.click(on_header(node.position));
-            assert_eq!(bench.document.selected, Some(Source::Node(node.id)));
+            assert_eq!(bench.document.selected.last(), Some(Source::Node(node.id)));
         }
         bench.click(GraphPosition { x: 0.0, y: 300.0 });
-        assert_eq!(bench.document.selected, None);
+        assert_eq!(bench.document.selected.last(), None);
     }
 
     /// Every node in view, on screen, and the graph area.
@@ -3937,7 +4003,7 @@ mod tests {
             bench.frame(Vec::new());
 
             bench.click_screen(title);
-            assert_eq!(bench.document.selected, Some(Source::Node(node)));
+            assert_eq!(bench.document.selected.last(), Some(Source::Node(node)));
 
             let zoom = bench.document.view.to_screen().scaling;
             bench.drag(title, title + vec2(60.0, 0.0));
@@ -4070,7 +4136,7 @@ mod tests {
         let context = egui::Context::default();
         let fonts = crate::fonts::SystemFonts::none();
         for source in sources {
-            editor.documents[0].selected = Some(source);
+            editor.documents[0].selected.pick(Some(source));
             let mut edits = PanelEdits::default();
             let mut output = context.run_ui(RawInput::default(), |ui| {
                 edits = editor.selected_node(
@@ -4646,7 +4712,7 @@ mod tests {
             library.insert_vizlet(vizlet);
             let mut editor = GraphEditor::default();
             editor.open(id, &library);
-            editor.documents[0].selected = Some(Source::Vizlet);
+            editor.documents[0].selected.pick(Some(Source::Vizlet));
             let mut panel = NamePanel {
                 editor,
                 library,
@@ -4735,7 +4801,7 @@ mod tests {
         let mut panel = NamePanel::new();
         panel.press(Key::End);
         panel.pass(vec![Event::Text(" Y".to_owned())]);
-        panel.editor.documents[0].selected = None;
+        panel.editor.documents[0].selected.pick(None);
         assert_eq!(panel.pass(Vec::new()).len(), 1);
         assert_eq!(panel.name(), format!("{before} Y"));
     }
@@ -4876,7 +4942,10 @@ mod tests {
             edits: Edits::default(),
             click: None,
             clicked: None,
-            selected: None,
+            selected: Vec::new(),
+            hidden_modifiers: None,
+            holds_view: false,
+            cortex_dragged: None,
             naming: &mut bench.document.naming,
             vizlet: vizlet_id,
             drawn_in: DrawnIn::Graph(vizlet_id),
@@ -6302,6 +6371,7 @@ mod tests {
         let at = match source {
             Source::Node(node) => graph.node(node).unwrap().position,
             Source::Vizlet => graph.vizlet_node_position,
+            Source::Cortex(_) => unreachable!("a Cortex is no node"),
         };
         bench.document.view =
             GraphView::new(Some(Place::full_size(vec2(60.0 - at.x, 60.0 - at.y))));
@@ -6315,6 +6385,7 @@ mod tests {
         match source {
             Source::Node(node) => graph.node(node).unwrap().size,
             Source::Vizlet => graph.vizlet_node_size,
+            Source::Cortex(_) => unreachable!("a Cortex is no node"),
         }
     }
 

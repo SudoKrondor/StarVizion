@@ -92,7 +92,7 @@ impl StickDot {
         graph.set_rows_view(xy, RowsView::Filled).unwrap();
         graph.toggle_section(bar, Section::Look).unwrap();
         graph
-            .add_group("Dot", vec![xy, bar], at(80.0), &library)
+            .add_cortex("Dot", vec![xy, bar], at(80.0), &library)
             .unwrap();
 
         StickDot {

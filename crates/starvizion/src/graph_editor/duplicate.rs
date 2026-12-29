@@ -4,7 +4,7 @@
 //! Asked for with Ctrl+D, with a right-click on a node or in Selected Node. The menu of that right-click is here
 //! too, with Save to Library under Duplicate.
 
-use eframe::egui::{self, Id, Key, Modifiers, Ui};
+use eframe::egui::{self, Key, Modifiers, Ui};
 use starvizion_model::{
     Endpoint, Graph, GraphPosition, Item, Library, NodeId, NodeKind, Port, Synapse,
 };
@@ -23,6 +23,7 @@ const HELP: &str = "A copy with the same settings, wired in the same way (Ctrl+D
 /// What saving a node is called, in its menu and in Selected Node.
 pub(super) const SAVE_TO_LIBRARY: &str = "Save to Library";
 const NOT_THESE: &str = "a device, a NeuroNode and the Vizlet cannot be duplicated";
+const NO_CORTEX: &str = "a Cortex cannot be duplicated yet: select the nodes in it";
 
 /// Whether a node can be duplicated: an Engram, a Synapse, a Kinesis, a Glia or a plugin's node.
 ///
@@ -244,50 +245,48 @@ fn keep_the_last(items: &mut Vec<Item>) {
 }
 
 impl Document {
-    /// Duplicates the selected nodes if Ctrl+D was pressed, or what a node's menu asked for. `id` is the
-    /// graph's, and `takes_keys` says whether a key pressed is for it.
+    /// Duplicates the selected nodes if Ctrl+D was pressed, or what a node's menu asked for, and selects the
+    /// copies. `takes_keys` says whether a key pressed is for this graph.
     pub(super) fn duplicate_asked(
         &mut self,
         ui: &Ui,
-        id: Id,
         library: &mut Library,
         (asked, takes_keys): (Option<NodeId>, bool),
     ) -> Edits {
-        let with_shift: Vec<NodeId> = egui_snarl::ui::get_selected_nodes(id, ui.ctx())
-            .into_iter()
-            .filter_map(|node| match self.snarl.get_node(node)?.source {
-                Source::Node(node) => Some(node),
-                Source::Vizlet => None,
-            })
-            .collect();
-        let clicked = match self.selected {
-            Some(Source::Node(node)) => Some(node),
-            _ => None,
-        };
-        let mut selected = with_shift.clone();
-        selected.extend(clicked.filter(|node| !with_shift.contains(node)));
         let pressed = takes_keys
             && !ui.input(|input| input.pointer.any_down())
             && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::D));
-        let originals = match asked {
+        let selected = self.selected.all();
+        let sources = match asked.map(Source::Node) {
             Some(node) if !selected.contains(&node) => vec![node],
-            Some(_) => selected,
-            None if pressed && selected.is_empty() => {
-                return match self.selected {
-                    Some(Source::Vizlet) => Edits::refused(NOT_THESE.to_owned()),
-                    _ => Edits::default(),
-                };
-            }
-            None if pressed => selected,
-            None => return Edits::default(),
+            None if !pressed => return Edits::default(),
+            _ => selected,
         };
+        if sources
+            .iter()
+            .any(|source| matches!(source, Source::Cortex(_)))
+        {
+            return Edits::refused(NO_CORTEX.to_owned());
+        }
+        let originals: Vec<NodeId> = (sources.iter())
+            .filter_map(|source| match source {
+                Source::Node(node) => Some(*node),
+                Source::Vizlet | Source::Cortex(_) => None,
+            })
+            .collect();
+        if originals.is_empty() {
+            return match sources[..] {
+                [] => Edits::default(),
+                _ => Edits::refused(NOT_THESE.to_owned()),
+            };
+        }
         ui.ctx().request_repaint();
-        let of_these = originals.iter().any(|node| with_shift.contains(node));
         let (edits, copies) = self.duplicate(&originals, library);
-        // WHY: what is selected with Shift is egui-snarl's to keep, and it cannot be told to select the copies.
-        // With one of them selected as well, the next Ctrl+D or Delete would take it with the originals.
-        if !of_these && let Some((_, copy)) = copies.last() {
-            self.selected = Some(Source::Node(*copy));
+        if !copies.is_empty() {
+            self.selected.pick(None);
+        }
+        for (_, copy) in copies {
+            self.selected.add(Source::Node(copy));
         }
         edits
     }
@@ -406,7 +405,7 @@ mod tests {
 
         fn select(&mut self, node: NodeId) {
             self.click_screen(self.title(node));
-            assert_eq!(self.document.selected, Some(Source::Node(node)));
+            assert_eq!(self.document.selected.last(), Some(Source::Node(node)));
         }
 
         /// A place on the title bar of `node`, on screen.
@@ -578,10 +577,10 @@ mod tests {
         assert!(bench.ctrl_d().graph_changed);
         assert_eq!(bench.graph().nodes().len(), count + 1);
         let copy = bench.graph().nodes().last().unwrap().id;
-        assert_eq!(bench.document.selected, Some(Source::Node(copy)));
+        assert_eq!(bench.document.selected.last(), Some(Source::Node(copy)));
 
         bench.frame(Vec::new());
-        bench.document.selected = Some(Source::Node(neuronode));
+        bench.document.selected.pick(Some(Source::Node(neuronode)));
         let edits = bench.ctrl_d();
         assert_eq!(edits.hint.as_deref(), Some(NOT_THESE));
         assert_eq!(bench.graph().nodes().len(), count + 1);

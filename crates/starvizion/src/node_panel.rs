@@ -317,6 +317,15 @@ pub fn vizlet_name(ui: &mut Ui, name: &str, typing: &mut Option<String>) -> Opti
     (!dropped).then_some(text)
 }
 
+/// A Cortex: its name, and `parts`, the names of the nodes in it by kind (D75). It has no settings.
+pub fn cortex(ui: &mut Ui, name: &str, parts: &[(&str, String)]) {
+    kind_card(ui, "CORTEX", |ui| {
+        ui.label(name);
+    });
+    section(ui, "PARTS", |ui| read_only_rows(ui, "cortex_parts", parts));
+    ui.weak("A Cortex has no settings of its own. Change the nodes in it.");
+}
+
 /// The Vizlet node below its name: its layers, top first. Returns whether the user asked for the
 /// Vizlet Window tab.
 pub fn vizlet_node(ui: &mut Ui, vizlet: &Vizlet, library: &Library) -> bool {

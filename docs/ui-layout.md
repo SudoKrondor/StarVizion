@@ -366,10 +366,12 @@ The text below describes what slice 3 built; where it differs, the list above ho
   above the graph and in the Output Log. *Since Render 13c an input already wired takes the new piece instead.* It is not listed in Problems, which holds only what still needs fixing.
   Right-clicking a pin, or clicking a wire twice, takes wires off.
 - **Selecting.** A click selects a node and outlines it in orange; a click on empty graph space clears it.
-  Shift+click or a Shift+drag box selects several.
+  Ctrl+click adds a node or leaves it out, and a box dragged over the empty graph with Ctrl held adds the nodes it touches. Shift does the same
+  (*Refactor slice 34a, 2026-12-29, [D75](DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away)*). Dragging one of them moves them all. Selected Node shows the one picked last.
+- **Cortexes** (*built 2026-12-29, Refactor slice 34a*)**.** Make Cortex, in the toolbar, puts the selected nodes under one name, which is open for typing. See [Cortexes](#cortexes).
 - **Duplicate** (*built 2026-12-28, Refactor slice 38, [D97](DECISIONS.md#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place)*)**.** Ctrl+D copies the selected nodes. A right-click on a node has
   Duplicate too, with Save to Library under it (*Refactor slice 42a*), and so has Selected Node, for one node. Not a device, a NeuroNode or the Vizlet node. The copy lies just beside the original, is wired
-  in the same way, and is selected if it is the only one. A copied Synapse draws at once, 20 pixels to the right and down of the original.
+  in the same way, and the copies are selected. A copied Synapse draws at once, 20 pixels to the right and down of the original.
 - **Delete** (or Backspace) removes the selected nodes from this Vizlet's graph, with their wires. The Synapse, Engram or
   NeuroNode stays in the User Library, to be used again. The Vizlet node cannot be deleted.
   *Alan, 2026-12-06 ([D35](DECISIONS.md#d35-build-picks-inputs-name-themselves-names-are-unique-files-carry-two-versions)):* items are deleted for good only in the Library view, and that is final once StarVizion closes ([Undo](#undo-and-redo) brings a Vizlet back until then); the
@@ -746,11 +748,13 @@ Whenever a Vizlet becomes hidden — from its own Mode-Based Visibility setting,
 
 The user can always manually toggle any Vizlet on or off regardless of the detected mode. The manual state is preserved until the user changes it again or until a HoloFrame activation overrides it.
 
-## Graph Groups
+## Cortexes
 
-> **Replaced for 0.5** by Cortexes ([D75](DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away)), in slices 34 and 35 of the [refactor brief](build-plan/refactor.md). What follows is how the app works until then. Do not build more of it. Groups cannot be made in the app today.
+*Alan, 2026-12-22 and 2026-12-23 ([D75](DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away)). They replace the groups of [D27](DECISIONS.md#d27-graph-groups), and have no relation to CortexUnit, which stays dropped (D23).*
 
-*Alan, 2026-12-04 ([D27](DECISIONS.md#d27-graph-groups)).* Select nodes and box them into a named group, drawn as a
-dashed frame with a header holding **Collapse**, **Copy** and **Save group to Library**. Collapsed, the group is one
-node whose pins are the wires crossing its edge; expanded, the nodes show inside the frame. A group saved to the
-Library appears under **Groups** in the Library drawer and can be dragged into any graph, where it arrives as a copy.
+A Cortex is a part of a graph under one name. It draws nothing itself and has no settings, so making one or taking it away changes nothing in the Vizlet.
+
+- **Making one** (*built, Refactor slice 34a*)**.** Select two nodes or more and press **Make Cortex**, which says how many it would take. A NeuroNode and the Vizlet node stay outside. A node is in one Cortex at most, and a Cortex is not in another.
+- **Its frame** (*built, 34a*) lies behind its nodes and goes around them as they move and grow. Its title bar has the name, which a double-click renames, and **Ungroup**, which takes the frame away and leaves the nodes and their wires. A drag on the bar moves all its nodes.
+- **Delete** on a selected Cortex deletes its nodes too.
+- **Collapse,** the closed box and its pieces are slice 34b, copying a Cortex is 34c, and saving one to the User Library is 35, all in the [refactor brief](build-plan/refactor.md).

@@ -593,7 +593,7 @@ mod tests {
         });
         assert!(is_gone, "no × on the title bar");
         bench.frame(Vec::new());
-        assert_eq!(bench.document.selected, None);
+        assert_eq!(bench.document.selected.last(), None);
     }
 
     #[test]

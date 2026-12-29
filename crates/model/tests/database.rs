@@ -1884,7 +1884,7 @@ fn a_duplicate_is_the_same_vizlet_with_parts_of_its_own() {
     let (graph, copied) = (&original.vizlet.graph, &copy.vizlet.graph);
     assert_eq!(copied.wires(), graph.wires());
     assert_eq!(copied.layers(), graph.layers());
-    assert_eq!(copied.groups(), graph.groups());
+    assert_eq!(copied.cortexes(), graph.cortexes());
     assert_eq!(copy.vizlet.window, original.vizlet.window);
     // WHY: the database refuses a part that is in two Vizlets.
     save(path, &[&original, &copy]);

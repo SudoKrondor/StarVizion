@@ -8,7 +8,7 @@
 //! - A [`Glia`] gives the drawings of the Synapses it is plugged into their effects (D70).
 //! - A [`NeuroNode`] is one of a Vizlet's layers: a blank pane that draws its list of drawings.
 //! - A [`Vizlet`] is one window: its settings, and the [`Graph`] holding every node, wire, layer
-//!   and group. [`Graph::analyse`] works out the evaluation order, and Live or Static.
+//!   and Cortex. [`Graph::analyse`] works out the evaluation order, and Live or Static.
 //!
 //! - The [`Database`] holds all of it, and the user's names for devices and Signals; after the
 //!   start [`Autosave`] owns it and reads and writes on its own thread. The [`Library`] is what is
@@ -73,8 +73,8 @@ pub use gradient::{
     GradientOver, GradientProperty, GradientStop, StopAt,
 };
 pub use graph::{
-    Endpoint, Graph, GraphError, GraphPosition, GraphSize, Group, Node, NodeId, NodeKind, PinType,
-    Port, RowsView, Section, Wire,
+    Cortex, CortexId, Endpoint, Graph, GraphError, GraphPosition, GraphSize, Node, NodeId,
+    NodeKind, PinType, Port, RowsView, Section, Wire,
 };
 pub use id::{EngramId, GliaId, ItemId, KinesisId, NeuroNodeId, SynapseId, VizletId};
 pub use kinesis::{

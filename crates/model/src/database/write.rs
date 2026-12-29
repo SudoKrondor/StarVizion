@@ -126,7 +126,7 @@ pub(super) fn vizlet(
     let kept = unread.map_or_else(Vec::new, |unread| unread.iter().copied().collect());
     let kept_wires = remove_nodes(transaction, item, &kept)?;
     replacements(transaction, item, vizlet)?;
-    for (number, group) in vizlet.graph.groups().iter().enumerate() {
+    for cortex in vizlet.graph.cortexes() {
         transaction
             .prepare_cached(
                 "INSERT INTO cortexes (item_id, number, name, is_open, x, y) \
@@ -134,11 +134,11 @@ pub(super) fn vizlet(
             )?
             .execute(params![
                 item,
-                number,
-                group.name,
-                !group.collapsed,
-                group.collapsed_position.x,
-                group.collapsed_position.y,
+                cortex.id.0,
+                cortex.name,
+                cortex.open,
+                cortex.closed_position.x,
+                cortex.closed_position.y,
             ])?;
     }
     for node in vizlet.graph.nodes() {
@@ -330,7 +330,8 @@ fn remove_nodes(
 struct InGraph {
     /// Its place in the Vizlet's list of layers.
     layer: Option<usize>,
-    cortex: Option<usize>,
+    /// The id of its Cortex.
+    cortex: Option<u32>,
 }
 
 /// A [`Part`] that is only looked at. A plugin's is only its node, which is all in the graph.
@@ -368,10 +369,9 @@ fn node_rows(
         node: node.id.0,
     };
     let graph = &whole.vizlet.graph;
-    let mut groups = graph.groups().iter();
     let at = InGraph {
         layer: graph.layers().iter().position(|&layer| layer == node.id),
-        cortex: groups.position(|group| group.members.contains(&node.id)),
+        cortex: graph.cortex_of(node.id).map(|cortex| cortex.id.0),
     };
     let part = match &node.kind {
         NodeKind::Device(device) => {

@@ -136,7 +136,7 @@ impl Document {
             .collect();
         let nodes = self.vizlet.graph.nodes();
         found.sort_by_key(|source| match source {
-            Source::Vizlet => None,
+            Source::Vizlet | Source::Cortex(_) => None,
             Source::Node(id) => nodes.iter().position(|node| node.id == *id),
         });
         found
@@ -219,7 +219,7 @@ mod tests {
         }
 
         fn selected(&self) -> Option<Source> {
-            self.editor.documents[0].selected
+            self.editor.documents[0].selected.last()
         }
 
         fn in_view(&self, node: NodeId) -> bool {
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(bench.editor.focused(), Some(first));
         let index = bench.editor.document_index(first).expect("it is open");
         let document = &bench.editor.documents[index];
-        assert_eq!(document.selected, Some(Source::Node(far)));
+        assert_eq!(document.selected.last(), Some(Source::Node(far)));
         let rect = node_rect(&bench.context, document, Source::Node(far));
         assert!(document.view.area().contains_rect(rect), "{rect:?}");
         assert_eq!(bench.editor.places()[&other_id], before);

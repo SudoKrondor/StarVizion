@@ -297,6 +297,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/starvizion/src/runtime.rs`, `plugins.rs`, `synapse_step.rs` | `Runtime::sounds_due`, `Cue`: which Audios an event plays now; `Plugins::event`, `EventNow`: whether it is a new one; `Step::sounds` | 44b |
 | `crates/starvizion/src/sounds.rs`, `settings_dialog.rs`, `app.rs` | `Sounds::play`, `play_only_in`, `set_volume`; `AppSettings::volume`, `is_muted`; the mute button of `top_bar` | 44b |
 | `crates/starvizion/src/when_pressed.rs`, `many_buttons.rs` | `silent_sounds`: the Audios nothing plays; `copy_for_buttons`: copies for buttons that came while there was only a sound; `top_drawn` | 44b |
+| `crates/model/src/graph.rs` | `Cortex`, `CortexId`, `Graph::add_cortex`, `cortex_of`, `rename_cortex`, `ungroup`, in place of `Group` | 34a |
+| `crates/starvizion/src/graph_editor/selection.rs`, `stack.rs` | `Selection`, `Click`: the selected nodes; `drag_box`, `take_moves`: the box, and dragging several; `Stack::touching` | 34a |
+| `crates/starvizion/src/graph_editor/cortex.rs`, `node_panel.rs`, `theme.rs` | `make_cortex`, `cortex_frames`, `parts`: Make Cortex, the open frame, what Selected Node says; `Palette::cortex` | 34a |
 
 ## Open questions
 
@@ -336,7 +339,7 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 | 12 | 14 Plugin items | 25a Synapse editor: tab, live values, preview | 18a, 18b, 18d, 18e, then 18c Glow and blur |
 | 13 | 21 Chat history | 25b Synapse editor: StarCalc, then 25c: All formulas, Try it, then 22c `spin()`, then 26c New Vizlets easy to find | 19 Blend modes and the rest |
 | 13a | 38 Duplicate a node, then 39a Released and Pressed, then 39b When pressed, then 40a One look for many buttons, then 40b Each button its own place and shape, then 41 One drop zone, and Copies that fold, then 17d Gradient over the Vizlet, then 42a Save to Library in the node's menu, then 43a Triggers, then 43b A trigger only for some Super Chats, then 44a The Audio Engram, then 44b An event plays it; 42b Copy to another Vizlet once Alan has answered | | |
-| 14 | 34 Cortexes in the graph | 29 Templates | 37 Backups |
+| 14 | 34a Making a Cortex, then 34b The closed box, then 34c Copying a Cortex | 29 Templates | 37 Backups |
 | 15 | 35 Cortexes in the Library | 30 New from template | 32 Twitch |
 | 16 | 31 HoloFrames | 36 Export and import | |
 
@@ -356,6 +359,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 34 split into 34a, 34b and 34c (Krondor), and 34a built. Krondor approved the sources and four picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.**
+  - Decided: "How it is built" under [D75](../DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away). `ui-layout.md` (Selecting, Duplicate, and Cortexes in place of Graph Groups) and `vizlet-and-node-system.md` follow. No new dependency and no upgrade of the
+    database; StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when" of 34a, by tests: a Cortex is made of the selected nodes, renamed, dragged by its bar, ungrouped and deleted (`cortex.rs`); each of making, Ungroup and Delete goes back in one step, and it is there after a restart (`app.rs`).
+  - "Must keep working": Ungroup gives back exactly the graph from before Make Cortex, wires, names and order included (`app.rs`), and nothing that draws reads the Cortexes. Selecting with Shift, dragging, deleting and copying several nodes at once,
+    and moving the graph by a plain drag had no tests; they were written on the old code first and pass on the new (`selection.rs`).
+  - Changed on purpose: all copies are selected after Ctrl+D, not only a single one. Ctrl+click on a selected node, or a box with Ctrl held, used to leave nodes out; now the click switches one and the box only adds. Ctrl+click on the empty graph leaves
+    the selection as it is.
+  - Tests changed: `a_node_is_in_one_group_at_most` put a NeuroNode in a group, which is refused now, and has a new name; `removing_a_node_takes_its_wires_layer_and_group_membership_with_it` did too, and leaves that part to a new test (both `graph_rules.rs`).
+  - Found: a node cannot be added to a Cortex that is there, nor taken out, but by Ungroup and making it again. Neither the plan nor the mockup has a way. Ask Alan if he misses it.
+  - **Next is 34b.** What was found for it and for 34c is in their entries.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: Ctrl+click and the box with Ctrl and with Shift, also zoomed out; wires pulled with Ctrl and with Shift from a filled place, as before; Shift on a number box in a
+    node; the frame's colours in the four themes; dragging a Cortex with many nodes; typing its name.
 
 - 2026-12-29, slice 44b built. Krondor approved the sources and six picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
   **Nobody has heard or used it in the app yet, on Linux or Windows.**
@@ -3253,14 +3271,31 @@ and its names in formulas start with `Twitch`. *Krondor, 2026-12-26 (D84):* it i
 
 ### Stage E. Cortexes
 
-#### 34. Cortexes in the graph: **next**
+#### 34. Cortexes in the graph: split into 34a, 34b and 34c (Krondor, 2026-12-29)
 
-**Today:** a graph can store groups, but the editor cannot make them.
-**Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; opening and closing it; the closed box with its name, preview and sign of its parts; resizing the closed box like every node (D82); a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4; the wires inside it shown while it is open; copying it within a Vizlet and to another. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.
+What holds for all three:
+
 **Removes or replaces:** The word group, in the program and in what is saved.
 **Must keep working:** The drawing does not change when a Cortex is made, opened, closed or ungrouped, and neither does the order in a NeuroNode. Nodes keep their names, settings and wires.
-**Done when:** a Device, a Synapse and an Engram fold into one box and still draw through a NeuroNode; two Signals from a Device left outside get a named piece each, and two drawings going out get one each; opening it gives back the same layout; the Synapse inside the closed Cortex plugs into another Synapse from its piece on the box, and a Kinesis there turns its drawing; and editing a copy in another Vizlet leaves the first unchanged; and that copy does not bring the two outside Signals along, but keeps an empty place for each that takes a new one.
 **Depends on:** 3a, 8, 9, 13, 15. It does not need the Library, so it can move earlier.
+
+#### 34a. Making a Cortex: built 2026-12-29
+
+**Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; its open frame, with the wires inside it shown, its name and Ungroup. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.
+
+#### 34b. The closed box: **next**
+
+**Produces:** opening and closing a Cortex; the closed box with its name, preview and sign of its parts; resizing it like every node (D82); a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4. Ctrl+F and "Show in graph" reach a node inside a closed one.
+**Done when:** a Device, a Synapse and an Engram fold into one box and still draw through a NeuroNode; two Signals from a Device left outside get a named piece each, and two drawings going out get one each; opening it gives back the same layout; and the Synapse inside the closed Cortex plugs into another Synapse from its piece on the box, and a Kinesis there turns its drawing.
+**Found in 34a:** `Cortex` has `open` and `closed_position` already, and both are saved. The box's width and height need the next numbered script. `Source::Cortex` is there, but no node is shown for it yet. Opening and closing should be no step for Undo, as folding is not (`Graph::keep_folds_of`). The preview can use `Preview` in `synapse_preview.rs`.
+
+#### 34c. Copying a Cortex: todo
+
+**Produces:** copying a Cortex within a Vizlet and to another.
+**Done when:** editing a copy in another Vizlet leaves the first unchanged; and that copy does not bring the two outside Signals along, but keeps an empty place for each that takes a new one.
+**Found in 34a:** the plan stores an empty place as a wire from nowhere, which `database/read.rs` cannot read. A Synapse's input that keeps its row and has no wire already is such a place for a Signal: its name and formula stay and it reads 0. Dropping a Signal on one is refused by `swap_signal` in `synapse_rows.rs`, and skipped in `synapse_node.rs`; both need a small change.
+To settle: an Engram, a Kinesis or a Glia left outside, as `drop_rows_without_engram` then takes the Signals' rows off. It need not wait for Alan's answer on 42b, as D75 says what a copied Cortex takes along.
+**Depends on:** 34b.
 
 #### 35. Cortexes in the Library: todo
 
@@ -3291,7 +3326,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |
 | `wires` | One wire, with its place in the list |
-| `cortexes` | One Cortex, which the program still calls a group |
+| `cortexes` | One Cortex. Its `number` is its id in the Vizlet |
 | `device_nodes`, `device_node_signals`, `open_button_groups` | A device's node: which device, its counts and In use only; the name of one Signal in use; one open group of eight buttons |
 | `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
 | `source_fields`, `neuronodes` | What a node of that kind has |

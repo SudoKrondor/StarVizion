@@ -69,13 +69,17 @@ impl Viewer<'_> {
     /// Where on `node`, in graph space, a double-click landed that nothing on the node took.
     pub(super) fn double_clicked(&self, ui: &Ui, node: SnarlId) -> Option<Pos2> {
         let double = ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary));
-        // WHY: only a click egui gave the node's frame: the name, the piece, the boxes and the
-        // buttons take their own. egui-snarl gives the frame this id, under the graph's.
-        let frame = self.graph_id.with(("snarl-node", node)).with("frame");
-        let on_frame = (ui.ctx()).interaction_snapshot(|seen| seen.clicked == Some(frame));
         let pointer = ui.input(|input| input.pointer.interact_pos());
-        let at = pointer.filter(|_| double && on_frame)?;
+        let at = pointer.filter(|_| double && self.took_click(ui, node))?;
         Some(self.to_screen.inverse() * at)
+    }
+
+    /// Whether egui gave the click there was to the frame of `node`: the name, the piece, the boxes and the
+    /// buttons take their own.
+    pub(super) fn took_click(&self, ui: &Ui, node: SnarlId) -> bool {
+        // WHY: egui-snarl gives the frame this id, under the graph's.
+        let frame = self.graph_id.with(("snarl-node", node)).with("frame");
+        (ui.ctx()).interaction_snapshot(|seen| seen.clicked == Some(frame))
     }
 
     /// Keeps where the frame of `node` was drawn, `rect` in graph space, from the node's corner: a
@@ -92,8 +96,12 @@ impl Viewer<'_> {
         };
         let shown = &snarl[node];
         let frame = rect.translate(-info.pos.to_vec2());
-        if self.frames.insert(shown.source, frame) != Some(frame) && self.is_collapsed(shown) {
-            // WHY: its pins were put where last frame's frame had its edges.
+        let in_cortex =
+            matches!(shown.source, Source::Node(id) if self.graph.cortex_of(id).is_some());
+        if self.frames.insert(shown.source, frame) != Some(frame)
+            && (in_cortex || self.is_collapsed(shown))
+        {
+            // WHY: its pins, and the frame of its Cortex, were put where last frame's frame had its edges.
             ui.ctx().request_repaint();
         }
     }

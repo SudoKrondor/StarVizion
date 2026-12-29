@@ -23,9 +23,9 @@ use std::num::NonZeroU16;
 use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    Analysis, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize, Library,
-    NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port, RowsView, Shape,
-    SignalKind, ValueType, Vizlet, Wire,
+    Analysis, CortexId, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize,
+    Library, NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port, RowsView,
+    Shape, SignalKind, ValueType, Vizlet, Wire,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -112,6 +112,8 @@ pub enum Source {
     /// The Vizlet node, implied by the model's layer list.
     Vizlet,
     Node(NodeId),
+    /// A Cortex, whose frame is no node.
+    Cortex(CortexId),
 }
 
 /// The header colour: what kind of node it is.
@@ -174,6 +176,7 @@ pub enum NameOf {
     Item(NodeId),
     /// The Vizlet itself, from the Vizlet node's title: the same as renaming its tab.
     Vizlet,
+    Cortex(CortexId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -335,6 +338,7 @@ pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, de
         .filter(|(_, node)| match node.source {
             Source::Vizlet => false,
             Source::Node(id) => graph.node(id).is_none(),
+            Source::Cortex(_) => true,
         })
         .map(|(id, _)| id)
         .collect();
@@ -378,6 +382,7 @@ pub fn read_positions(snarl: &Snarl<GraphNode>, graph: &mut Graph) -> bool {
                     moved = true;
                 }
             }
+            Source::Cortex(_) => {}
         }
     }
     moved

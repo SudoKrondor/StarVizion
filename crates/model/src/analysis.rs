@@ -130,7 +130,7 @@ mod tests {
                 ],
                 "wires": {wires},
                 "layers": [],
-                "groups": [],
+                "cortexes": [],
                 "vizlet_node_position": {{"x": 0, "y": 0}},
                 "next_node": 2
             }}"#,
