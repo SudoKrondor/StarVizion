@@ -1,5 +1,5 @@
 //! Every node resized by dragging its edges and corners, as a window is (D82). The size is the
-//! node's, inside its frame, kept in the graph (`Node::size`, `Graph::vizlet_node_size`) and so
+//! node's, inside its frame, kept in the graph (`Node::size`, `Graph::vizlet_node_size`, `Cortex::size`) and so
 //! saved with it. It is only the node's: never the drawing's or the Vizlet's window's.
 //!
 //! egui-snarl fits each node to what it shows and has no size of its own. The title bar and the
@@ -37,6 +37,7 @@ fn usual_width(kind: Kind) -> Option<f32> {
         Kind::Kinesis | Kind::Glia => Some(288.0),
         Kind::Device => Some(298.0),
         Kind::Plugin => Some(300.0),
+        Kind::Cortex => Some(340.0),
         Kind::NeuroNode | Kind::Vizlet => None,
     }
 }
@@ -54,6 +55,7 @@ pub(super) fn smallest_width(kind: Kind, folded: bool) -> f32 {
         Kind::Plugin => 250.0,
         Kind::NeuroNode => 160.0,
         Kind::Vizlet => 170.0,
+        Kind::Cortex => 200.0,
     }
 }
 
@@ -385,7 +387,7 @@ impl Viewer<'_> {
                     return;
                 }
             }
-            Source::Cortex(_) => return,
+            Source::Cortex(id) => self.graph.resize_cortex(id, size),
         }
         snarl[node].size = size;
         self.edits.graph_changed = true;

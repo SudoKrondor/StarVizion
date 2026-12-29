@@ -129,8 +129,8 @@ pub(super) fn vizlet(
     for cortex in vizlet.graph.cortexes() {
         transaction
             .prepare_cached(
-                "INSERT INTO cortexes (item_id, number, name, is_open, x, y) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO cortexes (item_id, number, name, is_open, x, y, width, height) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?
             .execute(params![
                 item,
@@ -139,6 +139,8 @@ pub(super) fn vizlet(
                 cortex.open,
                 cortex.closed_position.x,
                 cortex.closed_position.y,
+                cortex.size.width,
+                cortex.size.height,
             ])?;
     }
     for node in vizlet.graph.nodes() {

@@ -94,6 +94,8 @@ fn everything() -> WholeVizlet {
     };
     let at = GraphPosition { x: -5.5, y: 3.25 };
     graph.vizlet_node_position = at;
+    let cortex = graph.cortexes()[0].id();
+    graph.resize_cortex(cortex, wider);
     // A plugin with a switch on, a number set and a group folded, and one with nothing set.
     for plugin in [youtube_node(), PluginNode::new("twitch", "Twitch")] {
         graph
@@ -615,6 +617,9 @@ const BEFORE_GLIA: &str = "
 /// Takes back what the scripts for a Path's bends and breaks, Glia and its shadow, Kinesis effects and
 /// Plugin nodes did to the tables; the Vizlets saved have none of them.
 const BEFORE_PLUGINS: &str = "
+    ALTER TABLE cortexes DROP COLUMN width;
+    ALTER TABLE cortexes DROP COLUMN height;
+    DELETE FROM upgrades WHERE name = '0035__cortex_size';
     DROP TABLE plugin_picks_off;
     DELETE FROM upgrades WHERE name = '0033__plugin_picks';
     DROP TABLE plugin_triggers;

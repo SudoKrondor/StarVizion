@@ -19,7 +19,7 @@ use crate::fonts::SystemFonts;
 use crate::many_buttons;
 use crate::number_box::{self, Numbers};
 use crate::off_screen::{self, OffScreen};
-use crate::runtime::Runtime;
+use crate::runtime::{Draws, Runtime};
 use crate::synapse_step::Readings;
 use crate::theme;
 use crate::vizlet_picture::{self, Picture};
@@ -41,7 +41,7 @@ pub struct Preview {
 
 /// A Vizlet run for the preview.
 #[derive(Default)]
-struct Run {
+pub(super) struct Run {
     /// It has a `Runtime` of its own, so `smooth()` and the effects here do not touch the window's.
     runtime: Runtime,
     /// The Vizlet as it is previewed.
@@ -169,11 +169,12 @@ impl Softened {
 
 /// The Vizlet is previewed again when one of these changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct MadeFrom {
+pub(super) struct MadeFrom {
     /// Of the library ([`Runtime::revision`]).
-    revision: u64,
-    node: NodeId,
-    size: WindowSize,
+    pub(super) revision: u64,
+    /// Which of its drawings are shown.
+    pub(super) draws: Draws,
+    pub(super) size: WindowSize,
 }
 
 /// What the preview shows.
@@ -216,8 +217,19 @@ const LAYERS: [&str; 6] = [
 /// How much of its size Close up keeps from one frame to the next as the drawing gets smaller.
 const SHRINKS: f32 = 0.98;
 
+impl MadeFrom {
+    /// `vizlet` in the size it is previewed in.
+    pub(super) fn previewed(&self, vizlet: &Vizlet) -> Vizlet {
+        let mut previewed = vizlet.clone();
+        previewed.window.size = self.size;
+        // WHY: a capture window's solid colour is for OBS to take out.
+        previewed.window.capture_window = false;
+        previewed
+    }
+}
+
 impl Run {
-    fn new(off_screen: Option<OffScreen>) -> Run {
+    pub(super) fn new(off_screen: Option<OffScreen>) -> Run {
         Run {
             softened: Softened::new(off_screen),
             ..Run::default()
@@ -225,12 +237,11 @@ impl Run {
     }
 
     /// Brings it up to date, and asks for the next frame if it moves by itself. `previewed` gives the Vizlet to run,
-    /// asked for when what it is `made_from` changes; `draws` is the Synapse whose drawing it is, or all of the
-    /// Vizlet's. Returns how many Synapses were evaluated.
-    fn update(
+    /// asked for when what it is `made_from` changes. Returns how many Synapses were evaluated.
+    pub(super) fn update(
         &mut self,
         context: &egui::Context,
-        (made_from, draws): (MadeFrom, Option<NodeId>),
+        made_from: MadeFrom,
         previewed: impl FnOnce() -> Vizlet,
         library: &Library,
         readings: Readings,
@@ -244,10 +255,8 @@ impl Run {
         let now = context.input(|input| input.time);
         // WHY: egui may run the pass again; a second tick would hide a `rising()` from this frame.
         let tick = context.current_pass_index() == 0;
-        let evaluated = match draws {
-            Some(node) => (self.runtime).preview((vizlet, node), library, readings, now, tick),
-            None => (self.runtime).preview_window(vizlet, library, readings, now, tick),
-        };
+        let of = (vizlet, made_from.draws);
+        let evaluated = (self.runtime).preview_of(of, library, readings, now, tick);
         if self.runtime.ticks(readings.plugins) {
             context.request_repaint();
         }
@@ -295,6 +304,40 @@ impl Run {
         self.runtime.lines_go_by(vizlet, goes_by);
         left_out
     }
+
+    /// Whether there is anything to draw the image of a picture with, as [`Run::paint_as_image`] needs.
+    pub(super) fn can_draw_image(&self) -> bool {
+        self.softened.can_draw()
+    }
+
+    /// Paints all of its picture on the layer of `ui` where `fitted` puts it, known by `id`, `zoom` times as large as
+    /// `ui` has it. While `is_live`, a new image of it is drawn whenever it changes.
+    ///
+    /// WHY: always as an image. On the graph, a layer of its own would lie over the nodes in front.
+    pub(super) fn paint_as_image(
+        &mut self,
+        ui: &Ui,
+        (id, is_live): (Id, bool),
+        (fitted, zoom): (Fitted, f32),
+        fonts: &SystemFonts,
+    ) {
+        if is_live
+            && let Some((vizlet, size)) = (self.vizlet.as_ref()).map(|v| (v.id(), v.window.size))
+            && let Some(picture) = self.runtime.picture(vizlet)
+        {
+            let context = ui.ctx();
+            let view = view_of(context.pixels_per_point() * zoom, whole(size), fitted);
+            let fonts_found = fonts.families().is_some();
+            (self.softened).image(context, picture, view, fonts_found);
+            // WHY: laid out but not seen, as in `paint`.
+            let goes_by = paint_part(ui, (id, false), (picture, whole(size)), fitted, fonts);
+            self.runtime.lines_go_by(vizlet, goes_by);
+        }
+        if let Some(image) = &self.softened.image {
+            let uv = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+            (ui.painter()).image(image.id(), fitted.on_screen, uv, egui::Color32::WHITE);
+        }
+    }
 }
 
 impl Preview {
@@ -326,18 +369,11 @@ impl Preview {
         }
         let made_from = MadeFrom {
             revision: shown.revision(),
-            node,
+            draws: Draws::Synapse(node),
             size: self.size(vizlet.window.size),
         };
-        let previewed = || {
-            let mut previewed = vizlet.clone();
-            previewed.window.size = made_from.size;
-            // WHY: a capture window's solid colour is for OBS to take out.
-            previewed.window.capture_window = false;
-            previewed
-        };
-        let of = (made_from, Some(node));
-        let evaluated = (self.drawing).update(context, of, previewed, library, readings);
+        let previewed = || made_from.previewed(vizlet);
+        let evaluated = (self.drawing).update(context, made_from, previewed, library, readings);
         if self.view != View::Place {
             self.behind.start_again();
             return evaluated;
@@ -351,8 +387,11 @@ impl Preview {
             }
             rest
         };
-        let of = (made_from, None);
-        evaluated + (self.behind).update(context, of, without_it, library, readings)
+        let rest = MadeFrom {
+            draws: Draws::Layers,
+            ..made_from
+        };
+        evaluated + (self.behind).update(context, rest, without_it, library, readings)
     }
 
     pub fn runtime(&self) -> &Runtime {
@@ -485,10 +524,11 @@ impl Preview {
         fonts: &SystemFonts,
         (tab, view): (&mut ButtonsTab, &buttons_tab::View),
     ) -> Option<Asked> {
-        let (Some(vizlet), Some(node)) = (&self.drawing.vizlet, self.drawing.made_from) else {
+        let vizlet = self.drawing.vizlet.as_ref()?;
+        let Draws::Synapse(node) = self.drawing.made_from?.draws else {
             return None;
         };
-        let (area, node) = (response.rect, node.node);
+        let area = response.rect;
         let window = whole(vizlet.window.size);
         let goes_on = |wire: &Wire| {
             let to = || vizlet.graph.node(wire.to.node).map(|node| &node.kind);

@@ -1178,16 +1178,8 @@ impl Viewer<'_> {
             return;
         };
         let at = (model, plugged.input);
-        let swap = |viewer: &mut Self, from: Endpoint, label: &str| {
-            let result = synapse_rows::swap_signal(viewer.graph, viewer.library, at, from, label);
-            match result {
-                Ok(()) => Edits {
-                    graph_changed: true,
-                    ..Edits::default()
-                },
-                Err(reason) => Edits::refused(reason),
-            }
-        };
+        let swap =
+            |viewer: &mut Self, from: Endpoint, label: &str| viewer.swap_signal(at, from, label);
         let edits = match super::take_dropped(context) {
             Some(Dropped::Piece(dragged)) => match dragged.piece {
                 Piece::Output(from) => swap(self, from, &dragged.label),

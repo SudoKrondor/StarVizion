@@ -6,7 +6,8 @@ use std::num::NonZeroU16;
 use starvizion_model::{
     DeviceIdentity, DeviceNode, Endpoint, Engram, Glia, Graph, GraphError, GraphPosition,
     GraphSize, Kinesis, Library, Look, NeuroNode, NeuroNodeMode, NodeId, NodeKind, PinId, PinType,
-    PluginNode, Port, Preset, Rgba, Section, SignalKind, Synapse, ValueType, Wire, button_group,
+    PluginNode, Port, Preset, Rgba, Section, SignalKind, Synapse, ValueType, WayOut, Wire,
+    button_group,
 };
 
 /// A library and an empty graph to build in.
@@ -502,6 +503,104 @@ fn a_cortex_is_renamed_and_ungrouped_and_goes_with_its_last_node() {
 
     assert!(graph.ungroup(other) && !graph.ungroup(other));
     assert!(graph.node(bar).is_some(), "only the Cortex goes");
+}
+
+#[test]
+fn a_closed_cortex_moves_its_nodes_along_and_opens_with_the_same_layout() {
+    let mut bench = Bench::new();
+    let [circle, halo, bar] = ["Orange Circle", "Halo", "Bar"].map(|name| bench.engram(name));
+    let at = |x, y| GraphPosition { x, y };
+    let (graph, library) = (&mut bench.graph, &bench.library);
+    for (node, to) in [(circle, at(10.0, 20.0)), (halo, at(300.0, -5.0))] {
+        graph.move_node(node, to).unwrap();
+    }
+    let id = graph
+        .add_cortex("Dot", vec![circle, halo], at(0.0, 0.0), library)
+        .unwrap();
+    let before = graph.nodes().to_vec();
+    assert!(!graph.open_cortex(id), "a new one is open");
+    assert!(graph.closed_cortex_of(circle).is_none());
+
+    assert!(graph.close_cortex(id, at(-4.0, -40.0)) && !graph.close_cortex(id, at(9.0, 9.0)));
+    assert_eq!(graph.cortex(id).unwrap().closed_position, at(-4.0, -40.0));
+    assert_eq!(graph.closed_cortex_of(halo).map(|c| c.id()), Some(id));
+    assert!(graph.closed_cortex_of(bar).is_none());
+    assert_eq!(graph.nodes(), before);
+
+    graph.move_cortex(id, at(96.0, -30.0));
+    assert!(graph.open_cortex(id));
+    let positions = [circle, halo, bar].map(|node| graph.node(node).unwrap().position);
+    assert_eq!(positions, [at(110.0, 30.0), at(400.0, 5.0), at(0.0, 0.0)]);
+}
+
+#[test]
+fn every_wire_across_the_edge_of_a_cortex_is_a_way_in_or_out_and_so_is_a_drawing_left_over() {
+    let mut bench = Bench::new();
+    let stick = bench.add(NodeKind::Device(stick()));
+    let axis = |number| signal_of(stick, SignalKind::Axis, number);
+    let xy = xy_position(&mut bench);
+    let [circle, halo] = ["Orange Circle", "Halo"].map(|name| bench.engram(name));
+    let inside = bench.signal(SignalKind::Axis, 3);
+    let other = xy_position(&mut bench);
+    let [front, back] = ["Front", "Back"].map(|name| bench.neuronode(name));
+    for (from, to) in [
+        (axis(1), pin(xy.node, xy.x)),
+        (axis(2), pin(xy.node, xy.y)),
+        (fixed(circle), pin(xy.node, xy.object)),
+        (inside, pin(other.node, other.x)),
+        (fixed(xy.node), fixed(front)),
+        (fixed(xy.node), fixed(back)),
+    ] {
+        bench.connect(from, to).unwrap();
+    }
+    let members = vec![inside.node, xy.node, circle, halo];
+    let at = GraphPosition::default();
+    let id = (bench.graph)
+        .add_cortex("Dot", members, at, &bench.library)
+        .unwrap();
+    let cortex = bench.graph.cortex(id).unwrap();
+
+    let into = bench.graph.wires_into(cortex);
+    let ends: Vec<_> = into.iter().map(|wire| (wire.from, wire.to)).collect();
+    let [x, y] = [xy.x, xy.y].map(|input| pin(xy.node, input));
+    assert_eq!(ends, [(axis(1), x), (axis(2), y)]);
+
+    let wire = |from, to| WayOut::Wire(Wire { from, to });
+    assert_eq!(
+        bench.graph.ways_out(cortex, &bench.library),
+        [
+            wire(fixed(xy.node), fixed(front)),
+            wire(fixed(xy.node), fixed(back)),
+            WayOut::Drawing(fixed(halo)),
+            wire(inside, pin(other.node, other.x)),
+        ],
+        "drawings first; the Circle's wire stays inside"
+    );
+}
+
+#[test]
+fn a_graph_takes_over_which_cortexes_are_closed_but_not_where_a_closed_box_was_moved_to() {
+    let mut bench = Bench::new();
+    let circle = bench.engram("Orange Circle");
+    let at = |x| GraphPosition { x, y: 0.0 };
+    let id = (bench.graph)
+        .add_cortex("Dot", vec![circle], at(0.0), &bench.library)
+        .unwrap();
+    let open = bench.graph.clone();
+    let mut closed = open.clone();
+    closed.close_cortex(id, at(-14.0));
+
+    let mut folded = open.clone();
+    folded.keep_folds_of(&closed);
+    assert_eq!(folded, closed);
+    folded.keep_folds_of(&open);
+    assert_eq!(folded, open);
+
+    let mut moved = closed.clone();
+    moved.move_cortex(id, at(50.0));
+    let mut before = closed.clone();
+    before.keep_folds_of(&moved);
+    assert_eq!(before, closed);
 }
 
 #[test]

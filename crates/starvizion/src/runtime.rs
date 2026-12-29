@@ -9,8 +9,9 @@
 use std::collections::{HashMap, HashSet};
 
 use starvizion_model::{
-    Analysis, CaptureBackground, DeviceIdentity, Endpoint, Engram, Glia, Graph, Kinesis, Library,
-    NodeId, NodeKind, PinId, PluginNode, Port, Synapse, Vizlet, VizletId, WindowSize, Wire,
+    Analysis, CaptureBackground, CortexId, DeviceIdentity, Endpoint, Engram, Glia, Graph, Kinesis,
+    Library, NodeId, NodeKind, PinId, PluginNode, Port, Synapse, Vizlet, VizletId, WayOut,
+    WindowSize, Wire,
 };
 use starvizion_starcalc::{Clock, VizletSize};
 
@@ -35,11 +36,13 @@ pub struct Runtime {
 
 /// What of a Vizlet's graph a program draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Draws {
+pub enum Draws {
     /// The shown layers, as the Vizlet's window does.
     Layers,
     /// What the Synapse at this node gives, whether a layer shows it or not.
     Synapse(NodeId),
+    /// The drawings that go out of this Cortex, and those in it that are plugged in nowhere.
+    Cortex(CortexId),
 }
 
 /// Something in a shown Vizlet that needs fixing.
@@ -169,23 +172,20 @@ impl Runtime {
         now: f64,
         tick: bool,
     ) -> u32 {
-        let draws = Draws::Synapse(node);
-        let evaluations = self.run((vizlet, draws), library, readings, now, tick);
-        self.stale = false;
-        evaluations
+        self.preview_of((vizlet, Draws::Synapse(node)), library, readings, now, tick)
     }
 
-    /// As [`Runtime::preview`], for all that the window of `vizlet` draws, whose graph need not be the one in the
-    /// library either.
-    pub fn preview_window(
+    /// As [`Runtime::preview`], for what `draws` says of `vizlet`, whose graph need not be the one in the library
+    /// either.
+    pub fn preview_of(
         &mut self,
-        vizlet: &Vizlet,
+        (vizlet, draws): (&Vizlet, Draws),
         library: &Library,
         readings: Readings,
         now: f64,
         tick: bool,
     ) -> u32 {
-        let evaluations = self.run((vizlet, Draws::Layers), library, readings, now, tick);
+        let evaluations = self.run((vizlet, draws), library, readings, now, tick);
         self.stale = false;
         evaluations
     }
@@ -457,6 +457,10 @@ impl Program {
         let reaching = match draws {
             Draws::Layers => None,
             Draws::Synapse(node) => Some(feeding(graph, node)),
+            Draws::Cortex(cortex) => {
+                let out = drawings_out(graph, cortex, library).into_iter();
+                Some(out.flat_map(|from| feeding(graph, from.node)).collect())
+            }
         };
         for &node in analysis.evaluation_order() {
             if (reaching.as_ref()).is_some_and(|reaching| !reaching.contains(&node)) {
@@ -493,9 +497,16 @@ impl Program {
             self.steps.push(step);
             self.nodes.push(node);
         }
-        if let Draws::Synapse(node) = draws {
-            let port = Port::Fixed;
-            let engrams = self.engrams_from(graph, Endpoint { node, port }, library);
+        let port = Port::Fixed;
+        let only = match draws {
+            Draws::Layers => None,
+            Draws::Synapse(node) => Some(vec![Endpoint { node, port }]),
+            Draws::Cortex(cortex) => Some(drawings_out(graph, cortex, library)),
+        };
+        if let Some(outputs) = only {
+            let engrams: Vec<EngramSource> = (outputs.into_iter())
+                .flat_map(|from| self.engrams_from(graph, from, library))
+                .collect();
             self.layers.extend(engrams.into_iter().rev());
             return;
         }
@@ -646,6 +657,21 @@ fn feeding(graph: &Graph, node: NodeId) -> HashSet<NodeId> {
         }
     }
     reaching
+}
+
+/// The outputs that give a drawing out of the Cortex `cortex`, each once, the one in front first: in the order the
+/// Vizlet's layers draw them, then those that no layer draws itself.
+fn drawings_out(graph: &Graph, cortex: CortexId, library: &Library) -> Vec<Endpoint> {
+    let ways = (graph.cortex(cortex)).map_or_else(Vec::new, |c| graph.ways_out(c, library));
+    let out: Vec<Endpoint> = (ways.into_iter().map(WayOut::from))
+        .filter(|from| from.port == Port::Fixed)
+        .collect();
+    let on_layers = graph.layers().iter().flat_map(|&node| graph.drawings(node));
+    let drawn = on_layers.filter(|from| out.contains(from));
+    let mut seen = HashSet::new();
+    (drawn.chain(out.iter().copied()))
+        .filter(|&from| seen.insert(from))
+        .collect()
 }
 
 /// What is wired into the value input `pin` of `node`.
@@ -2581,6 +2607,100 @@ mod tests {
         );
         preview.library_changed();
         assert_eq!(bench.preview(&mut preview, nodes[1], size), 1 + 1);
+    }
+
+    #[test]
+    fn a_folded_device_synapse_and_engram_draw_as_before_and_a_kinesis_outside_turns_them() {
+        let mut bench = Bench::new();
+        let [first, outer] = chain(&mut bench, &xy_position(), &[changer("Outer")])[..] else {
+            unreachable!("there are two Synapses");
+        };
+        bench.kinesis(outer, |kinesis| kinesis.rotation = 90.0);
+        bench.move_axis(1, 0.5);
+        let drawn = |bench: &mut Bench| {
+            bench.runtime.library_changed();
+            bench.frame();
+            let picture = bench.runtime.picture(bench.vizlet.id()).unwrap();
+            let turned = picture.layers[0].transform.unwrap().x_axis.angle();
+            (format!("{:?}", picture.layers), turned.to_degrees())
+        };
+        let before = drawn(&mut bench);
+        assert!((before.1 - 90.0).abs() < 1e-3, "{}", before.1);
+
+        let graph = &mut bench.vizlet.graph;
+        let mut members = vec![first];
+        members.extend(
+            graph
+                .wires()
+                .iter()
+                .filter(|w| w.to.node == first)
+                .map(|w| w.from.node),
+        );
+        assert!(members.len() >= 3, "the devices and the Engram too");
+        let at = GraphPosition { x: 40.0, y: 7.0 };
+        let id = graph
+            .add_cortex("Dot", members, at, &bench.library)
+            .unwrap();
+        assert_eq!(drawn(&mut bench), before);
+        assert!(bench.vizlet.graph.close_cortex(id, at));
+        assert_eq!(drawn(&mut bench), before);
+        assert!(bench.vizlet.graph.open_cortex(id));
+        assert_eq!(drawn(&mut bench), before);
+        bench.vizlet.graph.close_cortex(id, at);
+        bench.vizlet.graph.ungroup(id);
+        assert_eq!(drawn(&mut bench), before);
+    }
+
+    #[test]
+    fn a_cortex_gives_each_drawing_that_goes_out_of_it_once_the_one_in_front_last() {
+        let mut bench = Bench::new();
+        let [behind, front, alone, inside] = [4.0, 5.0, 6.0, 7.0].map(|size| bench.circle(size));
+        let synapse = changer("Takes it");
+        let object = synapse.objects()[0];
+        let id = synapse.id();
+        bench.library.insert_synapse(synapse);
+        let synapse = bench.add(NodeKind::Synapse(id));
+        let fixed = |node| Endpoint {
+            node,
+            port: Port::Fixed,
+        };
+        let layers = ["One", "Two"].map(|name| {
+            let layer = NeuroNode::new(name);
+            let id = layer.id();
+            bench.library.insert_neuronode(layer);
+            bench.add(NodeKind::NeuroNode(id))
+        });
+        let (graph, library) = (&mut bench.vizlet.graph, &bench.library);
+        for (from, to) in [(front, layers[0]), (front, layers[1]), (behind, layers[1])] {
+            graph.connect(fixed(from), fixed(to), library).unwrap();
+        }
+        let takes = Endpoint {
+            node: synapse,
+            port: Port::Pin(object),
+        };
+        graph.connect(fixed(inside), takes, library).unwrap();
+        graph.set_layers(layers.to_vec(), library).unwrap();
+        let members = vec![behind, front, alone, inside];
+        let at = GraphPosition::default();
+        let cortex = graph.add_cortex("Dots", members, at, library).unwrap();
+        // The Engram that goes to a Synapse outside is one of those that go out.
+        let mut preview = Runtime::default();
+        let readings = Readings {
+            signals: &bench.signals,
+            plugins: Plugins::none(),
+            tried: None,
+        };
+        let of = (&bench.vizlet, Draws::Cortex(cortex));
+        let evaluated = preview.preview_of(of, &bench.library, readings, bench.now, true);
+        assert_eq!(evaluated, 0, "the Synapse is outside");
+        let picture = preview.picture(bench.vizlet.id()).unwrap();
+        let radii: Vec<f32> = (picture.layers.iter())
+            .map(|layer| match layer.primitive {
+                Primitive::Ellipse { radius, .. } => radius.x,
+                _ => panic!("not a circle"),
+            })
+            .collect();
+        assert_eq!(radii, [7.0, 6.0, 4.0, 5.0]);
     }
 
     #[test]

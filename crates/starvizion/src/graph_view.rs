@@ -16,6 +16,10 @@
 //! shows; its pins are the Signals on the rows, the empty rows and the notches, and one hidden pin
 //! draws them all. A device's node (D64) is drawn by one hidden pin too, and its other pins are the
 //! Signals it shows.
+//!
+//! A closed Cortex is one node, in the place of those in it ([`closed_cortex`]).
+
+mod closed_cortex;
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
@@ -23,9 +27,9 @@ use std::num::NonZeroU16;
 use eframe::egui::pos2;
 use egui_snarl::{InPinId, NodeId as SnarlId, OutPinId, Snarl};
 use starvizion_model::{
-    Analysis, CortexId, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition, GraphSize,
-    Library, NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port, RowsView,
-    Shape, SignalKind, ValueType, Vizlet, Wire,
+    Analysis, Cortex, CortexId, DeviceNode, Endpoint, Engram, Graph, GraphError, GraphPosition,
+    GraphSize, Library, NeuroNodeMode, Node, NodeId, NodeKind, PinId, PinType, PluginNode, Port,
+    RowsView, Shape, SignalKind, ValueType, Vizlet, WayOut, Wire,
 };
 use starvizion_starcalc::VizletSize;
 
@@ -35,6 +39,8 @@ use crate::many_buttons::{self, Arranged};
 use crate::plugins;
 use crate::synapse_rows::{self, PropertyRow, SizeRow};
 use crate::when_pressed::{self, Effect};
+
+pub use closed_cortex::CortexView;
 
 /// One node as the graph shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,10 +56,13 @@ pub struct GraphNode {
     pub summary: Option<String>,
     pub inputs: Vec<GraphPin>,
     pub outputs: Vec<GraphPin>,
-    /// On a device's node, what the question mark on its title is about (D65).
+    /// On a device's node, and on a closed Cortex with devices, what the question mark on its title is about
+    /// (D65).
     pub mark: Option<String>,
     /// What a Synapse's box shows.
     pub synapse: Option<SynapseView>,
+    /// What the box of a closed Cortex shows.
+    pub cortex: Option<CortexView>,
     /// The size the node was dragged to, inside its frame (D82).
     pub size: GraphSize,
 }
@@ -112,7 +121,7 @@ pub enum Source {
     /// The Vizlet node, implied by the model's layer list.
     Vizlet,
     Node(NodeId),
-    /// A Cortex, whose frame is no node.
+    /// A Cortex. Closed it is a node; the frame of an open one is none.
     Cortex(CortexId),
 }
 
@@ -127,6 +136,7 @@ pub enum Tint {
     Glia,
     NeuroNode,
     Vizlet,
+    Cortex,
 }
 
 /// What kind of node it is, as the tag after its title says (D43, Mockup E).
@@ -141,6 +151,8 @@ pub enum Kind {
     Synapse,
     NeuroNode,
     Vizlet,
+    /// A closed Cortex (D75).
+    Cortex,
 }
 
 impl Kind {
@@ -155,6 +167,7 @@ impl Kind {
             Kind::Synapse => "SYNAPSE",
             Kind::NeuroNode => "NEURONODE",
             Kind::Vizlet => "VIZLET",
+            Kind::Cortex => "CORTEX",
         }
     }
 }
@@ -253,6 +266,14 @@ pub enum PinRole {
     /// The row of a Synapse's WHEN PRESSED, with the input of its button if it has one. A pin of no row. With
     /// several buttons each has its own, after one without a button for the line over them.
     WhenPressed(Option<PinId>),
+    /// On a closed Cortex, where this wire goes in.
+    Into(Wire),
+    /// On a closed Cortex, what goes out of it, and the output it comes from: another than its wire's where a
+    /// device took the place of the one the wire was made with (D65).
+    Out {
+        way: WayOut,
+        from: Endpoint,
+    },
     /// What draws a whole node: a Synapse's first input, or a device's first output. No place of
     /// its own and no wire.
     Body,
@@ -298,6 +319,12 @@ pub enum DropEdit {
         from: Endpoint,
         node: NodeId,
     },
+    /// Put the Signal in the place of the one on `input` of the Synapse at `node`, on every row that one is on (D97).
+    Swap {
+        from: Endpoint,
+        node: NodeId,
+        input: PinId,
+    },
     /// Write the Vizlet size called `name` into the formula of this row of the Synapse at `node`.
     Size {
         name: &'static str,
@@ -328,23 +355,35 @@ pub enum Unwire {
 }
 
 /// Brings `snarl` in line with the Vizlet's graph: removes nodes the graph no longer has, updates
-/// the rest and their positions, adds new ones, and lays every wire again.
+/// the rest and their positions, adds new ones, and lays every wire again. A closed Cortex shows in the place of its
+/// nodes.
 pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, devices: Devices) {
+    let cortexes = vizlet.graph.cortexes().iter();
+    let closed: Vec<&Cortex> = cortexes.filter(|cortex| !cortex.open).collect();
+    sync_with(snarl, vizlet, (library, devices), &closed);
+}
+
+/// As [`sync`], with every Cortex open: for the editor of a Synapse, which may be in a closed one.
+pub fn sync_all_open(
+    snarl: &mut Snarl<GraphNode>,
+    vizlet: &Vizlet,
+    library: &Library,
+    devices: Devices,
+) {
+    sync_with(snarl, vizlet, (library, devices), &[]);
+}
+
+fn sync_with(
+    snarl: &mut Snarl<GraphNode>,
+    vizlet: &Vizlet,
+    (library, devices): (&Library, Devices),
+    closed: &[&Cortex],
+) {
     let graph = &vizlet.graph;
     // WHY: a hand-edited graph with a loop cannot be analysed; it is still shown, without badges.
     let analysis = graph.analyse(library).ok();
-    let stale: Vec<SnarlId> = snarl
-        .node_ids()
-        .filter(|(_, node)| match node.source {
-            Source::Vizlet => false,
-            Source::Node(id) => graph.node(id).is_none(),
-            Source::Cortex(_) => true,
-        })
-        .map(|(id, _)| id)
-        .collect();
-    for id in stale {
-        snarl.remove_node(id);
-    }
+    let boxes = boxes(closed);
+    remove_gone(snarl, graph, (closed, &boxes));
     let mut shown: HashMap<Source, SnarlId> = snarl
         .node_ids()
         .map(|(id, node)| (node.source, id))
@@ -352,11 +391,58 @@ pub fn sync(snarl: &mut Snarl<GraphNode>, vizlet: &Vizlet, library: &Library, de
     let size = synapse_rows::vizlet_size(vizlet.window.size);
     let vizlet_node = describe_vizlet(vizlet, library);
     put(snarl, &mut shown, graph.vizlet_node_position, vizlet_node);
-    for node in graph.nodes() {
-        let described = describe(node, graph, library, analysis.as_ref(), devices, size);
-        put(snarl, &mut shown, node.position, described);
+    let nodes = graph.nodes();
+    let described: Vec<GraphNode> = (nodes.iter())
+        .map(|node| describe(node, graph, library, analysis.as_ref(), devices, size))
+        .collect();
+    let all = closed_cortex::Described {
+        graph,
+        library,
+        devices,
+        nodes: (nodes.iter().map(|node| node.id)).zip(&described).collect(),
+    };
+    for cortex in closed {
+        let described = closed_cortex::describe(cortex, &all);
+        put(snarl, &mut shown, cortex.closed_position, described);
     }
-    lay_wires(snarl, graph, &shown);
+    for (node, described) in nodes.iter().zip(described) {
+        if !boxes.contains_key(&node.id) {
+            put(snarl, &mut shown, node.position, described);
+        }
+    }
+    lay_wires(snarl, graph, &shown, &boxes);
+}
+
+/// Takes away the nodes that no longer show: those the graph no longer has, those in one of the Cortexes `closed`,
+/// as `boxes` has them, and the box of one that is open.
+fn remove_gone(
+    snarl: &mut Snarl<GraphNode>,
+    graph: &Graph,
+    (closed, boxes): (&[&Cortex], &HashMap<NodeId, CortexId>),
+) {
+    let is_shown = |source| match source {
+        Source::Vizlet => true,
+        Source::Node(id) => graph.node(id).is_some() && !boxes.contains_key(&id),
+        Source::Cortex(id) => closed.iter().any(|cortex| cortex.id() == id),
+    };
+    let gone: Vec<SnarlId> = snarl
+        .node_ids()
+        .filter(|(_, node)| !is_shown(node.source))
+        .map(|(id, _)| id)
+        .collect();
+    for id in gone {
+        snarl.remove_node(id);
+    }
+}
+
+/// The Cortex of each node in one of `closed`.
+fn boxes(closed: &[&Cortex]) -> HashMap<NodeId, CortexId> {
+    let members = |cortex: &&Cortex| {
+        let id = cortex.id();
+        let members = cortex.members().iter();
+        members.map(move |&node| (node, id)).collect::<Vec<_>>()
+    };
+    closed.iter().flat_map(members).collect()
 }
 
 /// Copies where the user dragged nodes back into the graph. Returns whether any node moved.
@@ -382,7 +468,13 @@ pub fn read_positions(snarl: &Snarl<GraphNode>, graph: &mut Graph) -> bool {
                     moved = true;
                 }
             }
-            Source::Cortex(_) => {}
+            Source::Cortex(id) => {
+                let stored = graph.cortex(id).map(|cortex| cortex.closed_position);
+                if stored.is_some_and(|stored| stored != position) {
+                    graph.move_cortex(id, position);
+                    moved = true;
+                }
+            }
         }
     }
     moved
@@ -394,7 +486,21 @@ pub fn piece(snarl: &Snarl<GraphNode>, from: OutPinId) -> Option<Piece> {
     match (node.source, node.outputs.get(from.output)?.role) {
         (Source::Node(node), PinRole::Port(port)) => Some(Piece::Output(Endpoint { node, port })),
         (Source::Node(node), PinRole::LayerOutput) => Some(Piece::Layer(node)),
+        (Source::Cortex(_), PinRole::Out { from, .. }) => Some(Piece::Output(from)),
         _ => None,
+    }
+}
+
+/// The node of the model that takes what is dropped on the input `to`: on a closed Cortex, the one in it that the
+/// piece there feeds. `None` for the Vizlet node.
+pub fn node_fed(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<NodeId> {
+    let shown = &snarl[to.node];
+    match shown.source {
+        Source::Node(node) => Some(node),
+        Source::Cortex(_) => {
+            closed_cortex::end_inside(shown.inputs.get(to.input)?.role).map(|end| end.node)
+        }
+        Source::Vizlet => None,
     }
 }
 
@@ -421,6 +527,9 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
             },
             _ => DropEdit::Refuse(BUTTONS_GO_ON_A_SYNAPSE),
         };
+    }
+    if let (Piece::Output(from), PinRole::Into(wire)) = (piece, in_role) {
+        return drop_on_wire(from, wire, in_pin.nib);
     }
     match (piece, in_node.source, in_pin.row) {
         (Piece::Output(from), Source::Node(node), Some(row)) => {
@@ -478,6 +587,20 @@ pub fn drop_edit(snarl: &Snarl<GraphNode>, piece: Piece, to: InPinId) -> DropEdi
     }
 }
 
+/// What dropping the piece at `from` on the left of a closed Cortex means, where `wire` goes in with a piece of
+/// `nib`: the same as on the node in it, but a Signal takes the place of the one there (D97).
+fn drop_on_wire(from: Endpoint, wire: Wire, nib: Nib) -> DropEdit {
+    let node = wire.to.node;
+    match wire.to.port {
+        Port::Pin(input) if closed_cortex::is_signal(&wire, nib) => {
+            DropEdit::Swap { from, node, input }
+        }
+        Port::Kinesis => DropEdit::Kinesis { from, node },
+        Port::Glia => DropEdit::Glia { from, node },
+        _ => DropEdit::Plug { from, to: wire.to },
+    }
+}
+
 /// What taking the wire off `to` means in the model; `None` for a pin that is not the model's,
 /// such as a socket.
 pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
@@ -506,6 +629,13 @@ pub fn unwire(snarl: &Snarl<GraphNode>, to: InPinId) -> Option<Unwire> {
             },
         })),
         (Source::Vizlet, PinRole::Layer(at)) => Some(Unwire::Layer(at)),
+        (Source::Cortex(_), PinRole::Into(wire)) => Some(match wire.to.port {
+            Port::Pin(input) if closed_cortex::is_signal(&wire, pin.nib) => Unwire::Signal {
+                node: wire.to.node,
+                input,
+            },
+            _ => Unwire::Wire(wire),
+        }),
         _ => None,
     }
 }
@@ -565,28 +695,31 @@ fn put(
     }
 }
 
-/// Lays every wire of the graph, and one from each layer's NeuroNode into the Vizlet node.
-fn lay_wires(snarl: &mut Snarl<GraphNode>, graph: &Graph, shown: &HashMap<Source, SnarlId>) {
+/// Lays every wire of the graph, and one from each layer's NeuroNode into the Vizlet node. One to or from a node in
+/// a closed Cortex, as `boxes` has them, goes to its box, and one between two nodes in it does not show.
+fn lay_wires(
+    snarl: &mut Snarl<GraphNode>,
+    graph: &Graph,
+    shown: &HashMap<Source, SnarlId>,
+    boxes: &HashMap<NodeId, CortexId>,
+) {
     let laid: Vec<(OutPinId, InPinId)> = snarl.wires().collect();
     for (from, to) in laid {
         snarl.disconnect(from, to);
     }
     for wire in graph.wires() {
-        let from = find_pin(snarl, shown, wire.from.node, |pins| {
-            pin_index(pins, PinRole::Port(graph.current(wire.from).port))
+        let [from_box, to_box] = [wire.from, wire.to].map(|end| boxes.get(&end.node));
+        if from_box.is_some() && from_box == to_box {
+            continue;
+        }
+        let shown_as = |end: Endpoint, in_box: Option<&CortexId>| {
+            in_box.map_or(Source::Node(end.node), |&cortex| Source::Cortex(cortex))
+        };
+        let from = find_pin(snarl, shown, shown_as(wire.from, from_box), |node| {
+            output_of(node, graph, wire)
         });
-        let to = find_pin(snarl, shown, wire.to.node, |pins| {
-            let role = match wire.to.port {
-                // WHY: a NeuroNode's list is the only fixed input.
-                Port::Fixed => PinRole::Drawing(wire.from),
-                Port::Plugin => PinRole::Plugin(wire.from),
-                port => PinRole::Port(port),
-            };
-            let when_pressed = match wire.to.port {
-                Port::Pin(input) => pin_index(pins, PinRole::WhenPressed(Some(input))),
-                _ => None,
-            };
-            pin_index(pins, role).or(when_pressed)
+        let to = find_pin(snarl, shown, shown_as(wire.to, to_box), |node| {
+            input_of(node, wire)
         });
         // WHY: a wire to a pin the Synapse no longer has (its file was edited by hand, or is
         // missing and was reported at load) stays in the model but cannot be drawn.
@@ -618,22 +751,45 @@ fn lay_wires(snarl: &mut Snarl<GraphNode>, graph: &Graph, shown: &HashMap<Source
     }
 }
 
+/// The output of `shown` that `wire` starts at.
+fn output_of(shown: &GraphNode, graph: &Graph, wire: &Wire) -> Option<usize> {
+    let port = PinRole::Port(graph.current(wire.from).port);
+    shown.outputs.iter().position(|pin| match pin.role {
+        PinRole::Out { way, .. } => way == WayOut::Wire(*wire),
+        role => role == port,
+    })
+}
+
+/// The input of `shown` that `wire` goes into.
+fn input_of(shown: &GraphNode, wire: &Wire) -> Option<usize> {
+    let role = match wire.to.port {
+        // WHY: a NeuroNode's list is the only fixed input.
+        Port::Fixed => PinRole::Drawing(wire.from),
+        Port::Plugin => PinRole::Plugin(wire.from),
+        port => PinRole::Port(port),
+    };
+    let when_pressed = match wire.to.port {
+        Port::Pin(input) => Some(PinRole::WhenPressed(Some(input))),
+        _ => None,
+    };
+    let into = PinRole::Into(*wire);
+    let is_its = |pin: &GraphPin| pin.role == role || pin.role == into;
+    let place = shown.inputs.iter().position(is_its);
+    place.or_else(|| {
+        let mut inputs = shown.inputs.iter();
+        inputs.position(|pin| Some(pin.role) == when_pressed)
+    })
+}
+
 /// The shown node for `node` and the index `index` picks from its outputs or inputs.
 fn find_pin(
     snarl: &Snarl<GraphNode>,
     shown: &HashMap<Source, SnarlId>,
-    node: NodeId,
+    node: Source,
     index: impl Fn(&GraphNode) -> Option<usize>,
 ) -> Option<(SnarlId, usize)> {
-    let &id = shown.get(&Source::Node(node))?;
+    let &id = shown.get(&node)?;
     Some((id, index(&snarl[id])?))
-}
-
-fn pin_index(node: &GraphNode, role: PinRole) -> Option<usize> {
-    node.outputs
-        .iter()
-        .position(|pin| pin.role == role)
-        .or_else(|| node.inputs.iter().position(|pin| pin.role == role))
 }
 
 fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
@@ -671,6 +827,7 @@ fn describe_vizlet(vizlet: &Vizlet, library: &Library) -> GraphNode {
         outputs: Vec::new(),
         mark: None,
         synapse: None,
+        cortex: None,
         size: vizlet.graph.vizlet_node_size,
     }
 }
@@ -705,6 +862,7 @@ fn describe(
             outputs: device_pins(node, device, graph, devices),
             mark: device_mark(node.id, device, graph, devices),
             synapse: None,
+            cortex: None,
             size: node.size,
         },
         NodeKind::Plugin(plugin) => GraphNode {
@@ -718,6 +876,7 @@ fn describe(
             outputs: plugin_pins(plugin),
             mark: None,
             synapse: None,
+            cortex: None,
             size: node.size,
         },
         NodeKind::Synapse(item) => {
@@ -733,6 +892,7 @@ fn describe(
                     outputs: Vec::new(),
                     mark: None,
                     synapse: None,
+                    cortex: None,
                     size: node.size,
                 };
             };
@@ -748,6 +908,7 @@ fn describe(
                 outputs,
                 mark: None,
                 synapse: Some(view),
+                cortex: None,
                 size: node.size,
             }
         }
@@ -762,6 +923,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
+            cortex: None,
             size: node.size,
         },
         NodeKind::Kinesis(item) => GraphNode {
@@ -778,6 +940,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
+            cortex: None,
             size: node.size,
         },
         NodeKind::Glia(item) => GraphNode {
@@ -794,6 +957,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
+            cortex: None,
             size: node.size,
         },
         NodeKind::NeuroNode(item) => GraphNode {
@@ -822,6 +986,7 @@ fn describe(
             title,
             mark: None,
             synapse: None,
+            cortex: None,
             size: node.size,
         },
     }
@@ -1495,6 +1660,72 @@ mod tests {
                 input: chain.x
             })
         );
+    }
+
+    #[test]
+    fn a_closed_cortex_stands_for_its_nodes_and_an_editor_shows_them_all_the_same() {
+        let mut chain = chain();
+        let at = GraphPosition { x: -40.0, y: 5.0 };
+        let members = vec![chain.xy, chain.circle];
+        let graph = &mut chain.vizlet.graph;
+        let id = graph
+            .add_cortex("Dot", members, at, &chain.library)
+            .unwrap();
+        let open = shown(&chain);
+        chain.vizlet.graph.close_cortex(id, at);
+        let mut snarl = open;
+        sync_named(&mut snarl, &chain.vizlet, &chain.library);
+
+        let sources: Vec<Source> = snarl.node_ids().map(|(_, node)| node.source).collect();
+        assert!(sources.contains(&Source::Cortex(id)));
+        assert!(!sources.contains(&Source::Node(chain.xy)));
+        assert!(!sources.contains(&Source::Node(chain.circle)));
+        let node = snarl_id(&snarl, Source::Cortex(id));
+        let labels: Vec<&str> = (snarl[node].inputs.iter())
+            .map(|pin| pin.label.as_str())
+            .collect();
+        assert_eq!(labels, ["XY Position: Position X", "XY Position: Kinesis"]);
+        assert_eq!(
+            snarl.wires().count(),
+            4,
+            "all but the Engram's, and the layer's"
+        );
+
+        let left = |input| InPinId { node, input };
+        let (from, x) = (roll(chain.axis), chain.x);
+        let swap = DropEdit::Swap {
+            from,
+            node: chain.xy,
+            input: x,
+        };
+        assert_eq!(drop_edit(&snarl, Piece::Output(from), left(0)), swap);
+        let kinesis = drop_edit(&snarl, Piece::Output(from), left(1));
+        assert!(matches!(kinesis, DropEdit::Kinesis { node, .. } if node == chain.xy));
+        let layer = drop_edit(&snarl, Piece::Layer(chain.stick_dot), left(0));
+        assert!(matches!(layer, DropEdit::Refuse(_)));
+        let signal = Unwire::Signal {
+            node: chain.xy,
+            input: x,
+        };
+        assert_eq!(unwire(&snarl, left(0)), Some(signal));
+        assert_eq!(node_fed(&snarl, left(1)), Some(chain.xy));
+        let right = OutPinId { node, output: 0 };
+        let drawing = Endpoint {
+            node: chain.xy,
+            port: Port::Fixed,
+        };
+        assert_eq!(piece(&snarl, right), Some(Piece::Output(drawing)));
+
+        let (names, table) = (DeviceNames::default(), SignalTable::default());
+        let devices = Devices {
+            names: &names,
+            table: &table,
+            on_graph: &[],
+        };
+        let mut all = Snarl::new();
+        sync_all_open(&mut all, &chain.vizlet, &chain.library, devices);
+        let shows = |source| all.node_ids().any(|(_, node)| node.source == source);
+        assert!(shows(Source::Node(chain.xy)) && !shows(Source::Cortex(id)));
     }
 
     #[test]

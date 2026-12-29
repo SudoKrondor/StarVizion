@@ -8,7 +8,7 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, vec2,
 };
 use egui_snarl::Snarl;
-use starvizion_model::{Graph, GraphPosition, NodeId};
+use starvizion_model::{CortexId, Graph, GraphPosition, NodeId};
 
 use super::{Document, Viewer};
 use crate::graph_view::{self, GraphNode, Source};
@@ -61,6 +61,18 @@ impl Selection {
         }
     }
 
+    /// Selects what `instead` gives for something in the place of that.
+    fn replace(&mut self, instead: impl Fn(Source) -> Option<Source>) {
+        let all = self.all();
+        if !all.iter().any(|&source| instead(source).is_some()) {
+            return;
+        }
+        self.pick(None);
+        for source in all {
+            self.add(instead(source).unwrap_or(source));
+        }
+    }
+
     /// Drops what `stays` says no to.
     pub(super) fn keep(&mut self, stays: impl Fn(Source) -> bool) {
         self.others.retain(|&source| stays(source));
@@ -106,9 +118,13 @@ impl Document {
         nodes_of(&self.vizlet.graph, &self.selected.all())
     }
 
-    /// Forgets what is no longer on the graph.
+    /// Forgets what is no longer on the graph. For a node in a closed Cortex, that Cortex is selected.
     pub(super) fn drop_gone_from_selection(&mut self) {
         let graph = &self.vizlet.graph;
+        self.selected.replace(|source| match source {
+            Source::Node(node) => (graph.closed_cortex_of(node)).map(|c| Source::Cortex(c.id())),
+            Source::Vizlet | Source::Cortex(_) => None,
+        });
         self.selected.keep(|source| match source {
             Source::Vizlet => true,
             Source::Node(node) => graph.node(node).is_some(),
@@ -190,24 +206,38 @@ impl Document {
         } else {
             vec![source]
         };
-        let mut along_nodes = nodes_of(graph, &along);
-        along_nodes.retain(|&node| source != Source::Node(node));
-        let further = |at: GraphPosition| GraphPosition {
-            x: at.x + by.x,
-            y: at.y + by.y,
-        };
-        for &node in &along_nodes {
-            let at = graph.node(node).expect("selected nodes are there").position;
-            graph
-                .move_node(node, further(at))
-                .expect("it was just found");
-        }
-        if source != Source::Vizlet && along.contains(&Source::Vizlet) {
-            graph.vizlet_node_position = further(graph.vizlet_node_position);
-            return true;
-        }
-        moved || !along_nodes.is_empty()
+        move_along(graph, &along, (source, by)) || moved
     }
+}
+
+/// Moves what goes `along` with `source`, which was itself dragged by `by`. Returns whether anything moved.
+fn move_along(graph: &mut Graph, along: &[Source], (source, by): (Source, Vec2)) -> bool {
+    let further = |at: GraphPosition| GraphPosition {
+        x: at.x + by.x,
+        y: at.y + by.y,
+    };
+    let mut nodes = nodes_of(graph, along);
+    // WHY: those in a closed Cortex go with its box.
+    nodes.retain(|&node| source != Source::Node(node) && graph.closed_cortex_of(node).is_none());
+    for &node in &nodes {
+        let at = graph.node(node).expect("selected nodes are there").position;
+        graph
+            .move_node(node, further(at))
+            .expect("it was just found");
+    }
+    let closed: Vec<(CortexId, GraphPosition)> = (graph.cortexes().iter())
+        .filter(|cortex| !cortex.open)
+        .map(|cortex| (cortex.id(), cortex.closed_position))
+        .filter(|&(id, _)| source != Source::Cortex(id) && along.contains(&Source::Cortex(id)))
+        .collect();
+    for &(id, at) in &closed {
+        graph.move_cortex(id, further(at));
+    }
+    let with_vizlet = source != Source::Vizlet && along.contains(&Source::Vizlet);
+    if with_vizlet {
+        graph.vizlet_node_position = further(graph.vizlet_node_position);
+    }
+    with_vizlet || !nodes.is_empty() || !closed.is_empty()
 }
 
 /// The nodes `sources` are, those of a Cortex among them, each once and without the Vizlet node.
@@ -234,7 +264,7 @@ fn dragged_node(snarl: &Snarl<GraphNode>, graph: &Graph) -> Option<(Source, Vec2
         let before = match node.source {
             Source::Vizlet => graph.vizlet_node_position,
             Source::Node(id) => graph.node(id)?.position,
-            Source::Cortex(_) => return None,
+            Source::Cortex(id) => graph.cortex(id)?.closed_position,
         };
         let by = vec2(now.x - before.x, now.y - before.y);
         (by != Vec2::ZERO).then_some((node.source, by))

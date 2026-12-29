@@ -289,8 +289,8 @@ fn window(connection: &Connection, item: &str) -> Result<WindowSettings, RowErro
 
 /// The Cortexes, their members still to be filled in.
 fn cortexes(connection: &Connection, item: &str) -> Result<Vec<Cortex>, RowError> {
-    let query = "SELECT number, name, is_open, x, y FROM cortexes WHERE item_id = ?1 \
-                 ORDER BY number";
+    let query = "SELECT number, name, is_open, x, y, width, height FROM cortexes \
+                 WHERE item_id = ?1 ORDER BY number";
     list(connection, query, [item], |row| {
         Ok(Cortex {
             id: CortexId(row.get(0)?),
@@ -298,6 +298,10 @@ fn cortexes(connection: &Connection, item: &str) -> Result<Vec<Cortex>, RowError
             members: Vec::new(),
             open: row.get(2)?,
             closed_position: position(row, 3)?,
+            size: GraphSize {
+                width: row.get(5)?,
+                height: row.get(6)?,
+            },
         })
     })
 }

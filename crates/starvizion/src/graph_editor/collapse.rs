@@ -38,6 +38,10 @@ impl Viewer<'_> {
     /// Vizlet node, which is not in the graph's nodes, has the space but no arrow.
     pub(super) fn collapse_arrow(&mut self, ui: &mut Ui, snarl: &Snarl<GraphNode>, node: SnarlId) {
         let shown = &snarl[node];
+        if shown.kind == Kind::Cortex {
+            // WHY: a closed Cortex folds no further. It has Expand.
+            return;
+        }
         let size = ui.spacing().icon_width;
         let Source::Node(model) = shown.source else {
             ui.allocate_exact_size(vec2(size, size), Sense::hover());
@@ -52,17 +56,17 @@ impl Viewer<'_> {
     }
 
     /// A double-click on the title bar `bar` of `node`, in graph space, where nothing on the bar
-    /// took it: collapses or expands the node.
+    /// took it: collapses or expands the node, or opens a closed Cortex.
     pub(super) fn double_click_on_bar(&mut self, ui: &Ui, node: (SnarlId, &GraphNode), bar: Rect) {
         let (node, shown) = node;
-        let Source::Node(model) = shown.source else {
+        let on_it = self.double_clicked(ui, node);
+        if !on_it.is_some_and(|at| bar.contains(at)) {
             return;
-        };
-        if self
-            .double_clicked(ui, node)
-            .is_some_and(|at| bar.contains(at))
-        {
-            self.toggle_collapsed(ui, model);
+        }
+        match shown.source {
+            Source::Node(model) => self.toggle_collapsed(ui, model),
+            Source::Cortex(id) => self.open_cortex(ui, id),
+            Source::Vizlet => {}
         }
     }
 
@@ -152,6 +156,18 @@ impl Viewer<'_> {
         if shown.inputs.is_empty() && shown.kind != Kind::Device {
             return false;
         }
+        if !self.let_go_over(ui, rect) {
+            return false;
+        }
+        egui::DragAndDrop::clear_payload(ui.ctx());
+        self.toggle_collapsed(ui, model);
+        self.edits.merge(open_again(&shown.title));
+        true
+    }
+
+    /// Whether a piece, a wire or something from the panels is let go now over the frame `rect` of the node being
+    /// drawn, in graph space.
+    pub(super) fn let_go_over(&self, ui: &Ui, rect: Rect) -> bool {
         let released = ui.input(|input| input.pointer.any_released());
         let pointer = ui.input(|input| input.pointer.interact_pos());
         let over = self.drawing_in_front()
@@ -161,17 +177,13 @@ impl Viewer<'_> {
             || egui::DragAndDrop::has_payload_of_type::<DraggedPiece>(context)
             || egui::DragAndDrop::has_payload_of_type::<DraggedInput>(context)
             || egui::DragAndDrop::has_payload_of_type::<DraggedItem>(context);
-        if !(released && over && carried) {
-            return false;
-        }
-        egui::DragAndDrop::clear_payload(context);
-        self.toggle_collapsed(ui, model);
-        self.edits.merge(Edits::refused(format!(
-            "{} is open again: drop it where it goes",
-            shown.title
-        )));
-        true
+        released && over && carried
     }
+}
+
+/// Said when something let go on the folded `title` opened it.
+pub(super) fn open_again(title: &str) -> Edits {
+    Edits::refused(format!("{title} is open again: drop it where it goes"))
 }
 
 /// The output of `shown` its title bar draws: a Synapse's draw piece always, and the one piece of

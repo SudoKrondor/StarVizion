@@ -307,7 +307,10 @@ impl Viewer<'_> {
     pub(super) fn has_menu(&self, kind: Kind) -> bool {
         // WHY: a Synapse's own editor shows that Synapse alone.
         matches!(self.drawn_in, DrawnIn::Graph(_))
-            && !matches!(kind, Kind::Device | Kind::NeuroNode | Kind::Vizlet)
+            && !matches!(
+                kind,
+                Kind::Device | Kind::NeuroNode | Kind::Vizlet | Kind::Cortex
+            )
     }
 
     /// The menu of the node shown for `source`.

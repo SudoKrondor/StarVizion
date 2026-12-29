@@ -386,6 +386,7 @@ The text below describes what slice 3 built; where it differs, the list above ho
   says "2 of 5". Enter goes to the next one, Shift+Enter to the one before, round the end; Escape or × closes the field.
   Going to a node, from here or with "Show in graph" in Problems, selects it. The zoom stays. The graph moves only if a part of
   the node is out of view: the node then comes to the middle, or, if it is larger than the view, its top left corner shows.
+  A node in a closed Cortex is found too: the Cortex opens, and stays open (*Refactor slice 34b, 2026-12-29*).
 - Each Synapse shows its filled slots underneath (`colour = …`, then its setting slots, `Width = …`), an Engram the
   preset its shape was picked as (a Text box also its words), a hidden NeuroNode "hidden".
 
@@ -755,6 +756,9 @@ The user can always manually toggle any Vizlet on or off regardless of the detec
 A Cortex is a part of a graph under one name. It draws nothing itself and has no settings, so making one or taking it away changes nothing in the Vizlet.
 
 - **Making one** (*built, Refactor slice 34a*)**.** Select two nodes or more and press **Make Cortex**, which says how many it would take. A NeuroNode and the Vizlet node stay outside. A node is in one Cortex at most, and a Cortex is not in another.
-- **Its frame** (*built, 34a*) lies behind its nodes and goes around them as they move and grow. Its title bar has the name, which a double-click renames, and **Ungroup**, which takes the frame away and leaves the nodes and their wires. A drag on the bar moves all its nodes.
+- **Its frame** (*built, 34a*) lies behind its nodes and goes around them as they move and grow. Its title bar has the name, which a double-click renames, **Collapse** (*34b*), and **Ungroup**, which takes the frame away and leaves the nodes and their wires. A drag on the bar moves all its nodes.
 - **Delete** on a selected Cortex deletes its nodes too.
-- **Collapse,** the closed box and its pieces are slice 34b, copying a Cortex is 34c, and saving one to the User Library is 35, all in the [refactor brief](build-plan/refactor.md).
+- **Closed** (*built 2026-12-29, Refactor slice 34b*)**,** by Collapse or a double-click on the frame's bar, it is one box in place of its nodes: its name, a small live picture of what goes out of it, and how many of each kind of node are in it. **Expand**, or a double-click on its bar, shows the nodes again, laid out as they were. It has no settings, and is moved and resized as any node; moving it moves its nodes along. If a device in it is missing or unplugged, or Signals wait for a match, the title says so, such as "1 missing".
+- **Its pieces:** each wire that passes its edge has one, in on the left and out on the right. One at the left is named after the node it goes to, and the property row if that node takes several: "Move Marker: Position X". A Signal dropped on it takes the old one's place; pulled off, the wire and the piece go. One at the right plugs in wherever the piece on its own node could go. A drawing that is plugged in nowhere has a piece too.
+- **Something let go on the box beside its pieces** opens it, and a line says to drop it where it goes.
+- Copying a Cortex is slice 34c, and saving one to the User Library is 35, both in the [refactor brief](build-plan/refactor.md).

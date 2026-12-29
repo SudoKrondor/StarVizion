@@ -22,6 +22,7 @@ mod canvas_row;
 mod collapse;
 pub mod copies_box;
 mod cortex;
+mod cortex_box;
 mod device_match;
 mod device_node;
 mod duplicate;
@@ -66,7 +67,7 @@ use egui_snarl::ui::{
 };
 use egui_snarl::{InPin, InPinId, OutPin, OutPinId, Snarl};
 use starvizion_model::{
-    CaptureBackground, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId, Glia, Graph,
+    CaptureBackground, Cortex, DeviceIcon, DeviceIdentity, Endpoint, Engram, EngramId, Glia, Graph,
     GraphError, GraphPosition, Item, Kinesis, Library, Look, NeuroNode, NodeId, NodeKind, Part,
     PinId, PinType, Port, Preset, Rgba, RowsView, SavedSummary, Synapse, SynapseId, Vizlet,
     VizletId, WindowPosition, WindowSettings, WindowSize, free_name,
@@ -94,6 +95,7 @@ use crate::vizlet_windows::Readout;
 use crate::{devices, node_panel, theme, window_panel};
 use canvas_row::{DraggedItem, ITEM_GOES};
 use copies_box::DraggedCopy;
+use cortex_box::CortexPictures;
 use device_match::DeviceUi;
 use duplicate::SAVE_TO_LIBRARY;
 use engram_editor::{EngramEditor, Group, Tile};
@@ -208,6 +210,10 @@ struct Document {
     list_drag: Option<ListDrag>,
     /// What its devices' nodes keep between frames.
     device_ui: DeviceUi,
+    /// The pictures on its closed Cortexes.
+    pictures: CortexPictures,
+    /// A Cortex was opened to go to a node in it, which is still to be saved.
+    opened: bool,
     /// A Kinesis or a Glia dropped on a Synapse that has one, while the user is asked what to do.
     second_one: Option<SecondOne>,
     /// The dashes on the wires.
@@ -824,6 +830,10 @@ impl GraphEditor {
                         Source::Cortex(id) => {
                             if let Some(cortex) = vizlet.graph.cortex(id) {
                                 let parts = cortex::parts(&vizlet.graph, cortex, library);
+                                let parts = parts.into_iter();
+                                let parts: Vec<(&str, String)> = parts
+                                    .map(|part| (part.several, part.names.join(", ")))
+                                    .collect();
                                 node_panel::cortex(ui, &cortex.name, &parts);
                             }
                             None
@@ -978,6 +988,7 @@ impl GraphEditor {
         let document = &mut self.documents[index];
         if let Some(node) = devices::node_of(&document.vizlet.graph, device, table) {
             document.selected.pick(Some(Source::Node(node)));
+            document.drop_gone_from_selection();
         }
     }
 
@@ -1178,6 +1189,7 @@ impl TabViewer for Tabs<'_> {
             (self.devices, self.fonts, self.plugins, self.runtime),
             focused,
         );
+        *self.evaluated += document.pictures.take_evaluated();
         self.edits.push((id, edits));
     }
 
@@ -1270,6 +1282,8 @@ impl Document {
             view: GraphView::new(left_at),
             going_to: None,
             naming: None,
+            pictures: CortexPictures::new(off_screen.clone()),
+            opened: false,
             synapse_ui: SynapseUi::new(off_screen),
             resizing: None,
             titles: HashMap::new(),
@@ -1284,8 +1298,15 @@ impl Document {
         }
     }
 
-    /// Selects a node and brings it into view, at once or when its size is known.
+    /// Selects a node and brings it into view, at once or when its size is known. The closed Cortex it is in opens,
+    /// and stays open.
     fn go_to(&mut self, source: Source) {
+        let graph = &mut self.vizlet.graph;
+        if let Source::Node(node) = source
+            && let Some(id) = graph.closed_cortex_of(node).map(Cortex::id)
+        {
+            self.opened |= graph.open_cortex(id);
+        }
         self.selected.pick(Some(source));
         self.going_to = Some(GoingTo {
             source,
@@ -1368,6 +1389,8 @@ impl Document {
             ..devices
         };
         graph_view::sync(&mut self.snarl, &self.vizlet, library, devices);
+        let of = (&self.vizlet, &*library);
+        (self.pictures).update(ui, of, (devices, plugins, runtime));
         // WHY: a selectable label takes the drag, so a node could not be moved by its header.
         ui.style_mut().interaction.selectable_labels = false;
         let id = ui.make_persistent_id(("vizlet_graph", self.vizlet.id()));
@@ -1436,6 +1459,8 @@ impl Document {
             titles: &mut self.titles,
             list_drag: &mut self.list_drag,
             device_ui: &mut self.device_ui,
+            pictures: &mut self.pictures,
+            over_piece: false,
             lines: Vec::new(),
             body_width: 0.0,
             rows_height: None,
@@ -1469,6 +1494,7 @@ impl Document {
             self.wiring = false;
         }
         let mut edits = viewer.edits;
+        edits.graph_changed |= std::mem::take(&mut self.opened);
         if let Some(click) = click
             && on_graph
             && self.select_by(click, clicked)
@@ -2349,6 +2375,10 @@ struct Viewer<'a> {
     list_drag: &'a mut Option<ListDrag>,
     /// What the devices' nodes keep between frames.
     device_ui: &'a mut DeviceUi,
+    /// The pictures on the closed Cortexes.
+    pictures: &'a mut CortexPictures,
+    /// The pointer is on a piece or a slot of the node being drawn.
+    over_piece: bool,
     /// The lines of that list drawn this frame, top first, in graph space.
     lines: Vec<(Piece, Rect)>,
     /// How wide what the Synapse node being drawn holds is.
@@ -2523,7 +2553,7 @@ impl Viewer<'_> {
         to: InPinId,
     ) -> Edits {
         let edit = graph_view::drop_edit(snarl, piece, to);
-        if let (Piece::Output(from), Source::Node(node)) = (piece, snarl[to.node].source)
+        if let (Piece::Output(from), Some(node)) = (piece, graph_view::node_fed(snarl, to))
             && !matches!(
                 edit,
                 DropEdit::Attach { .. } | DropEdit::Kinesis { .. } | DropEdit::Glia { .. }
@@ -2558,6 +2588,7 @@ impl Viewer<'_> {
                 Edits::from_result(self.graph.plug(from, to, self.library).map(|_| ()))
             }
             DropEdit::Attach { from, node } => self.attach((from, label), node),
+            DropEdit::Swap { from, node, input } => self.swap_signal((node, input), from, label),
             DropEdit::Size { name, node, row } => self.drop_size(snarl, name, (to.node, node), row),
             DropEdit::Row { from, node, row } => {
                 let Some(field) = row_field(snarl, to.node, row) else {
@@ -2957,6 +2988,8 @@ impl Viewer<'_> {
         let id = self.id("piece", field);
         let (body, look) =
             pieces::show_within(ui, id, &graph_pin.label, graph_pin.nib, state, width);
+        let body = with_hint(body, cortex_box::hint(node, Ok(pin.id)));
+        self.over_piece |= self.pointer_on(&body);
         self.take_drop(&body, snarl, pin.id);
         let is_line = state == PinState::Plugged
             && matches!(graph_pin.role, PinRole::Drawing(_) | PinRole::Layer(_));
@@ -3015,6 +3048,9 @@ impl Viewer<'_> {
                 self.synapse_body(ui, snarl, pin.id.node);
             }
             return self.placed_pin(snarl, pin.id.node, Side::In, pin.id.input);
+        }
+        if node.kind == Kind::Cortex {
+            return self.box_input(ui, snarl, pin.id);
         }
         let is_line = matches!(
             node.inputs[pin.id.input].role,
@@ -3088,6 +3124,8 @@ impl Viewer<'_> {
             };
             pieces::show_within(ui, id, label, nib, PinState::Piece, width)
         };
+        let body = with_hint(body, cortex_box::hint(&snarl[pin.node], Err(pin)));
+        self.over_piece |= self.pointer_on(&body);
         if body.clicked()
             && let Some(of) = graph_pin.name_of.clone()
         {
@@ -3142,6 +3180,9 @@ impl Viewer<'_> {
         if node.kind == Kind::Plugin {
             return self.plugin_piece(ui, snarl, pin.id);
         }
+        if node.kind == Kind::Cortex {
+            return self.box_output(ui, snarl, pin.id);
+        }
         let most = self.piece_width(ui, node, &node.outputs[pin.id.output].label);
         self.output_piece(ui, snarl, pin.id, most)
     }
@@ -3165,9 +3206,9 @@ impl Viewer<'_> {
         same.map(|(_, into)| into).collect()
     }
 
-    /// Whether what comes out of `node` is a Signal, and one that is there now.
-    fn signal_of(&self, node: &GraphNode) -> Signal {
-        let Source::Node(id) = node.source else {
+    /// Whether what comes out of `node` at `output` is a Signal, and one that is there now.
+    fn signal_of(&self, node: &GraphNode, output: usize) -> Signal {
+        let Some(id) = cortex_box::node_behind(node, output) else {
             return Signal::No;
         };
         match self.graph.node(id).map(|node| &node.kind) {
@@ -3194,6 +3235,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         _snarl: &Snarl<GraphNode>,
     ) -> egui::Frame {
         self.drawing = Some(node);
+        self.over_piece = false;
         default
     }
 
@@ -3265,9 +3307,15 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
         if kind == Kind::Device {
             if let Some(mark) = &shown.mark {
-                device_match::mark(ui, mark);
+                device_match::mark(ui, kind, mark);
             }
             self.remove_device(ui, shown);
+        }
+        if let Source::Cortex(id) = source {
+            if let Some(mark) = &shown.mark {
+                device_match::mark(ui, kind, mark);
+            }
+            self.expand_button(ui, id);
         }
         let button = self.edit_synapse_button(ui, &snarl[node], left);
         let collapsed = self.is_collapsed(&snarl[node]);
@@ -3368,7 +3416,7 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             self.wire_starts.push(WireStart {
                 at: look.anchor,
                 nib: look.nib,
-                signal: self.signal_of(&snarl[pin.id.node]),
+                signal: self.signal_of(&snarl[pin.id.node], pin.id.output),
             });
         }
         look
@@ -3376,7 +3424,8 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
 
     /// The summary line, and the room that makes a resized node as tall as it was made.
     fn has_footer(&mut self, node: &GraphNode) -> bool {
-        (has_summary(node) || node.size.height.is_some()) && !self.is_collapsed(node)
+        let has_lines = has_summary(node) || node.kind == Kind::Cortex;
+        (has_lines || node.size.height.is_some()) && !self.is_collapsed(node)
     }
 
     fn show_footer(
@@ -3391,6 +3440,9 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
             && has_summary(&snarl[node])
         {
             ui.weak(RichText::new(summary).small());
+        }
+        if let Source::Cortex(id) = snarl[node].source {
+            self.box_footer(ui, &snarl[node], id);
         }
         if let Some(info) = snarl.get_node_info(node) {
             let rows = ui.max_rect().top() + ui.min_rect().height() - info.pos.y;
@@ -3493,7 +3545,12 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
         self.drag_line(ui, source, rect);
         self.double_click_on_body(ui, (node, source), rect);
-        if !(collapsed && self.open_on_drop(ui, &snarl[node], rect)) {
+        let opened = if collapsed {
+            self.open_on_drop(ui, &snarl[node], rect)
+        } else {
+            self.open_box_on_drop(ui, &snarl[node], rect)
+        };
+        if !opened {
             self.drop_off_row(ui, snarl, node, rect);
             self.refuse_on_kinesis(ui, &snarl[node], rect);
             self.refuse_on_glia(ui, &snarl[node], rect);
@@ -3501,6 +3558,14 @@ impl SnarlViewer<GraphNode> for Viewer<'_> {
         }
         self.note_click(ui, node, source, rect);
         self.outline_selected(ui.painter(), source, rect);
+    }
+}
+
+/// `body`, which says `hint` when it is pointed at, if there is one.
+fn with_hint(body: Response, hint: Option<&str>) -> Response {
+    match hint {
+        Some(hint) => body.on_hover_text(hint),
+        None => body,
     }
 }
 
@@ -3543,6 +3608,7 @@ fn tint_colour(tint: Tint) -> Color32 {
         Tint::Glia => Color32::from_rgb(0x14, 0x51, 0x4A),
         Tint::NeuroNode => Color32::from_rgb(0x1F, 0x5A, 0x33),
         Tint::Vizlet => Color32::from_rgb(0x7A, 0x2E, 0x1A),
+        Tint::Cortex => cortex::BAR,
     }
 }
 
@@ -3562,6 +3628,7 @@ fn kind_tag(kind: Kind, ui: &Ui) -> LayoutJob {
         Kind::Glia => Color32::from_rgb(0xB8, 0xF2, 0xEA),
         Kind::Synapse => Color32::from_rgb(0x8F, 0xE3, 0xEF),
         Kind::NeuroNode | Kind::Vizlet => Color32::from_rgb(0xD6, 0xDC, 0xE4),
+        Kind::Cortex => cortex::TAG,
     };
     tag_text(kind.tag(), colour, ui)
 }
@@ -4958,6 +5025,8 @@ mod tests {
             titles: &mut bench.document.titles,
             list_drag: &mut bench.document.list_drag,
             device_ui: &mut bench.document.device_ui,
+            pictures: &mut bench.document.pictures,
+            over_piece: false,
             lines: Vec::new(),
             body_width: 0.0,
             rows_height: None,
@@ -5049,7 +5118,7 @@ mod tests {
     }
 
     /// Adds a new Kinesis, well away from the other nodes, and plugs it into the Synapse at `node`.
-    fn plug_kinesis(bench: &mut Bench, node: NodeId) -> NodeId {
+    pub(super) fn plug_kinesis(bench: &mut Bench, node: NodeId) -> NodeId {
         let away = GraphPosition {
             x: -3000.0,
             y: -3000.0,
@@ -6360,8 +6429,12 @@ mod tests {
             graph.move_node(node, GraphPosition { x, y: 0.0 }).unwrap();
         }
         graph.vizlet_node_position = GraphPosition { x: -2000.0, y: 0.0 };
+        let at = GraphPosition { x: -6000.0, y: 0.0 };
+        let cortex = graph.add_cortex("Spare", vec![spare], at, &bench.library);
+        let cortex = cortex.unwrap();
+        graph.close_cortex(cortex, at);
         let mut sources: Vec<Source> = nodes.into_iter().map(Source::Node).collect();
-        sources.push(Source::Vizlet);
+        sources.extend([Source::Vizlet, Source::Cortex(cortex)]);
         (bench, sources)
     }
 
@@ -6371,7 +6444,7 @@ mod tests {
         let at = match source {
             Source::Node(node) => graph.node(node).unwrap().position,
             Source::Vizlet => graph.vizlet_node_position,
-            Source::Cortex(_) => unreachable!("a Cortex is no node"),
+            Source::Cortex(id) => graph.cortex(id).unwrap().closed_position,
         };
         bench.document.view =
             GraphView::new(Some(Place::full_size(vec2(60.0 - at.x, 60.0 - at.y))));
@@ -6385,7 +6458,7 @@ mod tests {
         match source {
             Source::Node(node) => graph.node(node).unwrap().size,
             Source::Vizlet => graph.vizlet_node_size,
-            Source::Cortex(_) => unreachable!("a Cortex is no node"),
+            Source::Cortex(id) => graph.cortex(id).unwrap().size,
         }
     }
 

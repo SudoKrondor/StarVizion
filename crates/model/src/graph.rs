@@ -225,6 +225,9 @@ pub struct Cortex {
     pub open: bool,
     /// Where its box sits while it is closed.
     pub closed_position: GraphPosition,
+    /// The size of its box.
+    #[serde(default, skip_serializing_if = "GraphSize::is_usual")]
+    pub size: GraphSize,
 }
 
 impl Cortex {
@@ -669,8 +672,8 @@ impl Graph {
         Ok(())
     }
 
-    /// Folds and shows the parts of each node as `other` does, for the nodes both have. Nothing
-    /// that is drawn depends on it.
+    /// Folds and shows the parts of each node as `other` does, and opens and closes each Cortex, for
+    /// those both have. Nothing that is drawn depends on it.
     pub fn keep_folds_of(&mut self, other: &Graph) {
         for node in &mut self.nodes {
             let Some(theirs) = other.node(node.id) else {
@@ -683,6 +686,14 @@ impl Graph {
             {
                 device.in_use_only = theirs.in_use_only;
                 device.open_groups.clone_from(&theirs.open_groups);
+            }
+        }
+        for cortex in &mut self.cortexes {
+            let theirs = other.cortex(cortex.id);
+            if let Some(theirs) = theirs.filter(|theirs| theirs.open != cortex.open) {
+                cortex.open = theirs.open;
+                // WHY: closing puts the box where the frame was. Moved while closed is no fold.
+                cortex.closed_position = theirs.closed_position;
             }
         }
     }
@@ -744,6 +755,7 @@ impl Graph {
             members,
             open: true,
             closed_position,
+            size: GraphSize::default(),
         });
         Ok(id)
     }

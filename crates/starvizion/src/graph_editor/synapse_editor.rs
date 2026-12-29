@@ -17,6 +17,7 @@ use starvizion_model::{
 use starvizion_starcalc::{Color, Value};
 
 use super::buttons_tab;
+use super::cortex_box::CortexPictures;
 use super::device_match::DeviceUi;
 use super::engram_editor::{self, Fitted, MOST_ENLARGED};
 use super::graph_place::GraphView;
@@ -232,7 +233,7 @@ impl SynapseEditor {
             on_graph: &on_graph,
             ..devices
         };
-        graph_view::sync(&mut self.snarl, &document.vizlet, library, devices);
+        graph_view::sync_all_open(&mut self.snarl, &document.vizlet, library, devices);
         let mut nodes = self.snarl.node_ids();
         let shown = nodes.find(|(_, shown)| shown.source == Source::Node(node));
         let Some(shown) = shown.map(|(id, _)| id) else {
@@ -277,6 +278,8 @@ impl SynapseEditor {
             titles: &mut HashMap::new(),
             list_drag: &mut None,
             device_ui: &mut DeviceUi::default(),
+            pictures: &mut CortexPictures::default(),
+            over_piece: false,
             lines: Vec::new(),
             body_width: 0.0,
             rows_height: None,

@@ -2144,6 +2144,20 @@ mod tests {
         bench.restart();
         bench.until(|app| app.library.vizlet(id).is_some());
         assert_eq!(graph(&bench), made);
+
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+        }
+        bench.click("Collapse");
+        let closed = graph(&bench);
+        assert!(!closed.cortexes()[0].open);
+        assert_eq!(closed.nodes(), made.nodes());
+        bench.restart();
+        bench.until(|app| app.library.vizlet(id).is_some());
+        assert_eq!(graph(&bench), closed);
+        bench.click("Expand");
+        assert!(graph(&bench).cortexes()[0].open);
+        assert_eq!(graph(&bench).nodes(), made.nodes());
     }
 
     #[test]

@@ -547,6 +547,15 @@ pub fn nib_outline(nib: Nib, rect: Rect) -> NibOutline {
     outline
 }
 
+/// The nib alone, `size` across, as a sign of what it stands for.
+pub fn show_nib(ui: &mut Ui, nib: Nib, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let colour = colour(ui.ctx(), nib);
+    for part in nib_outline(nib, rect).fills {
+        (ui.painter()).add(PathShape::convex_polygon(part, colour, Stroke::NONE));
+    }
+}
+
 /// The neck's width and length, as parts of the nib's size.
 const NECK_WIDTH: f32 = 0.3;
 const NECK_LENGTH: f32 = 0.22;

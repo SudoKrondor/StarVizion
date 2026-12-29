@@ -123,21 +123,28 @@ fn field(ui: &mut Ui, finding: &mut Finding) -> Option<Step> {
 
 impl Document {
     /// The nodes with `text` in their name as the graph shows it, whatever the capitals: the
-    /// Vizlet node, then the others in the order they were added. None for a blank text.
+    /// Vizlet node, then the closed Cortexes, then the others in the order they were added, also those in a closed
+    /// Cortex. None for a blank text.
     fn named(&self, text: &str) -> Vec<Source> {
         let text = text.trim().to_lowercase();
         if text.is_empty() {
             return Vec::new();
         }
         let shown = self.snarl.node_ids().map(|(_, node)| node);
-        let mut found: Vec<Source> = shown
-            .filter(|node| node.title.to_lowercase().contains(&text))
-            .map(|node| node.source)
+        let named = shown.flat_map(|node| {
+            let inside = node.cortex.iter().flat_map(|cortex| &cortex.inside);
+            let inside = inside.map(|(node, title)| (Source::Node(*node), title));
+            [(node.source, &node.title)].into_iter().chain(inside)
+        });
+        let mut found: Vec<Source> = named
+            .filter(|(_, title)| title.to_lowercase().contains(&text))
+            .map(|(source, _)| source)
             .collect();
         let nodes = self.vizlet.graph.nodes();
         found.sort_by_key(|source| match source {
-            Source::Vizlet | Source::Cortex(_) => None,
-            Source::Node(id) => nodes.iter().position(|node| node.id == *id),
+            Source::Vizlet => (0, None),
+            Source::Cortex(_) => (1, None),
+            Source::Node(id) => (2, nodes.iter().position(|node| node.id == *id)),
         });
         found
     }
@@ -258,6 +265,36 @@ mod tests {
         );
         bench.find("no such node");
         assert_eq!(bench.selected(), Some(engram));
+    }
+
+    #[test]
+    fn a_node_in_a_closed_cortex_is_found_and_its_cortex_stays_open_then() {
+        let mut bench = Bench::new();
+        let far = bench.nodes[1];
+        let at = GraphPosition { x: 0.0, y: 0.0 };
+        let document = &mut bench.editor.documents[0];
+        let graph = &mut document.vizlet.graph;
+        let members = vec![far, bench.nodes[2]];
+        let id = graph
+            .add_cortex("Gauges", members, at, &bench.library)
+            .unwrap();
+        graph.close_cortex(id, at);
+        bench.frames();
+        let is_open = |bench: &Bench| {
+            let shown = &bench.editor.documents[0].vizlet.graph;
+            let saved = &bench.library.vizlet(bench.vizlet).unwrap().graph;
+            let open = [shown, saved].map(|graph| graph.cortex(id).map(|cortex| cortex.open));
+            (open[0].unwrap(), open[1])
+        };
+
+        bench.find("gaug");
+        assert_eq!(bench.selected(), Some(Source::Cortex(id)));
+        assert!(!is_open(&bench).0);
+
+        bench.find("synapse 2");
+        assert_eq!(bench.selected(), Some(Source::Node(far)));
+        assert!(bench.in_view(far));
+        assert_eq!(is_open(&bench), (true, Some(true)), "and that is saved");
     }
 
     #[test]

@@ -91,9 +91,10 @@ impl StickDot {
         graph.set_layers(vec![layer], &library).unwrap();
         graph.set_rows_view(xy, RowsView::Filled).unwrap();
         graph.toggle_section(bar, Section::Look).unwrap();
-        graph
+        let cortex = graph
             .add_cortex("Dot", vec![xy, bar], at(80.0), &library)
             .unwrap();
+        graph.close_cortex(cortex, at(75.0));
 
         StickDot {
             synapse,

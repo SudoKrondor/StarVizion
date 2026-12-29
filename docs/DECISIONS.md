@@ -2278,6 +2278,27 @@ In more detail:
 - Each Cortex has a number of its own in its Vizlet, which is its `number` in the table `cortexes`. The table was there since slice 3, so the database is not upgraded.
 - Ctrl+D on a Cortex says that it cannot yet; copying is slice 34c. A copy of a node that is in a Cortex is not in it.
 
+**How the closed box is built** (*2026-12-29, Refactor slice 34b. Krondor approved the sources and these nine; all of it is ours, for Alan and Krondor to change*)
+
+- **A Signal dropped on a piece at the left takes the old one's place on every row of that Synapse the old one is on,** as [D97](#d97-a-node-can-be-duplicated-and-a-signal-dropped-on-another-takes-its-place) has it everywhere else. This replaces "that one property row only" in the plan's 1.4.
+- **One piece for each wire, also for many buttons,** as Alan's rule says. A stick outside with 24 buttons on a Synapse inside gives 24 pieces. To ask Alan whether that is what he wants.
+- **The box does not collapse further** to its title bar. It is the one exception to [D85](#d85-a-node-collapses-to-its-title-bar) besides the Vizlet node: a double-click on its bar opens the Cortex.
+- **Nothing is pushed aside** when it opens or closes.
+- **The picture is live while the main window has the focus,** as the moving dashes on the wires are. It shows what goes out of the Cortex, in a window of the Vizlet's size. Without OpenGL to draw it off screen, the box has none.
+- **Going to a node in a closed Cortex** with Ctrl+F or "Show in graph" opens the Cortex, and it stays open.
+- **Something let go on the box but not on a piece** opens it, and a line says to drop it where it goes, as on a collapsed node (D85).
+- **Moving the box moves the nodes in it along,** so it opens where the box is.
+- **A click on a name** renames the drawing or the Signal on a piece at the right, as on its own node. On a piece at the left it does nothing.
+
+In more detail:
+
+- **Collapse** is on the frame's title bar and **Expand** on the box's; a double-click on either bar does the same, but for the name. The box's corner is where the frame's was.
+- A piece at the left has the name of the node it goes to, and the property row after a colon if that node takes several (`Move Marker: Position X`). Pointing at a piece says what comes from where.
+- Pulling the piece off unplugs the wire, and the piece goes with it, as there is no wire any more.
+- Opening and closing are saved and are no step for Undo, as folding is not. Moving and resizing the box are.
+- A node selected as its Cortex closes gives the selection to the box.
+- The box's size is in the table `cortexes`, as `width` and `height` (`0035__cortex_size.sql`).
+
 ## D76. StarCalc in both editors
 
 *Alan, 2026-12-22 and 2026-12-23 (plan 1.5, 1.5a, 1.6).*
@@ -2687,6 +2708,7 @@ A Vizlet that does little still fills the graph with big nodes, and the setup lo
   a Synapse already does. Nothing is plugged in until it is dropped again.
 - **It stays collapsed:** saved with the Vizlet as one more folded section of the node, the whole node. The database
   needs no upgrade for it.
+- *Since 2026-12-29 (Refactor slice 34b):* a closed Cortex does not collapse either. A double-click on its bar opens it ([D75](#d75-cortexes-folding-part-of-a-graph-away)).
 
 **Also fixed with it (ours):** where nodes overlap, only the one in front takes what is let go. Before, the node behind
 was drawn first and took it.

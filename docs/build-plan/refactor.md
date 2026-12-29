@@ -300,6 +300,9 @@ What exists is in the Built tables of [model.md](model.md), [render.md](render.m
 | `crates/model/src/graph.rs` | `Cortex`, `CortexId`, `Graph::add_cortex`, `cortex_of`, `rename_cortex`, `ungroup`, in place of `Group` | 34a |
 | `crates/starvizion/src/graph_editor/selection.rs`, `stack.rs` | `Selection`, `Click`: the selected nodes; `drag_box`, `take_moves`: the box, and dragging several; `Stack::touching` | 34a |
 | `crates/starvizion/src/graph_editor/cortex.rs`, `node_panel.rs`, `theme.rs` | `make_cortex`, `cortex_frames`, `parts`: Make Cortex, the open frame, what Selected Node says; `Palette::cortex` | 34a |
+| `crates/model/src/cortex.rs`, `database/upgrades/0035__cortex_size.sql` | `Graph::close_cortex`, `open_cortex`, `move_cortex`, `resize_cortex`, `closed_cortex_of`; `wires_into`, `ways_out`, `WayOut`: what passes a Cortex's edge | 34b |
+| `crates/starvizion/src/graph_view/closed_cortex.rs`, `graph_view.rs` | `CortexView`: the names and hints of the box's pieces; `PinRole::Into`, `PinRole::Out`; `sync` with the closed ones as boxes, `sync_all_open` without | 34b |
+| `crates/starvizion/src/graph_editor/cortex_box.rs`, `synapse_preview.rs`, `runtime.rs` | The box: Expand, its pieces, `CortexPictures`, what is in it, opening on a drop; `Run::paint_as_image`; `Draws`: what `Runtime::preview_of` runs | 34b |
 
 ## Open questions
 
@@ -359,6 +362,21 @@ The slices in one row do not depend on each other, so Krondor can also run a row
 ## Slices
 
 Hand-off notes, newest first:
+
+- 2026-12-29, slice 34b built. Krondor approved the sources, nine picks and the database script. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run.
+  **Nobody has seen or used it in the app yet, on Linux or Windows.** The picture on the box is tested only as far as what is asked for, not how it looks.
+  - Decided: "How the closed box is built" under [D75](../DECISIONS.md#d75-cortexes-folding-part-of-a-graph-away), with a line under D85. `ui-layout.md` (Finding a node, Cortexes), `vizlet-and-node-system.md` and the plan's 1.4 follow. No new dependency;
+    StarCalc and `starvizion-provider-api` are not changed.
+  - "Done when", by tests: a Device, a Synapse and an Engram draw the same loose, made a Cortex, closed, opened and ungrouped, through another Synapse whose Kinesis turns them (`runtime.rs`); a named piece for each of two Signals from outside and for each way a
+    drawing goes, the same layout after opening, and the Synapse plugged into another from its piece (`cortex_box.rs`).
+  - "Must keep working": nothing that draws a Vizlet reads the Cortexes. Closing and opening change no node, name or wire (`cortex_box.rs`, `app.rs`).
+  - Changed besides: a Signal swapped on a Synapse's own row goes through the same `Viewer::swap_signal` as on the box. The editor of a Synapse in a closed Cortex still needs its node, so it has a graph of its own with every Cortex open (`sync_all_open`).
+  - Tests changed: the ones on older databases take the two new columns off again (`crates/model/tests/database.rs`), and StickDot's Cortex there is closed.
+  - **Ask Alan:** a stick outside with 24 buttons on a Synapse inside gives 24 pieces on the box, by his rule of one for each wire. Does he want one piece for them all?
+  - **Next is 34c.** What was found for it is in its entry.
+  - **Tell Alan before he starts this build:** the database is upgraded (`0035__cortex_size.sql`), and an older build cannot open it after that.
+  - **To check by hand,** on Linux (Krondor) and Windows (Alan), neither done yet: the picture on the box, sharp when zoomed, live with the window in front and still behind a game; long names and many pieces on a narrow box; its colours in the four themes;
+    dropping, pulling off and dragging pieces with a real stick; Collapse and Expand with a big Cortex, where nodes come to lie on others; Ctrl+F to a node in a closed one.
 
 - 2026-12-29, slice 34 split into 34a, 34b and 34c (Krondor), and 34a built. Krondor approved the sources and four picks. fmt, clippy and all tests pass, but for those that need a graphics card or measure, which were not run: nothing they draw was changed.
   **Nobody has seen or used it in the app yet, on Linux or Windows.**
@@ -3283,17 +3301,18 @@ What holds for all three:
 
 **Produces:** the rename from group to Cortex in the program; selecting nodes and making a named Cortex; its open frame, with the wires inside it shown, its name and Ungroup. Trying to include a NeuroNode or the Vizlet node is refused with a clear message.
 
-#### 34b. The closed box: **next**
+#### 34b. The closed box: built 2026-12-29
 
 **Produces:** opening and closing a Cortex; the closed box with its name, preview and sign of its parts; resizing it like every node (D82); a piece for every wire that crosses its edge, in on the left and out on the right, as in 1.4. Ctrl+F and "Show in graph" reach a node inside a closed one.
 **Done when:** a Device, a Synapse and an Engram fold into one box and still draw through a NeuroNode; two Signals from a Device left outside get a named piece each, and two drawings going out get one each; opening it gives back the same layout; and the Synapse inside the closed Cortex plugs into another Synapse from its piece on the box, and a Kinesis there turns its drawing.
 **Found in 34a:** `Cortex` has `open` and `closed_position` already, and both are saved. The box's width and height need the next numbered script. `Source::Cortex` is there, but no node is shown for it yet. Opening and closing should be no step for Undo, as folding is not (`Graph::keep_folds_of`). The preview can use `Preview` in `synapse_preview.rs`.
 
-#### 34c. Copying a Cortex: todo
+#### 34c. Copying a Cortex: **next**
 
 **Produces:** copying a Cortex within a Vizlet and to another.
 **Done when:** editing a copy in another Vizlet leaves the first unchanged; and that copy does not bring the two outside Signals along, but keeps an empty place for each that takes a new one.
 **Found in 34a:** the plan stores an empty place as a wire from nowhere, which `database/read.rs` cannot read. A Synapse's input that keeps its row and has no wire already is such a place for a Signal: its name and formula stay and it reads 0. Dropping a Signal on one is refused by `swap_signal` in `synapse_rows.rs`, and skipped in `synapse_node.rs`; both need a small change.
+**Found in 34b:** the box's pieces at the left come from `Graph::wires_into`, so an empty place has none yet. It needs its own piece there, drawn dashed, with the name it had (`closed_cortex.rs`), and to take a Signal. Ctrl+D on a Cortex is refused in `duplicate.rs`, and a box has no right-click menu.
 To settle: an Engram, a Kinesis or a Glia left outside, as `drop_rows_without_engram` then takes the Signals' rows off. It need not wait for Alan's answer on 42b, as D75 says what a copied Cortex takes along.
 **Depends on:** 34b.
 
@@ -3326,7 +3345,7 @@ the first release the database may also be thrown away, and the hand-off note th
 | `nodes` | One node: its kind, name and place, its place among the layers, its Cortex |
 | `folded_sections` | One folded section of a node |
 | `wires` | One wire, with its place in the list |
-| `cortexes` | One Cortex. Its `number` is its id in the Vizlet |
+| `cortexes` | One Cortex: its name, open or closed, and the place and size of its closed box. Its `number` is its id in the Vizlet |
 | `device_nodes`, `device_node_signals`, `open_button_groups` | A device's node: which device, its counts and In use only; the name of one Signal in use; one open group of eight buttons |
 | `replaced_devices`, `replaced_signals` | A device that was on a node before; one Signal of it with a wire, its old name, and which Signal does its job now |
 | `source_fields`, `neuronodes` | What a node of that kind has |

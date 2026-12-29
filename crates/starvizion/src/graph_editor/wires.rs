@@ -117,7 +117,7 @@ impl Flow {
 ///
 /// WHY: Windows does not say that a window is covered, so without the focus the dashes would keep
 /// redrawing the main window behind a borderless game (Krondor, 2026-12-25).
-fn is_watched(ui: &Ui) -> bool {
+pub fn is_watched(ui: &Ui) -> bool {
     ui.input(|input| input.focused && input.viewport().visible() != Some(false))
 }
 

@@ -1,19 +1,22 @@
 //! Cortexes on the graph (D75): nodes under one name. An open one is a frame behind its nodes, with a title
-//! bar that names it, drags it and takes it away. It has no settings, and draws nothing in the Vizlet.
+//! bar that names it, drags it, closes it and takes it away. It has no settings, and draws nothing in the Vizlet.
+//! A closed one is a box (`cortex_box.rs`).
 
 use eframe::egui::{
     self, Color32, CornerRadius, Id, Painter, PointerButton, Rect, RichText, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2, pos2,
 };
-use starvizion_model::{Cortex, CortexId, GraphPosition, Library, NodeId, NodeKind, free_name};
+use starvizion_model::{
+    Cortex, CortexId, GraphPosition, Library, NodeId, NodeKind, ValueType, free_name,
+};
 
 use super::{Document, Edits, NameField, Naming, Viewer};
-use crate::graph_view::{NameOf, Source};
+use crate::graph_view::{NameOf, Nib, Source};
 use crate::theme;
 
 /// The mockup's title bar and the words on it. As a node's, they are the same in every theme.
-const BAR: Color32 = Color32::from_rgb(0x6B, 0x27, 0x47);
-const TAG: Color32 = Color32::from_rgb(0xFF, 0xC4, 0xDC);
+pub(super) const BAR: Color32 = Color32::from_rgb(0x6B, 0x27, 0x47);
+pub(super) const TAG: Color32 = Color32::from_rgb(0xFF, 0xC4, 0xDC);
 const BAR_HEIGHT: f32 = 28.0;
 /// The room between the frame and the nodes in it.
 const MARGIN: f32 = 14.0;
@@ -24,6 +27,8 @@ const FILLED: f32 = 0.08;
 /// Shown on Make Cortex.
 pub(super) const MAKE_HINT: &str = "Puts the selected nodes under one name. To select several, Ctrl+click them, \
                                     or drag a box around them with Ctrl held";
+const COLLAPSE_HINT: &str = "Closes it to one box, with a piece for each wire that goes in or out. \
+                             A double-click on the title bar does it too";
 const UNGROUP_HINT: &str = "Takes the frame away. The nodes and their wires stay";
 const TOO_FEW: &str =
     "select two or more nodes first: Ctrl+click them, or drag a box around them with Ctrl held";
@@ -167,14 +172,17 @@ impl Viewer<'_> {
         if on_bar.dragged_by(PointerButton::Primary) && on_bar.drag_delta() != Vec2::ZERO {
             self.cortex_dragged = Some((source, on_bar.drag_delta()));
         }
-        let on_name = self.cortex_title(&mut ui, cortex);
+        let (on_name, closes) = self.cortex_title(&mut ui, cortex);
+        if closes || on_bar.double_clicked() {
+            self.close_cortex(&ui, cortex, frame);
+        }
         if self.click.is_some() && (on_bar.clicked() || on_name) {
             self.clicked = Some(source);
         }
     }
 
-    /// The name, the tag and Ungroup. Returns whether the name was clicked.
-    fn cortex_title(&mut self, ui: &mut Ui, cortex: &Cortex) -> bool {
+    /// The name, the tag, Collapse and Ungroup. Returns whether the name was clicked, and whether Collapse was.
+    fn cortex_title(&mut self, ui: &mut Ui, cortex: &Cortex) -> (bool, bool) {
         let source = Source::Cortex(cortex.id());
         let field = NameField::Title(source);
         let mut clicked = false;
@@ -193,6 +201,7 @@ impl Viewer<'_> {
         ui.add_space(super::KIND_GAP);
         ui.label(super::tag_text("CORTEX", TAG, ui));
         ui.add_space(super::KIND_GAP);
+        let collapse = ui.small_button("Collapse").on_hover_text(COLLAPSE_HINT);
         if ui
             .small_button("Ungroup")
             .on_hover_text(UNGROUP_HINT)
@@ -202,47 +211,66 @@ impl Viewer<'_> {
         }
         let needed = ui.min_rect().width() + 2.0 * 8.0;
         self.title_needs(ui, source, needed);
-        clicked
+        (clicked, collapse.clicked())
     }
 }
 
-/// What is in `cortex`, for Selected Node: each kind of node, and the names of those there.
+/// The nodes of one kind in a Cortex.
+pub(super) struct Part {
+    /// What one of them is called, and several.
+    pub(super) one: &'static str,
+    pub(super) several: &'static str,
+    /// The piece that stands for them.
+    pub(super) nib: Nib,
+    pub(super) names: Vec<String>,
+}
+
+/// What is in `cortex`, a part for each kind of node there.
 pub(super) fn parts(
     graph: &starvizion_model::Graph,
     cortex: &Cortex,
     library: &Library,
-) -> Vec<(&'static str, String)> {
-    let labels = [
-        "Devices", "Plugins", "Engrams", "Kineses", "Glias", "Synapses",
+) -> Vec<Part> {
+    let kinds = [
+        ("Device", "Devices", Nib::Value(ValueType::Number)),
+        ("Plugin", "Plugins", Nib::Plugin),
+        ("Engram", "Engrams", Nib::Engram),
+        ("Kinesis", "Kineses", Nib::Kinesis),
+        ("Glia", "Glias", Nib::Glia),
+        ("Synapse", "Synapses", Nib::Drawing),
     ];
-    let mut parts = Vec::new();
-    for label in labels {
+    let names_of = |one: &str| {
         let nodes = cortex.members().iter().filter_map(|&id| graph.node(id));
-        let names: Vec<String> = nodes
-            .filter(|node| label_of(&node.kind) == label)
+        nodes
+            .filter(|node| kind_of(&node.kind) == one)
             .map(|node| graph.label(node.id, library))
-            .collect();
-        if !names.is_empty() {
-            parts.push((label, names.join(", ")));
-        }
-    }
-    parts
+            .collect()
+    };
+    let parts = kinds.map(|(one, several, nib)| Part {
+        one,
+        several,
+        nib,
+        names: names_of(one),
+    });
+    (parts.into_iter())
+        .filter(|part| !part.names.is_empty())
+        .collect()
 }
 
-fn label_of(kind: &NodeKind) -> &'static str {
+fn kind_of(kind: &NodeKind) -> &'static str {
     match kind {
-        NodeKind::Device(_) => "Devices",
-        NodeKind::Plugin(_) => "Plugins",
-        NodeKind::Engram(_) => "Engrams",
-        NodeKind::Kinesis(_) => "Kineses",
-        NodeKind::Glia(_) => "Glias",
-        NodeKind::Synapse(_) => "Synapses",
-        NodeKind::NeuroNode(_) => "NeuroNodes",
+        NodeKind::Device(_) => "Device",
+        NodeKind::Plugin(_) => "Plugin",
+        NodeKind::Engram(_) => "Engram",
+        NodeKind::Kinesis(_) => "Kinesis",
+        NodeKind::Glia(_) => "Glia",
+        NodeKind::Synapse(_) => "Synapse",
+        NodeKind::NeuroNode(_) => "NeuroNode",
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use eframe::egui::{Event, Key, vec2};
     use starvizion_model::GraphSize;
 
@@ -250,7 +278,7 @@ mod tests {
     use super::*;
 
     /// A bench with its Synapse and its Engram in a Cortex, the name typed as "Dot".
-    fn with_cortex() -> (Bench, CortexId, [NodeId; 4]) {
+    pub(in crate::graph_editor) fn with_cortex() -> (Bench, CortexId, [NodeId; 4]) {
         let mut bench = Bench::new();
         let nodes = bench_nodes(&bench);
         for node in &nodes[..2] {
@@ -277,7 +305,7 @@ mod tests {
     }
 
     /// The title bar of the Cortex `id`, on screen.
-    fn bar(bench: &Bench, id: CortexId) -> Rect {
+    pub(in crate::graph_editor) fn bar(bench: &Bench, id: CortexId) -> Rect {
         let vizlet = bench.document.vizlet.id();
         let of_frame = Id::unique(("cortex", super::super::DrawnIn::Graph(vizlet), id));
         let bar = bench.context.read_response(of_frame.with("bar"));
@@ -296,7 +324,7 @@ mod tests {
         assert_eq!(bench.document.selected.all(), [Source::Cortex(id)]);
         let graph = &bench.document.vizlet.graph;
         let parts = parts(graph, cortex(&bench, id), &bench.library);
-        let kinds: Vec<&str> = parts.iter().map(|(kind, _)| *kind).collect();
+        let kinds: Vec<&str> = parts.iter().map(|part| part.several).collect();
         assert_eq!(kinds, ["Engrams", "Synapses"]);
     }
 

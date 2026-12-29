@@ -578,15 +578,23 @@ fn outline(ui: &Ui, rect: Rect) {
 }
 
 /// "? missing" after a device's title.
-pub(super) fn mark(ui: &mut Ui, mark: &str) {
+pub(super) fn mark(ui: &mut Ui, kind: Kind, mark: &str) {
     let text = RichText::new(format!("? {mark}")).small().strong();
-    ui.label(text.color(TITLE_MARK)).on_hover_text(MARK_HELP);
+    let help = match kind {
+        Kind::Cortex => MARK_HELP_CLOSED,
+        _ => MARK_HELP,
+    };
+    ui.label(text.color(TITLE_MARK)).on_hover_text(help);
 }
 
 const MARK_HELP: &str = "Unplugged: your own device, not there now. The drawing stays as it was, \
      and goes on when the device is back.\n\
      Missing: a device you never had. Pick your own in the list below, or drop it on this node.\n\
      To match: choose in Match Signals which Signal does the job.";
+
+/// On a closed Cortex, whose devices are out of sight.
+const MARK_HELP_CLOSED: &str = "Devices in this Cortex that are unplugged or missing, and Signals still to match. \
+     Expand it to see which.";
 
 /// The room `mark` needs beside the title.
 pub(super) fn mark_width(ui: &Ui, mark: &str) -> f32 {

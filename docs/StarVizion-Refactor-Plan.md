@@ -381,7 +381,7 @@ Dot * (5, 3)
   - Wires going out, such as from a Synapse to a NeuroNode, are on the right (Alan, 2026-12-23).
   - A Device inside the Cortex that also feeds a Synapse outside has a piece on the right for each of those wires **(ours)**.
   - One drawing that goes to two NeuroNodes gets two pieces **(ours)**. A drawing inside that is not plugged in anywhere yet gets a piece too **(ours)**.
-  - Dropping another Signal on a piece changes that one property row only **(ours)**.
+  - Dropping another Signal on a piece puts it in the old one's place on every row of that Synapse the old one is on **(ours)**. *Krondor, 2026-12-29 (slice 34b), as D97 has it; it was "that one property row only".*
 - **Saved or copied, a Cortex takes only what is inside it** (Alan, 2026-12-23). Whatever is wired in from outside, such as a Device, is left behind.
   - The place it was wired into stays, empty, and the user attaches a new Signal there (Alan, 2026-12-23). On the closed box that place shows as an empty spot on the left, with the same name as before **(ours)**.
   - Until then the place counts as 0, or as off. A formula on that property row stays, and the Signal dropped there takes over the old one's name in it **(ours)**.
